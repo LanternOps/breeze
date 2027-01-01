@@ -16,6 +16,7 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
   const state = { user: { id: 'u-me' }, tokens: null };
   return {
+    registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
     useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(state), { getState: () => state }),
   };
@@ -36,6 +37,9 @@ const week = {
   totals: { totalMinutes: 90, billableMinutes: 90, billableAmounts: [{ currencyCode: 'EUR', amount: '150.00' }, { currencyCode: 'USD', amount: '20.00' }] }
 };
 const jsonRes = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
+
+/** The answer to the read of the chosen entries just before they are approved. */
+const readAgain = (entries: unknown[]) => ({ ok: true, json: async () => ({ data: entries, total: entries.length }) }) as Response;
 
 beforeEach(() => {
   resetWorkTypeCache();
@@ -227,6 +231,7 @@ describe('TimesheetPage', () => {
     render(<TimesheetPage />);
     fireEvent.click(await screen.findByTestId('timesheet-select-te-1'));
     fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries?')) return readAgain([entry]);
       if (url === '/time-entries/bulk-approve') return jsonRes({ updated: 0, skipped: 1, skippedReasons: { ENTRY_RUNNING: 1 }, total: 1 });
       if (url.startsWith('/time-entries/timesheet')) return jsonRes(week);
       if (url.startsWith('/users')) return jsonRes([{ id: 'u-1', name: 'Todd', email: 't@x' }]);
@@ -670,6 +675,7 @@ describe('TimesheetPage failed reads', () => {
         return (answers[key] ?? (() => jsonRes(sheetFor(q.get('weekStart')!, []))))();
       }
       if (init?.method) return onMutation();
+      if (url.startsWith('/time-entries?')) return readAgain([entry, other]);
       if (url.startsWith('/users')) return jsonRes([{ id: 'u-1', name: 'Tech One', email: 'a@x' }, { id: 'u-2', name: 'Tech Two', email: 'b@x' }]);
       return jsonRes({});
     });
@@ -991,6 +997,7 @@ describe('the timesheet for an approver', () => {
     showToast.mockReset();
     bulkAnswer = async () => jsonRes({ updated: 1, skipped: 0, skippedReasons: {}, total: 1 });
     fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries?')) return readAgain(Object.values(full));
       if (url === '/time-entries/bulk-approve') return bulkAnswer();
       if (url.startsWith('/time-entries/timesheet')) {
         return jsonRes({ ...week, days: [
@@ -1041,6 +1048,68 @@ describe('the timesheet for an approver', () => {
     expect(JSON.parse(fetchWithAuth.mock.calls.find(([u]) => u === '/time-entries/bulk-approve')![1].body)).toEqual({ ids: ['a', 'solo', 'next'], approve: true });
   });
 
+  const approvedIds = async () => {
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/time-entries/bulk-approve')).toBe(true));
+    return JSON.parse(fetchWithAuth.mock.calls.find(([u]) => u === '/time-entries/bulk-approve')![1].body).ids as string[];
+  };
+
+  it('approves the one that is ticked, not one whose tick was taken away again', async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-select-solo'));
+    fireEvent.click(screen.getByTestId('timesheet-select-a'));
+    expect(screen.getByTestId('timesheet-bulk-bar')).toHaveTextContent('1 selected');
+    expect(await approvedIds()).toEqual(['solo']);
+  });
+
+  it('Shift ticks the range over the days, without a running or an approved entry', async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-select-next'), { shiftKey: true });
+    expect(ticked()).toEqual(['a', 'solo', 'next']);
+    expect(screen.getByTestId('timesheet-bulk-bar')).toHaveTextContent('3 selected');
+    expect(await approvedIds()).toEqual(['a', 'solo', 'next']);
+  });
+
+  it('an approved entry is ticked by its own box only', async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-select-done'), { shiftKey: true });
+    expect(ticked()).toEqual(['a', 'done']);
+  });
+
+  it('each button names the entries it is for, and sends exactly those', async () => {
+    const sent = () => fetchWithAuth.mock.calls.filter(([u]) => u === '/time-entries/bulk-approve').map(([, o]) => JSON.parse(o.body));
+    render(<TimesheetPage />);
+    for (const id of ['a', 'solo', 'done']) fireEvent.click(await screen.findByTestId(`timesheet-select-${id}`));
+    expect(screen.getByTestId('timesheet-approve-selected')).toHaveTextContent('Approve selected (2)');
+    expect(screen.getByTestId('timesheet-unapprove-selected')).toHaveTextContent('Unapprove (1)');
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
+    await waitFor(() => expect(sent()).toEqual([{ ids: ['a', 'solo'], approve: true }]));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('left out') }));
+    // The approved one was not part of it and is still ticked.
+    await waitFor(() => expect(ticked()).toEqual(['done']));
+    expect(screen.queryByTestId('timesheet-approve-selected')).toBeNull();
+    await waitFor(() => { fireEvent.click(screen.getByTestId('timesheet-unapprove-selected')); expect(sent()).toHaveLength(2); });
+    expect(sent()[1]).toEqual({ ids: ['done'], approve: false });
+  });
+
+  it('leaves out of an approval what changed since the week was read, and names it', async () => {
+    const impl = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith('/time-entries?')
+      ? readAgain([{ ...full.a, description: 'something else' }, full.next]) : impl(url, init)));
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-select-next'));
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/time-entries/bulk-approve')).toBe(true));
+    expect(JSON.parse(fetchWithAuth.mock.calls.find(([u]) => u === '/time-entries/bulk-approve')![1].body)).toEqual({ ids: ['next'], approve: true });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: '1 entry was left out, because it was changed, approved or deleted meanwhile: T-2026-0042, patching, 1h 30m',
+    }));
+  });
+
   it('opening a ticked entry for editing takes its tick away', async () => {
     render(<TimesheetPage />);
     fireEvent.click(await screen.findByTestId('timesheet-select-a'));
@@ -1056,22 +1125,20 @@ describe('the timesheet for an approver', () => {
     const impl = fetchWithAuth.getMockImplementation()!;
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith('/time-entries/timesheet')
       ? jsonRes({ ...week, days: [{ ...week.days[0], entries: Array.from({ length: 201 }, (_, i) => ({ ...full.a, id: `e${i}` })) }, ...week.days.slice(1)] })
-      : impl(url, init)));
+      : url.startsWith('/time-entries?') ? readAgain(Array.from({ length: 201 }, (_, i) => ({ ...full.a, id: `e${i}` }))) : impl(url, init)));
     const sentIds = () => fetchWithAuth.mock.calls.filter(([u]) => u === '/time-entries/bulk-approve').map(([, o]) => JSON.parse(o.body).ids.length);
     render(<TimesheetPage />);
     fireEvent.click(await screen.findByTestId('timesheet-select-week'));
-    for (const id of ['timesheet-approve-selected', 'timesheet-unapprove-selected']) {
-      expect(screen.getByTestId(id)).toBeDisabled();
-      expect(screen.getByTestId(id).title).toContain('200');
-      fireEvent.click(screen.getByTestId(id));
-    }
+    expect(screen.getByTestId('timesheet-approve-selected')).toBeDisabled();
+    expect(screen.getByTestId('timesheet-approve-selected').title).toContain('200');
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
     expect(sentIds()).toEqual([]);
     fireEvent.click(screen.getByTestId('timesheet-select-e0'));
     fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
     await waitFor(() => expect(sentIds()).toEqual([200]));
   });
 
-  it('a person who cannot approve gets no Select all, and Edit only where Save works (F5, F6)', async () => {
+  it('a person who cannot approve gets no ticks, and Edit only where Save works (F5, F6)', async () => {
     canApprove = false;
     render(<TimesheetPage />);
     expect(await screen.findByTestId('timesheet-edit-a')).toBeInTheDocument();
@@ -1080,6 +1147,8 @@ describe('the timesheet for an approver', () => {
     expect(screen.getByTestId('timesheet-edit-done')).toHaveAttribute('title', 'Approved entries can only be changed by an admin.');
     expect(screen.queryByTestId('timesheet-select-week')).toBeNull();
     expect(screen.queryByTestId('timesheet-select-day-2026-06-08')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByTestId('timesheet-bulk-bar')).toBeNull();
   });
 
   it('an approver may edit an approved entry (F6)', async () => {
@@ -1101,6 +1170,17 @@ describe('the timesheet for an approver', () => {
     }));
   });
 
+  it('a ticked entry that is deleted is no longer counted, and a delete that worked reports no error', async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-delete-a'));
+    fireEvent.click(await screen.findByTestId('timesheet-delete-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('timesheet-delete-dialog')).toBeNull());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    await waitFor(() => expect(screen.queryByTestId('timesheet-bulk-bar')).toBeNull());
+  });
+
   it('two quick presses send one approval; no answer is not a failure and the week is read again', async () => {
     bulkAnswer = async () => { throw new TypeError('Failed to fetch'); };
     render(<TimesheetPage />);
@@ -1115,10 +1195,10 @@ describe('the timesheet for an approver', () => {
 
   it('labels name the entry, never its id (F8)', async () => {
     render(<TimesheetPage />);
-    expect(await screen.findByTestId('timesheet-select-a')).toHaveAccessibleName('Select entry T-2026-0042, patching, 1h 30m');
+    expect(await screen.findByTestId('timesheet-select-a')).toHaveAccessibleName('Select T-2026-0042, patching, 1h 30m');
     expect(screen.getByTestId('timesheet-edit-solo')).toHaveAccessibleName('Edit entry admin work, 1h 30m');
     expect(screen.getByTestId('timesheet-delete-a')).toHaveAccessibleName('Delete entry T-2026-0042, patching, 1h 30m');
-    expect(screen.getByTestId('timesheet-select-run')).toHaveAccessibleName('Select entry T-2026-0042, patching, running');
+    expect(screen.getByTestId('timesheet-select-run')).toHaveAccessibleName('Select T-2026-0042, patching, running');
   });
 
   it('writes dates in the language chosen in Breeze (F8)', async () => {

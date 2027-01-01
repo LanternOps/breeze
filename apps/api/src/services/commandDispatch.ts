@@ -17,6 +17,7 @@ import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { agentRunsPamCleanup } from './pamAgentCapability';
 import {
   commandIncarnationAcceptedForCallerCondition,
   commandIncarnationIsCurrentCondition,
@@ -43,6 +44,9 @@ import './installPatchesRevalidation';
 // Side-effect import: registers the requester re-check for reboot, shutdown,
 // containment and software install.
 import './deviceActionCommandRevalidation';
+// Side-effect import: registers the `pam_apply_v2` window check.
+import './pamApplyRevalidation';
+import './pamCleanupHold';
 
 type DeviceCommandRow = typeof deviceCommands.$inferSelect;
 
@@ -70,8 +74,9 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   never wait for a result, and surface `reason` to the requester.
  * - `held`: left `pending` for the next heartbeat claim (an eligibility lookup
  *   failed, a per-type hold or the power-state barrier applies, an older
- *   command of its group may still be on its way, or the claim lost a lock
- *   race to a concurrent writer — `claim_lock_conflict`).
+ *   command of its group may still be on its way, the result row of an install
+ *   it would cancel is busy, or the claim lost a lock race to a concurrent
+ *   writer — `claim_lock_conflict`).
  * - `not_claimable`: nothing done here — the row is gone, no longer `pending`,
  *   past its deadline, invisible to this context, or locked by a concurrent
  *   claim (which then owns its delivery).
@@ -320,14 +325,19 @@ export async function releaseClaimedCommandDelivery(
   executedAt: Date,
   /** Why delivery was deferred, kept on the row for the stale reaper to report. */
   deferral?: string,
+  /** No sender may take the row after this. Left as it is without one. */
+  deliverBy?: Date,
 ): Promise<void> {
   await withSystemDbAccessContext(async () => {
     const released = await db
       .update(deviceCommands)
       .set(
-        deferral === undefined
-          ? { status: 'pending', executedAt: null }
-          : { status: 'pending', executedAt: null, result: { deliveryDeferred: deferral } },
+        {
+          status: 'pending',
+          executedAt: null,
+          ...(deferral === undefined ? {} : { result: { deliveryDeferred: deferral } }),
+          ...(deliverBy ? { deliverBy } : {}),
+        },
       )
       .where(
         and(
@@ -501,7 +511,10 @@ export async function claimPendingCommandsForDevice(
       unsupportedProtocolTypes.push('agent_rollback_v1');
     }
     if (targetRole === 'agent' && capabilities?.pamLifetimeProtocolVersion !== 2) {
-      unsupportedProtocolTypes.push('pam_apply_v2', 'pam_cleanup_v2');
+      unsupportedProtocolTypes.push('pam_apply_v2');
+      // A cleanup only takes rights away: a build that knows it gets it while
+      // its elevation check is unavailable too.
+      if (!agentRunsPamCleanup(capabilities)) unsupportedProtocolTypes.push('pam_cleanup_v2');
     }
     // Recovery must remain deliverable while the normal PAM capability is 0,
     // but only builds implementing the evidence-preserving reset may claim it.

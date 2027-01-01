@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { fetchEdrTenants, mapEdrTenant, type EdrTenantList } from "@/lib/edrProviders";
 import { formatDate, formatRelativeTime } from "@/lib/dateTimeFormat";
-import { handleActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
+import { handleActionError, mayHaveHappened } from "@/lib/runAction";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
+import { useSortedPages } from "../settings/useSortedPages";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { EntityLink } from "../shared/EntityLink";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
+import { showToast } from "../shared/Toast";
 import "@/lib/i18n";
 
 export type EdrMappingOrg = { id: string; name: string };
@@ -31,10 +39,25 @@ const INSTALLER_ERROR_COPY: Record<string, string> = {
   vendor_error: "edrProviders.installer.vendorError",
 };
 
+/** The change that was asked for, and the organization that loses the tenant: the answer counts for that one only. */
+interface Remap {
+  tenantId: string;
+  tenant: string;
+  fromOrgId: string;
+  from: string;
+  to: string;
+  orgId: string | null;
+  /** Another person moved the tenant after the question was first asked. */
+  changed?: boolean;
+}
+
+type Row = EdrTenantList["rows"][number];
+const NONE: Row[] = [];
+
 export default function EdrTenantMapping({
   connectionId,
   orgs,
-  canManage,
+  canManage: managesProviders,
   onChanged,
 }: {
   connectionId: string;
@@ -43,22 +66,42 @@ export default function EdrTenantMapping({
   onChanged: () => void;
 }) {
   const { t } = useTranslation("integrations");
+  // PUT /edr/tenants/:id/mapping asks for organizations:write as well.
+  const canManage = usePermissions().can("organizations", "write") && managesProviders;
+  const opens = useOpensRecords();
   const [data, setData] = useState<EdrTenantList | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState<Record<string, boolean>>({});
 
+  const [remap, setRemap] = useState<Remap | null>(null);
+  const openQuestion = useRef(remap);
+  openQuestion.current = remap;
+
+  // Reads may overlap: an older answer never replaces a newer one.
+  const begun = useRef(0);
+  const applied = useRef(0);
+  const readTenants = useCallback(async () => {
+    const read = ++begun.current;
+    const next = await fetchEdrTenants(connectionId);
+    if (read > applied.current) {
+      applied.current = read;
+      setData(next);
+    }
+    return next;
+  }, [connectionId]);
+
   const load = useCallback(async () => {
     setLoadError(false);
     try {
-      setData(await fetchEdrTenants(connectionId));
+      await readTenants();
     } catch (err) {
       console.error("[EdrTenantMapping] load:", err);
       setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [connectionId]);
+  }, [readTenants]);
 
   useEffect(() => {
     void load();
@@ -66,9 +109,55 @@ export default function EdrTenantMapping({
 
   const orgName = (id: string) => orgs.find((o) => o.id === id)?.name ?? id;
 
-  const handleMap = async (tenantId: string, orgId: string | null) => {
+  const targetName = (orgId: string | null) => (orgId ? orgName(orgId) : t("edrProviders.keepUnmapped"));
+  const tenantName = (row: Row) => row.vendorTenantName ?? row.vendorTenantId;
+  const questionFor = (row: Row, fromOrgId: string, orgId: string | null, changed = false): Remap => ({
+    tenantId: row.id,
+    tenant: tenantName(row),
+    fromOrgId,
+    from: row.orgName ?? orgName(fromOrgId),
+    to: targetName(orgId),
+    orgId,
+    changed,
+  });
+
+  /** The tenant is no longer where the person saw it: asks anew, or says that there is nothing left to take away. */
+  const askAnew = (tenantId: string, tenant: string, row: Row | undefined, orgId: string | null) => {
+    // The question of another tenant is not replaced under the person's hand.
+    const otherOpen = openQuestion.current !== null && openQuestion.current.tenantId !== tenantId;
+    if (!otherOpen && row?.orgId && row.orgId !== orgId) {
+      setRemap(questionFor(row, row.orgId, orgId, true));
+      return;
+    }
+    setRemap((open) => (open?.tenantId === tenantId ? null : open));
+    showToast({ type: "warning", message: t("edrProviders.tenantRemapChanged", { tenant }) });
+  };
+
+  // The list was read again while a question is open.
+  useEffect(() => {
+    if (!remap || !data || saving[remap.tenantId]) return;
+    const row = data.rows.find((r) => r.id === remap.tenantId);
+    if (row?.orgId !== remap.fromOrgId) askAnew(remap.tenantId, remap.tenant, row, remap.orgId);
+    // Only a new list can contradict the question.
+  }, [data]);
+
+  /** `fromOrgId` is where the person saw the tenant: it is sent only while that is still so. */
+  const handleMap = async (tenantId: string, tenant: string, fromOrgId: string | null, orgId: string | null) => {
     setSaving((s) => ({ ...s, [tenantId]: true }));
     try {
+      let current: EdrTenantList;
+      try {
+        current = await readTenants();
+      } catch (err) {
+        console.error("[EdrTenantMapping] read before the change:", err);
+        showToast({ type: "error", message: t("edrProviders.errorLoadTenants") });
+        return;
+      }
+      const row = current.rows.find((r) => r.id === tenantId);
+      if (!row || row.orgId !== fromOrgId) {
+        askAnew(tenantId, tenant, row, orgId);
+        return;
+      }
       await mapEdrTenant(tenantId, orgId, {
         errorFallback: t("edrProviders.errorMap"),
         successMessage: t("edrProviders.mappedToast"),
@@ -80,33 +169,52 @@ export default function EdrTenantMapping({
             : undefined;
         },
       });
+      // Another row may have asked its own question meanwhile.
+      setRemap((open) => (open?.tenantId === tenantId ? null : open));
       onChanged();
       await load();
     } catch (err) {
       handleActionError(err, t("edrProviders.errorMap"));
+      if (mayHaveHappened(err)) {
+        // The list says whether it was changed: then the question is answered.
+        const now = await readTenants().catch(() => null);
+        const row = now?.rows.find((r) => r.id === tenantId);
+        if (row?.orgId === orgId) setRemap((open) => (open?.tenantId === tenantId ? null : open));
+        else if (row && row.orgId !== fromOrgId) askAnew(tenantId, tenant, row, orgId);
+      }
     } finally {
       setSaving((s) => ({ ...s, [tenantId]: false }));
     }
   };
 
-  const onSelect = (row: EdrTenantList["rows"][number], value: string) => {
+  const onSelect = (row: Row, value: string) => {
     if (value === "") return; // inert placeholder
     const next = value === UNMAPPED ? null : value;
     // Re-mapping an already-mapped tenant is destructive server-side (the old
-    // org's endpoints are deleted, detections detached), so confirm first. A
-    // declined confirm leaves the controlled select on its old value.
+    // org's endpoints are deleted, detections detached), so ask first. The
+    // controlled select stays on its old value until then.
     if (row.orgId && next !== row.orgId) {
-      const ok = window.confirm(
-        t("edrProviders.tenantRemapConfirm", {
-          tenant: row.vendorTenantName ?? row.vendorTenantId,
-          from: row.orgName ?? orgName(row.orgId),
-          to: next ? orgName(next) : t("edrProviders.keepUnmapped"),
-        }),
-      );
-      if (!ok) return;
+      setRemap(questionFor(row, row.orgId, next));
+      return;
     }
-    void handleMap(row.id, next);
+    void handleMap(row.id, tenantName(row), row.orgId, next);
   };
+
+  const list = useSortedPages({
+    rows: data?.rows ?? NONE,
+    testId: `edr-tenants-${connectionId}`,
+    // Every connection has a list of its own, so the address holds none of them.
+    inAddress: false,
+    valueOf: {
+      tenant: tenantName,
+      endpoints: (row) => row.endpointCount ?? 0,
+      detections: (row) => row.openDetectionCount ?? 0,
+      synced: (row) => (row.lastDetectionSyncAt ? Date.parse(row.lastDetectionSyncAt) : null),
+      org: (row) => (row.orgId ? (row.orgName ?? orgName(row.orgId)) : null),
+      // The word in the cell; tenants nobody decided on stand last.
+      status: (row) => (row.mappingSource ? t(/* i18n-dynamic */ `edrProviders.mappingSource.${row.mappingSource}`) : null),
+    },
+  });
 
   return (
     <div data-testid={`edr-mapping-${connectionId}`} className="mt-6 rounded-lg border bg-card p-5 shadow-xs">
@@ -134,20 +242,21 @@ export default function EdrTenantMapping({
               {t("edrProviders.mappingEmpty")}
             </p>
           ) : (
+            <>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[820px] text-sm">
                 <thead>
-                  <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
-                    <th className="pb-2 pr-4">{t("edrProviders.vendorTenant")}</th>
-                    <th className="pb-2 pr-4">{t("edrProviders.endpoints")}</th>
-                    <th className="pb-2 pr-4">{t("edrProviders.openDetections")}</th>
-                    <th className="pb-2 pr-4">{t("edrProviders.lastDetectionSync")}</th>
-                    <th className="pb-2 pr-4">{t("common:labels.organization")}</th>
-                    <th className="pb-2">{t("common:labels.status")}</th>
+                  <tr className="border-b text-left text-xs text-muted-foreground">
+                    <SortableTh {...list.column("tenant", t("edrProviders.vendorTenant"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("endpoints", t("edrProviders.endpoints"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("detections", t("edrProviders.openDetections"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("synced", t("edrProviders.lastDetectionSync"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("org", t("common:labels.organization"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("status", t("common:labels.status"))} className="px-0 pb-2 pt-0" />
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.map((row) => {
+                  {list.pageRows.map((row) => {
                     const suggestion = data.suggestions.find((s) => s.tenantId === row.id);
                     const showSuggestion = canManage && !!suggestion && !row.orgId;
                     return (
@@ -189,7 +298,7 @@ export default function EdrTenantMapping({
                             <div className="flex flex-col gap-2">
                               <select
                                 data-testid={`edr-tenant-select-${row.id}`}
-                                aria-label={t("common:labels.organization")}
+                                aria-label={`${t("common:labels.organization")}: ${tenantName(row)}`}
                                 value={row.orgId ?? (row.mappingSource === "manual_unmapped" ? UNMAPPED : "")}
                                 onChange={(e) => onSelect(row, e.target.value)}
                                 disabled={saving[row.id]}
@@ -218,7 +327,7 @@ export default function EdrTenantMapping({
                                     type="button"
                                     data-testid={`edr-tenant-apply-${row.id}`}
                                     disabled={saving[row.id]}
-                                    onClick={() => void handleMap(row.id, suggestion.orgId)}
+                                    onClick={() => void handleMap(row.id, tenantName(row), row.orgId, suggestion.orgId)}
                                     className="rounded-md border px-2 py-1 text-xs font-medium disabled:opacity-50"
                                   >
                                     {t("common:actions.apply")}
@@ -226,10 +335,10 @@ export default function EdrTenantMapping({
                                 </div>
                               )}
                             </div>
+                          ) : row.orgId ? (
+                            <EntityLink kind="org" id={opens.org ? row.orgId : ""} name={row.orgName ?? orgName(row.orgId)} tone="muted" />
                           ) : (
-                            <span className="text-muted-foreground">
-                              {row.orgId ? (row.orgName ?? orgName(row.orgId)) : t("edrProviders.keepUnmapped")}
-                            </span>
+                            <span className="text-muted-foreground">{t("edrProviders.keepUnmapped")}</span>
                           )}
                         </td>
                         <td className="py-3">
@@ -257,8 +366,31 @@ export default function EdrTenantMapping({
                 </tbody>
               </table>
             </div>
+            {list.pager && <ListPager {...list.pager} />}
+            </>
           )}
         </>
+      )}
+
+      {remap && (
+        <ConfirmDialog
+          open
+          onClose={() => { if (!saving[remap.tenantId]) setRemap(null); }}
+          onConfirm={() => void handleMap(remap.tenantId, remap.tenant, remap.fromOrgId, remap.orgId)}
+          title={t("edrProviders.tenantRemapTitle", { tenant: remap.tenant })}
+          message={remap.orgId
+            ? t("edrProviders.tenantRemapConfirm", { tenant: remap.tenant, from: remap.from, to: remap.to })
+            : t("edrProviders.tenantUnmapConfirm", { tenant: remap.tenant, from: remap.from })}
+          confirmLabel={t("edrProviders.tenantRemapAction")}
+          isLoading={saving[remap.tenantId]}
+          confirmTestId="edr-tenant-remap-confirm"
+        >
+          {remap.changed && (
+            <p role="alert" className="mt-3 text-sm font-medium text-warning-strong">
+              {t("edrProviders.tenantRemapChanged", { tenant: remap.tenant })}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
     </div>
   );

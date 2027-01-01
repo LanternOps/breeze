@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../db', () => ({
   db: {
+    execute: vi.fn(async () => []),
     select: vi.fn(() => ({
       from: () => ({
         where: () => Object.assign(Promise.resolve(h.existingVersion ? [h.existingVersion] : []), { limit: async () => [] }),

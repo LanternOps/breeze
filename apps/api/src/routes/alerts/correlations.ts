@@ -4,7 +4,7 @@ import { isDeviceOwned } from '../../services/alertOwner';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, desc, eq, gte, inArray, or, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 import { db, withDbTransaction } from '../../db';
 import { alertCorrelationGroups, alertCorrelationMembers, alertCorrelations, alerts, devices, mlFeedbackEvents } from '../../db/schema';
@@ -167,14 +167,26 @@ export async function getAccessibleAlert(alertId: string, auth: AuthContext): Pr
   return alert;
 }
 
-async function listAccessibleAlerts(auth: AuthContext): Promise<AlertRow[]> {
+/** Binds the whole list as one parameter; `inArray` binds one per id and the driver allows 65,533. */
+const idIn = (column: AnyColumn, ids: string[]): SQL => sql`${column} = ANY(${sql.param(ids)}::uuid[])`;
+
+/** The caller's alerts that take part in a correlation link; an alert without one cannot form a group. */
+async function listAccessibleLinkedAlerts(auth: AuthContext): Promise<AlertRow[]> {
   const orgConditions = orgConditionsForAuth(auth);
   if (orgConditions === null) {
     return [];
   }
-  const rows = orgConditions.length === 0
-    ? await db.select().from(alerts)
-    : await db.select().from(alerts).where(and(...orgConditions));
+  const links = await db
+    .select({ parentAlertId: alertCorrelations.parentAlertId, childAlertId: alertCorrelations.childAlertId })
+    .from(alertCorrelations)
+    .innerJoin(alerts, eq(alerts.id, alertCorrelations.parentAlertId))
+    .where(and(...orgConditions));
+  const linkedIds = [...new Set(links.flatMap((link) => [link.parentAlertId, link.childAlertId]))];
+  if (linkedIds.length === 0) {
+    return [];
+  }
+  // The org condition is repeated: a link's child is not covered by the join above.
+  const rows = await db.select().from(alerts).where(and(...orgConditions, idIn(alerts.id, linkedIds)));
   // Site axis (RLS does NOT enforce it): drop alerts on out-of-site devices so
   // correlation grouping/listing/evaluation never expose another site's alerts.
   return filterAlertsBySiteScope(auth, rows);
@@ -233,7 +245,7 @@ function correlationTypeForUi(link: CorrelationRow): 'causal' | 'symptom' | 'dup
 }
 
 export async function buildCorrelationGroups(auth: AuthContext): Promise<CorrelationGroupForUi[]> {
-  const orgAlerts = await listAccessibleAlerts(auth);
+  const orgAlerts = await listAccessibleLinkedAlerts(auth);
   const orgAlertIds = orgAlerts.map((alert) => alert.id);
   if (orgAlertIds.length === 0) {
     return [];
@@ -257,8 +269,8 @@ export async function buildCorrelationGroups(auth: AuthContext): Promise<Correla
     .from(alertCorrelations)
     .where(
       and(
-        inArray(alertCorrelations.parentAlertId, orgAlertIds),
-        inArray(alertCorrelations.childAlertId, orgAlertIds)
+        idIn(alertCorrelations.parentAlertId, orgAlertIds),
+        idIn(alertCorrelations.childAlertId, orgAlertIds)
       )
     )
     .orderBy(desc(alertCorrelations.createdAt));

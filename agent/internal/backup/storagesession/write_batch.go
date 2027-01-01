@@ -6,11 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -330,7 +330,7 @@ func (p *WriteProvider) plannedUploadsAfter(ctx context.Context, key, tier strin
 		if !p.ownsKey(e.Key) {
 			continue
 		}
-		info, err := os.Stat(e.LocalPath)
+		info, err := literalpath.Stat(e.LocalPath)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > p.singlePutMax {
 			continue
 		}
@@ -359,7 +359,7 @@ func (p *WriteProvider) plannedUploadsAfter(ctx context.Context, key, tier strin
 			if !claimed {
 				continue
 			}
-			f, err := os.Open(e.LocalPath)
+			f, err := literalpath.Open(e.LocalPath)
 			if err != nil {
 				continue
 			}

@@ -105,7 +105,9 @@ import {
   getFirstPartyCoverageForDevices,
   getProviderAttentionItems,
   getProviderCoverageForDevices,
+  BACKUP_HEALTH_SUMMARY_MAX_ROWS,
   listBackupHealthRows,
+  listOrderedBackupHealth,
   summarizeBackupHealth,
 } from './backupHealthReadModel';
 import { decodeBackupHealthCursor } from './backupHealthCursor';
@@ -531,6 +533,30 @@ describe('summarizeBackupHealth', () => {
     const summary = await summarizeBackupHealth({ orgIds: [] });
     expect(summary.endpoints).toEqual({ total: 0, covered: 0, uncovered: 0 });
     expect(selectMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('listOrderedBackupHealth', () => {
+  const page = { by: { sort: 'errors' as const, order: 'desc' as const }, after: null, limit: 5 };
+  const atTheLimit = (of: (id: string) => object) => Array.from({ length: BACKUP_HEALTH_SUMMARY_MAX_ROWS }, (_, i) =>
+    of(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)) as unknown[];
+
+  it.each([
+    ['Breeze', () => [atTheLimit((deviceId) => breezeRow({ deviceId })), []]],
+    ['provider', () => [[], atTheLimit((id) => providerRow({ id }))]],
+  ])('orders nothing when the %s rows reach the limit of one read: others may be behind it', async (_, legs) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    queue(...legs());
+    const answer = await listOrderedBackupHealth({ orgIds: [ORG_A] }, { now: NOW }, page);
+    queue(...legs());
+    expect(answer).toEqual({ complete: false, summary: await summarizeBackupHealth({ orgIds: [ORG_A] }, { now: NOW }) });
+    warn.mockRestore();
+  });
+
+  it('orders the rows one below the limit', async () => {
+    queue([], atTheLimit((id) => providerRow({ id })).slice(1), [], []);
+    const answer = await listOrderedBackupHealth({ orgIds: [ORG_A] }, { now: NOW }, page);
+    expect(answer).toMatchObject({ complete: true, nextCursor: expect.any(String) });
   });
 });
 

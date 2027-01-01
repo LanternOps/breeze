@@ -12,19 +12,20 @@
  * DNS and the socket layer are stubbed.
  */
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import https from 'node:https';
 import { EventEmitter } from 'node:events';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({ db: {}, assertOutsideHeldDbContext: vi.fn() }));
 
 import {
   fetchVerifiedGithubReleaseArtifact,
-  verifyGithubReleaseArtifactBuffer,
+  verifyGithubReleaseArtifactFile,
 } from './releaseArtifactManifest';
 import { requiredPlatformTrustFor } from './releaseAssetTrust';
 import {
@@ -154,10 +155,15 @@ const MANIFEST_URL =
   'https://github.com/LanternOps/breeze/releases/download/v1.2.3/release-artifact-manifest.json';
 const SIGNATURE_URL = `${MANIFEST_URL}.ed25519`;
 
-function verifyAsset(asset: Buffer) {
-  return verifyGithubReleaseArtifactBuffer({
+const assetDir = mkdtempSync(join(tmpdir(), 'breeze-manifest-test-'));
+afterAll(() => rmSync(assetDir, { recursive: true, force: true }));
+
+async function verifyAsset(asset: Buffer) {
+  const assetPath = join(assetDir, 'breeze-agent.msi');
+  writeFileSync(assetPath, asset);
+  return verifyGithubReleaseArtifactFile({
     assetName: 'breeze-agent.msi',
-    assetBuffer: asset,
+    assetPath,
     manifestUrl: MANIFEST_URL,
     signatureUrl: SIGNATURE_URL,
     expectedRepository: 'lanternops/breeze',
@@ -165,7 +171,7 @@ function verifyAsset(asset: Buffer) {
   });
 }
 
-describe('verifyGithubReleaseArtifactBuffer — GitHub manifest redirects', () => {
+describe('verifyGithubReleaseArtifactFile — GitHub manifest redirects', () => {
   const originalEnv = process.env;
   let restoreRequests: (() => void) | undefined;
 

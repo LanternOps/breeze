@@ -30,7 +30,9 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { pgErrorCode } from '../utils/pgErrors';
 import { assertCodeHandoffAllowed, ConfigPolicyCodeAuthoringError, type ConfigPolicyCodeAuthority } from './configPolicyCodeAuthoring';
 import { assertPamInEffectChangeAuthorized, PamLinkWriteError } from './configPolicyPamLink';
-import { configPolicyAssignments, contracts, contractLines, deviceGroups, deviceGroupMemberships, groupMembershipLog, organizations, quotes, quoteLines } from '../db/schema';
+import { lockConfigPolicies } from './configPolicyRowLock';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
+import { configPolicyAssignments, configurationPolicies, contracts, contractLines, deviceGroups, deviceGroupMemberships, groupMembershipLog, organizations, quotes, quoteLines } from '../db/schema';
 
 export type DeviceGroupDeleteCode = 'NOT_FOUND' | 'HAS_CHILDREN' | 'BILLED_BY_CONTRACTS' | 'QUOTED_BY_QUOTES' | 'HAS_OTHER_ASSIGNMENTS';
 
@@ -110,7 +112,14 @@ export async function deleteDeviceGroup(
       .for('update');
     if (!group) throw new DeviceGroupDeleteError('NOT_FOUND', 'Group not found');
 
+    const assignmentsOnGroup = and(
+      eq(configPolicyAssignments.level, 'device_group'),
+      eq(configPolicyAssignments.targetId, groupId),
+    );
     if ('partnerId' in owner) {
+      // Written below, so taken before the export lock, as an edit of a policy does.
+      const assigned = await tx.select({ id: configPolicyAssignments.configPolicyId }).from(configPolicyAssignments).where(assignmentsOnGroup);
+      await lockConfigPolicies(tx, assigned.map((a) => a.id));
       // The assignment export trigger touches ALL partner orgs, including
       // suspended, Quick Support and holding orgs. UNION deduplicates; ordering
       // is shared with every other export-lock caller. Do not use the restricted
@@ -149,10 +158,6 @@ export async function deleteDeviceGroup(
       .from(deviceGroupMemberships).where(eq(deviceGroupMemberships.groupId, groupId));
     // Clear polymorphic assignments before group deletion; log rows have a
     // non-cascading group FK. All deletes follow the complete export pre-lock.
-    const assignmentsOnGroup = and(
-      eq(configPolicyAssignments.level, 'device_group'),
-      eq(configPolicyAssignments.targetId, groupId),
-    );
     // The assignments go first and the members last, so what the members follow
     // from now on is judged without any assignment on this group.
     const removed = await tx.delete(configPolicyAssignments).where(assignmentsOnGroup).returning({
@@ -178,6 +183,13 @@ export async function deleteDeviceGroup(
     for (const { configPolicyId, ...scope } of removed) {
       await assertPamInEffectChangeAuthorized(tx, configPolicyId, options.codeAuthority);
       await assertCodeHandoffAllowed(tx, configPolicyId, { scopes: [scope] }, options.codeAuthority);
+      schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
+    }
+    if ('partnerId' in owner && removed.length > 0) {
+      // The clock that the schedule look-backs read (services/scheduleLookback.ts)
+      // does not see an assignment on a group of the whole partner.
+      await tx.update(configurationPolicies).set({ updatedAt: new Date() })
+        .where(inArray(configurationPolicies.id, [...new Set(removed.map((a) => a.configPolicyId))]));
     }
     await tx.delete(groupMembershipLog).where(eq(groupMembershipLog.groupId, groupId));
     await tx.delete(deviceGroupMemberships).where(eq(deviceGroupMemberships.groupId, groupId));

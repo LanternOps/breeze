@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListQuery, DeviceSummary, FilterCondition, FilterConditionGroup, GroupAdmissionState } from '@breeze/shared';
 
 import '../../../lib/i18n';
+import { navigateTo } from '../../../lib/navigation';
 import { orgSwitchKeptHash } from '../../../lib/orgSwitch';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -796,6 +797,44 @@ describe('DeviceListView: review list of a partner-wide group', () => {
     expect(server.queries.some(admissionOf)).toBe(false);
     await waitFor(() => expect(orgSwitchKeptHash()).toContain('admission=proposed'));
     mounted.unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('the note switches to all organizations and stays on the group and its filter (#14154)', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    function Page() {
+      const orgId = useOrgStore((s) => s.currentOrgId);
+      return view([PARTNER_GROUP], { context: orgId ? { scope: 'org', orgId } : ALL });
+    }
+    openGroup('&admission=proposed');
+    serve();
+    const group = parseListHash(window.location.hash).filter;
+    // As the router does: the page swaps in under its bare address.
+    vi.mocked(navigateTo).mockImplementationOnce(async (url) => {
+      window.history.replaceState(null, '', url);
+      document.dispatchEvent(new Event('astro:after-swap'));
+      return 'soft';
+    });
+    render(<Page />);
+    fireEvent.click(await screen.findByTestId('admission-select-all-orgs-switch'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices', { replace: true }));
+    expect(useOrgStore.getState().allOrgs).toBe(true);
+    await waitFor(() => expect(window.location.hash).toContain('admission=proposed'));
+    expect(parseListHash(window.location.hash).filter).toEqual(group);
+    expect(await screen.findByTestId('admission-filter-proposed')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a switch to one organization keeps a partner-wide group, not a group of an organization', async () => {
+    serve();
+    openGroup(`&admission=proposed&admissionOrg=${ORG_B}`);
+    const partner = renderView([PARTNER_GROUP]);
+    await waitFor(() => expect(orgSwitchKeptHash()).toContain('admission=proposed'));
+    expect(parseListHash(`#${orgSwitchKeptHash()}`).filter).toEqual(groupReference(GROUP));
+    expect(orgSwitchKeptHash()).not.toContain('admissionOrg');
+    partner.unmount();
+    openGroup('&admission=proposed');
+    renderView([ORG_GROUP]);
+    await reviewed(2);
     expect(orgSwitchKeptHash()).toBeNull();
   });
 

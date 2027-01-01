@@ -1,4 +1,4 @@
-import type { AiOperatorTaskState, AiOperatorWaitReason } from '@breeze/shared';
+import { AI_OPERATOR_WAIT_REASONS, type AiOperatorTaskState, type AiOperatorWaitReason } from '@breeze/shared';
 
 type Translator = (key: string) => string;
 
@@ -57,6 +57,28 @@ export function waitReasonLabel(t: Translator, reason: AiOperatorWaitReason): st
     case 'verification_window': return t('aiOperator:operatorTaskDetail.waitReason.verificationWindow');
     default: return reason;
   }
+}
+
+/** The choices of the "Waiting for" filter: the reasons a person must act on as one, then each reason. */
+export const WAITING_CHOICES = ['person', ...AI_OPERATOR_WAIT_REASONS] as const;
+export type WaitingChoice = (typeof WAITING_CHOICES)[number];
+
+/**
+ * How the list is asked for a choice. What a person must act on (a request to
+ * approve, a question to answer) is the server's to say: a task waits for
+ * `information` from its own agent run as well.
+ */
+export function waitingQuery(choice: WaitingChoice): [key: string, value: string] {
+  return choice === 'person' ? ['needsPerson', 'true'] : ['waitReason', choice];
+}
+
+export function waitingChoiceLabel(t: Translator, choice: WaitingChoice): string {
+  return choice === 'person' ? t('aiOperator:taskList.waitingPerson') : waitingForLabel(t, choice);
+}
+
+/** "Waiting for: Approval", in a row of the list and in its filter. */
+export function waitingForLabel(t: Translator, reason: AiOperatorWaitReason): string {
+  return `${t('aiOperator:operatorTaskDetail.waitReason.label')}: ${waitReasonLabel(t, reason)}`;
 }
 
 /**

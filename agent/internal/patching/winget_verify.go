@@ -95,7 +95,7 @@ func (p *SystemWingetProvider) ReadPackage(id string) PackageRead {
 // the Version and Available offsets are shifted by the same amount. Id and
 // version cells are ASCII.
 func parseSinglePackageRow(output, id string) (name, installed, available string, ok bool) {
-	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	lines := strings.Split(visibleWingetLines(output), "\n")
 	sep := -1
 	for i, line := range lines {
 		if isSeparatorLine(line) {

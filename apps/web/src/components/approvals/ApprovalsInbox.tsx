@@ -12,6 +12,7 @@ import {
   type AiApprovalScope,
   type ApprovalBatchScope,
 } from '@breeze/shared';
+import { useOrgScope } from '@/hooks/useOrgScope';
 import { useEventStream } from '@/hooks/useEventStream';
 import {
   CeremonyError,
@@ -37,6 +38,8 @@ import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
 import { ActionError, runAction } from '@/lib/runAction';
+import { formatDateTime, formatRelativeTime as formatAge } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { formatRelativeTime } from '@/lib/utils';
 import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useAiAgentsPolicyDecideGate } from '../../stores/featuresStore';
@@ -59,6 +62,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
 import { ErrorState } from '../shared/states/ErrorState';
 import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
 import { showToast } from '../shared/Toast';
 import {
   buildCrossOrgGroups,
@@ -80,6 +84,7 @@ import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './D
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
 import ApprovalDeviceList from './ApprovalDeviceList';
 import { riskClass } from './riskClass';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
 /** WS is only a nudge; polling is the guarantee. useEventStream gives up
@@ -585,6 +590,13 @@ export default function ApprovalsInbox() {
   // `decideGroup` bumps the version whenever it touches `totalCount` itself,
   // discarding any such stale response in flight.
   const countVersionRef = useRef(0);
+  // When the rows on screen were read, and whether a refresh has failed since:
+  // they stay, and the page says how old they are.
+  const [readAt, setReadAt] = useState<number | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  // The list is of every organization the user decides for, whatever the
+  // header names (`/approvals/pending` takes none), and says so.
+  const orgScope = useOrgScope();
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
   // Org filter and text search are client-side over whatever pages are
@@ -703,12 +715,15 @@ export default function ApprovalsInbox() {
       }
       setLoadMoreError(false);
       setLoadError(false);
+      setRefreshFailed(false);
+      setReadAt(Date.now());
     } catch {
       if (version !== listVersionRef.current) return;
       // A failed silent refresh keeps the list the user already has instead of
       // blanking it to the error card — unless there is nothing on screen, in
       // which case repeated failure must still surface.
       if (!silent || approvalsRef.current.length === 0) setLoadError(true);
+      else setRefreshFailed(true);
     } finally {
       // A read that overtook a visible one also ends its loading state.
       if (version === listVersionRef.current) {
@@ -1318,6 +1333,7 @@ export default function ApprovalsInbox() {
    * promote after a successful approve must say so explicitly (the card is
    * already decided) rather than read as "the whole action failed".
    */
+  const notePressed = useDialogReturnFocus(alwaysAllowTarget !== null, alwaysAllowTarget !== null);
   const confirmAlwaysAllow = async () => {
     const target = alwaysAllowTarget;
     if (!target || alwaysAllowBusy) return;
@@ -1360,7 +1376,9 @@ export default function ApprovalsInbox() {
       }
 
       forgetCode(target.approval.id);
-      await loadApprovals({ silent: true, withCount: true });
+      // Decided either way: the card goes at once, and the list is read behind it.
+      removeApprovals(new Set([target.approval.id]));
+      void loadApprovals({ silent: true, withCount: true });
 
       // The approve was refused (already shown as an error) and the request
       // denied, so there is nothing to always allow.
@@ -1404,7 +1422,12 @@ export default function ApprovalsInbox() {
       const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
       else setDecisionError(target.approval.id, kind);
-      if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
+      if (kind !== null && STALE_LIST_KINDS.has(kind)) {
+        // The card says what happened, and its buttons wait for the read; the question does not.
+        setAlwaysAllowBusy(false);
+        setAlwaysAllowTarget(null);
+        await loadApprovals({ silent: true, withCount: true });
+      }
     } finally {
       setAlwaysAllowBusy(false);
       setAlwaysAllowTarget(null);
@@ -1970,13 +1993,17 @@ export default function ApprovalsInbox() {
     visibleRows,
     crossOrgDriftedIds.size === 0 ? driftedIds : new Set([...driftedIds, ...crossOrgDriftedIds]),
   );
+  // Rows are searched and filtered here, so only the loaded ones are.
+  const moreWaiting = nextCursor !== null;
+  const loadedCount = formatNumber(approvals.length);
+  const headerOrg = orgScope.scope === 'org' ? orgScope.org : null;
   const clearFilters = () => {
     setOrgFilter('');
     setSearchQuery('');
   };
 
   return (
-    <div className="space-y-6" data-testid="approvals-inbox">
+    <div className="space-y-6" data-testid="approvals-inbox" onClickCapture={notePressed}>
       <PageHeader
         testId="approvals-page-header"
         icon={<ShieldCheck className="h-5 w-5" aria-hidden="true" />}
@@ -2040,7 +2067,7 @@ export default function ApprovalsInbox() {
           )}
           {intentStatus.expiresAt && (
             <p className="text-muted-foreground">
-              {new Date(intentStatus.expiresAt).toLocaleString()}
+              {formatDateTime(intentStatus.expiresAt)}
             </p>
           )}
           {intentStatus.status === 'pending_approval' && (
@@ -2063,6 +2090,35 @@ export default function ApprovalsInbox() {
         </section>
       )}
 
+      {refreshFailed && !loading && !loadError && readAt !== null && (
+        <ReadFailed
+          variant="warning"
+          message={t('refreshFailed', { when: formatAge(readAt) })}
+          onRetry={() => loadApprovals({ silent: true, withCount: true })}
+          testId="approvals-stale"
+          retryTestId="approvals-stale-retry"
+        />
+      )}
+
+      {headerOrg && !loading && !loadError && approvals.length > 0 && orgFilter === '' && (
+        <p className="text-sm text-muted-foreground" data-testid="approvals-all-organizations">
+          {t('filters.everyOrganization', { name: headerOrg.name })}{' '}
+          {orgOptions.some((option) => option.key === headerOrg.id) && (
+            <button
+              type="button"
+              onClick={() => {
+                setOrgFilter(headerOrg.id);
+                // This line goes away; the filter that was set is the place to go on.
+                document.getElementById('approvals-filter-org')?.focus();
+              }}
+              className="font-medium underline underline-offset-4 hover:text-foreground"
+            >
+              {t('filters.onlyOrganization', { name: headerOrg.name })}
+            </button>
+          )}
+        </p>
+      )}
+
       {!loadError && (reordering || (!loading && approvals.length > 0)) && (
         <div
           className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
@@ -2079,10 +2135,14 @@ export default function ApprovalsInbox() {
               className="h-9 max-w-full rounded-lg border bg-background px-2 text-sm"
               data-testid="approvals-filter-org"
             >
-              <option value="">{t('filters.allOrganizations', { count: approvals.length })}</option>
+              <option value="">{moreWaiting
+                ? t('filters.allOrganizationsLoaded', { formatted: loadedCount })
+                : t('filters.allOrganizations', { count: approvals.length })}</option>
               {orgOptions.map((option) => (
                 <option key={option.key} value={option.key}>
-                  {t('filters.orgOption', { name: option.name, count: option.count })}
+                  {moreWaiting
+                    ? t('filters.orgOptionLoaded', { name: option.name, formatted: formatNumber(option.count) })
+                    : t('filters.orgOption', { name: option.name, count: option.count })}
                 </option>
               ))}
             </select>
@@ -2152,6 +2212,11 @@ export default function ApprovalsInbox() {
                 shown: filteredApprovals.length,
                 loaded: approvals.length,
               })}
+              {moreWaiting && (
+                <span className="block" data-testid="approvals-loaded-only">
+                  {t('filters.loadedOnly', { loaded: loadedCount })}
+                </span>
+              )}
             </p>
           )}
         </div>
@@ -2218,7 +2283,9 @@ export default function ApprovalsInbox() {
           testId="approvals-filtered-empty"
           icon={<Search className="h-7 w-7" />}
           title={t('filters.noMatches.title')}
-          description={t('filters.noMatches.description')}
+          description={moreWaiting
+            ? t('filters.noMatches.descriptionLoaded', { loaded: loadedCount })
+            : t('filters.noMatches.description')}
           action={
             <button
               type="button"

@@ -255,7 +255,8 @@ describe('DeviceListView page filter fields', () => {
     // Control: a catalog field's chip is previewed here.
     fireEvent.click(screen.getByTestId('filter-more-button'));
     fireEvent.click(screen.getByTestId('filter-add-field-daysSinceLastSeen'));
-    fireEvent.click(screen.getByTestId('filter-chip-daysSinceLastSeen'));
+    // The first chip's editor is still open: the new one is the last.
+    fireEvent.change(screen.getAllByTestId('value-number-input').at(-1)!, { target: { value: '7' } });
     await waitFor(() => expect(server.calls.some((c) => c.url === '/filters/preview')).toBe(true), { timeout: 4_000 });
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     const save = await screen.findByTestId('device-group-menu-save-as-group');

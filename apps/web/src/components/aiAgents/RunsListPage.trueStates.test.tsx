@@ -1,22 +1,23 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) =>
-    selector({ currentOrgId: 'org-1', allOrgs: false, organizations: [], organizationsLoaded: true }),
+    selector({ currentOrgId: '0a000000-0000-4000-8000-000000000001', allOrgs: false, organizations: [], organizationsLoaded: true }),
 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));
 
 import RunsListPage from './RunsListPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { addFilter } from './runFilterTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
   ({ ok: status < 300, status, json: async () => payload }) as unknown as Response;
 
 const run = (n: number, status = 'completed') => ({
-  schemaVersion: 1, id: `run-${String(n).padStart(3, '0')}`, agentId: 'a1', agentName: 'Triage', orgId: 'org-1',
+  schemaVersion: 1, id: `run-${String(n).padStart(3, '0')}`, agentId: 'a0000000-0000-4000-8000-000000000001', agentName: 'Triage', orgId: '0a000000-0000-4000-8000-000000000001',
   orgName: 'Example Org', deviceId: 'd1', status, triggerKind: 'alert', profile: 'full', runVerdict: null,
   queuedAt: new Date(Date.UTC(2026, 7, 20, 0, n)).toISOString(), startedAt: new Date(Date.UTC(2026, 7, 20, 0, n)).toISOString(), finishedAt: null, costCents: 0,
   findingsToReview: 0, summaryExcerpt: null,
@@ -26,7 +27,7 @@ const run = (n: number, status = 'completed') => ({
 let server: Array<ReturnType<typeof run>> = [];
 function serve(url: string): Response {
   const parsed = new URL(url, 'http://local');
-  if (parsed.pathname !== '/ai/agents/runs') return json({ data: [{ id: 'a1', name: 'Triage', kind: 'triage' }] });
+  if (parsed.pathname !== '/ai/agents/runs') return json({ data: [{ id: 'a0000000-0000-4000-8000-000000000001', name: 'Triage', kind: 'triage' }] });
   const q = parsed.searchParams;
   const ordered = [...server].sort((a, b) => b.id.localeCompare(a.id));
   const ids = q.get('ids')?.split(',');
@@ -106,7 +107,7 @@ describe('RunsListPage: the list keeps up with the server', () => {
     server = Array.from({ length: 30 }, (_, i) => run(i + 1, 'running'));
     render(<RunsListPage />);
     await tick(0);
-    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'running' } });
+    addFilter('status', 'running');
     await tick(0);
     server[29] = run(30, 'completed');
     await tick(10_000);

@@ -14,8 +14,14 @@ export interface PromotionRequest {
   id: string;
   threat: string | null | undefined;
   device: string | null | undefined;
-  input: CreateIncidentInput;
+  /** A function is called once the person has confirmed, for what is read only then. */
+  input: CreateIncidentInput | (() => Promise<CreateIncidentInput>);
+  /** After the incident was created, or refused because there is one already: then without an id. */
+  onDone?: (incidentId: string | null) => void;
 }
+
+/** What this page knows of a finding's incident; null for nothing. */
+export type PromotionState = { state: 'sending' } | { state: 'created'; incidentId: string } | { state: 'exists' } | null;
 
 export interface PromotionActionProps {
   /** Built when the button is pressed. */
@@ -32,6 +38,9 @@ export interface PromotionActionProps {
  */
 export function usePromotion(prefix: string): {
   renderAction: (props: PromotionActionProps) => JSX.Element | null;
+  /** Opens the question, for a place that draws its own control: a menu entry. */
+  ask: (request: PromotionRequest) => void;
+  stateOf: (id: string) => PromotionState;
   dialog: JSX.Element | null;
 } {
   const { t } = useTranslation('security');
@@ -44,10 +53,11 @@ export function usePromotion(prefix: string): {
   // The server says that there is an incident, not which one.
   const [conflicts, setConflicts] = useState<ReadonlySet<string>>(new Set());
 
-  const promote = async ({ id, input }: PromotionRequest) => {
+  const promote = async ({ id, input, onDone }: PromotionRequest) => {
     setSending((ids) => new Set(ids).add(id));
+    let incidentId: string | null | undefined;
     try {
-      const incident = await promoteToIncident(input, {
+      const incident = await promoteToIncident(typeof input === 'function' ? await input() : input, {
         errorFallback: t('securityOtherEdr.promoteFailed'),
         suppressErrorToast: (status) => status === 409,
       });
@@ -57,12 +67,27 @@ export function usePromotion(prefix: string): {
         message: t('securityPromotion.created'),
         action: { label: t('securityPromotion.open'), onClick: () => void navigateTo(`/incidents/${incident.id}`) },
       });
+      incidentId = incident.id;
     } catch (err) {
-      if (err instanceof ActionError && err.status === 409) setConflicts((ids) => new Set(ids).add(id));
-      else handleActionError(err, t('securityOtherEdr.promoteFailed'));
+      if (err instanceof ActionError && err.status === 409) {
+        setConflicts((ids) => new Set(ids).add(id));
+        incidentId = null;
+      } else handleActionError(err, t('securityOtherEdr.promoteFailed'));
     } finally {
       setSending((ids) => new Set([...ids].filter((other) => other !== id)));
     }
+    if (incidentId !== undefined) onDone?.(incidentId);
+  };
+
+  const stateOf = (id: string): PromotionState => {
+    const incidentId = created.get(id);
+    if (incidentId) return { state: 'created', incidentId };
+    if (conflicts.has(id)) return { state: 'exists' };
+    return sending.has(id) ? { state: 'sending' } : null;
+  };
+
+  const ask = (request: PromotionRequest) => {
+    if (canPromote && stateOf(request.id) === null) setQuestion(request);
   };
 
   const renderAction = ({ request, id, incidentId }: PromotionActionProps) => {
@@ -130,5 +155,5 @@ export function usePromotion(prefix: string): {
     </ConfirmDialog>
   );
 
-  return { renderAction, dialog };
+  return { renderAction, ask, stateOf, dialog };
 }

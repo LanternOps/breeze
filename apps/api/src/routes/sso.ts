@@ -63,6 +63,7 @@ import { writeRouteAudit } from '../services/auditEvents';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { captureException } from '../services/sentry';
+import { singleLine } from '../services/opsAlerts';
 import { enforceIpAllowlist, IP_NOT_ALLOWED_BODY, isBlocked } from '../services/ipAllowlist';
 import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import { PERMISSIONS, getUserPermissions } from '../services/permissions';
@@ -3061,8 +3062,14 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
   };
 
   if (error) {
+    // The provider's own text goes to the server log only: it is request input,
+    // so it is flattened to one line and capped.
+    console.warn(
+      `[sso/callback] identity provider returned an error: ${singleLine(error)}`
+      + (errorDescription ? ` (${singleLine(errorDescription, 300)})` : ''),
+    );
     clearStateCookie();
-    return c.redirect(`/login?error=sso_error&message=${encodeURIComponent(errorDescription || error)}`);
+    return c.redirect('/login?error=sso_error');
   }
 
   if (!code || !state) {
@@ -3573,7 +3580,6 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
         //
         // userIsMfaProtected THROWS rather than guess when it cannot read the
         // row. Contained here: left to the callback's generic catch it would
-        // put its internal message (with the user id) into a /login URL and
         // drop an already-signed-in user off the profile page. Fail closed
         // like a mint failure — no grant, profile-page error, audited.
         let accountIsProtected: boolean;
@@ -4142,9 +4148,13 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
             status: 'active',
             passwordHash: null // SSO users don't have passwords
           })
+          // An email that is already in use inserts no row and ends at
+          // user_creation_failed below. Any other failed statement throws.
+          .onConflictDoNothing({ target: users.email })
           .returning();
 
         if (!created) {
+          console.warn(`[sso/callback] no user created for provider ${provider.id}: the email is already in use`);
           return null;
         }
 
@@ -4532,7 +4542,7 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
     clearStateCookie();
     return c.redirect(`${redirectPath}#ssoCode=${encodeURIComponent(finalized.tokenExchangeCode)}`);
 
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof SsoLoginFinalizationError) {
       clearStateCookie();
       return c.redirect(error.location);
@@ -4544,7 +4554,8 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
     console.error('SSO callback error:', error);
     captureException(error, c);
     clearStateCookie();
-    return c.redirect(`/login?error=sso_error&message=${encodeURIComponent(error.message || 'Authentication failed')}`);
+    // A fixed code only: the error text stays in the server log.
+    return c.redirect('/login?error=sso_error');
   } finally {
     // Every claimed-but-uncommitted login path releases its short issuance
     // lease, including early redirects before and after the IdP exchange.

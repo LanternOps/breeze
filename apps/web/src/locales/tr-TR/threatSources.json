@@ -1,0 +1,21 @@
+{
+  "lookedAt": "Kaynaklar",
+  "breezeScans": "Breeze taramaları",
+  "stale": "Breeze {{source}} kaynağını en son {{when}} tarihinde okudu. Daha yeni tehditler eksik olabilir.",
+  "neverRead": "Breeze {{source}} kaynağını henüz okumadı. Bu kaynağın tehditleri eksik olabilir.",
+  "disconnected": "{{source}} bağlantısı kesik.",
+  "hidden_one": "{{formatted}} eski bulgu gösterilmiyor.",
+  "hidden_other": "{{formatted}} eski bulgu gösterilmiyor.",
+  "show_one": "Göster.",
+  "show_other": "Göster.",
+  "siteLimited": "Yalnızca bazı siteleri gördüğünüz için cihazı olmayan tehditler size gösterilmiyor.",
+  "none": "Açık tehdit yok",
+  "noneShown": "Gösterilecek açık tehdit yok",
+  "lookedAtList": "Kaynaklar: {{sources}}.",
+  "partial": "Breeze, {{source}} tehditlerinin yalnızca bir kısmını alıyor.",
+  "connectionUnknown": "{{source}} kaynağının bağlı olup olmadığını göremezsiniz.",
+  "syncUnknown": "Breeze'in {{source}} kaynağındaki her şeyi okuyup okumadığını göremezsiniz.",
+  "notKnown": "Bu listenin hangi kaynaklara baktığı bilinmiyor, bu yüzden tehditler eksik olabilir.",
+  "onlyBreeze": "Başka bağlı kaynak yok.",
+  "openIntegrations": "Entegrasyonları aç"
+}

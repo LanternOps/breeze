@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
@@ -21,15 +22,41 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	}
 	stat := r.mountStat
 	if stat == nil {
-		stat = os.Lstat
+		stat = literalpath.Lstat
 	}
-	checks, err := seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, func(path string, cause error) error {
-		live := livePathForVSS(path, r.shadows)
-		r.recordScan(fmt.Errorf("unverified seed mount %s: %w", live, cause))
-		return r.seed.volumeGap(live)
-	})
+	unknown := false
+	if r.seed.state != nil {
+		var err error
+		if unknown, err = stateFileExists(r.seed.state, volumesUnknownFile); err != nil {
+			return nil, err
+		}
+	}
+	checks, err := map[int]seedinventory.RootIdentity(nil), error(seedinventory.ErrTorn)
+	if !unknown {
+		checks, err = seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, func(path string, cause error) error {
+			live := livePathForVSS(path, r.shadows)
+			r.recordScan(fmt.Errorf("unverified seed mount %s: %w", live, cause))
+			return r.seed.volumeGap(live)
+		})
+	}
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return nil, errBackupStopped
+	}
+	if errors.Is(err, seedinventory.ErrTorn) {
+		// Nothing tells whether a volume is missing now. Keep the old copy of
+		// everything that the walk does not find. The damaged list stays, so
+		// that the next slice of this series does the same.
+		file := filepath.Join(r.seed.crashes.dir.Name(), "directories")
+		if unknown {
+			file = filepath.Join(r.seed.state.Name(), volumesUnknownFile)
+		}
+		log.Warn("the volumes of the earlier parts are not known, keeping what this part does not find", "path", file)
+		checks, err = map[int]seedinventory.RootIdentity{}, nil
+		r.seed.reconcile.volumesUnknown, r.seed.reconcile.otherVolume = true, nil
+		for _, path := range paths {
+			// What the walk finds is current, so this is no gap of a changed volume.
+			err = errors.Join(err, r.seed.unknownPath(livePathForVSS(cleanBackupRoot(path), r.shadows)))
+		}
 	}
 	if err != nil || len(checks) == len(paths) || r.base == nil {
 		return checks, err
@@ -72,7 +99,7 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 func (r *streamRun) visitRoots(key string, visit func(int, string) error) error {
 	for i, root := range r.seed.roots {
 		rel, err := r.base.names.relative(root, key)
-		if err == nil && filepath.IsLocal(rel) {
+		if err == nil && seedinventory.LocalPath(rel) {
 			if err := visit(i, rel); err != nil {
 				return err
 			}
@@ -114,7 +141,7 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 			return
 		}
 		for i := range leaves {
-			if rel, err := names.relative(r.seed.roots[i], key); err == nil && rel != "." && filepath.IsLocal(rel) {
+			if rel, err := names.relative(r.seed.roots[i], key); err == nil && rel != "." && seedinventory.LocalPath(rel) {
 				held[i] = true
 			}
 		}
@@ -168,7 +195,7 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 
 // takes reports whether the regular file at path can get into the backup.
 func (r *streamRun) takes(path string, paths []string) bool {
-	info, err := os.Lstat(path)
+	info, err := literalpath.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || !r.walks(path, paths) {
 		return false
 	}
@@ -176,7 +203,7 @@ func (r *streamRun) takes(path string, paths []string) bool {
 	if _, skip := skipBackupDataFile(path, info); skip {
 		return false
 	}
-	f, err := os.Open(path)
+	f, err := literalpath.Open(path)
 	return err == nil && f.Close() == nil
 }
 
@@ -186,7 +213,7 @@ func (r *streamRun) walks(path string, paths []string) bool {
 	return slices.ContainsFunc(paths, func(root string) bool {
 		root = cleanBackupRoot(root)
 		rel, err := filepath.Rel(root, path)
-		if err != nil || !filepath.IsLocal(rel) {
+		if err != nil || !seedinventory.LocalPath(rel) {
 			return false
 		}
 		if rel == "." {
@@ -196,7 +223,7 @@ func (r *streamRun) walks(path string, paths []string) bool {
 			if r.seed.exclude.matches(filepath.ToSlash(rel)) {
 				return false
 			}
-			info, err := os.Lstat(cleanBackupRoot(filepath.Join(root, filepath.Dir(rel))))
+			info, err := literalpath.Lstat(cleanBackupRoot(filepath.Join(root, filepath.Dir(rel))))
 			if err != nil || !info.IsDir() {
 				return false
 			}
@@ -209,14 +236,14 @@ func (r *streamRun) walks(path string, paths []string) bool {
 // the file in place of a folder above it. A link there can lead to a volume
 // that is not available, and ordinary backups hold it beside the content.
 func leafAbove(path string) string {
-	if info, err := os.Lstat(path); err == nil {
+	if info, err := literalpath.Lstat(path); err == nil {
 		if info.IsDir() {
 			return ""
 		}
 		return path
 	}
 	for parent := filepath.Dir(path); parent != path; path, parent = parent, filepath.Dir(parent) {
-		if info, err := os.Lstat(parent); err == nil {
+		if info, err := literalpath.Lstat(parent); err == nil {
 			if info.Mode().IsRegular() {
 				return parent
 			}
@@ -232,11 +259,11 @@ func (r replacedRoots) leaf(path string) bool {
 		if path == leaf || !strings.EqualFold(path, leaf) {
 			return path == leaf
 		}
-		one, err := os.Lstat(path)
+		one, err := literalpath.Lstat(path)
 		if err != nil {
 			return false
 		}
-		two, err := os.Lstat(leaf)
+		two, err := literalpath.Lstat(leaf)
 		return err == nil && os.SameFile(one, two)
 	})
 }
@@ -271,6 +298,8 @@ func bothKindsWarning(name string) string {
 	return fmt.Sprintf("%s was backed up both as a file or link and as a folder. Breeze could not check which one is current and kept both. A restore cannot return both at once. To restore the folder, select the items inside it. Check that the folder around it is available before the next backup.", name)
 }
 
+const volumesUnknownWarning = "Breeze could not check whether a volume in the selected folders was missing. Breeze kept the earlier versions of all files that it did not find. This can include deleted files. Check that all volumes are available before the next backup."
+
 const keptSpellingWarning = "Breeze could not check whether a selected folder is the same folder as in the last complete backup. Breeze kept the earlier versions of files that it did not find. Check that the selected folders are available before the next backup."
 
 // The previous content that a closing backup kept without seeing it in the
@@ -291,6 +320,9 @@ func (r *seedReconcile) keptWarnings() []string {
 	}
 	if n := r.both.more(); n > 0 {
 		kept = append(kept, fmt.Sprintf("The same applies to %d more name(s).", n))
+	}
+	if r.volumesUnknown {
+		kept = append(kept, volumesUnknownWarning)
 	}
 	if len(r.keptSpellings) > 0 {
 		kept = append(kept, keptSpellingWarning)
@@ -361,7 +393,7 @@ func (c *seedCheckpoint) volumeGap(name string) error {
 		c.reconcile.otherVolume = map[string]bool{}
 	}
 	for i, root := range c.roots {
-		if rel, err := c.names.relative(root, c.names.liveKey(name)); err == nil && filepath.IsLocal(rel) {
+		if rel, err := c.names.relative(root, c.names.liveKey(name)); err == nil && seedinventory.LocalPath(rel) {
 			c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] = true
 		}
 	}
@@ -373,7 +405,7 @@ func (c *seedCheckpoint) onOtherVolume(key, label string) bool {
 		return c.reconcile.otherVolume[label]
 	}
 	for i, root := range c.roots {
-		if rel, err := c.names.relative(root, key); err == nil && filepath.IsLocal(rel) && c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] {
+		if rel, err := c.names.relative(root, key); err == nil && seedinventory.LocalPath(rel) && c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] {
 			return true
 		}
 	}
@@ -588,7 +620,9 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ol
 				if l.name == found && l.found {
 					return nil // replaced by its own name
 				}
-				if l.found && l.below(found) && name != exact && (l.gap == "" || !strings.HasPrefix(name, l.gap)) {
+				// Without the volumes, the leaf can be in the place of a mount
+				// point. Then both stay, and the result names them.
+				if !r.volumesUnknown && l.found && l.below(found) && name != exact && (l.gap == "" || !strings.HasPrefix(name, l.gap)) {
 					return nil
 				}
 			}

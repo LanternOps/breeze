@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import type { GraphNode, GraphResponse, PresentationNode } from '@breeze/shared';
 import { isDecommissioned } from './topologyPresentation';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 
-const when = (value: string | null) => value ? new Date(value).toLocaleString() : null;
+const when = (value: string | null) => value ? formatDateTime(value) : null;
 type GroupMember = NonNullable<PresentationNode['group']>['members'][number];
 
 /** Why a member sits in a card it does not report: a cache mapping (#7816), never "verified". */
@@ -55,6 +56,21 @@ export function NodeIdentity({ graph, node, onSelectNode, sharedAddressCount = 0
         <NeighborSeenNote member={member} />
         {member.stale && <span className="block text-xs text-muted-foreground">{t('grouped.staleMembership')}</span>}</li>;
     })}</ul></div>}
+  </div>;
+}
+
+/** Devices only the observers' neighbour caches know (#7842): text rows, never selectable, because there is no node behind them. */
+function CacheOnlyDevices({ cacheOnly }: { cacheOnly: NonNullable<NonNullable<PresentationNode['group']>['cacheOnly']> }) {
+  const { t } = useTranslation('topology');
+  const limited = cacheOnly.coverage === 'limited';
+  return <div data-testid="topology-cache-only"><p className="font-medium">{limited ? t('grouped.cacheOnlyAtLeast', { count: cacheOnly.deviceCount }) : t('grouped.cacheOnly', { count: cacheOnly.deviceCount })}</p>
+    <p className="text-xs text-muted-foreground">{t('grouped.cacheOnlyNote')}</p>
+    {limited && <p className="text-xs text-muted-foreground">{t('grouped.cacheOnlyLimited')}</p>}
+    <ul className="mt-1 max-h-72 space-y-1 overflow-auto">{cacheOnly.rows.map((row) => <li key={row.mac} data-testid="topology-cache-only-row">
+      <span className="break-words">{row.addresses.join(', ')}{row.addressCount > row.addresses.length ? ` ${t('grouped.cacheOnlyMoreAddresses', { count: row.addressCount - row.addresses.length })}` : ''} · {row.mac}</span>
+      <span className="block text-xs text-muted-foreground">{t('grouped.cacheOnlySeenBy', { observer: row.observerLabel, when: when(row.confirmedAt) })}
+        {row.state === 'permanent' ? ` ${t('grouped.neighborState.permanent')}` : row.state === 'unknown' ? ` ${t('grouped.neighborState.unknown')}` : ''}</span></li>)}</ul>
+    {cacheOnly.deviceCount > cacheOnly.rows.length && <p className="mt-1 text-xs text-muted-foreground">{t('grouped.cacheOnlyNotListed', { count: cacheOnly.deviceCount - cacheOnly.rows.length })}</p>}
   </div>;
 }
 
@@ -111,5 +127,6 @@ export function GroupSummary({ graph, group, onSelectNode, siteName }: { graph: 
           {member.stale && <span className="ml-2 text-xs text-muted-foreground">{t('grouped.stale')}</span>}</li>)}</ul>
       {group.memberCount > g.members.length && <p className="mt-1 text-xs text-muted-foreground">{t('grouped.moreOutside', { count: group.memberCount - g.members.length })}</p>}
     </div>
+    {g.cacheOnly && <CacheOnlyDevices cacheOnly={g.cacheOnly} />}
   </div>;
 }

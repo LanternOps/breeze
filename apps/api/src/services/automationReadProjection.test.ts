@@ -28,6 +28,8 @@ function run(id: string) {
     triggerContext: null,
     executionClaimedBy: null,
     executionClaimedAt: null,
+    webhookSignatureDigest: null,
+    webhookEventDigest: null,
     skipReason: null,
     devicesNotAdmitted: null,
     configItemKey: null,
@@ -48,8 +50,8 @@ beforeEach(() => vi.clearAllMocks());
 
 describe('projectAutomationRunsToSites', () => {
   it('keeps the legacy projection and avoids a device query for unrestricted readers', async () => {
-    const original = run(RUN_A);
-    await expect(projectAutomationRunsToSites([original], undefined)).resolves.toEqual([original]);
+    const { webhookSignatureDigest: _signature, webhookEventDigest: _event, ...original } = run(RUN_A);
+    await expect(projectAutomationRunsToSites([run(RUN_A)], undefined)).resolves.toEqual([original]);
     expect(db.select).not.toHaveBeenCalled();
   });
 

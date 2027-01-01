@@ -22,21 +22,25 @@
  *   echo    (org A, site 3): unauthorized Zoom 5, but P covers sites 1 and 2 only → NOT a target (#13950)
  */
 import './setup';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
   configPolicyFeatureLinks,
   configurationPolicies,
+  deviceCommands,
   devices,
   organizations,
   partners,
   sites,
   softwareComplianceStatus,
+  softwareInventory,
   softwarePolicies,
+  softwareRemediationRequests,
   type SoftwarePolicyViolation,
 } from '../../db/schema';
+import { getSoftwareRemediationQueue, processRemediateDevice, scheduleSoftwareRemediation, shutdownSoftwareRemediationWorker } from '../../jobs/softwareRemediationWorker';
 import { queryRemediationPreview } from '../../services/softwarePolicyRemediationPreview';
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -253,5 +257,36 @@ describe('queryRemediationPreview — live Postgres (#3616)', () => {
 
     expect(preview.deviceIds).toEqual([]);
     expect(preview.totalTargetDevices).toBe(0);
+  });
+});
+
+describe('Remediate straight after an Approve (#15436)', () => {
+  afterAll(() => shutdownSoftwareRemediationWorker());
+
+  it('with stored findings from before the approval, the approved title stays', async () => {
+    const f = await seed();
+    // The command leaves an audit entry, which nobody may delete; `./setup` clears the tables before the next test.
+    cleanup.length = 0;
+    await withSystemDbAccessContext(() => db.insert(softwareInventory).values([
+      { deviceId: f.alpha, orgId: f.orgAId, name: 'Zoom', version: '5' },
+      { deviceId: f.alpha, orgId: f.orgAId, name: 'Steam' },
+    ]));
+    // The Approve; no compliance pass follows it, so the findings still name both titles.
+    await withSystemDbAccessContext(() => db.update(softwarePolicies)
+      .set({ rules: { software: [{ name: 'Chrome' }, { name: 'Zoom', permittedOnly: true }] } }).where(eq(softwarePolicies.id, f.policyId)));
+
+    const preview = await withDbAccessContext(orgContext(f.orgAId, f.partnerId), () =>
+      queryRemediationPreview({ policyId: f.policyId, orgCondition: eq(devices.orgId, f.orgAId), siteAllowedDeviceIds: null }));
+    const target = preview.targets.find((entry) => entry.deviceId === f.alpha)!;
+    expect(target.titles).toEqual([{ name: 'Zoom', vendor: null, version: '5' }, { name: 'Steam', vendor: null, version: null }]);
+
+    await scheduleSoftwareRemediation(f.policyId, [f.alpha], { trigger: 'manual', requestedByUserId: null, titles: new Map([[f.alpha, target.titles]]) });
+    await getSoftwareRemediationQueue().obliterate({ force: true });
+    const [order] = await withSystemDbAccessContext(() => db.select().from(softwareRemediationRequests).where(eq(softwareRemediationRequests.deviceId, f.alpha)));
+    await withSystemDbAccessContext(() => processRemediateDevice({
+      type: 'remediate-device', policyId: f.policyId, deviceId: f.alpha, trigger: 'manual', manualRequestId: order!.id,
+    }));
+    const commands = await withSystemDbAccessContext(() => db.select({ payload: deviceCommands.payload }).from(deviceCommands).where(eq(deviceCommands.deviceId, f.alpha)));
+    expect(commands.map(({ payload }) => (payload as { name: string }).name)).toEqual(['Steam']);
   });
 });

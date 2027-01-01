@@ -49,7 +49,7 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
-import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import AlphaBadge from '../shared/AlphaBadge';
 import { isIncomplete } from './snapshotCoverage';
 import type { TFunction } from 'i18next';
@@ -71,6 +71,15 @@ type VssWriter = {
   state?: VssWriterState | null;
 };
 
+/** The space Windows gives the shadow copies of one drive. No `limitBytes` is no limit. */
+type ShadowStorage = {
+  volume: string;
+  storageVolume: string;
+  limitBytes?: number;
+  usedBytes: number;
+  highestUsedBytes: number;
+};
+
 type VssMetadata = {
   writers?: VssWriter[] | null;
   // Requested volumes that got NO shadow copy and were therefore read live —
@@ -78,6 +87,7 @@ type VssMetadata = {
   // value means the run is NOT a clean snapshot even when it reports success.
   unprotectedVolumes?: string[] | null;
   warnings?: string[] | null;
+  shadowStorage?: ShadowStorage[] | string | null;
 } | VssWriter[];
 
 type BackupJob = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
@@ -259,6 +269,13 @@ function getVssStringList(
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
+function getShadowStorage(vssMetadata: VssMetadata | null | undefined): ShadowStorage[] {
+  if (!vssMetadata || Array.isArray(vssMetadata) || !Array.isArray(vssMetadata.shadowStorage)) return [];
+  // The server checks these entries. A row of an older one can hold anything.
+  return vssMetadata.shadowStorage.filter((entry) =>
+    typeof entry?.volume === 'string' && typeof entry.usedBytes === 'number' && typeof entry.highestUsedBytes === 'number');
+}
+
 function normalizeVssState(state: string | null | undefined): keyof typeof vssStateConfig {
   const normalized = state?.toLowerCase?.() ?? 'unknown';
   if (normalized === 'stable' || normalized === 'failed' || normalized === 'waiting') {
@@ -269,9 +286,11 @@ function normalizeVssState(state: string | null | undefined): keyof typeof vssSt
 
 type BackupRead = 'status' | 'jobs' | 'snapshots' | 'series';
 const ALL_READS: readonly BackupRead[] = ['status', 'jobs', 'snapshots', 'series'];
+/** How many of the device's newest jobs the Job History table reads and draws. */
+const JOB_HISTORY_ROWS = 20;
 const readUrl = (name: BackupRead, deviceId: string): string => ({
   status: `/backup/status/${deviceId}`,
-  jobs: `/backup/jobs?deviceId=${deviceId}`,
+  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS}`,
   snapshots: `/backup/snapshots?deviceId=${deviceId}`,
   series: `/backup/seed-series?deviceId=${deviceId}`,
 })[name];
@@ -650,7 +669,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     );
   }
 
-  const recentJobs = jobs.slice(0, 20);
+  const recentJobs = jobs.slice(0, JOB_HISTORY_ROWS);
   const lastJob = status?.lastJob ?? recentJobs[0] ?? null;
   const lastJobStatus = lastJob?.status as BackupJobStatus | undefined;
   const runningPhase = status?.lastJob?.status === 'running' ? phaseWithWait(status.lastJob, t) : null;
@@ -659,6 +678,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const hasVssWarnings = latestVssWriters.some((writer) => normalizeVssState(writer.state) !== 'stable');
   const unprotectedVolumes = getVssStringList(status?.lastJob?.vssMetadata, 'unprotectedVolumes');
   const vssWarnings = getVssStringList(status?.lastJob?.vssMetadata, 'warnings');
+  const shadowStorage = getShadowStorage(status?.lastJob?.vssMetadata);
   // The run's diagnostic text. On a job that did NOT fail this is a degradation
   // note, not an error — and it is the only channel a total VSS failure has,
   // since that outcome produces no vssMetadata at all. This tab used to ignore
@@ -671,6 +691,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const { diagnostic: lastJobDiagnostic, reparseSkipped: lastJobReparseSkipped } =
     splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t, lastJob?.autoRefusal)).warning);
   const lastJobFailed = lastJobStatus === 'failed';
+  const lastJobInterrupted = isInterruptedBackup(lastJob);
   const lastJobCancelled = lastJobStatus === 'cancelled';
   const lastJobSkipped = isSkippedBackupMessage(lastJobStatus ?? '', lastJobDiagnostic);
   const lastFailureCategory = lastJobFailed ? (lastJob?.failureCategory ?? null) : null;
@@ -890,6 +911,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                   const jStatus = job.status as BackupJobStatus;
                   const cfg = jobStatusConfig[jStatus] ?? jobStatusConfig.pending;
                   const Icon = cfg.icon;
+                  const interrupted = isInterruptedBackup(job);
                   const errorCount = job.errorCount ?? 0;
                   const diagnostic = job.errorLog ?? job.warning;
                   const rawJobDiagnostic = splitReparseSkipNotice(
@@ -900,7 +922,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     ? formatSkipReason(rawJobDiagnostic, (iso) => formatTime(iso, effectiveZone))
                     : translateSeedLog(rawJobDiagnostic, t, job.autoRefusal);
                   // A completed job's text is a degradation note, not an error.
-                  const jobDiagnosticSeverity = jobSkipped ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
+                  const jobDiagnosticSeverity = jobSkipped || interrupted ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
                     : jStatus === 'checkpointed' ? 'neutral' : 'error';
                   // #13805: the row names why the run failed — the log's last
                   // line, from the API — not its first characters, which are
@@ -923,11 +945,11 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                           data-testid="device-backup-job-status"
                           className={cn(
                             'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-                            cfg.className
+                            interrupted ? INTERRUPTED_STATUS_CLASS : cfg.className
                           )}
                         >
                           <Icon className="h-3 w-3" />
-                          {statusLabel(jStatus, job)}
+                          {interrupted ? t('backupJobList.interrupted') : statusLabel(jStatus, job)}
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
@@ -1025,20 +1047,22 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         <div
           className={cn(
             'flex items-start gap-2 rounded-lg border p-4 text-sm',
-            lastJobFailed
+            lastJobFailed && !lastJobInterrupted
               ? 'border-destructive/40 bg-destructive/10 text-destructive-ink'
-              : lastJobCancelled
+              : lastJobCancelled || lastJobInterrupted
                 ? 'border-border bg-muted text-foreground'
                 : 'border-warning/40 bg-warning/10 text-warning-ink'
           )}
           data-testid="backup-last-job-diagnostic"
         >
-          {lastJobCancelled
+          {lastJobCancelled || lastJobInterrupted
             ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
           <div className="min-w-0">
             <p className="font-medium">
-              {lastJobFailed
+              {lastJobInterrupted
+                ? t('failureCause.agent_restarted.label')
+                : lastJobFailed
                 ? lastFailureCategory
                   ? t('deviceBackupTab.lastBackupFailedWithCategory', {
                       category: t(/* i18n-dynamic */ `failureCategory.${lastFailureCategory}.label`),
@@ -1106,6 +1130,27 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                 </li>
               ))}
             </ul>
+          )}
+
+          {shadowStorage.length > 0 && (
+            <div className="mt-4 text-sm">
+              <p className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.shadowSpace')}</p>
+              <ul className="mt-1 space-y-1" data-testid="backup-vss-shadow-space">
+                {shadowStorage.map((space) => {
+                  const drive = space.storageVolume && space.storageVolume !== space.volume
+                    ? t('deviceBackupTab.shadowSpaceDrive', { drive: space.volume, storage: space.storageVolume })
+                    : space.volume;
+                  const sizes = { drive, used: formatBytes(space.usedBytes), highest: formatBytes(space.highestUsedBytes) };
+                  return (
+                    <li key={space.volume} className="break-words">
+                      {typeof space.limitBytes === 'number'
+                        ? t('deviceBackupTab.shadowSpaceLine', { ...sizes, limit: formatBytes(space.limitBytes) })
+                        : t('deviceBackupTab.shadowSpaceLineNoLimit', sizes)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
 
           {latestVssWriters.length > 0 ? (

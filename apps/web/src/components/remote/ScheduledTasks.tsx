@@ -896,7 +896,8 @@ export default function ScheduledTasks({
           ) : (
             <div className="flex-1 overflow-auto">
               <table className="w-full">
-                <thead className="bg-muted/40 sticky top-0">
+                {/* Opaque: the pane's own tint and the band's, on the page background. */}
+                <thead className="sticky top-0 z-10 bg-background bg-linear-to-r from-muted/64 to-muted/64">
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t('common:labels.name')}</th>
                     <th className="px-4 py-3">{t('common:labels.status')}</th>

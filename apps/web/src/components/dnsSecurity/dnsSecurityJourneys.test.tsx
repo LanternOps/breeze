@@ -16,6 +16,7 @@ import DnsSecurityPage from './DnsSecurityPage';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 import { parseDomains } from './dnsView';
 import { answer, deferred, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 const EVENTS = '/dns-security/events';
 const STATS = '/dns-security/stats';
@@ -154,7 +155,7 @@ describe('Events', () => {
 
   it('drops what the server would refuse: an id that is none, and a name that is too long', async () => {
     open(`#events&device=dev-1&integration=int-1&domain=${'a'.repeat(501)}`);
-    expect(await screen.findByText('bad.example')).toBeInTheDocument();
+    expect(await tableScreen.findByText('bad.example')).toBeInTheDocument();
     expect([...urls(EVENTS)[0]!.keys()].sort()).toEqual(['action', 'limit', 'start']);
   });
 
@@ -173,7 +174,7 @@ describe('Events', () => {
     routes[EVENTS] = (url) => answer({ data: url.includes('domain=') ? [] : [event()], pagination: { total: 0 } });
     open('#events&domain=nothing&range=last24h');
     fireEvent.click(await screen.findByTestId('dns-events-no-match-clear-filters'));
-    expect(await screen.findByText('bad.example')).toBeInTheDocument();
+    expect(await tableScreen.findByText('bad.example')).toBeInTheDocument();
     expect(window.location.hash).toBe('#events&range=last24h');
   });
 
@@ -189,12 +190,12 @@ describe('Events', () => {
 
   it('says whose event it is while all organizations are in view, and only then', async () => {
     const page = open('#events');
-    await screen.findByText('bad.example');
+    await tableScreen.findByText('bad.example');
     expect(screen.queryByRole('link', { name: 'Contoso' })).toBeNull();
     page.unmount();
     useOrgStore.setState({ currentOrgId: null, allOrgs: true });
     open('#events');
-    expect(await screen.findByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(await tableScreen.findByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
   });
 });
 
@@ -204,7 +205,7 @@ describe('Allow or block a domain from its event', () => {
   it('a blocked domain: taken off the block list that names it, or added to an allow list of the same integration', async () => {
     routes[POLICIES] = json({ data: [policy(), allowlist, policy({ id: 'pol-3', name: 'Elsewhere', type: 'allowlist', integrationId: 'int-2', domains: [] })] });
     open('#events');
-    fireEvent.click(await screen.findByRole('button', { name: 'Allow bad.example' }));
+    fireEvent.click(await tableScreen.findByRole('button', { name: 'Allow bad.example' }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByLabelText('Remove it from the blocklist “Block list”')).toBeChecked();
     expect(within(dialog).queryByText(/Elsewhere/)).toBeNull();
@@ -218,7 +219,7 @@ describe('Allow or block a domain from its event', () => {
   it('an allowed domain can be blocked', async () => {
     routes[EVENTS] = json({ data: [event({ action: 'allowed', domain: 'seen.example' })], pagination: { total: 1 } });
     open('#events&action=all');
-    fireEvent.click(await screen.findByRole('button', { name: 'Block seen.example' }));
+    fireEvent.click(await tableScreen.findByRole('button', { name: 'Block seen.example' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Block domain' }));
     await waitFor(() => expect(sent('PATCH')).toEqual([[`${POLICIES}/pol-1/domains`, { add: [{ domain: 'seen.example' }] }]]));
   });
@@ -226,7 +227,7 @@ describe('Allow or block a domain from its event', () => {
   it('says that a list names the domain already, not that there is no list', async () => {
     routes[EVENTS] = json({ data: [event({ action: 'allowed' })], pagination: { total: 1 } });
     open('#events&action=all');
-    fireEvent.click(await screen.findByRole('button', { name: 'Block bad.example' }));
+    fireEvent.click(await tableScreen.findByRole('button', { name: 'Block bad.example' }));
     expect(await screen.findByText(/already in “Block list”/)).toBeInTheDocument();
     expect(screen.queryByText(/no active blocklist/)).toBeNull();
   });
@@ -235,7 +236,7 @@ describe('Allow or block a domain from its event', () => {
     routes[POLICIES] = json({ data: [policy(), policy({ id: 'pol-2', name: 'Second', domains: [] })] });
     routes[EVENTS] = json({ data: [event({ action: 'allowed' })], pagination: { total: 1, nextCursor: null } });
     open('#events&action=allowed');
-    fireEvent.click(await screen.findByTestId('dns-event-rule-evt-1'));
+    fireEvent.click(await tableScreen.findByTestId('dns-event-rule-evt-1'));
     expect(await screen.findByRole('radio', { name: /Second/ })).toBeChecked();
     expect(screen.getByText(/already in “Block list”/)).toBeInTheDocument();
   });
@@ -244,14 +245,14 @@ describe('Allow or block a domain from its event', () => {
     const holds = { domains: [{ domain: 'bad.example' }] };
     routes[POLICIES] = json({ data: [policy(), { ...allowlist, ...holds }] });
     const page = open('#events');
-    fireEvent.click(await screen.findByRole('button', { name: 'Allow bad.example' }));
+    fireEvent.click(await tableScreen.findByRole('button', { name: 'Allow bad.example' }));
     expect(await screen.findByLabelText('Remove it from the blocklist “Block list”')).toBeChecked();
     expect(screen.getByText(/already in “Allow list”/)).toBeInTheDocument();
     expect(screen.getByRole('dialog')).not.toHaveTextContent('Events from before');
     page.unmount();
     routes[POLICIES] = json({ data: [{ ...allowlist, ...holds }, { ...allowlist, id: 'pol-3', name: 'Second' }] });
     open('#events');
-    fireEvent.click(await screen.findByRole('button', { name: 'Allow bad.example' }));
+    fireEvent.click(await tableScreen.findByRole('button', { name: 'Allow bad.example' }));
     expect(await screen.findByText(/already in “Allow list”.*Events from before/)).toBeInTheDocument();
   });
 
@@ -259,7 +260,7 @@ describe('Allow or block a domain from its event', () => {
     routes[EVENTS] = json({ data: [event({ action: 'allowed', domain: 'seen.example' })], pagination: { total: 1 } });
     routes[POLICIES] = json({ data: [{ ...allowlist, domains: [{ domain: 'seen.example' }] }, policy()] });
     open('#events&action=all');
-    fireEvent.click(await screen.findByRole('button', { name: 'Block seen.example' }));
+    fireEvent.click(await tableScreen.findByRole('button', { name: 'Block seen.example' }));
     expect(await screen.findByLabelText('Add it to the blocklist “Block list”')).toBeChecked();
     expect(screen.getByRole('dialog')).toHaveTextContent('Another list still names the domain and may decide instead: Allow list');
   });
@@ -267,7 +268,7 @@ describe('Allow or block a domain from its event', () => {
   it('says why it cannot be done when the integration has no such policy, and leads to the policies', async () => {
     routes[POLICIES] = json({ data: [policy({ domains: [] })] });
     open('#events');
-    fireEvent.click(await screen.findByRole('button', { name: 'Allow bad.example' }));
+    fireEvent.click(await tableScreen.findByRole('button', { name: 'Allow bad.example' }));
     expect(await screen.findByText(/no active allowlist/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Allow domain' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Open policies' })).toHaveAttribute('href', '#policies');
@@ -276,7 +277,7 @@ describe('Allow or block a domain from its event', () => {
   it('is not offered without the right to change policies', async () => {
     useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'devices', action: 'read' }] } as unknown as User });
     open('#events');
-    await screen.findByText('bad.example');
+    await tableScreen.findByText('bad.example');
     expect(screen.queryByRole('button', { name: 'Allow bad.example' })).toBeNull();
   });
 });
@@ -442,5 +443,139 @@ describe('Integrations', () => {
 it('a refused list of integrations leaves the events readable', async () => {
   routes[INTEGRATIONS] = refuse;
   open('#events');
-  expect(await screen.findByText('bad.example')).toBeInTheDocument();
+  expect(await tableScreen.findByText('bad.example')).toBeInTheDocument();
+});
+
+describe('Which organizations DNS security covers', () => {
+  const all = (over: object = {}) => useOrgStore.setState({
+    currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizationsFailure: null,
+    organizations: [{ id: 'org-1', name: 'Contoso' }, { id: 'org-2', name: 'Fabrikam' }, { id: 'org-3', name: 'Adventure' }] as Organization[], ...over,
+  });
+  const coverage = () => screen.queryByTestId('dns-coverage');
+
+  it('names the organization of each integration and each policy', async () => {
+    all();
+    const page = open('#integrations');
+    expect(within(await screen.findByRole('table')).getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
+    page.unmount();
+    open('#policies');
+    await screen.findByText('Block list');
+    expect(screen.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('counts the organizations with an integration once each, and lists the ones without, by name', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [integration(), integration({ id: 'int-2', name: 'Second' })] });
+    open('#integrations');
+    await screen.findByText('Second');
+    expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 1 of 3');
+    expect(coverage()).toHaveTextContent('Organizations without an active DNS integration: 2');
+    expect(within(coverage()!).getAllByRole('link', { hidden: true }).map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Adventure', '/organizations/org-3'], ['Fabrikam', '/organizations/org-2'],
+    ]);
+  });
+
+  it('does not count an integration that is being deleted', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [integration({ isActive: false, lastSyncStatus: 'deleting' })] });
+    open('#integrations');
+    await screen.findByText('Main Umbrella');
+    expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 0 of 3');
+  });
+
+  it('says so as well when no organization has an integration', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [] });
+    open('#integrations');
+    await waitFor(() => expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 0 of 3'));
+    expect(within(coverage()!).getAllByRole('link', { hidden: true })).toHaveLength(3);
+  });
+
+  it('says nothing of the integrations when they could not be read', async () => {
+    all();
+    routes[INTEGRATIONS] = refuse;
+    open('#integrations');
+    await screen.findByTestId('dns-integrations-denied');
+    expect(coverage()).toBeNull();
+  });
+
+  it('after a change of organization, waits for the rows of the new selection', async () => {
+    all({ currentOrgId: 'org-1', allOrgs: false });
+    open('#integrations');
+    await screen.findByText('Main Umbrella');
+    const next = deferred<Response>();
+    routes[INTEGRATIONS] = () => next.promise;
+    // Seen in every render, not only in the last one.
+    const drawn: string[] = [];
+    const watch = new MutationObserver(() => { const text = coverage()?.textContent; if (text) drawn.push(text); });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    act(() => { all(); });
+    expect(coverage()).toBeNull();
+    expect(screen.queryByText('Main Umbrella')).toBeNull();
+    await settle();
+    expect(coverage()).toBeNull();
+    next.resolve(answer({ data: [integration(), integration({ id: 'int-2', orgId: 'org-2', name: 'Second' })] }));
+    await screen.findByText('Second');
+    watch.disconnect();
+    expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 2 of 3');
+    expect(drawn.every((text) => text.includes('2 of 3'))).toBe(true);
+  });
+
+  it('a late answer of the selection before is not taken for the new one', async () => {
+    all({ currentOrgId: 'org-1', allOrgs: false });
+    const [first, second] = [deferred<Response>(), deferred<Response>()];
+    routes[INTEGRATIONS] = () => first.promise;
+    open('#integrations');
+    await settle();
+    routes[INTEGRATIONS] = () => second.promise;
+    act(() => { all(); });
+    await settle();
+    first.resolve(answer({ data: [integration()] }));
+    await settle();
+    expect(coverage()).toBeNull();
+    second.resolve(answer({ data: [integration({ id: 'int-2', orgId: 'org-2', name: 'Second' })] }));
+    await screen.findByText('Second');
+    expect(coverage()).toHaveTextContent('1 of 3');
+  });
+
+  it('a change of organization does not announce an integration as deleted', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [integration()] });
+    open('#integrations');
+    fireEvent.click(await screen.findByRole('button', { name: /delete/i }));
+    routes[INTEGRATIONS] = json({ data: [integration({ isActive: false, lastSyncStatus: 'deleting' })] });
+    fireEvent.click(await screen.findByTestId('dns-integration-delete-confirm'));
+    await settle();
+    showToast.mockClear();
+    routes[INTEGRATIONS] = json({ data: [] });
+    act(() => { all({ currentOrgId: 'org-2', allOrgs: false }); });
+    await settle();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a change of organization while a deletion is sent does not announce it as finished either', async () => {
+    all();
+    open('#integrations');
+    fireEvent.click(await screen.findByRole('button', { name: /delete/i }));
+    const deletion = deferred<Response>();
+    routes[INTEGRATIONS] = (_url, init) => (init?.method === 'DELETE' ? deletion.promise : answer({ data: [] }));
+    fireEvent.click(await screen.findByTestId('dns-integration-delete-confirm'));
+    act(() => { all({ currentOrgId: 'org-2', allOrgs: false }); });
+    await settle();
+    deletion.resolve(answer({ success: true }, 202));
+    await settle();
+    // Only that the deletion was accepted.
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['one organization is in view', { currentOrgId: 'org-1', allOrgs: false }],
+    ['the organizations are not known', { organizationsLoaded: false }],
+    ['the organizations could not be read again', { organizationsFailure: 'failed' }],
+  ])('says nothing of the others while %s', async (_when, over) => {
+    all(over);
+    open('#integrations');
+    await screen.findByText('Main Umbrella');
+    expect(coverage()).toBeNull();
+  });
 });

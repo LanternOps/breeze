@@ -3,12 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-// The holding area on the shared list core (`device_list_v2` on). The rows come
+// The holding area on the shared list core. The rows come
 // from GET /pre-assignment/devices only; the assign dialog is the same one.
-const { fetchMock, partnerState, preview } = vi.hoisted(() => ({
+const { fetchMock, partnerState } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   partnerState: { current: { status: 'ready', partnerId: null } as { status: string; partnerId?: string | null } },
-  preview: { available: true, settled: true },
 }));
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -24,7 +23,6 @@ vi.mock('../shared/OrgRequiredState', () => ({
 }));
 vi.mock('../../stores/featuresStore', () => ({ usePreAssignmentGate: () => ({ enabled: true, loaded: true }) }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'client') }));
-vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => preview }));
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
@@ -86,36 +84,10 @@ const rowOrder = () =>
 beforeEach(() => {
   fetchMock.mockReset();
   partnerState.current = { status: 'ready', partnerId: null };
-  preview.available = true;
-  preview.settled = true;
   window.localStorage.clear();
   window.history.replaceState(null, '', '/devices/unassigned');
   useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [] } } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
-});
-
-describe('UnassignedDevicesPage on the shared list: which list is shown', () => {
-  it('draws the shared list with the preview on, and the page table with it off', async () => {
-    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1')]));
-    const { unmount } = render(<UnassignedDevicesPage />);
-    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
-    expect(screen.queryByTestId('parked-device-row-d1')).toBeNull();
-    unmount();
-
-    preview.available = false;
-    render(<UnassignedDevicesPage />);
-    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeInTheDocument());
-    expect(tableRow('d1')).toBeNull();
-  });
-
-  it('shows the page table, not the shared list, until the preview answer is known', async () => {
-    preview.available = false;
-    preview.settled = false;
-    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1')]));
-    render(<UnassignedDevicesPage />);
-    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeInTheDocument());
-    expect(tableRow('d1')).toBeNull();
-  });
 });
 
 describe('UnassignedDevicesPage on the shared list: rows and columns', () => {
@@ -491,5 +463,89 @@ describe('UnassignedDevicesPage on the shared list: partner and tabs', () => {
       expect(screen.queryByTestId('dialog-stub')).toBeNull();
       unmount();
     }
+  });
+});
+
+describe('UnassignedDevicesPage: the devices of one deploy key', () => {
+  const two = () => list([row('d1', 'LAPTOP-1', { deployKeyName: 'Front desk, new' }), row('d2', 'LAPTOP-2')]);
+
+  it('shows only the devices of the key in the address, says so, and shows all on request', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#parkedKey=Front%20desk%2C%20new');
+    fetchMock.mockImplementation(async () => two());
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    expect(tableRow('d2')).toBeNull();
+    expect(screen.getByTestId('parked-devices-of-key')).toHaveTextContent('Shows only the devices enrolled with the key “Front desk, new”.');
+    fireEvent.click(tick('d1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all devices' }));
+    await waitFor(() => expect(tableRow('d2')).not.toBeNull());
+    expect(tick('d1').checked).toBe(false);
+    expect(window.location.hash).not.toContain('parkedKey');
+  });
+
+  it('says that no device of the key waits any more, not that none waits at all', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#parkedKey=Gone');
+    fetchMock.mockImplementation(async () => two());
+    render(<UnassignedDevicesPage />);
+    expect(await screen.findByText('No device enrolled with the key “Gone” is waiting for assignment.')).toBeInTheDocument();
+    expect(screen.queryByText('No devices are waiting for assignment.')).toBeNull();
+  });
+
+  it('reads the list again for the link of the key tab, and shows a device that enrolled meanwhile', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockImplementation(async () => list([]));
+    render(<UnassignedDevicesPage />);
+    await screen.findByTestId('deploy-keys-panel-stub');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    act(() => { window.location.hash = 'parkedKey=Spring%20rollout'; });
+    await screen.findByTestId('parked-devices-of-key');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // Being read, not "none".
+    expect(screen.queryByText(/is waiting for assignment/)).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-state-loading]')).not.toBeNull());
+    await act(async () => answer(list([row('d9', 'LAPTOP-9')])));
+    await waitFor(() => expect(tableRow('d9')).not.toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no earlier, shorter list while it reads for the link', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockImplementation(async () => two());
+    render(<UnassignedDevicesPage />);
+    await screen.findByTestId('deploy-keys-panel-stub');
+    await act(async () => {});
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    act(() => { window.location.hash = 'parkedKey=Spring%20rollout'; });
+    await screen.findByTestId('parked-devices-of-key');
+    expect(tableRow('d2')).toBeNull();
+    await act(async () => answer(list([row('d2', 'LAPTOP-2'), row('d9', 'LAPTOP-9')])));
+    await waitFor(() => expect(tableRow('d9')).not.toBeNull());
+    expect(tableRow('d2')).not.toBeNull();
+  });
+
+  it('reads once when the page opens with a key in the address', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#parkedKey=Spring%20rollout');
+    fetchMock.mockImplementation(async () => two());
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d2')).not.toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens from the key tab, and leaves the address with a change of the tab', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockImplementation(async () => two());
+    render(<UnassignedDevicesPage />);
+    await screen.findByTestId('deploy-keys-panel-stub');
+    act(() => { window.location.hash = 'parkedKey=Spring%20rollout'; });
+    await waitFor(() => expect(tableRow('d2')).not.toBeNull());
+    expect(tableRow('d1')).toBeNull();
+    fireEvent.click(screen.getByTestId('unassigned-tab-more'));
+    fireEvent.click(await screen.findByTestId('unassigned-tab-deploy-keys'));
+    await screen.findByTestId('deploy-keys-panel-stub');
+    expect(window.location.hash).not.toContain('parkedKey');
   });
 });
