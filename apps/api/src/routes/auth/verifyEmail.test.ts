@@ -816,6 +816,22 @@ describe('POST /verify-email — SR2-21 pending-registration finalization (step 
     transitionState.events = [];
   });
 
+  it('hands the stored time zone of the sign-up to the new account', async () => {
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD, timezone: 'America/Denver' });
+    primeFinalizeSelects();
+    const res = await postJson('/verify-email', { token: 'with-zone' });
+    expect(res.status).toBe(200);
+    expect(vi.mocked(createPartner).mock.calls[0]![0].timezone).toBe('America/Denver');
+  });
+
+  it('creates the account without a time zone when the record has none', async () => {
+    vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
+    primeFinalizeSelects();
+    const res = await postJson('/verify-email', { token: 'without-zone' });
+    expect(res.status).toBe(200);
+    expect(vi.mocked(createPartner).mock.calls[0]![0].timezone).toBeUndefined();
+  });
+
   it('resolves a record with neither intent nor selection to the cloud intent only when creating a new account, including its billing hook', async () => {
     vi.mocked(peekPendingRegistration).mockResolvedValueOnce({ ...PENDING_RECORD });
     primeFinalizeSelects();

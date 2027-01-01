@@ -17,10 +17,11 @@ import { decryptSecret, isEncryptedSecret } from './secretCrypto';
  * only after the verification link is clicked, in `routes/auth/verifyEmail.ts`.
  *
  * What is kept, and for how long: address, name, company, password hash, accepted
- * terms version, sign-up intent, IP address and browser of the sign-up, for one
- * hour from the sign-up. It is encrypted with the application key and bound to
- * its row, and erased when the link is used, when a newer sign-up for the address
- * replaces it, or when the hour is over. The plaintext password is NEVER stored.
+ * terms version, sign-up intent, IP address, browser and time zone of the sign-up,
+ * for one hour from the sign-up. It is encrypted with the application key and
+ * bound to its row, and erased when the link is used, when a newer sign-up for the
+ * address replaces it, or when the hour is over. The plaintext password is NEVER
+ * stored.
  *
  * The link's token does not exist until the worker sends the mail; the row then
  * gets its SHA-256.
@@ -52,6 +53,8 @@ export interface PendingRegistration {
   // signup-abuse corpus).
   signupIp?: string;
   signupUserAgent?: string;
+  /** IANA zone of the browser at sign-up, already checked. Goes to the company and its first site. */
+  timezone?: string;
 }
 
 
