@@ -264,12 +264,12 @@ function OperatorTaskRecord({ taskId }: OperatorTaskDetailProps) {
     status: { label: taskStateLabel(t, shown.state), role: STATE_ROLE[shown.state] ?? 'neutral', testId: 'operator-task-state' },
     scope: { orgId: shown.orgId },
     facts: [
-      <p className="basis-full text-sm">
+      <p className="min-w-0 basis-full text-sm [overflow-wrap:anywhere]">
         <a href={taskAgentHref(shown.agent.id)} className="underline decoration-border underline-offset-4 hover:decoration-current">
           {t('operatorTaskDetail.agent', { name: shown.agent.name })}
         </a>
       </p>,
-      <div className="basis-full pt-2">
+      <div className="min-w-0 basis-full pt-2">
         <RecordFacts facts={taskFacts(t, shown, can('tickets', 'read'))} />
       </div>,
     ],

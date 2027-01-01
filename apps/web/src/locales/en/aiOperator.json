@@ -411,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Task views",
     "tabs": {
       "steps": "Steps",
       "plan": "Plan",

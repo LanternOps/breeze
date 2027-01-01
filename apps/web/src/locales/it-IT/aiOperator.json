@@ -411,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Viste dell'attività",
     "tabs": {
       "steps": "Passaggi",
       "plan": "Piano",

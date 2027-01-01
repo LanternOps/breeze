@@ -411,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Vistas de la tarea",
     "tabs": {
       "steps": "Pasos",
       "plan": "Plan de cambios",

@@ -3019,6 +3019,27 @@ describe('RunDetailPage stop control', () => {
     expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped by a person');
   });
 
+  it('takes the question away when the run is gone by the next update', async () => {
+    vi.useFakeTimers();
+    try {
+      const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+      mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running', finishedAt: null } });
+      render(<RunDetailPage runId="run-1" />);
+      await settle();
+      fireEvent.click(screen.getByTestId('run-detail-more'));
+      fireEvent.click(screen.getByTestId('run-stop-button'));
+      await settle();
+      expect(screen.getByTestId('run-stop-dialog')).toBeInTheDocument();
+      mockEndpoints({ detailOk: false, detailStatus: 404 });
+      await act(async () => { vi.advanceTimersByTime(5_000); });
+      await settle();
+      expect(screen.getByTestId('run-detail-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('run-stop-dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('tells the person that pending approvals are left for an approver', async () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status: 'awaiting_approval', finishedAt: null } });
     render(<RunDetailPage runId="run-1" />);

@@ -411,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Vues de la tâche",
     "tabs": {
       "steps": "Étapes",
       "plan": "Plan d'exécution",

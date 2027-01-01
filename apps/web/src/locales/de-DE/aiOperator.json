@@ -411,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Aufgabenansichten",
     "tabs": {
       "steps": "Schritte",
       "plan": "Ablaufplan",

@@ -411,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Görev görünümleri",
     "tabs": {
       "steps": "Adımlar",
       "plan": "Uygulama planı",

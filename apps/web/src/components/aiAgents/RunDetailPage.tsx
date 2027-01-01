@@ -2125,7 +2125,8 @@ function RunRecord({ runId }: RunDetailPageProps) {
         header={header}
         body={sections}
       />
-      {stopRun.dialog}
+      {/* Not for a run that went from the screen while the question was open. */}
+      {run && stopRun.dialog}
     </div>
   );
 }
@@ -2220,7 +2221,7 @@ function RunSummaryCard({ run, t }: { run: AiAgentRunDetailDto; t: TFunction<'se
             <h2 id="run-detail-summary-heading" className="text-sm font-semibold">
               {t('aiAgentsRuns.detail.summary.title')}
             </h2>
-            <div className="mt-1.5 text-sm leading-relaxed text-foreground" data-testid="run-detail-summary">
+            <div className="mt-1.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]" data-testid="run-detail-summary">
               <RunSummaryMarkdown markdown={run.summary} />
             </div>
           </section>
