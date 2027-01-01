@@ -348,6 +348,11 @@ describe('the question before an order is placed', () => {
     const view = render(<Pax8OrderBuilder bundle={bundle} products={[product]} onReload={onReload} onBack={vi.fn()} />);
     return { ...view, onReload };
   };
+  const withCancellation = () => {
+    const bundle = orderBundle({ submitStates: ['pending', 'pending'] });
+    return { ...bundle, lines: [bundle.lines[0]!, { ...bundle.lines[1]!, action: 'cancel', pax8ProductId: null, targetSubscriptionId: 'sub-3' }] };
+  };
+
   const ask = async () => {
     await userEvent.click(screen.getByTestId('pax8-submit'));
     return screen.findByTestId('pax8-submit-dialog');
@@ -406,6 +411,81 @@ describe('the question before an order is placed', () => {
     expect(screen.getByTestId('pax8-submit-lines')).toHaveTextContent('New subscription · Biennial · Quantity: 1');
   });
 
+  // The check itself writes the mapped company into an order that had none.
+  it('asks about an order whose company the check filled in, and places it', async () => {
+    const bundle = orderBundle({ source: 'quote', status: 'ready' });
+    const unmapped = { ...bundle, order: { ...bundle.order, pax8CompanyId: null } };
+    show(unmapped);
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: bundle }));
+    await ask();
+    expect(showToast).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(submitPax8Order).toHaveBeenCalledTimes(1));
+  });
+
+  it('places nothing when the company changed while the question stood open', async () => {
+    const { onReload } = show();
+    await ask();
+    const bundle = orderBundle();
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: { ...bundle, order: { ...bundle.order, pax8CompanyId: 'company-2' } } }));
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(submitPax8Order).not.toHaveBeenCalled();
+  });
+
+  it('places nothing when the day of a cancellation changed while the question stood open', async () => {
+    const bundle = withCancellation();
+    show(bundle);
+    await ask();
+    const [first, second] = bundle.lines;
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: { ...bundle, lines: [first, { ...second, cancelDate: '2027-02-01' }] } }));
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/order has changed since/) }));
+    expect(submitPax8Order).not.toHaveBeenCalled();
+  });
+
+  describe('the commitment term and the old number', () => {
+    const committed = (ids: (string | null)[]): Pax8OrderBundle => {
+      const bundle = orderBundle({ submitStates: ids.map(() => 'pending' as const) });
+      return { ...bundle, lines: bundle.lines.map((line, index) => ({ ...line, commitmentTermId: ids[index]! })) };
+    };
+
+    it('names the commitment term of a new subscription, and reads each product once', async () => {
+      vi.mocked(getProductDependencies).mockImplementation(async () => answer({ data: { commitments: [{ id: 'commit-1', term: '1-Year' }, { id: 'commit-3', term: '3-Year' }] } }));
+      show(committed(['commit-3', 'commit-1', null]));
+      await ask();
+      const rows = within(screen.getByTestId('pax8-submit-lines')).getAllByRole('listitem');
+      expect(rows[0]).toHaveTextContent('Monthly · Commitment: 3-Year · Quantity: 1');
+      expect(rows[1]).toHaveTextContent('Monthly · Commitment: 1-Year · Quantity: 1');
+      expect(rows[2]).not.toHaveTextContent('Commitment');
+      expect(getProductDependencies).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the ID of a commitment term whose name cannot be read, and still asks', async () => {
+      vi.mocked(getProductDependencies).mockImplementation(async () => answer({ error: 'x' }, 502));
+      show(committed(['commit-3']));
+      await ask();
+      expect(screen.getByTestId('pax8-submit-lines')).toHaveTextContent('Commitment: commit-3');
+    });
+
+    const withQuantities = (quantities: object) => vi.mocked(listPax8Subscriptions).mockImplementation(async () => answer({
+      data: [{ id: 's-2', pax8SubscriptionId: 'sub-2', productName: 'Backup seats', ...quantities }],
+      pagination: { page: 1, limit: 100, total: 1 },
+    }));
+    const changed = () => { const bundle = mixed(); return { ...bundle, lines: [bundle.lines[1]!] }; };
+
+    it.each([
+      ['the one at Pax8', { quantity: '8.00', quantityKnown: true, breezeQuantity: '7.00' }, 'Quantity: 5 (before: 8)'],
+      ['the one in Breeze when Pax8 sent none', { quantity: '0.00', quantityKnown: false, breezeQuantity: '7.00' }, 'Quantity: 5 (before: 7)'],
+      ['none when none is known', { quantity: '0.00', quantityKnown: false, breezeQuantity: null }, 'Quantity: 5'],
+    ])('shows the old number beside the new one: %s', async (_name, quantities, text) => {
+      withQuantities(quantities);
+      show(changed());
+      await ask();
+      expect(screen.getByTestId('pax8-submit-lines').textContent).toMatch(new RegExp(`${text.replace(/[()]/g, '\\$&')}$`));
+    });
+  });
+
   it('places one order for two clicks', async () => {
     let done: (res: Response) => void = () => {};
     vi.mocked(submitPax8Order).mockImplementation(() => new Promise((resolve) => { done = resolve; }));
@@ -457,6 +537,35 @@ describe('the question before an order is placed', () => {
     expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/^The order result could not be recorded\. It is not known whether Pax8 took this order/) });
   });
 
+  it.each([
+    ['PAX8_NOT_CONNECTED', 'Pax8 is not connected. Connect it under Integrations first. Nothing was ordered.'],
+    ['RESTAGE_REQUIRED', 'A quantity change no longer fits the contract in Breeze. Remove it from the order and stage it again. Nothing was ordered.'],
+    ['CONTRACT_LINE_CHANGED', 'A subscription in this order is linked to another contract line now. Remove it from the order and stage it again. Nothing was ordered.'],
+    ['CONTRACT_LINE_MISSING', 'The contract line of an item in this order no longer exists. Nothing was ordered.'],
+    ['BASELINE_NOT_CAPTURED', 'The contract quantity could not be noted before the order. Try again. Nothing was ordered.'],
+  ])('says that nothing was ordered when the code %s proves it', async (code, message) => {
+    vi.mocked(submitPax8Order).mockImplementation(async () => answer({ error: 'x', code }, 409));
+    const { onReload } = show();
+    await ask();
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ type: 'error', message });
+  });
+
+  it.each([
+    ['SUBMIT_RUNNING', /^Another submit of this order is running or did not finish\. It is not known whether/],
+    ['NOT_PENDING', /^From the server\. It is not known whether/],
+    ['CLAIM_LOST', /^From the server\. It is not known whether/],
+    ['A_LATER_CODE', /^From the server\. It is not known whether/],
+  ])('keeps "not known" for the code %s', async (code, message) => {
+    vi.mocked(submitPax8Order).mockImplementation(async () => answer({ error: 'From the server.', code }, 409));
+    show();
+    await ask();
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(message) }));
+  });
+
   it('keeps the reasons on the page when the server refuses the order itself', async () => {
     vi.mocked(submitPax8Order).mockImplementation(async () => answer({ error: 'Map this organization to a Pax8 company before ordering.' }, 422));
     const { onReload } = show();
@@ -466,11 +575,6 @@ describe('the question before an order is placed', () => {
     expect(onReload).not.toHaveBeenCalled();
     expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
   });
-
-  const withCancellation = () => {
-    const bundle = orderBundle({ submitStates: ['pending', 'pending'] });
-    return { ...bundle, lines: [bundle.lines[0]!, { ...bundle.lines[1]!, action: 'cancel', pax8ProductId: null, targetSubscriptionId: 'sub-3' }] };
-  };
 
   it('asks nothing about an order that somebody else changed meanwhile, and reads it again', async () => {
     const { onReload } = show();

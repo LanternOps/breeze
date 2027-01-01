@@ -7606,7 +7606,15 @@
       "reconcile": "Die Pax8-Bestellung konnte nicht abgeglichen werden.",
       "submitNotKnown": "Es ist nicht bekannt, ob Pax8 diese Bestellung angenommen hat. Sehen Sie sich diese Bestellung und die Bestellungen in Pax8 an, bevor Sie sie erneut senden.",
       "orderChanged": "Diese Bestellung wurde geändert, seit Sie sie geöffnet haben. Sehen Sie sie noch einmal an, bevor Sie sie senden. Es wurde nichts bestellt.",
-      "notOrdered": "Die Bestellung konnte nicht noch einmal gelesen werden. Es wurde nichts bestellt. Versuchen Sie es erneut."
+      "notOrdered": "Die Bestellung konnte nicht noch einmal gelesen werden. Es wurde nichts bestellt. Versuchen Sie es erneut.",
+      "nothingOrdered": "Es wurde nichts bestellt.",
+      "submitRefused": {
+        "restage": "Eine Mengenänderung passt nicht mehr zum Vertrag in Breeze. Entfernen Sie sie aus der Bestellung und merken Sie sie erneut vor.",
+        "contractLineChanged": "Ein Abonnement in dieser Bestellung ist jetzt mit einer anderen Vertragsposition verknüpft. Entfernen Sie es aus der Bestellung und merken Sie es erneut vor.",
+        "contractLineMissing": "Die Vertragsposition eines Postens in dieser Bestellung gibt es nicht mehr.",
+        "baseline": "Die Menge im Vertrag konnte vor der Bestellung nicht festgehalten werden. Versuchen Sie es erneut.",
+        "running": "Diese Bestellung wird bereits gesendet, oder ein früheres Senden wurde nicht beendet."
+      }
     },
     "submitQuestion": {
       "title": "Diese Bestellung bei Pax8 aufgeben?",
@@ -7617,7 +7625,8 @@
       "checked": "Pax8 hat die neuen Abonnements geprüft und keine Fehler gefunden.",
       "notChecked": "Pax8 prüft vor einer Bestellung nur neue Abonnements. Geänderte Mengen und Kündigungen wurden nicht geprüft.",
       "noPrice": "Diese Seite weiß nicht, was die ganze Bestellung kostet. Sie sehen es in Pax8.",
-      "namesMissing": "Ein Abonnement, dessen Name nicht bekannt ist, steht mit seiner Pax8-ID in der Liste."
+      "namesMissing": "Ein Abonnement, dessen Name nicht bekannt ist, steht mit seiner Pax8-ID in der Liste.",
+      "quantityChange": "Menge: {{quantity}} (vorher: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {

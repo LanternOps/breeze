@@ -7667,7 +7667,15 @@
       "reconcile": "The Pax8 order could not be reconciled.",
       "submitNotKnown": "It is not known whether Pax8 took this order. Look at this order and at the orders in Pax8 before you submit it again.",
       "orderChanged": "This order has changed since you opened it. Nothing was ordered. Look at it again before you submit it.",
-      "notOrdered": "The order could not be read again. Nothing was ordered. Try again."
+      "notOrdered": "The order could not be read again. Nothing was ordered. Try again.",
+      "nothingOrdered": "Nothing was ordered.",
+      "submitRefused": {
+        "restage": "A quantity change no longer fits the contract in Breeze. Remove it from the order and stage it again.",
+        "contractLineChanged": "A subscription in this order is linked to another contract line now. Remove it from the order and stage it again.",
+        "contractLineMissing": "The contract line of an item in this order no longer exists.",
+        "baseline": "The contract quantity could not be noted before the order. Try again.",
+        "running": "Another submit of this order is running or did not finish."
+      }
     },
     "submitQuestion": {
       "title": "Place this order with Pax8?",
@@ -7678,7 +7686,8 @@
       "checked": "Pax8 checked the new subscriptions and found no errors.",
       "notChecked": "Pax8 checks only new subscriptions before an order. Changed quantities and cancellations were not checked.",
       "noPrice": "This page does not know what the whole order costs. You see it in Pax8.",
-      "namesMissing": "A subscription whose name is not known is listed with its Pax8 ID."
+      "namesMissing": "A subscription whose name is not known is listed with its Pax8 ID.",
+      "quantityChange": "Quantity: {{quantity}} (before: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {

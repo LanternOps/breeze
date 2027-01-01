@@ -7672,7 +7672,15 @@
       "reconcile": "Não foi possível reconciliar o pedido Pax8.",
       "submitNotKnown": "Não se sabe se o Pax8 recebeu este pedido. Veja este pedido e os pedidos no Pax8 antes de enviá-lo novamente.",
       "orderChanged": "Este pedido mudou desde que você o abriu. Veja-o novamente antes de enviá-lo. Nada foi pedido.",
-      "notOrdered": "Não foi possível ler o pedido novamente. Nada foi pedido. Tente novamente."
+      "notOrdered": "Não foi possível ler o pedido novamente. Nada foi pedido. Tente novamente.",
+      "nothingOrdered": "Nada foi pedido.",
+      "submitRefused": {
+        "restage": "Uma alteração de quantidade não corresponde mais ao contrato no Breeze. Remova-a do pedido e prepare-a novamente.",
+        "contractLineChanged": "Uma assinatura deste pedido agora está vinculada a outra linha de contrato. Remova-a do pedido e prepare-a novamente.",
+        "contractLineMissing": "A linha de contrato de um item deste pedido não existe mais.",
+        "baseline": "Não foi possível registrar a quantidade do contrato antes do pedido. Tente novamente.",
+        "running": "Outro envio deste pedido está em andamento ou não terminou."
+      }
     },
     "submitQuestion": {
       "title": "Fazer este pedido no Pax8?",
@@ -7683,7 +7691,8 @@
       "checked": "O Pax8 verificou as novas assinaturas e não encontrou erros.",
       "notChecked": "O Pax8 verifica apenas novas assinaturas antes de um pedido. Quantidades alteradas e cancelamentos não foram verificados.",
       "noPrice": "Esta página não sabe quanto custa o pedido inteiro. Você vê isso no Pax8.",
-      "namesMissing": "Uma assinatura cujo nome não é conhecido aparece com o ID do Pax8."
+      "namesMissing": "Uma assinatura cujo nome não é conhecido aparece com o ID do Pax8.",
+      "quantityChange": "Quantidade: {{quantity}} (antes: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
