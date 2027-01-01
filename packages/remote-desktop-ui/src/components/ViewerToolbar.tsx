@@ -5,6 +5,7 @@ import type { TransportCapabilities } from '../transports/types';
 import { transportHasQualityControls } from '../transportTuning';
 import { webrtcSwitchUnavailableReason, shouldShowWebRTCSwitchPill } from '../transportAvailability';
 import { detectViewerOs, shortcutLabel } from '../inputSafety';
+import { keepInWindow } from './menuInWindow';
 import { ClipboardChip } from './ClipboardChip';
 import type { ClipboardChipInput } from '../clipboardChip';
 import type { BlockLocalInputState } from '../blockLocalInput';
@@ -122,6 +123,8 @@ interface Props {
   onSaveScreenshot?: () => void;
   /** Gives the keyboard focus back to the remote screen. Called after a mouse click that leaves no menu open. */
   onReturnFocus?: () => void;
+  /** Ends the session. Without it there is no button: the page around the viewer has its own. */
+  onEndSession?: (byPointer: boolean) => void;
 }
 
 interface KeyCombo {
@@ -182,7 +185,8 @@ function UserIcon({ className }: { className?: string }) {
   );
 }
 
-function formatDuration(startDate: Date): string {
+/** "1:05", and "1:00:05" from an hour on. */
+export function formatDuration(startDate: Date): string {
   const seconds = Math.floor((Date.now() - startDate.getTime()) / 1000);
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -264,6 +268,7 @@ export default function ViewerToolbar({
   keyboardModeSupport,
   onKeyboardModeChange,
   onReturnFocus,
+  onEndSession,
 }: Props) {
   const strings = useViewerStrings();
   const MonitorIcon = Monitor as unknown as ComponentType<{ className?: string }>;
@@ -445,6 +450,8 @@ export default function ViewerToolbar({
   // into the Quality popover so the bar isn't a row of loose sliders/selects).
   const hasQualityControls = transportHasQualityControls(transport, capabilities);
 
+  /** In a narrow window the menu of this control opens at the edge of the bar, not of its button. */
+  const menuAtBarEdge = 'max-md:[&>.relative]:static';
   const notice = 'max-w-xl break-words rounded bg-gray-900/95 px-3 py-2 text-xs shadow-lg';
 
   return (
@@ -464,7 +471,7 @@ export default function ViewerToolbar({
       {/* Connection info */}
       <div className="flex min-w-0 items-center gap-2">
         <MonitorIcon className="w-4 h-4 shrink-0 text-gray-400" />
-        <span className="max-w-48 truncate text-gray-200 font-medium" title={hostname || undefined}>{hostname || strings.hostnamePending}</span>
+        <span className="min-w-0 break-all text-gray-200 font-medium">{hostname || strings.hostnamePending}</span>
         <StatusIcon className={`w-3.5 h-3.5 ${statusColor}`} />
         {connectedAt && (
           <span className="text-gray-500 text-xs">{duration}</span>
@@ -493,7 +500,7 @@ export default function ViewerToolbar({
               </button>
 
               {transportDropdownOpen && (
-                <div className="absolute left-0 top-full mt-1 w-40 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
+                <div ref={keepInWindow} className="absolute left-0 top-full mt-1 w-40 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
                   {(['webrtc', 'vnc'] as const).map((opt) => {
                     const isActive = transport === opt;
                     // Non-null only for 'webrtc', and only when something makes
@@ -603,7 +610,7 @@ export default function ViewerToolbar({
             </button>
 
             {qualityOpen && (
-              <div role="menu" className="absolute left-0 top-full mt-1 w-60 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 p-3 flex flex-col gap-3">
+              <div ref={keepInWindow} role="menu" className="absolute left-0 top-full mt-1 w-60 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 p-3 flex flex-col gap-3">
                 {/* WebRTC: Max bitrate */}
                 {capabilities?.bitrateControl && transport === 'webrtc' && (
                   <label className="flex flex-col gap-1.5">
@@ -748,11 +755,13 @@ export default function ViewerToolbar({
       {/* ── Primary actions: the controls a tech reaches for every session ── */}
 
       {clipboardChip && (
+        <div className={menuAtBarEdge}>
         <ClipboardChip
           input={clipboardChip.input}
           onCopyRemote={clipboardChip.onCopyRemote}
           onSendToRemote={clipboardChip.onSendToRemote}
         />
+        </div>
       )}
 
       {/* Paste as Keystrokes */}
@@ -781,7 +790,7 @@ export default function ViewerToolbar({
         </button>
 
         {keysOpen && (
-          <div className="absolute right-0 top-full mt-1 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
+          <div ref={keepInWindow} className="absolute right-0 top-full mt-1 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
             {getKeyCombos(remoteOs)
               .filter((combo) => {
                 // SAS requires sas capability; lock workstation also requires it (Windows only anyway)
@@ -817,12 +826,14 @@ export default function ViewerToolbar({
 
       {/* Keyboard mode (W06): type what I see vs physical keys */}
       {keyboardModeSupport && onKeyboardModeChange && (
+        <div className={menuAtBarEdge}>
         <KeyboardModeControl
           mode={keyboardMode}
           support={keyboardModeSupport}
           onChange={onKeyboardModeChange}
           disabled={viewOnly}
         />
+        </div>
       )}
 
       <button
@@ -848,7 +859,7 @@ export default function ViewerToolbar({
         </button>
 
         {moreOpen && (
-          <div role="menu" className="absolute right-0 top-full mt-1 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
+          <div ref={keepInWindow} role="menu" className="absolute right-0 top-full mt-1 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
             <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">{strings.sessionOptions}</div>
 
             {/* Remote audio (only when the transport carries an audio track) */}
@@ -1014,6 +1025,16 @@ export default function ViewerToolbar({
           </div>
         )}
       </div>
+
+      {onEndSession && (
+        <button
+          data-testid="end-session"
+          onClick={(e) => onEndSession(e.detail > 0)}
+          className="rounded bg-red-900/60 px-2 py-1 text-xs text-red-100 hover:bg-red-700 hover:text-white"
+        >
+          {strings.endSession}
+        </button>
+      )}
       </div>
 
       {/* Over the picture, so that no message moves it under the mouse. */}

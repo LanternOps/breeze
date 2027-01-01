@@ -1,9 +1,12 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, configure, fireEvent, render } from '@testing-library/react';
 import { vi, type Mock } from 'vitest';
 import type { ComponentProps } from 'react';
 import type DesktopViewerType from '../components/DesktopViewer';
 import type { ConnectionInput } from '../connectionInput';
 import type { RemoteDesktopHost } from '../host';
+
+// The state is also in a hidden region for screen readers; `getByText` means what is seen.
+configure({ defaultIgnore: 'script, style, [data-testid="viewer-state"]' });
 
 type WebRTCCallbacks = Parameters<typeof import('../transports/webrtc').connectWebRTC>[1];
 

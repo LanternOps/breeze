@@ -138,6 +138,12 @@ export const en = {
   remoteCursor: 'Remote cursor',
   remoteCursorNeedsWebRTC: 'Remote cursor overlay requires WebRTC',
 
+  // ── Ending the session ──
+  endSession: 'End session',
+  endQuestionTitle: 'End the session now?',
+  endQuestionText: 'A paste or a clipboard transfer is still running. It stops when the session ends.',
+  endQuestionKeep: 'Keep the session',
+
   // ── Clipboard chip ──
   clipboard: 'Clipboard',
   clipboardOff: 'Clipboard off',
@@ -281,6 +287,7 @@ export const en = {
   // ── Connecting, reconnecting, switching ──
   connecting: 'Connecting to remote desktop...',
   awaitingApproval: 'Waiting for the user on the remote device to allow the connection...',
+  waitingFor: 'Waiting for {time}',
   reconnecting: 'Reconnecting...',
   reconnectingRemaining: 'Retrying connection ({seconds}s remaining)',
   reconnectingAttempt: 'Attempting to reconnect...',
@@ -299,6 +306,15 @@ export const en = {
   userAwayChoose: 'Choose a user in the bar above, or continue with the picture you see.',
   userAwayOnly: 'Look at the picture first. Continue only if it is the right one.',
   userAwayContinue: 'Continue with this picture',
+
+  // ── The state of the session, for a screen reader ──
+  stateConnecting: 'Connecting to the remote computer.',
+  stateAsking: 'The person at the remote computer is asked to allow the connection.',
+  stateConnected: 'Connected to the remote computer.',
+  stateReconnecting: 'The connection was lost. Trying to connect again.',
+  stateSwitching: 'The connection is changing. One moment.',
+  stateError: 'The connection failed. {message}',
+  stateEnded: 'The session has ended. {message}',
   switchNoAnswer: 'The server did not answer in time.',
   switchNeedsDevice: 'deviceId required for VNC switch',
   switchToVncStatus: 'Downgrade to VNC failed ({status})',

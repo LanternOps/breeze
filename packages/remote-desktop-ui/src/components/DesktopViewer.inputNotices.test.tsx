@@ -58,7 +58,7 @@ async function untilLine(text: string) {
 }
 const click = (el: Element) => act(async () => { fireEvent.click(el); });
 /** The passing line, or else the newest message that stays until it is closed. */
-const line = () => screen.getByTestId('input-notice').textContent || (warnings().at(-1) ?? null);
+const line = () => screen.getByTestId('input-notice').textContent || (warnings().slice(-1)[0] ?? null);
 const warnings = () => screen.queryAllByTestId('viewer-warning').map((w) => w.textContent);
 /** The time a passing line stays. */
 const shownFor = (text: string, except = 0) => advance(noticeTimeMs(text) - except + 50);
