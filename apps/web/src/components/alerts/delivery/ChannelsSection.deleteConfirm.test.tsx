@@ -91,7 +91,7 @@ describe('ChannelsSection delete confirm (#12002)', () => {
     expect(screen.getByTestId('channel-delete-hidden-policies')).toHaveTextContent('Also used in 1 escalation policy that you cannot see');
   });
 
-  it.each([[1, 'Also removed from 1 routing rule that you cannot see.'], [3, 'Also removed from 3 routing rules that you cannot see.']])(
+  it.each([[1, '1 routing rule that you cannot see loses this channel.'], [3, '3 routing rules that you cannot see lose this channel.']])(
     'says in a sentence of its own that %s rules out of sight lose it too', async (hiddenRules, text) => {
       answers({ emptied: [], reduced: [rule('r-2', 'Disk alerts')], hiddenRules });
       openDeleteConfirm();

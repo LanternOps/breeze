@@ -229,19 +229,21 @@ describe('RoutingSection: a channel that the list does not hold', () => {
   });
 
   it.each([404, 403, 500])('says that a channel is not known when it cannot be read (%s), and not that it is deleted', async (status) => {
-    unlisted(() => json({ error: 'x' }, false, status));
-    renderSection([partnerRule({ id: 'wide', channelIds: ['ch-far'] })], all);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // The names are drawn together, so the name of the other channel shows that this answer is in.
+    fetchMock.mockImplementation(async (url: string) => (url === '/alerts/channels/ch-named' ? json({ id: 'ch-named', name: 'Northwind pager' }) : json({ error: 'x' }, false, status)));
+    renderSection([partnerRule({ id: 'wide', channelIds: ['ch-far'] }), partnerRule({ id: 'second', channelIds: ['ch-named'] })], all);
+    await waitFor(() => expect(screen.getByTestId('routing-row-second')).toHaveTextContent('Northwind pager'));
     const row = screen.getByTestId('routing-row-wide');
-    await waitFor(() => expect(row).toHaveTextContent('Send to: Unknown'));
+    expect(row).toHaveTextContent('Send to: Unknown');
     expect(row).not.toHaveTextContent('Deleted channel');
     expect(within(row).queryByTestId('routing-no-live-channels')).toBeNull();
   });
 
   it('calls nothing deleted when an older server does not say what is', async () => {
-    unlisted(() => json({ error: 'x' }, false, 404));
-    renderSection([rule({ id: 'old', channelIds: ['ch-far'] }), rule({ id: 'd-org', isDefault: true, channelIds: ['ch-far'] })]);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    fetchMock.mockImplementation(async (url: string) => (url === '/alerts/channels/ch-named' ? json({ id: 'ch-named', name: 'Northwind pager' }) : json({ error: 'x' }, false, 404)));
+    renderSection([rule({ id: 'old', channelIds: ['ch-far'] }), rule({ id: 'named', channelIds: ['ch-named'] }), rule({ id: 'd-org', isDefault: true, channelIds: ['ch-far'] })]);
+    await waitFor(() => expect(screen.getByTestId('routing-row-named')).toHaveTextContent('Northwind pager'));
+    expect(screen.getByTestId('routing-row-default')).toHaveTextContent('Send to: Unknown');
     expect(screen.queryByTestId('routing-deleted-channel')).toBeNull();
     expect(screen.queryByTestId('routing-no-live-channels')).toBeNull();
   });
