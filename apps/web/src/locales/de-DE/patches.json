@@ -1004,7 +1004,8 @@
       "version": "Version",
       "why": "Grund",
       "until": "Bis",
-      "actions": "Aktionen"
+      "actions": "Aktionen",
+      "type": "Art"
     },
     "why": {
       "removesApp_one": "Hat die App auf {{count}} Ihrer Geräte entfernt",
@@ -1020,7 +1021,7 @@
     },
     "releaseConfirm": {
       "title": "Diese Version freigeben?",
-      "message": "{{packageId}} {{version}} kann auf allen Geräten Ihres Partnerkontos wieder installiert werden."
+      "message": "{{packageId}} {{version}} kann auf allen Ihren Geräten in jeder Organisation wieder installiert werden."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} ist jetzt für alle Organisationen gesperrt, bis Sie die Version freigeben.",
@@ -1045,7 +1046,12 @@
       "notePlaceholder": "Warum diese Version gesperrt ist",
       "submit": "Version sperren"
     },
-    "releaseRow": "{{packageId}} {{version}} freigeben"
+    "releaseRow": "{{packageId}} {{version}} freigeben",
+    "type": {
+      "auto": "Automatisch",
+      "manual": "Manuell",
+      "advisory": "Breeze-Hinweis"
+    }
   },
   "missingPatch": {
     "heading": "Geräte, denen {{patch}} fehlt",

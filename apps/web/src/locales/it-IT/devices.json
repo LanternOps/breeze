@@ -2473,7 +2473,17 @@
       "decisionDeferredUntil": "Rimandata fino al {{date}}",
       "decisionDeferredUntilTitle": "Qualcuno ha rimandato questa patch. Nessuna esecuzione pianificata la installa prima del {{date}}; dopo, valgono di nuovo le regole dell'anello di aggiornamento.",
       "decisionDeferredNoDate": "Rimandata finché qualcuno non decide",
-      "decisionDeferredNoDateTitle": "Qualcuno ha rimandato questa patch senza data, quindi le esecuzioni pianificate la saltano finché non viene approvata o rifiutata."
+      "decisionDeferredNoDateTitle": "Qualcuno ha rimandato questa patch senza data, quindi le esecuzioni pianificate la saltano finché non viene approvata o rifiutata.",
+      "advisory": "Avviso Breeze",
+      "advisoryUntil": "Avviso Breeze fino al {{date}}",
+      "excludedAdvisoryTitle": "Breeze sconsiglia questa versione, quindi le installazioni pianificate la saltano finché l'avviso non scade o la versione non viene sbloccata.",
+      "heldWhy": {
+        "removesApp": "Ha rimosso l'app su alcuni dispositivi",
+        "failsToInstall": "Installazione non riuscita su alcuni dispositivi",
+        "manual": "Bloccata manualmente",
+        "advisoryRemovesApp": "Segnalata perché rimuove l'app",
+        "advisoryFailsToInstall": "Segnalata perché l'installazione non riesce"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} è gestita dall'anello di aggiornamento {{ring}} e si installa con la prossima esecuzione pianificata delle patch. Installarla ora richiede un'approvazione manuale.",
     "heldInstall": {
@@ -2486,8 +2496,11 @@
       "why": {
         "removesApp": "ha rimosso l'app su alcuni dispositivi",
         "failsToInstall": "l'installazione è fallita su alcuni dispositivi",
-        "manual": "è stata bloccata manualmente"
-      }
+        "manual": "è stata bloccata manualmente",
+        "advisoryRemovesApp": "un avviso Breeze segnala che rimuove l'app",
+        "advisoryFailsToInstall": "un avviso Breeze segnala che l'installazione non riesce"
+      },
+      "leftOut": "Questi elementi sono esclusi perché l'agent di questo dispositivo è troppo vecchio per controllarne le versioni bloccate. Aggiorna l'agent per installarli:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2909,6 +2922,11 @@
       "noReason": "Il dispositivo non ha indicato un motivo.",
       "running": "Disinstallazione in corso…",
       "succeeded": "Disinstallato"
+    },
+    "heldUpdate": {
+      "title": "Aggiornare un pacchetto con una versione bloccata?",
+      "confirm": "Aggiorna comunque",
+      "question": "L'aggiornamento installa la versione offerta dal gestore di pacchetti, che può essere una versione bloccata. Aggiornare comunque su questo dispositivo?"
     }
   },
   "deviceUserIdleStat": {

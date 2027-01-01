@@ -1004,7 +1004,8 @@
       "version": "Version",
       "why": "Motif",
       "until": "Jusqu'au",
-      "actions": "Actions"
+      "actions": "Actions",
+      "type": "Origine"
     },
     "why": {
       "removesApp_one": "A supprimé l'application sur {{count}} de vos appareils",
@@ -1020,7 +1021,7 @@
     },
     "releaseConfirm": {
       "title": "Lever la suspension de cette version ?",
-      "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous les appareils de votre compte partenaire."
+      "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous vos appareils, dans toutes les organisations."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} est désormais suspendue pour toutes les organisations jusqu'à ce que vous la libériez.",
@@ -1045,7 +1046,12 @@
       "notePlaceholder": "Pourquoi cette version est suspendue",
       "submit": "Suspendre la version"
     },
-    "releaseRow": "Lever la suspension de {{packageId}} {{version}}"
+    "releaseRow": "Lever la suspension de {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automatique",
+      "manual": "Manuelle",
+      "advisory": "Avis Breeze"
+    }
   },
   "missingPatch": {
     "heading": "Appareils auxquels il manque {{patch}}",
