@@ -1127,7 +1127,7 @@
       "by": "by {{name}}",
       "byUnknown": "by a person whose name cannot be shown here",
       "change": "Change to: {{outcome}}",
-      "judgeAgain": "The risk has had another level since. Judge the score of now."
+      "judgeAgain": "The risk level has changed since. Judge the current score."
     },
     "selectAUserToInspectRiskEvidence": "Select a user to inspect risk evidence.",
     "topDrivers": "Top drivers",

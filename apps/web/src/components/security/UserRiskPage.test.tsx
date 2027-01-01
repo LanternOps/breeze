@@ -1065,7 +1065,7 @@ describe('UserRiskPage keeps the judgement', () => {
     serveJudgement(given({ score: 60, outdated: true }));
     render(<UserRiskPage />);
     expect(await inDetail()).toHaveTextContent('Older judgement');
-    expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('The risk has had another level since. Judge the score of now.');
+    expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('The risk level has changed since. Judge the current score.');
     expect(inList()).toHaveTextContent('Older judgement');
     expect(offered()).toEqual(['True positive', 'False positive']);
   });
@@ -1084,7 +1084,7 @@ describe('UserRiskPage keeps the judgement', () => {
     serveJudgement(given({ outdated: true }));
     render(<UserRiskPage />);
     expect(await inDetail()).toHaveTextContent('True positive');
-    expect(screen.getByTestId('user-risk-judgement')).not.toHaveTextContent('Judge the score of now');
+    expect(screen.getByTestId('user-risk-judgement')).not.toHaveTextContent('Judge the current score');
     expect(offered()).toEqual([]);
   });
 

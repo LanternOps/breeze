@@ -619,7 +619,7 @@ export default function UserRiskPage() {
         ))}
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
         <section className="rounded-lg border bg-card">
           <div className="border-b p-4">
             <h2 className="text-sm font-semibold">
@@ -729,9 +729,9 @@ export default function UserRiskPage() {
           ) : (
             <div className="space-y-5 p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <div className="flex items-center gap-2">
-                    <ShieldAlert className="h-5 w-5 text-orange-600" />
+                    <ShieldAlert className="h-5 w-5 shrink-0 text-orange-600" />
                     <h2 className="text-lg font-semibold">
                       {userHref(selected) ? (
                         <a href={userHref(selected)!} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>
