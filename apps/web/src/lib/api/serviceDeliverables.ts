@@ -139,9 +139,8 @@ function occurrencePath(orgId: string, occurrenceId: string): string {
   return `${base(orgId)}/occurrences/${encodeURIComponent(occurrenceId)}`;
 }
 
-/** Unwrap the `{ data }` envelope, or throw an `ActionError` carrying the
- *  API's flat `{ error, code? }` message so `runAction` can toast it. */
-export async function unwrapData<T>(res: Response): Promise<T> {
+/** The whole `{ data, … }` answer, for a caller that also needs what stands beside `data`. */
+async function unwrapEnvelope(res: Response): Promise<{ data: unknown; applied?: unknown } | undefined> {
   if (!res.ok) {
     let body: unknown;
     try {
@@ -155,7 +154,7 @@ export async function unwrapData<T>(res: Response): Promise<T> {
         : undefined;
     throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status, code, body);
   }
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204) return undefined;
   // A 2xx that is not the `{ data }` envelope (an HTML error page from a proxy,
   // a truncated body, a route that forgot the envelope) must not resolve to
   // `undefined` and read as success downstream.
@@ -168,7 +167,13 @@ export async function unwrapData<T>(res: Response): Promise<T> {
   if (!json || typeof json !== 'object' || Array.isArray(json) || !('data' in json)) {
     throw new ActionError(`Unexpected response shape (${res.status}): missing data envelope`, res.status, undefined, json);
   }
-  return (json as { data: T }).data;
+  return json as { data: unknown; applied?: unknown };
+}
+
+/** Unwrap the `{ data }` envelope, or throw an `ActionError` carrying the
+ *  API's flat `{ error, code? }` message so `runAction` can toast it. */
+export async function unwrapData<T>(res: Response): Promise<T> {
+  return (await unwrapEnvelope(res))?.data as T;
 }
 
 function jsonInit(method: 'POST' | 'PATCH', body: unknown): RequestInit {
@@ -230,6 +235,22 @@ export async function listOccurrences(
   return unwrapData<Occurrence[]>(
     await f(`${base(orgId)}/${encodeURIComponent(deliverableId)}/occurrences${qs}`),
   );
+}
+
+// The statuses a reschedule is allowed from. Only for an older server: a newer one filters by its own.
+const LIVE_OCCURRENCE: ReadonlySet<string> = new Set(['scheduled', 'open', 'awaiting_evidence', 'missed']);
+
+/** The oldest occurrence of a deliverable that can still be moved; undefined when there is none. */
+export async function oldestLiveOccurrence(f: Fetcher, orgId: string, deliverableId: string): Promise<Occurrence | undefined> {
+  const answer = await unwrapEnvelope(
+    await f(`${base(orgId)}/${encodeURIComponent(deliverableId)}/occurrences?state=live&order=asc&limit=1`),
+  );
+  const applied = answer?.applied as { state?: unknown; order?: unknown } | undefined;
+  if (applied?.state === 'live' && applied.order === 'asc') return (answer!.data as Occurrence[])[0];
+  // An older server ignores the filter, and this is its newest occurrence of any status. It gives 100 at most.
+  return (await listOccurrences(f, orgId, deliverableId, 100))
+    .filter((o) => LIVE_OCCURRENCE.has(o.status))
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
 }
 
 export async function deliverOccurrence(
