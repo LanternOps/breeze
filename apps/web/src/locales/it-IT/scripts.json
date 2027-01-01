@@ -313,7 +313,7 @@
     "resultCount": {
       "passed": "{{count}} superati",
       "failed": "{{count}} non riusciti",
-      "skipped": "{{count}} ignorati",
+      "skipped": "{{count}} saltati",
       "cancelled": "{{count}} annullati"
     },
     "duration": "Durata: {{duration}}",
@@ -685,7 +685,7 @@
       "redo": "Ripeti",
       "revertTitle": "Annulla ultima modifica IA",
       "revert": "Annulla modifica",
-      "dismiss": "Ignora"
+      "dismiss": "Chiudi"
     }
   },
   "scriptCategoryTree": {
@@ -1403,7 +1403,7 @@
     "modeRename": "Importa con un nuovo nome",
     "modeNewVersion": "Aggiungi come nuova versione dello script esistente",
     "tagLegacy": "Contrassegna come importazione legacy",
-    "tagLegacyHint": "Aggiunge il tag legacy-import così un Fleet Design può inventariare a cosa servivano questi script.",
+    "tagLegacyHint": "Aggiunge il tag legacy-import così una progettazione della flotta può inventariare a cosa servivano questi script.",
     "partnerWide": "Rendi disponibile per tutte le organizzazioni (a livello di partner)",
     "importCommit_one": "Importa {{count}} script",
     "importCommit_other": "Importa {{count}} script",

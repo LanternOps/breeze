@@ -16,8 +16,8 @@
     "quarantine": "Quarantena inviata",
     "remove": "Rimozione inviata",
     "restore": "Ripristino inviato",
-    "kill": "Arresto inviato",
-    "rollback": "Rollback inviato",
+    "kill": "Terminazione inviata",
+    "rollback": "Ripristino dello stato precedente inviato",
     "create_incident": "Creazione dell’incidente in corso"
   },
   "disconnected": "Disconnessa",

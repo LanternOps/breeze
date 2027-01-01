@@ -54,7 +54,7 @@
     },
     "fallback": {
       "openInBrowser": "Apri nel browser",
-      "linuxLimitation": "Il viewer per Linux non può ancora aprire un desktop remoto su un dispositivo il cui agente viene eseguito come servizio, il che include tutti i dispositivi Windows.",
+      "linuxLimitation": "Il visualizzatore per Linux non può ancora aprire un desktop remoto su un dispositivo il cui agente viene eseguito come servizio, il che include tutti i dispositivi Windows.",
       "linuxFirstRun": "Su Linux, rendi eseguibile il file scaricato (chmod +x) ed eseguilo una volta. In questo modo il visualizzatore viene registrato e da quel momento le sessioni si apriranno automaticamente.",
       "linuxFuse": "Se si chiude senza aprire alcuna finestra, serve FUSE 2: installa libfuse2t64 (Debian 13 / Ubuntu 24.04+) oppure libfuse2 sulle versioni precedenti, o eseguilo con --appimage-extract-and-run.",
       "title": "Il visualizzatore non si è aperto?",
@@ -223,7 +223,7 @@
     "detailsFromList": "Di seguito è riportato ciò che l’elenco già conteneva.",
     "coverage": {
       "all": "Il dispositivo non contiene eventi corrispondenti meno recenti.",
-      "filterIgnored": "L’agent su questo dispositivo non ha usato il filtro. Potrebbero esserci altri eventi corrispondenti. Aggiorna l’agent per vederli.",
+      "filterIgnored": "L’agente su questo dispositivo non ha usato il filtro. Potrebbero esserci altri eventi corrispondenti. Aggiorna l’agente per vederli.",
       "loaded_one": "{{count}} evento caricato.",
       "loaded_other": "{{count}} eventi caricati.",
       "loadedSince_one": "{{count}} evento caricato, a partire dal {{date}}.",
@@ -538,7 +538,7 @@
     "errors": {
       "loadDevices": "Impossibile caricare i dispositivi"
     },
-    "lastSeen": "Ultima connessione",
+    "lastSeen": "Ultimo contatto",
     "modes": {
       "files": {
         "action": "Apri file",
@@ -699,7 +699,7 @@
     "noDescription": "Nessuna descrizione",
     "noHistory": "Nessuna cronologia disponibile",
     "noTasksAvailable": "Nessuna attività pianificata disponibile",
-    "noTriggers": "Nessuna attivazione configurata",
+    "noTriggers": "Nessun trigger configurato",
     "noneInFolder": "Nessuna attività pianificata in questa cartella",
     "notLoaded": "Non è stata caricata alcuna attività pianificata per questo dispositivo",
     "programScript": "Programma/script",
@@ -717,7 +717,7 @@
       "actions": "Azioni",
       "general": "Generale",
       "history": "Cronologia",
-      "triggers": "Attivazioni"
+      "triggers": "Trigger"
     },
     "taskCount": "Numero di attività",
     "title": "Attività pianificate",
@@ -902,7 +902,7 @@
       "sessionId": "ID sessione",
       "started": "Avviata",
       "userId": "ID utente",
-      "os": "Sistema operativo",
+      "os": "OS",
       "email": "Email",
       "error": "Errore"
     },
@@ -925,7 +925,7 @@
       "originalPath": "Percorso originale",
       "size": "Dimensione"
     },
-    "deleteConfirm": "Eliminare definitivamente {{count}} elementi? Questa azione non può essere annullata.",
+    "deleteConfirm": "Eliminare definitivamente gli elementi selezionati ({{count}})? Questa azione non può essere annullata.",
     "deletePermanently": "Elimina definitivamente",
     "deleteSelected": "Elimina definitivamente ({{count}})",
     "empty": "Vuoto",
@@ -967,7 +967,7 @@
       "macUsername": "Nome utente macOS",
       "password": "Password",
       "passwordRequired": "Password obbligatoria",
-      "vncDescription": "Inserisci la password impostata in System Settings > General > Sharing > Screen Sharing > Computer Settings."
+      "vncDescription": "Inserisci la password impostata in Impostazioni di Sistema > Generali > Condivisione > Condivisione schermo > Impostazioni computer."
     },
     "disconnect": "Disconnetti",
     "errors": {
@@ -1200,6 +1200,6 @@
     "explanationMove": "I file sostituiti non possono essere recuperati. Una cartella non viene spostata su una cartella esistente con lo stesso nome.",
     "explanationUpload": "I file sostituiti non possono essere recuperati.",
     "replace": "Sostituisci",
-    "skip": "Ignora questi"
+    "skip": "Salta questi"
   }
 }

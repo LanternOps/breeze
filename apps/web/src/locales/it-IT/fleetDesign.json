@@ -1,18 +1,18 @@
 {
   "page": {
-    "title": "Progettazione flotta",
+    "title": "Progettazione della flotta",
     "description": "Una progettazione redatta dall'IA per la flotta di questa organizzazione: a cosa serve ogni dispositivo, cosa monitorare e cosa è cambiato.",
     "orgLabel": "Organizzazione",
     "selectOrgPlaceholder": "Nessuna organizzazione disponibile",
-    "siteLabel": "Sede (facoltativo)",
-    "allSites": "Tutte le sedi",
-    "startButton": "Avvia una progettazione flotta",
-    "startError": "Impossibile avviare l'esecuzione della progettazione flotta.",
-    "startSuccess": "Esecuzione della progettazione flotta avviata.",
-    "running": "Progettazione flotta in corso…",
-    "empty": "Nessuna progettazione flotta ancora per questa organizzazione.",
-    "loadError": "Impossibile caricare le progettazioni flotta.",
-    "detailLoadError": "Impossibile caricare questa progettazione flotta.",
+    "siteLabel": "Sito (facoltativo)",
+    "allSites": "Tutti i siti",
+    "startButton": "Avvia una progettazione della flotta",
+    "startError": "Impossibile avviare l'esecuzione della progettazione della flotta.",
+    "startSuccess": "Esecuzione della progettazione della flotta avviata.",
+    "running": "Progettazione della flotta in corso…",
+    "empty": "Nessuna progettazione della flotta ancora per questa organizzazione.",
+    "loadError": "Impossibile caricare le progettazioni della flotta.",
+    "detailLoadError": "Impossibile caricare questa progettazione della flotta.",
     "detailStale": "Non è stato possibile rileggere questa progettazione, quindi ciò che vedi potrebbe non essere aggiornato.",
     "loadingDesign": "Caricamento progettazione…",
     "downloadPdf": "Scarica PDF",
@@ -32,40 +32,40 @@
       "noEffectiveAgent": "Nessun agente progettista è configurato per questa organizzazione.",
       "orgBudgetExceeded": "Il budget IA di questa organizzazione è esaurito per questo periodo.",
       "agentDailyBudgetExceeded": "Il budget giornaliero dell'agente progettista è esaurito.",
-      "maxConcurrentDesignRuns": "Un'esecuzione della progettazione flotta è già in corso per questa organizzazione.",
-      "designRate": "Questa organizzazione ha raggiunto il limite di esecuzioni di progettazione flotta per ora.",
-      "duplicate": "Un'esecuzione equivalente della progettazione flotta era già stata richiesta.",
+      "maxConcurrentDesignRuns": "Un'esecuzione della progettazione della flotta è già in corso per questa organizzazione.",
+      "designRate": "Questa organizzazione ha raggiunto il limite di esecuzioni di progettazione della flotta per ora.",
+      "duplicate": "Un'esecuzione equivalente della progettazione della flotta era già stata richiesta.",
       "generic": "L'esecuzione non è stata avviata ({{reason}}).",
-      "noDesignerAgent": "Non esiste ancora un agente Fleet Designer per il partner di questa organizzazione."
+      "noDesignerAgent": "Non esiste ancora un agente Progettista della flotta per il partner di questa organizzazione."
     },
     "fileAsDocument": "Archivia come documento",
-    "fileAsDocumentSuccess": "Design archiviato nella libreria documenti.",
-    "fileAsDocumentError": "Impossibile archiviare il design come documento.",
+    "fileAsDocumentSuccess": "Progettazione archiviata nella libreria documenti.",
+    "fileAsDocumentError": "Impossibile archiviare la progettazione come documento.",
     "designerSetup": {
       "status": {
-        "missing": "Non esiste ancora un agente Fleet Designer.",
-        "off": "L'agente Fleet Designer è spento.",
-        "disabled": "L'agente Fleet Designer è disabilitato.",
-        "killSwitchOff": "Gli agenti IA sono attualmente spenti su tutta la piattaforma."
+        "missing": "Non esiste ancora un agente Progettista della flotta.",
+        "off": "L'agente Progettista della flotta è disattivato.",
+        "disabled": "L'agente Progettista della flotta è disabilitato.",
+        "killSwitchOff": "Gli agenti IA sono attualmente disattivati su tutta la piattaforma."
       },
-      "enableHint": "Attivalo qui. Il designer legge soltanto la tua flotta e scrive un design; non modifica mai un dispositivo.",
-      "askPartnerAdmin": "Chiedi a un amministratore partner di attivare l'agente Fleet Designer in Impostazioni → Agenti IA.",
+      "enableHint": "Abilitalo qui. Il progettista legge soltanto la tua flotta e scrive una progettazione; non modifica mai un dispositivo.",
+      "askPartnerAdmin": "Chiedi a un amministratore partner di abilitare l'agente Progettista della flotta in Impostazioni → Agenti IA.",
       "killSwitchHint": "È un'impostazione della piattaforma; nulla in questa pagina può cambiarla.",
-      "enableButton": "Attiva Fleet Designer",
-      "enableSuccess": "Fleet Designer attivato.",
-      "enableError": "Impossibile attivare Fleet Designer.",
+      "enableButton": "Abilita Progettista della flotta",
+      "enableSuccess": "Progettista della flotta abilitato.",
+      "enableError": "Impossibile abilitare il Progettista della flotta.",
       "errors": {
-        "partnerScopeRequired": "Solo un amministratore partner può attivare l'agente Fleet Designer.",
-        "partnerAdminRequired": "Solo un amministratore partner può attivare l'agente Fleet Designer.",
-        "killSwitchOff": "Gli agenti IA sono attualmente spenti su tutta la piattaforma.",
-        "agentKindExists": "Esiste già un agente designer. Aggiorna la pagina e riprova.",
-        "actPrerequisitesNotMet": "L'agente designer ha bisogno di un destinatario prima di poter essere eseguito. Aggiungine uno in Impostazioni → Agenti IA.",
-        "invalidRecipients": "Non è stato possibile impostare il tuo account come destinatario del designer. Aggiungine uno in Impostazioni → Agenti IA."
+        "partnerScopeRequired": "Solo un amministratore partner può abilitare l'agente Progettista della flotta.",
+        "partnerAdminRequired": "Solo un amministratore partner può abilitare l'agente Progettista della flotta.",
+        "killSwitchOff": "Gli agenti IA sono attualmente disattivati su tutta la piattaforma.",
+        "agentKindExists": "Esiste già un agente progettista. Aggiorna la pagina e riprova.",
+        "actPrerequisitesNotMet": "L'agente progettista ha bisogno di un destinatario prima di poter essere eseguito. Aggiungine uno in Impostazioni → Agenti IA.",
+        "invalidRecipients": "Non è stato possibile impostare il tuo account come destinatario del progettista. Aggiungine uno in Impostazioni → Agenti IA."
       }
     },
     "evidenceTruncated": "Le evidenze sono state troncate — questa progettazione non ha visto l'intera flotta.",
-    "sitesLoadError": "Impossibile caricare le sedi.",
-    "runFailed": "L’esecuzione è terminata senza una progettazione flotta.",
+    "sitesLoadError": "Impossibile caricare i siti.",
+    "runFailed": "L’esecuzione è terminata senza una progettazione della flotta.",
     "openRun": "Apri l’esecuzione",
     "openDesign": "Apri questa progettazione",
     "newestOnly": "Sono mostrate solo le {{count}} progettazioni più recenti."
@@ -111,13 +111,13 @@
     }
   },
   "drawer": {
-    "title": "Applica progettazione flotta",
+    "title": "Applica progettazione della flotta",
     "loadingPreview": "Verifica di cosa comporterà…",
     "nothingSelected": "Seleziona almeno un elemento da applicare.",
     "creates": "Crea",
     "createsScripts": "Crea script",
     "scriptRenamed": "esiste già uno script con questo nome — quello nuovo riceverà un suffisso numerico",
-    "scriptsNote": "Creato nella libreria script di questa organizzazione, etichettato fleet-design. Nulla viene eseguito finché qualcuno non lo esegue; il rollback rimuove l'etichetta e mantiene lo script.",
+    "scriptsNote": "Creati nella libreria script di questa organizzazione, con il tag fleet-design. Nulla viene eseguito finché qualcuno non lo avvia; il rollback rimuove il tag e mantiene gli script.",
     "watchCount_one": "{{count}} monitoraggio",
     "watchCount_other": "{{count}} monitoraggi",
     "ruleCount_one": "{{count}} regola",
@@ -132,12 +132,12 @@
     "blockers": "Blocchi",
     "cancel": "Annulla",
     "confirm": "Conferma",
-    "applyingCloseBlocked": "Applicazione in corso — attendere il termine dell'operazione.",
-    "rollingBackCloseBlocked": "Ripristino in corso — attendere il termine dell'operazione."
+    "applyingCloseBlocked": "Applicazione in corso — attendi il termine dell'operazione.",
+    "rollingBackCloseBlocked": "Rollback in corso — attendi il termine dell'operazione."
   },
   "result": {
-    "applied": "{{count}} elemento/i applicato/i.",
-    "skipped": "{{count}} elemento/i già applicato/i ignorato/i.",
+    "applied": "Elementi applicati: {{count}}.",
+    "skipped": "Elementi già applicati, saltati: {{count}}.",
     "partial": "È stata applicata solo una parte della progettazione.",
     "stoppedAt": {
       "groups": "Si è fermata ai gruppi di dispositivi: nessuno è stato creato o modificato, né nulla di ciò che segue.",
@@ -146,21 +146,21 @@
       "roles": "Si è fermata alle correzioni di ruolo: nessuna è stata eseguita.",
       "other": "Il resto non è stato applicato."
     },
-    "rollback": "Ripristina quanto applicato",
-    "rollbackDone": "{{count}} elemento/i ripristinato/i.",
-    "rollbackRefused": "Alcuni elementi non è stato possibile ripristinarli:",
+    "rollback": "Esegui il rollback di quanto applicato",
+    "rollbackDone": "Elementi sottoposti a rollback: {{count}}.",
+    "rollbackRefused": "Non è stato possibile eseguire il rollback di alcuni elementi:",
     "close": "Chiudi",
-    "rollbackConfirmTitle": "Ripristinare questa progettazione?",
+    "rollbackConfirmTitle": "Eseguire il rollback di questa progettazione?",
     "rollbackConfirmBody": "I gruppi di dispositivi, i criteri e i ruoli impostati da questa progettazione vengono annullati. Ciò che è cambiato da allora resta com’è e gli script creati restano nella libreria."
   },
   "errors": {
-    "genericPreview": "Anteprima di questa progettazione flotta non riuscita.",
-    "genericApply": "Impossibile applicare questa progettazione flotta.",
-    "genericRollback": "Impossibile ripristinare questa progettazione flotta.",
+    "genericPreview": "Anteprima di questa progettazione della flotta non riuscita.",
+    "genericApply": "Impossibile applicare questa progettazione della flotta.",
+    "genericRollback": "Impossibile eseguire il rollback di questa progettazione della flotta.",
     "blocked": "Questa progettazione non può ancora essere applicata — risolvi i blocchi e riprova.",
-    "site_restricted": "Gli account limitati a una sede non possono applicare né ripristinare una progettazione flotta.",
+    "site_restricted": "Gli account limitati ad alcuni siti non possono applicare una progettazione della flotta né eseguirne il rollback.",
     "no_designer_agent": "Nessun agente progettista è configurato per questa organizzazione.",
-    "not_found": "Questa progettazione flotta non è stata trovata.",
+    "not_found": "Questa progettazione della flotta non è stata trovata.",
     "scripts_write_required": "Per creare script è necessaria l'autorizzazione di scrittura su Script. Deseleziona gli script proposti oppure contatta un amministratore."
   },
   "reasons": {
@@ -182,7 +182,7 @@
     "needsScriptsWrite": "serve l'autorizzazione di scrittura su Script"
   },
   "drift": {
-    "banner": "Deriva dal design applicato il {{date}}: {{missing}} mancanti, {{extra}} extra, {{changed}} modificati.",
+    "banner": "Scostamento dalla progettazione applicata il {{date}}: {{missing}} mancanti, {{extra}} extra, {{changed}} modificati.",
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivi",
     "rows": {
@@ -191,7 +191,7 @@
       "changed": "Modificato"
     },
     "columns": {
-      "drift": "Deriva",
+      "drift": "Scostamento",
       "kind": "Tipo",
       "item": "Elemento",
       "scope": "Funzione / criterio",
@@ -221,12 +221,12 @@
     "services": "Servizi di sistema",
     "network": "Dati di rete",
     "posture": "Stato della sicurezza",
-    "health": "Stato del parco dispositivi",
+    "health": "Stato della flotta",
     "configuration": "Configurazione",
     "automation": "Dati di automazione",
     "logs": "Registri eventi",
     "counts": "Conteggi delle attività",
     "precursors": "Indicatori di allerta precoce",
-    "drift": "Scostamenti dal progetto approvato"
+    "drift": "Scostamenti dalla progettazione approvata"
   }
 }

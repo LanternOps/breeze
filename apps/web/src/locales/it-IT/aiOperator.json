@@ -9,7 +9,7 @@
     "partial": "Parziale",
     "handedOff": "Trasferita",
     "cancelled": "Annullata",
-    "failed": "Fallita",
+    "failed": "Non riuscita",
     "expired": "Scaduta"
   },
   "operatorTaskDetail": {
@@ -75,7 +75,7 @@
       "label": "Esito",
       "verifiedResolved": "Risolta e verificata",
       "investigationComplete": "Indagine completata",
-      "reportDelivered": "Rapporto consegnato",
+      "reportDelivered": "Report consegnato",
       "noActionNeeded": "Nessuna azione necessaria",
       "trialComplete": "Prova completata",
       "unresolved": "Non risolta",
@@ -92,14 +92,14 @@
     "dispatchState": {
       "reserved": "Riservata",
       "dispatched": "Inviata",
-      "dispatchFailed": "Invio fallito",
+      "dispatchFailed": "Invio non riuscito",
       "cancelled": "Annullato",
       "abandoned": "Abbandonata"
     },
     "resultState": {
       "pending": "In sospeso",
       "succeeded": "Riuscita",
-      "failed": "Fallita",
+      "failed": "Non riuscita",
       "unknown": "Sconosciuto",
       "superseded": "Sostituita"
     },
@@ -223,12 +223,12 @@
       "allowToolsScopeUnknown": "Breeze non è riuscito a leggere l'ambito di questo agente: considera che la modifica si applichi in tutte le organizzazioni che serve."
     },
     "start": {
-      "offboard": "Gestire l'uscita di una persona",
+      "offboard": "Gestisci l'uscita di una persona",
       "notEnabled": "Questa ricetta non è abilitata per questa installazione.",
       "fromDeviceOrAlert": "Avvia questa ricetta da un dispositivo o da un avviso.",
       "openDevices": "Apri i dispositivi",
       "openAlerts": "Apri gli avvisi",
-      "onboard": "Gestire l'inserimento di una persona"
+      "onboard": "Gestisci l'inserimento di una persona"
     },
     "recipe": {
       "identityOffboardingName": "Gestire l'uscita di una persona",
@@ -241,7 +241,7 @@
     "refreshFailed": "Non è stato possibile aggiornare la libreria delle ricette; quanto mostrato potrebbe non essere aggiornato."
   },
   "startRecipe": {
-    "title": "Gestire l'uscita di una persona",
+    "title": "Gestisci l'uscita di una persona",
     "close": "Chiudi",
     "unnamedContact": "Contatto senza nome",
     "unnamedSite": "Sito senza nome",
@@ -337,7 +337,7 @@
     "duplicateLink": "Apri l'attività in corso",
     "replayed": "Questa uscita era già stata avviata; viene aperta.",
     "onboarding": {
-      "title": "Gestire l'inserimento di una persona",
+      "title": "Gestisci l'inserimento di una persona",
       "personLabel": "Nuova persona",
       "displayName": "Nome completo",
       "personWillBeCreated": "Questa persona verrà creata come contatto all'avvio dell'attività.",
@@ -380,8 +380,8 @@
       "startAt": "Data di inizio (facoltativa)",
       "startNow": "Lascia vuoto per creare gli account e consegnare subito",
       "startScheduled": "Gli account vengono creati ora; la consegna attende questo momento.",
-      "startBeyondDeadline_one": "Questa attività deve concludersi entro {{count}} giorno. Scegli una data di inizio entro {{count}} giorno oppure avvia l'inserimento più vicino alla scadenza.",
-      "startBeyondDeadline_other": "Questa attività deve concludersi entro {{count}} giorni. Scegli una data di inizio entro {{count}} giorni oppure avvia l'inserimento più vicino alla scadenza.",
+      "startBeyondDeadline_one": "Questa attività deve concludersi entro {{count}} giorno. Scegli una data di inizio entro {{count}} giorno oppure avvia l'inserimento più a ridosso di quella data.",
+      "startBeyondDeadline_other": "Questa attività deve concludersi entro {{count}} giorni. Scegli una data di inizio entro {{count}} giorni oppure avvia l'inserimento più a ridosso di quella data.",
       "invalid": "Alcuni dati mancano o non sono nel formato corretto:",
       "previewStage1": "Passaggio 1 — creazione degli account (approvi questo per primo)",
       "previewStage1Empty": "Non verrà creato nulla automaticamente.",
@@ -438,12 +438,12 @@
         "verifyOutcome": "Verificare il risultato",
         "observe": "Osservare",
         "document": "Redigere il resoconto",
-        "confirmDetails": "Conferma i dati della nuova persona",
-        "createAccounts": "Approva e crea gli account",
-        "manualCreateGoogle": "Crea l'account Google a mano",
-        "resolveAccounts": "Trova i nuovi account",
-        "provisionEffects": "Approva e assegna licenze e gruppi",
-        "waitStart": "Attendi la data di inizio",
+        "confirmDetails": "Confermare i dati della nuova persona",
+        "createAccounts": "Approvare e creare gli account",
+        "manualCreateGoogle": "Creare l'account Google a mano",
+        "resolveAccounts": "Trovare i nuovi account",
+        "provisionEffects": "Approvare e assegnare licenze e gruppi",
+        "waitStart": "Attendere la data di inizio",
         "handoverWork": "Checklist della consegna"
       },
       "kind": {
@@ -474,7 +474,7 @@
       "supersededBy": "Sostituita dalla revisione {{n}}. Conservata qui come registro di ciò che è stato approvato e poi sostituito.",
       "orderNote": "Le modifiche vengono eseguite una alla volta nell'ordine numerato, tra i vari servizi.",
       "target": "Per: {{label}}",
-      "principal": "Utenza: {{label}}",
+      "principal": "Account: {{label}}",
       "noop": "Già applicato: non è stato inviato nulla.",
       "state": {
         "pending": "In attesa di approvazione",

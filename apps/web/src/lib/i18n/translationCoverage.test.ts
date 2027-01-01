@@ -1153,7 +1153,8 @@ const namespaceDuplicateBaselines = {
     'ai.json': 14, // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title);
     // +2 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" are
     // identical cognates in it-IT.
-    'aiOperator.json': 2,
+    // +1 #14905: "Account: {{label}}" is the same word in Italian.
+    'aiOperator.json': 3,
     'alerts.json': 57,
     // +1: approvals charCount "{{count}}/{{max}}" is two interpolations and a
     // slash — no wording to translate. +3: operatorPlan groupM365/groupGoogle are
@@ -1172,7 +1173,8 @@ const namespaceDuplicateBaselines = {
     // +2 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
     // +1 #14986: "Host" (the machine a Hyper-V VM is on) is the word this locale uses, too.
-    'backup.json': 63,
+    // +3 #14905: "file" and "offline" are the words this locale uses everywhere.
+    'backup.json': 66,
     // +1: unassigned.qtyPrice "{{qty}} × {{price}}" is two interpolations plus a
     // multiplication sign with no wording to translate.
     // +1: order breakdown — "SKU" is a locale-invariant acronym.
@@ -1185,7 +1187,8 @@ const namespaceDuplicateBaselines = {
     // necessarily identical in every catalog.
     'billing.json': 38, // +1 W06: roleBucket "{{count}} {{role}}" is a pure-interpolation literal; +1 (#6648): quotes.editor.footer.counter "{{count}} / {{max}}" is pure interpolation; +2 (#7713, net +1 after 1 pre-existing slack): partnerBillingSettings.defaults.documentThemeClassic/Condensed are font family names ("Helvetica", "Barlow Condensed + DM Sans") — proper nouns, identical in every locale
     'callerVerification.json': 0,
-    'callerVerificationTech.json': 1,
+    // +2 #14905: "Escalation" is the word this locale uses everywhere.
+    'callerVerificationTech.json': 2,
     // #5808 W01 (ticket checklists): card.progress "{{done}} / {{total}}" is pure
     // interpolation; card.title "Checklist" and source.deliverable "Deliverable"
     // are the same loanwords deliverables.json already keeps untranslated in it-IT.
@@ -1199,7 +1202,8 @@ const namespaceDuplicateBaselines = {
     // +1: longTail.time.sourceBadge.timer (#3900 W06) — "Timer" is the
     // standard loanword in this locale, already used by the running-timer
     // widget's own copy.
-    'common.json': 102, // +2 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 W06: lists.separator ", " is punctuation
+    // +9 #14905: "Email", "Menu", "Script", "Ticket", "Provider", "Endpoint" and "OS" are the words this locale uses everywhere.
+    'common.json': 106, // +2 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 W06: lists.separator ", " is punctuation
     // #5573 W01 (service deliverables): "Deliverable" is the established loanword in it-IT and "Audit" is the identical cognate.
     // +1 #5808 W03: drawer.checklistProgress "{{done}} / {{total}}" is pure interpolation, same as checklists.json card.progress.
     'deliverables.json': 3,
@@ -1211,7 +1215,8 @@ const namespaceDuplicateBaselines = {
     // +1 (#8134 W1-D1): physicalPlacementCard.rack — "Rack" is the standard loanword in this locale.
     // +2 vendorUpdates.category (#11069): "BIOS" acronym; "Firmware" is the term this catalog uses everywhere, including this section's own sentences.
     'devices.json': 161, // +2 assetCircuitCard (#8134 W1-D2): "WAN" acronym and "Provider" cognate
-    'discovery.json': 21,
+    // +2 #14905: "Subnet" and "offline" are the words this locale uses everywhere.
+    'discovery.json': 23,
     // errors namespace (Task 3 of #3859): seeded as English copies pending
     // native review, so all 9 codes are exact-English cognates for now.
     // +2 (Part of #3859, Wave E2a): AGENT_EXECUTION_FAILED and DEVICE_UNREACHABLE
@@ -1248,12 +1253,14 @@ const namespaceDuplicateBaselines = {
     // (event-log category), "CPU" (resource select) are identical
     // cognates/loanwords in it-IT.
     // +1 (sweep F5): conversion.banner.policiesCount_one — "{{count}} policy" matches English; "policy" is the loanword this locale already uses.
+    // +1 #14905: "Asset" is the word this locale uses everywhere.
     'monitoring.json': 7,
     'networkAssets.json': 6, // "SNMP" and texts that are only variables
-    'organizations.json': 6, // W01 #5075: "Workspace: {{orgName}}" — Workspace is the Italian UI term; +2 W02: device status "Online"/"Offline" are identical cognates in it-IT
+    // +2 #14905: "Badge", "Baseline", "Runbook" and "Workspace" are the words this locale uses everywhere.
+    'organizations.json': 8, // W01 #5075: "Workspace: {{orgName}}" — Workspace is the Italian UI term; +2 W02: device status "Online"/"Offline" are identical cognates in it-IT
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
-    'pages.json': 13, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Dashboard, OneDrive, EDR, Ticket, and two settings-card titles (Ticketing, SSO) — proper nouns/acronyms/loanwords. +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
+    'pages.json': 12, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Dashboard, OneDrive, EDR, Ticket, and two settings-card titles (Ticketing, SSO) — proper nouns/acronyms/loanwords. +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
     'patches.json': 33, // +4 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace and patchFilters.category is the loanword "Patch" // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale; missingApps.appCount_one "{{count}} app" is the same word as English // +1 not-found state: patchDetails.object is the English word "patch"
     'peripherals.json': 6, // +2 "USB" and "Bluetooth" as types of a peripheral
     'policies.json': 363,
@@ -1308,7 +1315,8 @@ const namespaceDuplicateBaselines = {
     // W04 Task 12 (#7602) it-IT: aiModels.offering.prices.input/output ("Input"/"Output") and speed.standard "Standard" are spelled identically (+3).
     // +1 customer work approval (#8196): timeTrackingSettingsCard.approval.source.partner — "Partner" is the identical Italian term.
     // +6 Plan & features (#9907): planAndFeatures.plans.{starter,community,pro,enterprise} are plan-tier product names, features.wisp.label is the Wisp product name, and noLimits is the em-dash placeholder — identical in every catalog.
-    'settings.json': 196, // +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +ticketRouting loanwords (Portal/API/Normal/Status); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #11398 tools.profile.standard "Standard" (cognate profile name); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation)
+    // +7 #14905: "Email", "Escalation", "Dashboard" and "Workspace" are the words this locale uses everywhere.
+    'settings.json': 203, // +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +ticketRouting loanwords (Portal/API/Normal/Status); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #11398 tools.profile.standard "Standard" (cognate profile name); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
     // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
@@ -1316,15 +1324,19 @@ const namespaceDuplicateBaselines = {
     // +1 (#9561): ticketTimeBilling.laborBreakdown "{{hours}} h × {{rate}} = {{amount}}" is
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Help desk (connect.module, source.module) and Email are the loanwords it-IT uses.
-    'ticketImport.json': 3,
+    // +1 #14905: "Token" is the same word in Italian.
+    'ticketImport.json': 4,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
     // +1 (#14905): ticketsPage.bulk.fieldOutcome "{{field}}: {{outcome}}" only joins two translated parts.
+    // +1 #14905: "Email" is the word this locale uses everywhere.
     'tickets.json': 17, // W07: Breeze Assist and Email (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
-    'toolSources.json': 1,
+    // +1 #14905: "Endpoint" is the same word in Italian.
+    'toolSources.json': 2,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +2 (grouped overview): grouped.mac 'MAC' and grouped.gateway 'Gateway' are identical it-IT cognates/acronyms.
-    'topology.json': 3,
+    // +2 #14905: "OS" and "Hop {{ttl}}" are the words this locale uses everywhere.
+    'topology.json': 5,
     // +1 (#2262): softwareGroupTable.cves_one keeps 'CVE' untranslated (cves_other
     // is 'CVE' too, since Italian does not inflect the acronym).
     'vulnerabilities.json': 18,

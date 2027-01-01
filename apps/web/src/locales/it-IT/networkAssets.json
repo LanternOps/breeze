@@ -21,7 +21,7 @@
     "profile": "Profilo",
     "tags": "Tag",
     "supplies": "Materiali di consumo",
-    "lowest": "Materiale più basso",
+    "lowest": "Materiale con livello più basso",
     "runsOut": "Esaurimento",
     "pages": "Pagine in 30 giorni",
     "lastReading": "Ultima lettura"
@@ -44,7 +44,7 @@
     "unverified": "Non verificato",
     "sources": {
       "network_check": "controllo di rete",
-      "probe": "controlla ora",
+      "probe": "verifica ora",
       "scan": "scansione",
       "unifi": "controller UniFi",
       "snmp": "interrogazione SNMP"

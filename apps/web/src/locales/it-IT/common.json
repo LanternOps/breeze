@@ -20,7 +20,7 @@
     "approvals": "Approvazioni di azioni",
     "pendingApprovals": "{{count}} approvazioni in sospeso",
     "pendingApprovals_one": "{{count}} approvazione in sospeso",
-    "pendingApprovals_other": "{{count}} approvazioni in attesa",
+    "pendingApprovals_other": "{{count}} approvazioni in sospeso",
     "activeAlerts": "{{shown}} avvisi attivi",
     "activeAlerts_one": "{{shown}} avviso attivo",
     "activeAlerts_other": "{{shown}} avvisi attivi",
@@ -346,14 +346,14 @@
       "justNow": "Proprio adesso",
       "oldest": "I dati meno recenti di questa pagina risalgono a quel momento.",
       "secondsAgo": "{{count}} s fa",
-      "secondsAgo_one": "{{count}}s fa",
-      "secondsAgo_other": "{{count}}s fa",
+      "secondsAgo_one": "{{count}} s fa",
+      "secondsAgo_other": "{{count}} s fa",
       "minutesAgo": "{{count}} min fa",
-      "minutesAgo_one": "{{count}}m fa",
-      "minutesAgo_other": "{{count}}m fa",
+      "minutesAgo_one": "{{count}} min fa",
+      "minutesAgo_other": "{{count}} min fa",
       "hoursAgo": "{{count}} h fa",
-      "hoursAgo_one": "{{count}}h fa",
-      "hoursAgo_other": "{{count}}h fa"
+      "hoursAgo_one": "{{count}} h fa",
+      "hoursAgo_other": "{{count}} h fa"
     },
     "refresh": "Aggiorna dashboard",
     "stats": {
@@ -735,7 +735,7 @@
   "account": {
     "nav": {
       "label": "Sezioni dell'account",
-      "devices": "Dispositivi affidabili",
+      "devices": "Dispositivi attendibili",
       "connectedApps": "App connesse",
       "delete": "Elimina account"
     },
@@ -798,11 +798,11 @@
       }
     },
     "devices": {
-      "title": "Dispositivi affidabili",
+      "title": "Dispositivi attendibili",
       "description": "Telefoni e tablet che hai associato all'app mobile Breeze. Questi dispositivi possono approvare richieste MCP ad alto rischio per tuo conto. Revoca qualsiasi dispositivo che non usi più.",
       "empty": "Nessun dispositivo associato",
       "emptyDescription": "Installa l'app mobile Breeze e accedi per associare un dispositivo. Le approvazioni verranno quindi visualizzate sul tuo telefono.",
-      "loadFailed": "Impossibile caricare i tuoi dispositivi affidabili",
+      "loadFailed": "Impossibile caricare i tuoi dispositivi attendibili",
       "thisDevice": "Questo dispositivo",
       "unknownDevice": "Dispositivo sconosciuto",
       "blocked": "Bloccato",
@@ -813,7 +813,7 @@
       "revokedToast": "{{device}}: accesso revocato.",
       "revokeTitle": "Revocare {{device}}?",
       "revokeDescription": "I token push del dispositivo verranno cancellati immediatamente e qualsiasi approvazione in corso non riuscirà. Per utilizzare nuovamente l'app dovrai associarla di nuovo effettuando l'accesso.",
-      "onlyDeviceTitle": "Questo è il tuo unico dispositivo affidabile.",
+      "onlyDeviceTitle": "Questo è il tuo unico dispositivo attendibile.",
       "onlyDeviceDescription": "Finché non esegui nuovamente l'associazione da un nuovo accesso, non potrai approvare nulla dal tuo telefono.",
       "reasonPlaceholder": "Telefono smarrito, dispositivo sostituito...",
       "revokeAction": "Revoca dispositivo"
@@ -998,7 +998,7 @@
       "ariaUnread_one": "Notifiche, {{count}} non lette",
       "ariaUnread_other": "Notifiche, {{count}} non lette",
       "unread": "{{count}} non letta",
-      "unread_one": "{{count}} non letto",
+      "unread_one": "{{count}} non letta",
       "unread_other": "{{count}} non lette",
       "markAllRead": "Segna tutto come letto",
       "markAllUnread": "Segna tutto come non letto",
@@ -1237,7 +1237,7 @@
         },
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
-          "triggerCheck": "Impossibile attivare il controllo"
+          "triggerCheck": "Impossibile avviare il controllo"
         },
         "headers": {
           "interval": "Intervallo",
@@ -1262,7 +1262,7 @@
           "dnsCheck": "Controllo DNS",
           "httpCheck": "Controllo HTTP",
           "icmpPing": "ICMP Ping",
-          "tcpPort": "TCP Porta"
+          "tcpPort": "Porta TCP"
         },
         "notConverted": "Non convertito",
         "openAsset": "Apri l'asset di rete",
@@ -1353,10 +1353,10 @@
         "intro": "Le aziende vengono prima confrontate con le organizzazioni esistenti. Non viene creato nulla finché non controlli l'elenco qui sotto e confermi.",
         "capHint": "Per ogni importazione vengono recuperate fino a {{cap}} aziende.",
         "empty": "Questa connessione non ha restituito alcuna azienda.",
-        "alreadyLinked_one": "{{count}} azienda è stata ignorata perché è già stata importata da questa connessione.",
-        "alreadyLinked_other": "{{count}} aziende sono state ignorate perché sono già state importate da questa connessione.",
-        "malformed_one": "{{count}} record non è stato letto (nessun ID o nome utilizzabile) ed è stato ignorato.",
-        "malformed_other": "{{count}} record non sono stati letti (nessun ID o nome utilizzabile) e sono stati ignorati.",
+        "alreadyLinked_one": "{{count}} azienda è stata saltata perché è già stata importata da questa connessione.",
+        "alreadyLinked_other": "{{count}} aziende sono state saltate perché sono già state importate da questa connessione.",
+        "malformed_one": "{{count}} record non è stato letto (nessun ID o nome utilizzabile) ed è stato saltato.",
+        "malformed_other": "{{count}} record non sono stati letti (nessun ID o nome utilizzabile) e sono stati saltati.",
         "actions": {
           "fetch": "Recupera aziende",
           "fetching": "Recupero aziende…",
@@ -1468,7 +1468,7 @@
         },
         "headers": {
           "connection": "Connessione",
-          "provider": "Fornitore"
+          "provider": "Provider"
         },
         "object": "connessioni PSA",
         "cut": "Sono mostrate le prime {{shown}} di {{total}} connessioni. La ricerca e i filtri considerano solo queste.",
@@ -1620,7 +1620,7 @@
         "organizationNotListed": "Organizzazione non presente nel tuo elenco",
         "organizationNameUnavailable": "Nome dell'organizzazione non disponibile",
         "status": {
-          "failed": "Fallito",
+          "failed": "Non riuscito",
           "pending": "In sospeso",
           "waiting": "In attesa di un nuovo tentativo",
           "success": "Completato"
@@ -1854,7 +1854,7 @@
           "loadDeliveries": "Impossibile caricare la cronologia delle consegne",
           "retryDelivery": "Impossibile riprovare la consegna",
           "saveWebhook": "Impossibile salvare il webhook",
-          "testFailed": "Prova fallita"
+          "testFailed": "Test non riuscito"
         },
         "loading": "Caricamento webhook...",
         "loadingDeliveryHistory": "Caricamento cronologia consegne...",
@@ -1917,7 +1917,7 @@
         "description": "Configura subito le connessioni cloud; l'esecuzione della sincronizzazione e del ripristino è ancora in fase di sviluppo.",
         "addConnection": "Aggiungi connessione",
         "table": {
-          "provider": "Fornitore",
+          "provider": "Provider",
           "displayName": "Nome visualizzato",
           "lastSync": "Ultima sincronizzazione",
           "scope": "Ambito",
@@ -1997,7 +1997,7 @@
           "unknownType": "{{type}} (tipo sconosciuto)"
         },
         "itemTypes": {
-          "email": "email",
+          "email": "Email",
           "file": "File",
           "calendar_event": "Calendario",
           "contact": "Contatto",
@@ -2082,7 +2082,7 @@
           "saveUnknown": "Non è arrivata alcuna risposta. Non è noto se la connessione sia stata salvata. Guarda l’elenco prima di salvare di nuovo."
         },
         "steps": {
-          "provider": "Fornitore",
+          "provider": "Provider",
           "grantAccess": "Concedi l'accesso",
           "confirm": "Conferma",
           "credentials": "Credenziali",
@@ -2120,7 +2120,7 @@
         "tenantId": "ID tenant",
         "clientId": "ID client",
         "clientIdPlaceholder": "ID applicazione (client)",
-        "clientSecret": "Segreto del cliente",
+        "clientSecret": "Segreto client",
         "clientSecretPlaceholder": "Valore segreto del client",
         "selectBackupScopeSentence": "Seleziona cosa includere nel backup.",
         "reviewGrantAccess": "Rivedi e concedi l'accesso. Verrai reindirizzato a Microsoft per autorizzare la connessione.",
@@ -2191,7 +2191,7 @@
         "toasts": {
           "bulkSkipped": "Aggiornate: {{updated}}, saltate: {{skipped}} ({{reasons}})",
           "bulkApproved": "Voci approvate: {{count}}",
-          "bulkUnapproved": "Approvazione annullata per {{count}} voci",
+          "bulkUnapproved": "Approvazioni annullate: {{count}}",
           "leftOut_one": "{{count}} voce è stata esclusa perché nel frattempo è stata modificata, approvata o eliminata: {{entries}}",
           "leftOut_other": "{{count}} voci sono state escluse perché nel frattempo sono state modificate, approvate o eliminate: {{entries}}",
           "andMore": "{{entries}} e altre {{count}}",
@@ -2279,7 +2279,7 @@
         "timer": "Timer",
         "location": "Da posizione",
         "remote_session": "Da sessione remota",
-        "support_session": "Da Quick Support"
+        "support_session": "Da Supporto rapido"
       }
     },
     "snmp": {
@@ -2372,7 +2372,7 @@
         "title": "Modelli SNMP",
         "templatesAvailable": "{{count}} modelli disponibili",
         "addTemplate": "Aggiungi modello",
-        "vendor": "Venditore",
+        "vendor": "Produttore",
         "deviceType": "Tipo di dispositivo",
         "oidCount": "Conteggio OID",
         "usage": "Utilizzo",
@@ -2413,7 +2413,7 @@
         "errors": {
           "loadFailed": "Impossibile caricare le statistiche della flotta"
         },
-        "title": "Rilevazioni",
+        "title": "Rilevamenti",
         "description": "Schemi comuni a più dispositivi individuati dai worker: un’unica azione invece di molte",
         "partialWarning": "Alcuni dati potrebbero essere incompleti. Impossibile caricare: {{endpoints}}",
         "cards": {
@@ -2447,10 +2447,10 @@
         "nonCompliant": "Non conforme",
         "status": {
           "completed": "Completato",
-          "failed": "Fallito"
+          "failed": "Non riuscito"
         },
         "severity": {
-          "critical": "Critico",
+          "critical": "Critica",
           "high": "Alta",
           "medium": "Media",
           "low": "Bassa"
@@ -2465,7 +2465,7 @@
           "reliabilityOffenders": "Recidivi di affidabilità"
         },
         "severities": {
-          "critical": "Critico",
+          "critical": "Critica",
           "error": "Errore",
           "warning": "Avviso",
           "info": "Informativo"
@@ -2524,7 +2524,7 @@
           "running": "In esecuzione",
           "partial": "Parziale",
           "succeeded": "Riuscito",
-          "failed": "Fallito",
+          "failed": "Non riuscito",
           "cancelled": "Annullato"
         },
         "dismiss": {
@@ -2786,7 +2786,7 @@
           "usb_block": "Blocca dispositivi USB"
         },
         "actionStatus": {
-          "pending": "In attesa",
+          "pending": "In sospeso",
           "in_progress": "In corso",
           "completed": "Completata",
           "failed": "Non riuscita",
@@ -3107,7 +3107,7 @@
           "edited": "modificato",
           "rejected": "rifiutato",
           "executed": "eseguito",
-          "failed": "fallito"
+          "failed": "non riuscito"
         },
         "statusLine": "Stato: {{status}}",
         "executionPreview": "Anteprima dell'esecuzione",
@@ -3538,12 +3538,12 @@
       "succeeded_other": "{{formatted}} modificati",
       "partial": "{{changed}} di {{total}} modificati",
       "nothingChanged": "Nessuna modifica: tutti gli elementi erano già impostati così",
-      "skippedReason": "{{formatted}} ignorati: {{reason}}",
-      "skippedReason_one": "{{formatted}} ignorato: {{reason}}",
-      "skippedReason_other": "{{formatted}} ignorati: {{reason}}",
-      "skipped": "{{formatted}} ignorati",
-      "skipped_one": "{{formatted}} ignorato",
-      "skipped_other": "{{formatted}} ignorati",
+      "skippedReason": "{{formatted}} saltati: {{reason}}",
+      "skippedReason_one": "{{formatted}} saltato: {{reason}}",
+      "skippedReason_other": "{{formatted}} saltati: {{reason}}",
+      "skipped": "{{formatted}} saltati",
+      "skipped_one": "{{formatted}} saltato",
+      "skipped_other": "{{formatted}} saltati",
       "failed": "Impossibile modificare {{formatted}} elementi",
       "failed_one": "Impossibile modificare {{formatted}} elemento",
       "failed_other": "Impossibile modificare {{formatted}} elementi",
@@ -3560,8 +3560,8 @@
         "moved_one": "{{formatted}} spostato nella categoria",
         "moved_other": "{{formatted}} spostati nella categoria",
         "deleted": "{{formatted}} eliminati",
-        "enabled": "{{formatted}} attivati",
-        "disabled": "{{formatted}} disattivati",
+        "enabled": "{{formatted}} abilitati",
+        "disabled": "{{formatted}} disabilitati",
         "moved": "{{formatted}} spostati nella categoria"
       },
       "partialDone": {
@@ -3678,7 +3678,7 @@
   "fleetFindingFilters": {
     "kind": "Tipo di rilevamento",
     "severity": "Gravità",
-    "object": "rilevazioni",
+    "object": "rilevamenti",
     "organization": "Organizzazione",
     "organizationNotKnown": "Organizzazione: nome sconosciuto",
     "selectLoaded": "Seleziona tutti i rilevamenti caricati",

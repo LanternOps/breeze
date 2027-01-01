@@ -22,8 +22,8 @@
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
-    "vendor": "Fornitore",
-    "vendorExact": "Fornitore (nome completo)",
+    "vendor": "Produttore",
+    "vendorExact": "Produttore (nome completo)",
     "period": {
       "lastDay": "Sono mostrate le ultime 24 ore. Scegli le date per vedere altri giorni.",
       "oneDay": "È mostrato solo quel giorno. Scegli un primo giorno per vedere di più.",
@@ -42,7 +42,7 @@
     },
     "allow": "Consenti…",
     "allowNamed": "Consenti {{name}}",
-    "mayNotAllow": "Non si dispone dell’autorizzazione per modificare i criteri delle periferiche, quindi qui non è possibile consentire una periferica bloccata.",
+    "mayNotAllow": "Non disponi dell’autorizzazione per modificare i criteri delle periferiche, quindi qui non è possibile consentire una periferica bloccata.",
     "inForce": {
       "unknown": "Impossibile verificare quali criteri si applicano oggi a {{device}}. Un altro criterio potrebbe bloccare ancora la periferica.",
       "others": "Altri criteri possono ancora bloccarla su {{device}}: {{policies}}. Un’eccezione qui non li modifica.",
@@ -60,7 +60,7 @@
     },
     "classes": {
       "storage": "Archiviazione",
-      "all_usb": "Tutti USB",
+      "all_usb": "Tutti i dispositivi USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
@@ -136,7 +136,7 @@
     "deviceClass": "Classe dispositivo",
     "classes": {
       "storage": "Archiviazione",
-      "all_usb": "Tutti USB",
+      "all_usb": "Tutti i dispositivi USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
@@ -152,20 +152,20 @@
     "noExceptions": "Nessuna eccezione configurata.",
     "exceptionNumber": "Eccezione {{number}}",
     "removeException": "Rimuovi l’eccezione {{number}}",
-    "exceptionBlank": "L’eccezione {{number}} richiede un fornitore, un prodotto o un numero di serie. Senza, non corrisponde a nulla.",
+    "exceptionBlank": "L’eccezione {{number}} richiede un produttore, un prodotto o un numero di serie. Senza, non corrisponde a nulla.",
     "fromEvent": {
       "filled": "L’eccezione {{number}} è stata compilata dall’evento. Nulla cambia finché non salvi.",
       "allows": {
         "one": "Consente questa periferica su ogni dispositivo che riceve questo criterio.",
         "vendorProduct": "Senza numero di serie consente ogni “{{product}}” di “{{vendor}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
-        "product": "Senza fornitore e numero di serie consente ogni “{{product}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
+        "product": "Senza produttore e numero di serie consente ogni “{{product}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
         "vendor": "Senza prodotto e numero di serie consente tutto ciò che è di “{{vendor}}” su ogni dispositivo che riceve questo criterio."
       },
       "matches": "L’eccezione {{number}} consente la periferica dell’evento.",
       "noMatch": "Con i campi attuali, nessuna eccezione consente la periferica dell’evento.",
       "already": "L’eccezione {{number}} la consente già, quindi non ne è stata aggiunta alcuna. Se è ancora bloccata, il dispositivo potrebbe non avere ancora il criterio attuale."
     },
-    "vendor": "Fornitore",
+    "vendor": "Produttore",
     "product": "Prodotto",
     "serialNumber": "Numero di serie",
     "allow": "Consenti:",

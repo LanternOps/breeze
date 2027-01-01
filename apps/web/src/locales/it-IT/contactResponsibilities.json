@@ -1,6 +1,6 @@
 {
   "title": "Contatti responsabili",
-  "subtitle": "Risolto per questo record. Le assegnazioni più specifiche hanno la precedenza.",
+  "subtitle": "Determinati per questo record. Le assegnazioni più specifiche hanno la precedenza.",
   "loading": "Caricamento dei contatti responsabili…",
   "loadFailed": "Impossibile caricare i contatti responsabili.",
   "empty": "Nessun contatto responsabile è ancora assegnato.",

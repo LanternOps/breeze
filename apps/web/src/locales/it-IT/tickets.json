@@ -238,15 +238,15 @@
     "mergedFromUnknown": "da un ticket unito"
   },
   "ticketPartsCard": {
-    "title": "Parti",
-    "loadFailed": "Impossibile caricare le parti.",
-    "refreshFailed": "Impossibile aggiornare le parti. L’elenco potrebbe non essere aggiornato.",
-    "empty": "Nessuna parte.",
+    "title": "Ricambi",
+    "loadFailed": "Impossibile caricare i ricambi.",
+    "refreshFailed": "Impossibile aggiornare i ricambi. L’elenco potrebbe non essere aggiornato.",
+    "empty": "Nessun ricambio.",
     "nonBillableSuffix": " · non fatturabile",
     "marginTitle": "Margine",
-    "deleteConfirmTitle": "Eliminare la parte?",
+    "deleteConfirmTitle": "Eliminare il ricambio?",
     "deleteConfirmMessage": "{{description}} ({{quantity}} × {{price}}) verrà rimosso definitivamente dal ticket. L’operazione non può essere annullata.",
-    "addPart": "Aggiungi parte",
+    "addPart": "Aggiungi ricambio",
     "fromCatalogPrefix": "Dal catalogo:",
     "unlink": "Scollega",
     "catalogPlaceholder": "Aggiungi dal catalogo (facoltativo)",
@@ -263,18 +263,18 @@
     "billable": "Fatturabile",
     "update": "Aggiorna",
     "toast": {
-      "updateFailed": "Impossibile aggiornare la parte",
-      "updated": "Parte aggiornata",
-      "addFailed": "Impossibile aggiungere la parte",
-      "added": "Parte aggiunta",
-      "updateFailedSentence": "Impossibile aggiornare la parte.",
-      "addFailedSentence": "Impossibile aggiungere la parte.",
-      "deleteFailed": "Impossibile eliminare la parte",
-      "deleted": "Parte eliminata",
-      "deleteFailedSentence": "Impossibile eliminare la parte."
+      "updateFailed": "Impossibile aggiornare il ricambio",
+      "updated": "Ricambio aggiornato",
+      "addFailed": "Impossibile aggiungere il ricambio",
+      "added": "Ricambio aggiunto",
+      "updateFailedSentence": "Impossibile aggiornare il ricambio.",
+      "addFailedSentence": "Impossibile aggiungere il ricambio.",
+      "deleteFailed": "Impossibile eliminare il ricambio",
+      "deleted": "Ricambio eliminato",
+      "deleteFailedSentence": "Impossibile eliminare il ricambio."
     },
     "linkedUnnamed": "articolo collegato",
-    "catalogUnread": "Non è stato possibile leggere il catalogo. È comunque possibile inserire la parte a mano."
+    "catalogUnread": "Non è stato possibile leggere il catalogo. È comunque possibile inserire il ricambio a mano."
   },
   "ticketTimeBilling": {
     "title": "Tempo e fatturazione",
@@ -284,9 +284,9 @@
     "billable": "Fatturabile",
     "timeAmount": "Quantità di tempo",
     "noAmount": "—",
-    "partsCount": "Parti ({{count}})",
-    "partsCount_one": "Parti ({{count}})",
-    "partsCount_other": "Parti ({{count}})",
+    "partsCount": "Ricambi ({{count}})",
+    "partsCount_one": "Ricambi ({{count}})",
+    "partsCount_other": "Ricambi ({{count}})",
     "starting": "Avvio...",
     "startTimer": "Avvia timer",
     "logTime": "Registra tempo",
@@ -545,7 +545,7 @@
       "reasonCount": "{{count}} {{reason}}",
       "reasonCount_one": "{{count}} {{reason}}",
       "reasonCount_other": "{{count}} {{reason}}",
-      "partialToast": "{{updated}} {{verb}}, {{skipped}} ignorati{{failedSuffix}}{{reasonsSuffix}}",
+      "partialToast": "{{updated}} {{verb}}, {{skipped}} saltati{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
       "fieldOutcome": "{{field}}: {{outcome}}",
       "allUnchanged_one": "Il ticket ha già questo valore. Non è stato modificato nulla.",
@@ -676,8 +676,8 @@
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Imposta una tariffa nel foglio ore",
       "setRateFor": "Imposta una tariffa nel foglio ore per {{description}}",
-      "heldForHourBlock_one": "{{count}} registrazione di tempo ({{hours}} ore) è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore.",
-      "heldForHourBlock_other": "{{count}} registrazioni di tempo ({{hours}} ore) sono trattenute per il monte ore di questa organizzazione e verranno fatturate alla chiusura del periodo del monte ore."
+      "heldForHourBlock_one": "{{count}} voce di tempo ({{hours}} ore) è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore.",
+      "heldForHourBlock_other": "{{count}} voci di tempo ({{hours}} ore) sono trattenute per il monte ore di questa organizzazione e verranno fatturate alla chiusura del periodo del monte ore."
     },
     "move": {
       "open": "Sposta in un'altra org...",
@@ -687,14 +687,14 @@
       "failed": "Spostamento non riuscito. Riprova.",
       "moved": "Ticket spostato in {{organization}}",
       "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il ticket è stato spostato. Viene ricaricato.",
-      "blockedCurrency": "Questo ticket ha {{timeCount}} registrazioni di tempo non fatturate e {{partCount}} parti non fatturate valorizzate in {{sourceCurrency}}, ma {{targetOrg}} fattura in {{targetCurrency}}. Fatturale prima, oppure sposta comunque: gli importi restano in {{sourceCurrency}} e possono essere fatturati solo su una bozza in {{sourceCurrency}}.",
+      "blockedCurrency": "Questo ticket ha {{timeCount}} voci di tempo non fatturate e {{partCount}} ricambi non fatturati valorizzati in {{sourceCurrency}}, ma {{targetOrg}} fattura in {{targetCurrency}}. Fatturale prima, oppure sposta comunque: gli importi restano in {{sourceCurrency}} e possono essere fatturati solo su una bozza in {{sourceCurrency}}.",
       "acceptCurrency": "Capisco che questi importi restano in {{sourceCurrency}} e non vengono convertiti.",
       "moveAnyway": "Sposta comunque"
     },
     "merge": {
       "open": "Unisci a…",
       "title": "Unisci {{number}} a un altro ticket",
-      "description": "Commenti, tempo, parti e collegamenti di {{number}} vengono spostati nel ticket scelto. {{number}} viene poi chiuso e rimanda a quel ticket.",
+      "description": "Commenti, tempo, ricambi e collegamenti di {{number}} vengono spostati nel ticket scelto. {{number}} viene poi chiuso e rimanda a quel ticket.",
       "pickerLabel": "Ticket di destinazione",
       "searchPlaceholder": "Cerca per numero o oggetto",
       "pickerHint": "Sono elencati solo i ticket aperti di questa organizzazione, dal più vecchio.",
@@ -736,8 +736,8 @@
       "nothingMoves": "Non viene spostato altro.",
       "counts": {
         "ticket_comments": "Commenti: {{count}}",
-        "time_entries": "Registrazioni di tempo: {{count}}",
-        "ticket_parts": "Parti: {{count}}",
+        "time_entries": "Voci di tempo: {{count}}",
+        "ticket_parts": "Ricambi: {{count}}",
         "ticket_alert_links": "Collegamenti agli avvisi: {{count}}",
         "ticket_attachments": "Allegati: {{count}}",
         "ticket_email_links": "Collegamenti email: {{count}}",
@@ -784,7 +784,7 @@
       "deleted": "Questo ticket è stato unito il {{date}} a un ticket che è stato eliminato o che non puoi vedere.",
       "open": "Apri {{number}}",
       "readOnly": "I ticket uniti sono di sola lettura. Rispondi nel ticket a cui è stato unito.",
-      "railReadOnly": "Tempo, fatturazione e parti sono di sola lettura in un ticket unito. Registra tempo e parti nel ticket a cui è stato unito."
+      "railReadOnly": "Tempo, fatturazione e ricambi sono di sola lettura in un ticket unito. Registra tempo e ricambi nel ticket a cui è stato unito."
     },
     "triage": {
       "title": "Triage suggerito",
@@ -1252,9 +1252,9 @@
     "details": {
       "properties": "Proprietà",
       "logged": "{{time}} registrato",
-      "partCount": "{{count}} parti",
-      "partCount_one": "{{count}} parte",
-      "partCount_other": "{{count}} parti",
+      "partCount": "{{count}} ricambi",
+      "partCount_one": "{{count}} ricambio",
+      "partCount_other": "{{count}} ricambi",
       "pendingApprovals": "{{count}} in sospeso",
       "pendingApprovals_one": "{{count}} in sospeso",
       "pendingApprovals_other": "{{count}} in sospeso",

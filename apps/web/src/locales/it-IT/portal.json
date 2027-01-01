@@ -1,7 +1,7 @@
 {
   "assetCheckout": {
     "expectedReturnDate": "Data di restituzione prevista",
-    "notes": "Note (opzionali)",
+    "notes": "Note (facoltative)",
     "notesPlaceholder": "Aggiungi eventuali dettagli di ritiro o consegna",
     "requesting": "Richiesta: {{assetName}}",
     "submit": "Richiedi assegnazione",

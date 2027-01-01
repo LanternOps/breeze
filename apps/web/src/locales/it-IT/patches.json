@@ -120,8 +120,8 @@
     },
     "relative": {
       "justNow": "proprio ora",
-      "minutesAgo": "{{count}}m fa",
-      "hoursAgo": "{{count}}h fa",
+      "minutesAgo": "{{count}} min fa",
+      "hoursAgo": "{{count}} h fa",
       "daysAgo": "{{count}} g fa"
     },
     "activity": {
@@ -752,7 +752,7 @@
     },
     "approvalPolicy": {
       "title": "Criterio di approvazione",
-      "description": "Cosa viene approvato automaticamente in questo anello e per quanto tempo trattenere una patch dopo il rilascio del vendor. L'impostazione predefinita si applica a ogni categoria; aggiungi un override per gestirne una diversamente.",
+      "description": "Cosa viene approvato automaticamente in questo anello e per quanto tempo trattenere una patch dopo il rilascio del produttore. L'impostazione predefinita si applica a ogni categoria; aggiungi un override per gestirne una diversamente.",
       "allCategories": "Tutte le categorie",
       "default": "Predefinito",
       "severityNote": "Le gravità si applicano solo agli aggiornamenti del sistema operativo. Gli aggiornamenti delle app di terze parti sono controllati dall'interruttore qui sotto — non sono controllati per gravità.",
@@ -765,7 +765,7 @@
     "thirdParty": {
       "title": "Applicazioni di terze parti",
       "description": "Approva automaticamente gli aggiornamenti delle app da winget, Chocolatey e Homebrew. Le regole di blocco/fissaggio delle app restano valide; l'attesa è misurata da quando ogni dispositivo segnala per la prima volta l'aggiornamento.",
-      "policyNote": "Si applica solo ai dispositivi la cui politica di configurazione include gli aggiornamenti software di terze parti (impostazioni patch della politica).",
+      "policyNote": "Si applica solo ai dispositivi il cui criterio di configurazione include gli aggiornamenti software di terze parti (impostazioni patch del criterio).",
       "holdNote": "Precompilato con l'attesa di approvazione automatica dell'anello. Dopo il salvataggio, questa attesa è indipendente e non la segue più."
     },
     "usage": {
@@ -786,13 +786,13 @@
       },
       "restorePrevious": {
         "label": "Ripristina la versione precedente quando un aggiornamento rimuove l'app",
-        "description": "Se un aggiornamento lascia l'app mancante, l'agent reinstalla la versione che il dispositivo aveva prima."
+        "description": "Se un aggiornamento lascia l'app mancante, l'agente reinstalla la versione che il dispositivo aveva prima."
       }
     },
     "heldIndefinitely": {
       "count": "Patch in sospeso senza data di rilascio: {{patches}} (dispositivi in attesa: {{devices}})",
-      "explanation": "Il periodo si conta dalla data di rilascio, quindi con queste impostazioni non termina mai per loro. Restano trattenute finché non le approvi manualmente.",
-      "previewFailed": "Impossibile caricare il numero di patch che questo anello trattiene senza data di fine."
+      "explanation": "Il periodo si conta dalla data di rilascio, quindi con queste impostazioni non termina mai per loro. Restano bloccate finché non le approvi manualmente.",
+      "previewFailed": "Impossibile caricare il numero di patch che questo anello blocca senza data di fine."
     }
   },
   "updateRingList": {
@@ -815,16 +815,16 @@
     },
     "badges": {
       "manual": "Manuale",
-      "os": "SO: {{severities}}",
+      "os": "OS: {{severities}}",
       "thirdParty": "App di terze parti",
       "appRules_one": "{{count}} regola app",
       "appRules_other": "{{count}} regole app",
       "featureUpdatesNewest": "Aggiornamenti funzionalità: più recente",
       "featureUpdatesPinned": "Aggiornamenti funzionalità: {{release}}"
     },
-    "heldIndefinitely": "{{patches}} trattenute a tempo indeterminato in {{ring}} (dispositivi in attesa: {{devices}}). Mostra queste patch.",
+    "heldIndefinitely": "{{patches}} bloccate a tempo indeterminato in {{ring}} (dispositivi in attesa: {{devices}}). Mostra queste patch.",
     "heldIndefinitelyHint": "Patch in sospeso senza data di rilascio. Il rinvio dell’anello non termina mai per loro, quindi attendono l’approvazione manuale.",
-    "heldIndefinitelyFailed": "Impossibile caricare il numero di patch trattenute a tempo indeterminato."
+    "heldIndefinitelyFailed": "Impossibile caricare il numero di patch bloccate a tempo indeterminato."
   },
   "ringAppRules": {
     "applicationRules": "Regole applicazioni",
@@ -853,22 +853,22 @@
     "object": "patch",
     "loadFailed": "Impossibile caricare la patch.",
     "notInCatalog": "Questa patch non è nel tuo catalogo: nessun dispositivo che puoi vedere l’ha segnalata, oppure il link non è aggiornato.",
-    "backToJob": "Torna al job di patch",
+    "backToJob": "Torna al processo di patch",
     "source": "Origine",
     "packageId": "KB / ID pacchetto",
     "severity": "Gravità",
     "releaseDate": "Data di rilascio",
-    "firstSeen": "Prima rilevazione nel catalogo",
+    "firstSeen": "Primo rilevamento nel catalogo",
     "rings": {
       "title": "Anelli di aggiornamento",
-      "note": "Quando ogni anello approva automaticamente questa patch (regola a livello di anello; le eccezioni per categoria non sono mostrate).",
+      "note": "Quando ogni anello approva automaticamente questa patch (regola a livello di anello; gli override per categoria non sono mostrati).",
       "none": "Nessun anello di aggiornamento configurato.",
       "manual": "Nessuna approvazione automatica — richiede approvazione manuale",
       "immediate": "Approvata automaticamente subito",
-      "needsDate": "In attesa — nessuna data di rilascio per avviare la finestra di {{count}} giorni",
+      "needsDate": "Bloccata — nessuna data di rilascio per avviare la finestra di {{count}} giorni",
       "autoApproves": "Approvata automaticamente il {{date}}",
-      "hold_one": "Ritardo di {{count}} giorno",
-      "hold_other": "Ritardo di {{count}} giorni"
+      "hold_one": "Blocco di {{count}} giorno",
+      "hold_other": "Blocco di {{count}} giorni"
     }
   },
   "vendorUpdates": {
@@ -1024,7 +1024,7 @@
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} è ora bloccata per tutte le organizzazioni finché non la sblocchi.",
       "released": "Sbloccata {{packageId}} {{version}}",
-      "held": "Blocco di {{packageId}} {{version}}"
+      "held": "Bloccata {{packageId}} {{version}}"
     },
     "errors": {
       "mfaRequired": "Bloccare o sbloccare una versione richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",

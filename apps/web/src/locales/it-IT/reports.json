@@ -7,7 +7,7 @@
       },
       "alertSeverity": {
         "acknowledged": "Confermato",
-        "critical": "Critico",
+        "critical": "Critica",
         "high": "Alta",
         "low": "Bassa",
         "medium": "Media"
@@ -55,8 +55,8 @@
           "title": "Statistiche avvisi"
         },
         "complianceGauge": {
-          "policiesEvaluated": "{{count}} policy valutate",
-          "title": "Conformità policy"
+          "policiesEvaluated": "{{count}} criteri valutati",
+          "title": "Conformità ai criteri"
         },
         "osBreakdown": {
           "subtitle": "Quota dei dispositivi gestiti",
@@ -124,7 +124,7 @@
       },
       "coverageNote": "Le query coprono solo i primi {{count}} dispositivi online. I dispositivi offline e il resto di una flotta più grande non sono inclusi.",
       "coverageNone": "Nessun dispositivo è online ora, quindi non c'è nulla da interrogare. I dispositivi offline non sono inclusi.",
-      "coverageOnline_one": "La query copre l'{{count}} dispositivo online in questo momento. I dispositivi offline non sono inclusi.",
+      "coverageOnline_one": "La query copre solo {{count}} dispositivo, l'unico online in questo momento. I dispositivi offline non sono inclusi.",
       "coverageOnline_other": "La query copre i {{count}} dispositivi online in questo momento. I dispositivi offline non sono inclusi.",
       "customRangeIncomplete": "Scegli una data di inizio e una di fine, prima l'inizio, per eseguire la query.",
       "description": "Scegli una metrica e un'aggregazione per interrogare i dispositivi online",
@@ -228,10 +228,10 @@
         "volume": "Volume",
         "used": "Usato",
         "pace": "Ritmo",
-        "projected": "Pieno previsto"
+        "projected": "Riempimento previsto"
       },
       "pacePerMonth": "{{pace}}/mese",
-      "dueNow": "{{date}} (scaduto)",
+      "dueNow": "{{date}} (imminente)",
       "inDays_one": "{{date}} (tra {{count}} giorno)",
       "inDays_other": "{{date}} (tra {{count}} giorni)",
       "asOf": "al {{date}}",
@@ -242,7 +242,7 @@
       "gathering_other": "{{count}} volumi stanno ancora raccogliendo la cronologia",
       "range": "{{from}}–{{to}} di {{total}}",
       "previous": "Precedente",
-      "next": "Successivo",
+      "next": "Successiva",
       "loadError": "Impossibile caricare l’autonomia dello spazio su disco."
     },
     "tableWidget": {
@@ -288,7 +288,7 @@
       "cancel": "Annulla",
       "createReport": "Crea report",
       "includeManualAssets": "Includi asset inseriti manualmente",
-      "includeManualAssetsHelp": "Gli asset manuali con data di acquisto o garanzia compaiono accanto ai dispositivi con agent.",
+      "includeManualAssetsHelp": "Gli asset manuali con data di acquisto o garanzia compaiono accanto ai dispositivi con agente.",
       "includeOtherEquipment": "Elenca altre apparecchiature",
       "includeOtherEquipmentHelp": "Stampanti, hardware di rete e IoT sono elencati senza calendario di sostituzione.",
       "replaceAgeYears": "Pianifica la sostituzione dopo (anni)",
@@ -310,7 +310,7 @@
       "cancel": "Annulla",
       "createReport": "Crea report",
       "includeAccepted": "Includi rischi accettati ed eccezioni",
-      "includeAcceptedHelp": "Elenca le rilevazioni accettate e mitigate, segnalando quelle la cui accettazione scade nel periodo successivo.",
+      "includeAcceptedHelp": "Elenca i rilevamenti accettati e mitigati, segnalando quelli la cui accettazione scade nel periodo successivo.",
       "severity": {
         "critical": "Critica",
         "high": "Alta",
@@ -318,9 +318,9 @@
         "medium": "Media"
       },
       "severityFloor": "Gravità minima da elencare",
-      "severityFloorHelp": "Le rilevazioni sotto questa gravità restano fuori dalle tabelle. Non nasconde mai una rilevazione sfruttata attivamente (KEV) o a EPSS elevato: quelle vengono sempre conteggiate ed elencate.",
+      "severityFloorHelp": "I rilevamenti sotto questa gravità restano fuori dalle tabelle. Non nasconde mai un rilevamento sfruttato attivamente (KEV) o a EPSS elevato: quelli vengono sempre conteggiati ed elencati.",
       "topN": "Lunghezza dell’elenco di correzione",
-      "topNHelp": "Quante rilevazioni con patch contiene la tabella «correggi per prime». Il report dichiara quante sono state escluse invece di troncare in silenzio."
+      "topNHelp": "Quanti rilevamenti con patch contiene la tabella «correggi per primi». Il report dichiara quanti sono stati esclusi invece di troncare in silenzio."
     },
     "reportBuilderPage": {
       "configurationTitle": "Configurazione report",
@@ -391,7 +391,7 @@
         "offline": "Offline",
         "online": "Online",
         "topAlertingRules": "Regole di avviso principali",
-        "topCpuConsumers": "Principali consumer CPU",
+        "topCpuConsumers": "Maggiore utilizzo CPU",
         "totalDevices": "Dispositivi totali"
       },
       "emptyDescription": "Configura le impostazioni del report e fai clic su Anteprima per vedere i dati.",
@@ -412,7 +412,7 @@
       "refresh": "Aggiorna",
       "lifecycle": {
         "dueSoon": "In scadenza",
-        "onTrack": "In linea",
+        "onTrack": "Nei tempi previsti",
         "otherEquipment": "Altre apparecchiature",
         "recommendations": "Cosa raccomandiamo",
         "replaceNow": "Sostituire ora",
@@ -433,7 +433,7 @@
           "within180": "Piene previste tra 91 e 180 giorni",
           "within90": "Piene previste entro 90 giorni"
         },
-        "unknownAge": "Età sconosciuta"
+        "unknownAge": "Data di acquisto sconosciuta"
       },
       "backupStatus": {
         "healthy": "Integro",
@@ -650,7 +650,7 @@
         "recentRuns": "Esecuzioni recenti",
         "savedReports": "Report salvati"
       },
-      "templates": "Template",
+      "templates": "Modelli",
       "title": "Report",
       "tryAgain": "Riprova",
       "unknownReport": "Report sconosciuto",
@@ -713,7 +713,7 @@
           "label": "CSV"
         },
         "excel": {
-          "description": "Cartella di lavoro foglio di calcolo",
+          "description": "Cartella di lavoro",
           "label": "Excel",
           "scheduled": "Inviato via email come CSV"
         },
@@ -739,12 +739,12 @@
           "alert_id": "ID avviso",
           "device": "Dispositivo",
           "duration_minutes": "Durata (min)",
-          "resolved_at": "Risolto alle",
+          "resolved_at": "Risolto il",
           "rule": "Regola",
           "severity": "Gravità",
           "source": "Origine",
           "status": "Stato",
-          "triggered_at": "Attivato alle"
+          "triggered_at": "Attivato il"
         },
         "compliance": {
           "control_family": "Famiglia controlli",
@@ -770,7 +770,7 @@
           "status": "Stato"
         },
         "patches": {
-          "approved_at": "Approvato alle",
+          "approved_at": "Approvata il",
           "device_count": "Dispositivi",
           "missing_count": "Mancanti",
           "patch_id": "ID patch",
@@ -925,7 +925,7 @@
         "sites_other": "{{count}} siti scelti",
         "devices_one": "{{count}} dispositivo scelto",
         "devices_other": "{{count}} dispositivi scelti",
-        "noManualAssets": "dispositivi con l’agent, senza asset inseriti manualmente"
+        "noManualAssets": "dispositivi con l’agente, senza asset inseriti manualmente"
       },
       "severityValues": {
         "critical": "critica",
@@ -963,14 +963,14 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configura un report da zero o inizia con una configurazione vuota.",
       "newReport": "Nuovo report",
-      "copyLimited_one": "Questa copia comprende solo la {{count}} sede compresa nel report salvato.",
-      "copyLimited_other": "Questa copia comprende solo le {{count}} sedi comprese nel report salvato.",
+      "copyLimited_one": "Questa copia comprende solo {{count}} sito, quello compreso nel report salvato.",
+      "copyLimited_other": "Questa copia comprende solo i {{count}} siti compresi nel report salvato.",
       "custom": "Personalizzato",
-      "description": "Parti da template curati e adatta i dettagli prima della pubblicazione.",
+      "description": "Parti da modelli curati e adatta i dettagli prima della pubblicazione.",
       "errors": {
         "createReport": "Impossibile creare il report",
-        "fetchTemplates": "Impossibile recuperare i template di report",
-        "loadTemplates": "Impossibile caricare i template"
+        "fetchTemplates": "Impossibile recuperare i modelli di report",
+        "loadTemplates": "Impossibile caricare i modelli"
       },
       "formats": {
         "csv": "CSV",
@@ -1016,7 +1016,7 @@
         "asOfRunDate": "Alla data di esecuzione",
         "format": "Formato"
       },
-      "syncing": "Sincronizzazione template...",
+      "syncing": "Sincronizzazione modelli...",
       "search": "Cerca modelli e report salvati",
       "searchOnShown": "La ricerca e il filtro per tipo considerano solo i report salvati caricati finora.",
       "objects": "modelli",
@@ -1039,23 +1039,23 @@
           "name": "Report ciclo di vita dell’hardware"
         },
         "vulnerability_management": {
-          "description": "Rilevazioni aperte per gravità, con quelle sfruttate attivamente (KEV) e a EPSS elevato indicate separatamente, le rilevazioni con patch da correggere per prime e le eccezioni di rischio accettato in scadenza nel periodo successivo.",
+          "description": "Rilevamenti aperti per gravità, con quelli sfruttati attivamente (KEV) e a EPSS elevato indicati separatamente, i rilevamenti con patch da correggere per primi e le eccezioni di rischio accettato in scadenza nel periodo successivo.",
           "name": "Report gestione delle vulnerabilità"
         },
         "identity_access_review": {
           "name": "Revisione di identità e accessi",
-          "description": "Gli accessi interattivi a Microsoft 365 in un periodo, con l’inventario delle identità, gli account dormienti, lo stato dell’accesso condizionale e la presenza dei client di accesso remoto — e con la finestra effettivamente coperta dichiarata sul rapporto stesso."
+          "description": "Gli accessi interattivi a Microsoft 365 in un periodo, con l’inventario delle identità, gli account dormienti, lo stato dell’accesso condizionale e la presenza dei client di accesso remoto — e con la finestra effettivamente coperta dichiarata sul report stesso."
         },
         "security_compliance_posture": {
           "description": "Evidenze pronte per assicurazione/verifica: copertura EDR, crittografia, firewall, patching, vulnerabilità, accesso privilegiato e integrazioni di sicurezza con riepiloghi percentuali di implementazione.",
           "name": "Stato di sicurezza e conformità (assicurazione)"
         },
         "threat_detection_review": {
-          "description": "I rilevamenti di minacce conservati per un periodo, con la finestra effettivamente coperta dichiarata sul rapporto stesso: mai uno zero per una fonte che non era collegata.",
+          "description": "I rilevamenti di minacce conservati per un periodo, con la finestra effettivamente coperta dichiarata sul report stesso: mai uno zero per una fonte che non era collegata.",
           "name": "Revisione del rilevamento delle minacce"
         },
         "endpoint_management_review": {
-          "description": "Evidenze da Microsoft Intune: copertura delle registrazioni, ripartizione della conformità con andamento a 30 giorni, registrazioni obsolete e postazioni di licenza, con indicazione della freschezza di ogni sincronizzazione.",
+          "description": "Evidenze da Microsoft Intune: copertura delle registrazioni, ripartizione della conformità con andamento a 30 giorni, registrazioni obsolete e posti licenza, con indicazione della freschezza di ogni sincronizzazione.",
           "name": "Revisione della gestione degli endpoint Intune"
         },
         "ticket_sla_attainment": {
@@ -1092,16 +1092,16 @@
         },
         "backup_status": {
           "name": "Report sullo stato dei backup",
-          "description": "Stato di backup di ogni dispositivo su Breeze e sui provider di backup collegati, in un’unica istantanea: categorie di copertura, ultimo backup riuscito e cronologia di 28 giorni per dispositivo."
+          "description": "Stato di backup di ogni dispositivo su Breeze e sui provider di backup collegati, in un unico snapshot: categorie di copertura, ultimo backup riuscito e cronologia di 28 giorni per dispositivo."
         }
       },
-      "title": "Template report",
-      "useTemplate": "Usa template",
+      "title": "Modelli di report",
+      "useTemplate": "Usa modello",
       "useTemplateTitle": "Usa {{name}}",
       "savedReport": "Report salvato",
       "linkGone": "Impossibile aprire il modello di questo link. Potrebbe essere stato eliminato, appartenere a un'altra organizzazione o non essere disponibile per te.",
       "groups": {
-        "business": "Attività",
+        "business": "Aziendali",
         "general": "Generale",
         "saved": "Report salvati",
         "savedDescription": "Inizia un nuovo report con le opzioni di uno salvato.",
@@ -1122,13 +1122,13 @@
       "includeCarriedIn": "Includi i rilevamenti riportati",
       "includeCarriedInHelp": "I rilevamenti aperti prima di questo periodo e ancora irrisolti vengono elencati insieme a quelli del periodo.",
       "topIncidents": "Elenca al massimo (rilevamenti)",
-      "topIncidentsHelp": "Limita la tabella dei rilevamenti perché un mese affollato non produca un PDF di cento pagine. Il rapporto dichiara quanti ne sono stati esclusi invece di troncare in silenzio."
+      "topIncidentsHelp": "Limita la tabella dei rilevamenti perché un mese affollato non produca un PDF di cento pagine. Il report dichiara quanti ne sono stati esclusi invece di troncare in silenzio."
     },
     "endpointManagementOptions": {
       "cancel": "Annulla",
       "createReport": "Crea report",
-      "includeLicences": "Includi le postazioni di licenza",
-      "includeLicencesHelp": "Mostra le postazioni in uso rispetto a quelle acquistate per ciascun prodotto Microsoft 365.",
+      "includeLicences": "Includi i posti licenza",
+      "includeLicencesHelp": "Mostra i posti licenza in uso rispetto a quelli acquistati per ciascun prodotto Microsoft 365.",
       "staleEnrolmentDays": "Segnala le registrazioni inattive da (giorni)",
       "staleEnrolmentDaysHelp": "Un dispositivo che non contatta Intune da questo numero di giorni viene conteggiato come registrazione obsoleta. Il confronto è con la cadenza di sincronizzazione di Intune, non con il periodo del report.",
       "trendDays": "Finestra di andamento della conformità (giorni)",
@@ -1137,7 +1137,7 @@
     "identityAccessOptions": {
       "cancel": "Annulla",
       "createReport": "Crea report",
-      "orgWideNote": "Questo report riguarda l’intera organizzazione. I dati di identità di Microsoft 365 non hanno una dimensione di sede, quindi non possono essere ristretti a sedi specifiche, e un account limitato ad alcune sedi non può generarlo.",
+      "orgWideNote": "Questo report riguarda l’intera organizzazione. I dati di identità di Microsoft 365 non hanno una dimensione di sito, quindi non possono essere ristretti a siti specifici, e un account limitato ad alcuni siti non può generarlo.",
       "dormantDays": "Considera dormiente un account dopo (giorni)",
       "dormantDaysHelp": "Vengono elencati gli account attivi senza alcun accesso riuscito registrato in questo numero di giorni. Un account mai visto accedere compare come «mai osservato», che non equivale a un lungo intervallo.",
       "homeCountries": "Paesi di accesso attesi (codici ISO)",
@@ -1186,7 +1186,7 @@
         "organization": "Organizzazione",
         "work_type": "Tipo di lavoro"
       },
-      "orgAxisNote": "Le registrazioni di tempo senza organizzazione compaiono in una riga separata \"Nessuna organizzazione\". Un report di proprietà di una singola organizzazione vede solo il tempo registrato sui suoi ticket.",
+      "orgAxisNote": "Le voci di tempo senza organizzazione compaiono in una riga separata \"Nessuna organizzazione\". Un report di proprietà di una singola organizzazione vede solo il tempo registrato sui suoi ticket.",
       "capacityHours": "Capacità settimanale per tecnico (ore)",
       "capacityHoursHelp": "L'utilizzo presuppone la stessa capacità per ogni tecnico, ripartita sui giorni lavorativi. Ferie e part-time non sono modellati.",
       "cancel": "Annulla",
@@ -1285,7 +1285,7 @@
     "series": {
       "covers": {
         "legend": "Il report copre",
-        "org": "Una organizzazione",
+        "org": "Una sola organizzazione",
         "orgHint": "Un report per un cliente, inviato ai contatti di quella organizzazione.",
         "series": "Un report per organizzazione",
         "seriesHint": "Una definizione, con una copia separata per ogni organizzazione coperta, inviata ai contatti di quella organizzazione.",
@@ -1359,7 +1359,7 @@
         "runsSeriesColumn": "Report multi-organizzazione",
         "actions": {
           "edit": "Modifica report multi-organizzazione",
-          "transferOwner": "Trasferisci proprietario",
+          "transferOwner": "Cambia proprietario",
           "delete": "Elimina report multi-organizzazione",
           "pause": "Sospendi",
           "resume": "Riprendi"
@@ -1405,7 +1405,7 @@
           "detach": "Scollega"
         },
         "lastOrgHint": "Un report multi-organizzazione con organizzazioni scelte ne richiede almeno una. Eliminalo invece.",
-        "noAuthorityHint": "Il proprietario non può raggiungere questa organizzazione, quindi la sua copia non viene eseguita. Trasferisci il proprietario per risolvere.",
+        "noAuthorityHint": "Il proprietario non può raggiungere questa organizzazione, quindi la sua copia non viene eseguita. Cambia il proprietario per risolvere.",
         "excludeTitle": "Escludere {{org}}?",
         "excludeMessage": "{{org}} non riceve più questo report. La sua copia viene archiviata con la cronologia di esecuzione e, se la includi di nuovo, viene ripristinata la stessa copia.",
         "excludeConfirm": "Escludi",
@@ -1422,17 +1422,17 @@
         "detachedHint": "La sua copia autonoma è gestita separatamente. Elimina quel report per riportare questa organizzazione nel report multi-organizzazione."
       },
       "transferOwner": {
-        "title": "Trasferisci proprietario",
+        "title": "Cambia proprietario",
         "description": "La copia di ogni organizzazione viene eseguita con l’accesso del proprietario. Scegli un utente del partner con accesso a tutte le organizzazioni.",
         "label": "Nuovo proprietario",
         "placeholder": "Scegli un utente",
         "current": "{{name}} (proprietario attuale)",
-        "confirm": "Trasferisci",
+        "confirm": "Cambia",
         "loadFailed": "Impossibile caricare gli utenti.",
-        "forbidden": "Serve l’autorizzazione a visualizzare gli utenti per trasferire il proprietario.",
+        "forbidden": "Serve l’autorizzazione a visualizzare gli utenti per cambiare il proprietario.",
         "noCandidates": "Nessun altro utente ha accesso a tutte le organizzazioni.",
-        "transferred": "Proprietario trasferito a {{name}}",
-        "failed": "Impossibile trasferire il proprietario."
+        "transferred": "Nuovo proprietario: {{name}}",
+        "failed": "Impossibile cambiare il proprietario."
       },
       "child": {
         "partOf": "Parte del report multi-organizzazione “{{name}}”",
@@ -1486,7 +1486,7 @@
         "seriesNotFound": "Questo report multi-organizzazione non esiste più.",
         "seriesWriteDenied": "Solo gli utenti del partner con accesso a tutte le organizzazioni possono modificare i report multi-organizzazione.",
         "seriesTargetOrgInaccessible": "Una delle organizzazioni scelte non è disponibile per te.",
-        "seriesTargetOrgHidden": "Quick Support e l’organizzazione di attesa dei dispositivi non assegnati non possono essere coperti da un report multi-organizzazione.",
+        "seriesTargetOrgHidden": "Supporto rapido e l’organizzazione di attesa dei dispositivi non assegnati non possono essere coperti da un report multi-organizzazione.",
         "reportNotSeriesChild": "Questo report non fa più parte di un report multi-organizzazione.",
         "recipientModeRequiresSeries": "\"Non inviare mai\" si applica solo a una copia di un report multi-organizzazione.",
         "recipientsNeedExportAndMfa": "L’invio di report ai destinatari richiede l’autorizzazione di esportazione e l’accesso con autenticazione a più fattori.",
@@ -1506,7 +1506,7 @@
       "targetAllWarning": "Le organizzazioni che oggi non hanno una copia inizieranno a ricevere questo report, solo con la copia interna finché non aggiungi destinatari del cliente.",
       "adopt": "Mantenuto e convertito",
       "archive": "Duplicato, verrà archiviato",
-      "deliverableLinked": "Usato come prova di una prestazione di servizio",
+      "deliverableLinked": "Usato come evidenza di un deliverable di servizio",
       "lastRun": "Ultima esecuzione {{date}}",
       "neverRun": "Mai eseguito",
       "contacts": "Destinatari del cliente: {{list}}",

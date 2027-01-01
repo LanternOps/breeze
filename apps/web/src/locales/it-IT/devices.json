@@ -40,7 +40,7 @@
     "unknown": "Sconosciuto",
     "yes": "Sì",
     "no": "No",
-    "site": "Sede",
+    "site": "Sito",
     "policy": "Criterio",
     "states": {
       "not_reported": "Nessun dato sull’ora disponibile — aggiornamento dell’agente richiesto per la sincronizzazione dell’ora",
@@ -53,7 +53,7 @@
       "unknown": "Sconosciuto"
     },
     "severity": {
-      "critical": "Critico",
+      "critical": "Critica",
       "warning": "Avviso",
       "info": "Informazioni"
     },
@@ -200,7 +200,7 @@
     "management": {
       "title": "Sincronizzazione dell’ora",
       "description": "Criteri di Windows relativi all’ora basati sul dominio e impostazioni del fuso orario",
-      "domainRule": "I gruppi di lavoro, i dispositivi che usano solo Entra e il PDC del dominio radice della foresta usano i server NTP configurati. I membri del dominio, i controller di dominio e gli altri emulatori PDC usano la gerarchia del dominio. I ruoli sconosciuti vengono ignorati.",
+      "domainRule": "I gruppi di lavoro, i dispositivi che usano solo Entra e il PDC del dominio radice della foresta usano i server NTP configurati. I membri del dominio, i controller di dominio e gli altri emulatori PDC usano la gerarchia del dominio. I ruoli sconosciuti vengono saltati.",
       "gpoWins": "I Criteri di gruppo hanno la precedenza. Breeze non modifica le impostazioni W32Time gestite dai Criteri di gruppo.",
       "enforceNtp": "Imponi la sincronizzazione dell’ora",
       "ntpServers": "Server NTP — un nome host o un indirizzo IP per riga, fino a 5",
@@ -225,17 +225,17 @@
       "bulkSetTimezone": "Imposta il fuso orario previsto su ciascun dispositivo selezionato",
       "confirmTimezoneTitle_one": "Impostare il fuso orario di {{count}} dispositivo?",
       "confirmTimezoneTitle_other": "Impostare il fuso orario di {{count}} dispositivi?",
-      "confirmTimezoneMessage": "Ogni dispositivo riceve il proprio fuso orario previsto. Un dispositivo che non ne ha uno viene ignorato. Un dispositivo offline riceve il comando solo se torna online entro 1 ora.",
+      "confirmTimezoneMessage": "Ogni dispositivo riceve il proprio fuso orario previsto. Un dispositivo che non ne ha uno viene saltato. Un dispositivo offline riceve il comando solo se torna online entro 1 ora.",
       "confirmTimezone": "Imposta fuso orario",
       "tickFirst": "Seleziona prima i dispositivi nell’elenco.",
       "tooMany": "Un comando relativo all’ora accetta fino a {{max}} dispositivi alla volta; ne sono selezionati {{ticked}}. Deselezionane alcuni.",
       "sending": "Invio dei comandi in corso.",
-      "queued": "Comando relativo all’ora in coda",
+      "queued": "Comando relativo all’ora messo in coda",
       "failed": "Impossibile mettere in coda il comando relativo all’ora",
       "awaiting": "In coda — in attesa di esecuzione",
       "offline": "In coda offline — scade dopo 1 ora",
       "delivered": "Consegnato — in attesa di esecuzione",
-      "noExpected": "Ignorato — nessun fuso orario previsto",
+      "noExpected": "Saltato — nessun fuso orario previsto",
       "otherOrganization": "Non inviato: il dispositivo non fa più parte dell'organizzazione di questo report.",
       "outcomes": "Esiti dei comandi",
       "checking": "Verifica del fuso orario attualmente previsto"
@@ -247,14 +247,14 @@
       "timezone": "Fuso orario",
       "ok": "Applicato o già conforme",
       "failed": "Non riuscito",
-      "skipped": "Ignorato",
+      "skipped": "Saltato",
       "before": "Prima",
       "after": "Dopo",
       "reportedAt": "Segnalato il",
       "applied": "Applicato",
       "already_compliant": "Già conforme",
-      "role_unknown": "Ignorato perché il ruolo nel dominio è sconosciuto",
-      "conflict_gpo": "Ignorato perché i Criteri di gruppo hanno la precedenza",
+      "role_unknown": "Saltato perché il ruolo nel dominio è sconosciuto",
+      "conflict_gpo": "Saltato perché i Criteri di gruppo hanno la precedenza",
       "readback_mismatch": "La lettura di verifica non corrispondeva al criterio richiesto",
       "exec_failed": "Il comando Windows non è riuscito",
       "invalid_settings": "Le impostazioni non erano valide",
@@ -974,7 +974,7 @@
     "playbooks": "Playbook",
     "automatedRemediationPlaybookRuns": "Esecuzioni dei playbook di correzione automatica",
     "activities": "Attività",
-    "auditLogForThisDevice": "Log di audit per questo dispositivo",
+    "auditLogForThisDevice": "Registro di controllo di questo dispositivo",
     "connections": "Connessioni",
     "activeNetworkConnections": "Connessioni di rete attive",
     "ipHistory": "Cronologia IP",
@@ -1243,7 +1243,7 @@
       "recurrence": "Ricorrenza",
       "windowStart": "Inizio della finestra",
       "durationHours": "Durata (ore)",
-      "suppressAlerts": "Sospendi gli avvisi",
+      "suppressAlerts": "Sopprimi gli avvisi",
       "suppressPatching": "Sospendi le patch",
       "suppressAutomations": "Sospendi le automazioni",
       "suppressScripts": "Sospendi gli script",
@@ -1388,7 +1388,7 @@
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Il dispositivo è offline. Le scansioni richiedono un agente connesso.",
     "resultPartial": "Completato parzialmente",
-    "resultSkippedLinks": "Collegamenti ignorati: {{count}}",
+    "resultSkippedLinks": "Collegamenti saltati: {{count}}",
     "errorAgentUpdateRequired": "Aggiorna l’agente alla versione {{minAgentVersion}} o successiva per eseguire la pulizia.",
     "errorCleanupRunRequired": "Esegui un’anteprima prima di avviare la pulizia.",
     "errorVolumeRequired": "Seleziona un volume prima di avviare la pulizia.",
@@ -1396,7 +1396,7 @@
     "volumesLoading": "Caricamento volumi...",
     "volumesEmpty": "Nessun volume analizzabile segnalato per questo dispositivo.",
     "failedToFetchVolumes": "Impossibile recuperare i volumi",
-    "volumeOsBadge": "SO",
+    "volumeOsBadge": "OS",
     "volumeUsedOfTotal": "{{used}} di {{total}} in uso",
     "volumeCapacityUnknown": "Capacità sconosciuta",
     "volumeNeverScanned": "Mai scansionato",
@@ -1896,7 +1896,7 @@
     "functionCleared": "Funzione del dispositivo cancellata",
     "functionSaveFailed": "Impossibile salvare la funzione del dispositivo",
     "operatingSystem": "Sistema operativo",
-    "osType": "Tipo di sistema operativo",
+    "osType": "Tipo di OS",
     "osVersion": "Versione OS",
     "osBuild": "Build OS",
     "architecture": "Architettura",
@@ -1933,7 +1933,7 @@
     "status": "Stato",
     "lastSeen": "Ultimo contatto",
     "enrolled": "Registrato",
-    "systemUptime": "Tempo di attività del sistema",
+    "systemUptime": "Uptime del sistema",
     "loggedInUser": "Utente connesso",
     "desktopAccess": "Accesso desktop",
     "mode": "Modalità",
@@ -2351,7 +2351,7 @@
       "managePatches": "Gestisci patch",
       "managedByPolicy": "Gestito dal criterio:",
       "pendingApprovalCount": "({{count}} in attesa di approvazione)",
-      "polling": "Interrogazione in corso...",
+      "polling": "Polling...",
       "refreshPatchData": "Aggiorna dati patch",
       "runOsPatchScan": "Esegui scansione patch OS",
       "runThirdPartyScan": "Esegui scansione di terze parti",
@@ -2438,15 +2438,15 @@
       "failedAt": "Ultimo tentativo di installazione non riuscito: {{when}}"
     },
     "awaitingRestart": {
-      "badge": "Installato, riavvio richiesto",
+      "badge": "Installata, riavvio richiesto",
       "installedAt": "Installato il {{when}}. Resta elencato come in sospeso finché il dispositivo non viene riavviato."
     },
     "approval": {
-      "approved": "Approvato",
-      "approvedTitle": "Approvato manualmente.",
-      "autoApproved": "Approvato automaticamente",
-      "autoApprovedTitle": "Approvato dall'anello di aggiornamento {{ring}}. La prossima esecuzione pianificata delle patch lo installa.",
-      "deferred": "Rinviato",
+      "approved": "Approvata",
+      "approvedTitle": "Approvata manualmente.",
+      "autoApproved": "Approvata automaticamente",
+      "autoApprovedTitle": "Approvata dall'anello di aggiornamento {{ring}}. La prossima esecuzione pianificata delle patch la installa.",
+      "deferred": "Rinviata",
       "deferredNoDateTitle": "L'anello di aggiornamento {{ring}} ha una finestra di rinvio, ma questa patch non ha una data di rilascio da cui misurarla, quindi resta trattenuta. Approvala manualmente per installarla.",
       "deferredUntil": "Approvazione automatica il {{date}}",
       "deferredUntilTitle": "L'anello di aggiornamento {{ring}} trattiene le nuove patch per la sua finestra di rinvio. Questa viene approvata il {{date}} e installata con la successiva esecuzione pianificata.",
@@ -2621,7 +2621,7 @@
     },
     "targets": {
       "organization": "Organizzazione",
-      "site": "Sede",
+      "site": "Sito",
       "group": "Gruppo",
       "device": "Dispositivo"
     }
@@ -2678,7 +2678,7 @@
       "hangs": "Blocchi delle applicazioni",
       "hardware": "Errori hardware",
       "services": "Errori dei servizi",
-      "uptime": "Tempo di attività"
+      "uptime": "Uptime"
     },
     "lastDays": "ultimi {{count}} giorni",
     "loadingDetail": "Caricamento dei dettagli...",
@@ -2707,7 +2707,7 @@
     "scoreTooltip": "Punteggio di affidabilità {{score}}/100 — {{band}}. Fasce: ≤50 critico, ≤70 scarso, ≤85 discreto, oltre buono.",
     "scoredTitle": "{{label}} — integrità {{score}}/100, ottiene {{earned}} di {{weight}} punti",
     "severity": {
-      "critical": "Critico",
+      "critical": "Critica",
       "error": "Errore",
       "info": "Informazione",
       "warning": "Avviso"
@@ -3068,8 +3068,8 @@
     },
     "confirmDecommissionedSkip": {
       "title": "Alcuni dispositivi selezionati sono rimossi",
-      "message_one": "{{skipped}} di {{total}} dispositivi selezionati sono rimossi e verranno ignorati — non hanno più un agente gestito. Continuare con {{count}} dispositivo rimanente? Quelli offline eseguiranno l'azione al prossimo check-in.",
-      "message_other": "{{skipped}} di {{total}} dispositivi selezionati sono rimossi e verranno ignorati — non hanno più un agente gestito. Continuare con i {{count}} dispositivi rimanenti? Quelli offline eseguiranno l'azione al prossimo check-in."
+      "message_one": "{{skipped}} di {{total}} dispositivi selezionati sono rimossi e verranno saltati — non hanno più un agente gestito. Continuare con {{count}} dispositivo rimanente? Quelli offline eseguiranno l'azione al prossimo check-in.",
+      "message_other": "{{skipped}} di {{total}} dispositivi selezionati sono rimossi e verranno saltati — non hanno più un agente gestito. Continuare con i {{count}} dispositivi rimanenti? Quelli offline eseguiranno l'azione al prossimo check-in."
     },
     "confirmRunAction": "Eseguire {{script}}",
     "confirmRunOffline_one": "{{count}} dispositivo è offline e lo esegue solo se torna online in tempo; trascorso quel tempo, l’esecuzione scade.",
@@ -3101,7 +3101,7 @@
     "title": "Dispositivi e asset",
     "toasts": {
       "actionFailed": "{{action}} non riuscito su {{hostname}}",
-      "agentOnlyAction": "Questa azione si applica solo ai dispositivi con agente. I dispositivi di rete non hanno un agente e sono stati ignorati.",
+      "agentOnlyAction": "Questa azione si applica solo ai dispositivi con agente. I dispositivi di rete non hanno un agente e sono stati saltati.",
       "agentOnlyActionManual": "Questa azione si applica solo ai dispositivi con agente. Gli asset manuali non hanno un agente.",
       "alreadyPendingTail": ", {{count}} già in sospeso",
       "rebootAlreadyWaiting": "Un riavvio è già in attesa per {{hostname}}. Puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo.",
@@ -3115,7 +3115,7 @@
       "lockReasonMacosSingle": "non supportato su macOS",
       "lockReasonOsNotSupportedSingle": "non supportato su questo dispositivo",
       "lockReasonAgentUpgradeSingle": "richiede l’agente {{version}} o successivo",
-      "lockUnsupportedTail": ", {{count}} ignorati ({{reasons}})",
+      "lockUnsupportedTail": ", {{count}} saltati ({{reasons}})",
       "bulkActionFailed": "Azione in blocco {{action}} non riuscita",
       "bulkMaintenanceSuccess": "{{count}} dispositivi {{verb}} modalità di manutenzione",
       "bulkMaintenanceSuccess_one": "{{count}} dispositivo {{verb}} modalità di manutenzione",
@@ -3135,9 +3135,9 @@
       "maintenanceOff": "Manutenzione disattivata",
       "maintenanceOn": "Manutenzione avviata",
       "multibootLinked": "{{count}} dispositivi collegati come profili multi-boot.",
-      "networkSkipped_one": "1 dispositivo di rete ignorato — questa azione si applica solo ai dispositivi con agente.",
-      "networkSkipped_other": "{{count}} dispositivi di rete ignorati — questa azione si applica solo ai dispositivi con agente.",
-      "networkSkipped": "{{count}} dispositivi di rete ignorati — questa azione si applica solo ai dispositivi con agente.",
+      "networkSkipped_one": "1 dispositivo di rete saltato — questa azione si applica solo ai dispositivi con agente.",
+      "networkSkipped_other": "{{count}} dispositivi di rete saltati — questa azione si applica solo ai dispositivi con agente.",
+      "networkSkipped": "{{count}} dispositivi di rete saltati — questa azione si applica solo ai dispositivi con agente.",
       "restored": "Ripristinato",
       "scriptQueueFailed": "Impossibile accodare lo script",
       "scriptOutcomeNotKnown": "Il server non ha risposto, quindi non si sa se lo script è stato accodato. L’elenco delle esecuzioni dello script lo mostra.",
@@ -3158,8 +3158,8 @@
       "mfaRequired": "Questa azione richiede l'autenticazione a più fattori. Accedi di nuovo.",
       "manualDeleted": "{{hostname}} eliminato.",
       "manualOnlyAction": "Seleziona un asset manuale per usare questa azione.",
-      "manualSkipped": "{{count}} dispositivi non manuali ignorati — questa azione si applica solo agli asset manuali.",
-      "nonAgentSkipped": "{{count}} dispositivi senza agente ignorati — questa azione si applica solo ai dispositivi con agente.",
+      "manualSkipped": "{{count}} dispositivi non manuali saltati — questa azione si applica solo agli asset manuali.",
+      "nonAgentSkipped": "{{count}} dispositivi senza agente saltati — questa azione si applica solo ai dispositivi con agente.",
       "bulkManualDeleted": "{{count}} asset manuali eliminati.",
       "bulkManualDeleteAllFailed": "Impossibile eliminare tutti i {{count}} asset manuali: {{devices}}.",
       "bulkManualDeleteSomeFailed": "Eliminati {{succeeded}}; {{failed}} non riusciti: {{devices}}.",
@@ -3445,7 +3445,7 @@
     },
     "remoteDesktopWarning": "L'autorizzazione Desktop remoto è richiesta per l'accesso non presidiato alla finestra di login su macOS 14+.",
     "states": {
-      "autoManaged": "In attesa",
+      "autoManaged": "In sospeso",
       "granted": "Concessa",
       "missing": "Mancante",
       "unknown": "Sconosciuta"
@@ -3459,7 +3459,7 @@
     "descriptionMany": "Registra una finestra di manutenzione sui dispositivi selezionati e indica chi l'ha avviata. Avvisi, monitoraggio, patch, script e riavvii proseguono normalmente.",
     "reasonLabel": "Motivo",
     "reasonPlaceholder": "Perché va in manutenzione?",
-    "reasonHint": "Da 3 a 500 caratteri. Registrato sul dispositivo e nella traccia di audit.",
+    "reasonHint": "Da 3 a 500 caratteri. Annotato sul dispositivo e nel registro di controllo.",
     "durationLabel": "Durata",
     "durationOptionOne": "1 ora da adesso",
     "durationOptionOther": "{{hours}} ore da adesso",
@@ -3487,7 +3487,7 @@
     "typeHostname": "Digita {{hostname}} per confermare",
     "stepUpHeading": "Conferma la tua identità",
     "stepUpPasskeyNote": "Confermerai con la tua passkey.",
-    "stepUpCodeLabel": "Codice dell'autenticatore",
+    "stepUpCodeLabel": "Codice dell'app di autenticazione",
     "noStepUpFactor": "Aggiungi un'app di autenticazione o una passkey al tuo account prima di forzare il riavvio di un dispositivo.",
     "mfaRequired": "Completa prima l'accesso MFA, poi riprova.",
     "stepUpFailed": "La verifica non è riuscita. Inserisci un nuovo codice e riprova.",
@@ -3518,7 +3518,7 @@
     "noOtherOrgs": "Non esiste un'altra organizzazione attiva in cui spostare questo dispositivo.",
     "noSites": "L'organizzazione scelta non ha ancora siti. Aggiungine prima uno.",
     "currencyMismatchHeading": "Lavoro non fatturato in un'altra valuta",
-    "currencyMismatchDetail": "{{sourceCurrency}} → {{targetCurrency}}: {{timeEntries}} registrazioni di tempo non fatturate e {{parts}} parti non fatturate mantengono la valuta originale dopo lo spostamento.",
+    "currencyMismatchDetail": "{{sourceCurrency}} → {{targetCurrency}}: {{timeEntries}} voci di tempo non fatturate e {{parts}} ricambi non fatturati mantengono la valuta originale dopo lo spostamento.",
     "currencyMismatchAccept": "Ho capito: sposta il dispositivo e mantieni quelle righe nella valuta originale",
     "currencyMismatchNoPermission": "Per accettare serve il permesso di scrittura delle fatture. Chiedi a un amministratore della fatturazione di fatturare o chiudere prima il lavoro aperto.",
     "policyAssignmentsHeading": "Criteri di configurazione rimossi da questo dispositivo",
@@ -3594,7 +3594,7 @@
       "macAddress": "Indirizzo MAC",
       "nicVendor": "Produttore della scheda di rete",
       "nicVendorHint": "Il produttore registrato per l’indirizzo MAC, diverso dal produttore dell’asset quando la scheda di rete è realizzata da un’altra azienda.",
-      "site": "Sede",
+      "site": "Sito",
       "sysObjectId": "sysObjectID (grezzo)",
       "legacyScanVerdict": "Esito dell’ultima scansione",
       "legacyScanVerdictHint": "— quanto registrato dall’ultima scansione della sottorete, non la raggiungibilità in tempo reale",
@@ -3759,7 +3759,7 @@
           "other": "Altro"
         },
         "site": "Sito",
-        "changeSite": "Sposta nel sito…"
+        "changeSite": "Sposta in un sito…"
       },
       "monitoring": {
         "description": "Configura la raccolta SNMP e i controlli di rete.",
@@ -3829,12 +3829,12 @@
         "approvalTitle": "Approvazione",
         "approvedExplainer": "Questo asset è approvato e compare negli elenchi dei dispositivi.",
         "pendingExplainer": "In attesa di approvazione: non ancora in Dispositivi e asset.",
-        "dismissedExplainer": "Ignorata: nascosta dagli elenchi dei dispositivi.",
+        "dismissedExplainer": "Ignorato: nascosto dagli elenchi dei dispositivi.",
         "approve": "Approva",
         "dismiss": "Ignora",
         "deleteTitle": "Elimina asset",
         "deleteDescription": "Rimuove l’asset e tutti i dati raccolti per esso. Il rilevamento lo ricreerà alla prossima scansione se è ancora sulla rete. Un asset con controlli di rete non può essere eliminato.",
-        "deleteAsset": "Elimina risorsa",
+        "deleteAsset": "Elimina asset",
         "deleteConfirmTitle": "Eliminare questo asset?",
         "deleteConfirmMessage": "\"{{name}}\" e tutti gli elementi seguenti verranno rimossi. Questa operazione non può essere annullata.",
         "deleteConfirmPrompt": "Digita {{name}} per confermare",
@@ -3855,9 +3855,9 @@
       "toasts": {
         "identitySaved": "Identità salvata",
         "identitySaveFailed": "Impossibile salvare le modifiche all’identità",
-        "approved": "Risorsa approvata",
+        "approved": "Asset approvato",
         "approveFailed": "Impossibile approvare l’asset",
-        "dismissed": "Risorsa ignorata",
+        "dismissed": "Asset ignorato",
         "dismissFailed": "Impossibile ignorare l’asset",
         "assetDeleted": "Asset eliminato",
         "assetDeleteFailed": "Impossibile eliminare l’asset",
@@ -3938,8 +3938,8 @@
         "ok": "Interrogazione in corso",
         "failing": "In errore",
         "noTemplate": "Nessun modello",
-        "noAgent": "Nessun agente nella sede",
-        "assetMoved": "Risorsa spostata",
+        "noAgent": "Nessun agente nel sito",
+        "assetMoved": "Asset spostato",
         "neverPolled": "Mai interrogato",
         "paused": "In pausa",
         "notConfigured": "Non configurato"
@@ -4002,7 +4002,7 @@
         "noToner": "Toner esaurito",
         "doorOpen": "Sportello aperto",
         "jammed": "Carta inceppata",
-        "offline": "Non in linea",
+        "offline": "Offline",
         "serviceRequested": "Assistenza necessaria",
         "inputTrayMissing": "Vassoio di alimentazione mancante",
         "outputTrayMissing": "Vassoio di uscita mancante",
@@ -4038,9 +4038,9 @@
       "add": "Aggiungi un controllo",
       "paused": "In pausa",
       "status": {
-        "online": "In linea",
+        "online": "Online",
         "degraded": "Degradato",
-        "offline": "Non in linea",
+        "offline": "Offline",
         "never": "Mai controllato"
       }
     },
@@ -4430,7 +4430,7 @@
     "addTitle": "Aggiungi asset manuale",
     "editTitle": "Modifica asset manuale",
     "cancel": "Annulla",
-    "viewTitle": "Risorsa manuale",
+    "viewTitle": "Asset manuale",
     "close": "Chiudi",
     "create": "Crea",
     "save": "Salva",
@@ -4463,7 +4463,7 @@
     "fields": {
       "organization": "Organizzazione",
       "selectOrganization": "Seleziona un'organizzazione…",
-      "site": "Sede",
+      "site": "Sito",
       "selectSite": "Seleziona un sito…",
       "name": "Nome",
       "namePlaceholder": "es. laptop di scorta, telefono reception",
@@ -4717,7 +4717,7 @@
     "stepUp": {
       "heading": "Conferma la tua identità",
       "intro": "Questa azione apre una via di registrazione per le macchine, quindi richiede il tuo secondo fattore.",
-      "code": "Codice dell'autenticatore",
+      "code": "Codice dell'app di autenticazione",
       "passkey": "Usa la tua passkey per continuare.",
       "noFactor": "Configura una passkey o un'app di autenticazione per farlo.",
       "confirm": "Verifica e continua",
@@ -4728,7 +4728,7 @@
     },
     "technicianTriage": {
       "title": "Smistamento da parte dei tecnici",
-      "on": "Attivato",
+      "on": "Attivo",
       "off": "Disattivato",
       "turnOn": "Attiva",
       "turnOff": "Disattiva",
@@ -4813,7 +4813,7 @@
     "findings": "Rilevamenti",
     "role": "Ruolo",
     "organization": "Organizzazione",
-    "site": "Sede",
+    "site": "Sito",
     "all": "Tutti",
     "searchPlaceholder": "Cerca per nome del dispositivo",
     "refresh": "Aggiorna",
@@ -4921,7 +4921,7 @@
       "offNote": "I runtime vengono sempre rilevati, ma l’elenco dei carichi di lavoro resta disattivato finché un criterio non lo abilita.",
       "enabled": "Elenca i carichi di lavoro",
       "runtimesHeading": "Runtime da elencare",
-      "agentSupport": "Gli interruttori Hyper-V e Proxmox VE hanno effetto solo sugli agent che includono questi driver; gli agent meno recenti li ignorano.",
+      "agentSupport": "Gli interruttori Hyper-V e Proxmox VE hanno effetto solo sugli agenti che includono questi driver; gli agenti meno recenti li ignorano.",
       "interval": "Intervallo di raccolta (minuti)",
       "invalidInterval": "L’intervallo deve essere un numero intero di minuti compreso tra {{min}} e {{max}}."
     },
@@ -4981,7 +4981,7 @@
     "isolation": {
       "isolated": "Isolato",
       "not_isolated": "Non isolato",
-      "pending": "In attesa",
+      "pending": "In sospeso",
       "unknown": "Sconosciuto"
     },
     "severity": {
@@ -5068,7 +5068,7 @@
     "severity": {
       "info": "Informazione",
       "warning": "Avviso",
-      "critical": "Critico"
+      "critical": "Critica"
     },
     "expiry": {
       "h1": "1 ora",
@@ -5790,7 +5790,7 @@
     "acceptStepUp": "Conferma e accetta",
     "dismiss": "Mantieni la chiave attuale",
     "working": "Elaborazione…",
-    "stepUpCodeLabel": "Codice dell’autenticatore",
+    "stepUpCodeLabel": "Codice dell’app di autenticazione",
     "stepUpPasskeyNote": "Conferma con la tua passkey per accettare la nuova chiave.",
     "noStepUpFactor": "Per accettare, il tuo account deve avere una passkey o un’app di autenticazione.",
     "stepUpRetry": "Questa verifica è scaduta o non corrisponde più. Riprova.",
@@ -5990,7 +5990,7 @@
       "deploySoftware": "Distribuisci software",
       "maintenanceOn": "Avvia manutenzione",
       "maintenanceOff": "Termina manutenzione",
-      "moveSite": "Sposta nella sede",
+      "moveSite": "Sposta in un sito",
       "addToGroup": "Aggiungi al gruppo",
       "removeFromGroup": "Rimuovi dal gruppo",
       "wake": "Riattiva",
@@ -6176,7 +6176,7 @@
     "disabledReason": "Bloccato mentre confermi con il secondo fattore; questo riavvio mantiene la scelta che hai fatto."
   },
   "siteDevicesTab": {
-    "presetLabel": "Sede: {{name}}",
+    "presetLabel": "Sito: {{name}}",
     "empty": "Nessun dispositivo presso {{name}} per ora",
     "addDevice": "Aggiungi dispositivo"
   },
@@ -6269,12 +6269,12 @@
       "api_key": "chiave API"
     },
     "severity": {
-      "critical": "Critico",
+      "critical": "Critica",
       "important": "Importante",
-      "high": "Alto",
-      "moderate": "Moderato",
-      "medium": "Medio",
-      "low": "Basso",
+      "high": "Alta",
+      "moderate": "Moderata",
+      "medium": "Media",
+      "low": "Bassa",
       "error": "Errore",
       "warning": "Avviso",
       "info": "Informazione",
@@ -6319,7 +6319,7 @@
     "compliance": {
       "compliant": "Conforme",
       "non_compliant": "Non conforme",
-      "pending": "In attesa",
+      "pending": "In sospeso",
       "error": "Errore",
       "rule": "Regola di conformità"
     },

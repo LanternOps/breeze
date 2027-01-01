@@ -85,7 +85,7 @@
     "findings_one": "{{count}} rilevamento",
     "findings_other": "{{count}} rilevamenti",
     "withQueued": "{{text}} ({{count}} già in coda)",
-    "withSkipped": "{{text}}; {{count}} ignorati: {{reasons}}",
+    "withSkipped": "{{text}}; {{count}} saltati: {{reasons}}",
     "installsWait": "Ogni installazione attende nella scheda Patch del suo dispositivo.",
     "openInstalls": "Apri le installazioni di questo dispositivo",
     "partialRemediate": "Interrotto dopo {{done}} rilevamenti su {{total}}. Almeno {{scheduled}} sono stati pianificati, forse anche alcuni del gruppo non riuscito. Riprovando non viene messa in coda una seconda installazione se una è già in coda.",
@@ -153,8 +153,8 @@
     "cveMeta": {
       "cvss": "CVSS {{score}}",
       "epss": "EPSS {{score}}",
-      "devicesOpen_one": "{{open}} di {{count}} dispositivo aperto",
-      "devicesOpen_other": "{{open}} di {{count}} dispositivi aperti"
+      "devicesOpen_one": "Aperta su {{open}} di {{count}} dispositivo",
+      "devicesOpen_other": "Aperta su {{open}} di {{count}} dispositivi"
     },
     "selection": {
       "selectAll": "Seleziona tutto",
@@ -228,9 +228,9 @@
       "openDetailsAria": "Apri i dettagli delle vulnerabilità di {{name}}"
     },
     "patch": {
-      "ready": "Pronto · {{ready}}/{{total}} dispositivi",
-      "ready_one": "Pronto · {{ready}}/{{total}} dispositivo",
-      "ready_other": "Pronto · {{ready}}/{{total}} dispositivi"
+      "ready": "Pronta · {{ready}}/{{total}} dispositivi",
+      "ready_one": "Pronta · {{ready}}/{{total}} dispositivo",
+      "ready_other": "Pronta · {{ready}}/{{total}} dispositivi"
     },
     "target": {
       "version": "Aggiorna a {{version}}",
@@ -263,8 +263,8 @@
       "more": "e altri {{count}}"
     },
     "consequence": {
-      "remediate": "Installa la patch approvata per ogni CVE su {{deviceText}} ({{findingText}}). I rilevamenti senza una patch approvata e applicabile vengono ignorati.",
-      "accept": "Nasconde {{findingText}} su {{deviceText}} dalla coda aperta fino alla data impostata. Non si riaprono automaticamente — le accettazioni in scadenza compaiono nella scheda “Accettati, in scadenza a breve”.",
+      "remediate": "Installa la patch approvata per ogni CVE su {{deviceText}} ({{findingText}}). I rilevamenti senza una patch approvata e applicabile vengono saltati.",
+      "accept": "Nasconde {{findingText}} su {{deviceText}} dalla coda dei rilevamenti aperti fino alla data impostata. Non si riaprono automaticamente — le accettazioni in scadenza compaiono nella scheda “Accettati, in scadenza a breve”.",
       "mitigate": "Contrassegna {{findingText}} su {{deviceText}} come mitigati, registrando la tua nota come controllo compensativo. Breeze non modifica i dispositivi."
     },
     "fields": {

@@ -55,7 +55,7 @@
       "disableMessage": "Un monitor disabilitato non genera avvisi finché non viene riabilitato.",
       "attached_one": "{{formatted}} di questi è associato a criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
       "attached_other": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri.",
-      "disableTitle": "Disattivare {{formatted}} monitor?",
+      "disableTitle": "Disabilitare {{formatted}} monitor?",
       "attached": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri."
     },
     "builtIn": "Integrato",
@@ -194,7 +194,7 @@
       "load": "Impossibile caricare il monitor",
       "save": "Impossibile salvare il monitor",
       "delete": "Impossibile eliminare il monitor",
-      "test": "Prova fallita",
+      "test": "Test non riuscito",
       "generic": "Qualcosa è andato storto",
       "invalidCondition": "Alcuni valori della condizione mancano o sono fuori intervallo. Non è stato salvato nulla.",
       "invalidResponses": "Alcune impostazioni di risposta mancano o sono fuori intervallo. Non è stato salvato nulla.",
@@ -228,21 +228,21 @@
       "partnerDefault": "Impostazione predefinita del partner: {{name}}",
       "orgDefault": "Impostazione predefinita dell’organizzazione: {{name}}",
       "everythingElse": "Tutto il resto",
-      "inboxOnly": "Solo posta in arrivo",
+      "inboxOnly": "Solo elenco avvisi",
       "monitorOverride": "Override del monitor",
       "escalation": "Escalation tramite {{name}}",
       "withoutSite": "Nessun sito selezionato; le regole specifiche del sito sono escluse.",
       "testRules": "Prova questo insieme di regole",
       "kind": "Tipo di monitor",
       "noKind": "Nessun tipo di monitor",
-      "site": "Sede",
+      "site": "Sito",
       "noSite": "Nessun sito",
       "sitesFailed": "Impossibile caricare i siti.",
       "noSiteToTest": "Non hai alcun sito in questa organizzazione, quindi non c’è alcun avviso da provare.",
       "manage": "Gestisci la consegna",
       "draft": "L’anteprima usa i valori attuali dell’editor.",
-      "skipped": "Ignorato {{name}}: {{reason}}",
-      "skippedUnknown": "Ignorato un canale non presente in questo elenco: {{reason}}",
+      "skipped": "Saltato {{name}}: {{reason}}",
+      "skippedUnknown": "Saltato un canale non presente in questo elenco: {{reason}}",
       "skipReasons": {
         "disabled": "disabilitato",
         "unavailable": "non disponibile"
@@ -358,7 +358,7 @@
     "intervalMinutes": "Esegui ogni (minuti)",
     "timeoutSeconds": "Timeout (secondi)",
     "breachOnNonZeroExit": "Violazione se il codice di uscita non è zero",
-    "scriptDurationHint": "Facoltativo. Avvisa solo quando lo script continua a non riuscire per questo tempo, dalla prima all’ultima esecuzione non riuscita. Una durata inferiore all’intervallo di esecuzione equivale a due errori consecutivi.",
+    "scriptDurationHint": "Facoltativo. Avvisa solo se l’esecuzione dello script continua a non riuscire per questo tempo, dalla prima all’ultima esecuzione non riuscita. Una durata inferiore all’intervallo di esecuzione equivale a due errori consecutivi.",
     "checkType": "Tipo di verifica",
     "target": "Destinazione",
     "port": "Numero di porta",
@@ -538,7 +538,7 @@
       "name": "Nome",
       "template": "Modello",
       "target": "Destinazione",
-      "owner": "Responsabile",
+      "owner": "Proprietario",
       "active": "Attivo"
     },
     "targets": {
@@ -598,7 +598,7 @@
     "orgUnknown": "organizzazione sconosciuta",
     "columns": {
       "enabled": "Abilitato",
-      "overrides": "Sovrascritture",
+      "overrides": "Override",
       "source": "Criterio di origine"
     },
     "empty": "Nessun dispositivo è ancora coperto da questo monitor.",
@@ -656,8 +656,8 @@
         "queued": "In coda",
         "completed": "Completato",
         "failed": "Non riuscito",
-        "skippedPaused": "Ignorato (risposte sospese)",
-        "skippedNoResponse": "Ignorato (nessuna risposta configurata)"
+        "skippedPaused": "Saltato (risposte sospese)",
+        "skippedNoResponse": "Saltato (nessuna risposta configurata)"
       }
     }
   },
@@ -838,8 +838,8 @@
         }
       },
       "time_sync": {
-        "findings": "Problemi",
-        "consecutiveSnapshots": "Istantanee consecutive",
+        "findings": "Rilevamenti",
+        "consecutiveSnapshots": "Snapshot consecutivi",
         "findingOptions": {
           "pdc_no_external_source": "Il PDC radice della foresta non ha un’origine esterna",
           "source_local_clock": "Utilizzo dell’orologio locale",
@@ -904,7 +904,7 @@
     },
     "columns": {
       "printer": "Stampante",
-      "site": "Sede"
+      "site": "Sito"
     },
     "state": {
       "notMonitored": "Non monitorata",
@@ -1013,7 +1013,7 @@
     },
     "csv": {
       "organization": "Organizzazione",
-      "site": "Sede",
+      "site": "Sito",
       "printer": "Stampante",
       "model": "Modello",
       "serial": "Numero di serie",

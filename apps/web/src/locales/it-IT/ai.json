@@ -97,7 +97,7 @@
     "deniedToast": "Azione rifiutata",
     "deniedToast_one": "{{count}} azione rifiutata",
     "deniedToast_other": "{{count}} azioni rifiutate",
-    "refusedToast": "La tua approvazione è stata bloccata, quindi la richiesta è stata negata.",
+    "refusedToast": "La tua approvazione è stata bloccata, quindi la richiesta è stata rifiutata.",
     "runContextLabel": "Contesto di esecuzione:",
     "runContextChosenByAssistant": "scelto da Breeze AI",
     "runContextScriptDefault": "il valore predefinito salvato dello script",
@@ -128,7 +128,7 @@
       },
       "criticalAlerts": {
         "label": "Mostra avvisi critici",
-        "prompt": "Elenca tutti gli avvisi critici e ad alta severità delle ultime 24 ore con i dettagli dei dispositivi"
+        "prompt": "Elenca tutti gli avvisi critici e ad alta gravità delle ultime 24 ore con i dettagli dei dispositivi"
       },
       "offlineDevices": {
         "label": "Trova dispositivi offline",
@@ -178,7 +178,7 @@
     "noConversations": "Ancora nessuna conversazione",
     "m365Customer": "Cliente M365",
     "noM365Customer": "Nessun cliente M365",
-    "dismiss": "Ignora",
+    "dismiss": "Chiudi",
     "tabs": {
       "label": "Modalità dell’assistente",
       "session": "Sessione diretta",
@@ -249,12 +249,12 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Assistente IA governato in Excel per i tuoi clienti — provisioning, criteri, audit, utilizzo e template",
+    "description": "Assistente IA governato in Excel per i tuoi clienti — provisioning, criteri, audit, utilizzo e modelli",
     "tabs": {
       "orgs": "Organizzazioni",
       "sessions": "Sessioni",
       "usage": "Utilizzo del componente aggiuntivo di Office",
-      "templates": "Template"
+      "templates": "Modelli"
     }
   },
   "orgsTab": {
@@ -320,7 +320,7 @@
       "openNewTab": "Apri in una nuova scheda",
       "afterConsent": "Dopo la concessione, Microsoft reindirizza a una pagina di conferma Breeze. Il consenso risulta concesso qui dopo il primo accesso da Excel — non viene eseguito polling in tempo reale verso Microsoft (decisione Plan-4 1).",
       "consentGranted": "Ho concesso il consenso",
-      "enableDescription": "Abilita Breeze AI for Office per questa organizzazione. Questo scrive <code>enabled: true</code> nel criterio dell'organizzazione con impostazioni predefinite sicure (tutti gli utenti, read/write con approvazione dell'utente finale, redazione DLP per dati finanziari/credenziali). Potrai poi regolare tutto nell'editor criteri.",
+      "enableDescription": "Abilita Breeze AI for Office per questa organizzazione. Questo scrive <code>enabled: true</code> nel criterio dell'organizzazione con impostazioni predefinite sicure (tutti gli utenti, lettura/scrittura con approvazione dell'utente finale, oscuramento DLP per dati finanziari/credenziali). Potrai poi regolare tutto nell'editor criteri.",
       "enabling": "Abilitazione…",
       "alreadyEnabled": "Già abilitato — continua",
       "enableAi": "Abilita AI for Office",
@@ -368,9 +368,9 @@
     "workbookWrites": "Scritture nella cartella di lavoro",
     "writeOptions": {
       "ask": "Chiedi ogni volta (l'utente finale approva ogni scrittura)",
-      "allowAuto": "Consenti auto-apply (l'utente finale può scegliere l'applicazione automatica)"
+      "allowAuto": "Consenti l'applicazione automatica (l'utente finale può scegliere di usarla)"
     },
-    "autoApplyHint": "Auto-apply è disattivato per impostazione predefinita ed è possibile solo se consentito qui.",
+    "autoApplyHint": "L'applicazione automatica è disattivata per impostazione predefinita ed è possibile solo se consentita qui.",
     "aiModel": "Modello IA",
     "whoCanUse": "Chi può usare l'assistente",
     "userAccessOptions": {
@@ -383,9 +383,9 @@
     "noLimit": "Nessun limite",
     "messagesPerMinute": "Messaggi/min per utente",
     "messagesPerHour": "Messaggi/ora per organizzazione",
-    "retentionDays": "Conservazione trascrizioni IA client (giorni)",
+    "retentionDays": "Conservazione trascrizioni IA dei clienti (giorni)",
     "keepForever": "Conserva per sempre",
-    "retentionScope": "Si applica alle conversazioni IA client (AI for Office). Vuoto le conserva per sempre. Le conversazioni IA dei tecnici hanno un proprio periodo.",
+    "retentionScope": "Si applica alle conversazioni IA dei clienti (AI for Office). Se lasci vuoto il campo, vengono conservate per sempre. Le conversazioni IA dei tecnici hanno un proprio periodo.",
     "retentionTechnicianLink": "Impostazioni di conservazione IA dei tecnici",
     "brandingDescription": "Mostrato nel piè di pagina del componente aggiuntivo: \"Gestito dal tuo fornitore IT\" — punto di personalizzazione white-label (specifica §11).",
     "displayName": "Nome visualizzato",
@@ -396,7 +396,7 @@
       "creditCard": "Numeri di carta di credito (validati con Luhn)",
       "ssn": "SSN / ID nazionali",
       "iban": "Numeri di conto IBAN",
-      "apiKey": "API key e token",
+      "apiKey": "Chiavi API e token",
       "email": "Indirizzi email",
       "phone": "Numeri di telefono"
     },
@@ -415,20 +415,20 @@
     "matchCount": "{{count}} corrispondenze nel campione",
     "matchCount_one": "{{count}} corrispondenza nel campione",
     "matchCount_other": "{{count}} corrispondenze nel campione",
-    "patternCompiles": "Il pattern viene compilato — aggiungi un campione di test sopra per vedere le corrispondenze",
+    "patternCompiles": "Il pattern è valido — aggiungi un campione di test sopra per vedere le corrispondenze",
     "patternError": "Errore pattern: {{error}}",
     "savePolicy": "Salva criterio",
-    "titleFor": "Criteri per {{organization}}",
-    "unsavedConfirm": "Questi criteri contengono modifiche non salvate. Uscire e annullarle?",
-    "discardTitle": "Eliminare le modifiche a questi criteri?",
-    "discardMessage": "Le modifiche non sono state salvate. Uscendo dai criteri andranno perse.",
-    "discardConfirm": "Elimina modifiche"
+    "titleFor": "Criterio per {{organization}}",
+    "unsavedConfirm": "Questo criterio contiene modifiche non salvate. Uscire e scartarle?",
+    "discardTitle": "Scartare le modifiche a questo criterio?",
+    "discardMessage": "Le modifiche non sono state salvate. Uscendo dal criterio andranno perse.",
+    "discardConfirm": "Scarta modifiche"
   },
   "sessionsTab": {
     "toolStatus": {
       "pending": "in sospeso",
       "approved": "approvato",
-      "rejected": "negato",
+      "rejected": "rifiutato",
       "stopped": "interrotto",
       "completed": "completato",
       "failed": "non riuscito"
@@ -472,7 +472,7 @@
     "tokenCounts": "{{input}} in ingresso / {{output}} in uscita",
     "requestedAt": "richiesto {{time}}",
     "approvedAt": "approvato {{time}}",
-    "rejectedAt": "negato {{time}}",
+    "rejectedAt": "rifiutato {{time}}",
     "stoppedAt": "interrotto {{time}}",
     "appliedAt": "applicato {{time}}",
     "flagDialog": {
@@ -491,43 +491,43 @@
     "allOrgs": "A livello di partner",
     "org": "Org",
     "errors": {
-      "delete": "Impossibile eliminare il template",
+      "delete": "Impossibile eliminare il modello",
       "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
-      "update": "Impossibile aggiornare il template",
-      "create": "Impossibile creare il template"
+      "update": "Impossibile aggiornare il modello",
+      "create": "Impossibile creare il modello"
     },
     "messages": {
-      "deleted": "Template \"{{name}}\" eliminato",
-      "updated": "Template aggiornato",
-      "created": "Template creato"
+      "deleted": "Modello \"{{name}}\" eliminato",
+      "updated": "Modello aggiornato",
+      "created": "Modello creato"
     },
-    "title": "Template prompt",
-    "description": "Mostrati nel selettore chat vuota dell'add-in. I template \"All orgs\" raggiungono tutte le organizzazioni clienti; i template org solo la propria.",
-    "newTemplate": "Nuovo template",
-    "object": "template",
+    "title": "Modelli di prompt",
+    "description": "Mostrati nel selettore della chat vuota dell'add-in. I modelli \"Tutte le organizzazioni\" raggiungono ogni organizzazione cliente; i modelli di un'organizzazione solo la propria.",
+    "newTemplate": "Nuovo modello",
+    "object": "modelli",
     "search": "Cerca per nome, descrizione, categoria o organizzazione",
-    "none": "Ancora nessun template",
+    "none": "Ancora nessun modello",
     "columns": {
       "scope": "Ambito",
       "apps": "App",
       "category": "Categoria",
       "updated": "Aggiornato"
     },
-    "empty": "Ancora nessun template — crea il primo",
+    "empty": "Ancora nessun modello — crea il primo",
     "deleteDialog": {
-      "title": "Elimina template",
-      "message": "Eliminare \"{{name}}\"? Scomparirà immediatamente dal selettore template dell'add-in."
+      "title": "Elimina modello",
+      "message": "Eliminare \"{{name}}\"? Scomparirà immediatamente dal selettore dei modelli dell'add-in."
     },
-    "editTemplate": "Modifica template",
-    "viewTemplate": "Visualizza template",
-    "linkFailed": "Impossibile aprire il template di questo link. Potrebbe non esistere più oppure non hai accesso.",
+    "editTemplate": "Modifica modello",
+    "viewTemplate": "Visualizza modello",
+    "linkFailed": "Impossibile aprire il modello di questo link. Potrebbe non esistere più oppure non hai accesso.",
     "categoryPlaceholder": "ad es. finanza",
     "promptBody": "Corpo del prompt",
-    "partnerWide": "Tutte le organizzazioni (partner-wide)",
+    "partnerWide": "Tutte le organizzazioni (a livello di partner)",
     "scopeImmutable": "L'ambito non può cambiare dopo la creazione — elimina e ricrea per spostarlo.",
-    "appsHint": "Lascia tutto deselezionato per mostrare questo template in ogni app.",
+    "appsHint": "Lascia tutto deselezionato per mostrare questo modello in ogni app.",
     "saveChanges": "Salva modifiche",
-    "createTemplate": "Crea template"
+    "createTemplate": "Crea modello"
   },
   "usageTab": {
     "errors": {
@@ -541,7 +541,7 @@
     "allOrganizations": "Tutte le organizzazioni",
     "exporting": "Esportazione…",
     "exportCsv": "Esporta CSV",
-    "rangeError": "Dal mese deve essere ≤ al mese",
+    "rangeError": "Il mese iniziale deve essere ≤ al mese finale",
     "columns": {
       "orgUser": "Organizzazione / utente",
       "month": "Mese",
@@ -568,11 +568,11 @@
       "abortPlan": "Impossibile interrompere il piano.",
       "pause": "Impossibile mettere in pausa l’IA.",
       "interrupt": "Impossibile interrompere la risposta.",
-      "flag": "Impossibile contrassegnare la conversazione.",
-      "unflag": "Impossibile rimuovere il contrassegno dalla conversazione."
+      "flag": "Impossibile segnalare la conversazione.",
+      "unflag": "Impossibile rimuovere la segnalazione dalla conversazione."
     },
     "createTicket": "Crea ticket",
-    "dismiss": "Ignora",
+    "dismiss": "Chiudi",
     "conversation": "Conversazione",
     "sessionClosed": "La conversazione di questa scheda è stata chiusa. Il prossimo messaggio ne avvia una nuova.",
     "openTicket": "Apri ticket",
@@ -619,16 +619,16 @@
     "goal": "Obiettivo",
     "expectedEffect": "Effetto previsto",
     "verificationClaim": "Come verrà verificato",
-    "rollback": "Ripristino",
+    "rollback": "Come annullare le modifiche",
     "findings": "Rilievi del revisore",
     "blastRadius": "Ambito di impatto (indicativo)",
     "touches": "Interessa",
     "devices": "Dispositivi di destinazione",
     "showCode": "Mostra script",
     "hideCode": "Nascondi script",
-    "acknowledgeTitle": "Conferma i modelli pericolosi",
+    "acknowledgeTitle": "Conferma i pattern pericolosi",
     "acknowledgeRequirement": "La conferma richiede il permesso di scrittura degli script e un accesso MFA recente.",
-    "acknowledgeIncomplete": "Conferma ogni modello per approvare.",
+    "acknowledgeIncomplete": "Conferma ogni pattern per approvare.",
     "expiresIn": "Scade tra {{duration}}",
     "requestChanges": "Richiedi modifiche",
     "notePlaceholder": "Che cosa deve cambiare l'autore?",
@@ -659,19 +659,19 @@
     "overrideApproved": "Approvato senza una revisione IA superata",
     "overrideExplain": "La revisione non ha prodotto un verdetto, quindi nulla ha controllato questo script. Puoi leggerlo qui sopra e approvarlo tu stesso.",
     "overrideRun": "Esegui senza revisione IA",
-    "overrideRunNotice": "Stai approvando l’esecuzione di questo script sui suoi dispositivi senza una revisione IA superata. Il registro di audit lo annota a tuo nome.",
+    "overrideRunNotice": "Stai approvando l’esecuzione di questo script sui suoi dispositivi senza una revisione IA superata. Il registro di controllo lo annota a tuo nome.",
     "overrideRunConfirm": "Approva ed esegui",
     "overrideRunSuccess": "Script inviato ai dispositivi",
     "overrideRunUndelivered": "Dispositivi che non hanno accettato lo script: {{count}}",
     "overrideSave": "Salva in libreria senza revisione IA",
-    "overrideSaveNotice": "Stai salvando questo script senza un’esecuzione verificata né una revisione IA superata. Il registro di audit lo annota a tuo nome.",
+    "overrideSaveNotice": "Stai salvando questo script senza un’esecuzione verificata né una revisione IA superata. Il registro di controllo lo annota a tuo nome.",
     "overrideErrorExpired": "Questa proposta è scaduta. Richiedine una nuova.",
     "overrideErrorState": "Questa proposta è cambiata. Controlla il suo stato attuale.",
     "overrideErrorNotSoleApprover": "Questo script deve essere approvato da una persona diversa da chi l’ha richiesto.",
     "overrideErrorStepUp": "Il tuo partner richiede un’approvazione più forte di quella che questa schermata può offrire.",
     "overrideErrorNoDevice": "Nessun dispositivo di destinazione ha accettato lo script, quindi non è stato eseguito nulla. Puoi riprovare.",
-    "overrideErrorPolicy": "La policy sui dati IA rifiuta questo script perché legge un percorso di profilo utente.",
-    "overrideErrorStrict": "Confermare questi schemi di pericolo richiede il permesso di scrittura degli script e l’MFA, e ogni schema deve essere spuntato.",
+    "overrideErrorPolicy": "Il criterio sui dati IA non consente questo script perché legge un percorso di profilo utente.",
+    "overrideErrorStrict": "Confermare questi pattern pericolosi richiede il permesso di scrittura degli script e l’MFA, e ogni pattern deve essere spuntato.",
     "savedToLibrary": "Salvato nella libreria degli script"
   },
   "aiRunCard": {
@@ -705,7 +705,7 @@
     "continueMessage": "Continua la risoluzione dei problemi dell'esecuzione {{runId}}.",
     "chainStep": "Passaggio {{step}} di questa indagine",
     "goal": "Obiettivo: {{goal}}",
-    "findings": "Risultati: {{count}}",
+    "findings": "Rilevamenti: {{count}}",
     "findingsHigh": "({{count}} di gravità alta)",
     "files": "File:"
   },
@@ -714,7 +714,7 @@
     "default": "(predefinito)",
     "suggested": "Suggerito",
     "context": "Contesto di {{size}}",
-    "price": "{{input}} in ingresso / {{output}} in uscita per M di token",
+    "price": "{{input}} in ingresso / {{output}} in uscita per milione di token",
     "requiresRole": "Richiede {{roles}}",
     "requiresPermission": "Richiede il permesso per i modelli di IA premium",
     "effort": "Impegno",
@@ -747,7 +747,7 @@
       "cross_connection": "{{model}} usa un'altra connessione IA, quindi questa chat non può passare a quel modello.",
       "connection_changed": "La connessione IA è cambiata dall'ultima risposta, quindi questa chat non può cambiare modello.",
       "transcript_too_large": "Questa conversazione è troppo lunga per {{model}}.",
-      "fit_unverifiable": "Breeze non ha potuto confermare che questa conversazione rientri in {{model}}."
+      "fit_unverifiable": "Breeze non ha potuto confermare che questa conversazione rientri nei limiti di {{model}}."
     },
     "messageKept": "Il tuo messaggio è conservato. Continua in una nuova chat che parte da un riepilogo di questa, oppure mantieni il modello attuale.",
     "continue": "Continua con {{model}} in una nuova chat",
@@ -783,7 +783,7 @@
       "noOrg": "Seleziona prima un'organizzazione nell'intestazione.",
       "confirm": "Conferma",
       "cancel": "Annulla",
-      "stepUpUnavailable": "Impossibile verificare il tuo fattore. Riprova.",
+      "stepUpUnavailable": "Impossibile verificare il tuo fattore di autenticazione. Riprova.",
       "reverify": "Il tuo accesso è cambiato durante la conferma. Inserisci un nuovo codice per continuare.",
       "invalidCode": "Il codice non è stato accettato. Riprova.",
       "turningOn": "Attivazione di Wisp…",
@@ -995,11 +995,11 @@
       "threadOpenFailed": "Impossibile aprire la conversazione.",
       "threadMoved": "Il pannello laterale non mostra più questa conversazione.",
       "threadContinueHere": "Continuala qui",
-      "threadDismissError": "Ignora",
+      "threadDismissError": "Chiudi",
       "openChats": "Tutte le chat",
       "memory": "Memoria",
       "startTitle": "Metti Wisp al lavoro",
-      "startBody": "Wisp tiene d’occhio il tuo parco dispositivi, le richieste e la fatturazione con un’autorizzazione che controlli tu, e ti porta ciò che richiede una decisione.",
+      "startBody": "Wisp tiene d’occhio la tua flotta, i ticket e la fatturazione con un’autorizzazione che controlli tu, e ti porta ciò che richiede una decisione.",
       "startAction": "Avvia Wisp",
       "disabledTitle": "Wisp è disattivato",
       "disabledBody": "Un amministratore partner ha disattivato Wisp in Impostazioni → Agenti IA. Le tue chat continuano a funzionare.",
@@ -1012,7 +1012,7 @@
     },
     "links": {
       "title": "Elementi collegati",
-      "empty": "Ancora nulla di collegato. Collega una richiesta, un dispositivo o una fattura perché Wisp la tenga presente.",
+      "empty": "Ancora nulla di collegato. Collega un ticket, un dispositivo o una fattura perché Wisp ne tenga conto.",
       "add": "Collega un elemento",
       "remove": "Rimuovi {{label}}",
       "removed": "Collegamento rimosso",
@@ -1034,13 +1034,13 @@
       "searchPlaceholder": "Cerca per nome o numero",
       "kindsLabel": "Tipo di elemento",
       "kinds": {
-        "ticket": "Richieste",
+        "ticket": "Ticket",
         "quote": "Preventivi",
         "invoice": "Fatture",
         "contract": "Contratti",
         "device": "Dispositivi",
         "organization": "Organizzazioni",
-        "site": "Sedi",
+        "site": "Siti",
         "alert": "Avvisi",
         "run": "Esecuzioni dell’agente",
         "task": "Attività IA",
@@ -1077,7 +1077,7 @@
       "unread": "Non letto",
       "specialistResult": "Report dello specialista",
       "firstLook": "Prima occhiata",
-      "couldntLook": "Nessuna occhiata ancora",
+      "couldntLook": "Controllo non ancora riuscito",
       "actionReport": "Report sull’azione",
       "unknownKind": "Aggiornamento",
       "unknownBody": "Wisp ha pubblicato un aggiornamento che questa versione dell’app non può ancora mostrare."
@@ -1085,12 +1085,12 @@
     "checkIn": {
       "runNow": "Esegui ora",
       "runNowMessage": "Procedi con il controllo programmato",
-      "scheduledAt": "Wisp ricontrollerà alle {{time}}",
+      "scheduledAt": "Prossimo controllo di Wisp: {{time}}",
       "waitingFor": {
-        "deviceOnline": "In attesa che il dispositivo torni online · rinuncia alle {{time}}",
-        "scriptFinished": "In attesa che lo script termini · rinuncia alle {{time}}",
-        "commandFinished": "In attesa che il comando termini · rinuncia alle {{time}}",
-        "runSettled": "In attesa che l'esecuzione termini · rinuncia alle {{time}}"
+        "deviceOnline": "In attesa che il dispositivo torni online · rinuncia: {{time}}",
+        "scriptFinished": "In attesa che lo script termini · rinuncia: {{time}}",
+        "commandFinished": "In attesa che il comando termini · rinuncia: {{time}}",
+        "runSettled": "In attesa che l'esecuzione termini · rinuncia: {{time}}"
       },
       "cancel": "Annulla controllo programmato",
       "cancelled": "Controllo programmato annullato",
@@ -1099,7 +1099,7 @@
     },
     "welcome": {
       "title": "Sto dando un’occhiata a {{scope}}.",
-      "body": "Il tuo primo riepilogo arriva ogni mattina, appena ho dato un’occhiata. Nel frattempo, chiedimi pure qualsiasi cosa.",
+      "body": "Riceverai un riepilogo ogni mattina, a partire da quando avrò dato una prima occhiata. Nel frattempo, chiedimi pure qualsiasi cosa.",
       "firstLookTitle": "Ho dato una prima occhiata a {{scope}}.",
       "firstLookBody": "Quello che ho trovato è nel post qui sopra. Chiedimi pure qualsiasi cosa.",
       "couldntLookTitle": "Non sono ancora riuscito a dare un’occhiata a {{scope}}.",
@@ -1221,7 +1221,7 @@
       "info": "Informativa"
     },
     "subject": {
-      "ticket": "Richiesta",
+      "ticket": "Ticket",
       "device": "Dispositivo",
       "alert": "Avviso",
       "org": "Cliente",
@@ -1232,22 +1232,22 @@
       "quote": "Preventivo",
       "invoice": "Fattura",
       "contract": "Contratto",
-      "site": "Sede",
+      "site": "Sito",
       "readiness": "Prontezza"
     },
     "reviewApproval": "Rivedi approvazione",
     "ack": {
       "button": "Prendi atto",
-      "notFound": "Questo tentativo non è più in attesa di conferma.",
+      "notFound": "Questo tentativo non è più in attesa di presa d'atto.",
       "lookupFailed": "Impossibile leggere il tentativo. Riprova.",
-      "withheld": "Vedi solo una parte di questa organizzazione, quindi non puoi confermarlo da qui."
+      "withheld": "Vedi solo una parte di questa organizzazione, quindi non puoi prenderne atto da qui."
     },
     "openLink": "Apri",
     "openSubject": {
-      "ticket": "Apri richiesta",
+      "ticket": "Apri ticket",
       "device": "Apri dispositivo",
       "alert": "Apri avviso",
-      "site": "Apri sede",
+      "site": "Apri sito",
       "quote": "Apri preventivo",
       "invoice": "Apri fattura",
       "contract": "Apri contratto"
@@ -1315,7 +1315,7 @@
           "unknown": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Breeze non ha potuto stabilire se ha funzionato.",
           "not_checked": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Breeze non può verificare questo tipo di correzione."
         },
-        "failed": "Wisp ha provato a farlo secondo il tuo criterio ed è fallito: {{target}}.",
+        "failed": "Wisp ha provato a farlo secondo il tuo criterio ma il tentativo non è riuscito: {{target}}.",
         "withdrawn": "Wisp non l’ha fatto: {{target}}. {{reason}}",
         "notSent": "Wisp non l’ha fatto: {{target}}. Il dispositivo non era raggiungibile, quindi non è stato inviato nulla.",
         "unconfirmed": "Wisp non ha potuto confermare se è stato eseguito: {{target}}. I riavvii non presidiati sono in pausa qui finché qualcuno non lo esamina.",
@@ -1328,7 +1328,7 @@
           "kill": "L’interruttore di emergenza dell’IA era attivo.",
           "wispOff": "Wisp era disattivato per questo partner.",
           "agent": "L’agente IA è stato disattivato o modificato.",
-          "grant": "La tua delega a Wisp è cambiata.",
+          "grant": "La tua autorizzazione per Wisp è cambiata.",
           "standing": "Un’istruzione permanente dice di non farlo.",
           "promotion": "L’autorizzazione di Wisp ad agire in autonomia qui era cambiata.",
           "pausedHere": "I riavvii non presidiati qui sono in pausa finché qualcuno non esamina un tentativo precedente.",
@@ -1337,7 +1337,7 @@
           "cap": "È stato raggiunto un limite a ciò che Wisp può fare in autonomia.",
           "deviceUnreachable": "Il dispositivo non era raggiungibile.",
           "observation": "Il servizio non risultava più fermo.",
-          "level": "Il livello di Wisp per questo controllo era inferiore ad agire.",
+          "level": "Il livello di Wisp per questo controllo era inferiore a quello che consente di agire.",
           "finalCheck": "Un controllo finale prima dell’invio non è stato superato.",
           "expired": "Il tempo concesso per l’invio è scaduto.",
           "other": "Qualcosa è cambiato prima che potesse essere inviato."
@@ -1350,8 +1350,8 @@
     }
   },
   "transcriptRetention": {
-    "removedOn": "Trascrizione rimossa dalla conservazione il {{date}}",
-    "removedLabel": "Rimossa dalla conservazione",
+    "removedOn": "Trascrizione rimossa il {{date}} per fine del periodo di conservazione",
+    "removedLabel": "Rimossa per fine conservazione",
     "removedHelp": "Messaggi, titolo e dettagli degli strumenti sono stati rimossi in base al periodo di conservazione delle trascrizioni. Costo, modello e numero di turni restano.",
     "preview": {
       "counting": "Conteggio delle conversazioni più vecchie di questo periodo…",
@@ -1376,7 +1376,7 @@
     "titlesFailed": "Non è stato possibile caricare alcuni titoli delle conversazioni. L'elenco mostra invece i loro ID."
   },
   "aiErrorBanner": {
-    "timedOut": "Questa risposta è scaduta",
+    "timedOut": "Tempo scaduto per questa risposta",
     "disconnected": "La connessione è stata interrotta prima che la risposta fosse completata.",
     "tryAgain": "Riprova",
     "conversationGone": "Questa conversazione non è più disponibile. Avvia una nuova chat per continuare."

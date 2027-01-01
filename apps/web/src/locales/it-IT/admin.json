@@ -53,7 +53,7 @@
       "confirm": {
         "approveTitle": "Approvare l'eliminazione?",
         "rejectTitle": "Rifiutare l'eliminazione?",
-        "approveDescription": "L'approvazione accoda questo account per l'eliminazione. L'eliminazione effettiva avviene fuori banda; non potrai annullarla dall'interfaccia una volta che la richiesta viene presa in carico.",
+        "approveDescription": "L'approvazione accoda questo account per l'eliminazione. L'eliminazione effettiva avviene in un processo separato; non potrai annullarla dall'interfaccia una volta che la richiesta viene presa in carico.",
         "rejectDescription": "Il rifiuto annulla la richiesta. L'utente riceverà via email la tua nota con il motivo del rifiuto.",
         "emailLabel": "Digita l'email dell'utente per confermare",
         "noteLabel": "Nota",
@@ -104,7 +104,7 @@
       "description": {
         "prefix": "Client IA che gli utenti in",
         "yourOrganization": "la tua organizzazione",
-        "suffix": "hanno autorizzato. Blocca qualsiasi client per revocare immediatamente ogni concessione attiva."
+        "suffix": "hanno autorizzato. Blocca qualsiasi client per revocare immediatamente ogni autorizzazione attiva."
       },
       "refresh": "Aggiorna",
       "retry": "Riprova",
@@ -151,24 +151,24 @@
         "title": "Bloccare {{name}}?",
         "descriptionPrefix": "Questa azione blocca",
         "descriptionMiddle": "per ogni utente in",
-        "descriptionSuffix": "Tutte le concessioni attive e i refresh token vengono revocati immediatamente. Gli utenti vedranno una disconnessione entro il TTL dell'access-token (~15 min). Non potranno autorizzare di nuovo finché non la sblocchi.",
+        "descriptionSuffix": "Tutte le autorizzazioni attive e i refresh token vengono revocati immediatamente. Gli utenti vedranno una disconnessione entro il TTL dell'access-token (~15 min). Non potranno autorizzare di nuovo finché non la sblocchi.",
         "authorizedUsers": "utenti attualmente autorizzati: perderanno l'accesso in questa app.",
         "authorizedUsers_one": "utente attualmente autorizzato: perderà l'accesso in questa app.",
         "authorizedUsers_other": "utenti attualmente autorizzati: perderanno l'accesso in questa app.",
         "reason": "Motivo",
-        "reasonPlaceholder": "Revisione rischio fornitore, sospetta compromissione, modifica delle policy…",
+        "reasonPlaceholder": "Revisione rischio fornitore, sospetta compromissione, modifica dei criteri…",
         "blockOrgWide": "Blocca a livello organizzazione"
       },
       "unblockDialog": {
         "title": "Sbloccare {{name}}?",
         "descriptionPrefix": "Gli utenti di questa organizzazione potranno autorizzare",
-        "descriptionSuffix": "di nuovo. Le concessioni esistenti restano revocate: ogni utente deve accedere nuovamente tramite il flusso OAuth.",
+        "descriptionSuffix": "di nuovo. Le autorizzazioni esistenti restano revocate: ogni utente deve accedere nuovamente tramite il flusso OAuth.",
         "unblock": "Sblocca"
       }
     },
     "quarantinedDevices": {
       "title": "Dispositivi in quarantena",
-      "description": "Dispositivi messi in quarantena per certificati mTLS scaduti o non validi. Approva per riemettere i certificati oppure nega per dismettere il dispositivo.",
+      "description": "Dispositivi messi in quarantena per certificati mTLS scaduti o non validi. Approva per riemettere i certificati oppure rifiuta per dismettere il dispositivo.",
       "refresh": "Aggiorna",
       "success": {
         "approve": "{{hostname}} approvato.",
@@ -178,7 +178,7 @@
       },
       "errors": {
         "approve": "Impossibile approvare il dispositivo",
-        "deny": "Impossibile negare il dispositivo"
+        "deny": "Impossibile rifiutare il dispositivo"
       },
       "empty": {
         "title": "Nessun dispositivo in quarantena",
@@ -191,31 +191,31 @@
       },
       "actions": {
         "approve": "Approva",
-        "deny": "Nega"
+        "deny": "Rifiuta"
       },
       "denyDialog": {
-        "title": "Nega dispositivo",
-        "descriptionPrefix": "Vuoi davvero negare",
-        "descriptionSuffix": "Il dispositivo verrà dismesso definitivamente e il suo certificato verrà revocato. L'agent smetterà di inviare dati e il dispositivo non sarà più gestito.",
+        "title": "Rifiuta dispositivo",
+        "descriptionPrefix": "Vuoi davvero rifiutare",
+        "descriptionSuffix": "Il dispositivo verrà dismesso definitivamente e il suo certificato verrà revocato. L'agente smetterà di inviare dati e il dispositivo non sarà più gestito.",
         "cancel": "Annulla",
-        "confirm": "Nega e dismetti"
+        "confirm": "Rifiuta e dismetti"
       }
     },
     "thirdPartyCatalog": {
       "title": "Catalogo pacchetti di terze parti",
-      "description": "Metadati curati da Breeze per software di terze parti rilevato da winget sugli agent.",
-      "scopeNote": "Questo catalogo fornisce solo un nome descrittivo, il fornitore, la categoria e la gravità predefinita di una patch di terze parti segnalata da un dispositivo. Non decide quali app vengono aggiornate e le app non elencate qui compaiono comunque in Patch. Gli aggiornamenti provengono dalle origini delle patch di un criterio di configurazione, da un anello di aggiornamento e da ciò che winget, Chocolatey o Homebrew segnalano sul dispositivo. Le installazioni winget per utente vengono rilevate ma mai aggiornate.",
+      "description": "Metadati curati da Breeze per software di terze parti rilevato da winget sugli agenti.",
+      "scopeNote": "Questo catalogo fornisce solo un nome descrittivo, il produttore, la categoria e la gravità predefinita di una patch di terze parti segnalata da un dispositivo. Non decide quali app vengono aggiornate e le app non elencate qui compaiono comunque in Patch. Gli aggiornamenti provengono dalle origini delle patch di un criterio di configurazione, da un anello di aggiornamento e da ciò che winget, Chocolatey o Homebrew segnalano sul dispositivo. Le installazioni winget per utente vengono rilevate ma mai aggiornate.",
       "totalEntries": "Voci totali:",
       "refresh": "Aggiorna",
       "addPackage": "Aggiungi pacchetto",
-      "searchPlaceholder": "Cerca per nome, fornitore o winget ID…",
+      "searchPlaceholder": "Cerca per nome, produttore o ID winget…",
       "breezeTestedOnly": "Solo testati da Breeze",
       "breezeTested": "Testato da Breeze",
       "filterUnsupported": "Questo elenco può essere filtrato solo per Testato da Breeze.",
-      "dismiss": "Ignora",
+      "dismiss": "Chiudi",
       "object": "voci del catalogo",
       "empty": "Il catalogo non contiene ancora voci.",
-      "sortNotHere": "Il catalogo è sempre ordinato per fornitore e poi per pacchetto.",
+      "sortNotHere": "Il catalogo è sempre ordinato per produttore e poi per pacchetto.",
       "deleteDialog": {
         "title": "Eliminare {{name}} dal catalogo?",
         "message": "{{name}} ({{packageId}}) viene rimosso per tutti i clienti di questo server. Le sue patch perdono il nome e la gravità forniti da questa voce."
@@ -227,7 +227,7 @@
       },
       "notice": {
         "testComplete": "Test completato: {{summary}}",
-        "testQueued": "Test accodato per {{name}}. Polling del risultato…",
+        "testQueued": "Test accodato per {{name}}. In attesa del risultato…",
         "deleted": "{{name}} eliminato dal catalogo."
       },
       "testDialog": {
@@ -242,10 +242,10 @@
         "suffix": "può visualizzare il catalogo curato nei normali flussi di patch, ma non può modificarlo direttamente."
       },
       "table": {
-        "vendor": "Fornitore",
+        "vendor": "Produttore",
         "package": "Pacchetto",
         "wingetId": "Winget ID",
-        "severity": "Severità",
+        "severity": "Gravità",
         "status": "Stato",
         "lastTest": "Ultimo test"
       },
@@ -283,9 +283,9 @@
       "saved": "{{name}} salvato.",
       "fields": {
         "packageId": "Winget package ID",
-        "vendor": "Fornitore",
+        "vendor": "Produttore",
         "friendlyName": "Nome descrittivo",
-        "defaultSeverity": "Severità predefinita",
+        "defaultSeverity": "Gravità predefinita",
         "breezeTested": "Testato da Breeze",
         "homepageUrl": "Homepage URL",
         "notes": "Note"
@@ -303,7 +303,7 @@
         "low": "bassa",
         "unknown": "sconosciuta"
       },
-      "packageIdLocked": "Il Package ID non può essere modificato dopo il salvataggio.",
+      "packageIdLocked": "L'ID pacchetto non può essere modificato dopo il salvataggio.",
       "cancel": "Annulla",
       "saveChanges": "Salva modifiche",
       "addPackage": "Aggiungi pacchetto"
@@ -365,24 +365,24 @@
       }
     },
     "llmProviderCatalog": {
-      "title": "Catalogo dei fornitori LLM",
+      "title": "Catalogo dei provider LLM",
       "description": "Endpoint verificati dalla piattaforma verso cui i partner possono instradare il traffico IA.",
       "totalEntries": "Voci totali:",
       "refresh": "Aggiorna",
-      "addEntry": "Aggiungi fornitore",
+      "addEntry": "Aggiungi provider",
       "loading": "Caricamento catalogo…",
       "empty": "Ancora nessuna voce nel catalogo.",
       "noRevisions": "Nessuna revisione per ora.",
-      "dismiss": "Ignora",
+      "dismiss": "Chiudi",
       "platformAdmin": {
         "title": "Accesso amministratore piattaforma richiesto",
-        "prefix": "Il catalogo dei fornitori LLM è gestito dagli amministratori della piattaforma Breeze. Il tuo account",
+        "prefix": "Il catalogo dei provider LLM è gestito dagli amministratori della piattaforma Breeze. Il tuo account",
         "role": "un amministratore di organizzazione/partner",
         "suffix": "non può visualizzarlo né modificarlo direttamente."
       },
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "createEntry": "Impossibile creare il fornitore",
+        "createEntry": "Impossibile creare il provider",
         "createRevision": "Impossibile creare la revisione",
         "activate": "Impossibile attivare la revisione",
         "setStatus": "Impossibile aggiornare lo stato",
@@ -390,7 +390,7 @@
         "loadModels": "Impossibile caricare i modelli che si possono associare"
       },
       "notice": {
-        "entryCreated": "Fornitore \"{{name}}\" creato.",
+        "entryCreated": "Provider \"{{name}}\" creato.",
         "revisionCreated": "Nuova revisione creata per \"{{name}}\".",
         "activated": "Revisione attivata.",
         "statusUpdated": "Stato aggiornato a {{status}}."
@@ -398,7 +398,7 @@
       "status": {
         "draft": "Bozza",
         "listed": "Elencato",
-        "delisted": "Rimosso"
+        "delisted": "Rimosso dall'elenco"
       },
       "table": {
         "slug": "Slug",
@@ -413,8 +413,8 @@
         "collapse": "Nascondi revisioni",
         "addRevision": "Aggiungi revisione",
         "activate": "Attiva",
-        "list": "Elenca",
-        "delist": "Rimuovi",
+        "list": "Inserisci nell'elenco",
+        "delist": "Rimuovi dall'elenco",
         "verify": "Esegui verifica"
       },
       "delistDialog": {
@@ -436,7 +436,7 @@
         "bearer": "Token bearer"
       },
       "entryForm": {
-        "title": "Aggiungi fornitore",
+        "title": "Aggiungi provider",
         "fields": {
           "slug": "Slug",
           "name": "Nome",
@@ -445,9 +445,9 @@
         "placeholders": {
           "slug": "openrouter",
           "name": "OpenRouter",
-          "notes": "Note interne su questo fornitore…"
+          "notes": "Note interne su questo provider…"
         },
-        "submit": "Crea fornitore",
+        "submit": "Crea provider",
         "cancel": "Annulla"
       },
       "revisionForm": {
@@ -465,7 +465,7 @@
           "title": "Mappatura dei modelli e prezzi",
           "description": "Solo i modelli mappati sono selezionabili dai partner. Prezzi in centesimi per milione di token.",
           "included": "Includi questo modello",
-          "providerModel": "ID modello del fornitore",
+          "providerModel": "ID modello del provider",
           "inputPrice": "Input",
           "outputPrice": "Output",
           "cacheReadPrice": "Lettura cache",
@@ -493,17 +493,17 @@
     },
     "aiKillSwitch": {
       "title": "Interruttore di emergenza IA",
-      "description": "Arresto di emergenza a livello di piattaforma per l'attività non supervisionata degli agenti IA. Attivarlo influisce su tutti i partner contemporaneamente — è un'operazione di piattaforma, non un'impostazione per tenant.",
+      "description": "Arresto di emergenza a livello di piattaforma per l'attività non presidiata degli agenti IA. Attivarlo influisce su tutti i partner contemporaneamente — è un'operazione di piattaforma, non un'impostazione per tenant.",
       "refresh": "Aggiorna",
       "loading": "Caricamento dello stato dell'interruttore di emergenza…",
-      "impactNote": "Attivare l'interruttore interrompe le azioni IA non supervisionate per tutti i partner entro circa 5 secondi. Le azioni già in corso non vengono interrotte.",
+      "impactNote": "Attivare l'interruttore interrompe le azioni IA non presidiate per tutti i partner entro circa 5 secondi. Le azioni già in corso non vengono interrotte.",
       "platformAdmin": {
         "title": "È richiesto l'accesso come amministratore di piattaforma",
         "description": "L'interruttore di emergenza IA è un controllo a livello di piattaforma gestito dagli amministratori di piattaforma di Breeze. Il tuo account non può visualizzarlo né modificarlo."
       },
       "status": {
-        "active": "Azioni IA non supervisionate attive",
-        "killed": "Azioni IA non supervisionate interrotte"
+        "active": "Azioni IA non presidiate attive",
+        "killed": "Azioni IA non presidiate interrotte"
       },
       "fields": {
         "epoch": "Epoca",
@@ -518,9 +518,9 @@
       },
       "confirm": {
         "killTitle": "Interrompere le azioni IA su tutta la piattaforma?",
-        "killDescription": "Questo interrompe immediatamente l'attività non supervisionata degli agenti IA per tutti i partner su Breeze. Usalo solo per un incidente attivo.",
+        "killDescription": "Questo interrompe immediatamente l'attività non presidiata degli agenti IA per tutti i partner su Breeze. Usalo solo per un incidente attivo.",
         "restoreTitle": "Ripristinare le azioni IA?",
-        "restoreDescription": "Questo riattiva l'attività non supervisionata degli agenti IA per tutti i partner su Breeze.",
+        "restoreDescription": "Questo riattiva l'attività non presidiata degli agenti IA per tutti i partner su Breeze.",
         "reasonLabel": "Motivo (obbligatorio, per il registro di controllo)",
         "reasonPlaceholder": "Descrivi l'incidente o il motivo di questa modifica…",
         "killSubmit": "Interrompi azioni IA",
@@ -545,7 +545,7 @@
       "object": "partner",
       "search": "Cerca per partner",
       "empty": "Nessun partner ha ancora autorizzazioni Wisp",
-      "disabled": "Wisp non è abilitato in questa distribuzione (BREEZE_WISP_ENABLED).",
+      "disabled": "Wisp non è abilitato in questa installazione (BREEZE_WISP_ENABLED).",
       "errors": {
         "load": "Impossibile caricare la panoramica di Wisp"
       },
@@ -561,7 +561,7 @@
         "assessmentsToday": "Controlli di oggi",
         "specialistRequestsToday": "Richieste a specialisti di oggi",
         "openConcerns": "Segnalazioni aperte",
-        "budgetExhaustedToday": "Autorizzazioni senza budget oggi"
+        "budgetExhaustedToday": "Autorizzazioni con budget esaurito oggi"
       },
       "grants": {
         "loading": "Caricamento autorizzazioni...",
@@ -576,7 +576,7 @@
         "budget": "Budget (centesimi/giorno)",
         "tickMinutes": "Intervallo (min)",
         "assessmentsToday": "Controlli di oggi",
-        "partnerWide": "Intero partner"
+        "partnerWide": "A livello di partner"
       },
       "status": {
         "active": "Attiva",
@@ -589,7 +589,7 @@
         "grantor_suspended": "Concedente sospeso",
         "grantor_access_lost": "Il concedente ha perso l'accesso",
         "factor_expired": "Fattore scaduto",
-        "entitlement_lost": "Diritto perso",
+        "entitlement_lost": "Non più incluso nel piano",
         "user_paused": "Messa in pausa dall'utente",
         "partner_disabled": "Partner disabilitato"
       }
@@ -639,7 +639,7 @@
         "docs": "Leggi la documentazione",
         "groups": {
           "core": "Servizi principali",
-          "email": "Posta elettronica",
+          "email": "Email",
           "storage-backups": "Archiviazione e backup",
           "ai": "IA",
           "billing": "Fatturazione",
@@ -670,8 +670,8 @@
         }
       },
       "connectionHealthJobs": {
-        "title": "Attività in background dello stato delle connessioni",
-        "description": "Mostra se le attività che monitorano lo stato delle connessioni sono in esecuzione. Verificato tramite heartbeat su Redis.",
+        "title": "Processi in background per lo stato delle connessioni",
+        "description": "Mostra se i processi che monitorano lo stato delle connessioni sono in esecuzione. Verificato tramite heartbeat su Redis.",
         "jobs": {
           "reconcile": {
             "label": "Riconciliatore di incidenti",
@@ -694,14 +694,14 @@
         "lastOk": "Ultimo OK {{relative}}",
         "neverOk": "Mai riuscito",
         "failureStreak": "Errori consecutivi: {{count}}",
-        "redisUnavailable": "Impossibile leggere lo stato delle attività perché Redis non è disponibile. Questo non significa che le attività si siano fermate.",
+        "redisUnavailable": "Impossibile leggere lo stato dei processi perché Redis non è disponibile. Questo non significa che i processi si siano fermati.",
         "errors": {
-          "load": "Impossibile caricare lo stato delle attività."
+          "load": "Impossibile caricare lo stato dei processi."
         },
         "retry": "Riprova"
       },
       "health": {
-        "coverage": "Solo lavoro di background condiviso: conteggi delle code e heartbeat dei job pianificati, letti da Redis. Questa scheda non mostra un verdetto complessivo. Lo stato per processo e per host è in /health/ready e nell’overlay di monitoraggio.",
+        "coverage": "Solo lavoro di background condiviso: conteggi delle code e heartbeat dei processi pianificati, letti da Redis. Questa scheda non mostra un verdetto complessivo. Lo stato per processo e per host è in /health/ready e nell’overlay di monitoraggio.",
         "loading": "Caricamento dello stato del lavoro di background…",
         "refresh": "Aggiorna",
         "never": "mai",
@@ -713,12 +713,12 @@
           "degraded": "Degradato",
           "unavailable": "Non disponibile",
           "unknown": "Sconosciuto",
-          "disabled": "Disattivato"
+          "disabled": "Disabilitato"
         },
         "detail": {
           "redis_unavailable": "Redis non è disponibile, quindi non è stato possibile leggere.",
           "read_failed": "La lettura non è riuscita.",
-          "timeout": "La lettura è scaduta.",
+          "timeout": "Timeout della lettura.",
           "stale": "L’ultimo heartbeat è più vecchio del previsto.",
           "missing": "Nessun heartbeat registrato.",
           "no_threshold": "Solo conteggi. Per questa coda non è ancora definita una soglia di stato."
@@ -727,8 +727,8 @@
           "title": "Code",
           "description": "Lavoro in attesa in ogni coda condivisa. I conteggi non sono un verdetto di stato.",
           "items": {
-            "connection-health-reconcile": "Riconciliatore di salute delle connessioni",
-            "connection-health-digest": "Riepilogo di salute delle connessioni",
+            "connection-health-reconcile": "Riconciliatore dello stato delle connessioni",
+            "connection-health-digest": "Riepilogo dello stato delle connessioni",
             "alerts": "Avvisi",
             "event-dispatch": "Invio degli eventi"
           },
@@ -740,11 +740,11 @@
           }
         },
         "jobs": {
-          "title": "Job pianificati",
-          "description": "Ultima esecuzione registrata di ogni job di salute delle connessioni.",
+          "title": "Processi pianificati",
+          "description": "Ultima esecuzione registrata di ogni processo sullo stato delle connessioni.",
           "items": {
-            "reconcile": "Riconciliatore di salute delle connessioni",
-            "digest": "Riepilogo di salute delle connessioni"
+            "reconcile": "Riconciliatore dello stato delle connessioni",
+            "digest": "Riepilogo dello stato delle connessioni"
           },
           "kind": "Verifica connessione: {{kind}}",
           "lastRun": "Ultima esecuzione: {{when}}",
@@ -754,7 +754,7 @@
     },
     "aiModels": {
       "title": "Modelli di IA",
-      "subtitle": "Modelli noti alla piattaforma tramite il rilevamento di Anthropic. I nuovi modelli arrivano senza prezzo e non vengono offerti a nessuno finché non li prezzi e li offri.",
+      "subtitle": "Modelli noti alla piattaforma tramite il rilevamento di Anthropic. I nuovi modelli arrivano senza prezzo e non vengono offerti a nessuno finché non ne imposti il prezzo e non li offri.",
       "refresh": "Aggiorna modelli",
       "requiresPlatformAdmin": "Per gestire i modelli di IA è necessario l'accesso di amministratore della piattaforma.",
       "empty": "Ancora nessun modello. Aggiorna per rilevare i modelli con la chiave della piattaforma.",
@@ -823,7 +823,7 @@
         "offered": "Offerto sulla chiave della piattaforma",
         "offeredHint": "Richiede tutti e quattro i prezzi.",
         "isDefault": "Predefinito della piattaforma",
-        "defaultHint": "Registrato per il futuro resolver dei modelli per funzionalità. Fino al rilascio, il predefinito della distribuzione deriva da ANTHROPIC_MODEL o dal predefinito integrato.",
+        "defaultHint": "Registrato per il futuro resolver dei modelli per funzionalità. Fino al rilascio, il predefinito dell'installazione deriva da ANTHROPIC_MODEL o dal predefinito integrato.",
         "defaultLocked": "Questo è il predefinito della piattaforma. Imposta un altro modello come predefinito per cambiarlo.",
         "save": "Salva",
         "cancel": "Annulla"
@@ -840,7 +840,7 @@
       },
       "variants": {
         "title": "Varianti di prompt",
-        "subtitle": "Indicazioni aggiunte al prompt di sistema di una funzione per una famiglia di modelli, confrontate con il prompt di base su tutti i partner. Le varianti cambiano con le release.",
+        "subtitle": "Indicazioni aggiunte al prompt di sistema di una funzionalità per una famiglia di modelli, confrontate con il prompt di base su tutti i partner. Le varianti cambiano con le release.",
         "range": "Dal {{from}} al {{to}}.",
         "base": "Prompt di base",
         "columns": {
@@ -860,7 +860,7 @@
           "retired": "Ritirata"
         },
         "lowSample": "Meno di {{min}} conversazioni: troppo poche per confrontare",
-        "incumbent": "In carica",
+        "incumbent": "Attuale",
         "loading": "Caricamento delle varianti di prompt…",
         "empty": "Nessuna variante di prompt registrata.",
         "error": "Impossibile caricare il report delle varianti di prompt."
@@ -1065,7 +1065,7 @@
       "agent.mtls.quarantined": "Dispositivo in quarantena: certificato",
       "agent.recovery_keys.submit": "Chiavi di ripristino depositate",
       "agent.command.install_patches": "Comando in coda: Installa patch",
-      "agent.command.rollback_patches": "Comando in coda: Ripristina patch",
+      "agent.command.rollback_patches": "Comando in coda: Esegui rollback delle patch",
       "agent.command.script": "Comando in coda: Esegui script",
       "agent.command.script_cancel": "Comando in coda: Annulla script",
       "agent.command.software_uninstall": "Comando in coda: Disinstalla software",
@@ -1077,9 +1077,9 @@
       "device.move_org.source": "Dispositivo spostato in un’altra organizzazione",
       "device.move_org.target": "Dispositivo ricevuto da un’altra organizzazione",
       "device.move_org.failed": "Spostamento in un’altra organizzazione non riuscito",
-      "device.site_move": "Dispositivo spostato in un’altra sede",
-      "device.site_assignment_confirmed": "Assegnazione alla sede confermata",
-      "device.site_assignment_unconfirmed": "Conferma dell’assegnazione alla sede rimossa",
+      "device.site_move": "Dispositivo spostato in un altro sito",
+      "device.site_assignment_confirmed": "Assegnazione al sito confermata",
+      "device.site_assignment_unconfirmed": "Conferma dell’assegnazione al sito rimossa",
       "device.decommission": "Dispositivo rimosso",
       "device.permanent_delete": "Dispositivo eliminato definitivamente",
       "device.restore": "Dispositivo ripristinato",
@@ -1089,10 +1089,10 @@
       "device.reinstall.cancelled": "Ricollegamento annullato",
       "device.reinstall.expired": "Richiesta di ricollegamento scaduta",
       "device.reinstall.reattached": "Computer reinstallato ricollegato",
-      "device.tpm_baseline.mismatch_accepted": "Nuova chiave TPM accettata come riferimento",
+      "device.tpm_baseline.mismatch_accepted": "Nuova chiave TPM accettata come baseline",
       "device.tpm_baseline.mismatch_dismissed": "Modifica della chiave TPM in sospeso ignorata",
       "device.patch.install.queue": "Installazione patch messa in coda",
-      "device.patch.rollback.queue": "Ripristino patch messo in coda",
+      "device.patch.rollback.queue": "Rollback delle patch messo in coda",
       "device.software.uninstall.queue": "Disinstallazione software messa in coda",
       "device.software.update.queue": "Aggiornamento software messo in coda",
       "device.filesystem.scan": "Scansione del file system avviata",
@@ -1101,8 +1101,8 @@
       "device.maintenance.enable": "Modalità manutenzione attivata",
       "device.maintenance.extend": "Modalità manutenzione estesa",
       "device.maintenance.disable": "Modalità manutenzione disattivata",
-      "device.reliability.baseline_set": "Riferimento di affidabilità impostato",
-      "device.reliability.baseline_cleared": "Riferimento di affidabilità cancellato",
+      "device.reliability.baseline_set": "Baseline di affidabilità impostata",
+      "device.reliability.baseline_cleared": "Baseline di affidabilità cancellata",
       "device.reboot.user_postponed": "Riavvio rinviato sul dispositivo",
       "device.reboot.user_restart_now": "Riavvio immediato scelto sul dispositivo",
       "device.reboot.expired": "Riavvio pianificato scaduto, non eseguito",
@@ -1129,7 +1129,7 @@
       "agent.security_status.submit": "Stato di sicurezza segnalato",
       "agent.management_posture.submit": "Postura di gestione segnalata",
       "agent.patches.submit": "Patch segnalate",
-      "agent.eventlogs.submit": "Log eventi segnalati",
+      "agent.eventlogs.submit": "Registri eventi segnalati",
       "agent.reliability.submit": "Affidabilità segnalata",
       "agent.command.result.submit": "Risultato comando inviato",
       "agent.command.*": "Comando in coda: {command}",
@@ -1178,8 +1178,8 @@
       "ai.tool.*": "Strumento IA: {tool}",
       "ai.session.create": "Avviata una conversazione con Breeze AI",
       "ai.session.close": "Chiusa una conversazione con Breeze AI",
-      "ai.session.flag": "Contrassegnata una conversazione con Breeze AI",
-      "ai.session.unflag": "Contrassegno rimosso da una conversazione con Breeze AI",
+      "ai.session.flag": "Segnalata una conversazione con Breeze AI",
+      "ai.session.unflag": "Segnalazione rimossa da una conversazione con Breeze AI",
       "ai.message.interrupt": "Risposta IA interrotta",
       "ai.command.executed": "L'IA ha eseguito un comando",
       "ai.script.executed": "L'IA ha eseguito uno script",
@@ -1232,11 +1232,11 @@
       "ai_credit_debit": "Addebito crediti IA",
       "ai_data_policies": "Criteri dati IA",
       "ai_execution": "Esecuzione IA",
-      "ai_kill_state": "Kill switch IA",
+      "ai_kill_state": "Interruttore di emergenza IA",
       "ai_memory_blocks": "Memoria IA",
       "ai_operator_task": "Attività dell'operatore IA",
       "ai_platform_model": "Modello piattaforma IA",
-      "ai_script_lane_state": "Corsia script IA",
+      "ai_script_lane_state": "Modalità non presidiata degli script IA",
       "ai_script_policies": "Criteri script IA",
       "ai_session": "Conversazione IA",
       "ai_tool_execution": "Esecuzione strumento IA",
@@ -1254,7 +1254,7 @@
       "asset_checkout": "Assegnazione asset",
       "audit_baseline": "Baseline di audit",
       "audit_baseline_apply_approval": "Approvazione baseline di audit",
-      "audit_log": "Registro di audit",
+      "audit_log": "Registro di controllo",
       "automation": "Automazione",
       "automation_policy": "Criterio di automazione",
       "automation_run": "Esecuzione automazione",
@@ -1284,14 +1284,14 @@
       "circuit": "Circuito",
       "cis_baseline": "Baseline CIS",
       "cis_remediation_action": "Correzione CIS",
-      "client_ai_org_policy": "Criterio IA client per l'organizzazione",
-      "client_ai_prompt_template": "Modello di prompt IA client",
-      "client_ai_session": "Conversazione IA client",
-      "client_ai_tenant_mapping": "Mappatura tenant IA client",
-      "client_ai_usage": "Utilizzo IA client",
+      "client_ai_org_policy": "Criterio IA dei clienti per l'organizzazione",
+      "client_ai_prompt_template": "Modello di prompt IA dei clienti",
+      "client_ai_session": "Conversazione IA dei clienti",
+      "client_ai_tenant_mapping": "Mappatura tenant IA dei clienti",
+      "client_ai_usage": "Utilizzo IA dei clienti",
       "config_policy_alert_rules": "Regola di avviso del criterio",
       "config_policy_automations": "Automazione del criterio",
-      "config_policy_feature_link": "Collegamento funzione del criterio",
+      "config_policy_feature_link": "Collegamento funzionalità del criterio",
       "config_policy_monitoring_watches": "Controllo di monitoraggio del criterio",
       "configuration_policy": "Criterio di configurazione",
       "contact": "Contatto",
@@ -1439,7 +1439,7 @@
       "service_catalog": "Catalogo dei servizi",
       "service_catalog_item": "Voce del catalogo dei servizi",
       "service_principal": "Entità servizio",
-      "site": "Sede",
+      "site": "Sito",
       "sla_definition": "Definizione SLA",
       "snmp_template": "Modello SNMP",
       "software_catalog": "Catalogo software",
@@ -1469,9 +1469,9 @@
       "ticket_response_template": "Modello di risposta ticket",
       "ticket_routing_rule": "Regola di instradamento ticket",
       "ticket_status": "Stato del ticket",
-      "time_entry": "Registrazione tempo",
+      "time_entry": "Voce di tempo",
       "time_suggestion": "Suggerimento di tempo",
-      "tool_source": "Origine strumenti",
+      "tool_source": "Fonte di strumenti",
       "tool_source_tool": "Strumento dell'origine strumenti",
       "topology_interface": "Interfaccia di topologia",
       "topology_layout": "Layout di topologia",
@@ -1481,7 +1481,7 @@
       "topology_monitoring_policy": "Criterio di monitoraggio della topologia",
       "topology_node": "Nodo di topologia",
       "topology_relationship": "Relazione di topologia",
-      "topology_site": "Sede di topologia",
+      "topology_site": "Sito di topologia",
       "topology_telemetry_arm": "Telemetria di topologia",
       "topology_template": "Modello di topologia",
       "topology_template_application": "Applicazione modello di topologia",
@@ -1489,7 +1489,7 @@
       "trust_page": "Pagina del Centro di fiducia",
       "trust_page_access_request": "Richiesta di accesso al Centro di fiducia",
       "trust_page_template": "Modello del Centro di fiducia",
-      "tunnel_allowlist": "Elenco consentiti del tunnel",
+      "tunnel_allowlist": "Allowlist del tunnel",
       "tunnel_session": "Sessione tunnel",
       "unifi_collector": "Controller UniFi",
       "unifi_integration_key": "Chiave API UniFi",
@@ -1500,21 +1500,21 @@
       "vulnerability_source": "Origine vulnerabilità",
       "webhook": "Webhook",
       "wisp_concern": "Segnalazione Wisp",
-      "wisp_grant": "Concessione Wisp",
+      "wisp_grant": "Autorizzazione Wisp",
       "wisp_operation_promotion": "Promozione Wisp",
       "wisp_thread": "Thread Wisp",
       "wisp_thread_attachment": "Allegato thread Wisp",
       "wisp_watch": "Monitoraggio Wisp",
       "work_type": "Tipo di lavoro",
-      "workspace_file": "File dello spazio di lavoro",
-      "workspace_org_settings": "Impostazioni organizzazione dello spazio di lavoro",
-      "workspace_source": "Origine dello spazio di lavoro",
+      "workspace_file": "File del workspace",
+      "workspace_org_settings": "Impostazioni organizzazione del workspace",
+      "workspace_source": "Origine del workspace",
       "ws_ticket": "Ticket di connessione live",
       "yara_rule": "Regola YARA",
       "yara_rule_set": "Set di regole YARA"
     },
     "auditExport": {
-      "title": "Esporta log di audit",
+      "title": "Esporta registro di controllo",
       "description": "Scarica le voci usando i filtri e le colonne correnti.",
       "dateRange": "Intervallo date",
       "defaultRange": "Ultimi 30 giorni",
@@ -1537,12 +1537,12 @@
       },
       "errors": {
         "status": "{{status}} {{statusText}}",
-        "export": "Impossibile esportare i log di audit"
+        "export": "Impossibile esportare il registro di controllo"
       }
     },
     "auditFilters": {
       "title": "Filtri audit",
-      "description": "Affina le voci di audit per utente, azione e risorsa.",
+      "description": "Affina le voci del registro di controllo per utente, azione e risorsa.",
       "dateRange": "Intervallo date",
       "start": "Inizio",
       "end": "Fine",
@@ -1585,7 +1585,7 @@
       "result": "Risultato"
     },
     "auditLogDetail": {
-      "title": "Dettaglio log di audit",
+      "title": "Dettagli della voce del registro di controllo",
       "subtitle": "{{action}} su {{resource}}",
       "activitySummary": "Riepilogo attività",
       "changesSnapshot": "Snapshot modifiche",
@@ -1618,16 +1618,16 @@
       "loadFailed": "Impossibile caricare l’altra voce."
     },
     "auditLogViewer": {
-      "title": "Audit trail",
+      "title": "Registro di controllo",
       "description": "Monitora azioni degli utenti, operazioni sensibili e modifiche di sistema.",
       "filters": "Filtri",
       "clear": "Cancella",
       "exportLogs": "Esporta log",
-      "empty": "Nessun log di audit trovato.",
+      "empty": "Nessuna voce trovata nel registro di controllo.",
       "viewDetails": "Visualizza dettagli",
       "errors": {
-        "export": "Impossibile esportare i log di audit",
-        "fetch": "Impossibile recuperare i log di audit"
+        "export": "Impossibile esportare il registro di controllo",
+        "fetch": "Impossibile recuperare il registro di controllo"
       },
       "columns": {
         "timestamp": "Timestamp",
@@ -1654,7 +1654,7 @@
         "denied": "Negata",
         "dispatched": "Inviata"
       },
-      "object": "log di audit",
+      "object": "voci del registro di controllo",
       "exportCut": "Corrispondono {{total}} righe. L'esportazione scrive solo le {{limit}} più recenti e lo indica nel file. Filtra per un periodo più breve per ottenere le altre.",
       "exportLimit": "Un'esportazione scrive al massimo le {{limit}} righe più recenti. Se ne corrispondono di più, il file lo indica.",
       "timeout": {
@@ -1710,7 +1710,7 @@
       "offConfirm": "Disattiva",
       "offMessage": "La funzionalità scompare per questo partner. I suoi dati vengono conservati e il lavoro già in corso termina.",
       "reasonLabel": "Motivo",
-      "reasonHint": "Almeno {{min}} caratteri. Il motivo viene conservato nel registro di audit."
+      "reasonHint": "Almeno {{min}} caratteri. Il motivo viene conservato nel registro di controllo."
     },
     "notice": {
       "on": "{{feature}} è attiva per {{partner}}",
@@ -1794,7 +1794,7 @@
   "patchAdvisories": {
     "title": "Avvisi sulle patch",
     "description": "Versioni che falliscono sui dispositivi di più partner. I candidati compaiono qui per la revisione.",
-    "note": "I candidati sono calcolati per la revisione e non vengono applicati finché non sono attivati. Un avviso attivo viene mostrato a ogni partner che ha il pacchetto nel proprio parco fino alla scadenza o al ritiro.",
+    "note": "I candidati sono calcolati per la revisione e non vengono applicati finché non sono attivati. Un avviso attivo viene mostrato a ogni partner che ha il pacchetto nella propria flotta fino alla scadenza o al ritiro.",
     "object": "avvisi",
     "search": "Cerca avvisi per pacchetto o versione",
     "loadFailed": "Impossibile caricare gli avvisi sulle patch.",
@@ -1828,7 +1828,7 @@
     "withdrawRow": "Ritira {{packageId}} {{version}}",
     "activateConfirm": {
       "title": "Attivare questo avviso?",
-      "message": "{{packageId}} {{version}} verrà mostrato come avviso di Breeze a ogni partner che ha questo pacchetto nel proprio parco."
+      "message": "{{packageId}} {{version}} verrà mostrato come avviso di Breeze a ogni partner che ha questo pacchetto nella propria flotta."
     },
     "withdrawDialog": {
       "title": "Ritira questo avviso",

@@ -23,7 +23,7 @@
     "administrative_stepup": "Approvazione amministrativa"
   },
   "methodUnavailable": {
-    "method_disabled": "Disattivato dalla policy o non configurato",
+    "method_disabled": "Disattivato dal criterio o non configurato",
     "no_destination": "Nessun recapito consolidato registrato",
     "helper_outdated": "Assistente della postazione non disponibile",
     "no_binding": "Il contatto non è collegato a un account della directory",
@@ -37,7 +37,7 @@
     "destination_recent": "Recapito modificato di recente",
     "attestation": "Richiamata del tecnico",
     "administrative": "Approvazione amministrativa",
-    "method_disabled": "Metodo disattivato dalla policy"
+    "method_disabled": "Metodo disattivato dal criterio"
   },
   "status": {
     "pending": "In attesa del chiamante",
@@ -122,7 +122,7 @@
     "fenced": "La verifica è bloccata fino alle {{time}} dopo il rifiuto di una richiesta da parte del contatto.",
     "fenceOverride": "Revoca blocco",
     "fenceReason": "Perché è sicuro revocare il blocco?",
-    "fenceReasonHint": "Almeno 20 caratteri. L’operazione viene registrata nell’audit.",
+    "fenceReasonHint": "Almeno 20 caratteri. L’operazione viene annotata nel registro di controllo.",
     "fenceSubmit": "Revoca blocco",
     "bindings": "Account della directory collegati",
     "noBindings": "Nessun account della directory collegato.",
@@ -159,9 +159,9 @@
     "loadFailed": "Impossibile caricare i dettagli della verifica."
   },
   "policy": {
-    "title": "Policy di verifica del chiamante",
-    "partnerHelp": "Base di riferimento per tutte le organizzazioni. Le organizzazioni possono solo renderla più restrittiva.",
-    "orgHelp": "Override per questa organizzazione. Puoi solo rendere più restrittiva la base di riferimento del partner.",
+    "title": "Criterio di verifica del chiamante",
+    "partnerHelp": "Baseline per tutte le organizzazioni. Le organizzazioni possono solo renderla più restrittiva.",
+    "orgHelp": "Override per questa organizzazione. Puoi solo rendere più restrittiva la baseline del partner.",
     "allOrgs": "Tutte le organizzazioni",
     "inherited": "Ereditato: {{value}}",
     "inherit": "Eredita",
@@ -170,19 +170,19 @@
       "partner": "Livello partner",
       "org": "Organizzazione"
     },
-    "tierCapHint": "Il livello massimo è {{max}}. Il livello 3 richiede la verifica dalla workstation, non disponibile in questa versione.",
-    "ignored": "Alcune impostazioni sono meno restrittive della base di riferimento del partner e vengono ignorate: {{fields}}",
-    "readOnly": "Puoi visualizzare questa policy ma non modificarla.",
-    "save": "Salva policy",
+    "tierCapHint": "Il livello massimo è {{max}}. Il livello 3 richiede la verifica dalla postazione, non disponibile in questa versione.",
+    "ignored": "Alcune impostazioni sono meno restrittive della baseline del partner e vengono ignorate: {{fields}}",
+    "readOnly": "Puoi visualizzare questo criterio ma non modificarlo.",
+    "save": "Salva criterio",
     "saving": "Salvataggio in corso…",
-    "loadFailed": "Impossibile caricare la policy.",
+    "loadFailed": "Impossibile caricare il criterio.",
     "yes": "Attivo",
     "no": "Disattivato",
     "fields": {
       "requiredTierResetPassword": "Livello richiesto per reimpostare una password",
       "requiredTierDisableUser": "Livello richiesto per disabilitare un account",
       "disableUserAuthorizerRoles": "Ruoli dei contatti che possono richiedere la disabilitazione di un account",
-      "verificationTtlMinutes": "Durata di utilizzabilità della verifica (minuti)",
+      "verificationTtlMinutes": "Validità della verifica (minuti)",
       "allowedMethods": "Metodi consentiti",
       "workstationTimeoutSeconds": "Timeout della richiesta sulla postazione (secondi)",
       "destinationMinAgeDays": "Giorni prima che un recapito modificato sia considerato attendibile",
@@ -196,7 +196,7 @@
     "roles": {
       "billing": "Fatturazione",
       "technical": "Tecnico",
-      "escalation": "Inoltro urgente",
+      "escalation": "Escalation",
       "admin": "Amministrazione",
       "site": "Sito",
       "after_hours": "Fuori orario",
@@ -249,7 +249,7 @@
     "stepup_invalidated": "L’approvazione non è più valida. Ricomincia.",
     "subject_unmatched": "L’account non è collegato a un contatto noto.",
     "target_rebound": "Il collegamento dell’account è cambiato. Ricomincia.",
-    "ticket_required": "La policy richiede un ticket per questa verifica."
+    "ticket_required": "Il criterio richiede un ticket per questa verifica."
   },
   "toasts": {
     "attested": "Richiamata registrata",
@@ -258,6 +258,6 @@
     "bound": "Account della directory collegato",
     "unbound": "Account della directory scollegato",
     "synced": "Sincronizzazione della directory completata",
-    "policySaved": "Policy salvata"
+    "policySaved": "Criterio salvato"
   }
 }

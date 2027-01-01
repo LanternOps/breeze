@@ -108,7 +108,7 @@
     "openDeviceAnomalies": "Apri anomalie dispositivo",
     "deviceInformation": "Informazioni dispositivo",
     "device": "Dispositivo",
-    "alertRule": "Regola avviso",
+    "alertRule": "Regola di avviso",
     "triggered": "Attivato",
     "acknowledged": "Confermato",
     "by": "da",
@@ -421,7 +421,7 @@
   "alertRulesPage": {
     "loadingAlertRules": "Caricamento regole di avviso...",
     "tryAgain": "Riprova",
-    "alertRules": "Regole avviso",
+    "alertRules": "Regole di avviso",
     "configureWhenAndHowAlertsAreTriggered": "Configura quando e come vengono attivati gli avvisi.",
     "notificationChannels": "Canali di notifica",
     "newRule": "Nuova regola",
@@ -548,7 +548,7 @@
       "info": "Info"
     },
     "severityAlertCount_one": "{{count}} avviso con gravità {{severity}}",
-    "severityAlertCount_other": "{{count}} avvisi {{severity}}",
+    "severityAlertCount_other": "{{count}} avvisi con gravità {{severity}}",
     "activeAndAcknowledged": "Avvisi attivi e confermati"
   },
   "alertsTabStrip": {
@@ -595,13 +595,13 @@
       "deletedChannel": "Canale eliminato",
       "noLiveChannels": "Nessun canale esistente",
       "noChannels": "Nessun canale",
-      "noChannelsHint": "Ignorata: gli avvisi corrispondenti passano alla regola successiva",
+      "noChannelsHint": "Saltata: gli avvisi corrispondenti passano alla regola successiva",
       "partnerRowHint": "Appartiene al tuo partner; qui è in sola lettura.",
       "customizeForOrg": "Personalizza per questa organizzazione",
       "matchAll": "Tutti gli avvisi",
       "severities": "Gravità",
       "monitorKinds": "Tipi di monitor",
-      "sites": "Sedi",
+      "sites": "Siti",
       "sendTo": "Invia a",
       "escalateVia": "Escalation tramite",
       "noEscalation": "Nessuna escalation",

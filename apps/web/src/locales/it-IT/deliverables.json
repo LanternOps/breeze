@@ -24,7 +24,7 @@
     "one_time": "Una tantum"
   },
   "status": {
-    "on_track": "In linea",
+    "on_track": "Nei tempi previsti",
     "due_soon": "In scadenza",
     "late": "In ritardo",
     "missed": "Mancato",
@@ -115,12 +115,12 @@
     "showChecklist": "Mostra checklist",
     "hideChecklist": "Nascondi checklist",
     "linkDocument": "Collega un documento esistente",
-    "linkDocumentSelect": "Scegli un documento da collegare come prova",
+    "linkDocumentSelect": "Scegli un documento da collegare come evidenza",
     "linkDocumentLoading": "Caricamento dei documenti…",
     "linkDocumentPlaceholder": "Scegli un documento…",
     "linkDocumentEmpty": "Nessun documento nella libreria di questa organizzazione.",
     "linkAgreement": "Collega un accordo firmato",
-    "linkAgreementSelect": "Scegli un accordo firmato da collegare come prova",
+    "linkAgreementSelect": "Scegli un accordo firmato da collegare come evidenza",
     "linkAgreementLoading": "Caricamento degli accordi firmati…",
     "linkAgreementPlaceholder": "Scegli un accordo firmato…",
     "linkAgreementEmpty": "Nessun accordo firmato per questa organizzazione.",
@@ -199,11 +199,11 @@
     "evidenceRemoved": "Evidenza rimossa",
     "deactivated": "Deliverable disattivato",
     "evidenceUploaded": "Evidenza caricata",
-    "evidenceLinked": "Documento collegato come prova"
+    "evidenceLinked": "Documento collegato come evidenza"
   },
   "templates": {
     "pageTitle": "Modelli di deliverable",
-    "pageDescription": "Definisci un livello di servizio una volta sola e applicalo a qualsiasi cliente. I set validi per tutto il partner sono disponibili per ogni organizzazione che gestisci.",
+    "pageDescription": "Definisci un livello di servizio una volta sola e applicalo a qualsiasi cliente. I set a livello di partner sono disponibili per ogni organizzazione che gestisci.",
     "empty": "Nessun set di modelli ancora. Creane uno per definire un livello di servizio riutilizzabile per i tuoi clienti.",
     "allOrganizations": "Tutte le org",
     "actions": {
@@ -238,7 +238,7 @@
     },
     "ownerScope": {
       "legend": "Per chi è questo set?",
-      "allOrganizations": "Tutte le organizzazioni (valido per tutto il partner)",
+      "allOrganizations": "Tutte le organizzazioni (a livello di partner)",
       "thisOrganizationOnly": "Solo questa organizzazione"
     },
     "apply": {
@@ -264,7 +264,7 @@
       "duplicateSetName": "Esiste già un set di modelli con questo nome.",
       "duplicateItemName": "Esiste già un elemento con questo nome nel set.",
       "daysRange": "Inserisci un numero intero di giorni da 0 a 365.",
-      "partnerWideDenied": "La gestione dei modelli validi per tutto il partner richiede l'accesso completo all'organizzazione partner.",
+      "partnerWideDenied": "La gestione dei modelli a livello di partner richiede l'accesso completo all'organizzazione partner.",
       "loadFailed": "Impossibile caricare i set di modelli.",
       "saveFailed": "Impossibile salvare il set di modelli.",
       "deleteFailed": "Impossibile eliminare il set di modelli.",
@@ -295,15 +295,15 @@
     "collision": "Non è stato spostato nulla. Questi nomi esistono già nel contratto di destinazione: {{names}}"
   },
   "bulk": {
-    "reschedule": "Riprogramma selezione",
-    "dialogTitle": "Riprogramma deliverable",
+    "reschedule": "Ripianifica selezione",
+    "dialogTitle": "Ripianifica deliverable",
     "explain_one": "L’occorrenza aperta più vecchia di questo deliverable riceve la nuova data di scadenza:",
     "explain_other": "L’occorrenza aperta più vecchia di ciascuno di questi {{count}} deliverable riceve la nuova data di scadenza:",
     "newDate": "Nuova data di scadenza",
-    "done_one": "{{count}} occorrenza riprogrammata",
-    "done_other": "{{count}} occorrenze riprogrammate",
-    "partial": "{{moved}} riprogrammate, {{refused}} non spostabili",
-    "none": "Nessuno dei deliverable selezionati ha un’occorrenza aperta da riprogrammare.",
-    "failed": "Impossibile riprogrammare le occorrenze selezionate."
+    "done_one": "{{count}} occorrenza ripianificata",
+    "done_other": "{{count}} occorrenze ripianificate",
+    "partial": "{{moved}} ripianificate, {{refused}} non spostabili",
+    "none": "Nessuno dei deliverable selezionati ha un’occorrenza aperta da ripianificare.",
+    "failed": "Impossibile ripianificare le occorrenze selezionate."
   }
 }
