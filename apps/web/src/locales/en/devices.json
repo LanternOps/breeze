@@ -1527,7 +1527,7 @@
     "coverage": {
       "fullScan": "Full scan",
       "nextWhole": "Analyze Now reads the whole of {{volume}}.",
-      "nextResumes": "Analyze Now continues the full scan of {{volume}} that stopped before it was complete.",
+      "nextResumes": "{{volume}} was read in part so far, and the full scan goes on. Analyze Now continues it.",
       "nextFolders_one": "Analyze Now reads only the largest folder found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
       "nextFolders_other": "Analyze Now reads only the {{count}} largest folders found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
       "runningWhole": "The whole of {{volume}} is read.",
@@ -1537,7 +1537,8 @@
       "pictureIncomplete": "Scanned {{when}}: {{volume}}, but not everything could be read.",
       "pictureFolders": "Scanned {{when}}: only the largest folders of {{volume}}, not the whole volume. Cleanup Preview covers only these folders.",
       "pictureUnknown": "Scanned {{when}}: {{volume}}.",
-      "lastFull": "Last full scan: {{when}}."
+      "lastFull": "Last full scan: {{when}}.",
+      "pictureSoFar": "Scanned {{when}}: {{volume}} was read in part so far. The full scan goes on."
     }
   },
   "deviceFilterToolbar": {

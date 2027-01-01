@@ -13,7 +13,7 @@ import VolumePicker from './filesystem/VolumePicker';
 import { useFilesystemVolumes } from './filesystem/useFilesystemVolumes';
 import { useFilesystemSnapshot } from './filesystem/useFilesystemSnapshot';
 import { CommandPollAbortedError, useCommandPoll } from './filesystem/useCommandPoll';
-import { nextScanOf, NextScanLine, PictureLine, RunningScanText, type RunningScan } from './filesystem/ScanCoverage';
+import { nextScanOf, NextScanLine, partialCounts, PictureLine, RunningScanText, type RunningScan } from './filesystem/ScanCoverage';
 import SnapshotPanels from './filesystem/SnapshotPanels';
 import CleanupPanel from './filesystem/CleanupPanel';
 import SystemCleanupPanel from './filesystem/SystemCleanupPanel';
@@ -67,6 +67,7 @@ export default function DeviceFilesystemTab({
   const scanPath = selectedScanPath;
   const volumeName = selectedVolume?.mountPoint ?? scanPath;
   const nextScan = nextScanOf(selectedVolume);
+  const hasCheckpoint = selectedVolume?.scanState?.hasCheckpoint ?? null;
   const nextScanId = useId();
   const selectedScanPathRef = useRef(scanPath);
   selectedScanPathRef.current = scanPath;
@@ -338,11 +339,12 @@ export default function DeviceFilesystemTab({
           <div className="mt-4 space-y-4">
             <PictureLine
               snapshot={snapshotState.snapshot}
+              hasCheckpoint={hasCheckpoint}
               volume={volumeName}
               lastFullScanAt={selectedVolume?.scanState?.lastBaselineCompletedAt ?? null}
             />
             <SnapshotPanels
-              snapshot={snapshotState.snapshot}
+              snapshot={{ ...snapshotState.snapshot, partial: partialCounts(snapshotState.snapshot, hasCheckpoint) }}
               thresholdEvents={snapshotState.thresholdEvents}
             />
           </div>

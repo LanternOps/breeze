@@ -1527,7 +1527,7 @@
     "coverage": {
       "fullScan": "Escaneo completo",
       "nextWhole": "Analizar ahora lee {{volume}} por completo.",
-      "nextResumes": "Analizar ahora continúa el escaneo completo de {{volume}} que se detuvo antes de terminar.",
+      "nextResumes": "{{volume}} se ha leído en parte hasta ahora y el escaneo completo sigue. Analizar ahora lo continúa.",
       "nextFolders_one": "Analizar ahora lee solo la carpeta más grande encontrada antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
       "nextFolders_other": "Analizar ahora lee solo las {{count}} carpetas más grandes encontradas antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
       "runningWhole": "Se lee {{volume}} por completo.",
@@ -1537,7 +1537,8 @@
       "pictureIncomplete": "Escaneado {{when}}: {{volume}}, pero no se pudo leer todo.",
       "pictureFolders": "Escaneado {{when}}: solo las carpetas más grandes de {{volume}}, no todo el volumen. La vista previa de limpieza abarca solo estas carpetas.",
       "pictureUnknown": "Escaneado {{when}}: {{volume}}.",
-      "lastFull": "Último escaneo completo: {{when}}."
+      "lastFull": "Último escaneo completo: {{when}}.",
+      "pictureSoFar": "Escaneado {{when}}: {{volume}} se ha leído en parte hasta ahora. El escaneo completo sigue."
     }
   },
   "deviceFilterToolbar": {

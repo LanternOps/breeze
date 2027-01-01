@@ -18,12 +18,14 @@ const json = (body: unknown, status = 200) =>
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
 let nextScan: unknown;
+let hasCheckpoint: boolean | null;
 let snapshot: Record<string, unknown> | null;
 let scanAnswer: Record<string, unknown>;
 
 beforeEach(() => {
   vi.clearAllMocks();
   perms.execute = true;
+  hasCheckpoint = false;
   nextScan = { mode: 'incremental', resumes: false, directories: 12 };
   snapshot = { scanMode: 'baseline', partial: false };
   scanAnswer = { commandId: 'cmd-1', scanMode: 'incremental', scanPath: 'C:\\' };
@@ -33,7 +35,7 @@ beforeEach(() => {
     if (url.includes('/filesystem/volumes')) {
       return json({ data: [{
         mountPoint: 'C:\\', scanPath: 'C:\\', fsType: 'NTFS', totalGb: 500, usedGb: 400, freeGb: 100, usedPercent: 80, isOsRoot: true,
-        scanState: { lastRunMode: 'incremental', lastBaselineCompletedAt: hoursAgo(72), hasCheckpoint: false },
+        scanState: hasCheckpoint === null ? null : { lastRunMode: 'incremental', lastBaselineCompletedAt: hoursAgo(72), hasCheckpoint },
         latestSnapshot: null, ...(nextScan ? { nextScan } : {}),
       }] });
     }
@@ -77,10 +79,11 @@ describe('before the start', () => {
     await waitFor(() => expect(sent()).toMatchObject({ strategy: 'baseline' }));
   });
 
-  it('says that a scan that stopped is continued', async () => {
+  it('says that a full scan that was read in part goes on', async () => {
+    hasCheckpoint = true;
     nextScan = { mode: 'baseline', resumes: true, directories: null };
     await open();
-    expect(screen.getByTestId('filesystem-next-scan')).toHaveTextContent('continues the full scan of C:\\');
+    expect(screen.getByTestId('filesystem-next-scan')).toHaveTextContent('C:\\ was read in part so far, and the full scan goes on. Analyze Now continues it.');
   });
 
   it('claims nothing when the server does not say it, and still offers the full scan', async () => {
@@ -123,9 +126,39 @@ describe('after it', () => {
     expect(line).toHaveTextContent('Last full scan: 3 days ago.');
   });
 
+  it.each([true, false])('says that a full scan goes on while there is a checkpoint (may scan: %s)', async (execute) => {
+    perms.execute = execute;
+    hasCheckpoint = true;
+    nextScan = { mode: 'baseline', resumes: true, directories: null };
+    snapshot = { scanMode: 'baseline', partial: true, reason: 'checkpoint pending 7 directories', summary: { permissionDeniedCount: 2 } };
+    await open();
+    expect((await screen.findByTestId('filesystem-picture')).textContent).toBe('Scanned 3 hours ago: C:\\ was read in part so far. The full scan goes on.');
+  });
+
+  it('the notice about a partial result goes when the last step is done', async () => {
+    snapshot = { scanMode: 'baseline', partial: true, reason: 'timeout reached' };
+    await open();
+    await screen.findByTestId('filesystem-picture');
+    expect(screen.queryByText(/Partial scan result/)).toBeNull();
+  });
+
+  it.each([
+    ['the state is not known', null, 'timeout reached'],
+    ['the picture is newer than the state', false, 'checkpoint pending 7 directories'],
+  ])('never claims the whole volume when %s', async (_name, checkpoint, reason) => {
+    hasCheckpoint = checkpoint;
+    snapshot = { scanMode: 'baseline', partial: true, reason };
+    await open();
+    expect((await screen.findByTestId('filesystem-picture')).textContent).toBe('Scanned 3 hours ago: C:\\, but not everything could be read.');
+    expect(screen.getByText(/Partial scan result/)).toBeInTheDocument();
+  });
+
   it.each([
     [{ scanMode: 'baseline', partial: false }, 'Scanned 3 hours ago: the whole of C:\\.'],
-    [{ scanMode: 'baseline', partial: true }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],
+    // The mark of an earlier step stays on the picture after the last one.
+    [{ scanMode: 'baseline', partial: true, reason: 'timeout reached' }, 'Scanned 3 hours ago: the whole of C:\\.'],
+    // Too deep is no matter of steps: what lies below was not read.
+    [{ scanMode: 'baseline', partial: true, reason: 'max depth reached' }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],
     // Folders that refused the agent do not make a scan `partial`.
     [{ scanMode: 'baseline', partial: false, summary: { permissionDeniedCount: 2 } }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],
     [{ scanMode: 'baseline', partial: false, errors: [{ path: 'C:\\x', error: 'denied' }] }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],

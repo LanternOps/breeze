@@ -1527,7 +1527,7 @@
     "coverage": {
       "fullScan": "Vollständiger Scan",
       "nextWhole": "„Jetzt analysieren“ liest {{volume}} ganz.",
-      "nextResumes": "„Jetzt analysieren“ setzt den vollständigen Scan von {{volume}} fort, der vorzeitig endete.",
+      "nextResumes": "{{volume}} ist bisher zum Teil gelesen, und der vollständige Scan läuft weiter. „Jetzt analysieren“ setzt ihn fort.",
       "nextFolders_one": "„Jetzt analysieren“ liest nur den größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
       "nextFolders_other": "„Jetzt analysieren“ liest nur die {{count}} größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
       "runningWhole": "{{volume}} wird ganz gelesen.",
@@ -1537,7 +1537,8 @@
       "pictureIncomplete": "Gescannt {{when}}: {{volume}}, aber nicht alles konnte gelesen werden.",
       "pictureFolders": "Gescannt {{when}}: nur die größten Ordner von {{volume}}, nicht der ganze Datenträger. Auch die Bereinigungsvorschau umfasst nur diese Ordner.",
       "pictureUnknown": "Gescannt {{when}}: {{volume}}.",
-      "lastFull": "Letzter vollständiger Scan: {{when}}."
+      "lastFull": "Letzter vollständiger Scan: {{when}}.",
+      "pictureSoFar": "Gescannt {{when}}: {{volume}} ist bisher zum Teil gelesen. Der vollständige Scan läuft weiter."
     }
   },
   "deviceFilterToolbar": {

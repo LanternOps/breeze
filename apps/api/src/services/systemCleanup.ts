@@ -649,6 +649,7 @@ export async function resolveSystemCleanupRunStatus(args: {
   };
   if (isUnknownCommandTypeError(run.error)) return agentUpdateRequired;
   let commandStatus: string | null = null;
+  let neverDelivered = false;
   if (run.commandId) {
     const [command] = await db.select().from(deviceCommands).where(and(
       eq(deviceCommands.id, run.commandId), eq(deviceCommands.deviceId, device.id),
@@ -656,6 +657,8 @@ export async function resolveSystemCleanupRunStatus(args: {
     )).limit(1);
     if (isUnknownCommandTypeError(readCommandResult(command?.result).error)) return agentUpdateRequired;
     commandStatus = command?.status ?? null;
+    // The claim sets `executedAt`, and a delivery that failed takes it back.
+    neverDelivered = command?.status === 'failed' && command.executedAt === null;
   }
 
   let status = run.status;
@@ -692,7 +695,7 @@ export async function resolveSystemCleanupRunStatus(args: {
   if (status === 'failed' && error === CANCELLED_BY_OPERATOR) {
     if (lateResult) cancellation = 'answered';
     else if (late) cancellation = late.commandStatus === 'completed' ? 'unreadable' : 'failed';
-    else if (!run.commandId || commandStatus === 'cancelled') cancellation = 'before_start';
+    else if (!run.commandId || commandStatus === 'cancelled' || neverDelivered) cancellation = 'before_start';
     else cancellation = Number.isFinite(deadlineAt) && Date.now() <= deadlineAt ? 'waiting' : 'no_answer';
   }
   return {

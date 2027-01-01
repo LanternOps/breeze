@@ -44,8 +44,22 @@ export function RunningScanText({ scan, volume }: { scan: RunningScan; volume: s
   return null;
 }
 
-export function PictureLine({ snapshot, volume, lastFullScanAt }: {
+/**
+ * Whether `partial` still says something about this picture. A full scan is made
+ * in steps of some minutes, and the mark of a step that ran out of time stays
+ * after the last one. `hasCheckpoint` is null when the state is not known.
+ */
+export function partialCounts(snapshot: FilesystemSnapshot, hasCheckpoint: boolean | null): boolean {
+  if (!snapshot.partial) return false;
+  if (snapshot.scanMode === 'incremental' || hasCheckpoint !== false) return true;
+  // What lies too deep is never read by a later step; and a picture with steps
+  // to come can be newer than the state that was read.
+  return snapshot.reason === 'max depth reached' || (snapshot.reason ?? '').startsWith('checkpoint pending');
+}
+
+export function PictureLine({ snapshot, hasCheckpoint, volume, lastFullScanAt }: {
   snapshot: FilesystemSnapshot;
+  hasCheckpoint: boolean | null;
   volume: string;
   lastFullScanAt: string | null;
 }) {
@@ -53,7 +67,7 @@ export function PictureLine({ snapshot, volume, lastFullScanAt }: {
   const values = { when: formatTimeAgo(snapshot.capturedAt), volume };
   const folders = snapshot.scanMode === 'incremental';
   // The agent sets `partial` when it stopped early, not when a folder refused it.
-  const incomplete = snapshot.partial || (snapshot.summary?.permissionDeniedCount ?? 0) > 0 || (snapshot.errors?.length ?? 0) > 0;
+  const incomplete = partialCounts(snapshot, hasCheckpoint) || (snapshot.summary?.permissionDeniedCount ?? 0) > 0 || (snapshot.errors?.length ?? 0) > 0;
   return (
     <p
       data-testid="filesystem-picture"
@@ -61,9 +75,11 @@ export function PictureLine({ snapshot, volume, lastFullScanAt }: {
     >
       {folders
         ? t('deviceFilesystemTab.coverage.pictureFolders', values)
-        : incomplete
-          ? t('deviceFilesystemTab.coverage.pictureIncomplete', values)
-          : t(/* i18n-dynamic */ snapshot.scanMode === 'baseline' ? 'deviceFilesystemTab.coverage.pictureWhole' : 'deviceFilesystemTab.coverage.pictureUnknown', values)}
+        : hasCheckpoint
+          ? t('deviceFilesystemTab.coverage.pictureSoFar', values)
+          : incomplete
+            ? t('deviceFilesystemTab.coverage.pictureIncomplete', values)
+            : t(/* i18n-dynamic */ snapshot.scanMode === 'baseline' ? 'deviceFilesystemTab.coverage.pictureWhole' : 'deviceFilesystemTab.coverage.pictureUnknown', values)}
       {folders && lastFullScanAt && <> {t('deviceFilesystemTab.coverage.lastFull', { when: formatTimeAgo(lastFullScanAt) })}</>}
     </p>
   );

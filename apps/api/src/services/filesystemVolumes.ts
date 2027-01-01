@@ -83,7 +83,7 @@ export type FilesystemVolume = {
   /** What a scan of the volume reads that leaves the choice to the API (`strategy: "auto"`). */
   nextScan: {
     mode: 'baseline' | 'incremental';
-    /** A full scan that goes on where an earlier one stopped. */
+    /** A full scan that was read in part so far; this goes on from there. */
     resumes: boolean;
     /** How many folders an incremental scan reads; `null` for a full scan. */
     directories: number | null;

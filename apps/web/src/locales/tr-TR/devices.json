@@ -1527,7 +1527,7 @@
     "coverage": {
       "fullScan": "Tam Tarama",
       "nextWhole": "Şimdi Analiz Edin, {{volume}} biriminin tamamını okur.",
-      "nextResumes": "Şimdi Analiz Edin, {{volume}} biriminin tamamlanmadan duran tam taramasını sürdürür.",
+      "nextResumes": "{{volume}} şimdiye kadar kısmen okundu ve tam tarama devam ediyor. Şimdi Analiz Edin bu taramayı sürdürür.",
       "nextFolders_one": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
       "nextFolders_other": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük {{count}} klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
       "runningWhole": "{{volume}} biriminin tamamı okunuyor.",
@@ -1537,7 +1537,8 @@
       "pictureIncomplete": "{{when}} tarandı: {{volume}}, ancak her şey okunamadı.",
       "pictureFolders": "{{when}} tarandı: birimin tamamı değil, yalnızca {{volume}} biriminin en büyük klasörleri. Temizleme Önizlemesi de yalnızca bu klasörleri kapsar.",
       "pictureUnknown": "{{when}} tarandı: {{volume}}.",
-      "lastFull": "Son tam tarama: {{when}}."
+      "lastFull": "Son tam tarama: {{when}}.",
+      "pictureSoFar": "{{when}} tarandı: {{volume}} şimdiye kadar kısmen okundu. Tam tarama devam ediyor."
     }
   },
   "deviceFilterToolbar": {

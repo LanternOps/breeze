@@ -1527,7 +1527,7 @@
     "coverage": {
       "fullScan": "Varredura completa",
       "nextWhole": "Analisar agora lê {{volume}} por completo.",
-      "nextResumes": "Analisar agora continua a varredura completa de {{volume}} que parou antes do fim.",
+      "nextResumes": "{{volume}} foi lido em parte até agora, e a varredura completa prossegue. Analisar agora a continua.",
       "nextFolders_one": "Analisar agora lê apenas a maior pasta encontrada antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
       "nextFolders_other": "Analisar agora lê apenas as {{count}} maiores pastas encontradas antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
       "runningWhole": "{{volume}} é lido por completo.",
@@ -1537,7 +1537,8 @@
       "pictureIncomplete": "Verificado {{when}}: {{volume}}, mas nem tudo pôde ser lido.",
       "pictureFolders": "Verificado {{when}}: somente as maiores pastas de {{volume}}, não o volume inteiro. A prévia de limpeza abrange somente essas pastas.",
       "pictureUnknown": "Verificado {{when}}: {{volume}}.",
-      "lastFull": "Última varredura completa: {{when}}."
+      "lastFull": "Última varredura completa: {{when}}.",
+      "pictureSoFar": "Verificado {{when}}: {{volume}} foi lido em parte até agora. A varredura completa prossegue."
     }
   },
   "deviceFilterToolbar": {

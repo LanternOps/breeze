@@ -1527,7 +1527,7 @@
     "coverage": {
       "fullScan": "Scan complet",
       "nextWhole": "« Analysez maintenant » lit la totalité de {{volume}}.",
-      "nextResumes": "« Analysez maintenant » poursuit le scan complet de {{volume}} qui s'est arrêté avant la fin.",
+      "nextResumes": "{{volume}} a été lu en partie jusqu'ici, et le scan complet continue. « Analysez maintenant » le poursuit.",
       "nextFolders_one": "« Analysez maintenant » lit seulement le plus gros dossier trouvé auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
       "nextFolders_other": "« Analysez maintenant » lit seulement les {{count}} plus gros dossiers trouvés auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
       "runningWhole": "La totalité de {{volume}} est lue.",
@@ -1537,7 +1537,8 @@
       "pictureIncomplete": "Analysé {{when}} : {{volume}}, mais tout n'a pas pu être lu.",
       "pictureFolders": "Analysé {{when}} : seulement les plus gros dossiers de {{volume}}, pas tout le volume. L'aperçu du nettoyage ne couvre que ces dossiers.",
       "pictureUnknown": "Analysé {{when}} : {{volume}}.",
-      "lastFull": "Dernier scan complet : {{when}}."
+      "lastFull": "Dernier scan complet : {{when}}.",
+      "pictureSoFar": "Analysé {{when}} : {{volume}} a été lu en partie jusqu'ici. Le scan complet continue."
     }
   },
   "deviceFilterToolbar": {

@@ -232,6 +232,15 @@ describe('resolveSystemCleanupRunStatus', () => {
       expect((await cancelled({ status: 'cancelled' }))?.cancellation).toBe('before_start');
     });
 
+    it('nothing ran when the command was never delivered and failed', async () => {
+      expect((await cancelled({ status: 'failed', executedAt: null }))?.cancellation).toBe('before_start');
+      // Also after the deadline of the run.
+      const past = { plan: { deadlineAt: new Date(Date.now() - 1).toISOString() } };
+      expect((await cancelled({ status: 'failed', executedAt: null }, past))?.cancellation).toBe('before_start');
+      // One that was delivered may have run.
+      expect((await cancelled({ status: 'failed', executedAt: new Date() }))?.cancellation).toBe('waiting');
+    });
+
     it('waits for a device that had taken the command, until the deadline of the run', async () => {
       expect((await cancelled({ status: 'sent' }))?.cancellation).toBe('waiting');
       // Its answer is written down a moment after the command is closed.
