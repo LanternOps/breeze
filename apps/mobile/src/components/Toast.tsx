@@ -17,6 +17,12 @@ import { duration, ease } from '../lib/motion';
  * message, so the same text within one showing is spoken once.
  */
 const SHOWING_MS = 2000;
+/**
+ * How long a message must stand before it is spoken. A screen may take one down
+ * at once, for instance when it would cover the next approval request; spoken
+ * anyway, it would sound as if it were about that request.
+ */
+const SPEAK_AFTER_MS = 150;
 let lastSpoken: { text: string; at: number } | null = null;
 
 function announce(text: string) {
@@ -57,7 +63,7 @@ export function Toast({ text, kind, onHidden }: Props) {
   const ty = useSharedValue(-20);
 
   useEffect(() => {
-    announce(text);
+    const speak = setTimeout(() => announce(text), SPEAK_AFTER_MS);
     opacity.value = withTiming(1, { duration: duration.base, easing: ease });
     ty.value = withTiming(0, { duration: duration.base, easing: ease });
     const t = setTimeout(() => {
@@ -66,7 +72,10 @@ export function Toast({ text, kind, onHidden }: Props) {
         if (finished) runOnJS(onHidden)();
       });
     }, 1800);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(speak);
+      clearTimeout(t);
+    };
   }, []);
 
   const style = useAnimatedStyle(() => ({
