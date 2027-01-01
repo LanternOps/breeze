@@ -421,7 +421,7 @@ describe('the ticks and the question belong to the list on screen', () => {
     render(<FindingsFeed />);
     await tick('f1', 'f2');
     askDuringRead(() => { server = server.map((f) => (f.id === 'f1' ? { ...f, status: 'acknowledged' } : f)); });
-    await waitFor(() => expect(screen.getByTestId('finding-row-f1')).toHaveTextContent('Acknowledged'));
+    await waitFor(() => expect(screen.getByTestId('finding-row-f1')).toHaveAccessibleName(expect.stringContaining('Acknowledged')));
     expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
     expect(within(screen.getByRole('dialog')).getByRole('status')).toBeEmptyDOMElement();
   });
