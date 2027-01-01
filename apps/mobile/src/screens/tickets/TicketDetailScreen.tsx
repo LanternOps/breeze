@@ -67,6 +67,7 @@ import {
   type TicketAttachmentMeta,
 } from '../../services/ticketAttachments';
 import type { TicketsStackParamList } from '../../navigation/MainNavigator';
+import { selectTakeoverVisible } from '../../navigation/approvalTakeover';
 import { navigateToTicket } from '../../navigation/navigationRef';
 import { AttachmentChip } from '../../components/AttachmentChip';
 import { useToast } from '../../components/toast/ToastHost';
@@ -234,8 +235,9 @@ function TicketDetail({
   const dispatch = useAppDispatch();
 
   const connected = useNetworkConnected();
+  const covered = useAppSelector((state) => selectTakeoverVisible(state.approvals));
   const { ticket, loading, loadError, stale, refreshing, load, reread, tick, pull, patch } =
-    useTicketRecord(ticketId, connected);
+    useTicketRecord(ticketId, connected, covered);
   const [comment, setComment] = useState(draft?.text ?? '');
   /**
    * Not reset after a successful send — mirroring the web composer, which also
@@ -371,9 +373,9 @@ function TicketDetail({
     navigation.setParams({ joinLive: false });
   }, [route.params.joinLive, join, navigation]);
 
-  // Read the latest draft only at the transition. Typing or clearing it is not a new intent.
+  // Read the latest draft and photos only at the transition. Changing them is not a new intent.
   const requestReply = useEffectEvent(() => {
-    setCommentMode(current => autoReplyMode(current, comment));
+    setCommentMode(current => autoReplyMode(current, comment, chipsRef.current.length));
   });
   const liveState = live?.state;
   useEffect(() => {
