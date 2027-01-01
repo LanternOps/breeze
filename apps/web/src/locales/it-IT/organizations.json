@@ -308,7 +308,7 @@
         "title": "Controlli soddisfatti nel tempo"
       },
       "access": {
-        "description": "I visitatori della pagina pubblica possono richiedere i documenti contrassegnati come \"Disponibile su richiesta\". Prima confermano il proprio indirizzo e-mail; poi tu approvi o rifiuti ogni richiesta. Chi viene approvato riceve un link di download valido per 7 giorni.",
+        "description": "I visitatori della pagina pubblica possono richiedere i documenti contrassegnati come \"Disponibile su richiesta\". Prima confermano il proprio indirizzo email; poi tu approvi o rifiuti ogni richiesta. Chi viene approvato riceve un link di download valido per 7 giorni.",
         "unpublishedBanner": "Le richieste si aprono una volta pubblicata la pagina.",
         "noGatedHint": "Nessun documento è ancora offerto su richiesta. Imposta un documento collegato su \"Disponibile su richiesta\" per accettare richieste.",
         "ndaLabel": "Termini di riservatezza (facoltativo)",
@@ -329,7 +329,7 @@
         "downloads": "Scaricamenti: {{count}}",
         "expired": "Scaduto",
         "status": {
-          "pending_verification": "In attesa della conferma dell'e-mail",
+          "pending_verification": "In attesa della conferma dell'email",
           "pending_approval": "In attesa della tua decisione",
           "approved": "Approvata",
           "denied": "Rifiutata",
@@ -344,8 +344,8 @@
           "expires": "Scade il"
         },
         "approve": "Approva",
-        "approved": "Richiesta approvata. Il richiedente ha ricevuto un link di download via e-mail.",
-        "approvedNoEmail": "Accesso approvato. Nessun servizio e-mail è configurato, quindi il richiedente non è stato avvisato via e-mail.",
+        "approved": "Richiesta approvata. Il richiedente ha ricevuto un link di download via email.",
+        "approvedNoEmail": "Accesso approvato. Nessun servizio email è configurato, quindi il richiedente non è stato avvisato via email.",
         "approveFailed": "Impossibile approvare la richiesta.",
         "deny": "Rifiuta",
         "denyTitle": "Rifiutare questa richiesta?",
@@ -361,8 +361,8 @@
         "revoked": "Accesso revocato.",
         "revokeFailed": "Impossibile revocare l'accesso.",
         "resend": "Invia di nuovo il link",
-        "resent": "Un nuovo link di download è stato inviato via e-mail. Il link precedente non funziona più.",
-        "resentNoEmail": "Nuovo link di download creato. Nessun servizio e-mail è configurato, quindi non è stato inviato via e-mail. Il link precedente non funziona più.",
+        "resent": "Un nuovo link di download è stato inviato via email. Il link precedente non funziona più.",
+        "resentNoEmail": "Nuovo link di download creato. Nessun servizio email è configurato, quindi non è stato inviato via email. Il link precedente non funziona più.",
         "resendFailed": "Impossibile inviare di nuovo il link.",
         "errors": {
           "mfaRequired": "Approvare o inviare di nuovo richiede l'autenticazione a più fattori. Attiva la MFA nelle impostazioni di sicurezza del tuo profilo e riprova.",
@@ -528,8 +528,8 @@
       },
       "content": {
         "introLabel": "Introduzione",
-        "contactLabel": "E-mail del referente per la sicurezza",
-        "contactInvalid": "Inserisci un indirizzo e-mail valido.",
+        "contactLabel": "Email del referente per la sicurezza",
+        "contactInvalid": "Inserisci un indirizzo email valido.",
         "websiteLabel": "Sito web",
         "websiteInvalid": "Inserisci un indirizzo completo che inizi con https://.",
         "save": "Salva contenuto",
@@ -670,7 +670,7 @@
         "runbook": "Manuale operativo",
         "policy": "Criterio",
         "evidence": "Evidenza",
-        "report": "Rapporto",
+        "report": "Report",
         "export": "Esportazione",
         "other": "Altro"
       },
@@ -727,7 +727,7 @@
       "restore": "Ripristina",
       "restoring": "Ripristino in corso…"
     },
-    "search": { "label": "Cerca organizzazioni, contatti ed e-mail" },
+    "search": { "label": "Cerca organizzazioni, contatti ed email" },
     "filters": {
       "setupIncomplete": "Configurazione incompleta",
       "accountMissing": "Dati anagrafici mancanti",
@@ -760,7 +760,7 @@
       "staleCheckIn_other": "Nessun agente collegato da {{count}} giorni",
       "noPolicy": "Nessun criterio assegnato",
       "primaryContact": "Contatto principale",
-      "contactEmail": "E-mail del contatto",
+      "contactEmail": "Email del contatto",
       "contactPhone": "Telefono del contatto",
       "billingContact": "Contatto di fatturazione",
       "billingAddress": "Indirizzo di fatturazione",

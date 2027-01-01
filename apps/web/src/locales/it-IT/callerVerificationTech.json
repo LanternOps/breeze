@@ -18,7 +18,7 @@
   "methods": {
     "workstation": "Richiesta sulla postazione",
     "sms": "Link via SMS",
-    "email": "Link via e-mail",
+    "email": "Link via email",
     "callback_attestation": "Richiamata al numero registrato",
     "administrative_stepup": "Approvazione amministrativa"
   },
@@ -54,7 +54,7 @@
     "session_not_console": "L’utente non si trova alla console della postazione.",
     "helper_outdated": "L’assistente della postazione non è aggiornato.",
     "sms_failed": "Impossibile inviare l’SMS.",
-    "email_failed": "Impossibile inviare l’e-mail."
+    "email_failed": "Impossibile inviare l’email."
   },
   "modal": {
     "requester": "Chi sta chiamando?",
@@ -135,7 +135,7 @@
     "unbind": "Scollega",
     "link": "Collega un account della directory",
     "searchDirectory": "Cerca nella directory",
-    "searchPlaceholder": "Nome o e-mail",
+    "searchPlaceholder": "Nome o email",
     "search": "Cerca",
     "directoryUnavailable": "La directory non è disponibile per questa organizzazione.",
     "directorySearchFailed": "Ricerca nella directory non riuscita. Riprova.",
@@ -148,7 +148,7 @@
     "destinations": "Recapiti usati per i link",
     "noDestinations": "Nessun recapito registrato.",
     "destinationKind": {
-      "email": "E-mail",
+      "email": "Email",
       "mobile": "Cellulare"
     },
     "established": "Attendibile",

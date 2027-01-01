@@ -118,7 +118,7 @@
     "toolResult": "Risultato dello strumento",
     "unattendedRelease": "Verificato dal revisore di script dell'IA e rilasciato senza una scheda di approvazione.",
     "openScriptProposal": "Apri la proposta per vederne le esecuzioni o salvarla nella libreria",
-    "pauseAi": "Metti in pausa l'AI",
+    "pauseAi": "Metti in pausa l'IA",
     "paused": "Questa chat è in pausa. Ogni modifica chiede prima l'approvazione.",
     "resumeAi": "Riprendi",
     "quickActions": {
@@ -249,7 +249,7 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Assistente AI governato in Excel per i tuoi clienti — provisioning, criteri, audit, utilizzo e template",
+    "description": "Assistente IA governato in Excel per i tuoi clienti — provisioning, criteri, audit, utilizzo e template",
     "tabs": {
       "orgs": "Organizzazioni",
       "sessions": "Sessioni",
@@ -268,14 +268,14 @@
       "removeMapping": "Impossibile rimuovere la mappatura tenant",
       "saveMapping": "Impossibile salvare la mappatura tenant",
       "copyConsent": "Impossibile copiare — seleziona manualmente l'URL",
-      "enableAi": "Impossibile abilitare AI per Office",
+      "enableAi": "Impossibile abilitare AI for Office",
       "loadConsent": "Impossibile caricare l'URL di consenso. Chiudi e riprova."
     },
     "messages": {
       "mappingRemoved": "Mappatura tenant rimossa per {{orgName}}",
       "mappingSaved": "Mappatura tenant salvata",
       "consentCopied": "URL di consenso copiato",
-      "aiEnabled": "AI per Office abilitato per {{orgName}}"
+      "aiEnabled": "AI for Office abilitato per {{orgName}}"
     },
     "notEnabled": {
       "title": "Breeze AI for Office non è abilitato su questa istanza.",
@@ -286,7 +286,7 @@
     "object": "organizzazioni",
     "search": "Cerca per organizzazione o ID tenant Entra",
     "columns": {
-      "aiEnabled": "AI abilitata",
+      "aiEnabled": "IA abilitata",
       "entraTenant": "Tenant Entra",
       "costMtd": "Costo (MTD)",
       "messagesMtd": "Messaggi (MTD)"
@@ -308,7 +308,7 @@
         "enable": "Abilita",
         "deploy": "Distribuisci"
       },
-      "title": "Configura AI per Office — {{orgName}}",
+      "title": "Configura AI for Office — {{orgName}}",
       "mapDescription": "Mappa questa organizzazione al suo tenant Microsoft Entra (Directory ID). La mappatura è il perno dell'isolamento tenant — ogni accesso a Excel da questo tenant arriva in questa organizzazione.",
       "prefilled": " Precompilato dalla connessione Microsoft 365 esistente dell'organizzazione.",
       "entraTenantId": "ID tenant Entra",
@@ -323,7 +323,7 @@
       "enableDescription": "Abilita Breeze AI for Office per questa organizzazione. Questo scrive <code>enabled: true</code> nel criterio dell'organizzazione con impostazioni predefinite sicure (tutti gli utenti, read/write con approvazione dell'utente finale, redazione DLP per dati finanziari/credenziali). Potrai poi regolare tutto nell'editor criteri.",
       "enabling": "Abilitazione…",
       "alreadyEnabled": "Già abilitato — continua",
-      "enableAi": "Abilita AI per Office",
+      "enableAi": "Abilita AI for Office",
       "deployTitle": "Distribuisci l'add-in Excel tramite distribuzione centralizzata Microsoft 365",
       "deploySteps": {
         "signIn": "Accedi al <strong>Microsoft 365 admin center</strong> del tenant cliente → Settings → Integrated apps.",
@@ -460,7 +460,7 @@
     },
     "untitled": "Senza titolo",
     "flagged": "Segnalata",
-    "empty": "Nessuna sessione AI cliente corrisponde ai filtri",
+    "empty": "Nessuna sessione IA cliente corrisponde ai filtri",
     "transcriptTitle": "Trascrizione sessione",
     "untitledSession": "Sessione senza titolo",
     "flagReason": "Motivo segnalazione: {{reason}}",
@@ -869,7 +869,7 @@
     },
     "attachments": {
       "title": "Allegato a questo thread",
-      "drop": "Trascina qui un thread e-mail, un file .eml o CSV, oppure incolla del testo",
+      "drop": "Trascina qui un thread email, un file .eml o CSV, oppure incolla del testo",
       "paste": "Incolla testo",
       "label": "Etichetta",
       "add": "Allega",
@@ -1002,8 +1002,8 @@
       "startBody": "Wisp tiene d’occhio il tuo parco dispositivi, le richieste e la fatturazione con un’autorizzazione che controlli tu, e ti porta ciò che richiede una decisione.",
       "startAction": "Avvia Wisp",
       "disabledTitle": "Wisp è disattivato",
-      "disabledBody": "Un amministratore partner ha disattivato Wisp in Impostazioni → Agenti AI. Le tue chat continuano a funzionare.",
-      "disabledSettings": "Apri le impostazioni degli Agenti AI",
+      "disabledBody": "Un amministratore partner ha disattivato Wisp in Impostazioni → Agenti IA. Le tue chat continuano a funzionare.",
+      "disabledSettings": "Apri le impostazioni degli Agenti IA",
       "loadFailed": "Impossibile caricare la home di Wisp.",
       "noAccess": "Non hai accesso a Wisp",
       "historyFailed": "Impossibile caricare questa conversazione.",
@@ -1078,7 +1078,7 @@
       "specialistResult": "Report dello specialista",
       "firstLook": "Prima occhiata",
       "couldntLook": "Nessuna occhiata ancora",
-      "actionReport": "Rapporto sull’azione",
+      "actionReport": "Report sull’azione",
       "unknownKind": "Aggiornamento",
       "unknownBody": "Wisp ha pubblicato un aggiornamento che questa versione dell’app non può ancora mostrare."
     },

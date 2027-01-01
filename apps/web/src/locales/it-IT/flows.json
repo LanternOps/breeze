@@ -768,8 +768,8 @@
         "line": "Alta e media diventano avviso; bassa e info diventano info."
       },
       "notification_emails_unused": {
-        "title": "Elenco e-mail scartato",
-        "line": "L'elenco e-mail dell'attività non è mai stato usato e viene scartato."
+        "title": "Elenco email scartato",
+        "line": "L'elenco email dell'attività non è mai stato usato e viene scartato."
       },
       "webhook_url_changes": {
         "title": "Indirizzo del webhook",

@@ -832,7 +832,7 @@
         "reply_claim_unsupported": "La bozza afferma qualcosa che il ticket non supporta.",
         "reply_intent_invalid": "L'approvazione non corrisponde più a questa risposta. Rivedila e riprova.",
         "reply_mode_inactive": "Le risposte dell'assistente IA non sono più in modalità revisione per questa organizzazione.",
-        "reply_channel_unpinned": "Il canale e-mail di questo ticket non è configurato per le risposte dell'assistente IA.",
+        "reply_channel_unpinned": "Il canale email di questo ticket non è configurato per le risposte dell'assistente IA.",
         "reply_content_disallowed": "La risposta contiene un link o un contenuto non consentito."
       },
       "replyClass": {
@@ -1032,7 +1032,7 @@
       "decidedOnBehalf": "Registrato da {{user}} per conto di {{signer}} · {{method}} · {{reference}}",
       "method": {
         "verbal": "Verbale",
-        "email": "E-mail",
+        "email": "Email",
         "signedDocument": "Documento firmato",
         "other": "Altro"
       },

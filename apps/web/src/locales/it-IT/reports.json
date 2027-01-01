@@ -452,7 +452,7 @@
       },
       "reportTypes": {
         "ai_fleet_design": "Progettazione della flotta",
-        "ai_org_narrative": "Resoconto settimanale delle operazioni AI",
+        "ai_org_narrative": "Resoconto settimanale delle operazioni IA",
         "alert_summary": "Riepilogo avvisi",
         "compliance": "Report conformità",
         "device_inventory": "Inventario dispositivi",
@@ -478,7 +478,7 @@
       "threatDetection": {
         "breezeDevices": "Dispositivi gestiti da Breeze",
         "carriedIn": "Riportati, ancora aperti",
-        "coverage": "Limiti di questo rapporto",
+        "coverage": "Limiti di questo report",
         "devicesWithAgent": "Dispositivi gestiti con agente di rilevamento",
         "devicesWithoutAgent": "Dispositivi gestiti senza agente di rilevamento",
         "notMeasured": "N/D",
@@ -528,7 +528,7 @@
       },
       "identityAccess": {
         "notMeasured": "N/D",
-        "coverage": "Limiti di questo rapporto",
+        "coverage": "Limiti di questo report",
         "signins": "Accessi interattivi",
         "distinctUsers": "Account che hanno effettuato l’accesso",
         "failures": "Accessi non riusciti",
@@ -550,7 +550,7 @@
       },
       "adhocReport": "Report ad hoc",
       "aiNarrative": {
-        "managedBySchedule": "Gestito dalla pianificazione AI",
+        "managedBySchedule": "Gestito dalla pianificazione IA",
         "openLatest": "Apri il più recente"
       },
       "createReport": "Crea report",
@@ -594,7 +594,7 @@
       "nextOccurrence": "Prossima: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Progettazione della flotta",
-        "ai_org_narrative": "Resoconto settimanale delle operazioni AI",
+        "ai_org_narrative": "Resoconto settimanale delle operazioni IA",
         "alert_summary": "Riepilogo avvisi",
         "compliance": "Report conformità",
         "device_inventory": "Inventario dispositivi",
@@ -980,7 +980,7 @@
       "previewAlt": "Anteprima {{name}}",
       "reportTypes": {
         "ai_fleet_design": "Progettazione della flotta",
-        "ai_org_narrative": "Resoconto settimanale delle operazioni AI",
+        "ai_org_narrative": "Resoconto settimanale delle operazioni IA",
         "alert_summary": "Riepilogo avvisi",
         "compliance": "Report conformità",
         "device_inventory": "Inventario dispositivi",
@@ -1117,8 +1117,8 @@
     },
     "threatDetectionOptions": {
       "cancel": "Annulla",
-      "coverageNote": "Il rapporto stampa la finestra che copre davvero. Se la fonte di rilevamento non era collegata per parte del periodo, lo dichiara invece di riportare zero.",
-      "createReport": "Crea rapporto",
+      "coverageNote": "Il report stampa la finestra che copre davvero. Se la fonte di rilevamento non era collegata per parte del periodo, lo dichiara invece di riportare zero.",
+      "createReport": "Crea report",
       "includeCarriedIn": "Includi i rilevamenti riportati",
       "includeCarriedInHelp": "I rilevamenti aperti prima di questo periodo e ancora irrisolti vengono elencati insieme a quelli del periodo.",
       "topIncidents": "Elenca al massimo (rilevamenti)",
@@ -1136,15 +1136,15 @@
     },
     "identityAccessOptions": {
       "cancel": "Annulla",
-      "createReport": "Crea rapporto",
-      "orgWideNote": "Questo rapporto riguarda l’intera organizzazione. I dati di identità di Microsoft 365 non hanno una dimensione di sede, quindi non possono essere ristretti a sedi specifiche, e un account limitato ad alcune sedi non può generarlo.",
+      "createReport": "Crea report",
+      "orgWideNote": "Questo report riguarda l’intera organizzazione. I dati di identità di Microsoft 365 non hanno una dimensione di sede, quindi non possono essere ristretti a sedi specifiche, e un account limitato ad alcune sedi non può generarlo.",
       "dormantDays": "Considera dormiente un account dopo (giorni)",
       "dormantDaysHelp": "Vengono elencati gli account attivi senza alcun accesso riuscito registrato in questo numero di giorni. Un account mai visto accedere compare come «mai osservato», che non equivale a un lungo intervallo.",
       "homeCountries": "Paesi di accesso attesi (codici ISO)",
       "homeCountriesHelp": "Codici paese di due lettere separati da virgole, ad esempio US, CA. Gli accessi fuori dall’elenco vengono conteggiati. Se il campo resta vuoto la sezione riporta «non configurato», mai «nessun accesso dall’estero».",
       "adminDetail": "Includi il dettaglio degli accessi amministrativi",
       "adminDetailHelp": "Elenca ogni accesso interattivo effettuato da un account con ruolo di amministratore, indirizzo di provenienza compreso. È la sezione che un revisore legge per prima.",
-      "coverageNote": "Il rapporto copre solo gli accessi interattivi e stampa la finestra che copre davvero. Microsoft conserva i registri di accesso per circa 30 giorni e li rilascia solo con una licenza Entra ID P1 o P2: il primo rapporto dopo l’attivazione della raccolta è quindi parziale e lo dichiara."
+      "coverageNote": "Il report copre solo gli accessi interattivi e stampa la finestra che copre davvero. Microsoft conserva i registri di accesso per circa 30 giorni e li rilascia solo con una licenza Entra ID P1 o P2: il primo report dopo l’attivazione della raccolta è quindi parziale e lo dichiara."
     },
     "reportPeriod": {
       "label": "Periodo del report",
@@ -1318,7 +1318,7 @@
         "internalCcHint": "La copia di ogni organizzazione viene inviata anche a questi indirizzi del tuo team.",
         "ccPlaceholder": "name@example.com",
         "ccAdd": "Aggiungi",
-        "ccInvalid": "Inserisci un indirizzo e-mail valido.",
+        "ccInvalid": "Inserisci un indirizzo email valido.",
         "ccRemove": "Rimuovi {{email}}",
         "previewLoading": "Controllo dei destinatari…",
         "previewContacts_one": "Corrisponde a {{count}} contatto",
@@ -1394,7 +1394,7 @@
         },
         "delivery": {
           "sent": "Inviato",
-          "not_scheduled": "Non inviato via e-mail"
+          "not_scheduled": "Non inviato via email"
         },
         "neverRun": "Non ancora eseguito",
         "actions": {
@@ -1458,7 +1458,7 @@
           "loadFailed": "Impossibile caricare i destinatari.",
           "updated": "Destinatari aggiornati",
           "updateFailed": "Impossibile aggiornare i destinatari.",
-          "empty": "Questa organizzazione non ha contatti con un indirizzo e-mail."
+          "empty": "Questa organizzazione non ha contatti con un indirizzo email."
         }
       },
       "editPage": {

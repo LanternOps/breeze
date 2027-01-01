@@ -432,7 +432,7 @@
     "syncing2": "Sincronizzazione...",
     "syncIsTakingLongerThanExpectedItWill": "La sincronizzazione sta richiedendo più tempo del previsto - verrà completata in background.",
     "huntressIntegration": "Integrazione Huntress",
-    "connectOnePartnerLevelHuntressAccountAndMap": "Connetti un account Huntress a livello partner e mappa le organizzazioni Huntress alle organizzazioni Breeze. ",
+    "connectOnePartnerLevelHuntressAccountAndMap": "Connetti un account Huntress a livello di partner e mappa le organizzazioni Huntress alle organizzazioni Breeze. ",
     "huntressIsntConnectedYet": "Huntress non è ancora connesso",
     "thisBreezeOrganizationIsNotMappedToA": "Questa organizzazione Breeze non è ancora mappata a un'organizzazione Huntress. Chiedi al tuo amministratore MSP di mapparla.",
     "partnerConnection": "Connessione partner",
@@ -534,7 +534,7 @@
     "update": "Aggiorna",
     "saveAndConnect": "Salva e connetti",
     "unknownTime": "Ora sconosciuta",
-    "askAdminToConnect": "Huntress è configurato una sola volta a livello partner è condiviso con ogni organizzazione. Chiedi al tuo amministratore MSP di connetterlo."
+    "askAdminToConnect": "Huntress è configurato una sola volta a livello di partner è condiviso con ogni organizzazione. Chiedi al tuo amministratore MSP di connetterlo."
   },
   "integrationsPage": {
     "scope": {
@@ -990,7 +990,7 @@
     "syncStillRunning": "La sincronizzazione è ancora in corso o il suo stato non è disponibile. Riprova tra qualche minuto.",
     "failedToMapTheSentinelOneSite": "Impossibile mappare il sito SentinelOne.",
     "sentineloneIntegration": "Integrazione SentinelOne",
-    "connectOnePartnerLevelSentinelOneTenantAndMap": "Connetti un tenant SentinelOne a livello partner e mappa i siti SentinelOne alle organizzazioni Breeze. ",
+    "connectOnePartnerLevelSentinelOneTenantAndMap": "Connetti un tenant SentinelOne a livello di partner e mappa i siti SentinelOne alle organizzazioni Breeze. ",
     "sentineloneIsntConnectedYet": "SentinelOne non è ancora connesso",
     "thisOrganizationIsntMappedToASentinelOneSite": "Questa organizzazione non è ancora mappata a un sito SentinelOne. Chiedi al tuo amministratore MSP di mapparla.",
     "partnerConnection": "Connessione partner",
@@ -1033,7 +1033,7 @@
     "showApiToken": "Mostra API token",
     "update": "Aggiorna",
     "saveAndConnect": "Salva e connetti",
-    "askAdminToConnect": "SentinelOne è configurato una sola volta a livello partner è condiviso con ogni organizzazione. Chiedi al tuo amministratore MSP di connetterlo."
+    "askAdminToConnect": "SentinelOne è configurato una sola volta a livello di partner è condiviso con ogni organizzazione. Chiedi al tuo amministratore MSP di connetterlo."
   },
   "stripePaymentsIntegration": {
     "loadFailed": "caricamento non riuscito",
@@ -1100,7 +1100,7 @@
     "syncStillRunning": "La sincronizzazione è ancora in corso o il suo stato non è disponibile. Riprova tra qualche minuto.",
     "failedToDisconnectUniFi": "Impossibile disconnettere UniFi.",
     "unifiDisconnected": "UniFi disconnesso",
-    "theUniFiNetworkIntegrationIsAvailableToPartner": "L'integrazione UniFi è configurata a livello partner. Passa all'ambito partner per configurarla.",
+    "theUniFiNetworkIntegrationIsAvailableToPartner": "L'integrazione UniFi è configurata a livello di partner. Passa all'ambito partner per configurarla.",
     "loadingUniFiStatus": "Caricamento stato UniFi...",
     "reconnectRequired": "Riconnessione richiesta",
     "syncError": "Errore sincronizzazione",

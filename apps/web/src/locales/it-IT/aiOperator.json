@@ -219,7 +219,7 @@
       "allowToolsSuccess": "Strumenti consentiti a {{agent}}.",
       "allowToolsFailed": "Impossibile consentire gli strumenti.",
       "mfaRequired": "Modificare gli strumenti di un agente richiede una sessione con autenticazione a più fattori. Esci, accedi di nuovo con MFA e riprova.",
-      "allowlistFull": "L'elenco degli strumenti di questo agente è pieno ({{limit}} strumenti). Rimuovi quelli che non gli servono più in Impostazioni → Agenti AI e riprova.",
+      "allowlistFull": "L'elenco degli strumenti di questo agente è pieno ({{limit}} strumenti). Rimuovi quelli che non gli servono più in Impostazioni → Agenti IA e riprova.",
       "allowToolsScopeUnknown": "Breeze non è riuscito a leggere l'ambito di questo agente: considera che la modifica si applichi in tutte le organizzazioni che serve."
     },
     "start": {
@@ -511,7 +511,7 @@
         "coordinator": "Coordinatore",
         "reconciler": "Riconciliatore",
         "user": "Persona",
-        "agent": "Agente AI",
+        "agent": "Agente IA",
         "system": "Sistema"
       },
       "type": {

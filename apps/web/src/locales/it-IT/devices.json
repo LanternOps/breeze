@@ -59,7 +59,7 @@
     },
     "received": "Ricevuto: {{at}}",
     "collected": "Raccolto: {{at}}",
-    "stale": "Obsoleto — l’ultimo rapporto sull’ora è stato ricevuto più di 90 minuti fa.",
+    "stale": "Obsoleto — l’ultimo report sull’ora è stato ricevuto più di 90 minuti fa.",
     "expected": "Previsto: {{windows}} ({{iana}}), da {{source}}: {{name}}",
     "expectedPolicy": "Previsto: {{windows}} ({{iana}}), dal criterio {{name}} — sostituisce il fuso orario della sede",
     "managedBadge": "Gestito da Criteri di gruppo",
@@ -68,7 +68,7 @@
       "no_site": "Nessun fuso orario previsto (nessuna sede assegnata)",
       "unmapped": "Nessun fuso orario previsto (il fuso orario della sede non ha una corrispondenza Windows)"
     },
-    "noFindings": "Nessun rilievo sull’ora in questo rapporto.",
+    "noFindings": "Nessun rilievo sull’ora in questo report.",
     "events": "Eventi recenti relativi all’ora ({{count}})",
     "noEvents": "Nessun evento recente relativo all’ora.",
     "eventHeading": "Evento {{id}} · Livello {{level}}",
@@ -1033,7 +1033,7 @@
       "keep": "Mantienilo",
       "title": "Annullare il riavvio programmato?",
       "message": "Il riavvio di {{device}} alle {{time}} non avverrà. Gli aggiornamenti che richiedono un riavvio continuano ad attenderlo, e Breeze può programmarne un altro più tardi, per esempio dopo la prossima esecuzione delle patch.",
-      "sent": "A {{device}} è stato chiesto di annullare il riavvio. L’indicazione sparisce con il suo prossimo rapporto.",
+      "sent": "A {{device}} è stato chiesto di annullare il riavvio. L’indicazione sparisce con il suo prossimo report.",
       "offline": "Il dispositivo non è online, quindi il riavvio non può essere annullato ora.",
       "error": "Impossibile annullare il riavvio"
     }
@@ -2656,7 +2656,7 @@
     "unknownPlaybook": "Playbook sconosciuto"
   },
   "deviceReliabilityPanel": {
-    "askAi": "Chiedi all'AI dell'affidabilità",
+    "askAi": "Chiedi all'IA dell'affidabilità",
     "atRisk": "A rischio",
     "atRiskTooltip": "Mostrato quando il punteggio di affidabilità è ≤ 70.",
     "atRiskTooltipWithDrag": "Mostrato quando il punteggio di affidabilità è ≤ 70. Fattore più penalizzante: {{drag}}.",
@@ -4524,7 +4524,7 @@
     "loading": "Caricamento stato hardware…",
     "error": "Impossibile caricare lo stato hardware.",
     "retry": "Riprova",
-    "noReport": "Nessun rapporto hardware ricevuto.",
+    "noReport": "Nessun report hardware ricevuto.",
     "noTools": "Nessuno strumento RAID o dischi rilevato — verificati: {{sources}}",
     "disabled": "Monitoraggio hardware disabilitato dal criterio {{policy}}",
     "collected": "Raccolto {{time}}",
@@ -4548,7 +4548,7 @@
     "superseded": "Sostituito da {{winner}}",
     "sourceSuperseded": "Sostituito",
     "sourceDisabled": "Disabilitato",
-    "partial": "Rapporto parziale",
+    "partial": "Report parziale",
     "docs": "Guida all’installazione",
     "events": "Eventi hardware",
     "noEvents": "Nessun evento hardware registrato.",

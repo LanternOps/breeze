@@ -72,11 +72,11 @@
     "partner": "Partner",
     "billing": "Fatturazione",
     "organizations": "Organizzazioni",
-    "aiUsage": "Utilizzo AI",
+    "aiUsage": "Utilizzo IA",
     "aiProvidersModels": "Provider e modelli di IA",
     "scriptAuthoring": "Creazione di script",
     "toolSources": "Fonti degli strumenti",
-    "aiAgents": "Agenti AI",
+    "aiAgents": "Agenti IA",
     "customFields": "Campi personalizzati",
     "users": "Utenti",
     "roles": "Ruoli",
@@ -271,8 +271,8 @@
     "help": "Assistenza",
     "more": "Altro",
     "mcp": {
-      "connecting": "Stai connettendo un agente AI?",
-      "title": "Indirizza qui il tuo agente AI",
+      "connecting": "Stai connettendo un agente IA?",
+      "title": "Indirizza qui il tuo agente IA",
       "description": "Incolla questo URL nel tuo client MCP (Claude.ai, ChatGPT, Cursor, ...). Verrai rimandato qui per autorizzare la connessione tramite OAuth. Preferisci una chiave API? Invia un header X-API-Key con lo scope ai:read/ai:write."
     },
     "progress": {
@@ -315,7 +315,7 @@
       "customFields": "Il tuo accesso è limitato ad alcune sedi. I campi personalizzati valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
       "aiForOffice": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni di AI for Office valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
       "promptTemplates": "Il tuo accesso è limitato ad alcune sedi. I template prompt valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
-      "aiAgents": "Il tuo accesso è limitato ad alcune sedi. Gli agenti AI valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "aiAgents": "Il tuo accesso è limitato ad alcune sedi. Gli agenti IA valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
       "scriptAuthoring": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni per la creazione di script valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
       "aiDataPolicy": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni su dati e privacy dell’IA valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
       "googleWorkspace": "Il tuo accesso è limitato ad alcune sedi. La connessione a Google Workspace vale per l’intera organizzazione, quindi puoi visualizzarla ma non modificarla. Può modificarla chi non ha un accesso limitato ad alcune sedi.",
@@ -820,7 +820,7 @@
     },
     "apps": {
       "title": "App connesse",
-      "description": "Client AI (Claude.ai, ChatGPT, Cursor, …) che hai autorizzato ad agire per tuo conto. Revoca l'accesso in qualsiasi momento — i token smettono di funzionare entro 10 minuti.",
+      "description": "Client IA (Claude.ai, ChatGPT, Cursor, …) che hai autorizzato ad agire per tuo conto. Revoca l'accesso in qualsiasi momento — i token smettono di funzionare entro 10 minuti.",
       "empty": "Nessuna app connessa",
       "emptyDescription": "Quando autorizzi una chat Claude.ai, ChatGPT, Cursor o qualsiasi altro client MCP, apparirà qui in modo da poterlo revocare in seguito.",
       "loadFailed": "Impossibile caricare le tue app connesse",
@@ -831,7 +831,7 @@
       "revokeTitle": "Revoca {{app}}?",
       "revokeDescription": "Tutte le concessioni e i token di aggiornamento per questo client verranno cancellati. I token smettono di funzionare entro 10 minuti. Dovrai autorizzare nuovamente la prossima volta che lo utilizzerai.",
       "onlyAppTitle": "Questa è la tua unica app autorizzata.",
-      "onlyAppDescription": "Dopo la revoca, dovrai autorizzare nuovamente prima che qualsiasi client AI possa agire sul tuo tenant.",
+      "onlyAppDescription": "Dopo la revoca, dovrai autorizzare nuovamente prima che qualsiasi client IA possa agire sul tuo tenant.",
       "reasonPlaceholder": "Non più necessario, attività sospetta...",
       "revokeAction": "Revoca l'accesso"
     }
@@ -1111,7 +1111,7 @@
   "longTail": {
     "catalog": {
       "CatalogEnrichButton": {
-        "aiEstimate": "Stima AI: {{guidance}}{{suffix}}",
+        "aiEstimate": "Stima IA: {{guidance}}{{suffix}}",
         "autoFill": "Cerca prodotto",
         "busyMessage": "Ricerca dei dettagli del prodotto: in genere 5-15 secondi.",
         "defaultGuidanceSuffix": "- inserisci il prezzo qui sotto.",
@@ -1157,10 +1157,10 @@
           "dialogTitle": "Anteprima del testo perfezionato",
           "removedLabel": "Rimosso:",
           "title": "Rivedi il testo raffinato",
-          "warningDescription": "Il nostro controllo automatico ritiene che un numero, una misura o un codice potrebbero essere cambiati. Confronta attentamente il prima e il dopo: l'AI può riformulare il testo, ma non deve alterare specifiche, prezzo o modello.",
+          "warningDescription": "Il nostro controllo automatico ritiene che un numero, una misura o un codice potrebbero essere cambiati. Confronta attentamente il prima e il dopo: l'IA può riformulare il testo, ma non deve alterare specifiche, prezzo o modello.",
           "warningTitle": "⚠️ Ricontrolla i dettagli prima di applicare."
         },
-        "title": "Ripulisci la formulazione con l'AI: numeri e specifiche restano invariati; rivedi l'anteprima prima di applicare"
+        "title": "Ripulisci la formulazione con l'IA: numeri e specifiche restano invariati; rivedi l'anteprima prima di applicare"
       }
     },
     "monitors": {
@@ -2427,7 +2427,7 @@
           "maintenance": "Manutenzione",
           "reports": "Report"
         },
-        "aiFleetActions": "Azioni della flotta AI",
+        "aiFleetActions": "Azioni della flotta IA",
         "aiFleetActionsHint": "Fai clic per chiedere a Breeze AI",
         "quickActions": {
           "checkCompliance": "Verifica conformità",
@@ -2754,16 +2754,16 @@
         },
         "maybeSaved": "Non è arrivata alcuna risposta, quindi il testo potrebbe essere stato salvato comunque. Chiudi questa finestra e controlla la cronologia prima di inviarlo di nuovo. Il testo resta qui.",
         "report": {
-          "action": "Rapporto",
-          "title": "Rapporto sull’incidente",
+          "action": "Report",
+          "title": "Report sull’incidente",
           "classification": "Classificazione",
-          "generated": "Rapporto creato il {{date}}",
+          "generated": "Report creato il {{date}}",
           "actions": "{{total}} in totale, {{completed}} completate, {{failed}} non riuscite, {{reversible}} reversibili",
-          "loadFailed": "Impossibile caricare il rapporto",
-          "download": "Scarica il rapporto",
-          "copy": "Copia il rapporto",
-          "copied": "Rapporto copiato",
-          "copyFailed": "Impossibile copiare il rapporto. Scaricalo invece."
+          "loadFailed": "Impossibile caricare il report",
+          "download": "Scarica il report",
+          "copy": "Copia il report",
+          "copied": "Report copiato",
+          "copyFailed": "Impossibile copiare il report. Scaricalo invece."
         },
         "summary": "Riepilogo",
         "lessonsLearned": "Che cosa si è imparato",

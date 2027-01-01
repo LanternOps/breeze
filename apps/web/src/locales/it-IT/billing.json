@@ -536,7 +536,7 @@
         "descriptionPlaceholder": "Riepilogo facoltativo di questo modello",
         "scope": "Proprietà",
         "allOrganizations": "Tutte le organizzazioni",
-        "partnerWide": "Modello a livello partner",
+        "partnerWide": "Modello a livello di partner",
         "thisOrgOnly": "Solo questa organizzazione",
         "organization": "Organizzazione",
         "selectOrg": "Seleziona un'organizzazione",
@@ -826,9 +826,9 @@
       "contractNone": "Non collegato a un contratto",
       "method": "Come è stato concordato",
       "reference": "Riferimento",
-      "referenceHelp": "Dove un revisore troverebbe l'accordo firmato: un numero d'ordine, un'e-mail con data o un ticket.",
+      "referenceHelp": "Dove un revisore troverebbe l'accordo firmato: un numero d'ordine, un'email con data o un ticket.",
       "signerName": "Chi ha dato l'assenso",
-      "signerEmail": "La sua e-mail (facoltativa)",
+      "signerEmail": "La sua email (facoltativa)",
       "signedAt": "Data di firma",
       "file": "Copia firmata (facoltativa)",
       "signedCopy": "Copia firmata",
@@ -909,9 +909,9 @@
         "success_other": "Sollecito inviato a {{count}} destinatari",
         "error": "Impossibile inviare il sollecito.",
         "notEmailed": {
-          "no_email_service": "Sollecito registrato, ma l’e-mail non è configurata. Copia il link di firma e condividilo.",
-          "no_recipients": "Sollecito registrato, ma non c’erano destinatari a cui inviare l’e-mail. Copia il link di firma e condividilo.",
-          "send_failed": "Sollecito registrato, ma l’e-mail non è stata recapitata. Copia il link di firma e condividilo."
+          "no_email_service": "Sollecito registrato, ma l’email non è configurata. Copia il link di firma e condividilo.",
+          "no_recipients": "Sollecito registrato, ma non c’erano destinatari a cui inviare l’email. Copia il link di firma e condividilo.",
+          "send_failed": "Sollecito registrato, ma l’email non è stata recapitata. Copia il link di firma e condividilo."
         }
       },
       "remindedCount_one": "Sollecitato {{count}} volta",
@@ -1062,7 +1062,7 @@
         "searchDistributor": "Cerca distributore",
         "searchPax8": "Cerca Pax8",
         "addFromCatalog": "Aggiungi dal catalogo",
-        "aiLookupAction": "Ricerca AI",
+        "aiLookupAction": "Ricerca IA",
         "moreDetails": "Altri dettagli"
       },
       "addSection": {
@@ -1231,7 +1231,7 @@
         "showLess": "Mostra meno",
         "showMore": "Mostra altro",
         "skuHelp": "Il tuo numero di catalogo o del distributore per questo elemento.",
-        "tidyWithAi": "Sistema con AI",
+        "tidyWithAi": "Sistema con IA",
         "partNumberRequiredHint": "Aggiungi un codice articolo per includerla nell'ordine dei componenti."
       },
       "liveTotals": {
@@ -1565,20 +1565,20 @@
         "methodLabel": "Come ha dato il suo assenso?",
         "method": {
           "verbal": "A voce / per telefono",
-          "email": "Via e-mail",
+          "email": "Via email",
           "signed_document": "Documento firmato",
           "purchase_order": "Ordine di acquisto",
           "other": "Altro"
         },
         "referenceLabel": "Riferimento",
-        "referenceHelp": "Dove un revisore troverebbe l'assenso del cliente: un numero d'ordine, un'e-mail con data o un ticket.",
+        "referenceHelp": "Dove un revisore troverebbe l'assenso del cliente: un numero d'ordine, un'email con data o un ticket.",
         "signerNameLabel": "Chi ha dato l'assenso",
-        "signerEmailLabel": "La sua e-mail (facoltativa)",
+        "signerEmailLabel": "La sua email (facoltativa)",
         "consequenceInvoice": "Verrà emessa e numerata subito una fattura di {{amount}}.",
         "consequenceInvoiceDraft": "Verrà creata una fattura in bozza. Non è ancora emessa né numerata.",
         "consequenceContracts": "Le righe ricorrenti diventano contratti in bozza da attivare in seguito.",
-        "consequenceEmail": "La fattura verrà inviata via e-mail a {{recipients}}.",
-        "consequenceEmailNotConfigured": "Nessun servizio e-mail è configurato; la fattura non verrà inviata via e-mail. Condividila dalla pagina della fattura.",
+        "consequenceEmail": "La fattura verrà inviata via email a {{recipients}}.",
+        "consequenceEmailNotConfigured": "Nessun servizio email è configurato; la fattura non verrà inviata via email. Condividila dalla pagina della fattura.",
         "consequenceDraft": "Questo preventivo non è mai stato inviato. La prima cosa che il cliente ne vedrà sarà la fattura.",
         "submit": "Accetta ed emetti fattura",
         "success": "Preventivo accettato. Fattura {{number}} emessa.",
@@ -1592,9 +1592,9 @@
         "evidenceTooLarge": "Questo file supera i 10 MB. Scegli un file più piccolo.",
         "evidenceAttached": "Prova allegata.",
         "evidenceError": "L'accettazione è stata registrata, ma non è stato possibile allegare il file di prova. Allegalo dalla pagina del preventivo.",
-        "consequenceEmailNoRecipient": "Nessun destinatario è registrato su questo preventivo, quindi la fattura potrebbe non essere inviata via e-mail. Se necessario, inviala tu stesso al cliente.",
-        "successNoRecipient": "Preventivo accettato. Fattura {{number}} emessa. Potrebbe non essere stata inviata via e-mail: nessun destinatario è registrato su questo preventivo.",
-        "successNoEmailService": "Preventivo accettato. Fattura {{number}} emessa. Non è stata inviata via e-mail: nessun servizio e-mail è configurato. Condividila dalla pagina della fattura.",
+        "consequenceEmailNoRecipient": "Nessun destinatario è registrato su questo preventivo, quindi la fattura potrebbe non essere inviata via email. Se necessario, inviala tu stesso al cliente.",
+        "successNoRecipient": "Preventivo accettato. Fattura {{number}} emessa. Potrebbe non essere stata inviata via email: nessun destinatario è registrato su questo preventivo.",
+        "successNoEmailService": "Preventivo accettato. Fattura {{number}} emessa. Non è stata inviata via email: nessun servizio email è configurato. Condividila dalla pagina della fattura.",
         "overlap": {
           "title": "Questa organizzazione ha già un contratto con la stessa cadenza",
           "body": "L’accettazione ha creato una nuova bozza di contratto. Attivandola insieme a quello esistente, il cliente paga per entrambi. Controlla entrambi prima di attivarne uno.",
@@ -2192,7 +2192,7 @@
       "includePdfLabel": "Allega il PDF della fattura",
       "includeDeviceAppendixLabel": "Includi l'appendice dei dispositivi fatturati",
       "signaturePreviewLabel": "La tua firma verrà aggiunta:",
-      "invalidEmail": "Indirizzo e-mail non valido: {{addresses}}",
+      "invalidEmail": "Indirizzo email non valido: {{addresses}}",
       "tooManyRecipients": "Fino a {{max}} indirizzi.",
       "recipientRequired": "Aggiungi almeno un destinatario.",
       "noBillingContactHint": "Questa azienda non ha ancora un contatto di fatturazione — <orgLink>aggiungine uno</orgLink> o digita un indirizzo sopra.",
@@ -2248,7 +2248,7 @@
     "savingTitle": "Salvataggio delle modifiche — l'emissione si sblocca quando tutto è salvato.",
     "sendConfirm": {
       "title": "Inviare questa fattura?",
-      "message": "La fattura da {{amount}} verrà inviata via e-mail a {{customer}}."
+      "message": "La fattura da {{amount}} verrà inviata via email a {{customer}}."
     },
     "sourceHeldForHourBlock": "Parte del tempo in questa bozza è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore. Rimuovi quelle righe, poi emetti la fattura.",
     "unsavedHint": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
@@ -2699,7 +2699,7 @@
       "expiryDaysHelp": "Il link di firma di una nuova richiesta di accordo scade dopo questo numero di giorni dalla creazione, a meno che il mittente non scelga un’altra data.",
       "expiryDaysInvalid": "Inserisci un numero intero di giorni da {{min}} a {{max}}.",
       "remindersEnabled": "Invia promemoria automatici",
-      "remindersHelp": "Invia di nuovo via e-mail lo stesso link di firma ai destinatari finché l’accordo non viene firmato, rifiutato, annullato o scade.",
+      "remindersHelp": "Invia di nuovo via email lo stesso link di firma ai destinatari finché l’accordo non viene firmato, rifiutato, annullato o scade.",
       "intervalDays": "Ricorda ogni (giorni)",
       "intervalDaysInvalid": "Inserisci un numero intero di giorni da {{min}} a {{max}}.",
       "maxReminders": "Interrompi dopo (promemoria)",
@@ -2727,8 +2727,8 @@
       "website": "Sito web"
     },
     "defaults": {
-      "aiStyle": "Stile dei testi prodotto generati dall'AI",
-      "aiStyleHelp": "Definisce come le funzioni di compilazione automatica dal web e miglioramento con l'AI scrivono nomi e descrizioni dei prodotti su preventivi, fatture ed elementi di catalogo. Lascia vuoto per il formato predefinito.",
+      "aiStyle": "Stile dei testi prodotto generati dall'IA",
+      "aiStyleHelp": "Definisce come le funzioni di compilazione automatica dal web e miglioramento con l'IA scrivono nomi e descrizioni dei prodotti su preventivi, fatture ed elementi di catalogo. Lascia vuoto per il formato predefinito.",
       "aiStylePlaceholder": "Predefinito: il nome dell'elemento è un nome breve, generico e comprensibile per il cliente (\"Access point wireless\"); la descrizione inizia con il nome completo del prodotto, poi elenca specifiche puntuali sufficienti per verificare un ordine. Descrivi qui il tuo stile per sovrascriverlo.",
       "autoTaxHardware": "Applica automaticamente l'imposta agli elementi hardware",
       "autoTaxHardwareHelp": "I nuovi hardware importati sono imponibili per impostazione predefinita.",
@@ -2932,8 +2932,8 @@
     "chargeConfirmTitle": "Conferma pagamento automatico",
     "chargeConfirmMessage": "Addebitare fino a {{amount}}, incluse eventuali commissioni di elaborazione, per la fattura {{invoice}} tramite {{method}}?",
     "noticeQueued": "Avviso di pagamento automatico in coda",
-    "requestDeliveryFailed": "Impossibile recapitare l’e-mail di richiesta. Inviala di nuovo.",
-    "skipNoContact": "Nessun indirizzo e-mail di fatturazione disponibile. Aggiungine uno o indica un destinatario.",
+    "requestDeliveryFailed": "Impossibile recapitare l’email di richiesta. Inviala di nuovo.",
+    "skipNoContact": "Nessun indirizzo email di fatturazione disponibile. Aggiungine uno o indica un destinatario.",
     "skipStripeNotReady": "Stripe non è pronto per i pagamenti automatici. Controlla la connessione e le autorizzazioni.",
     "skipAlreadyActive": "I pagamenti automatici sono già attivi o sospesi.",
     "title": "Pagamento automatico",
@@ -3127,7 +3127,7 @@
     "chargeOutcome": {
       "succeeded": "Pagamento ricevuto.",
       "processing": "Pagamento inviato. È in elaborazione e la fattura si aggiornerà quando verrà regolato.",
-      "requiresAction": "La banca del cliente richiede che confermi questo pagamento. Se è registrato un contatto di fatturazione, riceve via e-mail un link per confermarlo.",
+      "requiresAction": "La banca del cliente richiede che confermi questo pagamento. Se è registrato un contatto di fatturazione, riceve via email un link per confermarlo.",
       "declined": "Il pagamento non è andato a buon fine.",
       "cardDeclined": "La carta è stata rifiutata.",
       "expiredCard": "La carta è scaduta. Chiedi al cliente di aggiornare il metodo di pagamento.",
@@ -3181,8 +3181,8 @@
     "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
     "sendNowConfirm": {
       "title": "Inviare ora le richieste?",
-      "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
-      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+      "message_one": "{{count}} organizzazione riceverà un'email con la richiesta di pagamento automatico:",
+      "message_other": "{{count}} organizzazioni riceveranno un'email con la richiesta di pagamento automatico:"
     },
     "selectFirst": "Seleziona almeno un'organizzazione."
   },

@@ -21,8 +21,8 @@
       "edit": "Modifica cosa fa l’attività e quando viene eseguita."
     },
     "managed": {
-      "title": "Gestita da un agente AI",
-      "description": "Questa attività è gestita dal suo agente AI. Configura invece l’agente."
+      "title": "Gestita da un agente IA",
+      "description": "Questa attività è gestita dal suo agente IA. Configura invece l’agente."
     },
     "actions": {
       "create": "Crea attività",
@@ -286,8 +286,8 @@
     "partnerWideTitle": "Attività a livello di partner: si applica a ogni organizzazione",
     "partnerWideLocked": "Questa attività si applica a ogni organizzazione. Solo una persona con accesso a tutte può modificarla o eseguirla.",
     "allOrgs": "A livello di partner",
-    "managedByAgent": "Gestita da un agente AI",
-    "managedByAgentHint": "Questa attività è gestita dal suo agente AI. Configura invece l’agente.",
+    "managedByAgent": "Gestita da un agente IA",
+    "managedByAgentHint": "Questa attività è gestita dal suo agente IA. Configura invece l’agente.",
     "runDisabled": "Questa attività è disattivata. Attivala per eseguirla.",
     "never": "Mai",
     "actions": {
@@ -298,9 +298,9 @@
     "movedToFlows": "{{formatted}} altre spostate in Flussi",
     "movedToFlows_one": "{{formatted}} altra spostata in Flussi",
     "movedToFlows_other": "{{formatted}} altre spostate in Flussi",
-    "managedByAgents": "{{formatted}} altre gestite da agenti AI",
-    "managedByAgents_one": "{{formatted}} altra gestita da un agente AI",
-    "managedByAgents_other": "{{formatted}} altre gestite da agenti AI"
+    "managedByAgents": "{{formatted}} altre gestite da agenti IA",
+    "managedByAgents_one": "{{formatted}} altra gestita da un agente IA",
+    "managedByAgents_other": "{{formatted}} altre gestite da agenti IA"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -1396,8 +1396,8 @@
     "previewTitle": "Stato",
     "statusNew": "Nuovo",
     "statusConflict": "Conflitto di nome",
-    "statusConflictPartnerWide": "Esiste a livello partner",
-    "partnerWideConflictHint": "Uno script condiviso a livello partner usa già questo nome. Qui è di sola lettura: ignoralo o rinominalo.",
+    "statusConflictPartnerWide": "Esiste a livello di partner",
+    "partnerWideConflictHint": "Uno script condiviso a livello di partner usa già questo nome. Qui è di sola lettura: ignoralo o rinominalo.",
     "modeLabel": "Quando esiste già uno script con lo stesso nome",
     "modeSkip": "Salta",
     "modeRename": "Importa con un nuovo nome",
@@ -1504,7 +1504,7 @@
     "status": {
       "proposed": "In attesa di revisione",
       "scan_rejected": "Rifiutato dalla scansione di sicurezza",
-      "review_failed": "Revisione AI non riuscita",
+      "review_failed": "Revisione IA non riuscita",
       "reviewed": "Revisionato",
       "approved": "Approvato",
       "rejected": "Rifiutato",

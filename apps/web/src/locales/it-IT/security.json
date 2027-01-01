@@ -802,7 +802,7 @@
     "mon": "Lun",
     "moveThreatsToQuarantineImmediately": "Sposta immediatamente le minacce in quarantena.",
     "notifyUserOnDetection": "Notifica l'utente al rilevamento",
-    "partnerWideTemplate": "(modello a livello di Partner)",
+    "partnerWideTemplate": "(modello a livello di partner)",
     "policyName": "Nome criterio",
     "preventUnknownRemovableMedia": "Impedisci supporti rimovibili sconosciuti.",
     "realTimeFileMonitoring": "Monitoraggio file in tempo reale",
@@ -1277,7 +1277,7 @@
       "step1BeforeLink": "L'acquisizione dei prompt UAC è attiva per impostazione predefinita. Limitala per dispositivo con un",
       "configurationPolicyLink": "Criterio di configurazione → Accesso privilegiato",
       "step1AfterLink": "collegamento funzionalità.",
-      "step2": "Prompt di elevazione, richieste admin JIT e azioni degli strumenti AI vengono accodati nella scheda Richieste.",
+      "step2": "Prompt di elevazione, richieste admin JIT e azioni degli strumenti IA vengono accodati nella scheda Richieste.",
       "step3": "Approva o nega ogni richiesta, oppure crea una regola dalla richiesta così la decisione sarà automatica la prossima volta."
     },
     "stats": {
@@ -1356,7 +1356,7 @@
     },
     "empty": {
       "title": "Nessuna richiesta di elevazione",
-      "pendingDescription": "Nulla in attesa del tuo intervento. Nuovi prompt UAC, richieste admin JIT e azioni degli strumenti AI vengono accodati qui.",
+      "pendingDescription": "Nulla in attesa del tuo intervento. Nuovi prompt UAC, richieste admin JIT e azioni degli strumenti IA vengono accodati qui.",
       "policyPrefix": "Non vedi le richieste attese? L'acquisizione UAC è controllata per dispositivo da",
       "policyLink": "Criteri di configurazione → Accesso privilegiato"
     },
@@ -1514,7 +1514,7 @@
       "verdict": "Verdetto",
       "ruleShape": "Forma regola",
       "executable": "Eseguibile",
-      "aiToolAction": "Azione strumento AI",
+      "aiToolAction": "Azione strumento IA",
       "negate": "Nega (non corrisponde)",
       "none": "— nessuno —",
       "daysNoneEveryDay": "Giorni (nessuno = ogni giorno)",
@@ -1879,7 +1879,7 @@
       "createPolicy": "Crea criterio",
       "scope": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
-      "partnerWidePolicyParenthetical": "(criterio a livello di Partner)",
+      "partnerWidePolicyParenthetical": "(criterio a livello di partner)",
       "chooseOrganization": "Scegliere l’organizzazione a cui è destinato questo criterio.",
       "thisOrganizationOnly": "Solo questa organizzazione",
       "name": "Nome",
@@ -1909,8 +1909,8 @@
     "emptyNone": "Nessun criterio ancora.",
     "empty": "Nessun criterio ancora. Creane uno per iniziare.",
     "badges": {
-      "partnerWideTitle": "Criterio a livello di Partner: scansiona dispositivi in ogni organizzazione",
-      "allOrgs": "A livello di Partner"
+      "partnerWideTitle": "Criterio a livello di partner: scansiona dispositivi in ogni organizzazione",
+      "allOrgs": "A livello di partner"
     },
     "deleteDialog": {
       "title": "Elimina criterio di scansione",
@@ -2540,7 +2540,7 @@
     },
     "badges": {
       "allOrgs": "Tutte le org",
-      "partnerWideTitle": "Baseline a livello di Partner: si applica ai dispositivi di ogni organizzazione"
+      "partnerWideTitle": "Baseline a livello di partner: si applica ai dispositivi di ogni organizzazione"
     },
     "scanAll": {
       "title": "Scansionare tutte le organizzazioni?",
@@ -2596,7 +2596,7 @@
     "ownership": {
       "scope": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
-      "partnerWideBaselineParenthetical": "(baseline a livello di Partner)",
+      "partnerWideBaselineParenthetical": "(baseline a livello di partner)",
       "thisOrganizationOnly": "Solo questa organizzazione"
     }
   },

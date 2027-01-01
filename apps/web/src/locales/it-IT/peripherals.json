@@ -97,8 +97,8 @@
       "exceptions": "Eccezioni",
       "created": "Creato"
     },
-    "partnerWideTitle": "Criterio a livello partner - applicato ai dispositivi di ogni organizzazione",
-    "allOrgs": "A livello partner",
+    "partnerWideTitle": "Criterio a livello di partner - applicato ai dispositivi di ogni organizzazione",
+    "allOrgs": "A livello di partner",
     "classFilterLabel": "Classe dispositivo",
     "actionFilterLabel": "Azione",
     "statusFilterLabel": "Stato"
@@ -112,7 +112,7 @@
     "createTitle": "Crea criterio periferiche",
     "scope": "Ambito",
     "allOrganizations": "Tutte le organizzazioni",
-    "partnerWide": "(criterio a livello partner)",
+    "partnerWide": "(criterio a livello di partner)",
     "thisOrganization": "Solo questa organizzazione",
     "appliesTo": "Si applica a",
     "targets": {

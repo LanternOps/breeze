@@ -320,7 +320,7 @@
         "description": "Lettura delle organizzazioni, lettura e scrittura dei ticket."
       },
       "ai-mcp": {
-        "label": "Client AI / MCP",
+        "label": "Client IA / MCP",
         "description": "Accesso MCP con ai:read. Aggiungi ai:write o ai:execute solo se il client ne ha bisogno."
       },
       "custom": {
@@ -1337,7 +1337,7 @@
         "linkCta": "Gestisci impostazioni ticket →"
       },
       "emailTemplates": {
-        "label": "Modelli e-mail",
+        "label": "Modelli email",
         "description": "Ticket, preventivi, fatture, inviti"
       },
       "sendingDomains": {
@@ -1840,33 +1840,33 @@
     "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?"
   },
   "emailTemplates": {
-    "title": "Modelli e-mail",
-    "description": "Personalizza le e-mail che i clienti ricevono per ticket, preventivi, fatture e inviti al portale. L'avviso di risposta non include mai il testo della risposta.",
+    "title": "Modelli email",
+    "description": "Personalizza le email che i clienti ricevono per ticket, preventivi, fatture e inviti al portale. L'avviso di risposta non include mai il testo della risposta.",
     "usingDefault": "Predefinito",
     "custom": "Personalizzato",
     "subject": "Oggetto",
     "heading": "Intestazione",
     "buttonLabel": "Etichetta pulsante",
     "html": "Corpo HTML",
-    "htmlAria": "Corpo HTML dell'e-mail",
+    "htmlAria": "Corpo HTML dell'email",
     "insert": "Inserisci:",
     "preview": "Anteprima",
     "save": "Salva modello",
     "reset": "Ripristina predefinito",
-    "saved": "Modello e-mail salvato",
-    "saveFailed": "Impossibile salvare il modello e-mail",
-    "loadFailed": "Impossibile caricare i modelli e-mail.",
+    "saved": "Modello email salvato",
+    "saveFailed": "Impossibile salvare il modello email",
+    "loadFailed": "Impossibile caricare i modelli email.",
     "back": "Torna all'elenco",
     "markupRemoved": "Parte del markup è stata rimossa: {{tags}}",
     "variables": {
       "ticket_number": "Numero ticket",
       "ticket_subject": "Oggetto del ticket",
       "requester_name": "Nome del richiedente",
-      "requester_email": "E-mail del richiedente",
+      "requester_email": "Email del richiedente",
       "org_name": "Nome dell'organizzazione",
       "partner_name": "Nome dell'azienda",
       "portal_url": "URL del portale",
-      "email_only_hint": "Avviso solo e-mail",
+      "email_only_hint": "Avviso solo email",
       "resolution_note": "Nota di risoluzione",
       "quote_number": "Numero preventivo",
       "quote_title": "Titolo della proposta",
@@ -1939,8 +1939,8 @@
       "payment_reminder": "Promemoria di pagamento",
       "payment_overdue": "Promemoria di pagamento scaduto"
     },
-    "resetConfirm": "L’oggetto, l’intestazione, l’etichetta del pulsante e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata.",
-    "resetConfirmNoButton": "L’oggetto, l’intestazione e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata."
+    "resetConfirm": "L’oggetto, l’intestazione, l’etichetta del pulsante e il testo di questa email vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata.",
+    "resetConfirmNoButton": "L’oggetto, l’intestazione e il testo di questa email vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata."
   },
   "inboundEmail": {
     "saveError": "Impossibile salvare le impostazioni email in ingresso: la sessione potrebbe richiedere una nuova verifica MFA. Riprova.",
@@ -1957,7 +1957,7 @@
     "address": "Indirizzo in ingresso",
     "localPart": "Parte locale dell'indirizzo in ingresso",
     "domainNotConfigured": "Il dominio in ingresso della piattaforma non è ancora configurato. Contatta l'amministratore.",
-    "domainNotConfiguredSelfHosted": "Non è configurato alcun dominio in ingresso della piattaforma, quindi non è possibile generare un indirizzo in ingresso. Imposta <var>TICKETS_INBOUND_DOMAIN</var> sul tuo server Breeze e riavvia l'API — vedi <docs>Configurazione da e-mail a ticket</docs>. In alternativa, collega una cassetta postale condivisa Microsoft 365 — questo percorso non richiede alcun dominio in ingresso.",
+    "domainNotConfiguredSelfHosted": "Non è configurato alcun dominio in ingresso della piattaforma, quindi non è possibile generare un indirizzo in ingresso. Imposta <var>TICKETS_INBOUND_DOMAIN</var> sul tuo server Breeze e riavvia l'API — vedi <docs>Configurazione da email a ticket</docs>. In alternativa, collega una cassetta postale condivisa Microsoft 365 — questo percorso non richiede alcun dominio in ingresso.",
     "addressViaMailbox": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta Microsoft 365 collegata qui sotto: quel percorso non richiede un dominio in ingresso.",
     "triageOrganization": "Organizzazione di triage predefinita",
     "unknownSenders": "Mittenti sconosciuti",
@@ -1973,11 +1973,11 @@
     "dropUnverified": "Scarta le email che non superano l'autenticazione del mittente (SPF/DKIM/DMARC)",
     "dropUnverifiedDescription": "Quando disattivato, le email non verificate vengono messe in quarantena per revisione. Quando attivato, vengono scartate senza avviso. Si applica a <all>tutti</all> i mittenti non verificati, inclusi i clienti mappati il cui singolo messaggio non supera il controllo.",
     "staffForwardRouting": "Assegna gli inoltri del personale al cliente del mittente originale",
-    "staffForwardRoutingDescription": "Quando un membro del personale a livello partner inoltra l'email di un cliente all'indirizzo di supporto, il nuovo ticket viene assegnato all'organizzazione associata al dominio del mittente originale anziché alla vostra. Il membro del personale deve avere accesso a quell'organizzazione. Funziona solo per gli inoltri fatti in Gmail e ricevuti da una casella Gmail collegata; non per l'indirizzo di ricezione nativo, le caselle Microsoft 365 né gli inoltri da Outlook.",
+    "staffForwardRoutingDescription": "Quando un membro del personale a livello di partner inoltra l'email di un cliente all'indirizzo di supporto, il nuovo ticket viene assegnato all'organizzazione associata al dominio del mittente originale anziché alla vostra. Il membro del personale deve avere accesso a quell'organizzazione. Funziona solo per gli inoltri fatti in Gmail e ricevuti da una casella Gmail collegata; non per l'indirizzo di ricezione nativo, le caselle Microsoft 365 né gli inoltri da Outlook.",
     "defaultAssigneeNotAssignable": "Questo utente non può essere l'assegnatario predefinito. Scegli un membro attivo del team con accesso ai ticket.",
     "enableAutoresponse": "Invia una risposta automatica di conferma per i nuovi ticket email",
-    "editEmailTemplates": "L'e-mail di conferma si modifica in Modelli e-mail.",
-    "editEmailTemplatesLink": "Modifica modelli e-mail",
+    "editEmailTemplates": "L'email di conferma si modifica in Modelli email.",
+    "editEmailTemplatesLink": "Modifica modelli email",
     "autoresponseMessage": "Messaggio di risposta automatica",
     "subject": "Oggetto",
     "subjectPlaceholder": "Abbiamo ricevuto la tua richiesta: {{ticket_subject}}",
@@ -2002,7 +2002,7 @@
     },
     "changeAddressTitle": "Cambiare l’indirizzo di ricezione?",
     "changeAddress": "Cambia indirizzo",
-    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}."
+    "changeAddressStops": "Le email inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consenso non completato",
@@ -2792,7 +2792,7 @@
     "youDefault": "Tu (predefinito)",
     "coversPartnerStaff": "Viene verificato tutto il personale del tuo partner. Le persone delle organizzazioni clienti non ne fanno parte.",
     "coversOrganization": "Vengono verificate tutte le persone della tua organizzazione.",
-    "emailReviewerWhenTheReviewStarts": "Invia un'e-mail al revisore quando inizia la revisione."
+    "emailReviewerWhenTheReviewStarts": "Invia un'email al revisore quando inizia la revisione."
   },
   "accessReviewList": {
     "noDeadline": "Nessuna scadenza",
@@ -2914,7 +2914,7 @@
     "inProgress": "In corso",
     "generateReport": "Genera report",
     "reportReviewName": "Nome della revisione",
-    "reportEmail": "E-mail",
+    "reportEmail": "Email",
     "reportReviewedAt": "Esaminato il",
     "reportSelfDecidedYes": "Sì (eccezione per amministratore unico)",
     "sending": "Invio in corso...",
@@ -2932,10 +2932,10 @@
     "reviewerNotNotified": "Il revisore non è stato avvisato di questa revisione."
   },
   "aiUsagePage": {
-    "aIUsageBudget": "Utilizzo AI",
+    "aIUsageBudget": "Utilizzo IA",
     "monitorAIAssistantUsageAndConfigureBudgetLimits": "Monitora l'utilizzo di Breeze AI e configura i limiti di budget",
     "budgetConfiguration": "Configurazione budget",
-    "aIEnabled": "AI abilitata",
+    "aIEnabled": "IA abilitata",
     "enabled": "Abilitato",
     "disabled": "Disabilitato",
     "managedByPartner": "Gestito dal partner",
@@ -2971,14 +2971,14 @@
     "status": "Stato",
     "flagged": "Segnalata",
     "created": "Creata",
-    "noAISessionsYet": "Ancora nessuna sessione AI",
+    "noAISessionsYet": "Ancora nessuna sessione IA",
     "ofLimit": "di {{limit}} di limite",
     "tokensInOut": "{{input}} in ingresso / {{output}} in uscita",
     "failedToLoadData": "Impossibile caricare i dati",
     "failedToSaveBudget": "Impossibile salvare il budget",
     "failedToSave": "Impossibile salvare",
     "eachToolRequiringApprovalBlocksUntilTheUserApprovesOrRej": "Ogni strumento che richiede approvazione resta bloccato finché l'utente non approva o rifiuta.",
-    "aIProposesAMultiStepPlanUserApprovesTheWholePlanAtOnceTh": "L'AI propone un piano in più passaggi. L'utente approva l'intero piano in una volta, poi i passaggi vengono eseguiti automaticamente.",
+    "aIProposesAMultiStepPlanUserApprovesTheWholePlanAtOnceTh": "L'IA propone un piano in più passaggi. L'utente approva l'intero piano in una volta, poi i passaggi vengono eseguiti automaticamente.",
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Gli strumenti Tier 2 vengono eseguiti automaticamente con registrazione di audit. Gli strumenti Tier 3 richiedono ancora approvazione.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Come Piano d'azione, più screenshot live tra i passaggi e un pulsante Interrompi persistente.",
     "untitled": "Senza titolo",
@@ -2989,7 +2989,7 @@
     "billedToPartnerKeyViaEndpoint": "Addebitato sulla tua chiave tramite {{name}}: l'utilizzo dell'IA va sul tuo account Anthropic, non sui crediti IA di Breeze",
     "creditsRemaining": "Crediti IA Breeze rimanenti",
     "defaultValue": "Predefinito ({{value}})",
-    "viewPartnerWideBudgets": "Budget AI del partner",
+    "viewPartnerWideBudgets": "Budget IA del partner",
     "monitorAIAssistantUsage": "Monitora l'utilizzo di Breeze AI",
     "effectiveBudget": "Budget effettivo",
     "effectiveBudgetHelp": "I limiti attualmente in vigore per questa organizzazione e dove è stato impostato ciascuno.",
@@ -3098,8 +3098,8 @@
         "actModeOrgCannotArm": "La modalità azione è attiva sulla baseline del partner; un'eccezione dell'organizzazione può solo disattivarla, mai attivarla."
       }
     },
-    "title": "Agenti AI",
-    "description": "Lavoratori AI con un nome e una policy. I partner definiscono la linea di base; le organizzazioni possono soltanto restringerla.",
+    "title": "Agenti IA",
+    "description": "Lavoratori IA con un nome e una policy. I partner definiscono la linea di base; le organizzazioni possono soltanto restringerla.",
     "empty": "Nessun agente per ora.",
     "kindHints": {
       "triage": "Analizza i nuovi avvisi e propone cosa fare.",
@@ -3570,13 +3570,13 @@
         "download": "Scarica il PDF",
         "downloadFailed": "Impossibile scaricare il PDF.",
         "delivery": {
-          "sent": "Inviato via e-mail a {{sent}} destinatari su {{total}}",
-          "refused_one": "{{count}} destinatario non ha ricevuto l’e-mail: autorizzazione al report, indirizzo mancante o rifiuto del provider.",
-          "refused_other": "{{count}} destinatari non hanno ricevuto l’e-mail: autorizzazione al report, indirizzo mancante o rifiuto del provider.",
+          "sent": "Inviato via email a {{sent}} destinatari su {{total}}",
+          "refused_one": "{{count}} destinatario non ha ricevuto l’email: autorizzazione al report, indirizzo mancante o rifiuto del provider.",
+          "refused_other": "{{count}} destinatari non hanno ricevuto l’email: autorizzazione al report, indirizzo mancante o rifiuto del provider.",
           "pending_one": "{{count}} consegna non è ancora stata inviata: verrà ritentata.",
           "pending_other": "{{count}} consegne non sono ancora state inviate: verranno ritentate.",
-          "unknown_one": "{{count}} consegna non ha potuto essere confermata: il provider e-mail non ha dato una risposta definitiva.",
-          "unknown_other": "{{count}} consegne non hanno potuto essere confermate: il provider e-mail non ha dato una risposta definitiva.",
+          "unknown_one": "{{count}} consegna non ha potuto essere confermata: il provider email non ha dato una risposta definitiva.",
+          "unknown_other": "{{count}} consegne non hanno potuto essere confermate: il provider email non ha dato una risposta definitiva.",
           "recipientsUnresolved": "La ricerca dei destinatari non è riuscita, quindi questa sintesi non è stata inviata a nessuno. Il report è stato comunque salvato."
         }
       },
@@ -5594,7 +5594,7 @@
     "scripts": {
       "legend": "Script autorizzati a essere eseguiti senza supervisione",
       "hint": "In modalità Agire, \"Esegui uno script\" viene eseguito senza approvazione solo per gli script selezionati qui. Tutto il resto resta una richiesta di approvazione.",
-      "ceilingHint": "Gli script a livello partner sono un limite: l'agente di un'organizzazione può scegliere solo da questo elenco.",
+      "ceilingHint": "Gli script a livello di partner sono un limite: l'agente di un'organizzazione può scegliere solo da questo elenco.",
       "runScriptRequired": "Aggiungi \"Esegui uno script\" in \"Cosa fa\" prima di autorizzare gli script.",
       "runScriptNotInBaseline": "La baseline del partner non consente \"Esegui uno script\" per questo tipo di agente, quindi nessuno script può essere eseguito senza supervisione.",
       "ceilingUnavailable": "Impossibile caricare la baseline del partner, quindi al momento non è possibile autorizzare script.",
@@ -5684,12 +5684,12 @@
   "apiKeyForm": {
     "devicesRead": "Dispositivi: lettura",
     "devicesWrite": "Dispositivi: scrittura",
-    "aIRead": "AI: lettura",
-    "queryDevicesAlertsAndMetricsViaAIMCP": "Interroga dispositivi, avvisi e metriche tramite AI/MCP",
-    "aIWrite": "AI: scrittura",
-    "createAutomationsAndManageAlertsViaAIMCP": "Crea automazioni e gestisci avvisi tramite AI/MCP",
-    "aIExecute": "AI: esecuzione",
-    "executeCommandsAndScriptsViaAIMCP": "Esegui comandi e script tramite AI/MCP",
+    "aIRead": "IA: lettura",
+    "queryDevicesAlertsAndMetricsViaAIMCP": "Interroga dispositivi, avvisi e metriche tramite IA/MCP",
+    "aIWrite": "IA: scrittura",
+    "createAutomationsAndManageAlertsViaAIMCP": "Crea automazioni e gestisci avvisi tramite IA/MCP",
+    "aIExecute": "IA: esecuzione",
+    "executeCommandsAndScriptsViaAIMCP": "Esegui comandi e script tramite IA/MCP",
     "aPIKeyCreated": "Chiave API creata",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "La nuova chiave API è stata creata correttamente.",
     "aPIKeyRotated": "Chiave API ruotata",
@@ -5858,9 +5858,9 @@
   },
   "catalogDistributorDrawer": {
     "importFromTDSYNNEX": "Importa da TD SYNNEX",
-    "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Cerca in EC Express per SKU o codice produttore, imposta il prezzo di vendita e aggiungilo al catalogo. L'AI compila per te un nome pulito e una descrizione tecnica.",
+    "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Cerca in EC Express per SKU o codice produttore, imposta il prezzo di vendita e aggiungilo al catalogo. L'IA compila per te un nome pulito e una descrizione tecnica.",
     "imported": "\"{{name}}\" importato nel catalogo",
-    "importedWithoutCleanup": "\"{{name}}\" importato: la pulizia AI non era disponibile, è stato mantenuto il titolo originale.",
+    "importedWithoutCleanup": "\"{{name}}\" importato: la pulizia IA non era disponibile, è stato mantenuto il titolo originale.",
     "couldNotImportTheDistributorItem": "Impossibile importare l'articolo del distributore.",
     "markupNotRead": "Non è stato possibile leggere il ricarico predefinito. Il prezzo iniziale è il prezzo di listino."
   },
@@ -6357,7 +6357,7 @@
     "ssoReauthUnavailable": "La verifica tramite il provider di identità non è temporaneamente disponibile. Riprova tra poco.",
     "ssoReauthProviderInactive": "L'accesso Single Sign-On non è più disponibile per questo account. Rivolgiti all'amministratore e riprova.",
     "ssoReauthConfigChanged": "Le impostazioni di Single Sign-On sono cambiate durante la verifica. Avvia di nuovo la verifica.",
-    "ssoReauthEmailUnverified": "Il tuo provider di identità segnala che il tuo indirizzo e-mail non è verificato. Verificalo lì, quindi riprova.",
+    "ssoReauthEmailUnverified": "Il tuo provider di identità segnala che il tuo indirizzo email non è verificato. Verificalo lì, quindi riprova.",
     "ssoReauthIdpVerifyFailed": "Breeze non è riuscito a verificare l'accesso restituito dal tuo provider di identità. Riprova. Se il problema persiste, chiedi all'amministratore di controllare i log del server.",
     "ssoReauthProofExpired": "La verifica tramite il provider di identità è scaduta. Eseguila di nuovo per completare la configurazione dell'autenticazione a più fattori.",
     "thisAccountSignsInThroughAnIdentityProviderVerifyBeforeAddingAPasskey": "Questo account accede tramite un provider di identità e non ha una password. Esegui di nuovo la verifica presso il provider prima di aggiungere una passkey.",
@@ -6501,11 +6501,11 @@
       "sso": "Single Sign-On",
       "topology": "Topologia di rete",
       "vulnerabilities": "Vulnerabilità",
-      "ai_sessions": "Sessioni AI",
-      "ai_agents": "Agenti AI",
+      "ai_sessions": "Sessioni IA",
+      "ai_agents": "Agenti IA",
       "ai_models": "Modelli di IA",
-      "ai_workspace": "Aree di lavoro isolate per l’AI",
-      "client_ai_templates": "Modelli di AI per Office",
+      "ai_workspace": "Aree di lavoro isolate per l’IA",
+      "client_ai_templates": "Modelli di AI for Office",
       "approvals": "Approvazioni",
       "variables": "Variabili",
       "pam": "Accesso privilegiato",
@@ -6521,7 +6521,7 @@
       "premium": "Usare i modelli premium",
       "cross_site_restore": "Ripristino tra siti",
       "record_approval": "Registrare l’approvazione del cliente",
-      "email_review": "Esaminare le e-mail in arrivo",
+      "email_review": "Esaminare le email in arrivo",
       "set_location": "Impostare la posizione",
       "recover_agent": "Recuperare l’agente (riavvio tramite watchdog)",
       "delete": "Eliminazione",
@@ -6692,7 +6692,7 @@
     "addAnSSOProviderToEnableSingleSignOnForYourOrganization": "Aggiungi un provider SSO per abilitare il single sign-on per la tua organizzazione.",
     "addAPartnerWideProvider": "Aggiungine uno per far accedere il tuo team.",
     "noProvidersFoundTryAdjustingYourSearchOrFilters": "Nessun provider trovato. Prova a modificare ricerca o filtri.",
-    "partnerWideProviderUsedForTechnicianLoginAcrossAllOrgani": "Provider a livello partner - usato per il login dei tecnici in tutte le organizzazioni",
+    "partnerWideProviderUsedForTechnicianLoginAcrossAllOrgani": "Provider a livello di partner - usato per il login dei tecnici in tutte le organizzazioni",
     "partner": "Partner",
     "enforced": "Imposto",
     "optional": "Opzionale",
@@ -6829,7 +6829,7 @@
     "costBasis": "Base di costo",
     "markupPercent": "Percentuale ricarico",
     "taxable": "Imponibile",
-    "cleanUpNameAmpDescriptionWithAI": "Rifinisci nome e descrizione con AI",
+    "cleanUpNameAmpDescriptionWithAI": "Rifinisci nome e descrizione con IA",
     "searchTheWebByProductNameOrSKUToRewriteTheRawDistributor": "Cerca sul web per nome prodotto o SKU per riscrivere il testo grezzo del distributore. I prezzi restano invariati.",
     "description": "Descrizione",
     "cancel": "Annulla",
@@ -7045,7 +7045,7 @@
     "label": "Etichetta",
     "responseMin": "Risposta (min)",
     "resolutionMin": "Risoluzione (min)",
-    "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Questi sono gli SLA predefiniti a livello partner. Ogni ticket usa lo SLA più specifico applicabile — una sovrascrittura per-ticket, poi la sua categoria, poi una sovrascrittura dell'organizzazione — e altrimenti usa questi valori predefiniti. Lascia un campo vuoto per usare il valore predefinito integrato (solo Urgente e Alta).",
+    "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Questi sono gli SLA predefiniti a livello di partner. Ogni ticket usa lo SLA più specifico applicabile — una sovrascrittura per-ticket, poi la sua categoria, poi una sovrascrittura dell'organizzazione — e altrimenti usa questi valori predefiniti. Lascia un campo vuoto per usare il valore predefinito integrato (solo Urgente e Alta).",
     "couldnTSavePrioritiesAndSLAsRetry": "Impossibile salvare priorità e SLA. Riprova.",
     "saving": "Salvataggio in corso…",
     "save": "Salva",
@@ -7112,7 +7112,7 @@
     "newForm": "Nuovo modulo",
     "scopeLegend": "Ambito",
     "allOrgsOption": "Tutte le organizzazioni",
-    "partnerWideHint": "(a livello partner)",
+    "partnerWideHint": "(a livello di partner)",
     "orgOnlyOption": "Solo questa organizzazione",
     "selectOrgPlaceholder": "Seleziona un'organizzazione...",
     "orgsLoadFailedNotice": "Impossibile caricare le organizzazioni, quindi non è ancora possibile creare un modulo con ambito organizzazione.",
@@ -7169,9 +7169,9 @@
     "loading": "Caricamento.",
     "loadFailed": "Impossibile caricare i moduli di raccolta.",
     "emptyState": "Non ci sono ancora moduli di raccolta. Creane uno per raccogliere dettagli strutturati sui nuovi ticket.",
-    "allOrgsTooltip": "Modulo a livello partner - disponibile per ogni organizzazione",
-    "allOrgsBadge": "A livello partner",
-    "limitedOrgsTooltip": "Modulo a livello partner limitato a organizzazioni specifiche",
+    "allOrgsTooltip": "Modulo a livello di partner - disponibile per ogni organizzazione",
+    "allOrgsBadge": "A livello di partner",
+    "limitedOrgsTooltip": "Modulo a livello di partner limitato a organizzazioni specifiche",
     "orgCount_one": "{{count}} organizzazione",
     "orgCount_other": "{{count}} organizzazioni",
     "portalBadge": "Portale",
@@ -7262,7 +7262,7 @@
   "orgAiBudgetSettings": {
     "title": "Budget e limiti IA",
     "description": "Limiti di spesa, avvisi e limiti di frequenza di Breeze AI in questa organizzazione. I campi impostati dal partner sono mostrati qui ma possono essere modificati solo nella scheda partner.",
-    "selectOrganization": "Seleziona un'organizzazione per configurare il suo budget AI."
+    "selectOrganization": "Seleziona un'organizzazione per configurare il suo budget IA."
   },
   "permissionFieldset": {
     "readOnly": "Puoi visualizzare queste impostazioni, ma non modificarle."
@@ -7587,7 +7587,7 @@
     },
     "sla": {
       "title": "Override SLA",
-      "description": "Sovrascrivi i valori predefiniti SLA a livello partner per questa organizzazione. Lascia una cella vuota per ereditare il valore predefinito del partner.",
+      "description": "Sovrascrivi i valori predefiniti SLA a livello di partner per questa organizzazione. Lascia una cella vuota per ereditare il valore predefinito del partner.",
       "priority": "Priorità",
       "response": "Risposta (min)",
       "resolution": "Risoluzione (min)",
@@ -8443,10 +8443,10 @@
     }
   },
   "inviteMail": {
-    "notSent": "E-mail non inviata",
-    "notSentHint": "L’e-mail di invito non è partita. Invia di nuovo l’invito.",
-    "pending": "Invio e-mail in corso",
-    "pendingHint": "L’e-mail di invito è in partenza o verrà ritentata a breve."
+    "notSent": "Email non inviata",
+    "notSentHint": "L’email di invito non è partita. Invia di nuovo l’invito.",
+    "pending": "Invio email in corso",
+    "pendingHint": "L’email di invito è in partenza o verrà ritentata a breve."
   },
   "userList": {
     "title": "Utenti",
@@ -8772,7 +8772,7 @@
       "retry": "Riprova"
     },
     "filters": {
-      "search": "Cerca per nome, e-mail o telefono",
+      "search": "Cerca per nome, email o telefono",
       "site": "Filtra per sito",
       "role": "Filtra per ruolo",
       "allSites": "Tutti i siti",
@@ -8802,10 +8802,10 @@
     "form": {
       "addHeading": "Nuovo contatto",
       "editHeading": "Modifica contatto",
-      "identifierRequired": "Compilate almeno uno fra nome, indirizzo e-mail, telefono o cellulare.",
+      "identifierRequired": "Compilate almeno uno fra nome, indirizzo email, telefono o cellulare.",
       "fields": {
         "name": "Nome",
-        "email": "Indirizzo e-mail",
+        "email": "Indirizzo email",
         "phone": "Telefono",
         "mobile": "Cellulare",
         "title": "Qualifica",
@@ -8849,22 +8849,22 @@
         "selectRow": "Seleziona {{name}}"
       },
       "form": {
-        "giveAccess": "Concedi accesso al portale (invia un invito a questo indirizzo e-mail)",
-        "needsEmail": "Aggiungi un indirizzo e-mail per concedere l’accesso al portale."
+        "giveAccess": "Concedi accesso al portale (invia un invito a questo indirizzo email)",
+        "needsEmail": "Aggiungi un indirizzo email per concedere l’accesso al portale."
       },
       "toasts": {
         "invited": "Invito al portale inviato",
-        "inviteEmailFailed": "Accesso al portale creato, ma non è stato possibile inviare l’e-mail di invito. Usa Reinvia invito.",
+        "inviteEmailFailed": "Accesso al portale creato, ma non è stato possibile inviare l’email di invito. Usa Reinvia invito.",
         "bulkSummary": "Accesso al portale: {{details}}",
-        "resendEmailFailed": "Non è stato possibile inviare l’e-mail di invito. Riprova più tardi con Reinvia invito."
+        "resendEmailFailed": "Non è stato possibile inviare l’email di invito. Riprova più tardi con Reinvia invito."
       },
       "outcomes": {
         "invited": "Invitati: {{count}}",
         "already_has_access": "Hanno già accesso: {{count}}",
-        "no_email": "Senza indirizzo e-mail: {{count}}",
-        "email_bound_to_other_contact": "E-mail usata da un altro contatto: {{count}}",
-        "duplicate_email_in_batch": "E-mail duplicata nella selezione: {{count}}",
-        "emailNotSent": "E-mail di invito non inviate: {{count}}"
+        "no_email": "Senza indirizzo email: {{count}}",
+        "email_bound_to_other_contact": "Email usata da un altro contatto: {{count}}",
+        "duplicate_email_in_batch": "Email duplicata nella selezione: {{count}}",
+        "emailNotSent": "Email di invito non inviate: {{count}}"
       },
       "errors": {
         "invite": "Impossibile concedere l’accesso al portale.",
@@ -8884,7 +8884,7 @@
     "title": "Importa contatti da un CSV",
     "description": "Caricate un’esportazione di contatti dal vostro precedente RMM o PSA. Ogni riga viene archiviata sotto questa organizzazione.",
     "dropzone": "Trascinate qui un file CSV oppure fate clic per sceglierlo",
-    "dropzoneHint": "Associate almeno uno fra nome, indirizzo e-mail, telefono o cellulare: senza, non c’è contatto.",
+    "dropzoneHint": "Associate almeno uno fra nome, indirizzo email, telefono o cellulare: senza, non c’è contatto.",
     "actions": {
       "close": "Chiudi",
       "preview": "Controlla {{count}} righe",
@@ -8895,13 +8895,13 @@
     "mapping": {
       "heading": "Corrispondenza delle colonne",
       "unmapped": "Non associata",
-      "identifierRequired": "Associate una colonna nome, indirizzo e-mail, telefono o cellulare per proseguire.",
-      "droppedRows_one": "{{count}} riga ignorata: nessun nome, e-mail, telefono o cellulare.",
-      "droppedRows_other": "{{count}} righe ignorate: nessun nome, e-mail, telefono o cellulare.",
+      "identifierRequired": "Associate una colonna nome, indirizzo email, telefono o cellulare per proseguire.",
+      "droppedRows_one": "{{count}} riga ignorata: nessun nome, email, telefono o cellulare.",
+      "droppedRows_other": "{{count}} righe ignorate: nessun nome, email, telefono o cellulare.",
       "tooManyRows": "Questo file mappa {{count}} righe, più delle {{max}} accettate da una singola importazione. Suddividetelo in file più piccoli.",
       "fields": {
         "name": "Nome",
-        "email": "Indirizzo e-mail",
+        "email": "Indirizzo email",
         "phone": "Telefono",
         "mobile": "Cellulare",
         "title": "Qualifica",
@@ -8946,7 +8946,7 @@
       "matchChanged": "Questa riga ora corrisponde a un altro contatto. Ricontrollate il file.",
       "matchUnconfirmed": "Spuntate la riga e importate di nuovo per confermare la corrispondenza.",
       "writeFailed": "Il database ha rifiutato la scrittura. Per questa riga non è stato salvato nulla.",
-      "noIdentifier": "Alla riga non resta né nome, né e-mail, né telefono, né cellulare.",
+      "noIdentifier": "Alla riga non resta né nome, né email, né telefono, né cellulare.",
       "invalidRole": "La riga indica un ruolo che Breeze non riconosce.",
       "siteNotInOrg": "Il sito di questa riga non appartiene a questa organizzazione."
     },
@@ -8962,14 +8962,14 @@
     "matches": "corrisponde a “{{name}}”",
     "columns": {
       "name": "Nome",
-      "email": "Indirizzo e-mail",
+      "email": "Indirizzo email",
       "site": "Sito",
       "status": "Esito"
     },
     "badges": {
       "create": "Nuovo",
       "linkMatch": "Già collegato",
-      "emailMatch": "Corrispondenza e-mail — confermare",
+      "emailMatch": "Corrispondenza email — confermare",
       "nameMatch": "Corrispondenza nome — confermare",
       "conflict": "Conflitto",
       "orgNotFound": "Organizzazione non trovata"
@@ -9882,9 +9882,9 @@
     },
     "denyDialog": {
       "title": "Rifiuta richiesta di accesso",
-      "message": "Rifiutare la richiesta di {{email}}? La persona riceve un’e-mail che indica che non è stata approvata.",
-      "bulkMessage_one": "Rifiutare {{count}} richiesta? La persona riceve un’e-mail che indica che non è stata approvata.",
-      "bulkMessage_other": "Rifiutare {{count}} richieste? Ogni persona riceve un’e-mail che indica che non è stata approvata."
+      "message": "Rifiutare la richiesta di {{email}}? La persona riceve un’email che indica che non è stata approvata.",
+      "bulkMessage_one": "Rifiutare {{count}} richiesta? La persona riceve un’email che indica che non è stata approvata.",
+      "bulkMessage_other": "Rifiutare {{count}} richieste? Ogni persona riceve un’email che indica che non è stata approvata."
     },
     "toasts": {
       "approved": "Accesso approvato per {{email}}.",

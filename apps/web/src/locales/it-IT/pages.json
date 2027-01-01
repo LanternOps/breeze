@@ -134,7 +134,7 @@
     "sensitiveData": "Dati sensibili",
     "settingsAccessReviews": "Revisioni degli accessi",
     "settingsAiAgents": "Agenti IA",
-    "settingsAiUsage": "Utilizzo AI",
+    "settingsAiUsage": "Utilizzo IA",
     "settingsAiScriptAuthoring": "Creazione di script",
     "settingsToolSources": "Fonti degli strumenti",
     "settingsApiKeys": "Chiavi API",
@@ -278,7 +278,7 @@
       },
       "connectedApps": {
         "title": "App connesse",
-        "description": "Rivedi e revoca i client AI autorizzati ad accedere al tuo tenant."
+        "description": "Rivedi e revoca i client IA autorizzati ad accedere al tuo tenant."
       },
       "integrations": {
         "description": "Collega Microsoft 365, contabilità, sicurezza, backup e altri servizi."
@@ -373,7 +373,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "App connesse",
-    "description": "Client AI autorizzati ad accedere ai dati del tuo partner tramite OAuth. Revoca l'accesso in qualsiasi momento — il token dell'app verrà rifiutato entro 10 minuti."
+    "description": "Client IA autorizzati ad accedere ai dati del tuo partner tramite OAuth. Revoca l'accesso in qualsiasi momento — il token dell'app verrà rifiutato entro 10 minuti."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Impostazioni organizzazione",
