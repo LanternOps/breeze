@@ -670,8 +670,8 @@
       "title": "Onay Gerekli",
       "approve": "Onayla",
       "reject": "Reddet",
-      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
-      "openInApprovals": "Onaylar'da aç"
+      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+      "openInApprovals": "Eylem Onayları'nda aç"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1500,7 +1500,7 @@
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
     "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz",
-    "reviewInApprovals": "Onaylar’da incele",
+    "reviewInApprovals": "Eylem Onayları’nda incele",
     "status": {
       "proposed": "İnceleme bekliyor",
       "scan_rejected": "Güvenlik taramasında reddedildi",

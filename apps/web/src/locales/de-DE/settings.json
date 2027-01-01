@@ -3123,7 +3123,7 @@
       "actUnavailable": "Für diesen Agenten noch nicht verfügbar.",
       "designerAct": "Ein",
       "designerActConsequence": "Läuft nach Zeitplan oder auf Abruf und schreibt ein Fleet Design. Ändert nie ein Gerät.",
-      "shadowApprovalNotice": "Vorschläge landen im Genehmigungsposteingang; wer einen genehmigt, führt ihn tatsächlich aus — kein Testlauf."
+      "shadowApprovalNotice": "Vorschläge landen in den Aktionsfreigaben; wer einen genehmigt, führt ihn tatsächlich aus — kein Testlauf."
     },
     "allOrgs": "Alle Organisationen",
     "allOrgsHint": "Partnerweit: gilt für jede Organisation, sofern eine Organisation die Richtlinie nicht verschärft.",
@@ -3648,7 +3648,7 @@
             "inconclusive": "Verifizierung nicht eindeutig",
             "skipped": "Verifizierung übersprungen"
           },
-          "viewApproval": "In Genehmigungen prüfen"
+          "viewApproval": "In Aktionsfreigaben prüfen"
         },
         "artifacts": {
           "title": "Von diesem Lauf erzeugte Dateien",
@@ -3707,7 +3707,7 @@
         "intents": {
           "title": "Verknüpfte Genehmigungen",
           "empty": "Keine verknüpften Genehmigungen.",
-          "viewAll": "In Genehmigungen prüfen"
+          "viewAll": "In Aktionsfreigaben prüfen"
         },
         "anomalyLink": "Offene Geräteanomalien",
         "budget": {
@@ -4185,7 +4185,7 @@
       "readOnlyNote": "Vorab genehmigte Ausführung ist in dieser Installation deaktiviert; diese Zahlen dienen nur zur Information.",
       "byOrgTruncated": "Es werden die ersten {{limit}} Organisationen nach Name angezeigt. Wählen Sie in der Organisationsauswahl eine einzelne Organisation aus, um die übrigen zu sehen.",
       "thresholdPerOrgNote": "Jede Organisation ermittelt ihren eigenen Schwellenwert für die Freigabe, daher werden die bestätigten Ausführungen hier ohne Zielwert angezeigt. Wählen Sie in der Organisationsauswahl eine einzelne Organisation aus, um deren Zielwert zu sehen.",
-      "approvalsLink": "Diesen Antrag in den Genehmigungen verfolgen",
+      "approvalsLink": "Diesen Antrag in den Aktionsfreigaben verfolgen",
       "ceilingHint": "Schlüssel auf Partnerebene sind eine Obergrenze, keine Erteilung. Der Agent jeder Organisation muss den Schlüssel gesondert erhalten — über die Freigabestufe oder durch Bearbeiten des Agenten dieser Organisation.",
       "grantOnlyHint": "Vorab autorisierte Schlüssel für den Agenten einer Organisation werden nur über das Freigabestufen-Panel von einem zweiten Genehmiger erteilt – und auch dort wieder entzogen.",
       "promote": "Hochstufen",
@@ -5515,10 +5515,10 @@
       "runsPerHourCount_other": "{{count}} Läufe pro Stunde",
       "minuteCount_one": "{{count}} Minute",
       "minuteCount_other": "{{count}} Minuten",
-      "approvers_one": "{{roles}} wird gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
-      "approvers_other": "{{roles}} werden gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
-      "approversCount_one": "{{count}} Rolle wird gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
-      "approversCount_other": "{{count}} Rollen werden gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approvers_one": "{{roles}} wird gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approvers_other": "{{roles}} werden gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approversCount_one": "{{count}} Rolle wird gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approversCount_other": "{{count}} Rollen werden gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
       "scriptGateNote": "{{list}} läuft erst unbeaufsichtigt, wenn ein Skript für diesen Agenten autorisiert ist; bis dahin wird eine Genehmigungsanfrage ausgelöst.",
       "scriptsAuthorized_one": "{{count}} Skript ist für die unbeaufsichtigte Ausführung autorisiert.",
       "scriptsAuthorized_other": "{{count}} Skripte sind für die unbeaufsichtigte Ausführung autorisiert."
@@ -9155,7 +9155,7 @@
     "productDefault": "Produktstandard ({{minutes}} Minuten)",
     "range": "Wählen Sie {{min}}-{{max}} Minuten.",
     "description": "Wie lange eine laufende Breeze AI-Runde auf die Genehmigung einer geschützten Aktion (Tier 2/3) wartet, bevor sie aufgegeben wird.",
-    "notForUnattendedNote": "Dies ist nicht für nächtliche oder unbeaufsichtigte Arbeiten gedacht — langlaufende Arbeiten durchlaufen die Genehmigungswarteschlange mit eigener Ablaufzeit.",
+    "notForUnattendedNote": "Dies ist nicht für nächtliche oder unbeaufsichtigte Arbeiten gedacht — langlaufende Arbeiten durchlaufen die Aktionsfreigaben mit eigener Ablaufzeit.",
     "modeDescription": "Wie der Breeze AI-Chat vor geschützten Aktionen nachfragt. Gilt unabhängig davon, ob ein Ausgabenlimit gesetzt ist."
   },
   "orgAiApprovalTimeout": {

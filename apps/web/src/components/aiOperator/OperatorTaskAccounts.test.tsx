@@ -115,7 +115,7 @@ describe('OperatorTaskAccounts', () => {
     render(<OperatorTaskAccounts accounts={[account('available')]} />);
     const cell = screen.getByTestId('task-account-credential-m365');
     expect(within(cell).queryByRole('link')).toBeNull();
-    expect(within(cell).getByTestId('task-account-reveal-needs-access-m365')).toHaveTextContent('AI activity feed');
+    expect(within(cell).getByTestId('task-account-reveal-needs-access-m365')).toHaveTextContent('AI governance, Approvals');
   });
 
   it('2f. a wildcard admin grant opens the feed', () => {

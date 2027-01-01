@@ -3123,7 +3123,7 @@
       "actUnavailable": "Todavía no está disponible para este agente.",
       "designerAct": "Activado",
       "designerActConsequence": "Se ejecuta según programación o bajo demanda y escribe un Fleet Design. Nunca cambia un dispositivo.",
-      "shadowApprovalNotice": "Las propuestas llegan a Aprobaciones; aprobar una la ejecuta de verdad, no es una simulación."
+      "shadowApprovalNotice": "Las propuestas llegan a Aprobaciones de acciones; aprobar una la ejecuta de verdad, no es una simulación."
     },
     "allOrgs": "Todas las organizaciones",
     "allOrgsHint": "Para todo el partner: se aplica a cada organización, salvo que una organización la restrinja.",
@@ -3648,7 +3648,7 @@
             "inconclusive": "Verificación no concluyente",
             "skipped": "Verificación omitida"
           },
-          "viewApproval": "Revisar en Aprobaciones"
+          "viewApproval": "Revisar en Aprobaciones de acciones"
         },
         "artifacts": {
           "title": "Archivos generados por esta ejecución",
@@ -3707,7 +3707,7 @@
         "intents": {
           "title": "Aprobaciones vinculadas",
           "empty": "No hay aprobaciones vinculadas.",
-          "viewAll": "Revisar en Aprobaciones"
+          "viewAll": "Revisar en Aprobaciones de acciones"
         },
         "anomalyLink": "Anomalías del dispositivo abierto",
         "budget": {
@@ -4185,7 +4185,7 @@
       "readOnlyNote": "La ejecución preautorizada está desactivada en esta instalación; estas cifras son solo informativas.",
       "byOrgTruncated": "Se muestran las primeras {{limit}} organizaciones por nombre. Elige una sola organización en el selector de organizaciones para ver el resto.",
       "thresholdPerOrgNote": "Cada organización resuelve su propio umbral de promoción, por eso aquí las ejecuciones verificadas se muestran sin objetivo. Elige una sola organización en el selector de organizaciones para ver su objetivo.",
-      "approvalsLink": "Seguir esta solicitud en Aprobaciones",
+      "approvalsLink": "Seguir esta solicitud en Aprobaciones de acciones",
       "ceilingHint": "Las claves del nivel de socio son un techo, no una concesión. El agente de cada organización debe recibir la clave por separado: mediante la graduación o editando el agente de esa organización.",
       "grantOnlyHint": "Las claves preautorizadas de un agente de organización solo se conceden a través del panel de graduación por un segundo aprobador, y también se revocan allí.",
       "promote": "Promover",
@@ -5515,10 +5515,10 @@
       "runsPerHourCount_other": "{{count}} ejecuciones por hora",
       "minuteCount_one": "{{count}} minuto",
       "minuteCount_other": "{{count}} minutos",
-      "approvers_one": "Se consulta a {{roles}}, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
-      "approvers_other": "Se consulta a {{roles}}, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
-      "approversCount_one": "Se consulta a {{count}} rol, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
-      "approversCount_other": "Se consulta a {{count}} roles, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approvers_one": "Se consulta a {{roles}}, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approvers_other": "Se consulta a {{roles}}, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approversCount_one": "Se consulta a {{count}} rol, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approversCount_other": "Se consulta a {{count}} roles, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
       "scriptGateNote": "{{list}} solo se ejecutará sin supervisión cuando se autorice un script para este agente; hasta entonces genera una solicitud de aprobación.",
       "scriptsAuthorized_one": "{{count}} script está autorizado para ejecutarse sin supervisión.",
       "scriptsAuthorized_other": "{{count}} scripts están autorizados para ejecutarse sin supervisión."
@@ -9155,7 +9155,7 @@
     "productDefault": "Predeterminado del producto ({{minutes}} minutos)",
     "range": "Elija entre {{min}} y {{max}} minutos.",
     "description": "Cuánto tiempo espera un turno activo de Breeze AI a que alguien apruebe una acción restringida (Tier 2/3) antes de desistir.",
-    "notForUnattendedNote": "Esto no es para trabajo nocturno o desatendido: el trabajo de larga duración pasa por la cola de aprobaciones, que tiene su propio vencimiento.",
+    "notForUnattendedNote": "Esto no es para trabajo nocturno o desatendido: el trabajo de larga duración pasa por Aprobaciones de acciones, que tiene su propio vencimiento.",
     "modeDescription": "Cómo el chat de Breeze AI pide confirmación antes de ejecutar acciones protegidas. Se aplica haya o no un límite de gasto."
   },
   "orgAiApprovalTimeout": {

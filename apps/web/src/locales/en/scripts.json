@@ -670,8 +670,8 @@
       "title": "Approval Required",
       "approve": "Approve",
       "reject": "Deny",
-      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
-      "openInApprovals": "Open in Approvals"
+      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Action approvals page.",
+      "openInApprovals": "Open in Action approvals"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1500,7 +1500,7 @@
     "noDevices": "No target device that you can see.",
     "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
     "deviceUnnamed": "Device without a name",
-    "reviewInApprovals": "Review in Approvals",
+    "reviewInApprovals": "Review in Action approvals",
     "status": {
       "proposed": "Awaiting review",
       "scan_rejected": "Rejected by the security scan",

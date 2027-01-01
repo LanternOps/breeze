@@ -95,6 +95,9 @@ beforeEach(() => {
   authenticatorMock.getApprovalAssertion.mockResolvedValue(PROOF);
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox — single-card approve honours the row approvalScope', () => {
   it('approves a supervised row with a plain click, without starting the passkey challenge', async () => {
     renderInbox([row('supervised')]);

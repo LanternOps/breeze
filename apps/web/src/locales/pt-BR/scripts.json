@@ -670,8 +670,8 @@
       "title": "Aprovação obrigatória",
       "approve": "Aprovar",
       "reject": "Negar",
-      "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações.",
-      "openInApprovals": "Abrir em Aprovações"
+      "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações de ações.",
+      "openInApprovals": "Abrir em Aprovações de ações"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1500,7 +1500,7 @@
     "noDevices": "Nenhum dispositivo alvo que você possa ver.",
     "visibleDevicesOnly": "Aqui e em Execuções aparecem apenas os dispositivos alvo que você pode ver. Pode haver outros.",
     "deviceUnnamed": "Dispositivo sem nome",
-    "reviewInApprovals": "Revisar em Aprovações",
+    "reviewInApprovals": "Revisar em Aprovações de ações",
     "status": {
       "proposed": "Aguardando revisão",
       "scan_rejected": "Rejeitado pela verificação de segurança",

@@ -12,7 +12,7 @@
   "requestedBy": "Requested by {{client}}",
   "proposedByAgent": "Proposed by {{agent}} (AI agent)",
   "proposedByAgentExecuteNotice": "Approving this runs it now — not a dry run, even in shadow mode.",
-  "targetDevice": "Target device: {{hostname}}",
+  "targetDevice": "Target device: <device/>",
   "removalDevices": {
     "heading_one": "{{count}} device in {{org}}:",
     "heading_other": "{{count}} devices in {{org}}:",
@@ -115,7 +115,7 @@
     "codeUnavailable": "Codes can't be checked right now. Try again in a moment.",
     "codeNotPermitted": "Your organization doesn't allow authenticator codes for this. Sign out and sign in again with your second factor, then approve.",
     "reauthRequired": "This is a critical request. Confirm it's you with your password or a code from your authenticator app, then approve again.",
-    "reauthElsewhere": "This is a critical request. Approve it from the Approvals page, where you can confirm your password or a code from your authenticator app.",
+    "reauthElsewhere": "This is a critical request. Approve it from the Action approvals page, where you can confirm your password or a code from your authenticator app.",
     "passwordRejected": "That password was not accepted. Check it and try again.",
     "passwordThrottled": "Too many password attempts. Wait a few minutes and try again.",
     "passwordUnavailable": "Your password can't be checked right now. Try again in a moment.",

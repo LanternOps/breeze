@@ -3123,7 +3123,7 @@
       "actUnavailable": "Ainda não está disponível para este agente.",
       "designerAct": "Ligado",
       "designerActConsequence": "Executa por agendamento ou sob demanda e escreve um Fleet Design. Nunca altera um dispositivo.",
-      "shadowApprovalNotice": "As propostas chegam em Aprovações; aprovar uma delas a executa de verdade, não é uma simulação."
+      "shadowApprovalNotice": "As propostas chegam em Aprovações de ações; aprovar uma delas a executa de verdade, não é uma simulação."
     },
     "allOrgs": "Todas as organizações",
     "allOrgsHint": "Em todo o parceiro: vale para cada organização, a menos que uma organização a restrinja.",
@@ -3648,7 +3648,7 @@
             "inconclusive": "Verificação inconclusiva",
             "skipped": "Verificação ignorada"
           },
-          "viewApproval": "Revisar em Aprovações"
+          "viewApproval": "Revisar em Aprovações de ações"
         },
         "artifacts": {
           "title": "Arquivos gerados por esta execução",
@@ -3707,7 +3707,7 @@
         "intents": {
           "title": "Aprovações vinculadas",
           "empty": "Nenhuma aprovação vinculada.",
-          "viewAll": "Revisar em Aprovações"
+          "viewAll": "Revisar em Aprovações de ações"
         },
         "anomalyLink": "Abrir anomalias do dispositivo",
         "budget": {
@@ -4185,7 +4185,7 @@
       "readOnlyNote": "A execução pré-autorizada está desligada nesta instalação; estes números são apenas informativos.",
       "byOrgTruncated": "Mostrando as {{limit}} primeiras organizações por nome. Escolha uma única organização no seletor de organizações para ver as demais.",
       "thresholdPerOrgNote": "Cada organização resolve o próprio limite de promoção, por isso as execuções verificadas aparecem aqui sem uma meta. Escolha uma única organização no seletor de organizações para ver a meta dela.",
-      "approvalsLink": "Acompanhar esta solicitação em Aprovações",
+      "approvalsLink": "Acompanhar esta solicitação em Aprovações de ações",
       "ceilingHint": "As chaves no nível do parceiro são um teto, não uma concessão. O agente de cada organização precisa receber a chave separadamente — pela graduação ou editando o agente daquela organização.",
       "grantOnlyHint": "As chaves pré-autorizadas de um agente de organização só são concedidas pelo painel de graduação por um segundo aprovador, e também são revogadas ali.",
       "promote": "Promover",
@@ -5515,10 +5515,10 @@
       "runsPerHourCount_other": "{{count}} execuções por hora",
       "minuteCount_one": "{{count}} minuto",
       "minuteCount_other": "{{count}} minutos",
-      "approvers_one": "{{roles}} é consultada, por Aprovações, chat e push no celular. A primeira decisão prevalece.",
-      "approvers_other": "{{roles}} são consultadas, por Aprovações, chat e push no celular. A primeira decisão prevalece.",
-      "approversCount_one": "{{count}} função é consultada, por Aprovações, chat e push no celular. A primeira decisão prevalece.",
-      "approversCount_other": "{{count}} funções são consultadas, por Aprovações, chat e push no celular. A primeira decisão prevalece.",
+      "approvers_one": "{{roles}} é consultada, por Aprovações de ações, chat e push no celular. A primeira decisão prevalece.",
+      "approvers_other": "{{roles}} são consultadas, por Aprovações de ações, chat e push no celular. A primeira decisão prevalece.",
+      "approversCount_one": "{{count}} função é consultada, por Aprovações de ações, chat e push no celular. A primeira decisão prevalece.",
+      "approversCount_other": "{{count}} funções são consultadas, por Aprovações de ações, chat e push no celular. A primeira decisão prevalece.",
       "scriptGateNote": "{{list}} só será executado sem supervisão depois que um script for autorizado para este agente; até lá, gera uma solicitação de aprovação.",
       "scriptsAuthorized_one": "{{count}} script está autorizado a executar sem supervisão.",
       "scriptsAuthorized_other": "{{count}} scripts estão autorizados a executar sem supervisão."
@@ -9155,7 +9155,7 @@
     "productDefault": "Padrão do produto ({{minutes}} minutos)",
     "range": "Escolha entre {{min}} e {{max}} minutos.",
     "description": "Por quanto tempo uma conversa em andamento com o Breeze AI aguarda que alguém aprove uma ação restrita (Tier 2/3) antes de desistir.",
-    "notForUnattendedNote": "Isso não é para trabalho noturno ou não supervisionado — o trabalho de longa duração passa pela fila de aprovações, que tem seu próprio vencimento.",
+    "notForUnattendedNote": "Isso não é para trabalho noturno ou não supervisionado — o trabalho de longa duração passa por Aprovações de ações, que tem seu próprio vencimento.",
     "modeDescription": "Como o chat do Breeze AI pede confirmação antes de executar ações protegidas. Aplica-se haja ou não um limite de gasto."
   },
   "orgAiApprovalTimeout": {

@@ -470,7 +470,7 @@
     "feedbackFailed": "Échec de l'enregistrement du retour",
     "feedbackBy": "Avis donné par {{name}}",
     "hideNoise": "Masquer le bruit signalé par l'IA",
-    "suggestionPending": "L'IA a suggéré une action — à consulter dans Approbations",
+    "suggestionPending": "L'IA a suggéré une action — à consulter dans Approbations d'actions",
     "none": "Aucun verdict de l'IA pour le moment"
   },
   "alertsPage": {

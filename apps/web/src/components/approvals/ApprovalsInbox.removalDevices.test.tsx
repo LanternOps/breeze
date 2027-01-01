@@ -61,6 +61,9 @@ beforeEach(() => {
   }) as unknown as typeof fetchWithAuth);
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox: the devices of an assistant removal (#14795)', () => {
   it('names one device with its organization', async () => {
     rows = [removal('r1', { orgName: 'Acme Dental', devices: devices(1), total: 1, notViewable: 0, notFound: 0 })];

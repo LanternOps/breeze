@@ -223,7 +223,7 @@ Every mutating operation carries one outcome badge, for the agent's current mode
 
 | Badge | Meaning |
 |---|---|
-| **Approval request** | Tier 3. Recorded as a proposal; a technician decides in Approvals. |
+| **Approval request** | Tier 3. Recorded as a proposal; a technician decides in Action approvals. |
 | **Logged proposal** | Tier 2. Recorded in the run's outcome and never executed. |
 | **Executes unattended** | Act mode only, and only for the fixed, act-eligible operations described in [Act mode](#act-mode). **Run a script** is the one exception: it stays an approval request until at least one script is authorized for the agent (the **Scripts allowed to run unattended** list on the Safety step / edit drawer — a partner row's list is the ceiling, an organization's agent picks a subset of it), and the picker and review card say so rather than promising an unattended run. |
 
@@ -264,7 +264,7 @@ A triage agent can classify an alert without opening a full run. The verdict app
 
 Each verdict shows a confidence percentage and the agent's reasoning. Use **Hide AI-flagged noise** on the alert list to filter out the ones the agent judged non-actionable — the alerts are suppressed from your view, never deleted.
 
-Verdicts are advisory. If the agent thinks an action is warranted it does not take it: the alert shows **AI suggested an action — review in Approvals** and the proposal waits for a person.
+Verdicts are advisory. If the agent thinks an action is warranted it does not take it: the alert shows **AI suggested an action — review in Action approvals** and the proposal waits for a person.
 
 Thumbs-up and thumbs-down buttons on a verdict record whether it was useful. One person's feedback per verdict is kept.
 

@@ -15,7 +15,7 @@
     "title": "Aprovação necessária",
     "pendingApproverTitle": "Aguardando um aprovador",
     "selfApproveTitle": "Sua aprovação é necessária",
-    "pendingApproverDescription": "Esta ação precisa de aprovação na área de Aprovações ou no aplicativo móvel do Breeze.",
+    "pendingApproverDescription": "Esta ação precisa de aprovação na página Aprovações de ações ou no aplicativo móvel do Breeze.",
     "askReason": {
       "standing_instruction": "Perguntando porque uma instrução permanente abrange um dispositivo desta solicitação",
       "chat_paused": "Perguntando porque este chat está pausado",
@@ -81,9 +81,9 @@
     "expired": "Esta solicitação expirou antes de ser decidida.",
     "notSoleApprover": "Agora é necessário outro aprovador — você não pode mais aprovar a sua própria solicitação.",
     "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a sites específicos — outro aprovador precisa decidir esta solicitação.",
-    "mfaRequired": "Aprovar esta ação exige um segundo fator. Saia e entre novamente com o seu segundo fator, ou aprove na página Aprovações com um código do seu app autenticador.",
-    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações.",
-    "openInApprovals": "Abrir em Aprovações",
+    "mfaRequired": "Aprovar esta ação exige um segundo fator. Saia e entre novamente com o seu segundo fator, ou aprove na página Aprovações de ações com um código do seu app autenticador.",
+    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações de ações.",
+    "openInApprovals": "Abrir em Aprovações de ações",
     "codeRejected": "Esse código não foi aceito. Cada código funciona uma única vez; aguarde o próximo código do seu app autenticador e tente novamente.",
     "partnerApproverRequired": "Esta ação é do próprio parceiro, portanto alguém do parceiro precisa aprová-la, e não a organização a que ela se refere.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
@@ -233,7 +233,7 @@
     "stepCount_other": "{{count}} etapas",
     "approveAll": "Aprovar tudo",
     "reject": "Negar",
-    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar este plano. Ele continua pendente: aprove-o na página Aprovações."
+    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar este plano. Ele continua pendente: aprove-o na página Aprovações de ações."
   },
   "aiToolCallCard": {
     "running": "Executando...",
@@ -692,7 +692,7 @@
       "pending_one": "{{count}} etapa aguarda sua aprovação",
       "pending_other": "{{count}} etapas aguardam sua aprovação",
       "waiting": "Há etapas aguardando sua aprovação",
-      "review": "Revisar em Aprovações"
+      "review": "Revisar em Aprovações de ações"
     },
     "stepApprovals": {
       "title": "Aguardando sua aprovação",
