@@ -572,6 +572,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/networkIsolation.ts': { tools: ['execute_containment', 'release_containment'] },
   'agents/isolationVerify.ts': { exempt: 'agent_transport' },
   'devices/forceReboot.ts': { exempt: 'human_only_force_reboot', note: 'Force reboot now: closes running apps; step-up bound to one device.' },
+  'devices/cancelRestart.ts': { exempt: 'internal_plumbing', note: 'Cancel restart beside the restart badge of the device page (#12848); no AI tool in this change.' },
   'devices/brokenInstalls.ts': { exempt: 'human_only_package_repair', note: 'Broken installs list, Repair, Re-check and Dismiss (#14131); Repair and Re-check require MFA. No AI tool by design (#14129 spec §12); broken installs reach the AI later only as patch-agent read evidence.' },
   'devices/oemUpdates.ts': { exempt: 'human_only_oem_updates', note: 'Run vendor updates (BIOS, firmware, drivers through the maker\'s tool) plus its status and history reads; no AI tool in v1 (#11065 Decision 9).' },
   'oemUpdates/fleet.ts': { exempt: 'human_only_oem_updates', note: 'Vendor updates fleet read: counts and the device list behind the Patches tab. Read-only; no AI tool in v1 (#11065 Decision 9).' },

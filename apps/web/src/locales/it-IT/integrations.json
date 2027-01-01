@@ -328,6 +328,7 @@
       "verification_failed": "Verifica non riuscita",
       "destination_access_denied": "La destinazione ha rifiutato l’accesso",
       "destination_not_found": "Destinazione non trovata",
+      "destination_refusing": "La destinazione ha rifiutato l’accesso o non è stata trovata",
       "destination_failing": "La destinazione non funziona",
       "unknown": "Richiede attenzione"
     }

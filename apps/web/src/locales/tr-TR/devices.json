@@ -180,6 +180,10 @@
         "label": "Saat düzeltmesi reddedildi",
         "hint": "Saat sapması Windows’un kendiliğinden düzeltemeyeceği kadar büyük; yeniden eşitleyin veya el ile düzeltin."
       },
+      "clock_offset": {
+        "label": "Cihazın saati yanlış",
+        "hint": "Saat, Breeze sunucusundan {offset} farklı (+ ileri, - geri). {device} üzerindeki tarih ve saati kontrol edin, sonra yeniden eşitleyin."
+      },
       "timezone_mismatch": {
         "label": "Saat dilimi beklenenden farklı",
         "hint": "Saat dilimi {actual}, beklenen {expected} ({site or policy} kaynağından)."
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "{{org}} cihazını görüntülüyorsunuz",
       "switch": "{{org}} kuruluşuna geç"
+    },
+    "cancelRestart": {
+      "action": "Yeniden başlatmayı iptal et",
+      "keep": "Kalsın",
+      "title": "Planlanan yeniden başlatma iptal edilsin mi?",
+      "message": "{{device}} cihazının {{time}} zamanındaki yeniden başlatması yapılmayacak. Yeniden başlatma gerektiren güncellemeler beklemeye devam eder ve Breeze daha sonra, örneğin bir sonraki yama çalıştırmasından sonra, yenisini planlayabilir.",
+      "sent": "{{device}} cihazına yeniden başlatmayı iptal etmesi söylendi. İşaret, cihazın bir sonraki raporuyla kalkar.",
+      "offline": "Cihaz çevrimiçi değil, bu yüzden yeniden başlatma şimdi iptal edilemez.",
+      "error": "Yeniden başlatma iptal edilemedi"
     }
   },
   "deviceEdrPanel": {

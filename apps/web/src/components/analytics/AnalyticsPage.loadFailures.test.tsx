@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { i18n, loadLocale } from '../../lib/i18n';
 import AnalyticsPage from './AnalyticsPage';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -134,13 +135,24 @@ describe('AnalyticsPage load failures', () => {
     expect(card.textContent).not.toMatch(/0 warnings/i);
     expect(card.closest('a[href="/alerts"]')).toBeNull();
   });
+  it('names what could not be loaded in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      routeFetch({ '/alerts/summary': () => unparseableResponse() });
+      render(<AnalyticsPage />);
+      expect(await screen.findByText(/: Warnungen$/)).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
   it('reports a 200 with an unparseable body instead of rendering it as an empty card', async () => {
     routeFetch({ '/alerts/summary': () => unparseableResponse() });
 
     render(<AnalyticsPage />);
     await waitForLoadedPage();
 
-    expect(screen.getByText('Unable to load: alerts')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Alerts')).toBeInTheDocument();
   });
 
   it.each([
@@ -166,7 +178,7 @@ describe('AnalyticsPage load failures', () => {
     render(<AnalyticsPage />);
     await waitForLoadedPage();
     expect(screen.getByTestId('analytics-os-error')).toHaveTextContent('Access denied');
-    expect(screen.getByText('Unable to load: os')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Operating systems')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
@@ -197,7 +209,7 @@ describe('AnalyticsPage load failures', () => {
 
     // An empty `deviceIds` is indistinguishable from "no devices selected" in
     // the explorer, so the failure has to reach the banner.
-    expect(screen.getByText('Unable to load: devices')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Devices')).toBeInTheDocument();
   });
 
   it('keeps the figure from the SLA listing when the live compliance call fails', async () => {
@@ -228,7 +240,7 @@ describe('AnalyticsPage load failures', () => {
 
     // Neither source produced a figure. That is a load failure, not the
     // "no SLA configured" empty state.
-    expect(screen.getByText('Unable to load: sla')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Service levels')).toBeInTheDocument();
 
     // The failure is surfaced by the banner; no placeholder SLA card is shown (#9650).
     openSlaTab();

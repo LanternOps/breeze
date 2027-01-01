@@ -666,3 +666,78 @@ describe('2026-10-04-100000-ticket-requester-contact.sql', () => {
     expect(row.requesterContactId).toBeNull();
   });
 });
+
+describe('a known contact whose domain is not mapped (#15065)', () => {
+  const from = () => `jane-${uniqueSuffix()}@freemail.test`;
+  const addOrg = async (status: 'active' | 'suspended' = 'active') => {
+    const org = await createOrganization({ partnerId: fx.partnerId });
+    seeded.orgIds.push(org.id);
+    if (status !== 'active') await admin().update(organizations).set({ status }).where(eq(organizations.id, org.id));
+    return org.id;
+  };
+  const outcome = async () => {
+    const [row] = await admin().select({ status: ticketEmailInbound.parseStatus, error: ticketEmailInbound.error, ticketId: ticketEmailInbound.ticketId })
+      .from(ticketEmailInbound).where(eq(ticketEmailInbound.partnerId, fx.partnerId));
+    return row;
+  };
+
+  it('files the mail in the org of the contact, linked to that contact, whatever the case of the address', async () => {
+    const address = from();
+    const [contact] = await admin().insert(contacts).values({ orgId: fx.orgId, email: address.toUpperCase(), name: 'Jane', createdVia: 'staff' }).returning();
+    await ingest(address);
+    const rows = await orgTickets();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].requesterContactId).toBe(contact.id);
+    expect(await orgContacts()).toHaveLength(1);
+    expect(await outcome()).toMatchObject({ status: 'created', ticketId: rows[0].id, error: null });
+    expect(autoresponseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('two contacts of one org share the address: the ticket names neither', async () => {
+    const address = from();
+    await admin().insert(contacts).values([{ orgId: fx.orgId, email: address, name: 'One' }, { orgId: fx.orgId, email: address, name: 'Two' }]);
+    await ingest(address);
+    const rows = await orgTickets();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].requesterContactId).toBeNull();
+    expect((await outcome()).error).toContain('several contacts share');
+  });
+
+  it.each(['active', 'suspended'] as const)('an address known in a second org (%s) stays in the queue', async (status) => {
+    const address = from();
+    await admin().insert(contacts).values([{ orgId: fx.orgId, email: address }, { orgId: await addOrg(status), email: address }]);
+    await ingest(address);
+    expect(await orgTickets()).toHaveLength(0);
+    expect(await outcome()).toMatchObject({ status: 'quarantined', ticketId: null });
+  });
+
+  it('a contact of a suspended org, or of another partner, decides nothing', async () => {
+    const address = from();
+    const other = await createPartner();
+    const foreign = await createOrganization({ partnerId: other.id });
+    seeded.partnerIds.push(other.id);
+    seeded.orgIds.push(foreign.id);
+    await admin().insert(contacts).values([{ orgId: await addOrg('suspended'), email: address }, { orgId: foreign.id, email: address }]);
+    await ingest(address);
+    expect(await outcome()).toMatchObject({ status: 'quarantined', ticketId: null });
+  });
+
+  it('a contact of another partner does not make the address ambiguous', async () => {
+    const address = from();
+    const other = await createPartner();
+    const foreign = await createOrganization({ partnerId: other.id });
+    seeded.partnerIds.push(other.id);
+    seeded.orgIds.push(foreign.id);
+    await admin().insert(contacts).values([{ orgId: fx.orgId, email: address }, { orgId: foreign.id, email: address }]);
+    await ingest(address);
+    expect(await orgTickets()).toHaveLength(1);
+  });
+
+  it('mail that fails sender authentication stays in the queue', async () => {
+    const address = from();
+    await admin().insert(contacts).values({ orgId: fx.orgId, email: address });
+    await ingest(address, { senderAuth: { spf: 'fail', dkim: 'fail', dmarc: 'fail', verified: false } });
+    expect(await orgTickets()).toHaveLength(0);
+    expect((await outcome()).status).toBe('quarantined');
+  });
+});

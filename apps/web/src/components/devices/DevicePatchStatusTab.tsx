@@ -66,8 +66,8 @@ type PatchItem = {
   requiresReboot?: boolean;
   isDownloaded?: boolean;
   approvalStatus?: string;
-  // #7625: the ring-aware verdict the scheduled patch job would reach. Display
-  // only — the per-row Install action still keys off approvalStatus (manual).
+  // #7625: the ring-aware verdict the scheduled patch job would reach. Install
+  // takes a patch it auto-approves as well as one approved by hand.
   effectiveApproval?: DevicePatchEffectiveApproval | null;
   scope?: 'machine' | 'user' | null;
   // #4223 deployment axis: the latest install attempt on this device failed.
@@ -370,7 +370,8 @@ function isPatchApprovedForInstall(patch: PatchItem): boolean {
   // The API sends approvalStatus for current device-patch payloads. Older or
   // test-only payloads without the field are treated as installable to preserve
   // existing behavior.
-  return patch.approvalStatus == null || patch.approvalStatus === 'approved';
+  // A patch the device's update ring approves now needs no approval by hand (#15180).
+  return patch.approvalStatus == null || patch.approvalStatus === 'approved' || patch.effectiveApproval?.state === 'auto_approved';
 }
 
 const APPROVAL_BADGE_CLASS = {
@@ -1201,10 +1202,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const installTitleFor = (patch: PatchItem, patchName: string, isApproved: boolean): string => {
     if (isUserScopedPatch(patch)) return t('devicePatchStatusTab.installPatchUserScopeTitle', { name: patchName });
     if (isApproved) return t('devicePatchStatusTab.installPatchTitle', { name: patchName });
-    // The ring handles it on schedule; installing it NOW still needs a manual
-    // approval (the install endpoint's gate is manual-only).
-    const state = patch.effectiveApproval?.state;
-    if (state === 'auto_approved' || (state === 'deferred' && patch.effectiveApproval?.reason !== 'deferred_by_decision')) {
+    // The ring approves it when its deferral window ends; installing it before
+    // that needs a manual approval.
+    if (patch.effectiveApproval?.state === 'deferred' && patch.effectiveApproval.reason !== 'deferred_by_decision') {
       return t('devicePatchStatusTab.installPatchRingManagedTitle', {
         name: patchName,
         ring: approvalRingName ?? t('devicePatchStatusTab.approval.unnamedRing'),

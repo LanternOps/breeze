@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",
-      "ringCreated": "Anel de atualização criado",
+      "ringCreatedNoPolicy": "Anel de atualização criado. Ele não instala nada até que uma política de configuração o use como anel de aprovação.",
       "ringDeleted": "Anel de atualização excluído",
       "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação.",
       "bulkApproved_one": "{{count}} patch aprovado",
@@ -672,6 +672,10 @@
     "allRings": "Todos os anéis",
     "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)",
     "unknownRing": "Anel selecionado (nome não carregado)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Nenhuma política usa este anel, portanto ele não instala nada.",
+    "link": "Escolher uma política"
   },
   "updateRingForm": {
     "discardChanges": {

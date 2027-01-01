@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",
-      "ringCreated": "Updatering erstellt",
+      "ringCreatedNoPolicy": "Updatering erstellt. Er installiert nichts, bis eine Konfigurationsrichtlinie ihn als Genehmigungsring verwendet.",
       "ringDeleted": "Updatering gelöscht",
       "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus.",
       "bulkApproved_one": "{{count}} Patch freigegeben",
@@ -672,6 +672,10 @@
     "allRings": "Alle Ringe",
     "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)",
     "unknownRing": "Ausgewählter Ring (Name nicht geladen)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Keine Richtlinie verwendet diesen Ring, daher installiert er nichts.",
+    "link": "Richtlinie auswählen"
   },
   "updateRingForm": {
     "discardChanges": {

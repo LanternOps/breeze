@@ -23,6 +23,7 @@
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
+import { uuidIsOneOf } from '../db/sqlValues';
 import { patchApprovals } from '../db/schema';
 
 export interface ManualDecisionRow {
@@ -208,7 +209,7 @@ export function selectManualDecisionRows(partnerId: string, patchIds: string[]) 
     .where(
       and(
         eq(patchApprovals.partnerId, partnerId),
-        inArray(patchApprovals.patchId, patchIds),
+        uuidIsOneOf(patchApprovals.patchId, patchIds),
         inArray(patchApprovals.status, ['approved', 'rejected', 'deferred']),
       ),
     );

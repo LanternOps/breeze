@@ -282,5 +282,5 @@ export const AGENT_HUMAN_ONLY_ACTIONS: ReadonlyMap<string, string> = new Map<str
   ['manage_accounting_sync:link_mapping', 'Linking a mapping overwrites the accounting provider\'s customer or item with Breeze\'s values; a person decides it.'],
   ['manage_accounting_sync:unlink_mapping', 'Accounting mappings decide which books record each customer and item; a person decides them.'],
   ['manage_accounting_sync:sync_mapping', 'A sync overwrites the accounting provider\'s customer or item with Breeze\'s values; a person decides it.'],
-  ['manage_audit_baselines:request_apply', 'An apply request is the input to a second person\'s approval that pushes audit policy to up to 500 devices; its requester must be a person, who then cannot approve it.'],
+  ['manage_audit_baselines:request_apply', 'An apply request is the input to a person\'s approval that pushes audit policy to up to 500 devices; its requester must be a person.'],
 ]);

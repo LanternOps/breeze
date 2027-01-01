@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",
-      "ringCreated": "Güncelleme halkası oluşturuldu",
+      "ringCreatedNoPolicy": "Güncelleme halkası oluşturuldu. Bir yapılandırma ilkesi onu onay halkası olarak kullanana kadar hiçbir şey yüklemez.",
       "ringDeleted": "Güncelleme halkası silindi",
       "chooseDevicesForInstall": "Bu yükleme için cihazları seçin.",
       "bulkApproved_one": "{{count}} yama onaylandı",
@@ -672,6 +672,10 @@
     "allRings": "Tüm Yüzükler",
     "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)",
     "unknownRing": "Seçili halka (adı yüklenemedi)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Bu halkayı kullanan bir ilke yok, bu yüzden hiçbir şey yüklemez.",
+    "link": "İlke seç"
   },
   "updateRingForm": {
     "discardChanges": {

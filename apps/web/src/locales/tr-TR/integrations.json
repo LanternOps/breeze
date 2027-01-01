@@ -328,6 +328,7 @@
       "verification_failed": "Doğrulama başarısız",
       "destination_access_denied": "Hedef erişimi reddetti",
       "destination_not_found": "Hedef bulunamadı",
+      "destination_refusing": "Hedef erişimi reddetti veya bulunamadı",
       "destination_failing": "Hedef başarısız oluyor",
       "unknown": "İlgilenilmesi gerekiyor"
     }

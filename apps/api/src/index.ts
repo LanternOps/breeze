@@ -430,6 +430,7 @@ import { startRegularMsiCacheWarmer } from './services/installerBuilder';
 import * as dbModule from './db';
 import { webhookDeliveries } from './db/schema';
 import { resolveFallbackOrgId } from './services/auditFallbackOrg';
+import { READ_ONLY_POST_PATHS } from './services/auditFallbackReadPosts';
 import { ne, sql } from 'drizzle-orm';
 import { envInt } from './utils/envInt';
 import { registerAllEffectProbes } from './services/aiOperator/effectProbes/bootstrap';
@@ -799,23 +800,8 @@ const FALLBACK_AUDIT_EXCLUDE_PATHS: RegExp[] = [
   // by the web app. Not a user action — nobody is accountable for it, and it
   // does not belong in a compliance trail. See issue #3991.
   /^\/api\/v1\/events\/ws-ticket$/,
-  // Read-only, sent as POST for their body: the Software Inventory page reads the
-  // summary on every load, the removal dialog the preview on every open (#14796).
-  /^\/api\/v1\/software-inventory\/removals\/summary$/,
-  /^\/api\/v1\/software-inventory\/remove\/preview$/,
-  // Read-only, sent as POST for their body: the device list's page, its counts, and
-  // the rows a bulk action would take. `/devices/query/export` is audited: it takes
-  // data out.
-  /^\/api\/v1\/devices\/query$/,
-  /^\/api\/v1\/devices\/query\/counts$/,
-  /^\/api\/v1\/devices\/query\/targets$/,
-  // Read-only previews and dry runs of an action whose own route is audited.
-  /^\/api\/v1\/patches\/install\/preview$/,
-  /^\/api\/v1\/ticket-routing-rules\/test$/,
-  /^\/api\/v1\/security\/sweeps\/preview$/,
-  /^\/api\/v1\/reports\/series\/recipients\/preview$/,
-  /^\/api\/v1\/devices\/custom-fields\/import\/preview$/,
-  /^\/api\/v1\/custom-fields\/import\/preview$/,
+  // Reads that use POST for their body.
+  ...READ_ONLY_POST_PATHS,
   // Agent telemetry endpoints are high-volume and many already emit explicit audit events.
   /^\/api\/v1\/agents\/[^/]+\/heartbeat$/,
   /^\/api\/v1\/agents\/[^/]+\/security\/status$/,

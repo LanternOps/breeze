@@ -774,7 +774,7 @@ describe('PatchesPage', () => {
     });
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'success', message: 'Update ring created' })
+        expect.objectContaining({ type: 'success', message: expect.stringMatching(/^Update ring created. It installs nothing until/) })
       );
     });
   });

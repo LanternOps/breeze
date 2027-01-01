@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { createStore } from 'zustand/vanilla';
 import { fetchWithAuth } from '../../stores/auth';
 import { useDockStore } from '../../stores/dockStore';
 import { resetTicketSessionStoreForTests, useTicketSessionStore } from '../../stores/ticketSessionStore';
@@ -47,8 +48,8 @@ function renderZone(draft: TicketAiDraft, aiOverrides: Record<string, unknown> =
       config={null}
       categories={[]}
       ai={ai as never}
-      resolve={{ open: false, note: '', setNote: vi.fn(), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
-      pending={{ open: null, reason: '', setReason: vi.fn(), onCancel: vi.fn(), onSubmit: vi.fn() }}
+      resolve={{ open: false, note: createStore(() => ''), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
+      pending={{ open: null, reason: createStore(() => ''), onCancel: vi.fn(), onSubmit: vi.fn() }}
       checklistConfirm={null}
       checklistCounts={null}
       onChecklistConfirmCancel={vi.fn()}
@@ -204,8 +205,8 @@ function liveZone(live: AssistLive | null, ticketOverrides: Record<string, unkno
       config={null}
       categories={[]}
       ai={ai as never}
-      resolve={{ open: false, note: '', setNote: vi.fn(), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
-      pending={{ open: null, reason: '', setReason: vi.fn(), onCancel: vi.fn(), onSubmit: vi.fn() }}
+      resolve={{ open: false, note: createStore(() => ''), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
+      pending={{ open: null, reason: createStore(() => ''), onCancel: vi.fn(), onSubmit: vi.fn() }}
       checklistConfirm={null}
       checklistCounts={null}
       onChecklistConfirmCancel={vi.fn()}

@@ -572,3 +572,32 @@ it('does not raise dc_vm_host_sync from the registry flag on a physical DC', () 
     'dc_vm_host_sync',
   );
 });
+
+it.each([
+  ['two minutes ahead', 120, null],
+  ['just over two minutes ahead', 121, '+00:02:01'],
+  ['a day and a half ahead', 129_600, '+36:00:00'],
+  // Up to a minute can be the upload itself, not the clock.
+  ['three minutes behind', -180, null],
+  ['just over three minutes behind', -181, '-00:03:01'],
+])('clock_offset: %s (#13666)', (_name, seconds, offset) => {
+  const s = snapshot();
+  const receivedAt = new Date(Date.parse(s.collectedAt) - seconds * 1000);
+  const found = resolveTimeFindings(s, { ...base, receivedAt }).findings.filter(
+    (f) => f.code === 'clock_offset',
+  );
+  expect(found).toEqual(
+    offset === null
+      ? []
+      : [
+          {
+            code: 'clock_offset',
+            severity: 'warning',
+            detail: { offset, offsetSeconds: seconds },
+          },
+        ],
+  );
+});
+it('does not judge the clock without the time of arrival', () => {
+  expect(codes(snapshot())).not.toContain('clock_offset');
+});

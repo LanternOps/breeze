@@ -154,8 +154,9 @@ export default function CapabilityPicker({
 
   const { selected, unrecognised } = useMemo(() => entriesToSelection(entries, catalog), [entries, catalog]);
 
-  const toolLabel = (name: string) => catalogToolLabel(t, name);
-  const actionLabel = (toolName: string, action: string | null) => catalogActionLabel(t, toolName, action);
+  type LabelledTool = Pick<AgentToolCatalogDto['tools'][number], 'name' | 'label'>;
+  const toolLabel = (tool: LabelledTool) => catalogToolLabel(t, tool.name, tool.label);
+  const actionLabel = (tool: LabelledTool, action: string | null) => catalogActionLabel(t, tool.name, action, tool.label);
   const capabilityLabel = (id: string) => catalogCapabilityLabel(t, id);
   const capabilityDescription = (id: string) => catalogCapabilityDescription(t, id);
 
@@ -265,10 +266,9 @@ export default function CapabilityPicker({
   // so the memo's inputs are exactly the search term, the catalog and `t`.
   const visibleOpKeysByCapability = useMemo(() => {
     const matches = (text: string) => text.toLowerCase().includes(searchLower);
-    const tl = (name: string) => catalogToolLabel(t, name);
-    const al = (toolName: string, action: string | null) => catalogActionLabel(t, toolName, action);
     const operationMatches = (tool: CatalogTool, op: CatalogOperation): boolean =>
-      matches(tool.name) || matches(tl(tool.name)) || matches(op.key) || matches(al(tool.name, op.action));
+      matches(tool.name) || matches(catalogToolLabel(t, tool.name, tool.label)) || matches(op.key)
+      || matches(catalogActionLabel(t, tool.name, op.action, tool.label));
     const capabilityItselfMatches = (id: string): boolean =>
       matches(catalogCapabilityLabel(t, id)) || matches(catalogCapabilityDescription(t, id));
 
@@ -461,7 +461,7 @@ export default function CapabilityPicker({
             </summary>
             <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
               {readOnlyTools.map((tool) => (
-                <li key={tool.name}>{toolLabel(tool.name)}</li>
+                <li key={tool.name}>{toolLabel(tool)}</li>
               ))}
             </ul>
           </details>
@@ -591,7 +591,7 @@ export default function CapabilityPicker({
                   {/* The tool heading keys off the tool's FULL operation count, so a
                       search that narrows a multi-op tool to one row still says
                       which tool that row belongs to. */}
-                  {allMutating.length > 1 && <p className="pl-6 text-xs font-semibold text-muted-foreground">{toolLabel(tool.name)}</p>}
+                  {allMutating.length > 1 && <p className="pl-6 text-xs font-semibold text-muted-foreground">{toolLabel(tool)}</p>}
                   <ul>
                     {mutating.map((op) => {
                       const outcome = outcomeFor(op, mode, outcomeContext);
@@ -600,7 +600,7 @@ export default function CapabilityPicker({
                         <OperationRow
                           key={op.key}
                           op={op}
-                          label={actionLabel(tool.name, op.action)}
+                          label={actionLabel(tool, op.action)}
                           checked={selected.has(op.key)}
                           withinCeiling={isWithinCeiling(op.key, ceiling)}
                           outcome={outcome}
@@ -705,7 +705,7 @@ export default function CapabilityPicker({
           </summary>
           <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
             {readOnlyTools.map((tool) => (
-              <li key={tool.name}>{toolLabel(tool.name)}</li>
+              <li key={tool.name}>{toolLabel(tool)}</li>
             ))}
           </ul>
         </details>
