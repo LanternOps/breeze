@@ -204,6 +204,48 @@ describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", (
     expect(sent("POST", map)).toHaveLength(1);
   });
 
+  it("moved by a colleague before it is confirmed, it sends nothing and asks with the organization that has it now", async () => {
+    render(<Card />);
+    await choose("org-b");
+    await screen.findByTestId(question);
+    contoso = "org-gone";
+    fireEvent.click(screen.getByTestId(`${question}-confirm`));
+    await waitFor(() => expect(screen.getByTestId(question)).toHaveTextContent("mapped to Former customer"));
+    expect(within(screen.getByTestId(question)).getByRole("alert")).toHaveTextContent("was changed meanwhile");
+    expect(sent("POST", map)).toHaveLength(0);
+  });
+
+  it("mapped by a colleague meanwhile, a first mapping asks too", async () => {
+    contoso = null;
+    render(<Card />);
+    await field();
+    contoso = "org-a";
+    await choose("org-b");
+    expect(await screen.findByTestId(question)).toHaveTextContent("mapped to Acme");
+    expect(sent("POST", map)).toHaveLength(0);
+  });
+
+  it("sends nothing while the list cannot be read", async () => {
+    render(<Card />);
+    await choose("org-b");
+    await screen.findByTestId(question);
+    server[list] = () => json({ error: "busy" }, 500);
+    fireEvent.click(screen.getByTestId(`${question}-confirm`));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: expect.stringContaining("Contoso was not changed") })));
+    expect(sent("POST", map)).toHaveLength(0);
+  });
+
+  it("says so when the organizations to choose from cannot be read, and Retry reads them", async () => {
+    const good = server["GET /orgs/organizations"]!;
+    server["GET /orgs/organizations"] = () => json({ error: "busy" }, 500);
+    render(<Card />);
+    const notice = await screen.findByText("The organizations to choose from could not be loaded.");
+    server["GET /orgs/organizations"] = good;
+    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Retry" }));
+    await waitFor(async () => expect(within(await field()).getByRole("option", { name: "Borealis" })).toBeInTheDocument());
+    expect(screen.queryByText("The organizations to choose from could not be loaded.")).toBeNull();
+  });
+
   it("a list that cannot be read is not an empty one, and Retry reads it", async () => {
     const good = server[list]!;
     server[list] = () => json({ error: "busy" }, 500);
@@ -252,6 +294,30 @@ describe.each(CARDS)("$vendor: a failed read is not a missing connection", ({ Ca
     fireEvent.click(within(box).getByRole("button", { name: "Retry" }));
     expect(await screen.findByTestId(shown)).toBeInTheDocument();
     expect(screen.queryByTestId(error)).toBeNull();
+  });
+});
+
+describe("disconnected, and the read after it fails", () => {
+  it.each([
+    ["Huntress", HuntressIntegration, "GET /huntress/integration", "DELETE /huntress/integration", "huntress"],
+    ["SentinelOne", SecurityIntegration, "GET /s1/integration", "DELETE /s1/integration", "s1"],
+    ["UniFi", UnifiIntegration, "GET /unifi", "POST /unifi/disconnect", "unifi"],
+  ] as const)("%s is not shown as connected, and Retry is there", async (_vendor, Card, read, disconnect, id) => {
+    server["GET /unifi"] = () => json({ connected: true, status: "connected", connectionType: "cloud", keys: [] });
+    server[disconnect] = () => {
+      // As a network answer does, it arrives after the card was drawn.
+      server[read] = () => new Promise((resolve) => setTimeout(() => resolve(json({ error: "busy" }, 500))));
+      return json({ success: true });
+    };
+    render(<Card />);
+    fireEvent.click(await screen.findByTestId(`${id}-disconnect`));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Disconnect/ }));
+    // The card itself: on a connected one other parts can have a Retry too.
+    const notice = await screen.findByTestId(id === "unifi" ? "unifi-load-error" : `${id}-refresh-failed`);
+    expect(within(notice).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByTestId(`${id}-disconnect`)).toBeNull();
+    expect(screen.queryByTestId(`${id}-status-connected`)).toBeNull();
   });
 });
 
@@ -375,6 +441,51 @@ describe("Huntress numbers", () => {
     expect(await screen.findByText(/not mapped to a Huntress organization yet/)).toBeInTheDocument();
     expect(screen.queryByText(/isn't connected yet/)).toBeNull();
   });
+});
+
+it("Huntress: a late answer does not replace the numbers read after it", async () => {
+  render(<HuntressIntegration />);
+  await screen.findByTestId("huntress-coverage-scope");
+  const total = (n: number) => json({ coverage: { ...counts, totalAgents: n }, incidents: null });
+  let answerLate!: (res: Response) => void;
+  server["GET /huntress/status"] = () => new Promise<Response>((resolve) => { answerLate = resolve; });
+  fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
+  await waitFor(() => expect(answerLate).toBeDefined());
+  server["GET /huntress/status"] = () => total(222);
+  contoso = "org-a";
+  fireEvent.click(screen.getByRole("button", { name: "Unmap" }));
+  fireEvent.click(await screen.findByTestId("huntress-org-move-confirm"));
+  expect(await screen.findByText("222")).toBeInTheDocument();
+  await act(async () => answerLate(total(111)));
+  expect(screen.queryByText("111")).toBeNull();
+  expect(screen.getByText("222")).toBeInTheDocument();
+});
+
+it("SentinelOne: numbers that cannot be read are said, with Retry", async () => {
+  const good = server["GET /s1/status"]!;
+  server["GET /s1/status"] = () => json({ error: "busy" }, 500);
+  render(<SecurityIntegration />);
+  const notice = await screen.findByTestId("s1-status-failed");
+  server["GET /s1/status"] = good;
+  fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.queryByTestId("s1-status-failed")).toBeNull());
+});
+
+it("Pax8: a name typed during a sync stays when the sync ends", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    server["POST /pax8/sync"] = () => json({ queued: true });
+    render(<Pax8Integration />);
+    fireEvent.click(await screen.findByTestId("pax8-sync"));
+    fireEvent.change(screen.getByTestId("pax8-name"), { target: { value: "Typed name" } });
+    pax8 = { ...pax8, updatedAt: "2026-06-19T12:00:00.000Z", lastSyncAt: "2026-06-19T12:00:00.000Z" };
+    const before = sent("GET", "/pax8/companies").length;
+    for (let i = 0; i < 8; i++) await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    expect(sent("GET", "/pax8/companies").length).toBeGreaterThan(before);
+    expect(screen.getByTestId("pax8-name")).toHaveValue("Typed name");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("Pax8: a missing second factor is a hint, and the card stays", async () => {

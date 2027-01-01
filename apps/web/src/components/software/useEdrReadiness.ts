@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { getJwtClaims } from '../../lib/authScope';
 import type { IntegrationProvider } from './providerBranding';
 
 export interface ReadinessCheck {
@@ -78,6 +79,9 @@ async function fetchHuntress(): Promise<EdrReadiness> {
       fixHref: HUNTRESS_FIX,
     },
   ];
+  // An organization user is sent the connection only when the organization is
+  // mapped, and the list of all mappings answers the partner only.
+  if (connected && getJwtClaims().scope === 'organization') return finalize(checks);
   // `lastSyncOrgs` counts what the last sync found at Huntress, mapped or not.
   const mappedOrgCount = connected ? await readHuntressMappedOrgs() : null;
   if (mappedOrgCount === null) {

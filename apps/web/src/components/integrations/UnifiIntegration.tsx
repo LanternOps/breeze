@@ -130,9 +130,9 @@ function UnifiPanel({ onRetry }: { onRetry: () => void }) {
     );
   }
 
-  // Without a status there is nothing to say about the connection. One from
-  // before that said "not connected" may have been outdated by a connect.
-  if (loadError && (!status || (readFailed && !isConnected))) {
+  // Without a status there is nothing to say about the connection, and one from
+  // before a connect or disconnect may be outdated by it.
+  if (loadError && (!status || readFailed)) {
     return (
       <div className="space-y-6" data-testid="unifi-panel">
         <Header />

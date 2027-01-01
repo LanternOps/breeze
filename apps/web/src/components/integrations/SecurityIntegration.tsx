@@ -161,6 +161,7 @@ export default function SecurityIntegration() {
   const [partnerConnected, setPartnerConnected] = useState(false);
   const [summary, setSummary] = useState<StatusSummary | null>(null);
   const [sites, setSites] = useState<SiteRow[]>([]);
+  const [statusFailed, setStatusFailed] = useState(false);
   const [sitesError, setSitesError] = useState<LoadError | null>(null);
   const [integrationId, setIntegrationId] = useState<string | null>(null);
   const [orgOptions, setOrgOptions] = useState<Organization[]>([]);
@@ -197,7 +198,9 @@ export default function SecurityIntegration() {
   // Only the newest load may write: the first one can start before the token
   // is known, for one organization instead of all.
   const loadSeq = useRef(0);
+  const statusSeq = useRef(0);
   const sitesSeq = useRef(0);
+  const orgsSeq = useRef(0);
   useEffect(() => () => syncAbortRef.current?.abort(), []);
 
   const unmappedCount = useMemo(
@@ -244,45 +247,53 @@ export default function SecurityIntegration() {
     }
   }, []);
 
-  const fetchStatus = useCallback(async (isLatest: () => boolean = () => true) => {
-    // The tab is partner-wide, so its numbers are too.
-    const res = await (isPartnerAdmin
-      ? fetchWithAuth("/s1/status", { orgIdOverride: null })
-      : fetchWithAuth("/s1/status"));
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      console.error(
-        `[SecurityIntegration] Status fetch failed: HTTP ${res.status}`,
-      );
-      return;
+  const fetchStatus = useCallback(async () => {
+    const mine = ++statusSeq.current;
+    try {
+      // The tab is partner-wide, so its numbers are too.
+      const res = await (isPartnerAdmin
+        ? fetchWithAuth("/s1/status", { orgIdOverride: null })
+        : fetchWithAuth("/s1/status"));
+      const json = await res.json().catch(() => ({}));
+      if (mine !== statusSeq.current) return;
+      if (res.status === 403) return setStatusFailed(false); // Not for this person, so nothing is missing.
+      if (!res.ok) throw readFailure(res, json);
+      setStatusFailed(false);
+      setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
+      setSummary((json as { summary?: StatusSummary }).summary ?? null);
+    } catch (err) {
+      console.error("[SecurityIntegration] Status read failed:", err);
+      if (mine === statusSeq.current) setStatusFailed(true);
     }
-    if (!isLatest()) return;
-    setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
-    setSummary((json as { summary?: StatusSummary }).summary ?? null);
   }, [isPartnerAdmin]);
 
   /** A failed read keeps the sites it showed, and is said there. */
-  const fetchSites = useCallback(async () => {
-    if (!isPartnerAdmin) return;
+  const fetchSites = useCallback(async (): Promise<SiteRow[] | null> => {
+    if (!isPartnerAdmin) return null;
     const mine = ++sitesSeq.current;
     try {
       const res = await fetchWithAuth("/s1/sites");
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw readFailure(res, json);
-      if (mine !== sitesSeq.current) return;
-      setSites((json as { data?: SiteRow[] }).data ?? []);
+      const rows = (json as { data?: SiteRow[] }).data ?? [];
+      if (mine !== sitesSeq.current) return rows;
+      setSites(rows);
       setSitesError(null);
       const id = (json as { integrationId?: string }).integrationId;
       if (id) setIntegrationId(id);
+      return rows;
     } catch (err) {
       if (mine === sitesSeq.current) setSitesError(loadErrorFromThrown(err));
+      return null;
     }
   }, [isPartnerAdmin]);
 
   const fetchOrgs = useCallback(async () => {
     if (!isPartnerAdmin) return;
+    const mine = ++orgsSeq.current;
     try {
       const orgs = await fetchAllOrganizationsFrom<Organization>("/orgs/organizations");
+      if (mine !== orgsSeq.current) return;
       setOrgOptions(orgs);
       setOrgOptionsFailed(false);
     } catch (err) {
@@ -290,7 +301,7 @@ export default function SecurityIntegration() {
       console.error(
         `[SecurityIntegration] Organizations fetch failed: HTTP ${status}`,
       );
-      setOrgOptionsFailed(true);
+      if (mine === orgsSeq.current) setOrgOptionsFailed(true);
     }
   }, [isPartnerAdmin]);
 
@@ -305,12 +316,9 @@ export default function SecurityIntegration() {
     }
     try {
       await fetchIntegration(!quiet, isLatest);
-      if (isLatest()) setLoadError(null);
-      await Promise.all([
-        fetchStatus(isLatest).catch((err) => console.error("[SecurityIntegration] Status read failed:", err)),
-        fetchSites(),
-        fetchOrgs(),
-      ]);
+      if (!isLatest()) return true; // The newer read asks for the rest.
+      setLoadError(null);
+      await Promise.all([fetchStatus(), fetchSites(), fetchOrgs()]);
       if (isLatest()) setRead(true);
       return true;
     } catch (err) {
@@ -537,7 +545,7 @@ export default function SecurityIntegration() {
           onUnauthorized: UNAUTHORIZED,
         });
         await fetchSites();
-        await fetchStatus().catch((err) => console.error("[SecurityIntegration] Status read failed:", err));
+        await fetchStatus();
         return true;
       } catch (err) {
         setMappingError(
@@ -564,6 +572,7 @@ export default function SecurityIntegration() {
     },
     orgName: (id) => orgOptions.find((org) => org.id === id)?.name,
     isSaving: (id) => !!mappingSaving[id],
+    read: async () => (await fetchSites())?.map(asThing) ?? null,
     send: handleMap,
     moveText: (names) => t("mappingMove.sentineloneMove", { ...names }),
     unmapText: (names) => t("mappingMove.sentineloneUnmap", { ...names }),
@@ -615,6 +624,14 @@ export default function SecurityIntegration() {
           message={t("connectionCard.refreshFailed", { name: "SentinelOne" })}
           onRetry={() => load(true)}
           testId="s1-refresh-failed"
+        />
+      )}
+      {statusFailed && !loadError && (
+        <ReadFailed
+          variant="warning"
+          message={t("securityIntegration.statusLoadFailed")}
+          onRetry={fetchStatus}
+          testId="s1-status-failed"
         />
       )}
 
@@ -923,7 +940,7 @@ export default function SecurityIntegration() {
               <ReadFailed
                 variant="warning"
                 message={t("securityIntegration.sitesLoadFailed")}
-                onRetry={fetchSites}
+                onRetry={async () => { await fetchSites(); }}
                 testId="s1-sites-refresh-failed"
               />
             </div>
@@ -987,7 +1004,7 @@ export default function SecurityIntegration() {
                         onChange={(e) =>
                           mappingMove.ask(asThing(site), e.target.value || null)
                         }
-                        disabled={!mayChange || mappingSaving[site.s1SiteId]}
+                        disabled={!mayChange || mappingMove.busy(site.s1SiteId)}
                         className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
                         data-testid={`s1-site-map-${site.s1SiteId}`}
                         aria-label={t("mappingMove.field", { name: asThing(site).name })}
@@ -1006,7 +1023,7 @@ export default function SecurityIntegration() {
                       </select>
                     </td>
                     <td className="py-3">
-                      {mappingSaving[site.s1SiteId] ? (
+                      {mappingMove.busy(site.s1SiteId) ? (
                         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                       ) : site.mappedOrgId ? (
                         <CheckCircle2 className="h-4 w-4 text-emerald-600" />

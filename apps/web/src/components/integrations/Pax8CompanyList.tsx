@@ -75,6 +75,8 @@ interface Props {
   loading: boolean;
   error: LoadError | null;
   onRetry(): void;
+  /** Reads the companies again and returns them; null when they cannot be read. */
+  onRead(): Promise<Pax8Company[] | null>;
   organizations: readonly OrgOption[];
   /** The companies whose mapping is being saved. */
   savingIds: ReadonlySet<string>;
@@ -83,7 +85,7 @@ interface Props {
 }
 
 /** The companies of Pax8 and the organization each is mapped to. The server sends all of them. */
-export function Pax8CompanyList({ companies, loading, error, onRetry, organizations, savingIds, onMap }: Props) {
+export function Pax8CompanyList({ companies, loading, error, onRetry, onRead, organizations, savingIds, onMap }: Props) {
   const { t } = useTranslation("integrations");
   const { keep, keeps } = useKeptRows();
 
@@ -100,9 +102,10 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, organizati
     },
     orgName: (id) => organizations.find((org) => org.id === id)?.name,
     isSaving: (id) => savingIds.has(id),
-    send: async (id, orgId) => {
+    read: async () => (await onRead())?.map(asThing) ?? null,
+    send: async (id, orgId, source) => {
       const company = byId(id);
-      return company ? map(company, orgId) : false;
+      return company ? map(company, orgId, source === "suggestion" ? source : undefined) : false;
     },
     moveText: (names) => t("mappingMove.pax8Move", { ...names }),
     unmapText: (names) => t("mappingMove.pax8Unmap", { ...names }),
@@ -121,8 +124,8 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, organizati
             testId={testId}
             label={t("externalMatch.suggested", { target: s.orgName })}
             detail={detail}
-            disabled={savingIds.has(company.pax8CompanyId)}
-            onAccept={() => void map(company, s.orgId, "suggestion")}
+            disabled={mappingMove.busy(company.pax8CompanyId)}
+            onAccept={() => mappingMove.ask(asThing(company), s.orgId, "suggestion")}
           />
         )}
         {s.status === "ambiguous" && (
@@ -167,7 +170,7 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, organizati
           {chip(company)}
           <select
             value={company.mappedOrgId ?? ""}
-            disabled={savingIds.has(company.pax8CompanyId)}
+            disabled={mappingMove.busy(company.pax8CompanyId)}
             onChange={(e) => mappingMove.ask(asThing(company), e.target.value || null)}
             className="h-9 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
             data-testid={`pax8-company-map-${company.pax8CompanyId}`}

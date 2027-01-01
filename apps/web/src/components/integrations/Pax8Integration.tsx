@@ -87,6 +87,7 @@ export default function Pax8Integration() {
   const [read, setRead] = useState(false);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [mfaNeeded, setMfaNeeded] = useState(false);
+  const [orgOptionsFailed, setOrgOptionsFailed] = useState(false);
   const [integration, setIntegration] = useState<Pax8Integration | null>(null);
   // Set while Pax8 is disconnected but was connected before.
   const [kept, setKept] = useState<Pax8KeptSoFar | null>(null);
@@ -139,7 +140,8 @@ export default function Pax8Integration() {
     (isConfigured ||
       (clientId.trim().length > 0 && clientSecret.trim().length > 0));
 
-  const fetchIntegration = useCallback(async () => {
+  // `fill` writes the stored name into the form; every later read leaves what was typed.
+  const fetchIntegration = useCallback(async (fill = false) => {
     const connection = connectionRef.current;
     const res = await fetchWithAuth("/pax8/integration");
     if (res.status === 401) {
@@ -156,7 +158,9 @@ export default function Pax8Integration() {
     setLoadError(null);
     setIntegration(data);
     setKept(data ? null : (disconnected ?? null));
-    if (data) setName(data.name);
+    if (data) {
+      if (fill) setName(data.name);
+    }
     // The form goes on with the name from before, unless another was typed.
     else if (disconnected) setName((typed) => (typed === "Pax8" ? disconnected.name : typed));
     return data;
@@ -196,19 +200,28 @@ export default function Pax8Integration() {
     return loaded;
   }, []);
 
+  const orgOptionsSeq = useRef(0);
+  const fetchOrgOptions = useCallback(async () => {
+    const mine = ++orgOptionsSeq.current;
+    try {
+      const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
+      if (mine !== orgOptionsSeq.current) return;
+      setOrgOptions(orgs);
+      setOrgOptionsFailed(false);
+    } catch (err) {
+      console.error("[pax8] organizations fetch failed:", err);
+      if (mine === orgOptionsSeq.current) setOrgOptionsFailed(true);
+    }
+  }, []);
+
   const fetchCompaniesAndSubs = useCallback(async () => {
     const connection = connectionRef.current;
     reloadSubscriptions();
     const loadedCompanies = await fetchCompanies();
     if (connection !== connectionRef.current) return loadedCompanies;
-    try {
-      const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
-      setOrgOptions(orgs);
-    } catch {
-      // Preserve prior behavior: a failed org fetch leaves orgOptions as-is.
-    }
+    await fetchOrgOptions();
     return loadedCompanies;
-  }, [fetchCompanies, reloadSubscriptions]);
+  }, [fetchCompanies, fetchOrgOptions, reloadSubscriptions]);
 
   /**
    * Re-read companies after a mutation that already succeeded. A failed or
@@ -227,7 +240,7 @@ export default function Pax8Integration() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchIntegration();
+      const data = await fetchIntegration(true);
       if (data) await fetchCompaniesAndSubs();
     } catch (err) {
       setLoadError(loadErrorFromThrown(err));
@@ -714,7 +727,7 @@ export default function Pax8Integration() {
         <ReadFailed
           variant="warning"
           message={t("connectionCard.refreshFailed", { name: "Pax8" })}
-          onRetry={() => fetchIntegration().catch((err) => setLoadError(loadErrorFromThrown(err)))}
+          onRetry={() => fetchIntegration().then(() => undefined, (err) => setLoadError(loadErrorFromThrown(err)))}
           testId="pax8-refresh-failed"
         />
       )}
@@ -1043,11 +1056,20 @@ export default function Pax8Integration() {
                 testId="pax8-companies-refresh-failed"
               />
             )}
+            {orgOptionsFailed && (
+              <ReadFailed
+                variant="warning"
+                message={t("connectionCard.organizationsFailed")}
+                onRetry={fetchOrgOptions}
+                testId="pax8-org-options-failed"
+              />
+            )}
             <Pax8CompanyList
               companies={companies}
               loading={companiesLoading && companies.length === 0}
               error={companies.length === 0 ? companiesError : null}
               onRetry={() => void fetchCompanies()}
+              onRead={fetchCompanies}
               organizations={orgOptions}
               savingIds={mappingCompanyIds}
               onMap={mapCompany}

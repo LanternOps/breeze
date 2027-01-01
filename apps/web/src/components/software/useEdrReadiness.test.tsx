@@ -5,6 +5,8 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
+const scope = vi.hoisted(() => ({ now: 'partner' }));
+vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: scope.now, orgId: null, partnerId: null }) }));
 
 const jsonResponse = (payload: unknown, ok = true): Response =>
   ({ ok, status: ok ? 200 : 500, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -51,6 +53,19 @@ describe('useEdrReadiness (huntress)', () => {
     expect(screen.getByTestId('orgs')).toHaveTextContent('2');
     expect(screen.getByTestId('gap')).toHaveTextContent('none');
     expect(fetchMock).toHaveBeenCalledWith('/huntress/organizations', { orgIdOverride: null });
+  });
+
+  it('is ready for an organization user, who sees the connection only when the organization is mapped', async () => {
+    scope.now = 'organization';
+    try {
+      huntress({ isActive: true, hasAccountKey: true }, jsonResponse({ error: 'Forbidden' }, false));
+      render(<HuntressProbe />);
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'));
+      // That list answers the partner only.
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/huntress/integration']);
+    } finally {
+      scope.now = 'partner';
+    }
   });
 
   it('is not ready while the sync found organizations and none is mapped', async () => {
