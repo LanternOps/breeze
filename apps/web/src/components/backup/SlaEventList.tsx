@@ -12,7 +12,7 @@ import { parsePagedAnswer, type PagedAnswer } from '../shared/list/usePagedRead'
 import { MissingValue } from '../shared/states/MissingValue';
 import { readBody } from '../shared/states';
 import { formatTime } from './backupDashboardHelpers';
-import { slaEventFilterFields, slaEventQuickFilters, slaEventSupports } from './slaEventFilter';
+import { SLA_EVENTS_HASH_PREFIX, slaEventFilterFields, slaEventQuickFilters, slaEventSupports } from './slaEventFilter';
 import type { SLAEvent } from './slaTypes';
 import '../../lib/i18n';
 
@@ -112,7 +112,7 @@ export default function SlaEventList({ refreshToken }: { refreshToken: number })
   return (
     <ObjectList<SLAEvent, string>
       listId="backup-sla-events"
-      hashPrefix="events"
+      hashPrefix={SLA_EVENTS_HASH_PREFIX}
       label={t('sLADashboard.breachEvents')}
       object={t('sLADashboard.eventsObject')}
       columns={columns}

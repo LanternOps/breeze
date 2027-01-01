@@ -465,6 +465,37 @@ describe('SLADashboard breach event pages (F34)', () => {
       expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=50&offset=0&state=open');
     });
 
+    it('the number leaves the list of configurations as it was, and starts at the first page of the events', async () => {
+      window.location.hash = '#sla&slas.sort=name.desc&events.page=3&events.size=25';
+      render(<SLADashboard />);
+      fireEvent.click(await screen.findByRole('link', { name: '86 active breaches: show them' }));
+      await waitFor(() => expect(range()).toBe('1–25 of 86'));
+      expect(window.location.hash).toMatch(/^#sla&/);
+      for (const kept of ['slas.sort=name.desc', 'events.size=25', 'events.filters=']) expect(window.location.hash).toContain(kept);
+      expect(window.location.hash).not.toContain('events.page');
+    });
+
+    it('the number moves the focus to the heading of the events', async () => {
+      render(<SLADashboard />);
+      const link = await screen.findByRole('link', { name: '86 active breaches: show them' });
+      fireEvent.click(link);
+      expect(screen.getByRole('heading', { name: 'Breach Events' })).toHaveFocus();
+      // A second click changes nothing in the address, and still leads there.
+      link.focus();
+      fireEvent.click(link);
+      expect(screen.getByRole('heading', { name: 'Breach Events' })).toHaveFocus();
+    });
+
+    it('leaves a click for another tab to the browser', async () => {
+      render(<SLADashboard />);
+      const link = await screen.findByRole('link', { name: '86 active breaches: show them' });
+      // The test browser would follow the link in place.
+      window.addEventListener('click', (event) => event.preventDefault(), { once: true });
+      fireEvent.click(link, { ctrlKey: true });
+      expect(window.location.hash).not.toContain('events.filters');
+      expect(screen.getByRole('heading', { name: 'Breach Events' })).not.toHaveFocus();
+    });
+
     it('asks an older server for no state until somebody filters by it', async () => {
       render(<SLADashboard />);
       await shown('PC 0');
