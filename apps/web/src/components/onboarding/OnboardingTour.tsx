@@ -40,6 +40,16 @@ const TOUR_STEPS: TourStep[] = [
   }
 ];
 
+/**
+ * The left edge of the card (`w-72`, 18rem) from the point at its target. It stays
+ * 8px inside the window on both sides: under the account button of a phone it would
+ * reach over the right edge, and "Got it" with it.
+ */
+function cardLeft(point: number, position: TourStep['position']): string {
+  const shift = { bottom: ' - 9rem', right: '', left: ' - 18rem' }[position];
+  return `clamp(8px, ${point}px${shift}, 100vw - (18rem + 8px))`;
+}
+
 const TOUR_STORAGE_KEY = 'breeze-onboarding-complete';
 
 export default function OnboardingTour() {
@@ -161,15 +171,12 @@ export default function OnboardingTour() {
       {/* Tooltip */}
       <div
         ref={tooltipRef}
-        className="fixed z-61 w-72 rounded-lg border bg-card p-4 shadow-xl"
+        data-testid="onboarding-tour-card"
+        className="fixed z-61 w-72 max-w-[calc(100vw-16px)] rounded-lg border bg-card p-4 shadow-xl"
         style={{
           top: tooltipPos.top,
-          left: tooltipPos.left,
-          transform: step.position === 'bottom'
-            ? 'translateX(-50%)'
-            : step.position === 'right'
-              ? 'translateY(-50%)'
-              : 'translateX(-100%) translateY(-50%)'
+          left: cardLeft(tooltipPos.left, step.position),
+          transform: step.position === 'bottom' ? undefined : 'translateY(-50%)'
         }}
       >
         <div className="flex items-start justify-between mb-2">
