@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PARTNER_LEVEL_ENTITY_KINDS, WISP_ENTITY_KINDS, type WispEntityKind, type WispThreadLink } from '@breeze/shared';
 import { Dialog } from '@/components/shared/Dialog';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '@/components/shared/OverflowTabs';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
 import { hasPermission } from '@/lib/permissions';
@@ -20,6 +21,7 @@ export type WispEntityPickerProps = {
 };
 
 const SEARCH_DEBOUNCE_MS = 250;
+const KIND_TEST_ID = 'wisp-picker-kind-';
 
 /**
  * #10113: whether the caller may pick partner-level kinds (users). Their list,
@@ -143,25 +145,22 @@ export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, 
           onChange={(e) => setSearch(e.target.value)}
         />
 
-        <div role="tablist" aria-label={t('wisp.picker.kindsLabel')} className="flex flex-wrap gap-1">
-          {kinds.map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={k === kind}
-              data-testid={`wisp-picker-kind-${k}`}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                k === kind ? 'bg-primary text-primary-foreground' : 'border text-muted-foreground hover:bg-muted'
-              }`}
-              onClick={() => setKind(k)}
-            >
-              {t(/* i18n-dynamic */ `wisp.picker.kinds.${k}`)}
-            </button>
-          ))}
-        </div>
+        <OverflowTabs
+          tabs={kinds.map((k) => ({ id: k, label: t(/* i18n-dynamic */ `wisp.picker.kinds.${k}`), icon: null }))}
+          activeTab={kind}
+          onTabChange={(id) => setKind(id as WispEntityKind)}
+          testIdPrefix={KIND_TEST_ID}
+          mobileMode="scroll"
+          ariaLabel={t('wisp.picker.kindsLabel')}
+        />
 
-        <div className="min-h-[12rem] flex-1 overflow-y-auto rounded-md border" aria-busy={list.status === 'loading'}>
+        <div
+          role="tabpanel"
+          id={overflowPanelId(kind, KIND_TEST_ID)}
+          aria-labelledby={overflowTabId(kind, KIND_TEST_ID)}
+          className="min-h-[12rem] flex-1 overflow-y-auto rounded-md border"
+          aria-busy={list.status === 'loading'}
+        >
           {list.status === 'loading' ? (
             <p data-testid="wisp-picker-loading" className="p-4 text-sm text-muted-foreground">{t('wisp.picker.loading')}</p>
           ) : list.status === 'failed' ? (

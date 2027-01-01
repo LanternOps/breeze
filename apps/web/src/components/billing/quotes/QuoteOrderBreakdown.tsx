@@ -22,6 +22,7 @@ import { rowsToCsv, rowsToTsv } from '@/lib/csvExport';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { usePermissions } from '../../../lib/permissions';
 import { showToast } from '../../shared/Toast';
+import { MissingValue } from '../../shared/states/MissingValue';
 import {
   type QuoteDetail,
   type QuoteLine,
@@ -261,7 +262,8 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
     return map;
   }, [orders]);
 
-  const na = '—';
+  // Nobody entered the value on the line.
+  const notEntered = <MissingValue reason="notReported" />;
   const groups = useMemo(() => groupByVendor(lines), [lines]);
   // A single group is just "the table" — a lone header row would be noise.
   const showGroupHeaders = groups.length > 1;
@@ -465,24 +467,29 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
                     )}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">
-                    {l.procurementSource ? sourceLabel(l.procurementSource) : na}
+                    {l.procurementSource ? sourceLabel(l.procurementSource) : notEntered}
                     {l.manufacturer && <div className="text-xs">{l.manufacturer}</div>}
                   </td>
                   {/* Vendor SKU is what the distributor's cart wants; the internal
                       SKU is the fallback when the line wasn't sourced from one. */}
-                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.vendorSku || l.sku || na}</td>
-                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.partNumber || na}</td>
+                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.vendorSku || l.sku || notEntered}</td>
+                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.partNumber || notEntered}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatQuantity(l.quantity)}</td>
                   {showCost && (
                     <>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {l.unitCost === null ? na : formatMoney(l.unitCost, currency)}
+                        {l.unitCost === null ? notEntered : formatMoney(l.unitCost, currency)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {l.unitCost === null ? na : formatMoney(computeLineTotal(l.quantity, l.unitCost, currency), currency)}
+                        {l.unitCost === null ? notEntered : formatMoney(computeLineTotal(l.quantity, l.unitCost, currency), currency)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
-                        {mk === null ? na : formatPercent(mk / 100, { maximumFractionDigits: 2 })}
+                        {mk !== null
+                          ? formatPercent(mk / 100, { maximumFractionDigits: 2 })
+                          : l.unitCost === null
+                            ? notEntered
+                            // A cost of zero has no markup.
+                            : <MissingValue reason="notApplicable" />}
                       </td>
                     </>
                   )}

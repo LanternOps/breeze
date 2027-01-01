@@ -1,7 +1,7 @@
 // D9: the approval badge was dead chrome — always "Approved" on every page
 // reachable from a list, and on the pending/dismissed assets Discovery
 // deep-links it was the ONLY signal and carried no action. The badge is now
-// hidden when approved (see NetworkDeviceHeader) and the two states that
+// hidden when approved (see networkAssetHeader) and the two states that
 // actually block monitoring get a banner that says what is not happening and
 // offers the decision inline.
 

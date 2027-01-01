@@ -5,6 +5,13 @@ const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+}));
+// Each row is drawn twice, as a table row and as a card for a phone; these tests are about the row.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => <div>{table}</div>,
 }));
 vi.mock("@/lib/navigation", () => ({
   navigateTo: (...args: unknown[]) => navigateTo(...args),
@@ -30,6 +37,13 @@ import Pax8Integration from "./Pax8Integration";
 
 const ok = (data: unknown, extra: Record<string, unknown> = {}) =>
   new Response(JSON.stringify({ data, ...extra }), { status: 200 });
+
+/** An action in the menu of a row, which this opens. */
+function menuAction(action: string, id: string): HTMLElement {
+  const menu = screen.getByTestId(`pax8-subscriptions-menu-${id}`);
+  if (menu.getAttribute("aria-expanded") !== "true") fireEvent.click(menu);
+  return screen.getByTestId(`pax8-subscriptions-action-${action}-${id}`);
+}
 
 const integration = {
   id: "int-1",
@@ -114,11 +128,11 @@ describe("Pax8Integration subscription actions", () => {
     render(<Pax8Integration />);
 
     await waitFor(() =>
-      screen.getByTestId("pax8-subscription-sub-linked"),
+      screen.getByTestId("pax8-subscriptions-table-row-sub-linked"),
     );
     expect(screen.getByText("Pax8 reported")).toBeInTheDocument();
     expect(screen.getByText("observing quantity")).toBeInTheDocument();
-    expect(screen.getByText("Pause observations")).toBeInTheDocument();
+    expect(menuAction("pause", "sub-linked")).toHaveTextContent("Pause observations");
     expect(screen.getByText("Link for observation")).toBeInTheDocument();
     expect(
       screen.getByText(/Linking never overwrites the Breeze billing quantity/i),
@@ -131,19 +145,17 @@ describe("Pax8Integration subscription actions", () => {
     render(<Pax8Integration />);
 
     await waitFor(() =>
-      screen.getByTestId("pax8-subscription-sub-linked"),
+      screen.getByTestId("pax8-subscriptions-table-row-sub-linked"),
     );
     expect(screen.getByText("observation paused")).toBeInTheDocument();
-    expect(screen.getByText("Resume observations")).toBeInTheDocument();
+    expect(menuAction("resume", "sub-linked")).toHaveTextContent("Resume observations");
   });
 
   it("unlinks a linked subscription via DELETE", async () => {
     routeFetch(true);
     render(<Pax8Integration />);
-    await waitFor(() =>
-      screen.getByTestId("pax8-subscription-unlink-sub-linked"),
-    );
-    fireEvent.click(screen.getByTestId("pax8-subscription-unlink-sub-linked"));
+    await screen.findByTestId("pax8-subscriptions-table-row-sub-linked");
+    fireEvent.click(menuAction("unlink", "sub-linked"));
     await waitFor(() => {
       const del = fetchWithAuth.mock.calls.find(
         ([u, o]) => u === "/pax8/subscriptions/link" && o?.method === "DELETE",
@@ -160,21 +172,17 @@ describe("Pax8Integration subscription actions", () => {
     routeFetch(true);
     render(<Pax8Integration />);
     await waitFor(() =>
-      screen.getByTestId("pax8-subscription-link-sub-unlinked"),
+      screen.getByTestId("pax8-subscriptions-inline-link-sub-unlinked"),
     );
-    fireEvent.click(screen.getByTestId("pax8-subscription-link-sub-unlinked"));
+    fireEvent.click(screen.getByTestId("pax8-subscriptions-inline-link-sub-unlinked"));
     await waitFor(() => screen.getByTestId("mock-picker-done"));
   });
 
   it("pauses observations by POSTing syncEnabled:false for an observed link", async () => {
     routeFetch(true); // sub-linked starts with observation tracking enabled
     render(<Pax8Integration />);
-    await waitFor(() =>
-      screen.getByTestId("pax8-subscription-togglesync-sub-linked"),
-    );
-    fireEvent.click(
-      screen.getByTestId("pax8-subscription-togglesync-sub-linked"),
-    );
+    await screen.findByTestId("pax8-subscriptions-table-row-sub-linked");
+    fireEvent.click(menuAction("pause", "sub-linked"));
     await waitFor(() => {
       const post = fetchWithAuth.mock.calls.find(
         ([u, o]) => u === "/pax8/subscriptions/link" && o?.method === "POST",
@@ -203,9 +211,9 @@ describe("Pax8Integration subscription actions", () => {
       return Promise.resolve(ok(null));
     });
     render(<Pax8Integration />);
-    await waitFor(() => screen.getByTestId("pax8-subscription-sub-unmapped"));
+    await waitFor(() => screen.getByTestId("pax8-subscriptions-table-row-sub-unmapped"));
     expect(
-      screen.queryByTestId("pax8-subscription-link-sub-unmapped"),
+      screen.queryByTestId("pax8-subscriptions-inline-link-sub-unmapped"),
     ).toBeNull();
     expect(screen.getByText("Map company first")).toBeTruthy();
   });

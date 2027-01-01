@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EDR_INSTALLER_FETCH_ERROR_CODES } from "@breeze/shared";
 
 vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+const session = vi.hoisted(() => ({ grants: [] as string[], org: true }));
+vi.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => session.grants.includes(`${resource}:${action}`) }),
+}));
+vi.mock("@/hooks/useOpensRecords", () => ({ useOpensRecords: () => ({ org: session.org, site: true }) }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
 import EdrTenantMapping from "./EdrTenantMapping";
@@ -36,7 +41,11 @@ function route(rows: unknown[], suggestions: unknown[] = []) {
 }
 const puts = () => fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "PUT");
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  session.grants = ["organizations:read", "organizations:write"];
+  session.org = true;
+});
 const accept = async () => fireEvent.click(await screen.findByTestId("edr-tenant-remap-confirm"));
 
 describe("EdrTenantMapping", () => {
@@ -287,6 +296,60 @@ describe("EdrTenantMapping", () => {
     it("shows nothing for a provider without an installer, or before the first fetch", async () => {
       expect(await statusOf({ hasInstallerSecret: false, installerFetchedAt: null, installerFetchError: null })).toBeNull();
     });
+  });
+
+  const shown = () => screen.getAllByTestId(/^edr-tenant-row-/).map((row) => row.getAttribute("data-testid")!.replace("edr-tenant-row-", ""));
+
+  it("sorts by every column that has an order", async () => {
+    route([
+      tenant({ id: "b", vendorTenantName: "Bravo", endpointCount: 2, openDetectionCount: 9, orgId: "org-2", orgName: "Globex", mappingSource: "manual", lastDetectionSyncAt: "2026-09-15T11:50:00.000Z" }),
+      tenant({ id: "a", vendorTenantName: "Alpha", endpointCount: 10, openDetectionCount: 1, orgId: "org-1", orgName: "Acme", mappingSource: "auto_external_code", lastDetectionSyncAt: "2026-09-14T11:50:00.000Z" }),
+      tenant({ id: "c", vendorTenantName: "Charlie", endpointCount: 1, openDetectionCount: 5, lastDetectionSyncAt: null }),
+    ]);
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId("edr-tenants-conn-1-sort-tenant"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Endpoints" }));
+    expect(shown()).toEqual(["c", "b", "a"]);
+    fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-detections"));
+    expect(shown()).toEqual(["a", "c", "b"]);
+    fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-synced"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-org"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    // How a tenant was mapped, and the ones without an organization last.
+    fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-status"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-status"));
+    expect(shown()).toEqual(["b", "a", "c"]);
+  });
+
+  it("has pages, and a question stays open for its own tenant over a change of page", async () => {
+    route(Array.from({ length: 60 }, (_, i) => tenant({ id: `t${i}`, vendorTenantName: `Tenant ${i}`, orgId: "org-1", orgName: "Acme", mappingSource: "manual" })));
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByTestId("edr-tenant-select-t3"), { target: { value: "org-2" } });
+    expect(shown()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId("edr-tenants-conn-1-pager-next"));
+    expect(shown()).toHaveLength(10);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Tenant 3");
+    fireEvent.click(screen.getByTestId("edr-tenant-remap-confirm"));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]![0]).toBe("/edr/tenants/t3/mapping");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(shown()).toHaveLength(10);
+  });
+
+  it("without organizations:write there is no select, and the organization opens its record", async () => {
+    session.grants = ["organizations:read"];
+    route([tenant({ orgId: "org-1", orgName: "Acme" })], []);
+    const { unmount } = render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
+    expect(await screen.findByRole("link", { name: "Acme" })).toHaveAttribute("href", "/organizations/org-1");
+    expect(screen.queryByTestId("edr-tenant-select-ten-1")).toBeNull();
+    unmount();
+    session.org = false;
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage={false} onChanged={vi.fn()} />);
+    expect(await screen.findByText("Acme")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("hides mapping controls when the user cannot manage", async () => {

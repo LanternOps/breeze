@@ -12,8 +12,12 @@ export const tabOf = (hash: string) => parseHashGrammar(hash, SENSITIVE_TABS).ta
 export const findingsHash = (filters: Partial<Record<'type' | 'risk' | 'status' | 'scan', string>> = {}) =>
   writeHashKeys('#findings', Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, [value]])), SENSITIVE_TABS);
 
-/** The scans tab with this scan open. */
-export const scanHash = (scanId: string) => writeHashKeys('#scans', { scan: [scanId] }, SENSITIVE_TABS);
+/** The scans tab with this scan open, over the page of the list that `list` names. */
+export const scanHash = (scanId: string, list: { page?: string; size?: string } = {}) =>
+  writeHashKeys('#scans', {
+    ...Object.fromEntries(Object.entries(list).map(([key, value]) => [key, value ? [value] : null])),
+    scan: [scanId],
+  }, SENSITIVE_TABS);
 
 /** What the lists call a scan. */
 export const shortScanId = (scanId: string) => scanId.slice(0, 8);

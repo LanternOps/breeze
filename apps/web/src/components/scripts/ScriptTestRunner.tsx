@@ -14,7 +14,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '@/services/deviceActions';
 import { usePermissions } from '@/lib/permissions';
 import { OutputSection, CustomFieldWriteSummarySection } from './ExecutionDetails';
-import type { ScriptCustomFieldWriteResult } from './ExecutionHistory';
+import type { ScriptCustomFieldWriteResult } from './scriptRun';
 import type { OSType } from './ScriptList';
 import { runtimeParameters, type ScriptParameter } from './ScriptFormSchema';
 import type { ExecutionStatus } from '@breeze/shared';

@@ -137,6 +137,7 @@ test.describe('Partner settings save model', () => {
     await expect(page.getByTestId(`known-guests-row-${mac}`)).toBeVisible();
     await expect(page.getByTestId('toast-container')).toContainText('Known guest added');
     await page.getByTestId(`known-guests-remove-${mac}`).click();
+    await page.getByTestId('known-guests-remove-confirm').click();
     await expect(page.getByTestId(`known-guests-row-${mac}`)).toHaveCount(0);
     await expect(page.getByTestId('toast-container')).toContainText('Known guest removed');
   });
