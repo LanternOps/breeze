@@ -1007,7 +1007,7 @@ describe('site scope on device-reading monitor routes', () => {
       const res = await jsonRequest(buildApp({ allowedSiteIds: [] }), 'GET', `/${MONITOR_ID}/devices`);
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ data: [] });
+      expect(await res.json()).toEqual({ data: [], hasMore: false });
       expect(selectMock).toHaveBeenCalledTimes(3); // the device query is never issued
       expect(resolveMonitorsForDevicesMock).not.toHaveBeenCalled();
     });
@@ -1033,6 +1033,18 @@ describe('site scope on device-reading monitor routes', () => {
       const body = (await res.json()) as { data: Array<{ deviceId: string }> };
       expect(body.data.map((d) => d.deviceId)).toEqual([DEVICE_IN_A, DEVICE_IN_B]);
       expect(dialect.sqlToQuery(wheres[0] as SQL).sql).not.toMatch(/"site_id"/);
+    });
+
+    it.each([
+      ['no policy attaches the monitor', [[]]],
+      ['the policies are assigned to nothing', [[{ configPolicyId: POLICY_ID }], [], []]],
+      ['the assignments reach no device by themselves', [[{ configPolicyId: POLICY_ID }], [], [{ level: 'unknown', targetId: ORG_ID }]]],
+    ] as const)('says that there are no more devices when %s', async (_when, answers) => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow());
+      for (const rows of answers) selectMock.mockReturnValueOnce(selectChain(rows));
+      const res = await jsonRequest(buildApp(), 'GET', `/${MONITOR_ID}/devices`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [], hasMore: false });
     });
 
     it('drops a device that raced a delete (resolver returns device_missing) from the listing, same as no match (#5677)', async () => {
