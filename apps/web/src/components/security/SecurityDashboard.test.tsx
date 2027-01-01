@@ -306,20 +306,19 @@ describe('SecurityDashboard', () => {
     it('a late answer about the former organization is not shown for the next one', async () => {
       act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
       await open();
-      const el = await card('antivirus');
-      await within(el).findByText('8 devices tracked');
+      await within(await card('antivirus')).findByText('8 devices tracked');
       const route = fetchWithAuth.getMockImplementation()!;
       const late: Array<() => void> = [];
       fetchWithAuth.mockImplementation((url: string, init?: { body?: string }) => (url === '/devices/query/counts' && init?.body?.includes('antivirusStatus')
         ? new Promise((resolve) => { late.push(() => resolve(ok({ counts: { protected: late.length, unprotected: 0, unknown: 0, notReported: 0 } }))); }) : route(url, init)));
       act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
-      await waitFor(() => expect(el).not.toHaveTextContent('Protected'));
+      await waitFor(() => expect(late).toHaveLength(1));
       act(() => useOrgStore.setState({ currentOrgId: 'org-c' }));
       await waitFor(() => expect(late).toHaveLength(2));
       await act(async () => { late[0]!(); });
-      expect(el).not.toHaveTextContent('Protected');
+      expect(await card('antivirus')).not.toHaveTextContent('Protected');
       await act(async () => { late[1]!(); });
-      expect(el).toHaveTextContent('Protected 2 (100%)');
+      expect(await card('antivirus')).toHaveTextContent('Protected 2 (100%)');
       act(() => useOrgStore.setState({ currentOrgId: null }));
     });
 

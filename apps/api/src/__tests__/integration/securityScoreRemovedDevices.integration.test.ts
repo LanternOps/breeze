@@ -9,7 +9,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { withSystemDbAccessContext } from '../../db';
 import { devices, organizationUsers, securityPostureOrgSnapshots, securityPostureSnapshots } from '../../db/schema';
@@ -35,10 +35,14 @@ const scores = (score: number) => ({
 
 /** A device whose every part was measured with this score, in each of the runs. */
 async function measured(orgId: string, siteId: string, score: number, runs: Date[], extra: DeviceExtra = {}) {
-  const [device] = await getTestDb().insert(devices).values({
-    orgId, siteId, agentId: randomUUID(), hostname: `scored-${score}`, osType: 'windows', osVersion: '11',
-    architecture: 'x86_64', agentVersion: 'test', status: 'online', ...extra,
-  }).returning({ id: devices.id });
+  const [device] = await getTestDb().transaction(async (tx) => {
+    // Lets a device be seeded in the organization that holds the parked ones.
+    await tx.execute(sql`select set_config('breeze.parked_device_admission', 'enrollment', true)`);
+    return tx.insert(devices).values({
+      orgId, siteId, agentId: randomUUID(), hostname: `scored-${score}`, osType: 'windows', osVersion: '11',
+      architecture: 'x86_64', agentVersion: 'test', status: 'online', ...extra,
+    }).returning({ id: devices.id });
+  });
   await getTestDb().insert(securityPostureSnapshots).values(runs.map((capturedAt) => ({
     orgId, deviceId: device!.id, capturedAt, riskLevel: score < 50 ? 'critical' as const : 'low' as const, ...scores(score),
     recommendations: [], factorDetails: { firewall: { score, confidence: 1 } },
