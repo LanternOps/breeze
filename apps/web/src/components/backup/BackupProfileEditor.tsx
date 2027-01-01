@@ -460,6 +460,7 @@ export function BackupProfileEditor({
                     paths: draft.selections.file.paths.filter((p) => p !== value),
                   })
                 }
+                inputLabel={i18n.t("backup:profiles.pathsLabel")}
                 placeholder={i18n.t("backup:profiles.pathsPlaceholder")}
                 emptyLabel={i18n.t("backup:profiles.noPaths")}
               />
@@ -479,6 +480,7 @@ export function BackupProfileEditor({
                   excludes: draft.selections.file.excludes.filter((p) => p !== value),
                 })
               }
+              inputLabel={i18n.t("backup:profiles.excludesLabel")}
               placeholder={i18n.t("backup:profiles.excludesPlaceholder")}
               emptyLabel={i18n.t("backup:profiles.noExcludes")}
             />
@@ -544,6 +546,7 @@ export function BackupProfileEditor({
                   ),
                 })
               }
+              inputLabel={i18n.t("backup:profiles.sqlExcludeDbLabel")}
               placeholder={i18n.t("backup:profiles.sqlExcludeDbPlaceholder")}
               emptyLabel={i18n.t("backup:profiles.noExcludedDbs")}
             />
@@ -577,6 +580,7 @@ export function BackupProfileEditor({
                   ),
                 })
               }
+              inputLabel={i18n.t("backup:profiles.hypervExcludeVmsLabel")}
               placeholder={i18n.t("backup:profiles.hypervExcludeVmsPlaceholder")}
               emptyLabel={i18n.t("backup:profiles.noExcludedVms")}
             />

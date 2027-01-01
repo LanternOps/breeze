@@ -37,6 +37,26 @@ describe('BackupProfileEditor: fields with their label (#14905)', () => {
     expect(type).toHaveValue('log');
   });
 
+  it.each([
+    ['Paths', 'C:\\Data'],
+    ['Exclusion patterns', '*.tmp'],
+    ['Exclude databases', 'tempdb'],
+    ['Exclude VMs', 'VM-Dev-01'],
+  ])('names the field of a list and the bin of each entry: %s', async (name, entry) => {
+    open();
+    const user = userEvent.setup();
+    const list = within(screen.getByRole('group', { name }));
+    const field = list.getByRole('textbox', { name });
+    if (!list.queryByText(entry)) {
+      // userEvent reads { and [ as keys; none of these entries has one.
+      await user.type(field, `${entry}{Enter}`);
+    }
+    await user.type(field, 'second{Enter}');
+    await user.click(list.getByRole('button', { name: `Remove: ${entry}` }));
+    expect(list.queryByText(entry)).toBeNull();
+    expect(list.getByRole('button', { name: 'Remove: second' })).toBeInTheDocument();
+  });
+
   it('names the choice of who the profile is for', () => {
     open();
     const group = screen.getByRole('radiogroup', { name: 'Availability' });

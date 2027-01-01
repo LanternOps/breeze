@@ -2071,6 +2071,9 @@ export default function BackupTab({
                     }
                     pendingValue={pendingPath}
                     onPendingChange={setPendingPath}
+                    inputLabel={i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.backupPaths",
+                    )}
                     placeholder={i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.cUsersOrHomeOrEtc",
                     )}
@@ -2163,6 +2166,9 @@ export default function BackupTab({
                         settings.excludePatterns.filter((p) => p !== v),
                       )
                     }
+                    inputLabel={i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.exclusionPatterns",
+                    )}
                     placeholder={i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.tmpOrLogs",
                     )}
