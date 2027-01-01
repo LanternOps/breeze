@@ -43,6 +43,7 @@ it('has the header and the tabs of the other pages: the open tab names its panel
   window.history.replaceState(null, '', '/software');
   render(<SoftwarePage />);
   expect(screen.getByRole('heading', { level: 1, name: 'Software' })).toBeInTheDocument();
+  expect(screen.getByRole('tablist', { name: 'Software' })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Inventory' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tabpanel', { name: 'Inventory' })).toContainElement(screen.getByTestId('inventory-tab'));
   fireEvent.keyDown(screen.getByRole('tab', { name: 'Inventory' }), { key: 'ArrowRight' });

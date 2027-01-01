@@ -122,6 +122,7 @@ export default function SoftwarePage({
         }}
         testIdPrefix={TAB_PREFIX}
         mobileMode="scroll"
+        ariaLabel={i18n.t("policies:software.softwarePage.software")}
       />
 
       <div role="tabpanel" id={overflowPanelId(tab, TAB_PREFIX)} aria-labelledby={overflowTabId(tab, TAB_PREFIX)}>

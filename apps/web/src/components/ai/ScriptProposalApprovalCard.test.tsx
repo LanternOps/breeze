@@ -417,7 +417,7 @@ describe('ScriptProposalApprovalCard', () => {
 
   // A site-restricted viewer can see an executed proposal with its runs
   // narrowed away; the status alone must keep it out of "not run".
-  it.each(['executed', 'verified', 'verification_failed', 'promoted'])(
+  it.each(['executed', 'verified', 'verification_failed'])(
     'keeps "Verification pending" for a %s proposal even with no visible runs (#10399)',
     (status) => {
       useScriptProposal.mockReturnValue({

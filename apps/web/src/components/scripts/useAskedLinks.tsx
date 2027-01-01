@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 /**
  * The links of a page with unsaved edits ask in the page before they leave it. `lib/unsavedWork.ts` has to
@@ -8,16 +9,14 @@ import { useDiscardGuard } from '../settings/useDiscardGuard';
  */
 export function useAskedLinks(dirty: boolean, onLeave: (to: string) => void): {
   root: RefObject<HTMLDivElement | null>;
-  /** Asks, then goes to `to`. */
+  /** Asks, then goes to `to`. While a question is open, it is the one that counts. */
   ask: (to: string) => void;
   dialog: ReactNode;
 } {
   const root = useRef<HTMLDivElement>(null);
-  const [to, setTo] = useState('');
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty, onClose: () => onLeave(to) });
-  const ask = (href: string) => { setTo(href); requestClose(); };
-  const askRef = useRef(ask);
-  askRef.current = ask;
+  const { t } = useTranslation('settings');
+  const [to, setTo] = useState<string | null>(null);
+  const ask = useCallback((href: string) => setTo((open) => open ?? href), []);
 
   useEffect(() => {
     if (!dirty) return;
@@ -30,11 +29,27 @@ export function useAskedLinks(dirty: boolean, onLeave: (to: string) => void): {
       if (link.hash && link.pathname + link.search === location.pathname + location.search) return; // a place on this page
       e.preventDefault();
       e.stopPropagation();
-      askRef.current(link.pathname + link.search + link.hash);
+      ask(link.pathname + link.search + link.hash);
     };
     window.addEventListener('click', onClick, true);
     return () => window.removeEventListener('click', onClick, true);
-  }, [dirty]);
+  }, [dirty, ask]);
 
-  return { root, ask, dialog: discardDialog };
+  const dialog = (
+    <ConfirmDialog
+      open={to !== null}
+      onClose={() => setTo(null)}
+      onConfirm={() => {
+        setTo(null);
+        if (to !== null) onLeave(to);
+      }}
+      variant="warning"
+      title={t('discardChanges.title')}
+      message={t('discardChanges.message')}
+      confirmLabel={t('discardChanges.confirm')}
+      confirmTestId="settings-discard-confirm"
+      dialogTestId="settings-discard-dialog"
+    />
+  );
+  return { root, ask, dialog };
 }

@@ -269,11 +269,14 @@ const NOT_RUN_KEYS: Record<string, string> = {
  */
 export function ProposalRunState({ detail: { proposal, executions, verification } }: { detail: Detail }) {
   const { t } = useTranslation('ai');
+  // The answer for a saved script is `pending` whether it was verified, or saved without a run: that says neither.
+  const notSaid = verification.outcome === 'pending' && proposal.status === 'promoted';
+  if (notSaid && !verification.detail) return null;
   const notRun = verification.outcome === 'pending' && executions.length === 0 && !RAN_STATUSES.has(proposal.status);
   const key = notRun ? NOT_RUN_KEYS[proposal.status] ?? 'ai:scriptProposal.notRun' : OUTCOME_KEYS[verification.outcome] ?? OUTCOME_KEYS.unknown!;
   return (
     <div className="mt-2 text-sm">
-      <p className="font-medium" data-testid="script-proposal-verification-state" data-outcome={notRun ? 'not_run' : verification.outcome}>{t(/* i18n-dynamic */ key)}</p>
+      {!notSaid && <p className="font-medium" data-testid="script-proposal-verification-state" data-outcome={notRun ? 'not_run' : verification.outcome}>{t(/* i18n-dynamic */ key)}</p>}
       {verification.detail && <p className="text-muted-foreground">{verification.detail}</p>}
     </div>
   );

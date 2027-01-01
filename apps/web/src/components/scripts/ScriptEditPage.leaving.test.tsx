@@ -72,6 +72,22 @@ describe('leaving the script editor through a link of the page', () => {
     expect(left).not.toHaveBeenCalled();
   });
 
+  it('an open question keeps the place it was asked for, also when a copy is done meanwhile', async () => {
+    let answer: (r: Response) => void = () => {};
+    await show('s1');
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => (init?.method === 'POST'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(new Response('{}', { status: 404 }))));
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/scripts/s1/clone', expect.anything()));
+    edit();
+    fireEvent.click(screen.getByRole('link', { name: 'Scripts' }));
+    expect(question()).toBeInTheDocument();
+    await act(async () => answer(new Response(JSON.stringify({ id: 's9' }), { status: 201 })));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts'));
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+  });
+
   it('without edits, and into a new tab, the link works as it always does', async () => {
     await show('s1');
     fireEvent.click(screen.getByRole('link', { name: 'Scripts' }));

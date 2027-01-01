@@ -94,6 +94,7 @@ describe('Deploy on approved patches', () => {
     // How many devices need it, with their names on click.
     expect(within(choice).getByTestId('patch-row-p-a-devices')).toHaveTextContent('3');
     expect(screen.getByTestId('patch-tab-compliance')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tablist')).toHaveAccessibleName(/patch/i);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
   });

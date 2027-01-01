@@ -251,10 +251,6 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: '/scripts' }) });
   const links = useAskedLinks(dirty, (to) => setLeaving({ to }));
 
-  // The copy takes a moment: the question is the one of the page as it is then.
-  const askedLinks = useRef(links);
-  askedLinks.current = links;
-
   const duplicatingRef = useRef(false);
   // #4887: duplicate the script being edited and land on the new copy — the
   // point of duplicating is to edit it now, not to return to the list.
@@ -279,7 +275,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         // Typed while the copy was made: nobody gave that up, so it is asked about, and the person can stay.
         const typedSince = dirtyRef.current && (!gaveUp || edits.current !== editsGivenUp);
         showToast({ message: typedSince ? t('scriptEditPage.toast.copyMade') : t('scriptEditPage.toast.duplicated'), type: 'success' });
-        if (typedSince) askedLinks.current.ask(`/scripts/${cloned.id}`);
+        if (typedSince) links.ask(`/scripts/${cloned.id}`);
         else setLeaving({ to: `/scripts/${cloned.id}` });
       } else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
     } catch (err) {

@@ -100,10 +100,23 @@ describe.each(VIEWS)('the %s of a script proposal', (view, element) => {
   });
 
   it('after the run says why it could not be verified, and leads to a script that was saved', async () => {
-    await show(proposal({ status: 'promoted', promotedScriptId: 's9' }, { verification: { outcome: 'verification_failed', verifiedAt: null, attempts: 1, detail: 'The service is still stopped' } }));
+    await show(proposal({ status: 'verification_failed', promotedScriptId: 's9' }, { verification: { outcome: 'verification_failed', verifiedAt: null, attempts: 1, detail: 'The service is still stopped' } }));
     expect(screen.getByTestId('script-proposal-verification-state')).toHaveTextContent('Verification failed');
     expect(screen.getByText('The service is still stopped')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^Open the script/ })).toHaveAttribute('href', '/scripts/s9');
+  });
+
+  it('a script saved without a run claims no check that is on its way', async () => {
+    await show(proposal({ status: 'promoted', promotedScriptId: 's9', riskTier: null }, { review: null, reviewFailure: { reason: 'No answer', humanApproved: true } }));
+    expect(screen.queryByTestId('script-proposal-verification-state')).toBeNull();
+    expect(screen.getByText('Saved to library')).toBeInTheDocument();
+  });
+
+  it('a proposal whose review failed and that was replaced since says so', async () => {
+    await show(proposal({ status: 'superseded', riskTier: null }, { review: null, reviewFailure: { reason: 'No answer', humanApproved: false } }));
+    expect(screen.getByText('Superseded')).toBeInTheDocument();
+    expect(screen.getAllByText('AI review failed').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('script-proposal-verification-state')).toHaveTextContent('Not run');
   });
 
   if (view === 'card') {

@@ -995,7 +995,7 @@ export default function PatchesPage() {
         </>
       } />
 
-      <OverflowTabs tabs={tabs} activeTab={activeTab} onTabChange={(id) => setActiveTab(id as TabKey)} testIdPrefix={TAB_PREFIX} mobileMode="scroll" />
+      <OverflowTabs tabs={tabs} activeTab={activeTab} onTabChange={(id) => setActiveTab(id as TabKey)} testIdPrefix={TAB_PREFIX} mobileMode="scroll" ariaLabel={t('patchesPage.title')} />
 
       <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)} className="space-y-6">
       {/* Ring selector — visible on Patches & Compliance tabs */}
