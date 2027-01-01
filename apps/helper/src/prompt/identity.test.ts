@@ -55,7 +55,7 @@ describe('identity name sanitize fixture (shared with the agent and the API)', (
     const identity = identityFromWire(set({ partnerName: c.input }));
     expect(identity?.partnerName ?? null).toBe(c.expected);
     // ...and an empty result shows the localized generic name.
-    expect(identityDisplayName(identity, 'en')).toBe(c.expected ?? 'Your IT support team');
+    expect(identityDisplayName(identity, 'en')).toBe(c.expected ?? 'Your IT team');
   });
 });
 
@@ -63,7 +63,7 @@ describe('identityFromWire', () => {
   it('drops a cleared (none) identity', () => {
     expect(identityFromWire(none())).toBeNull();
     expect(identityFromWire(null)).toBeNull();
-    expect(identityDisplayName(null, 'de-DE')).toBe('Ihr IT-Support-Team');
+    expect(identityDisplayName(null, 'de-DE')).toBe('Ihr IT-Team');
   });
 
   it('keeps only a strict #RRGGBB colour and an allowed logo type', () => {

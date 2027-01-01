@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
+import { translate, type MessageKey } from '../i18n';
 import { shouldAnnounce } from './a11y';
 import { Card } from './Card';
 import { remainingSeconds } from './countdown';
 import { chromeString } from './chrome';
+import { hostText } from './hostText';
 import { IdentityHeader } from './IdentityHeader';
 import type { PromptIdentity } from './identity';
 import { applyPlaceholders } from './placeholders';
@@ -13,8 +15,8 @@ import './prompt.css';
 /*
  * One prompt card (#10190). The copy is agent-rendered and shown as text only
  * (never markup); Assist fills `{remaining}` / `{time:}` and owns the chrome.
- * Chrome strings come from the shared catalog (`chrome.ts`) in the prompt's
- * locale; the header is the synced MSP identity (`IdentityHeader`).
+ * Chrome strings come from the shared catalog (`chrome.ts`) and Assist's own
+ * (`../i18n`), in the prompt's locale; the header is the synced MSP identity (`IdentityHeader`).
  *
  * Keyboard: the safe action comes first in the tab order and holds focus on
  * mount (focus inside a non-activating window does not take OS focus), except
@@ -35,14 +37,17 @@ export function orderActions(actions: PromptActionSpec[]): PromptActionSpec[] {
     .map(({ a }) => a);
 }
 
-const OUTCOME_TEXT: Partial<Record<ActionOutcome, string>> = {
-  rejected_stale: 'That choice is no longer available.',
-  rejected_invalid: 'That choice could not be applied.',
-  timed_out: "No answer from your IT provider's agent. Try again.",
+const OUTCOME_KEYS: Partial<Record<ActionOutcome, MessageKey>> = {
+  rejected_stale: 'prompt.outcome.stale',
+  rejected_invalid: 'prompt.outcome.invalid',
+  timed_out: 'prompt.outcome.timedOut',
 };
 
-export function outcomeMessage(outcome: ActionOutcome | null): string | null {
-  return outcome ? (OUTCOME_TEXT[outcome] ?? null) : null;
+/** Why the last attempt to act on `view` failed, in the prompt's language, or null. */
+export function failureMessage(view: Pick<PromptView, 'lastError' | 'lastOutcome' | 'locale'>): string | null {
+  if (view.lastError) return hostText(view.lastError, view.locale, 'prompt.error.send');
+  const key = view.lastOutcome ? OUTCOME_KEYS[view.lastOutcome] : undefined;
+  return key ? translate(key, view.locale) : null;
 }
 
 export interface PromptCardProps {
@@ -129,8 +134,20 @@ export function PromptCard({
     prevSeconds.current = seconds;
   }, [seconds, deadline, nowMs, view.locale]);
 
-  const notice = error || view.lastError || outcomeMessage(view.lastOutcome);
+  const notice = error || failureMessage(view);
   const titleId = `prompt-title-${view.promptId}`;
+  const partId = (part: string) => `prompt-${part}-${view.promptId}`;
+  // Who asks, then the sentences. Not the facts, and not the expiry line: it
+  // ticks, and the countdown has its own announcements.
+  const describedBy = [
+    partId('from'),
+    view.copy.body && partId('body'),
+    view.copy.stateDetail && partId('detail'),
+    view.copy.consequence && partId('consequence'),
+    view.copy.operatorNote && partId('note'),
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <Card
@@ -138,12 +155,13 @@ export function PromptCard({
       className={`prompt-card is-${view.state}`}
       role={view.decision && activation === 'focus' ? 'alertdialog' : 'dialog'}
       labelledBy={titleId}
+      describedBy={describedBy}
       dir={view.direction}
       lang={view.locale}
       testId="prompt-card"
       kind={view.kind}
       activation={activation}
-      header={<IdentityHeader identity={identity} logoUrl={logoUrl} locale={view.locale} />}
+      header={<IdentityHeader id={partId('from')} identity={identity} logoUrl={logoUrl} locale={view.locale} />}
       title={
         <h1 className="prompt-title" id={titleId}>
           {fill(view.copy.title)}
@@ -151,12 +169,17 @@ export function PromptCard({
       }
       body={
       <div className="prompt-body">
-        {view.copy.body && <p>{fill(view.copy.body)}</p>}
-        {view.copy.stateDetail && <p className="prompt-state-detail">{fill(view.copy.stateDetail)}</p>}
-        {view.copy.consequence && <p className="prompt-consequence">{fill(view.copy.consequence)}</p>}
+        {view.copy.body && <p id={partId('body')}>{fill(view.copy.body)}</p>}
+        {view.copy.stateDetail && <p className="prompt-state-detail" id={partId('detail')}>{fill(view.copy.stateDetail)}</p>}
+        {view.copy.consequence && <p className="prompt-consequence" id={partId('consequence')}>{fill(view.copy.consequence)}</p>}
         {view.copy.operatorNote && (
           // Operator text: verbatim, in its own block, never a placeholder target.
-          <p className="prompt-operator-note" data-testid="prompt-operator-note" aria-label="Note from your IT provider">
+          <p
+            className="prompt-operator-note"
+            id={partId('note')}
+            data-testid="prompt-operator-note"
+            aria-label={translate('prompt.operatorNote', view.locale)}
+          >
             {view.copy.operatorNote}
           </p>
         )}

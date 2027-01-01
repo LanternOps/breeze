@@ -62,6 +62,18 @@ describe('ConsentWindow', () => {
     expect(screen.getByText('Billy')).toBeInTheDocument();
   });
 
+  it('says what the technician will see and use, and a screen reader hears who asks', async () => {
+    const { api } = fakeApi(v2Req);
+    render(<ConsentWindow api={api} />);
+    await flush();
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveAccessibleName('Remote support request');
+    expect(dialog).toHaveAccessibleDescription(
+      "Billy wants to see and control this computer's screen, mouse and keyboard. Fabrikam MSP · requested just now",
+    );
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' }));
+  });
+
   it('confirms a v2 prompt is on screen once it has painted, exactly once', async () => {
     const { api } = fakeApi(v2Req);
     render(<ConsentWindow api={api} />);

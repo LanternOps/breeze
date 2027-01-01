@@ -291,7 +291,7 @@ func TestSubstituteRendererOwnedPassThrough(t *testing.T) {
 
 func TestRenderFrCAIsNotFrFR(t *testing.T) {
 	ca, err := Render(Locale("fr-CA"), "common", "identity.generic", nil)
-	if err != nil || ca != "Votre équipe de soutien informatique" {
+	if err != nil || ca != "Votre équipe TI" {
 		t.Fatalf("fr-CA got %q, %v", ca, err)
 	}
 	fr, _ := Render(Locale("fr-FR"), "common", "identity.generic", nil)

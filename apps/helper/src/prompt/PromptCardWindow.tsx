@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
+import { translate } from '../i18n';
+import { hostText } from './hostText';
 import { usePromptIdentity, type PromptIdentityApi } from './identity';
 import { cardForKind } from './kinds/registry';
 import type { ActionVia, PromptView, VersionNotice } from './types';
@@ -31,12 +33,6 @@ const tauriApi: PromptCardApi = {
   setExpanded: (promptId, expanded) => invoke<void>('prompt_pill_expand', { promptId, expanded }),
   subscribe: (onNotice) => listen<VersionNotice>('prompt-updated', (e) => onNotice(e.payload)),
 };
-
-const STALE_NOTICE = 'Live updates are unavailable; this card may be out of date.';
-
-function errorText(err: unknown): string {
-  return typeof err === 'string' && err ? err : "Couldn't send your choice. Please try again.";
-}
 
 /** A 1 s wall clock for `{remaining}` (display only: expiry is the agent's). */
 function useNow(clock: () => number): number {
@@ -73,10 +69,11 @@ export function PromptCardWindow({
 }) {
   const { identity, logoUrl } = usePromptIdentity(identityApi, identityEnabled);
   const [view, setView] = useState<PromptView | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [liveError, setLiveError] = useState<string | null>(null);
+  // What the failed action threw; turned into text in the prompt's locale below.
+  const [error, setError] = useState<{ cause: unknown } | null>(null);
+  const [liveError, setLiveError] = useState(false);
   // A pull after a notice failed twice; cleared by the next good pull.
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState(false);
   const nowMs = useNow(clock);
 
   useEffect(() => {
@@ -89,7 +86,7 @@ export function PromptCardWindow({
     const apply = (v: PromptView) => {
       if (!live) return;
       held = Math.max(held, v.version);
-      setRefreshError(null);
+      setRefreshError(false);
       setView((cur) => (cur && cur.version > v.version ? cur : v));
     };
     // Initial pull: retried once; a prompt still unavailable after that is
@@ -117,7 +114,7 @@ export function PromptCardWindow({
           if (!live) return;
           console.warn(`[prompt] could not refresh card ${promptId} (attempt ${attempt + 1})`, err);
           if (attempt === 0) later(() => repull(1));
-          else setRefreshError(STALE_NOTICE);
+          else setRefreshError(true);
         });
     };
     // A change notice (any prompt's: it carries no id) pulls this card's view.
@@ -137,7 +134,7 @@ export function PromptCardWindow({
       .catch((err) => {
         if (!live) return;
         console.warn(`[prompt] could not subscribe to card ${promptId} updates`, err);
-        setLiveError(STALE_NOTICE);
+        setLiveError(true);
         fetchView(0);
         later(() => repull());
       });
@@ -151,13 +148,13 @@ export function PromptCardWindow({
   const onAction = useCallback(
     (actionId: string, via: ActionVia) => {
       setError(null);
-      api.action(promptId, actionId, via).catch((err) => setError(errorText(err)));
+      api.action(promptId, actionId, via).catch((err) => setError({ cause: err }));
     },
     [api, promptId],
   );
   // PromptCard calls onHide only for Esc.
   const onHide = useCallback(() => {
-    api.hide(promptId, 'keyboard').catch((err) => setError(errorText(err)));
+    api.hide(promptId, 'keyboard').catch((err) => setError({ cause: err }));
   }, [api, promptId]);
   // The session pill's window follows its expanded state (local only). The
   // pill handles a rejection (it collapses back, kinds/session.tsx).
@@ -168,13 +165,18 @@ export function PromptCardWindow({
 
   if (!view) return null;
   const KindCard = cardForKind(view.kind);
+  const notice = error
+    ? hostText(error.cause, view.locale, 'prompt.error.send')
+    : liveError || refreshError
+      ? translate('prompt.cardStale', view.locale)
+      : null;
   return (
     <KindCard
       view={view}
       nowMs={nowMs}
       onAction={onAction}
       onHide={onHide}
-      error={error ?? liveError ?? refreshError}
+      error={notice}
       identity={identity}
       logoUrl={logoUrl}
       onExpandedChange={onExpandedChange}

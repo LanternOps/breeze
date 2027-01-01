@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 
 /*
  * The one on-device card (#10190 W04, spec 3.5): prompt cards (PromptCard,
@@ -24,6 +24,10 @@ export interface CardProps {
   /** An accessible name (`aria-label`), or the id of the title (`aria-labelledby`). */
   label?: string;
   labelledBy?: string;
+  /** Ids of what a screen reader says after the name: who asks, then what (`aria-describedby`). */
+  describedBy?: string;
+  /** Makes the card itself focusable from code (useCardFocus), not with Tab. */
+  focusRef?: Ref<HTMLDivElement>;
   style?: CSSProperties;
   dir?: 'ltr' | 'rtl';
   lang?: string;
@@ -48,6 +52,8 @@ export function Card({
   role,
   label,
   labelledBy,
+  describedBy,
+  focusRef,
   style,
   dir,
   lang,
@@ -61,6 +67,8 @@ export function Card({
 }: CardProps) {
   return (
     <div
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
       className={className}
       data-card={variant}
       data-kind={kind}
@@ -69,7 +77,8 @@ export function Card({
       role={role}
       aria-label={label}
       aria-labelledby={labelledBy}
-      style={style}
+      aria-describedby={describedBy}
+      style={focusRef ? { outline: 'none', ...style } : style}
       dir={dir}
       lang={lang}
     >

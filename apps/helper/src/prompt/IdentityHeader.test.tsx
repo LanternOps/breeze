@@ -17,9 +17,9 @@ describe('IdentityHeader', () => {
     const { rerender } = render(<IdentityHeader identity={identity} logoUrl={null} locale="en" />);
     expect(screen.getByTestId('prompt-identity')).toHaveTextContent('Example IT Services');
     rerender(<IdentityHeader identity={null} logoUrl={null} locale="en" />);
-    expect(screen.getByTestId('prompt-identity')).toHaveTextContent('Your IT support team');
+    expect(screen.getByTestId('prompt-identity')).toHaveTextContent('Your IT team');
     rerender(<IdentityHeader identity={null} logoUrl={null} locale="de-DE" />);
-    expect(screen.getByTestId('prompt-identity')).toHaveTextContent('Ihr IT-Support-Team');
+    expect(screen.getByTestId('prompt-identity')).toHaveTextContent('Ihr IT-Team');
     expect(screen.queryByRole('img')).toBeNull();
   });
 

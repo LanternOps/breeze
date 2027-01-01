@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MessageView } from '../components/MessageCard';
+import { setUiContext } from '../i18n/uiContext';
 import { NotificationsTab, useNotificationList, type NotificationListApi } from './NotificationsTab';
 import type { NotificationListView, PromptView, VersionNotice } from './types';
 
@@ -88,6 +89,39 @@ describe('NotificationsTab', () => {
     );
     expect(screen.getByText('Notifications')).toBeInTheDocument();
     expect(screen.getByText('Wird bearbeitet…')).toBeInTheDocument();
+  });
+
+  it('names each state and each failed choice in the language of its entry', () => {
+    const at = (over: Partial<PromptView>) => (
+      <NotificationsTab entries={[{ ...base, locale: 'de-DE', ...over }]} onAction={vi.fn()} clock={() => NOW} />
+    );
+    const { rerender } = render(at({}));
+    const item = () => screen.getByRole('listitem');
+    expect(item()).toHaveTextContent('Ihre Antwort wird benötigt');
+    const states: Array<[PromptView['state'], string]> = [
+      ['waiting', 'Wartet'],
+      ['approved', 'Genehmigt'],
+      ['denied', 'Abgelehnt'],
+      ['expired', 'Abgelaufen'],
+      ['cancelled', 'Abgebrochen'],
+      ['failed', 'Konnte nicht abgeschlossen werden'],
+    ];
+    for (const [state, label] of states) {
+      rerender(at({ state }));
+      expect(item(), state).toHaveTextContent(label);
+    }
+    rerender(at({ lastOutcome: 'timed_out' }));
+    expect(item()).toHaveTextContent('Keine Antwort vom Agenten Ihres IT-Teams. Versuchen Sie es erneut.');
+    rerender(at({ lastError: 'That choice is not available.' }));
+    expect(item()).toHaveTextContent('Diese Auswahl ist nicht verfügbar.');
+  });
+
+  it('names the sender of a message in the language of the message, else of the session', () => {
+    const german = { ...message, locale: 'de-DE' };
+    const { rerender } = render(<NotificationsTab entries={[]} messages={[german]} onAction={vi.fn()} clock={() => NOW} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('Von Example IT');
+    rerender(<NotificationsTab entries={[]} messages={[message]} onAction={vi.fn()} clock={() => NOW} locale="tr-TR" />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('Gönderen: Example IT');
   });
 
   it('shows the error Rust recorded for an entry', () => {
@@ -250,6 +284,31 @@ describe('useNotificationList', () => {
     const { result } = renderHook(() => useNotificationList(api, true, 0));
     await waitFor(() => expect(result.current.error).toMatch(/could not be loaded/));
     expect(api.getList).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('says what went wrong in the language of the session', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    act(() => setUiContext({ locale: 'de-DE' }));
+    try {
+      const { api } = fakeApi({
+        getList: vi.fn(async () => Promise.reject('down')),
+        action: vi.fn(async () => Promise.reject(new Error('boom'))),
+      });
+      const { result } = renderHook(() => useNotificationList(api, true, 0));
+      await waitFor(() => expect(result.current.error).toMatch(/^Die Benachrichtigungen konnten nicht geladen werden\./));
+      await act(() => result.current.act('restart:42', 'postpone'));
+      expect(result.current.error).toMatch(/^Ihre Auswahl konnte nicht gesendet werden\./);
+      // A known English text from Rust is translated; an unknown one is kept.
+      vi.mocked(api.action).mockRejectedValueOnce('This notification is no longer active.');
+      await act(() => result.current.act('restart:42', 'postpone'));
+      expect(result.current.error).toBe('Diese Benachrichtigung ist nicht mehr aktiv.');
+      vi.mocked(api.action).mockRejectedValueOnce('something new');
+      await act(() => result.current.act('restart:42', 'postpone'));
+      expect(result.current.error).toBe('something new');
+    } finally {
+      act(() => setUiContext(null));
+    }
     expect(warn).toHaveBeenCalled();
   });
 

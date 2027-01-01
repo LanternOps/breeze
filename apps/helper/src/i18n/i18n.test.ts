@@ -120,3 +120,21 @@ describe('Caller Verification uses the same session locale resolution', () => {
     expect(copyFor('xx').title).toBe('Caller verification');
   });
 });
+
+// One name for the same people when the provider's name is not known.
+describe('the generic name of the provider', () => {
+  const OTHER_NAMES: Record<string, RegExp> = {
+    en: /IT provider|support team/i,
+    'de-DE': /IT-Dienstleister|Support-Team/i,
+    'es-419': /proveedor de TI|equipo de soporte/i,
+    'fr-FR': /prestataire|équipe d['’]assistance/i,
+    'fr-CA': /fournisseur de services|équipe de soutien|équipe informatique/i,
+    'it-IT': /fornitore IT|team di (supporto|assistenza)/i,
+    'pt-BR': /provedor de TI|equipe de suporte/i,
+    'tr-TR': /hizmet sağlayıcı|destek ekibi/i,
+  };
+  it.each(PROMPT_LOCALES)('%s uses no second name for it', (locale) => {
+    const second = Object.entries(catalogFor(locale)).filter(([, text]) => OTHER_NAMES[locale]!.test(text));
+    expect(second).toEqual([]);
+  });
+});

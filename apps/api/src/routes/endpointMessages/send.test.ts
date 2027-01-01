@@ -569,7 +569,7 @@ describe('POST /endpoint-messages (#8741)', () => {
 
   it('a partner whose name sanitized away sends under the generic identity, and the audit row says so with a reason code only (#10190 W04)', async () => {
     h.groups = [group(ORG_A, [1]), group(ORG_B, [2])];
-    const GENERIC = 'Your IT support team';
+    const GENERIC = 'Your IT team';
     h.branding.mockImplementation(async (orgId: string) => (orgId === ORG_A
       ? { partnerId: PARTNER, senderIdentity: 'generic', branding: { companyName: GENERIC, displayName: GENERIC, accent: '#112233' } }
       : { partnerId: PARTNER, senderIdentity: 'partner', branding: { companyName: 'Acme IT', displayName: 'Acme IT', accent: '#112233' } }));

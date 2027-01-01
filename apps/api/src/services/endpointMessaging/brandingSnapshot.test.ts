@@ -113,7 +113,7 @@ describe('resolveMessageBranding', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       setRows({ partner: [{ name, settings: { branding: { primaryColor: '#12ab34' } } }] });
       const generic = renderPromptMessage('common', 'identity.generic', 'en');
-      expect(generic).toBe('Your IT support team');
+      expect(generic).toBe('Your IT team');
       await expect(resolveMessageBranding('org-1')).resolves.toEqual({
         partnerId: 'partner-1',
         senderIdentity: 'generic',

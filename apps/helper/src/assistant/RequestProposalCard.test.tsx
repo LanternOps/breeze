@@ -138,13 +138,13 @@ describe('the request proposal card', () => {
     expect(posts()).toEqual([]);
   });
 
-  it('the disclosure line names the provider, or the support team without one', async () => {
+  it('the disclosure line names the provider, or the IT team without one', async () => {
     const { unmount } = renderChat();
     await stream(proposal());
     expect(within(card()).getByText('Northwind IT can also read this conversation, as it is when you send.')).toBeInTheDocument();
     unmount();
     renderChat(NONE);
-    expect(within(card()).getByText('Your support team can also read this conversation, as it is when you send.')).toBeInTheDocument();
+    expect(within(card()).getByText('Your IT team can also read this conversation, as it is when you send.')).toBeInTheDocument();
   });
 
   it('a malformed event renders nothing and does not throw', async () => {

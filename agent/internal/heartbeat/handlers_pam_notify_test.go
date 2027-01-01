@@ -117,7 +117,7 @@ func TestPamRequestNotifyExpired(t *testing.T) {
 }
 
 // The support name and program come from the tracker, so a tracked request
-// with no support name uses the generic "your IT support team" sentence.
+// with no support name uses the generic "your IT team" sentence.
 func TestPamRequestNotifyUsesTrackerNamesWithITFallback(t *testing.T) {
 	h := &Heartbeat{}
 	rec := recordPamNotices(h)
@@ -131,7 +131,7 @@ func TestPamRequestNotifyUsesTrackerNamesWithITFallback(t *testing.T) {
 	}
 	want := pamNotifyCall{
 		Title:      "Request expired",
-		Body:       "Your request for setup.exe expired before your IT support team answered.",
+		Body:       "Your request for setup.exe expired before your IT team answered.",
 		WinSession: "3",
 	}
 	if calls := rec.Calls(); len(calls) != 1 || calls[0] != want {

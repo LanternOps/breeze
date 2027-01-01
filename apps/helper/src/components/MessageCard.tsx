@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { MessageMarkdown } from '../lib/messageMarkdown';
 import { translate } from '../i18n';
 import { Card } from '../prompt/Card';
+import { hostText } from '../prompt/hostText';
+import { useCardFocus } from '../prompt/useCardFocus';
 
 /** What the Rust side hands the card window (`ipc/message.rs` `MessageView`). */
 export interface MessageView {
@@ -60,9 +62,14 @@ export function MessageCard({
       await onAcknowledge();
     } catch (err) {
       acked.current = false;
-      setAckError(typeof err === 'string' && err ? err : translate('message.ackFailed', locale));
+      setAckError(hostText(err, locale, 'message.ackFailed'));
     }
   }, [onAcknowledge, locale]);
+
+  const card = useRef<HTMLDivElement | null>(null);
+  useCardFocus(card);
+  const fromId = `message-from-${view.messageId}`;
+  const bodyId = `message-body-${view.messageId}`;
 
   const sender = messageSender(view);
   const accent = view.branding.accent && ACCENT.test(view.branding.accent) ? view.branding.accent : null;
@@ -78,14 +85,16 @@ export function MessageCard({
       style={style}
       role="alertdialog"
       label={view.title}
+      describedBy={`${fromId} ${bodyId}`}
+      focusRef={card}
       header={
-        <div className="helper-message-sender" data-testid="message-sender">
+        <div className="helper-message-sender" id={fromId} data-testid="message-sender">
           {t('message.from', { sender })}
         </div>
       }
       title={<h1 className="helper-message-title">{view.title}</h1>}
       body={
-        <div className="helper-message-body">
+        <div className="helper-message-body" id={bodyId}>
           <MessageMarkdown body={view.body} plain={view.plain} />
         </div>
       }

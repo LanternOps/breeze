@@ -11,7 +11,7 @@ const DEV = '22222222-2222-4222-8222-222222222222';
 const MSG = '33333333-3333-4333-8333-333333333333';
 const ORG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const PARTNER = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-const GENERIC = 'Your IT support team';
+const GENERIC = 'Your IT team';
 
 const h = vi.hoisted(() => ({
   device: null as Record<string, unknown> | null,

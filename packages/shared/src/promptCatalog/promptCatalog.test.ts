@@ -101,7 +101,7 @@ describe('prompt catalog files', () => {
   it('carries the technician-started notice strings', () => {
     const common = PROMPT_CATALOG.common.messages as Record<string, Record<string, string>>;
     for (const [key, english] of Object.entries({
-      'notify.requestStarted.title': 'IT sent you a message',
+      'notify.requestStarted.title': 'Your IT team sent you a message',
       'notify.requestStarted.body': 'Open it to read and reply.',
     })) {
       const row = common[key];
@@ -365,8 +365,8 @@ describe('renderPromptMessage', () => {
   });
 
   it('renders fr-CA distinctly from fr-FR', () => {
-    expect(renderPromptMessage('common', 'identity.generic', 'fr-CA')).toBe('Votre équipe de soutien informatique');
-    expect(renderPromptMessage('common', 'identity.generic', 'fr-FR')).toBe("Votre équipe d'assistance informatique");
+    expect(renderPromptMessage('common', 'identity.generic', 'fr-CA')).toBe('Votre équipe TI');
+    expect(renderPromptMessage('common', 'identity.generic', 'fr-FR')).toBe('Votre équipe informatique');
   });
 
   it('substitutePromptParams leaves {time:<ms>} and {remaining} for the renderer', () => {
@@ -433,6 +433,37 @@ describe('notice namespace', () => {
 
 // W06 (#10190): the remote.consent and remote.session copy the agent renders
 // (agent/internal/promptkinds/remote.go).
+// One name for the same people when the provider's name is not known (#14905).
+describe('the generic name of the provider', () => {
+  const NAME: Record<PromptLocale, RegExp> = {
+    en: /\b[Yy]our IT team\b/,
+    'de-DE': /\bIhr(em)? IT-Team\b/,
+    'es-419': /\b[Ss]u equipo de TI\b/,
+    'fr-FR': /\b[Vv]otre équipe informatique\b/,
+    'fr-CA': /\b[Vv]otre équipe TI\b/,
+    'it-IT': /\b([Ii]l|[Dd]el) tuo team IT\b/,
+    'pt-BR': /\b[Ss]ua equipe de TI\b/,
+    'tr-TR': /\bBT ekibiniz/,
+  };
+  const KEYS: Array<['common' | 'elevation', string]> = [
+    ['common', 'identity.generic'],
+    ['common', 'notify.requestReply.titleGeneric'],
+    ['common', 'notify.requestStarted.title'],
+    ['elevation', 'approved.bodyGeneric'],
+    ['elevation', 'ask.bodyGeneric'],
+    ['elevation', 'denied.bodyGeneric'],
+    ['elevation', 'expired.bodyGeneric'],
+    ['elevation', 'failed.bodyGeneric'],
+    ['elevation', 'waiting.dismissUnprovenGeneric'],
+    ['elevation', 'waiting.titleGeneric'],
+  ];
+  it.each(KEYS)('%s %s says "your IT team" in every language', (ns, key) => {
+    for (const locale of PROMPT_LOCALES) {
+      expect(renderPromptMessage(ns, key, locale, { program: 'setup.exe' }), locale).toMatch(NAME[locale]);
+    }
+  });
+});
+
 describe('remote namespace', () => {
   const REMOTE_KEYS = [
     'action.allow',
@@ -479,6 +510,47 @@ describe('remote namespace', () => {
     expect(renderPromptMessage('remote', 'action.deny', 'de-DE')).toBe('Ablehnen');
     expect(renderPromptMessage('remote', 'action.allow', 'fr-CA')).toBe('Autoriser');
     expect(renderPromptMessage('remote', 'session.titleFrom', 'pt-BR', { technician: 'Dana', organization: 'Northwind IT' })).toContain('Northwind IT');
+  });
+
+  // The person decides before the session starts, so the question says what
+  // the technician will see and use (the agent's native dialog says the same:
+  // "view and control this computer").
+  const SEEN: Record<PromptLocale, RegExp[]> = {
+    en: [/\bsee\b/, /screen/, /mouse/, /keyboard/],
+    'de-DE': [/sehen/, /Bildschirm/, /Maus/, /Tastatur/],
+    'es-419': [/\bver\b/, /pantalla/, /mouse/, /teclado/],
+    'fr-FR': [/voir/, /écran/, /souris/, /clavier/],
+    'fr-CA': [/voir/, /écran/, /souris/, /clavier/],
+    'it-IT': [/vedere/, /schermo/, /mouse/, /tastiera/],
+    'pt-BR': [/\bver\b/, /tela/, /mouse/, /teclado/],
+    'tr-TR': [/gör/, /ekran/, /fare/, /klavye/],
+  };
+
+  it('asks in plain words: the consent question names the screen, mouse and keyboard', () => {
+    const params = { technician: 'Dana', organization: 'Northwind IT' };
+    expect(renderPromptMessage('remote', 'consent.body', 'en', params)).toBe(
+      "Dana wants to see and control this computer's screen, mouse and keyboard.",
+    );
+    for (const locale of PROMPT_LOCALES) {
+      for (const key of ['consent.body', 'consent.bodyFrom', 'consent.bodyOrganization', 'consent.bodyGeneric']) {
+        const text = renderPromptMessage('remote', key, locale, params);
+        for (const word of SEEN[locale]) expect(text, `${locale} ${key}`).toMatch(word);
+      }
+    }
+  });
+
+  it('says during the session that the technician can see the screen, collapsed (title) and open (body)', () => {
+    const params = { technician: 'Dana', organization: 'Northwind IT' };
+    expect(renderPromptMessage('remote', 'session.title', 'en', params)).toBe('Dana can see your screen');
+    for (const locale of PROMPT_LOCALES) {
+      const [see, screen] = SEEN[locale];
+      for (const key of ['session.title', 'session.titleFrom', 'session.titleOrganization', 'session.titleGeneric']) {
+        const text = renderPromptMessage('remote', key, locale, params);
+        expect(text, `${locale} ${key}`).toMatch(screen!);
+        expect(text, `${locale} ${key}`).toMatch(locale === 'de-DE' || locale === 'tr-TR' || locale === 'en' ? see! : /ver|voir|vedere/);
+      }
+      for (const word of SEEN[locale]) expect(renderPromptMessage('remote', 'session.body', locale), locale).toMatch(word);
+    }
   });
 
   it('needs its parameters', () => {

@@ -83,6 +83,29 @@ describe('PromptCard', () => {
     expect(second[0]).toHaveTextContent('Cancel request');
   });
 
+  it('the card is described by who asks and every sentence of the question, not by the ticking facts', () => {
+    renderCard(decision);
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Restart to finish installing updates');
+    const text = screen.getByRole('alertdialog');
+    expect(text).toHaveAccessibleDescription(/^Your IT team Save your work before the restart\. Time left: 2:05\./);
+    expect(text).toHaveAccessibleDescription(/Call the help desk/);
+  });
+
+  it('a card with no body is described by who asks and its detail', () => {
+    renderCard(waiting);
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Your IT team Sent.');
+  });
+
+  it('says why an action failed in the language of the prompt', () => {
+    const { unmount } = renderCard({ ...decision, locale: 'de-DE', lastOutcome: 'rejected_stale' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Diese Auswahl ist nicht mehr verfügbar.');
+    expect(screen.getByLabelText('Hinweis von Ihrem IT-Team')).toBe(screen.getByTestId('prompt-operator-note'));
+    unmount();
+    // What Rust recorded in English is shown in the prompt's language too.
+    renderCard({ ...decision, locale: 'de-DE', lastError: 'Your earlier choice is still being sent.' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Ihre vorherige Auswahl wird noch gesendet.');
+  });
+
   it('Esc triggers the safe action on a pending decision and hide otherwise', () => {
     const d = renderCard(decision);
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -162,7 +185,7 @@ describe('PromptCard', () => {
     const { rerender, onAction, onHide } = renderCard({ ...decision, locale: 'de-DE', pendingActionId: 'postpone' }, DEADLINE - 60_000);
     expect(screen.getByText('Wird bearbeitet…')).toBeInTheDocument();
     // No synced identity: the localized generic name.
-    expect(screen.getByTestId('prompt-identity')).toHaveTextContent('Ihr IT-Support-Team');
+    expect(screen.getByTestId('prompt-identity')).toHaveTextContent('Ihr IT-Team');
     rerender(
       <PromptCard view={{ ...decision, locale: 'de-DE' }} nowMs={DEADLINE - 30_000} onAction={onAction} onHide={onHide} />,
     );

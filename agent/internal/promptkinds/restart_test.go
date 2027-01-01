@@ -175,7 +175,7 @@ func TestRestartOperatorCopyPlaceholders(t *testing.T) {
 func TestRestartPromptDefaultsNameThePartnerOrTheGenericTeam(t *testing.T) {
 	in := restartInput()
 	p := RestartPrompts{}.RestartPrompt(in)
-	if p.Show.Copy.Body != "Your IT support team needs to restart this computer to finish installing updates." {
+	if p.Show.Copy.Body != "Your IT team needs to restart this computer to finish installing updates." {
 		t.Fatalf("generic body = %q", p.Show.Copy.Body)
 	}
 	in.Partner = "Example IT\u202e"

@@ -57,7 +57,7 @@ export function ConsentDialog({
 
   return (
     <div className="helper-consent-overlay" role="alertdialog"
-         aria-labelledby="consent-title" aria-describedby="consent-body">
+         aria-labelledby="consent-title" aria-describedby={`consent-name consent-body${req.orgName ? " consent-org" : ""}`}>
       <div className="helper-consent-card">
         <div className="helper-consent-header">
           <span className="helper-consent-icon" aria-hidden>▣</span>
@@ -67,14 +67,14 @@ export function ConsentDialog({
           <div className="helper-consent-identity">
             <span className="helper-consent-avatar" aria-hidden>{initials}</span>
             <div className="helper-consent-who">
-              <span className="helper-consent-name">{name}</span>
+              <span id="consent-name" className="helper-consent-name">{name}</span>
               {req.technicianEmail && <span className="helper-consent-email">{req.technicianEmail}</span>}
             </div>
           </div>
           <p id="consent-body" className="helper-consent-desc">
             {t("consent.body")}
           </p>
-          {req.orgName && <div className="helper-consent-meta">{t("consent.requestedJustNow", { org: req.orgName })}</div>}
+          {req.orgName && <div id="consent-org" className="helper-consent-meta">{t("consent.requestedJustNow", { org: req.orgName })}</div>}
         </div>
         <div className="helper-consent-footer">
           <span className={`helper-consent-countdown${urgent ? " is-urgent" : ""}`}>{label}</span>
