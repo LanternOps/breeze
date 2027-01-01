@@ -21,6 +21,7 @@ import { pageToHash } from "@/lib/useHashParam";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { tabPageWanted, useTabFilters } from "./useTabFilters";
 import { useTranslation } from "react-i18next";
+import { isValidIanaTimezone, wallClockIn } from "@breeze/shared";
 import "../../lib/i18n";
 
 type LogLevel = "info" | "warning" | "error" | "critical";
@@ -128,23 +129,36 @@ const PAGE_SIZE = 50;
 const LEVELS = Object.keys(levelConfig) as LogLevel[];
 const CATEGORIES = Object.keys(categoryConfig) as LogCategory[];
 
-// ISO instant → the `YYYY-MM-DDTHH:mm` (browser-local) value a
-// datetime-local input displays.
-function isoToLocalInput(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
+/** The `YYYY-MM-DDTHH:mm` a datetime-local input shows for a moment: the clock of the zone the rows are written in. */
+function isoToZoneInput(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const { y, m, d, hh, mm } = wallClockIn(at, timeZone);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${String(d.getFullYear()).padStart(4, "0")}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${String(y).padStart(4, "0")}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}`;
 }
 
 /** Keeps the year at four digits while it is typed. */
 const LAST_INPUT_MOMENT = "9999-12-31T23:59";
 
-/** The moment a datetime-local input names; empty while it names none. */
-function localInputToIso(value: string): string {
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+const DAY_MS = 86_400_000;
+
+/**
+ * The moment a datetime-local input names on the clock of a zone; empty while
+ * it names none. As `new Date(value)` does for the browser's zone: of an hour
+ * that comes twice the first one, and an hour that is skipped counts on from before it.
+ */
+function zoneInputToIso(value: string, timeZone: string): string {
+  const wall = Date.parse(`${value}Z`);
+  if (Number.isNaN(wall)) return "";
+  // With the clock as it stands a day before or a day after: they differ only around a clock change.
+  const withClockOf = (at: number) => new Date(wall - (Date.parse(`${isoToZoneInput(new Date(at).toISOString(), timeZone)}Z`) - at)).toISOString();
+  const before = withClockOf(wall - DAY_MS);
+  const after = withClockOf(wall + DAY_MS);
+  return [before, after].find((iso) => isoToZoneInput(iso, timeZone) === value) ?? before;
 }
+
+const ZONE_NOTE_ID = "device-logs-time-zone-note";
 
 const instantOrNone = (value: string) => (Number.isNaN(Date.parse(value)) ? "" : value);
 
@@ -203,8 +217,10 @@ export default function DeviceLogsTab({
   };
   const setPage = (next: number) => setFilters({ logPage: pageToHash(next) });
 
-  const effectiveTimezone =
-    timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // A name the browser cannot read counts as no zone, as in the formatter of the rows.
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const effectiveTimezone = isValidIanaTimezone(timezone) ? timezone : browserTimezone;
+  const otherZone = effectiveTimezone !== browserTimezone;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // Only the newest read may draw: the first one leaves before the address is read.
@@ -382,9 +398,10 @@ export default function DeviceLogsTab({
               id="device-logs-start-date"
               data-testid="device-logs-start-date"
               type="datetime-local"
-              value={isoToLocalInput(from)}
+              value={isoToZoneInput(from, effectiveTimezone)}
               max={LAST_INPUT_MOMENT}
-              onChange={(e) => edit({ logFrom: localInputToIso(e.target.value) })}
+              onChange={(e) => edit({ logFrom: zoneInputToIso(e.target.value, effectiveTimezone) })}
+              aria-describedby={otherZone ? ZONE_NOTE_ID : undefined}
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
           </div>
@@ -396,13 +413,19 @@ export default function DeviceLogsTab({
               id="device-logs-end-date"
               data-testid="device-logs-end-date"
               type="datetime-local"
-              value={isoToLocalInput(to)}
+              value={isoToZoneInput(to, effectiveTimezone)}
               max={LAST_INPUT_MOMENT}
-              onChange={(e) => edit({ logTo: localInputToIso(e.target.value) })}
+              onChange={(e) => edit({ logTo: zoneInputToIso(e.target.value, effectiveTimezone) })}
+              aria-describedby={otherZone ? ZONE_NOTE_ID : undefined}
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
           </div>
         </div>
+        {otherZone && (
+          <p id={ZONE_NOTE_ID} data-testid="device-logs-time-zone" className="mt-3 text-xs text-muted-foreground">
+            {t("deviceLogsTab.timeZoneOfDevice", { zone: effectiveTimezone })}
+          </p>
+        )}
       </div>
 
       {/* Results header */}

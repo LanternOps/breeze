@@ -2224,6 +2224,7 @@
     "eGSourceName": "ör. kaynak adı",
     "startDate": "Başlangıç Tarihi",
     "endDate": "Bitiş Tarihi",
+    "timeZoneOfDevice": "Saatler cihazın saat diliminde: {{zone}}",
     "deviceLogs": "Cihaz Günlükleri",
     "s": "s",
     "loadingDeviceLogs": "Cihaz günlükleri yükleniyor...",
