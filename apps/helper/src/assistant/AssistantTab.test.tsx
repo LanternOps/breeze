@@ -110,4 +110,62 @@ describe('AssistantTab', () => {
     expect(screen.getByText('Another response is still in progress.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send a request' })).toBeNull();
   });
+
+  it.each([
+    ['en', "The assistant can't be reached. Check your internet connection, then try again."],
+    ['fr-FR', 'L’assistant est injoignable. Vérifiez votre connexion Internet, puis réessayez.'],
+  ])('a kind of error has its words in %s, is announced, and can be closed', (locale, words) => {
+    act(() => setUiContext({ locale }));
+    useChatStore.setState({ error: 'network' });
+    renderTab();
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
+    fireEvent.click(screen.getByRole('button', { name: locale === 'en' ? 'Close' : 'Fermer' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('past conversations', () => {
+  const row = { id: 's1', title: 'Printer', status: 'active' as const, helperUser: null, turnCount: 3, createdAt: '2026-07-19T00:00:00Z', updatedAt: '2026-07-19T00:00:00Z' };
+  const loadSessions = vi.fn(async () => {});
+  const real = useChatStore.getState().loadSessions;
+  beforeEach(() => {
+    loadSessions.mockClear();
+    useChatStore.setState({ loadSessions, sessions: [], sessionsLoading: false, sessionsFailed: false });
+  });
+  afterEach(() => useChatStore.setState({ loadSessions: real, sessions: [], sessionsFailed: false }));
+  const open = () => {
+    renderTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Past conversations' }));
+  };
+
+  it('a failed load is not an empty list, and can be tried again', () => {
+    useChatStore.setState({ sessionsFailed: true });
+    open();
+    expect(screen.queryByText('No conversations yet')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load your conversations.");
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(loadSessions).toHaveBeenCalledTimes(2);
+  });
+
+  it('a list that could not be refreshed stays and says it may be old', () => {
+    useChatStore.setState({ sessionsFailed: true, sessions: [row] });
+    open();
+    expect(screen.getByRole('alert')).toHaveTextContent('This list may be out of date.');
+    expect(screen.getByText('Printer')).toBeInTheDocument();
+    expect(screen.getByText(/3 questions/)).toBeInTheDocument();
+  });
+
+  it('while it tries again, a second press does nothing and the button keeps the focus; then the heading has it', () => {
+    useChatStore.setState({ sessionsFailed: true });
+    open();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    fireEvent.click(again);
+    act(() => useChatStore.setState({ sessionsLoading: true }));
+    expect(again).toHaveFocus();
+    fireEvent.click(again);
+    expect(loadSessions).toHaveBeenCalledTimes(2);
+    act(() => useChatStore.setState({ sessionsLoading: false, sessionsFailed: false, sessions: [row] }));
+    expect(screen.getByRole('heading', { name: 'History' })).toHaveFocus();
+  });
 });

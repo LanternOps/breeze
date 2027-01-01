@@ -2,17 +2,11 @@ import { useEffect } from 'react';
 import { useChatStore } from './stores/chatStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
 import AppShell from './components/shell/AppShell';
-import { useT } from './i18n/uiContext';
 import { installDropGuard } from './shell/dropGuard';
 
 export default function App() {
-  const {
-    connectionState,
-    connectionError,
-    initialize,
-  } = useChatStore();
-
-  const t = useT();
+  const connectionState = useChatStore((s) => s.connectionState);
+  const initialize = useChatStore((s) => s.initialize);
   const workspaceAvailable = useWorkspaceStore((s) => s.available);
   const probeWorkspace = useWorkspaceStore((s) => s.probe);
 
@@ -31,50 +25,7 @@ export default function App() {
     }
   }, [connectionState, workspaceAvailable, probeWorkspace]);
 
-  // Connection states — full-screen gates above the shell.
-  if (connectionState === 'connecting') {
-    return (
-      <div className="helper-container helper-center">
-        <span className="helper-spinner" />
-        <p>{t('connection.connecting')}</p>
-      </div>
-    );
-  }
-
-  if (connectionState === 'waiting-for-token') {
-    return (
-      <div className="helper-container helper-center">
-        <span className="helper-spinner" />
-        <p>{t('connection.waitingForAgent')}</p>
-      </div>
-    );
-  }
-
-  if (connectionState === 'error') {
-    return (
-      <div className="helper-container helper-center">
-        <div className="helper-error-banner">
-          <p>{connectionError || t('connection.failed')}</p>
-          <button onClick={initialize} className="helper-btn">
-            {t('connection.retry')}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (connectionState === 'disconnected') {
-    return (
-      <div className="helper-container helper-center">
-        <p>{t('connection.notConnected')}</p>
-        <button onClick={initialize} className="helper-btn">
-          {t('connection.connect')}
-        </button>
-      </div>
-    );
-  }
-
-  // Connected: the shell owns the header, the tabs and Welcome. There is no
-  // name prompt; the assistant knows the OS account (#13240 W01).
+  // The window is always the whole shell: Home, This computer and the support
+  // contact work with no connection, and the tabs that need one say so.
   return <AppShell />;
 }

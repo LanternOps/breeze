@@ -7,6 +7,7 @@ import { chromeString } from '../../prompt/chrome';
 import { usePromptIdentity } from '../../prompt/identity';
 import { NotificationsTab, useNotificationList } from '../../prompt/NotificationsTab';
 import { HomeBand } from '../../home/BrandBand';
+import { useChatStore } from '../../stores/chatStore';
 import { useRequestsSync } from '../../requests/RequestsTab';
 import { unreadCount, useRequestsStore } from '../../requests/requestsStore';
 import { CapabilitiesContext, useAssistCapabilities } from '../../shell/capabilities';
@@ -15,6 +16,7 @@ import { ShellIdentityContext } from '../../shell/identity';
 import { ShellNavContext, type ShellView } from '../../shell/nav';
 import { ShellHeader } from '../../shell/ShellHeader';
 import { availableTabs, firstTabFor } from '../../shell/tabs';
+import { NotConnected } from './NotConnected';
 import { showWelcome, useWelcome, Welcome } from '../../welcome/Welcome';
 
 /**
@@ -54,13 +56,26 @@ export default function AppShell() {
     if (!navigated) setView(firstTab);
   }, [firstTab, navigated]);
 
-  // What Assist may offer: now, every five minutes and on reconnect.
-  useEffect(() => startCapabilitiesRefresh(), []);
+  // The shell is up before Assist has access to the server (and stays when it
+  // gets none); what needs the server starts once there is a connection.
+  const connectionState = useChatStore((s) => s.connectionState);
+  const connected = connectionState === 'connected';
+  const connectionSettled = connected || connectionState === 'error';
+
+  // What Assist may offer. The policy on this computer holds without a
+  // connection; the server is asked once connected, then every five minutes.
+  useEffect(() => void useCapabilitiesStore.getState().loadLocal(), []);
+  useEffect(() => (connected ? startCapabilitiesRefresh() : undefined), [connected]);
 
   // Requests (#13240 W05): the list for Home and the tab badge, and the send
   // form for the tray and the session pill when requests are on.
   const requestsOn = caps.requests === 'on';
-  useRequestsSync(requestsOn);
+  useRequestsSync(requestsOn && connected);
+  // A request opened (from the tray or a notice) before there was a connection.
+  useEffect(() => {
+    const { view: shown, thread, open } = useRequestsStore.getState();
+    if (connected && shown.kind === 'thread' && !thread) void open(shown.id);
+  }, [connected]);
   const unreadRequests = useRequestsStore((s) => unreadCount(s.requests));
   /** The send form when requests are on; today's assistant when they are off (§3.3). */
   const openSendRequest = useCallback(
@@ -143,9 +158,10 @@ export default function AppShell() {
   // `#request-support/<locale>/<sessionId>` and shows this window. Open the
   // assistant with a draft naming the session, in the session prompt's
   // locale (shared catalog), then clear the hash so a reload does not repeat
-  // it. Read on mount too: the hash may be set before the shell is up. With
-  // requests on (#13240 W05) the same draft pre-fills the send form instead.
+  // it. Read once the connection is settled, too: the hash may be set before.
+  // With requests on (#13240 W05) the same draft pre-fills the send form instead.
   useEffect(() => {
+    if (!connectionSettled) return;
     let live = true;
     const take = () => {
       const req = parseRequestSupportHash(window.location.hash);
@@ -153,8 +169,9 @@ export default function AppShell() {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       const prefill = `${chromeString('chrome.remoteReportDraft', req.locale, { sessionId: req.sessionId })} `;
       // On a cold start the capabilities may not have answered yet: wait for
-      // the first answer (bounded), so requests-on opens the form.
-      void waitForCapabilities().then(() => {
+      // the first answer (bounded), so requests-on opens the form. With no
+      // connection none comes, and what is known has to do.
+      void (connected ? waitForCapabilities() : Promise.resolve()).then(() => {
         if (live) openSendRequest(prefill);
       });
     };
@@ -164,7 +181,7 @@ export default function AppShell() {
       live = false;
       window.removeEventListener('hashchange', take);
     };
-  }, [openSendRequest]);
+  }, [openSendRequest, connected, connectionSettled]);
 
   // Notifications is listed only while there is something in it (or the
   // person is on it), so a build that advertises no prompt kind looks
@@ -214,6 +231,8 @@ export default function AppShell() {
                   error={prompts.error}
                   locale={identity.locale}
                 />
+              ) : !connected && (current === 'assistant' || current === 'requests') ? (
+                <NotConnected area={current} />
               ) : (
                 active && <active.Component />
               )}

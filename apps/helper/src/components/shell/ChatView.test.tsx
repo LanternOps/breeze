@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 // jsdom doesn't implement scrollIntoView; ChatView's messages-end effect calls
 // it unconditionally on every render.
@@ -49,6 +50,7 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
     sessionsLoading: false,
     approvalNeeded: false,
     isFlagged: false,
+    returnedText: null,
     sendMessage: vi.fn(),
     ...overrides,
   };
@@ -345,7 +347,7 @@ describe('tool-call indicator status (#11727)', () => {
     const { container } = renderChatView();
     expect(indicators()[0]).toHaveAttribute('data-state', 'running');
     expect(spinners(container)).toHaveLength(1);
-    expect(screen.getByText('Using list processes...')).toBeInTheDocument();
+    expect(screen.getByText('Checking your system...')).toBeInTheDocument();
   });
 
   it('stops spinning once the matching tool_result arrives, even mid-turn', () => {
@@ -360,7 +362,7 @@ describe('tool-call indicator status (#11727)', () => {
     expect(first).toHaveAttribute('data-state', 'done');
     expect(second).toHaveAttribute('data-state', 'running');
     expect(spinners(container)).toHaveLength(1);
-    expect(screen.getByText('Used list processes')).toBeInTheDocument();
+    expect(screen.getByText('Checked your system')).toBeInTheDocument();
   });
 
   it('marks a tool whose result is an error as failed, not running', () => {
@@ -371,8 +373,8 @@ describe('tool-call indicator status (#11727)', () => {
     expect(indicators()[0]).toHaveAttribute('data-state', 'failed');
     expect(spinners(container)).toHaveLength(0);
     // The failure must be in the text, not only the aria-hidden glyph.
-    expect(screen.getByText("Couldn't use list processes")).toBeInTheDocument();
-    expect(screen.queryByText('Used list processes')).not.toBeInTheDocument();
+    expect(screen.getByText("Couldn't check your system")).toBeInTheDocument();
+    expect(screen.queryByText('Checked your system')).not.toBeInTheDocument();
   });
 
   it('settles a live indicator when its result is appended, and on turn end', () => {
@@ -587,5 +589,98 @@ describe('markdown rendering while an answer streams', () => {
     expect(markdownRenders).not.toContain('Partial');
     expect(screen.getByText('Partial')).toBeInTheDocument();
     expect(screen.getByText('Complete')).toBeInTheDocument();
+  });
+});
+
+describe('the box and what the person typed', () => {
+  function Shell({ initial = '' }: { initial?: string }) {
+    const [draft, setDraft] = useState(initial);
+    return <ChatView draft={draft} setDraft={setDraft} />;
+  }
+  const box = () => screen.getByRole('textbox', { name: 'Your question' }) as HTMLTextAreaElement;
+  const user = (id: string, extra = {}) => ({ id, role: 'user' as const, content: `text ${id}`, createdAt: new Date(), ...extra });
+
+  it('has a label, stays usable and keeps the focus while an answer is on its way', () => {
+    const sendMessage = vi.fn(() => act(() => useChatStore.setState({ isStreaming: true, messages: [user('u1')] as never })));
+    useChatStore.setState(baseChatState({ sendMessage }));
+    render(<Shell initial="first" />);
+    const send = screen.getByRole('button', { name: 'Send' });
+    send.focus();
+    fireEvent.click(send);
+    expect(sendMessage).toHaveBeenCalledWith('first');
+    expect(box()).toBeEnabled();
+    expect(box()).toHaveFocus();
+    expect(box()).toHaveValue('');
+
+    // The next question can be written, but not sent yet, and stays in the box.
+    fireEvent.change(box(), { target: { value: 'second' } });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(box()).toHaveValue('second');
+    expect(send).toBeDisabled();
+  });
+
+  it('takes a refused question back, ahead of what was typed meanwhile, once', () => {
+    useChatStore.setState(baseChatState());
+    render(<Shell initial="typed meanwhile" />);
+    act(() => useChatStore.setState({ returnedText: 'refused question' }));
+    expect(box()).toHaveValue('refused question\n\ntyped meanwhile');
+    expect(useChatStore.getState().returnedText).toBeNull();
+  });
+
+  it('takes back a question that was refused while the assistant was not on screen', () => {
+    useChatStore.setState(baseChatState({ returnedText: 'refused question' }));
+    render(<Shell />);
+    expect(box()).toHaveValue('refused question');
+  });
+
+  it('a question that was not sent says so and can be sent again; the focus goes to the box', () => {
+    const retryMessage = vi.fn();
+    useChatStore.setState(baseChatState({ retryMessage, messages: [user('u1', { unsent: true }), user('u2')] }));
+    render(<Shell />);
+    expect(screen.getAllByText('Not sent')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retryMessage).toHaveBeenCalledWith('u1');
+    expect(box()).toHaveFocus();
+  });
+
+  it('an unsent question cannot be sent again while an answer is on its way', () => {
+    useChatStore.setState(baseChatState({ isStreaming: true, messages: [user('u1', { unsent: true }), user('u2')] }));
+    render(<Shell />);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
+  });
+});
+
+describe('the conversation without seeing it', () => {
+  const msg = (id: string, role: 'user' | 'assistant' | 'tool_use', extra = {}) => ({ id, role, content: `text ${id}`, createdAt: new Date(), ...extra });
+
+  it('is a log that is announced when the answer is complete, and says who wrote what', () => {
+    useChatStore.setState(baseChatState({ isStreaming: true, messages: [msg('u1', 'user'), msg('a1', 'assistant', { isStreaming: true })] }));
+    renderChatView();
+    const log = screen.getByRole('log', { name: 'Assistant' });
+    expect(log).toHaveAttribute('aria-busy', 'true');
+    expect(within(log).getByText('You said:')).toBeInTheDocument();
+    expect(within(log).getByText('Breeze Assist:')).toBeInTheDocument();
+    act(() => useChatStore.setState({ isStreaming: false }));
+    expect(log).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('says it is thinking until the answer is done, also between two parts of it', () => {
+    useChatStore.setState(baseChatState({ isStreaming: true, messages: [msg('u1', 'user'), msg('a1', 'assistant', { isStreaming: true })] }));
+    renderChatView();
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('');
+    act(() => useChatStore.setState({ messages: [msg('u1', 'user'), msg('a1', 'assistant')] as never }));
+    expect(status).toHaveTextContent('Thinking');
+    expect(screen.getByRole('log')).not.toContainElement(status);
+    act(() => useChatStore.setState({ isStreaming: false }));
+    expect(status).toHaveTextContent('');
+  });
+
+  it('never shows the name of a program function', () => {
+    useChatStore.setState(baseChatState({ messages: [msg('t1', 'tool_use', { toolName: 'get_device_details' })] }));
+    const { container } = renderChatView();
+    expect(container.textContent).not.toMatch(/device details/i);
   });
 });

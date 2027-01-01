@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type Ref } from 'react';
 
 import ChatView from '../components/shell/ChatView';
 import { useSupportContact } from '../computer/ContactCard';
-import { useT } from '../i18n/uiContext';
+import { useT, type TFunction } from '../i18n/uiContext';
 import { useCapabilities } from '../shell/capabilities';
 import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 import { useShellNav } from '../shell/nav';
@@ -10,6 +10,7 @@ import { usePartnerName } from '../shell/identity';
 import { Reconnecting } from '../shell/Reconnecting';
 import { usePrincipal } from '../shell/usePrincipal';
 import { useRequestsStore } from '../requests/requestsStore';
+import { isChatErrorKind } from '../stores/chatErrors';
 import { useChatStore } from '../stores/chatStore';
 import { useChatDraft } from './draft';
 import { talkToPerson } from './proposalActions';
@@ -100,13 +101,19 @@ function AssistantUnavailable() {
   );
 }
 
+/** The words for a kind of error; a sentence the server wrote is shown as it is. */
+function errorWords(error: string, t: TFunction): string {
+  // The server has no model to answer with: a code, not a sentence (#14420).
+  if (error === 'ai_unavailable') return t('assistant.unavailable');
+  return isChatErrorKind(error) ? t(`chat.error.${error}`) : error;
+}
+
 function AssistantChat() {
   const t = useT();
   const { draft, setDraft } = useChatDraft();
   const { sessionId, error, isFlagged, clearMessages, flagSession } = useChatStore();
   const requestsOn = useCapabilities().requests === 'on';
-  // The server has no model to answer with: a code, not a sentence (#14420).
-  // The chat stays, because the next message may well be answered.
+  // With no model on the server the chat stays, because the next message may well be answered.
   const noModel = error === 'ai_unavailable';
   const [showHistory, setShowHistory] = useState(false);
   const principal = usePrincipal();
@@ -169,11 +176,24 @@ function AssistantChat() {
       </div>
 
       {error && (
-        <div className="helper-error-banner">
-          <span>{noModel ? t('assistant.unavailable') : error}</span>
+        <div className="helper-error-banner" role="alert">
+          {/* The banner's own rule cuts a line off at the edge; a reason is read whole. */}
+          <span style={{ whiteSpace: 'normal' }}>{errorWords(error, t)}</span>
           {noModel && requestsOn && <SendRequestButton className="helper-btn helper-btn-sm" />}
-          <button onClick={() => useChatStore.setState({ error: null })} className="helper-btn-close">
-            ×
+          <button
+            type="button"
+            aria-label={t('message.close')}
+            onClick={(e) => {
+              // The button goes away: keep a keyboard user in the question box rather than on the page.
+              e.currentTarget
+                .closest('[data-testid="assistant-tab"]')
+                ?.querySelector<HTMLElement>('textarea')
+                ?.focus({ preventScroll: true });
+              useChatStore.setState({ error: null });
+            }}
+            className="helper-btn-close"
+          >
+            <span aria-hidden="true">×</span>
           </button>
         </div>
       )}

@@ -11,6 +11,7 @@ import {
   executeWorkspaceChatTool,
   type ClientToolDeclaration,
 } from '../lib/workspaceChatTools';
+import { refusedError, thrownErrorKind } from './chatErrors';
 import { useWorkspaceStore } from './workspaceStore';
 import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 import {
@@ -31,7 +32,32 @@ interface ChatMessage {
   toolUseId?: string;
   isError?: boolean;
   isStreaming?: boolean;
+  /** A question the assistant never got: shown with "Try again". */
+  unsent?: boolean;
   createdAt: Date;
+}
+
+/**
+ * What belongs to one conversation. The one on screen is spread over the
+ * store's own fields; another one that still has something only this window
+ * knows (an answer on its way, a question not sent) waits in `parked`.
+ */
+interface Conversation {
+  sessionId: string | null;
+  messages: ChatMessage[];
+  /** An answer is on its way: from sending until the server's `done`, or until the connection is gone. */
+  isStreaming: boolean;
+  /** A `ChatErrorKind`, `ai_unavailable`, or a sentence the server wrote. */
+  error: string | null;
+  /** A step in this turn waits for approval from the IT team (the
+   *  `approval_required` stream event). Assist only says so; approving
+   *  happens in Breeze, not here. */
+  approvalNeeded: boolean;
+  isFlagged: boolean;
+  /** The assistant's request proposals in this chat, by proposal id (#13240 W07). */
+  proposals: Record<string, ProposalCardState>;
+  /** A question the server refused, waiting for the box to take it back. */
+  returnedText: string | null;
 }
 
 export interface SessionSummary {
@@ -51,22 +77,25 @@ type ConnectionState =
   | 'connected'
   | 'error';
 
-export interface ChatState {
+/** Why Assist has no access: the agent gave none, or its settings cannot be read. */
+export type ConnectionErrorKind = 'agent' | 'settings';
+
+export interface ChatState extends Conversation {
   connectionState: ConnectionState;
-  connectionError: string | null;
+  /** Why the last attempt failed; kept while the next one runs, null once connected. */
+  connectionError: ConnectionErrorKind | null;
   agentConfig: AgentConfig | null;
-  sessionId: string | null;
-  messages: ChatMessage[];
-  isStreaming: boolean;
-  error: string | null;
+  /** Names the conversation on screen, also before it has a session. */
+  chatKey: string;
+  /** Conversations not on screen that this window still holds, by their key. */
+  parked: Record<string, Conversation>;
+  /** Conversations flagged in this window. */
+  flagged: Record<string, true>;
   username: string | null;
   sessions: SessionSummary[];
   sessionsLoading: boolean;
-  /** A step in this turn waits for approval from the IT team (the
-   *  `approval_required` stream event). Assist only says so; approving
-   *  happens in Breeze, not here. */
-  approvalNeeded: boolean;
-  isFlagged: boolean;
+  /** The last load of `sessions` failed: the list is missing or may be old. */
+  sessionsFailed: boolean;
   /** An assistant route answered `403 assistant_off`: the policy turned the
    *  assistant off. The tab says it isn't available, and the capabilities
    *  store refreshes at once (and clears this when the assistant is on). */
@@ -78,8 +107,6 @@ export interface ChatState {
   principalBlocked: boolean;
   /** The step that hit `principalBlocked`, run once when the credential is ready. */
   pendingRetry: (() => Promise<void>) | null;
-  /** The assistant's request proposals in this chat, by proposal id (#13240 W07). */
-  proposals: Record<string, ProposalCardState>;
 
   initialize: () => Promise<void>;
   /** Record the credential's state; on becoming ready, run the waiting step. */
@@ -87,6 +114,8 @@ export interface ChatState {
   /** Run the step that waited for the credential, if any (once). */
   retryPersonal: () => void;
   sendMessage: (content: string) => Promise<void>;
+  /** Send a question marked `unsent` again. */
+  retryMessage: (messageId: string) => void;
   clearMessages: () => Promise<void>;
   loadSessions: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
@@ -337,12 +366,13 @@ async function helperStreamRequest(
  * client-declared tools, and ChatView needs that transcript entry to render
  * citation chips and result cards.
  */
-async function handleClientToolRequest(event: {
-  toolUseId: string;
-  toolName: string;
-  input: Record<string, unknown>;
-}): Promise<void> {
-  const { agentConfig, sessionId } = useChatStore.getState();
+async function handleClientToolRequest(
+  event: { toolUseId: string; toolName: string; input: Record<string, unknown> },
+  set: SetConversation,
+  streamSessionId: string | null,
+): Promise<void> {
+  const { agentConfig, sessionId: shownSessionId } = useChatStore.getState();
+  const sessionId = streamSessionId ?? shownSessionId;
   if (!agentConfig || !sessionId) return;
 
   const known = WORKSPACE_CHAT_TOOLS.some((t) => t.name === event.toolName);
@@ -367,7 +397,7 @@ async function handleClientToolRequest(event: {
       toolUseId: event.toolUseId,
       createdAt: new Date(),
     };
-    useChatStore.setState((s) => ({ messages: [...s.messages, resultMsg] }));
+    set((s) => ({ messages: [...s.messages, resultMsg] }));
     body = { toolUseId: event.toolUseId, output };
   } else {
     body = { toolUseId: event.toolUseId, error: `Unknown tool: ${event.toolName}` };
@@ -425,22 +455,27 @@ export function resetProposalLogForTests(): void {
  * The chat with `card` added at its end: the card in `proposals`, and a
  * marker message where it shows. Used by the stream and by Talk to a person.
  */
-export function withProposalCard(s: ChatState, card: ProposalCardState): Pick<ChatState, 'messages' | 'proposals'> {
+export function withProposalCard(
+  s: Pick<Conversation, 'messages' | 'proposals'>,
+  card: ProposalCardState,
+): Pick<Conversation, 'messages' | 'proposals'> {
   const id = card.proposal.proposalId;
   const marker: ChatMessage = { id: `proposal-${id}`, role: 'request_proposal', content: '', proposalId: id, createdAt: new Date() };
   return { messages: [...s.messages, marker], proposals: { ...s.proposals, [id]: card } };
 }
 
+type SetConversation = (fn: (s: Conversation) => Partial<Conversation>) => void;
+
 /**
- * Apply stream events to the chat. `streamSessionId` is the chat the stream
- * belongs to: a request proposal is shown only in that chat, and only while
- * it is the one on screen.
+ * Apply stream events to the conversation that `set` and `setDirect` write
+ * to. `streamSessionId` is the chat the stream belongs to: a request proposal
+ * is kept only in that chat.
  */
 export async function processSSELines(
   lines: string[],
-  currentAssistantId: { value: string | null },
-  set: (fn: (s: ChatState) => Partial<ChatState>) => void,
-  setDirect: (partial: Partial<ChatState>) => void,
+  currentAssistantId: { value: string | null; done?: boolean },
+  set: SetConversation,
+  setDirect: (partial: Partial<Conversation>) => void,
   streamSessionId: string | null = null,
 ): Promise<void> {
   const pending: Promise<void>[] = [];
@@ -527,7 +562,7 @@ export async function processSSELines(
         }
 
         case 'error': {
-          setDirect({ error: event.message || 'An error occurred' });
+          setDirect({ error: refusedError({ error: event.message }) });
           break;
         }
 
@@ -535,16 +570,17 @@ export async function processSSELines(
           // Fire the executor + POST asynchronously; awaited via `pending`
           // below so the synchronous UI updates above are never blocked.
           pending.push(
-            handleClientToolRequest({
-              toolUseId: event.toolUseId,
-              toolName: event.toolName,
-              input: event.input,
-            }),
+            handleClientToolRequest(
+              { toolUseId: event.toolUseId, toolName: event.toolName, input: event.input },
+              set,
+              streamSessionId,
+            ),
           );
           break;
         }
 
         case 'done': {
+          currentAssistantId.done = true;
           setDirect({ isStreaming: false });
           break;
         }
@@ -606,11 +642,6 @@ export async function processSSELines(
 
 /** A name typed into the old name prompt; deleted on start (#13240 W01). */
 const LEGACY_USERNAME_KEY = 'breeze-helper-username';
-
-// Shown when the agent never supplies the helper token. Keep in sync with
-// HELPER_TOKEN_UNAVAILABLE in src-tauri/src/lib.rs (returned by helper_fetch).
-const HELPER_TOKEN_UNAVAILABLE_MESSAGE =
-  'Breeze Assist has not received its credentials from the Breeze agent. Check that the Breeze agent is running, then retry. If this keeps happening, contact your administrator.';
 
 // After the initial wait gives up, keep checking in the background: the token
 // can still arrive (an Assist that started while the agent was restarting sits
@@ -693,39 +724,327 @@ function isAssistantOff(status: number, data: unknown): boolean {
   return status === 403 && (data as { code?: unknown } | null)?.code === 'assistant_off';
 }
 
-/** Not a chat error: the tab shows "the assistant isn't available" instead. */
-function markAssistantOff(userMsgId: string): void {
-  useChatStore.setState((s) => ({
-    messages: s.messages.filter((m) => m.id !== userMsgId),
-    assistantOff: true,
-    error: null,
-    isStreaming: false,
-  }));
+// ---------------------------------------------------------------------------
+// Conversations and their answers
+// ---------------------------------------------------------------------------
+
+const emptyConversation = (): Conversation => ({
+  sessionId: null,
+  messages: [],
+  isStreaming: false,
+  error: null,
+  approvalNeeded: false,
+  isFlagged: false,
+  proposals: {},
+  returnedText: null,
+});
+
+const conversationOf = (s: ChatState): Conversation => ({
+  sessionId: s.sessionId,
+  messages: s.messages,
+  isStreaming: s.isStreaming,
+  error: s.error,
+  approvalNeeded: s.approvalNeeded,
+  isFlagged: s.isFlagged,
+  proposals: s.proposals,
+  returnedText: s.returnedText,
+});
+
+/** Something in it only this window knows, so the server's copy must not replace it. */
+const worthKeeping = (c: Conversation): boolean =>
+  c.isStreaming || c.returnedText !== null || c.messages.some((m) => m.unsent);
+
+const joinTexts = (...texts: (string | null)[]): string | null => texts.filter(Boolean).join('\n\n') || null;
+
+/** The conversation with this key, on screen or parked; undefined once New closed it. */
+function conversation(key: string): Conversation | undefined {
+  const s = useChatStore.getState();
+  return s.chatKey === key ? s : s.parked[key];
+}
+
+/** Change one conversation wherever it is; a closed one stays closed. */
+function patchConversation(key: string, fn: (c: Conversation) => Partial<Conversation>): void {
+  useChatStore.setState((s) => {
+    if (s.chatKey === key) return fn(s);
+    const parked = s.parked[key];
+    return parked ? { parked: { ...s.parked, [key]: { ...parked, ...fn(parked) } } } : {};
+  });
+}
+
+/**
+ * The store with `next` on screen. The conversation it replaces is parked
+ * when it has something only this window knows. One that never got a session
+ * is in no list, so its unsent questions come along into the box instead.
+ */
+function switchTo(s: ChatState, key: string, next: Conversation): Partial<ChatState> {
+  const { [key]: _shown, ...parked } = s.parked;
+  let returnedText = next.returnedText;
+  if (s.sessionId || s.isStreaming) {
+    if (worthKeeping(s)) parked[s.chatKey] = { ...conversationOf(s), error: null };
+  } else {
+    returnedText = joinTexts(returnedText, s.returnedText, ...s.messages.map((m) => (m.unsent ? m.content : null)));
+  }
+  return {
+    ...next,
+    returnedText,
+    isFlagged: next.isFlagged || (next.sessionId !== null && s.flagged[next.sessionId] === true),
+    chatKey: key,
+    parked,
+  };
+}
+
+/** Tell the agent whether an answer is on its way in any conversation (it reads this as "in use"). */
+function reportChatActive(): void {
   getTauriInvoke()
     .then((inv) => {
-      if (inv) inv('update_chat_active', { active: false }).catch(() => {});
+      if (!inv) return;
+      const s = useChatStore.getState();
+      const active = s.isStreaming || Object.values(s.parked).some((c) => c.isStreaming);
+      inv('update_chat_active', { active }).catch(() => {});
     })
     .catch(() => {});
+}
+
+/** Close a conversation on the server, which also ends its answer. */
+async function closeSession(config: AgentConfig, sessionId: string): Promise<void> {
+  try {
+    await helperRequest(config, `${config.api_url}/api/v1/helper/chat/sessions/${sessionId}`, { method: 'DELETE' });
+  } catch (err) {
+    console.error('[Helper] Failed to close session:', err);
+  }
+}
+
+/** Counts what the person opened or asked, so that only the newest choice decides what is shown. */
+let choice = 0;
+/** Counts loads of the past conversations; only the newest one counts. */
+let sessionsLoad = 0;
+
+/**
+ * With nothing at all on a stream for this long the connection is gone (a
+ * computer that slept is never told). The server gives up a turn that makes no
+ * progress after ten minutes; one that waits for approval may take the
+ * longest approval wait an organization can set, an hour.
+ */
+export const STREAM_SILENCE_MS = 11 * 60 * 1000;
+export const APPROVAL_SILENCE_MS = 65 * 60 * 1000;
+
+const parseJson = (body: string): unknown => {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Ask `text` in the conversation `key` and keep that conversation busy until
+ * the answer is done or the connection is gone. Resolves once the server has
+ * taken or refused the question; the answer goes on arriving after that.
+ * `replaces` is the earlier copy of a question sent again.
+ */
+async function runTurn(key: string, text: string, replaces?: string): Promise<void> {
+  const { agentConfig, connectionState, username } = useChatStore.getState();
+  const current = conversation(key);
+  if (!current || current.isStreaming) return;
+  if (!agentConfig || connectionState !== 'connected') {
+    if (!replaces) patchConversation(key, (c) => ({ returnedText: joinTexts(c.returnedText, text) }));
+    return;
+  }
+
+  const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: text, createdAt: new Date() };
+  patchConversation(key, (c) => ({
+    messages: [...c.messages.filter((m) => m.id !== replaces), userMsg],
+    isStreaming: true,
+    error: null,
+    approvalNeeded: false,
+  }));
+  reportChatActive();
+
+  let finished = false;
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const finish = (change: (c: Conversation) => Partial<Conversation> = () => ({})) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(silence);
+    patchConversation(key, (c) => {
+      const settled = { ...c, isStreaming: false, messages: c.messages.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m)) };
+      return { isStreaming: false, messages: settled.messages, ...change(settled) };
+    });
+    reportChatActive();
+  };
+  /** The question did not go through. `back` returns it to the box, else it stays with "Try again". */
+  const notTaken = (error: string | null, back: boolean) => {
+    const parked = useChatStore.getState().parked[key];
+    if (parked && !parked.sessionId) {
+      // It never got a session, so no list leads back to it: into the box on screen.
+      finished = true;
+      useChatStore.setState((s) => {
+        const { [key]: _gone, ...rest } = s.parked;
+        return { parked: rest, returnedText: joinTexts(s.returnedText, text), error: error ?? s.error };
+      });
+      reportChatActive();
+      return;
+    }
+    finish((c) =>
+      back
+        ? { messages: c.messages.filter((m) => m.id !== userMsg.id), returnedText: joinTexts(c.returnedText, text), error }
+        : { messages: c.messages.map((m) => (m.id === userMsg.id ? { ...m, unsent: true } : m)), error },
+    );
+  };
+  /** The server answered with a refusal: the text goes back to the box. */
+  const refused = (status: number, body: string) => {
+    if (needsPrincipal(status, body, useChatStore.getState().principalStatus)) throw new PrincipalNeeded();
+    const data = parseJson(body);
+    if (isAssistantOff(status, data)) {
+      // Not a chat error: the tab shows "the assistant isn't available" instead.
+      useChatStore.setState({ assistantOff: true });
+      notTaken(null, true);
+      return;
+    }
+    // A 409 with a code has its own reason; without one, an answer is on its way.
+    const busy = status === 409 && !(data as { code?: unknown } | null)?.code;
+    notTaken(busy ? 'busy' : refusedError(data), true);
+  };
+
+  try {
+    let sessionId = current.sessionId;
+    if (!sessionId) {
+      // Cold-start race: `available` is null until the startup probe finishes.
+      // Declarations are fixed at create, so if a first message beats the
+      // probe we briefly await it — otherwise the session is permanently
+      // degraded (no tools). On timeout/failure we proceed without tools.
+      if (useWorkspaceStore.getState().available === null) {
+        await awaitWorkspaceProbe();
+      }
+      // Declare the workspace chat tools that the estate can actually serve;
+      // core builds the bridged MCP server from them and drives file-search /
+      // cited-RAG through the client executors.
+      const clientTools = selectWorkspaceChatTools();
+      const created = await helperRequest(agentConfig, `${agentConfig.api_url}/api/v1/helper/chat/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(username ? { helperUser: username } : {}),
+          ...(clientTools.length > 0 ? { clientTools } : {}),
+        }),
+      });
+      if (!created.ok) {
+        refused(created.status, created.body);
+        return;
+      }
+      sessionId = (JSON.parse(created.body) as { id: string }).id;
+      if (!conversation(key)) {
+        // New was pressed meanwhile: nothing is asked, and no empty conversation stays behind.
+        void closeSession(agentConfig, sessionId);
+        return;
+      }
+      const id = sessionId;
+      patchConversation(key, () => ({ sessionId: id }));
+    }
+
+    const streamSessionId = sessionId;
+    const cursor: { value: string | null; done?: boolean } = { value: null };
+    const set: SetConversation = (fn) => patchConversation(key, fn);
+    let buffer = '';
+    let taken = false;
+    let closed = false;
+    let cancel = () => {};
+    const apply = (lines: string[]) => {
+      if (finished) return;
+      void processSSELines(lines, cursor, set, (partial) => set(() => partial), streamSessionId);
+      if (cursor.done) finish();
+    };
+    const connectionGone = () => {
+      if (buffer.trim()) apply(buffer.split('\n'));
+      if (finished) return;
+      finish((c) => ({ error: c.error ?? 'interrupted' }));
+      // The server may have gone on answering: a conversation that is not on
+      // screen is read from there when the person goes back to it.
+      useChatStore.setState((s) => {
+        const left = s.parked[key];
+        if (!left || worthKeeping(left)) return {};
+        const { [key]: _gone, ...parked } = s.parked;
+        return { parked };
+      });
+    };
+    const heard = () => {
+      clearTimeout(silence);
+      if (finished) return;
+      const limit = conversation(key)?.approvalNeeded ? APPROVAL_SILENCE_MS : STREAM_SILENCE_MS;
+      silence = setTimeout(() => {
+        cancel();
+        connectionGone();
+      }, limit);
+    };
+
+    heard();
+    const stream = await helperStreamRequest(
+      agentConfig,
+      `${agentConfig.api_url}/api/v1/helper/chat/sessions/${sessionId}/messages`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: text, ...turnCapabilities() }),
+      },
+      (chunk) => {
+        buffer += chunk;
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        apply(lines);
+        heard();
+      },
+      // A refusal's body also arrives as one closed stream, before its status is known here.
+      () => {
+        closed = true;
+        if (taken) connectionGone();
+      },
+    );
+    if (!stream.ok) {
+      refused(stream.status, buffer.trim());
+      return;
+    }
+    taken = true;
+    cancel = stream.cancel;
+    if (closed) connectionGone();
+  } catch (err) {
+    if (!isPrincipalUnavailable(err)) {
+      console.error('[Helper] Failed to send message:', err);
+      notTaken(thrownErrorKind(err), false);
+      return;
+    }
+    // Nothing reached the assistant. Keep the question and send it once the
+    // credential is back (the copy shown now is replaced).
+    notTaken(null, false);
+    useChatStore.setState(
+      conversation(key)
+        ? { principalBlocked: true, pendingRetry: () => resend(key, userMsg.id) }
+        : { principalBlocked: true },
+    );
+  }
+}
+
+/** Send a question marked `unsent` again, in its own conversation. */
+async function resend(key: string, messageId: string): Promise<void> {
+  const message = conversation(key)?.messages.find((m) => m.id === messageId);
+  if (message?.unsent) await runTurn(key, message.content, messageId);
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
   connectionState: 'disconnected',
   connectionError: null,
   agentConfig: null,
-  sessionId: null,
-  messages: [],
-  isStreaming: false,
-  error: null,
+  ...emptyConversation(),
+  chatKey: crypto.randomUUID(),
+  parked: {},
+  flagged: {},
   username: null,
   sessions: [],
   sessionsLoading: false,
-  approvalNeeded: false,
+  sessionsFailed: false,
   assistantOff: false,
-  isFlagged: false,
   principalStatus: 'not_supported',
   principalBlocked: false,
   pendingRetry: null,
-  proposals: {},
 
   principalChanged: (status: PrincipalStatus) => {
     const previous = get().principalStatus;
@@ -749,7 +1068,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // A fresh attempt (e.g. Retry) replaces any background wait from the last one.
     stopLateTokenWatch();
 
-    set({ connectionState: 'connecting', connectionError: null });
+    set({ connectionState: 'connecting' });
 
     try {
       let config: AgentConfig;
@@ -816,7 +1135,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (ready) break;
           // Surface the waiting state on the first miss so the UI updates.
           if (attempt === 0) {
-            set({ agentConfig: config, connectionState: 'waiting-for-token', username });
+            // Without `agentConfig`: nothing may ask the server before there is access.
+            set({ connectionState: 'waiting-for-token', username });
           }
           await new Promise((resolve) => setTimeout(resolve, TOKEN_POLL_INTERVAL_MS));
         }
@@ -827,15 +1147,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
             () => get().initialize(),
             () => get().connectionState,
           );
-          throw new Error(HELPER_TOKEN_UNAVAILABLE_MESSAGE);
+          console.error('[Helper] Initialize failed: no helper token from the agent');
+          set({ connectionState: 'error', connectionError: 'agent' });
+          return;
         }
       }
 
-      set({ agentConfig: config, connectionState: 'connected', username });
+      set({ agentConfig: config, connectionState: 'connected', connectionError: null, username });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('[Helper] Initialize failed:', message);
-      set({ connectionState: 'error', connectionError: message });
+      set({ connectionState: 'error', connectionError: 'settings' });
     }
   },
 
@@ -843,6 +1165,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { agentConfig, username } = get();
     if (!agentConfig) return;
 
+    const load = ++sessionsLoad;
+    const finish = (result: Partial<ChatState>) => {
+      if (load === sessionsLoad) set({ sessionsLoading: false, ...result });
+    };
     set({ sessionsLoading: true });
 
     try {
@@ -853,28 +1179,38 @@ export const useChatStore = create<ChatState>((set, get) => ({
         { method: 'GET' },
       );
 
-      if (res.ok) {
-        const sessions = JSON.parse(res.body) as SessionSummary[];
-        set({ sessions });
-      } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
-        throw new PrincipalNeeded();
-      } else {
-        console.error('[Helper] Failed to load sessions:', res.status);
+      if (!res.ok) {
+        if (needsPrincipal(res.status, res.body, get().principalStatus)) throw new PrincipalNeeded();
+        throw new Error(`sessions ${res.status}`);
       }
+      const sessions = parseJson(res.body);
+      if (!Array.isArray(sessions)) throw new Error('sessions: not a list');
+      finish({ sessions: sessions as SessionSummary[], sessionsFailed: false });
     } catch (err) {
       if (isPrincipalUnavailable(err)) {
         set({ principalBlocked: true, pendingRetry: () => get().loadSessions(), error: null });
-      } else {
-        console.error('[Helper] Failed to load sessions:', err);
+        finish({});
+        return;
       }
-    } finally {
-      set({ sessionsLoading: false });
+      console.error('[Helper] Failed to load sessions:', err);
+      // Keep the last list: a dropped connection must not make it look empty.
+      finish({ sessionsFailed: true });
     }
   },
 
   loadSession: async (id: string) => {
     const { agentConfig } = get();
     if (!agentConfig) return;
+    const mine = ++choice;
+
+    // What this window still holds of it is newer than the server's copy.
+    const shown = get();
+    if (shown.sessionId === id && worthKeeping(shown)) return;
+    const held = Object.entries(shown.parked).find(([, c]) => c.sessionId === id);
+    if (held) {
+      set((s) => switchTo(s, held[0], held[1]));
+      return;
+    }
 
     try {
       const res = await helperRequest(
@@ -882,13 +1218,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         `${agentConfig.api_url}/api/v1/helper/chat/sessions/${id}/messages`,
         { method: 'GET' },
       );
+      // The person opened another conversation or asked something meanwhile.
+      if (mine !== choice) return;
 
       if (!res.ok) {
         if (needsPrincipal(res.status, res.body, get().principalStatus)) throw new PrincipalNeeded();
-        const data = (() => {
-          try { return JSON.parse(res.body); } catch { return { error: 'Failed to load session' }; }
-        })();
-        throw new Error(data.error || 'Failed to load session');
+        set({ error: refusedError(parseJson(res.body)) });
+        return;
       }
 
       const rawMessages = JSON.parse(res.body) as Array<{
@@ -912,217 +1248,42 @@ export const useChatStore = create<ChatState>((set, get) => ({
         createdAt: new Date(m.createdAt),
       }));
 
-      set({ sessionId: id, messages, error: null, approvalNeeded: false, proposals: {} });
+      set((s) => switchTo(s, crypto.randomUUID(), { ...emptyConversation(), sessionId: id, messages }));
     } catch (err) {
+      if (mine !== choice) return;
       if (isPrincipalUnavailable(err)) {
         set({ principalBlocked: true, pendingRetry: () => get().loadSession(id), error: null });
         return;
       }
-      set({ error: err instanceof Error ? err.message : 'Failed to load session' });
+      console.error('[Helper] Failed to load session:', err);
+      set({ error: thrownErrorKind(err) });
     }
   },
 
   sendMessage: async (content: string) => {
-    const { agentConfig, sessionId, connectionState, username } = get();
-    if (!agentConfig || connectionState !== 'connected') return;
+    const text = content.trim();
+    if (!text) return;
+    choice++;
+    await runTurn(get().chatKey, text);
+  },
 
-    const trimmed = content.trim();
-    if (!trimmed) return;
-
-    // Notify backend that chat is active
-    getTauriInvoke().then((inv) => { if (inv) inv('update_chat_active', { active: true }).catch(() => {}); }).catch(() => {});
-
-    // Optimistic user message
-    const userMsgId = crypto.randomUUID();
-    const userMsg: ChatMessage = {
-      id: userMsgId,
-      role: 'user',
-      content: trimmed,
-      createdAt: new Date(),
-    };
-
-    set((s) => ({
-      messages: [...s.messages, userMsg],
-      isStreaming: true,
-      error: null,
-      approvalNeeded: false,
-    }));
-
-    try {
-      // Create session if needed
-      let currentSessionId = sessionId;
-      if (!currentSessionId) {
-        // Cold-start race: `available` is null until the startup probe finishes.
-        // Declarations are fixed at create, so if a first message beats the
-        // probe we briefly await it — otherwise the session is permanently
-        // degraded (no tools). On timeout/failure we proceed without tools.
-        if (useWorkspaceStore.getState().available === null) {
-          await awaitWorkspaceProbe();
-        }
-        // Declare the workspace chat tools that the estate can actually serve;
-        // core builds the bridged MCP server from them and drives file-search /
-        // cited-RAG through the client executors.
-        const clientTools = selectWorkspaceChatTools();
-        const createRes = await helperRequest(
-          agentConfig,
-          `${agentConfig.api_url}/api/v1/helper/chat/sessions`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ...(username ? { helperUser: username } : {}),
-              ...(clientTools.length > 0 ? { clientTools } : {}),
-            }),
-          },
-        );
-
-        if (!createRes.ok) {
-          if (needsPrincipal(createRes.status, createRes.body, get().principalStatus)) throw new PrincipalNeeded();
-          const data = (() => {
-            try {
-              return JSON.parse(createRes.body);
-            } catch {
-              return { error: 'Failed to create session' };
-            }
-          })();
-          if (isAssistantOff(createRes.status, data)) {
-            markAssistantOff(userMsgId);
-            return;
-          }
-          throw new Error(data.error || 'Failed to create session');
-        }
-
-        const sessionData = JSON.parse(createRes.body);
-        currentSessionId = sessionData.id;
-        set({ sessionId: currentSessionId });
-      }
-
-      // Send message and process SSE stream
-      let buffer = '';
-      const currentAssistantId = { value: null as string | null };
-      const streamSessionId = currentSessionId;
-
-      const streamResult = await helperStreamRequest(
-        agentConfig,
-        `${agentConfig.api_url}/api/v1/helper/chat/sessions/${currentSessionId}/messages`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content: trimmed, ...turnCapabilities() }),
-        },
-        // onChunk
-        (text: string) => {
-          buffer += text;
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-          processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
-        },
-        // onDone
-        (error?: string) => {
-          // Process any remaining buffer
-          if (buffer.trim()) {
-            const lines = buffer.split('\n');
-            processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
-          }
-          if (error) {
-            set(() => ({ error, isStreaming: false }));
-          }
-          // Notify backend that chat is idle (stream finished)
-          getTauriInvoke().then((inv) => { if (inv) inv('update_chat_active', { active: false }).catch(() => {}); }).catch(() => {});
-        },
-      );
-
-      if (!streamResult.ok) {
-        // For Tauri path: error responses are returned inline (not streamed),
-        // so the body is available in `buffer` from the onChunk callback.
-        // For browser path: the error body was also passed through onChunk.
-        const errorText = buffer.trim();
-        if (needsPrincipal(streamResult.status, errorText, get().principalStatus)) throw new PrincipalNeeded();
-        const data = (() => {
-          try {
-            return JSON.parse(errorText);
-          } catch {
-            return { error: errorText || 'Failed to send message' };
-          }
-        })();
-
-        if (isAssistantOff(streamResult.status, data)) {
-          markAssistantOff(userMsgId);
-          return;
-        }
-
-        if (streamResult.status === 409) {
-          set((s) => ({
-            messages: s.messages.filter((m) => m.id !== userMsgId),
-            error: data.error || 'Another response is still in progress.',
-          }));
-          return;
-        }
-
-        throw new Error(data.error || 'Failed to send message');
-      }
-    } catch (err) {
-      if (isPrincipalUnavailable(err)) {
-        // Nothing reached the assistant. Keep the message on screen and send
-        // it once the credential is back (the copy shown now is replaced).
-        set({
-          principalBlocked: true,
-          isStreaming: false,
-          error: null,
-          pendingRetry: async () => {
-            set((s) => ({ messages: s.messages.filter((m) => m.id !== userMsgId) }));
-            await get().sendMessage(trimmed);
-          },
-        });
-        getTauriInvoke().then((inv) => { if (inv) inv('update_chat_active', { active: false }).catch(() => {}); }).catch(() => {});
-        return;
-      }
-      set({
-        error: err instanceof Error ? err.message : String(err),
-        isStreaming: false,
-      });
-      // Notify backend that chat is idle (error path)
-      getTauriInvoke().then((inv) => { if (inv) inv('update_chat_active', { active: false }).catch(() => {}); }).catch(() => {});
-    } finally {
-      const state = get();
-      if (state.isStreaming) {
-        set({ isStreaming: false });
-      }
-    }
+  retryMessage: (messageId: string) => {
+    choice++;
+    void resend(get().chatKey, messageId);
   },
 
   clearMessages: async () => {
     const { agentConfig, sessionId } = get();
-
-    if (agentConfig && sessionId) {
-      try {
-        await helperRequest(
-          agentConfig,
-          `${agentConfig.api_url}/api/v1/helper/chat/sessions/${sessionId}`,
-          { method: 'DELETE' },
-        );
-      } catch (err) {
-        console.error('[Helper] Failed to close session:', err);
-      }
-    }
-
-    // Notify backend that chat is idle (session cleared)
-    const invoke = await getTauriInvoke();
-    if (invoke) invoke('update_chat_active', { active: false }).catch(() => {});
-
-    set({
-      sessionId: null,
-      messages: [],
-      isStreaming: false,
-      error: null,
-      approvalNeeded: false,
-      isFlagged: false,
-      proposals: {},
-    });
+    choice++;
+    // The new conversation is there at once; closing the old one, which also
+    // ends its answer, may take as long as the connection does.
+    set({ ...emptyConversation(), chatKey: crypto.randomUUID() });
+    reportChatActive();
+    if (agentConfig && sessionId) await closeSession(agentConfig, sessionId);
   },
 
   flagSession: async (reason?: string) => {
-    const { agentConfig, sessionId } = get();
+    const { agentConfig, sessionId, chatKey } = get();
     if (!agentConfig || !sessionId) return;
 
     try {
@@ -1137,21 +1298,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
       );
 
       if (res.ok) {
-        set({ isFlagged: true });
+        set((s) => ({
+          flagged: { ...s.flagged, [sessionId]: true },
+          ...(s.sessionId === sessionId ? { isFlagged: true } : {}),
+        }));
       } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
         throw new PrincipalNeeded();
       } else {
-        const data = (() => {
-          try { return JSON.parse(res.body); } catch { return { error: 'Failed to flag session' }; }
-        })();
-        set({ error: data.error || 'Failed to flag session' });
+        patchConversation(chatKey, () => ({ error: refusedError(parseJson(res.body)) }));
       }
     } catch (err) {
       if (isPrincipalUnavailable(err)) {
         set({ principalBlocked: true, pendingRetry: () => get().flagSession(reason), error: null });
         return;
       }
-      set({ error: err instanceof Error ? err.message : 'Failed to flag session' });
+      console.error('[Helper] Failed to flag session:', err);
+      patchConversation(chatKey, () => ({ error: thrownErrorKind(err) }));
     }
   },
 }));
