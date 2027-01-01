@@ -2098,7 +2098,6 @@
   "policies.configurationPolicies.featureTabs.securityTab.scanSettings",
   "policies.configurationPolicies.featureTabs.securityTab.scanType",
   "policies.configurationPolicies.featureTabs.securityTab.scheduledScans",
-  "policies.configurationPolicies.featureTabs.sensitiveDataTab.cronExpression",
   "policies.configurationPolicies.featureTabs.sensitiveDataTab.detectionClasses",
   "policies.configurationPolicies.featureTabs.sensitiveDataTab.excludePaths",
   "policies.configurationPolicies.featureTabs.sensitiveDataTab.fileTypes",
