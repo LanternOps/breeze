@@ -30,7 +30,9 @@
   },
   "batch": {
     "approveAll": "Tümünü onayla ({{count}})",
+    "approveAllNamed": "Tümünü onayla ({{count}}): {{title}}",
     "declineAll": "Tümünü reddet ({{count}})",
+    "declineAllNamed": "Tümünü reddet ({{count}}): {{title}}",
     "groupTitle": "{{count}} benzer istek · {{tool}}",
     "moreHostnames": "+{{count}} daha",
     "denyConfirmSummary": "Bu, {{org}} için {{count}} isteği reddeder.",
@@ -81,9 +83,12 @@
   "denyReasonPlaceholder": "İsteğe bağlı — isteği yapan kişiyle paylaşılır",
   "denyReasonShownToUserHint": "Son kullanıcı bunu bildiriminde görür (ilk 500 karakter).",
   "confirmDeny": "Reddi onayla",
+  "confirmDenyNamed": "Reddi onayla: {{title}}",
   "cancel": "Vazgeç",
   "deny": "Reddet",
+  "denyNamed": "Reddet: {{title}}",
   "approve": "Onayla",
+  "approveNamed": "Onayla: {{title}}",
   "deciding": "Gönderiliyor…",
   "expiresIn": "{{minutes}} dk içinde sona erer",
   "expiresSoon": "Bir dakikadan kısa sürede sona erer",
@@ -150,6 +155,7 @@
   "registerDevice": "Cihazı kaydet",
   "alwaysAllow": {
     "button": "Onayla ve her zaman izin ver",
+    "buttonNamed": "Onayla ve her zaman izin ver: {{title}}",
     "confirm": {
       "title": "Onayla ve ön yetkilendirme iste",
       "message": "Bu, şu anda görüntülediğiniz isteği onaylar. Ayrıca ikinci bir onaylayıcıdan bu kuruluşun aracısı için {{opKey}} işlemini ön yetkilendirmesini ister; bu yalnızca gelecekteki çalıştırmalar için geçerlidir ve bu isteği veya karar bekleyen başka herhangi bir isteği geçmişe dönük olarak yetkilendirmez.",

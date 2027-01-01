@@ -1504,14 +1504,16 @@ describe('ApprovalsInbox — "Approve and always allow"', () => {
     intentApprovalsMock.decide.mockImplementation(async (id: string) => { held.add(id); return 'decided'; });
     render(<ApprovalsInbox />);
 
-    fireEvent.click(await screen.findByTestId('approval-always-allow-ap-a'));
+    const opener = await screen.findByTestId('approval-always-allow-ap-a');
+    opener.focus();
+    fireEvent.click(opener);
     fireEvent.click(await screen.findByTestId('approval-always-allow-confirm-ap-a'));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByTestId('approval-row-ap-a')).not.toBeInTheDocument();
     expect(promoteCalls()).toHaveLength(1);
     expect(showToastMock.mock.calls.filter(([toast]) => toast.type === 'success')).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'No approvals waiting' })).toHaveFocus());
   });
 
   it('always allow: the question stays until the server has answered the second request too', async () => {
@@ -1609,7 +1611,7 @@ describe('ApprovalsInbox — "Approve and always allow"', () => {
     expect(screen.queryByTestId('approvals-error')).not.toBeInTheDocument();
     expect(showToastMock).not.toHaveBeenCalled();
     // The ordinary Approve affordance is unaffected by the failed side fetch.
-    expect(screen.getByTestId('approval-approve-ap-a')).toBeEnabled();
+    expect(screen.getByTestId('approval-approve-ap-a')).toHaveAttribute('aria-disabled', 'false');
   });
 });
 
@@ -1685,7 +1687,7 @@ describe('ApprovalsInbox — organization identity, live expiry, paging, and cop
     render(<ApprovalsInbox />);
     await act(async () => {});
 
-    expect(screen.getByTestId('approval-approve-approval-1')).toBeEnabled();
+    expect(screen.getByTestId('approval-approve-approval-1')).toHaveAttribute('aria-disabled', 'false');
     expect(screen.queryByTestId('approval-expired-badge-approval-1')).not.toBeInTheDocument();
 
     const callsBeforeTick = fetchMock.mock.calls.length;
@@ -1694,7 +1696,11 @@ describe('ApprovalsInbox — organization identity, live expiry, paging, and cop
     });
 
     expect(screen.getByTestId('approval-expired-badge-approval-1')).toBeInTheDocument();
-    expect(screen.getByTestId('approval-approve-approval-1')).toBeDisabled();
+    expect(screen.getByTestId('approval-approve-approval-1')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+    fireEvent.click(screen.getByTestId('approval-deny-approval-1'));
+    expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('approval-deny-form-approval-1')).toBeNull();
     // Proves the flip came from the ticking clock, not a re-fetch.
     expect(fetchMock.mock.calls.length).toBe(callsBeforeTick);
   });
@@ -2080,7 +2086,7 @@ describe('ApprovalsInbox — client-side expiry refusal at click time (finding #
     // EXPIRY_TICK_MS (10s) — the ticking `now` state has not caught up yet,
     // so the button's own `disabled` attribute is still stale-enabled.
     vi.setSystemTime(new Date('2026-08-23T12:00:05.000Z'));
-    expect(screen.getByTestId('approval-approve-approval-1')).toBeEnabled();
+    expect(screen.getByTestId('approval-approve-approval-1')).toHaveAttribute('aria-disabled', 'false');
 
     // The guard runs synchronously before `decide`'s first `await`, so the
     // error state is already committed by the time `fireEvent.click`
@@ -2376,7 +2382,7 @@ describe('ApprovalsInbox — expiry roll-up (sweep G2-10)', () => {
     routeFetch([{ ...pendingApproval, actionToolName: 'operator_plan', actionArguments: PLAN_ARGS }]);
     render(<ApprovalsInbox />);
 
-    expect(await screen.findByTestId(`approval-approve-${pendingApproval.id}`)).toBeEnabled();
+    expect(await screen.findByTestId(`approval-approve-${pendingApproval.id}`)).toHaveAttribute('aria-disabled', 'false');
   });
 
   it.each([
@@ -2388,8 +2394,10 @@ describe('ApprovalsInbox — expiry roll-up (sweep G2-10)', () => {
     routeFetch([{ ...pendingApproval, actionToolName: 'operator_plan', actionArguments: args }]);
     render(<ApprovalsInbox />);
 
-    expect(await screen.findByTestId(`approval-approve-${pendingApproval.id}`)).toBeDisabled();
-    expect(screen.getByTestId(`approval-deny-${pendingApproval.id}`)).toBeEnabled();
+    expect(await screen.findByTestId(`approval-approve-${pendingApproval.id}`)).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId(`approval-deny-${pendingApproval.id}`)).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.click(screen.getByTestId(`approval-approve-${pendingApproval.id}`));
+    expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
   });
 
   it('does NOT render the operator plan card for any other tool', async () => {
