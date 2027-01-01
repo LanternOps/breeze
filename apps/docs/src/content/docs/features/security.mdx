@@ -621,9 +621,23 @@ Breeze tracks disk-encryption status across your fleet and can **escrow** each d
 
 ### Encryption overview
 
-The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail, or the state itself could not be read), status (Encrypted, Partial, Unencrypted, Unknown), and whether a recovery key has been escrowed. **Unknown** is a device that sent a security report without an encryption reading; a device that never sent a report is **Not reported**. Neither counts as Unencrypted: each has its own tile and one-click filter, and the CSV export uses the same words. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
+The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail, or the state itself could not be read), status (Encrypted, Partial, Unencrypted, Unknown), and whether a recovery key has been escrowed. **Unknown** is a device that sent a security report without an encryption reading; a device that never sent a report is **Not reported**. Neither counts as Unencrypted: each has its own tile and one-click filter, and the CSV export tells them apart too. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way. On all four pages, select a tile to list the devices it counts. **Coverage**, **Compliance** and **Other** are not links.
 
 On the **Password Policy** page a device is **Non-compliant** only when a setting was read and failed. A device with no failed setting whose report has no reading for one is **Unknown**, and **Details** marks each such setting **Unknown** rather than **Fail**. A setting the agent leaves out because it is zero or off (the maximum age on macOS, complexity on Linux) was read, and fails. A device that never sent a report is **Not reported**. The compliance percentage is of the devices that are compliant or non-compliant; with none, the page shows a dash and the API answers `compliancePercent: null`. The password card on the **Security** overview shows the same percentage, and how many devices sent no data.
+
+### Open in Devices
+
+The **Encryption**, **Firewall**, **Password Policy**, **Antivirus** and **Admin Account Audit** pages open the same list as **Devices**. Each starts with the columns and one-click filters for its own question. You can add any other device column or filter there.
+
+To go on in the full list, select **Open in Devices** above the list.
+
+- **What goes with you:** your filters, the search text, a chosen device group, and whether removed devices are shown.
+- **What you see there:** the agent devices, with the **Antivirus status**, **Firewall**, **Encryption** and **Password policy** columns added. These columns are added for this visit only. Your saved columns do not change.
+- **What stays behind:** the tiles, the page's one-click filter buttons, its sort order, page size and columns, and its own row actions, such as **Details**.
+
+A one-click filter that is on goes along as a normal filter. So the number of devices stays the same.
+
+The link appears once your server offers the security facts to every device list. Until then, each page works as before with its own columns and filters. See [Security and OneDrive columns](/features/devices/#security-and-onedrive-columns) for the columns, and for what **Unknown** and **Not reported** mean in a filter.
 
 ### Recovery keys on a device
 

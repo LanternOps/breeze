@@ -32,6 +32,7 @@ The list shows a compact set of columns by default — hostname, class, organiza
 - **Power** — battery charge and charging state (see [Battery and Power Status](#battery-and-power-status))
 - **VPN** — active VPN/overlay clients (see [VPN Presence](#vpn-presence))
 - **CPU model, cores, total RAM, total disk**
+- **Security** and **OneDrive** facts, such as firewall, encryption and folder backup (see [Security and OneDrive columns](#security-and-onedrive-columns))
 - **Agent version**, **watchdog version**, and **helper version** (the installed Breeze Assist version, v0.117.0+; also available as a filter field)
 - **WAN IP** and **LAN IP** — the device's public (egress) address as seen from the server, and its local network interface address. Both are sortable; see [IP History](/features/ip-history/) for the timeline of address changes.
 - **Tags, last logged-in user, uptime, enrollment date**
@@ -41,6 +42,92 @@ The list shows a compact set of columns by default — hostname, class, organiza
 - **Product Number** (v0.127.0, in the chooser's Inventory group) — the manufacturer's product or machine code reported by Windows and Linux agents 0.127.0 and later, such as an HP product number or a Lenovo or Dell machine type. macOS has no equivalent, so the cell stays empty. Like other columns, it is included in the CSV export when visible.
 
 Since v0.133.0 your column selection and order, page size and sort are saved to your account rather than to one browser, so each technician can tailor the list once and get the same list on any computer. The first time you open the new list, the column and page-size settings the previous list kept in that browser are carried over. **Reset to defaults** in the **Columns** chooser restores the default columns and clears your saved sort. An organization's **Devices** tab keeps its own settings. Most columns are sortable by clicking the header when the list shows agent devices; **Attention**, **Disk usage** and **VPN** are among those that can't be sorted. Fewer columns can be sorted in the other device classes. A CPU or RAM value the device has not reported shows a dash (v0.133.0).
+
+### Security and OneDrive columns
+
+Every full device list can show what a device reports about its antivirus, firewall, encryption, password policy and OneDrive. You can combine these facts with any other filter. Only **Quarantined Devices** and a device group's review list do not offer them.
+
+To show a column, open **Columns** in the list toolbar. Hidden columns are listed under the headings **Security** and **OneDrive**. Tick the ones you want.
+
+| Security column | What it answers |
+|---|---|
+| **Antivirus** | Which antivirus product is on the device? |
+| **Antivirus status** | Is the device **Protected** or **Unprotected**? |
+| **Real-time protection** | Is real-time scanning on? |
+| **Threats** | How many threats did the device report? |
+| **Firewall** | Is the host firewall on? |
+| **Encryption** | Is the disk **Encrypted**, **Partial** or **Unencrypted**? |
+| **Encryption method** | Is it BitLocker, FileVault, LUKS or another method? |
+| **Recovery key** | Does Breeze hold a recovery key? |
+| **Password policy** | Is the local password policy **Compliant**? |
+| **Local accounts**, **Admin accounts** | How many local accounts and administrators does the device have? |
+
+| OneDrive column | What it answers |
+|---|---|
+| **OneDrive sign-in** | Is OneDrive signed in? |
+| **Files On-Demand** | Is Files On-Demand on? |
+| **Folder backup** | How many of the reported folders are redirected to OneDrive (Known Folder Move)? |
+| **Mounted libraries** | How many SharePoint libraries are mounted? |
+| **Entitled libraries** | How many libraries does the policy give the device? |
+| **Library drift** | How many libraries do not match the policy? |
+| **OneDrive last report** | When did the device last report its OneDrive state? |
+
+When your server does not offer these facts yet, the device lists look as before, without these columns and filters, until the server is updated and you reload the page.
+
+#### Yes, no and not known
+
+A cell gives one of three answers: yes, no or not known. "Not known" is never shown as "no". There are two kinds of "not known":
+
+| The cell shows | What it means | The filter that finds it |
+|---|---|---|
+| A value, such as **On**, **Off** or **Encrypted** | The device reported this value. | **Firewall is Off** |
+| **Unknown** | The device sent a report, but without this value. | **Firewall is unknown**, or **Encryption is Unknown** |
+| **Not reported** | The device never sent a report of this kind. | **Security report is No**, or **OneDrive report is No** |
+
+Some cells need more care:
+
+- **Threats** shows **None reported** for 0. The device may also have sent no number, so this is no proof that it is clean.
+- **Recovery key** comes from the keys that Breeze holds, not from the report. **Escrowed** means that Breeze holds a key. **Missing** means that a Windows or macOS device is encrypted or partly encrypted, and Breeze holds no key. **No** means that there is no key and none is expected.
+- Network devices and manual assets send no such reports. They show a dash.
+
+#### Filtering and sorting by a fact
+
+Open **Add filter** and look under **Security** or **OneDrive**. The filters have the same names as the columns, with these differences:
+
+- **Security report** and **OneDrive report** say whether the device sent a report at all.
+- **Folders found**, **Folders redirected** and **All folders protected** split up what **Folder backup** shows.
+- **Encryption**, **Encryption method**, **Password policy**, **Local accounts** and **Admin accounts** are offered once the list shows a security column or has a security filter.
+
+What a filter does with "not known":
+
+- **is** finds only the devices that reported the value.
+- **is not** also finds the devices with **Unknown**. **Firewall is not On** finds the devices with **Off** and with **Unknown**.
+- On a number, **is not** leaves out the devices with **Unknown**.
+- A device that shows **Not reported** matches none of these filters. Use **Security report** or **OneDrive report** to find it. Only **Recovery key** works without a report.
+
+Click a column header to sort by a fact. Devices that show **Not reported** come last in both directions. **Recovery key** is the exception: it sorts by whether Breeze holds a key. Facts can be sorted while the list shows the **Agent** class.
+
+A filter on these facts can't be saved as a device group. **Save as group…** is then off and says why. To keep the view, bookmark the page or copy its address.
+
+#### Example: which Windows laptops are not encrypted?
+
+<Steps>
+
+1. Open **Devices**.
+
+2. Open **Columns**. Tick **Encryption** under **Security**, and tick **Power**.
+
+3. Choose **Add filter**, then **OS Type**, and set it to **Windows**.
+
+4. Choose **Add filter**, then **Device Role**, and set it to **Workstation**. This role holds laptops and desktops.
+
+5. Choose **Add filter**, then **Encryption**, and set it to **Unencrypted**. To include disks that are only partly encrypted, use **is any of** and choose **Partial** too.
+
+</Steps>
+
+The list now holds the Windows workstations that are not encrypted. Read the **Power** column to find the laptops: a device with a battery shows its charge, and a desktop shows a dash.
+
+Devices that could not say are not in this list. Set **Encryption** to **Unknown** to see the ones that reported no encryption state. Then remove that filter and set **Security report** to **No** to see the ones that never reported.
 
 ### Agent Version Colouring
 
@@ -60,7 +147,7 @@ The bar above the list has a search box, quick filters and the **Add filter**, *
 
 - **Search** by display name, hostname, IP address, serial number, asset tag, or last logged-in user. Typing a user's name (for example `harry`) finds the PC they last signed in to.
 - **Quick filters** apply one common condition with a click: **Online**, **Offline**, **Servers**, **Needs Patches**, **Critical**, **Reboot Needed**, **Log Shipping Failing**, **Not seen 7d**, **Low Disk** and **Untagged**. **Critical** finds every device whose **Attention** column shows a critical alert, acknowledged ones included.
-- **Add filter** lists the fields you can filter on, grouped by kind: status, OS, role, organization, site, group, hardware, network, software, patches, custom fields and more.
+- **Add filter** lists the fields you can filter on, grouped by kind: status, OS, role, organization, site, group, hardware, network, software, patches, custom fields, [security and OneDrive](#security-and-onedrive-columns) and more.
 - **Advanced** opens the whole filter as rules, where you can combine conditions with AND and OR and nest them in groups.
 - **Groups** shows the devices of a saved [device group](/features/device-groups/) (see [Saving a filter as a group](#saving-a-filter-as-a-group)).
 - **Clear filters** removes every filter and the search text. The device class stays as you chose it.
@@ -71,7 +158,7 @@ The **class facet** switches between All, Agent (endpoints running the Breeze ag
 
 **Warranty Status** (v0.126.0, under Hardware in **Add filter**) offers Active, Expiring, Expired, Unknown or Subscription Active. A device that has never had a warranty lookup counts as Unknown. The status is the one stored at the last warranty sync, so a warranty that ended since then keeps its old status until the next sync; the **Warranty Ends** date is always current.
 
-Conditions that need no value (**is empty**, **is not empty**, **is null**, **is not null**) apply as soon as you choose them, and a condition you haven't given a value yet is left out of the search until you do (v0.133.0). On the security facts, such as **Firewall**, the last two read **is unknown** and **is known**: the device reported, but not this value.
+Conditions that need no value (**is empty**, **is not empty**, **is null**, **is not null**) apply as soon as you choose them, and a condition you haven't given a value yet is left out of the search until you do (v0.133.0). On the security and OneDrive facts, such as **Firewall**, the last two read **is unknown** and **is known** (see [Yes, no and not known](#yes-no-and-not-known)).
 
 ### Devices in maintenance
 
@@ -88,7 +175,13 @@ A device group's rule on **Status** keeps reading the status stored for the devi
 
 ### Saving a filter as a group
 
-A filter you want to keep is saved as a device group; there are no separate saved views. Open **Groups** and choose **Save as group…**. The search text, device class, sort order, columns and page size are not part of a group. Creating a group needs `devices:write`.
+A filter you want to keep is saved as a device group; there are no separate saved views. Open **Groups** and choose **Save as group…**. The sort order, columns and page size are not part of a group. Creating a group needs `devices:write`.
+
+What narrows the list becomes part of the group's rule, or saving is off:
+
+- On a page with a filter of its own, that filter becomes part of the group's rule.
+- While a search is typed, or the device class is **Network** or **Manual**, **Save as group…** is off and says what to change.
+- It is also off when a filter can't be part of a rule, such as one on the [security and OneDrive facts](#security-and-onedrive-columns).
 
 From the **Groups** menu you can also:
 
@@ -171,7 +264,7 @@ Since v0.133.0 these pages show their devices in the same list, with its **Colum
 - **Quarantined Devices**
 - **Software Inventory**: the devices that have an application installed
 - **Patches**: the **Compliance** and **Vendor updates** tabs
-- **Security**: the Encryption, Firewall, Password policy and Antivirus pages
+- **Security**: the Encryption, Firewall, Password Policy, Antivirus and Admin Account Audit pages
 - **OneDrive**
 - The **Fleet Posture Report** drill-down, and the member devices of a fleet finding
 - The member devices of a partner-wide device group
@@ -179,6 +272,8 @@ Since v0.133.0 these pages show their devices in the same list, with its **Colum
 - An organization's **Devices** tab
 
 A device's **Linked Profiles** tab and the **Unassigned Devices** page use the same table, with sorting, the columns chooser and page size, but they have no filter toolbar, **Export CSV** or **Select all N matching**.
+
+Some of these pages have an **Open in Devices** link above the list. It opens the Devices list with the same filters. For what it takes along from the security and OneDrive pages, see [Open in Devices](/features/security/#open-in-devices).
 
 ---
 

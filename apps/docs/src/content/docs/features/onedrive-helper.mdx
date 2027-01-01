@@ -101,9 +101,23 @@ Below the header:
 
 ## Check status across devices
 
-The **OneDrive** page (`/onedrive`) lists every device that reported a OneDrive state, with its sign-in, Files On-Demand, Known Folder Move, libraries, drift and the time of its last report. Select a column header to sort by it.
+The **OneDrive** page (`/onedrive`) lists every device that reported a OneDrive state, with its sign-in, Files On-Demand, folder backup (Known Folder Move), libraries, drift and the time of its last report. Select a column header to sort by it. Select a tile to list the devices it counts.
 
-**Known Folder Move** sorts by the share of the reported folders that are redirected, so a device with 3 of 3 stands above one with 4 of 10. Devices with an equal share are sorted by name. A device that reported no folders, or whose number is unknown, stands last in both directions.
+**Folder backup** sorts by the share of the reported folders that are redirected, so a device with 3 of 3 stands above one with 4 of 10. Devices with an equal share are sorted by name. A device that reported no folders, or whose number is unknown, stands last in both directions.
+
+### Open in Devices
+
+The page opens the same list as **Devices**, limited to the devices that reported a OneDrive state. The OneDrive columns and filters are also on every other full device list, so you can combine them there with facts such as **Firewall**.
+
+To go on in the full list, select **Open in Devices** above the list.
+
+- **What goes with you:** your filters, the search text, a chosen device group, and whether removed devices are shown. The page's own limit goes along as the filter **OneDrive report is Yes**, so the number of devices stays the same.
+- **What you see there:** the agent devices, with all the OneDrive columns added. They are added for this visit only. Your saved columns do not change.
+- **What stays behind:** the tiles, the page's one-click filter buttons, and its sort order, page size and columns. A device name opens the device's page there, not its **OneDrive** tab.
+
+Remove the **OneDrive report** filter to add the devices that never reported. They show **Not reported** in the OneDrive columns.
+
+The link appears once your server offers the OneDrive facts to every device list. Until then, the page works as before with its own columns and filters. See [Security and OneDrive columns](/features/devices/#security-and-onedrive-columns) for what each column answers, and for what **Unknown** and **Not reported** mean in a filter.
 
 ---
 
