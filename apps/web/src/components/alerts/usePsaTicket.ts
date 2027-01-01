@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '../../lib/permissions';
-import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { handleActionError, runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 
 /** Tickets are kept in the PSA, and the route takes the alert: POST /alerts/:id/psa-ticket refuses one that is not open. */
@@ -16,9 +16,8 @@ export function usePsaTicket(ticketMode: string | null | undefined) {
   const sent = useRef(new Set<string>());
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
 
-  /** True when the alert may have a PSA ticket now, so its tickets are read again. */
-  const create = useCallback(async (alertId: string): Promise<boolean> => {
-    if (!mayCreate || sent.current.has(alertId)) return false;
+  const create = useCallback(async (alertId: string): Promise<void> => {
+    if (!mayCreate || sent.current.has(alertId)) return;
     sent.current.add(alertId);
     setPendingIds(new Set(sent.current));
     try {
@@ -28,11 +27,8 @@ export function usePsaTicket(ticketMode: string | null | undefined) {
         successMessage: t('alertDetailPage.psaTicketRequested'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      return true;
     } catch (err) {
       handleActionError(err, t('alertDetailPage.failedToCreatePsaTicket'));
-      // A 409 can follow a request that was taken: the binding changed meanwhile.
-      return err instanceof ActionError && err.status === 409;
     } finally {
       sent.current.delete(alertId);
       setPendingIds(new Set(sent.current));

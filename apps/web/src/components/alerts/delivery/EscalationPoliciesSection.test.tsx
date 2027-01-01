@@ -2,7 +2,11 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const person = vi.hoisted(() => ({ canManagePartnerWide: true }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: person }),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 import EscalationPoliciesSection from './EscalationPoliciesSection';
@@ -20,7 +24,7 @@ function renderSection(policies: EscalationPolicy[], isPartnerScope = true) {
   return { onChanged };
 }
 
-beforeEach(() => { vi.clearAllMocks(); fetchMock.mockImplementation(async url => url.startsWith('/alerts/delivery/rails') ? json({ data: [{ id: 'user-1', name: 'Alex' }] }) : json({ id: 'ep' })); });
+beforeEach(() => { vi.clearAllMocks(); person.canManagePartnerWide = true; fetchMock.mockImplementation(async url => url.startsWith('/alerts/delivery/rails') ? json({ data: [{ id: 'user-1', name: 'Alex' }] }) : json({ id: 'ep' })); });
 
 describe('EscalationPoliciesSection (W05b)', () => {
   it('lists policies with owner badge and step count; empty state otherwise', () => {
@@ -136,4 +140,42 @@ it('says in the list which steps send to a channel that is deleted', () => {
   expect(within(screen.getByTestId('escalation-row-whole')).queryByTestId('escalation-deleted-channel')).toBeNull();
   expect(within(screen.getByTestId('escalation-row-one')).getByTestId('escalation-deleted-channel')).toHaveTextContent('Deleted channel in step 2');
   expect(within(screen.getByTestId('escalation-row-two')).getByTestId('escalation-deleted-channel')).toHaveTextContent('Deleted channel in steps 1, 3');
+});
+
+describe('a policy of the whole partner with a channel that the view of all organizations does not list', () => {
+  const policy = { id: 'wide', orgId: null, partnerId: 'p-1', name: 'Wide', steps: [{ delayMinutes: 5, channelIds: ['ch-1', 'other'] }] } as EscalationPolicy;
+  const answer = (channel: () => Response) => fetchMock.mockImplementation(async (url) => (String(url) === '/alerts/channels/other' ? channel() : json({ data: [{ id: 'user-1', name: 'Alex' }] })));
+  const openAll = () => render(<EscalationPoliciesSection policies={[policy]} channels={channels} currentOrgId={null} isPartnerScope defaultOwnerScope="partner" onChanged={async () => {}} onUnauthorized={() => {}} />);
+  const asked = () => waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/alerts/channels/other'));
+  const mark = () => screen.queryByTestId('escalation-deleted-channel');
+
+  it('names a channel of an organization, and does not call it deleted', async () => {
+    answer(() => json({ id: 'other', name: 'Contoso NOC', type: 'slack', enabled: true }));
+    openAll();
+    await asked();
+    fireEvent.click(screen.getByTestId('escalation-row-edit'));
+    expect(await screen.findByRole('checkbox', { name: 'Contoso NOC' })).toBeChecked();
+    expect(screen.queryByText('Deleted channel')).toBeNull();
+    expect(mark()).toBeNull();
+  });
+
+  it('marks it once the API says that it is gone', async () => {
+    answer(() => json({ error: 'Notification channel not found' }, false, 404));
+    openAll();
+    expect(mark()).toBeNull();
+    expect(await screen.findByTestId('escalation-deleted-channel')).toHaveTextContent('Deleted channel in step 1');
+  });
+
+  it.each([
+    ['the check fails', true, 500],
+    ['the person does not reach every organization', false, 404],
+  ])('says unknown, not deleted, when %s', async (_case, wide, status) => {
+    person.canManagePartnerWide = wide;
+    answer(() => json({ error: 'x' }, false, status));
+    openAll();
+    await asked();
+    fireEvent.click(screen.getByTestId('escalation-row-edit'));
+    expect(await screen.findByRole('checkbox', { name: 'Unknown' })).toBeChecked();
+    expect(mark()).toBeNull();
+  });
 });

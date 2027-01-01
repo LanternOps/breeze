@@ -146,6 +146,8 @@ it('a deleted channel of a step is marked for a person who may edit, and can be 
   await waitFor(() => expect(screen.getByTestId('escalation-policy-drawer-save')).toBeEnabled());
   fireEvent.click(deleted);
   expect(screen.queryByRole('checkbox', { name: 'Deleted channel' })).toBeNull();
+  // The box that had the focus is gone: the step keeps it.
+  expect(screen.getByTestId('escalation-step-0')).toContainElement(document.activeElement as HTMLElement);
   fireEvent.click(screen.getByTestId('escalation-policy-drawer-save'));
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ steps: [validStep] }));
 });

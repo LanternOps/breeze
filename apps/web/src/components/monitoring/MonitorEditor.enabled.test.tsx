@@ -11,7 +11,7 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user }),
 }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'Northwind' }] }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -85,6 +85,27 @@ describe('the switch on the page of a monitor', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
     expect(screen.queryByTestId('monitor-editor-disable-dialog')).toBeNull();
     expect(patches()).toEqual([{ enabled: false }]);
+  });
+
+  it('asks without a number while the policies are read again after an attach', async () => {
+    const toggle = await open();
+    let reads = 0;
+    const route = request.getMockImplementation()!;
+    request.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') return json({ data: {} }, 201);
+      if (url.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site policy', orgId: 'org-1' }] });
+      if (url === '/monitor-definitions/m1' && !init?.method) { reads += 1; return new Promise<Response>(() => {}); }
+      return route(url, init);
+    });
+    fireEvent.click(screen.getByTestId('monitor-editor-deploy'));
+    const select = await screen.findByTestId('deploy-monitor-existing-select');
+    await waitFor(() => expect(select).toHaveTextContent('Site policy'));
+    fireEvent.change(select, { target: { value: 'cp1' } });
+    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+    await waitFor(() => expect(reads).toBe(1));
+    fireEvent.click(toggle);
+    expect(await screen.findByTestId('monitor-editor-disable-dialog')).toHaveTextContent('It could not be checked how many configuration policies it is attached to');
+    expect(patches()).toEqual([]);
   });
 
   it('switching on asks nothing', async () => {

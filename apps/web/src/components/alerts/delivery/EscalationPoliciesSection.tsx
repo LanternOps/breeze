@@ -10,6 +10,7 @@ import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
 import type { ChannelChoice } from './useDeliveryResource';
 import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { useUnlistedChannels, type UnlistedChannel } from './useUnlistedChannels';
 import { useRecordForm } from './useDeliveryHash';
 import EscalationPolicyDrawer, { type EscalationDrawerValues } from './EscalationPolicyDrawer';
 import { runEscalationPolicyDelete, runEscalationPolicySave, canEditEscalationPolicy, isPartnerRail, type EditableEscalationPolicy, type EscalationPolicy } from './deliveryActions';
@@ -45,9 +46,13 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
   const [error, setError] = useState<string>();
   const search = useDeliverySearch('policyq', policies, (policy) => [policy.name]);
 
-  /** The numbers of the steps that send to a channel which is gone. An inherited policy comes without its steps. */
-  const stepsWithDeletedChannel = (p: EscalationPolicy) => p.inherited === true || !Array.isArray(p.steps) ? [] : p.steps.flatMap((step, i) =>
-    Array.isArray(step?.channelIds) && step.channelIds.some((id) => !channels.some((channel) => channel.id === id)) ? [i + 1] : []);
+  // An inherited policy comes without its steps. The channels of an organization's policy are all in the list.
+  const unlistedIn = (p: EscalationPolicy) => p.inherited === true || !Array.isArray(p.steps) ? [] : p.steps.map((step) =>
+    Array.isArray(step?.channelIds) ? step.channelIds.filter((id) => !channels.some((channel) => channel.id === id)) : []);
+  const lookUp = useUnlistedChannels(policies.filter((p) => p.inherited !== true && p.orgId === null).flatMap((p) => unlistedIn(p).flat()));
+  const unlistedOf = (p: EscalationPolicy | null) => (id: string): UnlistedChannel => (p && p.inherited !== true && p.orgId === null ? lookUp(id) : 'deleted');
+  /** The numbers of the steps that send to a channel which is gone. */
+  const stepsWithDeletedChannel = (p: EscalationPolicy) => unlistedIn(p).flatMap((ids, i) => (ids.some((id) => unlistedOf(p)(id) === 'deleted') ? [i + 1] : []));
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setSaving(true); setError(undefined);
@@ -122,7 +127,7 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
         </ul>
       )}
       {drawer.open && (
-        <EscalationPolicyDrawer key={`${siteLimited ? 'view' : 'edit'}-${drawer.policy?.id ?? 'new'}`} open readOnly={siteLimited} policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={requestClose} onDirtyChange={handleDirtyChange} />
+        <EscalationPolicyDrawer key={`${siteLimited ? 'view' : 'edit'}-${drawer.policy?.id ?? 'new'}`} open readOnly={siteLimited} policy={drawer.policy} channels={channels} unlisted={unlistedOf(drawer.policy)} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={requestClose} onDirtyChange={handleDirtyChange} />
       )}
       <DiscardQuestion
         title={t('deliveryPage.escalation.discardTitle')} testId="escalation-discard" unsaved={drawer.open && dirty}

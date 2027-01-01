@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { Drawer } from '../../shared/Drawer';
 import type { ChannelChoice } from './useDeliveryResource';
+import type { UnlistedChannel } from './useUnlistedChannels';
 import type { EditableEscalationPolicy } from './deliveryActions';
 
 type Step = { delayMinutes: number; channelIds: string[]; userIds: string[]; renotify?: { everyMinutes: number; maxTimes: number } };
@@ -48,11 +49,13 @@ function normalizeSteps(raw: unknown): { steps: Step[]; repaired: boolean } {
   return { steps, repaired };
 }
 
-export default function EscalationPolicyDrawer({ open, readOnly = false, policy, channels, orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
+export default function EscalationPolicyDrawer({ open, readOnly = false, policy, channels, unlisted = () => 'deleted', orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** To read only: every field is locked, and there is no Save. */
   readOnly?: boolean;
   policy: EditableEscalationPolicy | null; channels: ChannelChoice[]; orgId: string | null;
+  /** What a channel of a step is that `channels` does not hold. */
+  unlisted?: (id: string) => UnlistedChannel;
   ownerScope: 'organization' | 'partner'; showOwnerScope: boolean; saving: boolean;
   onSave: (values: EscalationDrawerValues) => void; onCancel: () => void;
   /** Says whether something was changed that is not saved. */
@@ -117,7 +120,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
         <div className="space-y-3">
           <p className="text-xs font-medium text-muted-foreground">{t('deliveryPage.escalation.steps')}</p>
           {values.steps.map((step, i) => (
-            <div key={i} className="space-y-2 rounded-md border p-3" data-testid={`escalation-step-${i}`}>
+            <div key={i} data-step="" className="space-y-2 rounded-md border p-3" data-testid={`escalation-step-${i}`}>
               <div className="flex items-end gap-3">
                 <label className="block flex-1 text-xs font-medium text-muted-foreground">{t('deliveryPage.escalation.delayMinutes')}
                   <input type="number" min={1} max={10080} readOnly={readOnly} value={step.delayMinutes} onChange={(e) => setStep(i, { delayMinutes: Number(e.target.value) })} data-testid={`escalation-step-${i}-delay`} aria-invalid={invalidDelay(step.delayMinutes) || undefined} aria-describedby={invalidDelay(step.delayMinutes) ? `${validationId}-${i}-delay` : undefined} className="read-only:bg-muted/40 mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" />
@@ -134,13 +137,21 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
                   <span className="text-sm">{ch.name}</span><span className="text-xs text-muted-foreground">({ch.type})</span>
                 </label>
               ))}
-              {unnamed(step.channelIds, channels).map(id => (
+              {unnamed(step.channelIds, channels).map(id => {
+                const channel = unlisted(id);
                 // It stays ticked until the person takes it out: the step is saved as they see it.
-                <label key={id} className={`flex items-center gap-2 rounded-md px-2 py-1 ${readOnly ? '' : 'cursor-pointer hover:bg-muted'}`}>
-                  <input type="checkbox" data-testid={`escalation-step-${i}-deleted-channel`} checked disabled={readOnly} onChange={() => toggleChannel(i, id)} className="h-4 w-4 rounded border-muted" />
-                  <span className="text-sm font-medium text-warning-ink">{t('deliveryPage.routing.deletedChannel')}</span>
-                </label>
-              ))}
+                return <label key={id} className={`flex items-center gap-2 rounded-md px-2 py-1 ${readOnly ? '' : 'cursor-pointer hover:bg-muted'}`}>
+                  <input type="checkbox" data-testid={`escalation-step-${i}-unlisted-channel`} checked disabled={readOnly} className="h-4 w-4 rounded border-muted"
+                    onChange={e => {
+                      // The box goes with the channel, so the focus moves on before.
+                      e.currentTarget.closest('[data-step]')?.querySelector('input')?.focus();
+                      toggleChannel(i, id);
+                    }} />
+                  {channel === 'deleted'
+                    ? <span className="text-sm font-medium text-warning-ink">{t('deliveryPage.routing.deletedChannel')}</span>
+                    : <span className="text-sm">{channel === 'unknown' ? <MissingValue reason="unknown" /> : channel.name}</span>}
+                </label>;
+              })}
               <StateRegion label={t('deliveryPage.escalation.notifyUsers')} className="space-y-2">
               <p>{t('deliveryPage.escalation.notifyUsers')}</p>
               {users.error?.kind === 'forbidden' && <p role="alert" data-testid={`escalation-step-${i}-users-refused`}>{t('common:shared.accessDenied.message')}</p>}

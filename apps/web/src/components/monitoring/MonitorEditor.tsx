@@ -360,6 +360,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const aiAgents = useListLoad(loadAiAgents);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachmentsFailed, setAttachmentsFailed] = useState(false);
+  const [readingAttachments, setReadingAttachments] = useState(false);
   // Changes after an attach, so the affected devices are read again.
   const [attachmentsVersion, setAttachmentsVersion] = useState(0);
   const [builtinKey, setBuiltinKey] = useState<string | null>(null);
@@ -614,6 +615,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   /** After an attach: the form, with its unsaved changes, is not touched (#14905). */
   const fetchAttachments = useCallback(async () => {
+    setReadingAttachments(true);
     try {
       const response = await fetchWithAuth(`/monitor-definitions/${monitorId}`);
       if (!response.ok) throw new Error(`attachments read failed (status ${response.status})`);
@@ -624,6 +626,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     } catch (err) {
       console.error('[monitor-editor] could not read the attachments', err);
       setAttachmentsFailed(true);
+    } finally {
+      setReadingAttachments(false);
     }
   }, [monitorId]);
 
@@ -869,7 +873,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   };
   const pressSwitch = () => {
     holdSwitchFocus(monitorId!);
-    const monitor = { name: loadedName ?? '', attachmentCount: attachmentsFailed ? null : attachments.length };
+    const monitor = { name: loadedName ?? '', attachmentCount: attachmentsFailed || readingAttachments ? null : attachments.length };
     if (enabled && asksBeforeDisable(monitor)) setAskedOff(monitor);
     else void handleSwitch(!enabled);
   };
