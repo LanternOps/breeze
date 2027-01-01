@@ -105,3 +105,74 @@ describe('an empty list whose re-read failed', () => {
     expect(stale()).toBeNull();
   });
 });
+
+describe('a page that could not be read', () => {
+  /** 120 pears, page 2 shown, page 3 refused. */
+  const failedPage3 = async (overrides: Partial<Props> = {}, err?: unknown) => {
+    const { source, calls } = serverSource();
+    const list = renderList({ source, ...overrides });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    fireEvent.click(screen.getByTestId('pears-pager-page-2'));
+    await answer(calls[1]!, { rows: pears(50, 50), total: null });
+    fireEvent.click(screen.getByTestId('pears-pager-page-3'));
+    await fail(calls[2]!, err);
+    return { calls, ...list };
+  };
+
+  it.each([
+    ['the table', {}],
+    ['a body of its own', { renderBody: (rows: Pear[]) => <ul>{rows.map((r) => <li key={r.id}>{r.name}</li>)}</ul> }],
+  ])('keeps the pager: Previous goes back to the page before, with %s', async (_name, overrides) => {
+    const { calls } = await failedPage3(overrides);
+    expect(screen.getByTestId('pears-state-error')).toBeInTheDocument();
+    // No row of page 3 is on screen, so no range of them is named.
+    expect(screen.getByTestId('pears-pager-range')).toHaveTextContent(/^Page 3$/);
+    expect(calls).toHaveLength(3);
+
+    fireEvent.click(screen.getByTestId('pears-pager-prev'));
+    expect(window.location.hash).toContain('page=2');
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.query.page).toBe(2);
+    await answer(calls[3]!, { rows: pears(50, 50), total: null });
+    expect(screen.queryByTestId('pears-state-error')).toBeNull();
+    expect(screen.getAllByText('Pear 50').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('pears-pager-range')).toHaveTextContent('51–100 of 120');
+  });
+
+  it('the page numbers work too', async () => {
+    const { calls } = await failedPage3();
+    fireEvent.click(screen.getByTestId('pears-pager-page-1'));
+    expect(calls.at(-1)!.query.page).toBe(1);
+  });
+
+  it('a timeout keeps it, a refusal for the whole list does not', async () => {
+    const { calls } = await failedPage3({}, { kind: 'timeout', message: '' });
+    expect(screen.getByTestId('pears-pager-prev')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('pears-state-retry'));
+    await fail(calls[3]!, { kind: 'forbidden', message: 'No access' });
+    expect(screen.queryByTestId('pears-pager-range')).toBeNull();
+  });
+
+  it('without a known total it offers the way back, not a page after the one that failed', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await answer(calls[0]!, { rows: pears(50), total: null });
+    fireEvent.click(screen.getByTestId('pears-pager-next'));
+    await fail(calls[1]!);
+    expect(screen.getByTestId('pears-pager-prev')).toBeEnabled();
+    expect(screen.getByTestId('pears-pager-next')).toBeDisabled();
+  });
+
+  it('a list whose first read failed has none, nor one whose first read of another set failed', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, toolbar: (api) => <button type="button" onClick={() => api.setClass('green')}>Green</button> });
+    await fail(calls[0]!);
+    expect(screen.queryByTestId('pears-pager-prev')).toBeNull();
+    fireEvent.click(screen.getByTestId('pears-state-retry'));
+    await answer(calls[1]!, { rows: pears(50), total: 120 });
+    fireEvent.click(screen.getByRole('button', { name: 'Green' }));
+    await fail(calls.at(-1)!);
+    // 120 was the number of another set of rows.
+    expect(screen.queryByTestId('pears-pager-prev')).toBeNull();
+  });
+});

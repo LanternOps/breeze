@@ -799,6 +799,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     view = userFiltered && !nothingAtAll ? { kind: 'noMatch' } : { kind: 'empty' };
   }
 
+  // The way back from a page that could not be read. Only among the rows asked for now: of another set the
+  // total is not known. A static source fails as a whole, on every page.
+  const pagerAfterError =
+    source.kind === 'server' &&
+    (view?.kind === 'error' || view?.kind === 'timeout') &&
+    rowsCurrent &&
+    (data.total ?? pageRows.length) > 0;
+
   // A permission denial is drawn alone (as the pages draw AccessDenied): no
   // filters, Columns or bulk actions for a list the user cannot read.
   const forbidden = view?.kind === 'forbidden';
@@ -1017,12 +1025,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         )}
       </StateRegion>
 
-      {data.loaded && !view && (
+      {((data.loaded && !view) || pagerAfterError) && (
         <ListPager
           page={hash.page}
           pageSize={pageSize}
           total={data.total}
-          pageRowCount={pageRows.length}
+          // The rows read before are of another page.
+          pageRowCount={pagerAfterError ? 0 : pageRows.length}
+          rowsShown={!pagerAfterError}
           pageSizes={pageSizes}
           onPageChange={(page) => update({ page })}
           onPageSizeChange={setPageSize}
