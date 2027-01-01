@@ -2832,7 +2832,6 @@
   "security.securitySecurityDashboard.encryptionStatus",
   "security.securitySecurityDashboard.firewallStatus",
   "security.securitySecurityDashboard.goToDevices",
-  "security.securitySecurityDashboard.highRisk",
   "security.securitySecurityDashboard.networkDefense",
   "security.securitySecurityDashboard.noDevicesReportingYet",
   "security.securitySecurityDashboard.overallPosture",

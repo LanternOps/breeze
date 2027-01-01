@@ -490,9 +490,6 @@
     },
     "security": {
       "title": "Sicherheitsstatus",
-      "good": "Guter Zustand",
-      "fair": "Verbesserungsbedarf",
-      "poor": "Gefährdet",
       "empty": "Noch keine Sicherheitsdaten",
       "trendLabel": "Score-Trend der letzten 30 Tage",
       "atRiskCount": "{{count}} gefährdete Geräte",

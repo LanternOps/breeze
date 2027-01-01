@@ -490,9 +490,6 @@
     },
     "security": {
       "title": "Postura de segurança",
-      "good": "Em bom estado",
-      "fair": "Precisa de atenção",
-      "poor": "Em risco",
       "empty": "Ainda sem dados de segurança",
       "trendLabel": "Tendência da pontuação (30 dias)",
       "atRiskCount": "{{count}} dispositivos em risco",
