@@ -34,32 +34,60 @@ function S1Probe({ versions }: { versions: number }) {
 describe('useEdrReadiness (huntress)', () => {
   beforeEach(() => fetchMock.mockReset());
 
-  it('reports ready when connected, account key set, and orgs mapped', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({ data: { isActive: true, hasAccountKey: true, lastSyncOrgs: 3 } }),
-    );
+  /** Two answers: the connection, and the vendor organizations with the organization each is mapped to. */
+  const huntress = (integration: unknown, orgs: Response | Array<string | null>) =>
+    fetchMock.mockImplementation(async (url) =>
+      url === '/huntress/integration'
+        ? jsonResponse({ data: integration })
+        : Array.isArray(orgs)
+          ? jsonResponse({ data: orgs.map((mappedOrgId, i) => ({ huntressOrgId: `h-${i}`, mappedOrgId })) })
+          : orgs);
+
+  it('counts the organizations that are mapped, not those the last sync found', async () => {
+    // Four vendor organizations, two of them on the same organization, one unmapped.
+    huntress({ isActive: true, hasAccountKey: true, lastSyncOrgs: 9 }, ['org-a', 'org-a', 'org-b', null]);
     render(<HuntressProbe />);
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'));
-    expect(screen.getByTestId('orgs')).toHaveTextContent('3');
+    expect(screen.getByTestId('orgs')).toHaveTextContent('2');
     expect(screen.getByTestId('gap')).toHaveTextContent('none');
+    expect(fetchMock).toHaveBeenCalledWith('/huntress/organizations', { orgIdOverride: null });
+  });
+
+  it('is not ready while the sync found organizations and none is mapped', async () => {
+    huntress({ isActive: true, hasAccountKey: true, lastSyncOrgs: 3 }, [null, null, null]);
+    render(<HuntressProbe />);
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('incomplete'));
+    expect(screen.getByTestId('gap')).toHaveTextContent('orgsMapped');
+    expect(screen.getByTestId('orgs')).toHaveTextContent('0');
   });
 
   it('reports incomplete with the account-key gap first', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({ data: { isActive: true, hasAccountKey: false, lastSyncOrgs: 3 } }),
-    );
+    huntress({ isActive: true, hasAccountKey: false, lastSyncOrgs: 3 }, ['org-a']);
     render(<HuntressProbe />);
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('incomplete'));
     expect(screen.getByTestId('gap')).toHaveTextContent('accountKey');
   });
 
-  it('reports incomplete with the org-mapping gap when connected + key set but no orgs mapped', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({ data: { isActive: true, hasAccountKey: true, lastSyncOrgs: 0 } }),
-    );
+  it('says that it does not know when the mapped organizations cannot be read', async () => {
+    huntress({ isActive: true, hasAccountKey: true, lastSyncOrgs: 3 }, jsonResponse({}, false));
+    render(<HuntressProbe />);
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('unknown'));
+    expect(screen.getByTestId('orgs')).toHaveTextContent('-1');
+  });
+
+  it('still names the missing account key when the mapped organizations cannot be read', async () => {
+    huntress({ isActive: true, hasAccountKey: false, lastSyncOrgs: 3 }, jsonResponse({}, false));
     render(<HuntressProbe />);
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('incomplete'));
-    expect(screen.getByTestId('gap')).toHaveTextContent('orgsMapped');
+    expect(screen.getByTestId('gap')).toHaveTextContent('accountKey');
+    expect(screen.getByTestId('orgs')).toHaveTextContent('-1');
+  });
+
+  it('the way to the setup opens the Huntress tab', async () => {
+    huntress({ isActive: true, hasAccountKey: false }, [null]);
+    const Links = () => <p data-testid="links">{useEdrReadiness(['huntress']).huntress.checks.map((c) => c.fixHref).join(' ')}</p>;
+    render(<Links />);
+    await waitFor(() => expect(screen.getByTestId('links')).toHaveTextContent('/integrations#huntress /integrations#huntress /integrations#huntress'));
   });
 
   it('reports incomplete/disconnected when data is null', async () => {

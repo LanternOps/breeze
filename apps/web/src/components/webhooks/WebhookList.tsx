@@ -252,7 +252,20 @@ export default function WebhookList({
                     )}
                   >
                     <td className="px-4 py-3 text-sm font-medium">
-                      {webhook.name}
+                      {onSelect ? (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation(); // the row opens it too
+                            onSelect(webhook);
+                          }}
+                          className="rounded-sm text-left font-medium hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {webhook.name}
+                        </button>
+                      ) : (
+                        webhook.name
+                      )}
                       {webhook.partnerId && (
                         <span data-testid="webhook-partner-badge" className="mt-1 block w-fit rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                           {t('longTail.webhooks.ownership.allOrganizations')}
