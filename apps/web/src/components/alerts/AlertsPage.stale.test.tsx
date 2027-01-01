@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
-import { parseAlertsHash } from './alertsHash';
+import { encodeAlertsHash, parseAlertsHash } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 
 const showToast = vi.fn();
@@ -128,6 +128,20 @@ describe('AlertsPage: alerts of offline devices', () => {
     expect(screen.getByTestId('alerts-summary-stale')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('alerts-summary-stale'));
     await waitFor(() => expect(listCalls().at(-1)!.has('stale')).toBe(false));
+  });
+
+  it('a press on the count replaces a status that hides them, and leaves the open ones when it is undone', async () => {
+    window.location.hash = encodeAlertsHash({ status: ['resolved'] });
+    render(<AlertsPage />);
+    const count = await screen.findByTestId('alerts-summary-stale');
+    await waitFor(() => expect(listCalls().at(-1)!.get('status')).toBe('resolved'));
+    fireEvent.click(count);
+    await waitFor(() => expect(listCalls().at(-1)!.get('stale')).toBe('true'));
+    expect(listCalls().at(-1)!.get('status')).toBe('active,acknowledged');
+    expect(screen.getByTestId('alerts-summary-stale')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('alerts-summary-stale'));
+    await waitFor(() => expect(listCalls().at(-1)!.has('stale')).toBe(false));
+    expect(listCalls().at(-1)!.get('status')).toBe('active,acknowledged');
   });
 
   it.each([['none', { stale: 0 }], ['a server that does not count them', { stale: undefined }]])('the strip shows no count for %s', async (_, over) => {
