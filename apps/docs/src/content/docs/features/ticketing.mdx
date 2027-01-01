@@ -231,13 +231,13 @@ You can attach files to a reply or an internal note — a screenshot of the erro
 
 An attachment inherits the visibility of the comment it belongs to. Files on a public reply are visible to the requester in the customer portal; files on an internal note stay with your team. Deleting a comment removes access to its attachments too.
 
-Technicians can add attachments from the ticket workbench and from the mobile app. Customers can open and download the files on a public reply from the portal, but cannot upload their own there.
+Technicians can add attachments from the open ticket and from the mobile app. Customers can open and download the files on a public reply from the portal, but cannot upload their own there.
 
 ### Editing and deleting your replies
 
 Each reply and internal note you wrote has **Edit** and **Delete** controls in its header. Editing opens the text inline with **Save** and **Cancel**; an edited entry is marked **edited** in the feed. Deleting asks you to confirm and leaves a small "deleted" placeholder in its place rather than removing the entry outright, so the conversation history stays intact.
 
-You can edit or delete your **own** comments; technicians with ticket management permission can edit or delete anyone's. System entries — status changes, assignments, and time logs — can't be edited or deleted, and comments that came in from the customer portal aren't editable from the workbench. Editing or deleting a reply does **not** re-notify the customer.
+You can edit or delete your **own** comments; technicians with ticket management permission can edit or delete anyone's. System entries — status changes, assignments, and time logs — can't be edited or deleted, and comments that came in from the customer portal aren't editable there. Editing or deleting a reply does **not** re-notify the customer.
 
 ## Checklists
 
@@ -299,7 +299,7 @@ Select tickets with the checkboxes in the list and an action bar slides up from 
 
 Every bulk change asks before it is sent, naming the number of tickets and the new value. Tickets that have the value already, as far as the list shows, are not counted and stay as they are; the question says how many. Merged tickets are left out of a bulk deletion, because a merged ticket cannot be restored. The message after a change names the field and says how many tickets were not changed, and why.
 
-You can act on up to 100 tickets at once. Resolving is intentionally excluded from bulk actions: every resolution needs a per-ticket resolution note, so tickets are resolved individually from the workbench.
+You can act on up to 100 tickets at once. Resolving is intentionally excluded from bulk actions: every resolution needs a per-ticket resolution note, so tickets are resolved one at a time.
 
 ## Creating Tickets
 
@@ -556,7 +556,7 @@ Go to **Settings → Ticketing** to configure statuses, priority labels, and SLA
 
 ### Custom ticket statuses
 
-Every ticket status maps to one of six core states: **New**, **Open**, **Pending**, **On Hold**, **Resolved**, and **Closed**. Within each core state you can create as many custom statuses as your workflow needs -- for example "Waiting on vendor" under Pending, or "Needs review" under Resolved. Custom statuses appear in the workbench status picker, grouped by their core state. Tickets that pre-date custom statuses show the core state label directly.
+Every ticket status maps to one of six core states: **New**, **Open**, **Pending**, **On Hold**, **Resolved**, and **Closed**. Within each core state you can create as many custom statuses as your workflow needs -- for example "Waiting on vendor" under Pending, or "Needs review" under Resolved. Custom statuses appear in the status list of the open ticket, grouped by their core state. Tickets that pre-date custom statuses show the core state label directly.
 
 Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on a row to reorder the statuses of the same group, which sets the order they appear in the picker.
 
