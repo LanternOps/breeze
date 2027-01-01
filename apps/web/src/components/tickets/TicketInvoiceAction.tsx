@@ -157,7 +157,9 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
           )}
           {invoiceMissingRate.length > 0 && (
             <div className="space-y-2">
-              <p className="font-medium">{t('ticketWorkbench.invoice.missingRateHeading')}</p>
+              {partialInvoiceId
+                ? <p>{t('ticketWorkbench.invoice.missingRateDraftExists')}</p>
+                : <p className="font-medium">{t('ticketWorkbench.invoice.missingRateHeading')}</p>}
               <MissingRateList entries={invoiceMissingRate} testIdPrefix="ticket-invoice" />
             </div>
           )}

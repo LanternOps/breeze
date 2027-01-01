@@ -3412,6 +3412,10 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet');
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
+    // The draft exists: creating the invoice again alone would put the same work on a second one.
+    const dialog = screen.getByTestId('ticket-invoice-blocked');
+    expect(dialog).toHaveTextContent(/delete the draft and create the invoice again, or issue the draft and create a second invoice/);
+    expect(dialog).not.toHaveTextContent(/set a rate and create the invoice again/);
   });
 
   it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
@@ -3459,6 +3463,8 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(screen.queryByTestId('ticket-invoice-set-rate-te-9')).toBeNull();
     expect(screen.getByTestId('ticket-invoice-rate-rights')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-invoice-blocked')).toHaveTextContent(/set a rate and create the invoice again/);
+    expect(screen.getByTestId('ticket-invoice-blocked')).not.toHaveTextContent(/delete the draft/);
     expect(screen.queryByTestId('ticket-invoice-open-draft')).toBeNull();
     expect(screen.queryByTestId(/^ticket-assemble-in-/)).toBeNull();
     expect(navigateTo).not.toHaveBeenCalled();
