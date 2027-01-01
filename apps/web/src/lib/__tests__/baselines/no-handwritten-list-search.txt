@@ -14,7 +14,6 @@ components/remote/RemoteDeviceLauncherPage.tsx
 components/remote/ScheduledTasks.tsx
 components/remote/ServicesManager.tsx
 components/remote/SessionHistory.tsx
-components/settings/ApiKeyList.tsx
 components/settings/OrgRemoteAccessSettings.tsx
 components/settings/SsoProviderList.tsx
 components/settings/TenantVariablesPage.tsx
