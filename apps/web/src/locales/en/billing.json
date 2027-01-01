@@ -498,6 +498,8 @@
       "description": "Your MSA and standard terms. Add one to a quote and the customer signs it with the proposal; the signed copy is filed against the contract that quote creates.",
       "newTemplate": "New agreement template",
       "includeArchived": "Show archived",
+      "object": "agreement templates",
+      "search": "Search templates by name, description or owner",
       "allOrgs": "All orgs",
       "ownerOrg": "Organization",
       "noVersions": "No versions yet",

@@ -498,6 +498,8 @@
       "description": "Tu contrato marco y tus términos estándar. Agrega uno a una cotización y el cliente lo firma junto con la propuesta; la copia firmada queda archivada en el contrato que crea esa cotización.",
       "newTemplate": "Nueva plantilla de acuerdo",
       "includeArchived": "Mostrar archivadas",
+      "object": "plantillas de acuerdo",
+      "search": "Buscar plantillas por nombre, descripción o propietario",
       "allOrgs": "Todas las org.",
       "ownerOrg": "Organización",
       "noVersions": "Aún sin versiones",

@@ -498,6 +498,8 @@
       "description": "Il tuo contratto quadro e le tue condizioni standard. Aggiungine uno a un preventivo e il cliente lo firma insieme alla proposta; la copia firmata viene archiviata nel contratto che quel preventivo crea.",
       "newTemplate": "Nuovo modello di accordo",
       "includeArchived": "Mostra archiviati",
+      "object": "modelli di accordo",
+      "search": "Cerca modelli per nome, descrizione o proprietario",
       "allOrgs": "Tutte le org",
       "ownerOrg": "Organizzazione",
       "noVersions": "Nessuna versione",

@@ -498,6 +498,8 @@
       "description": "Ihr Rahmenvertrag und Ihre Standardbedingungen. Fügen Sie eine Vorlage einem Angebot hinzu, und der Kunde unterzeichnet sie zusammen mit dem Angebot; die unterzeichnete Kopie wird beim Vertrag abgelegt, den dieses Angebot erzeugt.",
       "newTemplate": "Neue Vereinbarungsvorlage",
       "includeArchived": "Archivierte anzeigen",
+      "object": "Vereinbarungsvorlagen",
+      "search": "Vorlagen nach Name, Beschreibung oder Eigentümer suchen",
       "allOrgs": "Alle Orgs",
       "ownerOrg": "Organisation",
       "noVersions": "Noch keine Versionen",

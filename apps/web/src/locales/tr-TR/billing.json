@@ -498,6 +498,8 @@
       "description": "Çerçeve sözleşmeniz ve standart koşullarınız. Bir fiyat teklifine ekleyin; müşteri teklifle birlikte imzalasın. İmzalı kopya, o teklifin oluşturduğu sözleşmenin altında saklanır.",
       "newTemplate": "Yeni anlaşma şablonu",
       "includeArchived": "Arşivlenenleri göster",
+      "object": "anlaşma şablonu",
+      "search": "Şablonları ad, açıklama veya sahibe göre arayın",
       "allOrgs": "Tüm kuruluşlar",
       "ownerOrg": "Organizasyon",
       "noVersions": "Henüz sürüm yok",

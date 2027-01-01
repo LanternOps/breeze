@@ -498,6 +498,8 @@
       "description": "Seu contrato mestre e seus termos padrão. Adicione um a um orçamento e o cliente o assina junto com a proposta; a cópia assinada fica arquivada no contrato que esse orçamento cria.",
       "newTemplate": "Novo modelo de acordo",
       "includeArchived": "Mostrar arquivados",
+      "object": "modelos de acordo",
+      "search": "Pesquisar modelos por nome, descrição ou proprietário",
       "allOrgs": "Todas as orgs",
       "ownerOrg": "Organização",
       "noVersions": "Ainda sem versões",

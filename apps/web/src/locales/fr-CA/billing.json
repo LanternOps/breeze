@@ -498,6 +498,8 @@
       "description": "Votre contrat-cadre et vos conditions standard. Ajoutez-en un à un devis et le client le signe avec la proposition ; la copie signée est classée avec le contrat que ce devis crée.",
       "newTemplate": "Nouveau modèle d'entente",
       "includeArchived": "Afficher les archivés",
+      "object": "modèles d'entente",
+      "search": "Rechercher un modèle par nom, description ou propriétaire",
       "allOrgs": "Toutes les org.",
       "ownerOrg": "Organisation",
       "noVersions": "Aucune version pour l’instant",
