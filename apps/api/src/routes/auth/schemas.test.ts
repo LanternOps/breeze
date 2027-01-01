@@ -442,3 +442,37 @@ describe('address length', () => {
     expect(result.error?.issues.map((issue) => issue.message)).toEqual(['Use an email address of at most 255 characters.']);
   });
 });
+
+// The zone of the browser at sign-up. It only saves a later setting, so nothing
+// about it may refuse a registration.
+describe('registerPartnerSchema: the time zone of the browser', () => {
+  const body = { companyName: 'Example MSP', email: 'owner@example.com', password: 'long-enough', name: 'Owner', acceptTerms: true };
+
+  // Asia/Kolkata, Europe/Kyiv: names that some browsers report and that
+  // Intl.supportedValuesOf() does not list.
+  it.each(['America/Denver', 'Asia/Kolkata', 'Asia/Calcutta', 'Europe/Kyiv'])('keeps %s', (timezone) => {
+    expect(registerPartnerSchema.parse({ ...body, timezone }).timezone).toBe(timezone);
+  });
+
+  it.each([
+    ['an unknown zone', 'Mars/Olympus'],
+    ['an offset, which is no zone', '+05:30'],
+    ['an offset without minutes', '-08'],
+    ['an empty text', ''],
+    ['UTC, which is what a browser without a zone says', 'UTC'],
+    ['utc in small letters', 'utc'],
+    ['null', null],
+    ['a number', 7],
+    ['an object', { zone: 'America/Denver' }],
+  ])('ignores %s and still registers', (_name, timezone) => {
+    const result = registerPartnerSchema.safeParse({ ...body, timezone });
+    expect(result.success).toBe(true);
+    expect(result.data?.timezone).toBeUndefined();
+  });
+
+  it('needs none', () => {
+    const result = registerPartnerSchema.safeParse(body);
+    expect(result.success).toBe(true);
+    expect(result.data?.timezone).toBeUndefined();
+  });
+});

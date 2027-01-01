@@ -1,7 +1,7 @@
 import { REATTACH_TARGET_VERSION_PATTERN } from '../../services/deviceReattach/protocol';
 import { TPM_BASELINE_VERSION_PATTERN } from '../../services/tpmBaseline/version';
 import { z } from 'zod';
-import { isMfaRecoveryCode, orgPaymentSettingsPatchSchema, partnerPaymentSettingsPatchSchema, launchPurchaseSelectionSchema, signupIntentSchema, migrationWindowOpenStepUpResourceSchema, MCP_UNATTENDED_PROPOSAL_CEILINGS, WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_ACKNOWLEDGE_KINDS } from '@breeze/shared';
+import { canonicalizeTimezone, isMfaRecoveryCode, orgPaymentSettingsPatchSchema, partnerPaymentSettingsPatchSchema, launchPurchaseSelectionSchema, signupIntentSchema, migrationWindowOpenStepUpResourceSchema, MCP_UNATTENDED_PROPOSAL_CEILINGS, WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_ACKNOWLEDGE_KINDS } from '@breeze/shared';
 import { envFlag } from '../../utils/envFlag';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
@@ -43,6 +43,18 @@ export const registerSchema = z.object({
 const MAX_ADDRESS_LENGTH = 255;
 const ADDRESS_TOO_LONG = `Use an email address of at most ${MAX_ADDRESS_LENGTH} characters.`;
 
+/**
+ * The zone of the browser at sign-up, or undefined when it says nothing. Never a
+ * reason to refuse: an unknown value is ignored. `UTC` is ignored too. It is what
+ * a browser without a zone reports, and the default the records have anyway.
+ * `Intl` also takes offsets (`+05:30`), which are not zones: they know no
+ * daylight saving, and Postgres reads their sign the other way round.
+ */
+function signupTimezone(value: unknown): string | undefined {
+  const zone = canonicalizeTimezone(value);
+  return zone && zone !== 'UTC' && /^[a-z]/i.test(zone) ? zone : undefined;
+}
+
 export const registerPartnerSchema = z.object({
   companyName: z.string().min(2).max(255),
   // What the signup is for. `purchaseSelection` is the legacy launch tuple, accepted
@@ -52,6 +64,7 @@ export const registerPartnerSchema = z.object({
   email: z.string().email().max(MAX_ADDRESS_LENGTH, ADDRESS_TOO_LONG),
   password: z.string().min(8),
   name: z.string().min(1).max(255),
+  timezone: z.unknown().optional().transform(signupTimezone),
   acceptTerms: z.boolean().refine(val => val === true, {
     message: 'You must accept the terms of service'
   })
