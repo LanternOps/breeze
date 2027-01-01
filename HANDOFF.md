@@ -232,3 +232,99 @@ Denying an application asks first when it would change which software policy dec
 
 https://claude.ai/code/session_01PmtbutRyvPAjGoB6EcY9x1
 ````
+
+# Round 2
+
+Branch: `feature/15430-software-approve-and-deny/waves-9-and-3`, from `61cdd35231`, fast-forward to `3917c30abc`. No pull request opened.
+
+## The points
+
+1. **A title that the write itself brings under Breeze's management.** After the link and the assignment are written, and before the commit, the titles of the request are checked against the security agents settings that are in force now. If Breeze would install one, everything is undone and judged again with that title as managed: one title is refused with `SOFTWARE_MANAGED_BY_POLICY`, in bulk it is skipped. Where the default configuration policy carries such a setting, a question is held back until this check is done. So nobody is asked about a title that is refused, and in bulk one yes is enough.
+   Red: three cases on a real database (single, keep removing and remove; bulk; bulk with a question). The write went through, or the question came instead of the refusal.
+2. **The approval text** now ends: "As long as these changes stand, nothing is saved and the assistant has to ask for them in an approval of its own. If they are gone by then, the application is denied as described." For a removal with keep removing it says "removed and denied". Red: the old sentence. The "removed and denied" wording was tested after it was written.
+3. **More vendors than are named.** `readListQuestion` reads `titleCount` (absent: the length of the list), and the dialog says "and 15 more" for 65. Red: no such line.
+4. **The number of applications in the takeover question.** The server sends `titleCount` beside `takeover`: the titles of the request that are not skipped. The dialog uses it and says, for example, "2 of the chosen applications are left out, because another rule requires them or Breeze installs them." Two spellings of one title count as one. Red: the field was missing in the answers of every route, and the dialog counted what was chosen. The case with a required title was first red because of its own test data, and was corrected after the field was there; the field itself was seen red in the two other cases.
+5. **A late question over a newer dialog.** A confirm that opens (Approve or Deny selected, all matching, Clear) makes an earlier question give way, and the toast for late questions says that nothing was saved. This also holds for a question that is already open when the confirm of "all matching" arrives. A second press on the same Deny works as before. Red: five cases.
+6. **Refusals say things once.** From `rule.name` and `configPolicyName` the page writes its own text: `Nothing was saved. The rule "Zoom*" requires this application. Change that rule under Software Policies first, then try again.` Without the field, the server's sentence stands alone. 8 locales: `requiredNamed` and `leftOut` are new, `changeRule` and `changeConfigPolicy` are gone. The shared test fixture now has the server's real answers. Red: four cases.
+
+## The takeover answer now
+
+`{ "error": "…", "code": "SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED", "takeover": { … }, "titleCount": 2, "confirmCode": "…" }`
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `softwareDenyUnit.integration.test.ts` (real PostgreSQL and Redis) | 1 file, 56 passed |
+| the other integration files of the wave (inventory, keep removing, policy tie, approve, removal, takeover, managed, relay permit, server features) | 27 files, 495 passed |
+| `npx vitest run contract`, in four parts | 295 files: 294 passed, 1 failed (below); 9703 tests passed, 3 skipped, 1 failed |
+| API unit suites: software services and routes, approval card, assistant software tools, action intents, write coverage | 171 files, 5079 passed |
+| `src/components/software` and every web test that reads the source from disk | 311 files, 6265 passed, 1 todo |
+| `pnpm pre-pr` (Node contracts, lint, typecheck of API, web and shared) | exit 0 |
+
+The one contract failure is `services/approvals/chatPlanApproval.contract.test.ts`, "the in-memory signal alone does not approve": its first case reached the time limit of a test. It does the same on `61cdd35231` without this round, and all 6 cases pass with a longer limit.
+
+## Not verified, and to know
+
+- Not tried in a browser in this round. To look at: Deny on one row, then "Approve selected" before the answer comes (slow network in the browser tools); a bulk Deny with a required title among the ticked ones; the refusal of a required title.
+- The translations were not read by a native speaker.
+- Point 5 covers the confirms of Approve, Deny and Clear. The dialog for removing an application has its own question and does not make a Deny's question give way.
+- No new review in this round.
+- The whole API and web suites are left to CI.
+
+## Pull request text for both waves
+
+**Title:** `feat(software): Deny is one unit with its link, and asks before it takes over devices (#15439, #15442)`
+
+````markdown
+Closes #15439
+Closes #15442
+Refs #15430
+
+Denying an application, and "keep removing", now store the rule, its link, the assignment, the enforcement and the flag together or not at all. Before the first write they ask when more would change than the one entry, and the web page shows that question.
+
+### Server
+- **One unit.** A refused or failed link stores no rule. A failed link answers 503, and nothing is saved.
+- **Two questions**, each a 409 with its facts and a `confirmCode`: `SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED` (devices change hands, or stored rules come into force) and `SOFTWARE_DENY_OTHER_VENDORS` (an entry without a vendor covers other vendors too). The same request with `confirm` goes on. The state is judged again after the write and before the commit; if it changed, the question comes again.
+- **The code is no permission.** Every check runs with and without it, in the same order.
+- **Refusals:** a switched-off list, a title that another rule requires, a title that Breeze installs, also when the write itself would put that installation into force. In bulk the last two skip their title, and `titleCount` says how many are written.
+- **The wait** before an automatic uninstall starts now on devices that the list gained.
+- **Assistant:** the approval names the policies, devices and rules that would remove software, and pins the code. A code counts only from an approval that a person decided.
+- This build names the server feature `software_list_answers`.
+
+### Web
+- One dialog for both questions, for Deny (one title, ticked titles, all matching), "keep removing" and a removal that keeps removing. It names the policies that lose devices, the rules that uninstall software with their wait, and the other vendors. It counts the applications that are written and says how many are left out.
+- Nothing is saved until the yes. A question that arrives after the page moved on, or after a newer confirm was opened, is not put over it: a toast says that nothing was saved.
+- Each refusal says once what it is about and where to change it, in all 8 locales.
+- An ordinary Deny that changes nobody's policy asks nothing and works as before.
+
+### Files beyond the plan
+`services/softwareInventoryDenial.ts` and `services/actionIntents/approvalDenialFacts.ts` are new. `db/index.ts` gains `withDbTransactionAndItsCommitWork`, which also drops the work that waits for the commit when its savepoint rolls back. Small changes: `softwareRemoval/run.ts`, `softwareListTakeover.ts`, `aiToolOutput.ts`, `aiAgentSdk.ts`, `softwareRemovalImpact.ts`, `approvalOrgName.ts`, and entries that contract tests ask for.
+
+### Decisions
+- More than 500 assignments to single devices that carry a software policy: refused in words when the list would newly come into force.
+- "Keep removing" does not wait for a row that an edit holds; it answers `SOFTWARE_POLICY_CHANGED` and stores nothing.
+- A vendor that appears while the write runs is covered: an entry without a vendor covers every vendor, later ones too.
+
+### Evidence
+| Check | Result |
+|---|---|
+| `softwareDenyUnit.integration.test.ts` (real PostgreSQL and Redis) | 1 file, 56 passed |
+| the other integration files of the wave (inventory, keep removing, policy tie, approve, removal, takeover, managed, relay permit, server features) | 27 files, 495 passed |
+| `npx vitest run contract`, in four parts | 295 files: 294 passed, 1 failed (below); 9703 tests passed, 3 skipped, 1 failed |
+| API unit suites: software services and routes, approval card, assistant software tools, action intents, write coverage | 171 files, 5079 passed |
+| `src/components/software` and every web test that reads the source from disk | 311 files, 6265 passed, 1 todo |
+| `pnpm pre-pr` (Node contracts, lint, typecheck of API, web and shared) | exit 0 |
+
+The one contract failure is `services/approvals/chatPlanApproval.contract.test.ts`, "the in-memory signal alone does not approve": its first case reached the time limit of a test. It does the same on `61cdd35231` without this round, and all 6 cases pass with a longer limit.
+
+### Not verified
+- The last round of fixes was not tried in a browser.
+- The whole API and web suites and the other integration suites are left to CI.
+- No run with a real model.
+
+### Release note
+Denying an application asks first when it would change which software policy decides a device, or start removals that are already stored. If the denial cannot be put into force, nothing is saved.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+````
