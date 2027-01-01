@@ -12,6 +12,15 @@ export interface InvoiceFilterParams { status?: string; from?: string; to?: stri
 
 export const invoiceStatusLabel = (t: TFunction<'billing'>, status: string): string => t(/* i18n-dynamic */ `billing:invoice.status.${status}`);
 
+/** The state as the list names it: "Sent" only once it went out; issued without an email it is "Issued". */
+export const invoiceStateLabel = (t: TFunction<'billing'>, invoice: { status: string; sentAt?: string | null }): string => (
+  invoice.status === 'sent' && !invoice.sentAt ? t('billing:invoice.status.issued') : invoiceStatusLabel(t, invoice.status)
+);
+
+/** An invoice where its name stands alone: a draft without a number by the start of its id, so that two can be told apart. */
+export const invoiceName = (t: TFunction<'billing'>, invoice: { id: string; invoiceNumber?: string | null }): string =>
+  invoice.invoiceNumber ?? `${t('billing:invoicesPage.table.draftInvoice')} ${invoice.id.slice(0, 8)}`;
+
 export function invoiceFilterFields(t: TFunction<'billing'>): FilterFieldDefinition[] {
   return [
     statusField(INVOICE_STATUSES, (status) => invoiceStatusLabel(t, status), t('common:labels.status'), t('billing:invoicesPage.title')),

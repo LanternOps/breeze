@@ -112,8 +112,8 @@ describe.each(LISTS)('the list of $name', (list) => {
     expect(asked()).toHaveLength(1);
     expect(asked()[0]).toMatchObject({ includeTotal: 'true' });
     for (const key of ['orgId', 'status', 'from', 'to', 'search', 'sort', 'dir', 'cursor']) expect(asked()[0], key).not.toHaveProperty(key);
-    // 50 is what the server gives without a limit.
-    expect(asked()[0]!.limit ?? '50').toBe('50');
+    // What the server gives without a limit; the shared list names its page size.
+    expect(asked()[0]).toMatchObject({ limit: '50' });
   });
 
   it("in an organization's record it asks for that organization and has no column for it", async () => {

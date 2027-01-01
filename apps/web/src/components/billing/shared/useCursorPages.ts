@@ -59,7 +59,6 @@ export function useCursorPages<Row extends { id: string }, P extends object>(
       const trail = trailRef.current?.key === key ? trailRef.current : startOver();
       const rows: Row[] = [];
       let at = Math.max(0, ...[...trail.marks.keys()].filter((mark) => mark <= start));
-      const resumed = at > 0;
       for (;;) {
         const limit = Math.min(MAX_LIMIT, (at < start ? start : start + pageSize) - at);
         const cursor = trail.marks.get(at);
@@ -88,7 +87,7 @@ export function useCursorPages<Row extends { id: string }, P extends object>(
           trail.marks.set(at, last);
         }
         const ended = body.data.length < limit;
-        if (ended && resumed && !trusting && total !== null && at < total) return 'moved';
+        if (ended && cursor && !trusting && total !== null && at < total) return 'moved';
         // Every row was read: their number is the count, and the last page is where a page past it goes.
         if (ended && rows.length === 0 && at > 0) return readFrom(Math.floor((at - 1) / pageSize) * pageSize, trusting);
         if (ended) return { rows, total: at };

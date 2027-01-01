@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuotesPage from './QuotesPage';
@@ -241,6 +241,35 @@ describe('QuotesPage', () => {
     const cloneCall = fetchMock.mock.calls.find((c) => String(c[0]) === '/quotes/q-1/clone');
     expect(cloneCall).toBeTruthy();
     expect((cloneCall![1] as RequestInit).method).toBe('POST');
+  });
+
+  it.each([
+    ['the organization was switched', () => { act(() => { useOrgStore.setState({ currentOrgId: 'org-2' }); }); }],
+    ['the organization was switched there and back', () => {
+      act(() => { useOrgStore.setState({ currentOrgId: 'org-2' }); });
+      act(() => { useOrgStore.setState({ currentOrgId: null }); });
+    }],
+    ['the page was left', (unmount: () => void) => unmount()],
+  ])('Duplicate answered after %s: says so and does not go to the new draft', async (_what, leave) => {
+    useOrgStore.setState({ currentOrgId: null });
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input === '/quotes/q-1/clone') return new Promise<Response>((r) => { answer = r; });
+      if (input.startsWith('/quotes')) return json({ data: QUOTES });
+      return json({}, false, 404);
+    });
+    const { unmount } = render(<QuotesPage />);
+    fireEvent.click(within(await screen.findByTestId('quotes-table')).getByTestId('quotes-duplicate-q-1'));
+    await waitFor(() => expect(answer).toBeDefined());
+    leave(unmount);
+    await act(async () => {
+      answer(json({ data: { id: 'q-new' } }));
+      await new Promise((r) => { setTimeout(r, 20); });
+    });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Draft quote created' }));
+    useOrgStore.setState({ currentOrgId: null });
   });
 
   it('create dialog with a "start from" source makes confirm CLONE the source, not create blank', async () => {

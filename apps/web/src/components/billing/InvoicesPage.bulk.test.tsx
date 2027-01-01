@@ -246,7 +246,7 @@ describe('InvoicesPage bulk actions', () => {
     });
   });
 
-  it('keeps void dialog open and preserves reason when bulk-void fails', async () => {
+  it('keeps void dialog open and preserves reason when the server refuses bulk-void', async () => {
     render(<InvoicesPage />);
     await screen.findByTestId(`invoices-table-row-${I1}`);
 
@@ -259,10 +259,10 @@ describe('InvoicesPage bulk actions', () => {
     fireEvent.change(textarea, { target: { value: 'client requested' } });
     expect(screen.getByTestId('invoices-bulk-void-submit')).not.toBeDisabled();
 
-    // Wire bulk-void to return HTTP 500 so runAction throws.
+    // A refusal that names its code: nothing was voided. (A bare 500 is a result not known.)
     fetchWithAuth.mockImplementation((url: string) => {
       if (String(url).includes('/bulk-void'))
-        return Promise.resolve(json({ error: 'Internal server error' }, 500));
+        return Promise.resolve(json({ error: 'Billing is turned off', code: 'BILLING_DISABLED' }, 409));
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
       if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
       if (String(url).startsWith('/invoices')) return Promise.resolve(json({ data: INVOICES }));
@@ -271,6 +271,7 @@ describe('InvoicesPage bulk actions', () => {
 
     fireEvent.click(screen.getByTestId('invoices-bulk-void-submit'));
 
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     // Dialog must remain open and reason must be preserved.
     await waitFor(() => {
       expect(screen.getByTestId('invoices-bulk-void-dialog')).toBeInTheDocument();
@@ -280,6 +281,34 @@ describe('InvoicesPage bulk actions', () => {
     // Clearing the reason re-disables the submit button.
     fireEvent.change(screen.getByTestId('invoices-bulk-void-reason'), { target: { value: '' } });
     expect(screen.getByTestId('invoices-bulk-void-submit')).toBeDisabled();
+  });
+
+  it('closes the void question when the result is not known, so that it is not sent a second time', async () => {
+    render(<InvoicesPage />);
+    fireEvent.click(await screen.findByTestId(`invoices-table-select-${I1}`));
+    fireEvent.click(screen.getByTestId('invoices-bulk-action-void'));
+    fireEvent.change(await screen.findByTestId('invoices-bulk-void-reason'), { target: { value: 'client requested' } });
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (String(url).includes('/bulk-void')) return Promise.reject(new TypeError('Failed to fetch'));
+      return Promise.resolve(json({ data: String(url).startsWith('/invoices') ? INVOICES : [] }));
+    });
+    fireEvent.click(screen.getByTestId('invoices-bulk-void-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+    await waitFor(() => expect(screen.queryByTestId('invoices-bulk-void-dialog')).toBeNull());
+    expect(fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/bulk-void'))).toHaveLength(1);
+  });
+
+  it('the question says Issued for an invoice that was issued and not sent, as the list does', async () => {
+    fetchWithAuth.mockImplementation((url: string) => Promise.resolve(json({
+      data: String(url).startsWith('/invoices?') ? [{ ...INVOICES[0], status: 'sent', sentAt: null }, { ...INVOICES[1], status: 'sent', sentAt: '2026-01-06T12:00:00Z' }] : [],
+    })));
+    render(<InvoicesPage />);
+    for (const id of [I1, I2]) fireEvent.click(await screen.findByTestId(`invoices-table-select-${id}`));
+    fireEvent.click(screen.getByTestId('invoices-bulk-action-void'));
+    const records = (await screen.findByTestId('invoices-bulk-review')).querySelectorAll('li');
+    expect(records[0]).toHaveTextContent('Issued');
+    expect(records[0]).not.toHaveTextContent('Sent');
+    expect(records[1]).toHaveTextContent('Sent');
   });
 
   it('bulk "Push to QuickBooks" posts the selected ids and reports enqueued/skipped', async () => {

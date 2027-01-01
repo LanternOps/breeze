@@ -78,6 +78,30 @@ describe('useCursorPages', () => {
     expect(page.total).toBe(230);
   });
 
+  it('a record moves down the order between two requests of one jump: no record is left out, and the count stays', async () => {
+    book = rowsOf(0, 200);
+    const answer = read.getMockImplementation()!;
+    read.mockImplementationOnce(async (q, s) => {
+      const first = await answer(q, s);
+      const [moved] = book.splice(99, 1);
+      book.splice(109, 0, moved!);
+      return first;
+    });
+    const { load } = open().result.current;
+    const page = await load(at(1, 200), signal());
+    expect(ids(page)).toEqual(book.map((r) => r.id));
+    expect(page.total).toBe(200);
+  });
+
+  it('a request fails in the middle of a jump: the next try gives the page', async () => {
+    const { load } = open().result.current;
+    await load(at(1), signal());
+    const answer = read.getMockImplementation()!;
+    read.mockImplementationOnce(answer).mockImplementationOnce(async () => new Response('{}', { status: 500 }));
+    await expect(load(at(5), signal())).rejects.toThrow();
+    expect(await load(at(5), signal())).toEqual({ rows: rowsOf(200, 230), total: 230 });
+  });
+
   it('a change made here while a page is read: the page is read again after it', async () => {
     const hook = open();
     let answer!: (r: Response) => void;

@@ -138,6 +138,42 @@ describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {
     await waitFor(() => expect(range()).toMatch(/51.*100.*120/));
   });
 
+  it('a link to a page opens that page', async () => {
+    window.history.replaceState(null, '', '/list#page=3');
+    render(<Page />);
+    await waitFor(() => expect(range()).toMatch(/101.*120.*120/));
+    expect(rowOf('r119')).toBeInTheDocument();
+    expect(rowOf('r99')).toBeNull();
+    expect(window.location.hash).toMatch(/^#page=3(&|$)/);
+  });
+
+  it('an error in the middle of a jump says so, and Retry opens the page asked for', async () => {
+    window.history.replaceState(null, '', '/list#page=3');
+    intercept = (q) => (q.get('cursor') ? json({ error: 'x' }, 500) : undefined);
+    render(<Page />);
+    const retry = await screen.findByTestId(`${name}-state-retry`);
+    expect(rowOf('r3')).toBeNull();
+    intercept = () => undefined;
+    fireEvent.click(retry);
+    await waitFor(() => expect(range()).toMatch(/101.*120.*120/));
+    expect(rowOf('r119')).toBeInTheDocument();
+    expect(rowOf('r99')).toBeNull();
+  });
+
+  it("the bar of ticked records stays inside its list in an organization's record, where the three lists stand below each other", async () => {
+    const own = render(<Page />);
+    await waitFor(() => expect(range()).toMatch(/1.*50.*120/));
+    fireEvent.click(box('r3'));
+    expect(screen.getByTestId(`${name}-bulk`)).toHaveClass('fixed');
+    own.unmount();
+    window.history.replaceState(null, '', '/organizations/o1#billing');
+    render(<Page lockedOrgId="o1" />);
+    await waitFor(() => expect(range()).toMatch(/1.*50.*120/));
+    fireEvent.click(box('r3'));
+    expect(screen.getByTestId(`${name}-bulk`)).toHaveClass('sticky');
+    expect(screen.getByTestId(`${name}-bulk`)).not.toHaveClass('fixed');
+  });
+
   it('drops a further page that arrives after the search changed', async () => {
     await open();
     let release!: (r: Response) => void;
@@ -178,7 +214,7 @@ describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {
     expect(posted()).toEqual([]);
   });
 
-  it('an action that ends after a switch of the organization: the new one has its rows and its totals, and no question comes back', async () => {
+  it('an action that ends after a switch of the organization: the new one keeps its rows, its ticks and its totals, and its question names only its own record', async () => {
     await open();
     await screen.findByTestId(card);
     fireEvent.click(box('r3'));
@@ -189,15 +225,27 @@ describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return new Promise<Response>((r) => { finish = r; });
       if (url === `/${name}/totals`) return new Promise<Response>((r) => { totals ??= r; });
+      if (url.startsWith(`/${name}?`) && useOrgStore.getState().currentOrgId === 'org-a') return json({ data: [row(900)], total: 1 });
       return answer(url, init);
     });
     fireEvent.click(await screen.findByTestId(`${name}-bulk-delete-confirm`));
     await waitFor(() => expect(finish).toBeDefined());
     act(() => { useOrgStore.setState({ currentOrgId: 'org-a' }); });
     await waitFor(() => expect(totals).toBeDefined());
+    await waitFor(() => expect(rowOf('r900')).toBeInTheDocument());
+    expect(rowOf('r3')).toBeNull();
+    fireEvent.click(box('r900'));
     await act(async () => { finish(json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0 } })); });
     await act(async () => { totals(json({ data: { totalCount: 9, draftCount: 9, activeCount: 9, fallbackCurrencyCode: 'USD' } })); });
     expect(await screen.findByTestId(card)).toBeInTheDocument();
+    expect(rowOf('r900')).toBeInTheDocument();
+    expect(rowOf('r3')).toBeNull();
+    expect(box('r900')).toBeChecked();
+    fireEvent.click(screen.getByTestId(`${name}-bulk-action-delete`));
+    const question = (await screen.findByTestId(`${name}-bulk-delete-confirm`)).closest('[role="alertdialog"], [role="dialog"]') as HTMLElement;
+    expect(question).toHaveTextContent('N-900');
+    expect(question).not.toHaveTextContent('N-3');
+    expect(posted()).toEqual([['r3']]);
   });
 
   it('a question left behind by a switch of the organization does not come back with it', async () => {
@@ -251,4 +299,28 @@ it.each([
   fireEvent.click(screen.getByTestId('invoices-pager-next'));
   await waitFor(() => expect(last()).toContain('cursor=r49'));
   expect(last()).toContain(query);
+});
+
+describe.each([
+  { name: 'invoices', Page: InvoicesPage, word: 'Draft invoice', number: 'invoiceNumber' },
+  { name: 'quotes', Page: QuotesPage, word: 'Draft quote', number: 'quoteNumber' },
+])('$name without a number', ({ name, Page, word, number }) => {
+  it('two drafts of one organization with one amount: the tick boxes and the question tell them apart', async () => {
+    window.history.replaceState(null, '', '/list');
+    useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
+    useOrgStore.setState({ currentOrgId: null, error: null });
+    const ids = ['aaaaaaa1-0000-4000-8000-000000000000', 'bbbbbbb2-0000-4000-8000-000000000000'];
+    const rows = ids.map((id) => ({ ...PAGES.find((p) => p.name === name)!.row(0), id, [number]: null }));
+    fetchWithAuth.mockImplementation(async (url: string) => json(url.startsWith(`/${name}?`) ? { data: rows, total: 2 } : { data: [] }));
+    render(<Page />);
+    for (const id of ids) {
+      const tick = await screen.findByTestId(`${name}-table-select-${id}`);
+      expect(tick).toHaveAccessibleName(expect.stringContaining(`${word} ${id.slice(0, 8)}`));
+      fireEvent.click(tick);
+      expect(screen.getByTestId(`${name}-table-row-${id}`)).not.toHaveTextContent(id.slice(0, 8));
+    }
+    fireEvent.click(await screen.findByTestId(`${name}-bulk-action-delete`));
+    const question = (await screen.findByTestId(`${name}-bulk-delete-confirm`)).closest('[role="alertdialog"], [role="dialog"]') as HTMLElement;
+    for (const id of ids) expect(question).toHaveTextContent(`${word} ${id.slice(0, 8)}`);
+  });
 });

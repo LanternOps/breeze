@@ -36,7 +36,7 @@ import { useAskedRows } from './shared/useAskedRows';
 import { SEARCH_MAX_LENGTH } from './shared/usePagedBillingList';
 import { statusChips, withStatus } from './shared/statusFilter';
 import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
-import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
+import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceName, invoiceStateLabel, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
@@ -352,7 +352,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         return true;
       } catch (err) {
         if (reportActionError(err, t('invoicesPage.bulk.failed', { verb }))) {
-          // It may have been carried out: the ticks go, so that it is not sent a second time by a habit.
+          // It may have been carried out: the question and the ticks go, so that it is not sent a second time by a habit.
+          close();
           untick(ids);
           refresh();
         }
@@ -362,7 +363,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         setBulkBusy(false);
       }
     },
-    [untick, refresh, t],
+    [close, untick, refresh, t],
   );
 
   // Bulk accounting push (Phase C, Task 7). Deliberately NOT routed through
@@ -450,9 +451,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       testId="invoices-bulk-review"
       records={asked.rows.map((inv) => ({
         id: inv.id,
-        name: inv.invoiceNumber ?? t('invoicesPage.table.draftInvoice'),
+        name: invoiceName(t, inv),
         org: orgName(inv.orgId),
-        detail: <>{invoiceStatusLabel(t, inv.status)} · {formatMoney(inv.total, inv.currencyCode)}</>,
+        detail: <>{invoiceStateLabel(t, inv)} · {formatMoney(inv.total, inv.currencyCode)}</>,
       }))}
     />
   );
@@ -551,11 +552,12 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         settledRows={settled}
         sortAllowed={sortAllowed}
         getRowId={getRowId}
-        getRowLabel={(invoice) => invoice.invoiceNumber ?? t('invoicesPage.table.draftInvoice')}
+        getRowLabel={(invoice) => invoiceName(t, invoice)}
         openRowOnEnter
         allMatching={false}
         actions={actions}
         bulkInlineCount={4}
+        bulkBarInList={!!lockedOrgId}
         onForbiddenChange={setForbidden}
         toolbar={(api) => (
           <FilterBar

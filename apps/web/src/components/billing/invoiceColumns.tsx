@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import type { ListColumn } from '../shared/list';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states/MissingValue';
+import { invoiceStateLabel } from './invoiceListFilter';
 import { type InvoiceSummary, STATUS_ROLES, formatDate, formatMoney } from './invoiceTypes';
 import { ROW_LINK_CLASS } from './shared/listChrome';
 import { StatusPill } from './shared/StatusPill';
@@ -71,7 +72,7 @@ export function invoiceColumns(t: TFunction<'billing'>, orgName: (id: string) =>
         <span className="flex flex-wrap items-center gap-1.5">
           <StatusPill
             role={STATUS_ROLES[inv.status].role}
-            label={inv.status === 'sent' && !inv.sentAt ? t('billing:invoice.status.issued') : t(/* i18n-dynamic */ `billing:invoice.status.${inv.status}`)}
+            label={invoiceStateLabel(t, inv)}
             className={STATUS_ROLES[inv.status].className}
             testId={`invoices-status-${inv.id}`}
           />
