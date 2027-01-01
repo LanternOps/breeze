@@ -41,7 +41,7 @@
     "approvals": "Approbations d'actions",
     "auditBaselinesDetail": "Référence de conformité",
     "auditBaselines": "Références de conformité",
-    "audit": "Trace d'audit",
+    "audit": "Journal d'audit",
     "auth": "Se connecter ou créer un compte",
     "authConnectSso": "Connecter votre accès",
     "authMfaSetup": "Configurer la MFA",
@@ -71,7 +71,7 @@
     "devicesNetworkDetail": "Détails de l'actif réseau",
     "devicesPosture": "Posture du parc",
     "discovery": "Découverte du réseau",
-    "dnsSecurity": "DNS Sécurité",
+    "dnsSecurity": "Sécurité DNS",
     "dr": "Reprise après sinistre",
     "extensionsNamePath": "Extension",
     "fleet": "Constats",
@@ -95,7 +95,7 @@
     "peripherals": "Contrôle des périphériques",
     "quick": "Support rapide",
     "verify": "Vérifier une demande d’assistance",
-    "registerPartner": "Enregistrez votre entreprise",
+    "registerPartner": "Enregistrer votre entreprise",
     "remoteFilesDevice": "Gestionnaire de fichiers distant",
     "remoteFiles": "Démarrer le transfert de fichiers",
     "remote": "Accès à distance",
@@ -122,8 +122,8 @@
     "securityAdminAudit": "Audit des comptes administrateur",
     "securityAntivirus": "Couverture antivirus",
     "securityEdr": "EDR",
-    "securityEncryption": "État du chiffrement",
-    "securityFirewall": "État du pare-feu",
+    "securityEncryption": "Statut du chiffrement",
+    "securityFirewall": "Statut du pare-feu",
     "security": "Sécurité",
     "securityPasswordPolicy": "Politique de mots de passe",
     "securityRecommendations": "Recommandations de sécurité",
@@ -145,12 +145,12 @@
     "settingsCustomFields": "Champs personnalisés",
     "settingsEnrollmentKeys": "Clés d'inscription",
     "settings": "Paramètres",
-    "settingsOfficeAddinBindings": "Liaisons du module complémentaire Outlook",
+    "settingsOfficeAddinBindings": "Liaisons du complément Outlook",
     "settingsOrganizationsDetail": "Paramètres de l'organisation",
     "settingsOrganizationsDetailBilling": "Facturation de l'organisation",
     "settingsOrganizations": "Organisations",
     "settingsPartner": "Paramètres du partenaire",
-    "settingsPartnerServicePrincipals": "Entités de service",
+    "settingsPartnerServicePrincipals": "Principaux de service",
     "settingsProfile": "Paramètres du profil",
     "settingsRoles": "Rôles",
     "settingsSitesDetail": "Paramètres du site",
@@ -194,11 +194,11 @@
     "adminPatchAdvisories": "Avis de correctifs"
   },
   "layout": {
-    "metaDescription": "Breeze RMM - Supervision et gestion à distance",
+    "metaDescription": "Breeze RMM - Surveillance et gestion à distance",
     "metaDescriptionSetup": "Breeze RMM - Configuration initiale"
   },
   "authShell": {
-    "tagline": "La plateforme RMM moderne conçue pour la rapidité, la clarté et l'échelle."
+    "tagline": "La plateforme RMM moderne conçue pour la rapidité, la clarté et la montée en charge."
   },
   "authFooter": {
     "reportAbuse": "Signaler un abus",
@@ -244,11 +244,11 @@
     "cards": {
       "ticketing": {
         "title": "Tickets",
-        "description": "Configurez les statuts de tickets, les SLA de priorité, les catégories et les paramètres d'export par défaut."
+        "description": "Configurez les statuts de tickets, les SLA par priorité, les catégories et les paramètres d'export par défaut."
       },
       "catalog": {
         "title": "Catalogue de produits",
-        "description": "Gérez le matériel, les logiciels et les articles de service, les prix et les forfaits."
+        "description": "Gérez le matériel, les logiciels et les articles de service, les prix et les lots."
       },
       "billing": {
         "title": "Facturation",
@@ -270,7 +270,7 @@
       },
       "sso": {
         "title": "Authentification unique",
-        "description": "Configurez les fournisseurs SSO, vérifiez les domaines de messagerie et appliquez la connexion SSO."
+        "description": "Configurez les fournisseurs SSO, vérifiez les domaines de messagerie et imposez la connexion SSO."
       },
       "accessReviews": {
         "title": "Revues d'accès",
@@ -278,14 +278,14 @@
       },
       "connectedApps": {
         "title": "Applications connectées",
-        "description": "Vérifiez et révoquez les clients IA autorisés à accéder à votre organisation."
+        "description": "Vérifiez et révoquez les clients IA autorisés à accéder à votre tenant."
       },
       "integrations": {
         "description": "Connectez Microsoft 365, la comptabilité, la sécurité, la sauvegarde et d’autres services."
       },
       "officeAddinBindings": {
-        "title": "Liaisons du module Outlook",
-        "description": "Gérez les techniciens liés au module complémentaire Outlook et révoquez l'accès."
+        "title": "Liaisons du complément Outlook",
+        "description": "Gérez les techniciens liés au complément Outlook et révoquez l'accès."
       },
       "sites": {
         "title": "Sites",
@@ -326,7 +326,7 @@
       },
       "wispMemory": {
         "title": "Mémoire de Wisp",
-        "description": "Examiner, confirmer et retirer ce que Wisp retient."
+        "description": "Examinez, confirmez et retirez ce que Wisp retient."
       },
       "aiAgents": {
         "description": "Activez ou désactivez les agents IA et définissez ce qu’ils peuvent faire seuls."
@@ -405,7 +405,7 @@
     "loadingDeviceName": "Chargement de l'appareil..."
   },
   "authLayout": {
-    "tagline": "Supervision et gestion à distance"
+    "tagline": "Surveillance et gestion à distance"
   },
   "authPage": {
     "description": "Breeze RMM - Connectez-vous ou créez votre compte",

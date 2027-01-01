@@ -94,7 +94,7 @@
     "eventTypes": {
       "deviceOnline": "Appareil en ligne",
       "deviceOffline": "Appareil hors ligne",
-      "deviceEnrolled": "Appareil enrôlé",
+      "deviceEnrolled": "Appareil inscrit",
       "alertTriggered": "Alerte déclenchée",
       "alertResolved": "Alerte résolue",
       "scriptCompleted": "Script terminé",
@@ -105,7 +105,7 @@
       "huntressAgentOffline": "Agent Huntress hors ligne",
       "sentinelOneThreatDetected": "Menace SentinelOne détectée",
       "sentinelOneDeviceIsolated": "Appareil SentinelOne isolé",
-      "sentinelOneThreatActionCompleted": "Action de menace SentinelOne terminée"
+      "sentinelOneThreatActionCompleted": "Action terminée sur une menace SentinelOne"
     },
     "conditionTypes": {
       "group": "Groupe",
@@ -352,9 +352,9 @@
       "triggerLoadedOnly": "Le filtre de déclencheur porte sur les exécutions chargées jusqu'ici. Chargez-en davantage pour chercher dans les exécutions plus anciennes."
     },
     "status": {
-      "success": "Réussi",
+      "success": "Réussie",
       "failed": "Échec",
-      "partial": "Partiel",
+      "partial": "Partielle",
       "running": "En cours",
       "pending": "En attente",
       "skipped": "Ignoré",
@@ -474,8 +474,8 @@
       "enabled": "« {{name}} » activée",
       "disabled": "« {{name}} » désactivée",
       "deleted": "« {{name}} » supprimée",
-      "deletedWithFlow_one": "« {{name}} » supprimée. Le flux d’où la tâche avait été remise est désactivé.",
-      "deletedWithFlow_other": "« {{name}} » supprimée. Les {{count}} flux d’où la tâche avait été remise sont désactivés."
+      "deletedWithFlow_one": "« {{name}} » supprimée. Le flux à partir duquel elle avait été remise en tâche est désactivé.",
+      "deletedWithFlow_other": "« {{name}} » supprimée. Les {{count}} flux à partir desquels elle avait été remise en tâche sont désactivés."
     }
   },
   "executionDetails": {
@@ -496,8 +496,8 @@
       "rejected": "Rejetées",
       "none": "Aucune",
       "reasons": {
-        "unknown_field": "Aucune définition de champ correspondante",
-        "not_script_writable": "Le champ n'est pas modifiable par script",
+        "unknown_field": "Aucun champ personnalisé avec cette clé — vérifiez son orthographe d’après la clé du champ dans Paramètres → Champs personnalisés",
+        "not_script_writable": "Le champ n'est pas modifiable par script — activez « Autoriser les scripts à écrire dans ce champ » dans Paramètres → Champs personnalisés",
         "not_applicable_to_device": "Le champ ne s'applique pas à ce type d'appareil",
         "device_not_found": "Appareil introuvable",
         "invalid_type": "La valeur est du mauvais type",
@@ -597,7 +597,7 @@
     },
     "headers": {
       "script": "Script",
-      "started": "Démarré",
+      "started": "Démarrée le",
       "completed": "Terminée le",
       "duration": "Durée",
       "exitCode": "Code de sortie",
@@ -822,11 +822,11 @@
       "removedOutside_other": "{{count}} appareils sélectionnés hors des filtres ont été retirés de la sélection.",
       "tooManyConditions": "Filtres avancés peut contenir ici au plus {{left}} conditions. Un filtre en compte au plus {{max}}, et la recherche, le statut et le système d’exploitation utilisent les autres. Supprimez quelques conditions."
     },
-    "matchCount": "{{count}} correspondance",
+    "matchCount": "{{count}} correspondance(s)",
     "empty": {
       "noCompatibleDevices": "Aucun appareil compatible trouvé. Ce script nécessite {{os}}.",
-      "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — afficher tous les appareils pour l'inclure.",
-      "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — afficher tous les appareils pour les inclure.",
+      "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — affichez tous les appareils pour l'inclure.",
+      "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — affichez tous les appareils pour les inclure.",
       "showAllDevices": "Afficher tous les appareils"
     },
     "leftOut": {
@@ -881,7 +881,7 @@
     "confirm": {
       "title": "Confirmer l’exécution",
       "description": "Exécuter « {{name}} » sur {{count}} appareil(s) en tant que {{runAs}}. Les scripts sont mis en file d’attente et commencent à s’exécuter immédiatement.",
-      "descriptionOffline": "Exécuter « {{name}} » sur {{count}} appareil(s) en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{offline}} appareil(s) hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne."
+      "descriptionOffline": "Exécuter « {{name}} » sur {{count}} appareil(s) en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent l’exécution tout de suite, et {{offline}} appareil(s) hors ligne exécuteront le script lorsqu’ils seront de nouveau en ligne."
     },
     "selectedCount": "{{count}} appareil(s) sélectionné(s)",
     "executeBlocked": "L’exécution est indisponible : un appareil sélectionné ne peut pas exécuter ce script ici (il appartient peut-être à une autre organisation que celle affichée, ou il n’est plus accessible).",
@@ -925,14 +925,14 @@
       "detailsFailed": "Impossible de lire lesquels de ces appareils correspondent au système d’exploitation du script et lesquels sont hors ligne.",
       "summaryUnique": "{{count}} appareil(s) unique(s) dans les groupes sélectionnés",
       "summaryCompatible": "{{count}} peuvent exécuter ce script (système d'exploitation compatible)",
-      "summaryOffline": "{{count}} d'entre eux sont hors ligne et s'exécuteront lorsque l'appareil sera en ligne",
+      "summaryOffline": "{{count}} d'entre eux sont hors ligne et exécuteront le script à leur retour en ligne",
       "membershipNote": "L'appartenance aux groupes dynamiques correspond à la dernière évaluation et est relue au démarrage de l'exécution.",
       "overCap": "Ces groupes contiennent {{count}} appareils uniques, au-delà de la limite de {{max}} par exécution. Désélectionnez un groupe ou scindez l'exécution.",
       "submitting": "Envoi à {{count}} groupe(s)...",
       "warningsTitle": "Remarques du serveur",
       "confirmDescription": "Exécuter « {{name}} » sur {{groups}} groupe(s) d'appareils en tant que {{runAs}}. Les scripts sont mis en file d'attente et démarrent immédiatement.",
-      "confirmDescriptionOffline": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{offline}} appareil(s) hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
-      "confirmDescriptionUnknown": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et les appareils hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
+      "confirmDescriptionOffline": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent l’exécution tout de suite, et {{offline}} appareil(s) hors ligne exécuteront le script lorsqu’ils seront de nouveau en ligne.",
+      "confirmDescriptionUnknown": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent l’exécution tout de suite, et les appareils hors ligne exécuteront le script lorsqu’ils seront de nouveau en ligne.",
       "confirmMembers": "{{count}} appareil(s) unique(s) font partie de ces groupes en ce moment ; l'appartenance est relue lorsque vous confirmez.",
       "confirmMembersUnknown": "Le nombre d'appareils n'est pas encore connu ; l'appartenance est lue lorsque vous confirmez.",
       "errors": {
@@ -954,7 +954,7 @@
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
       "openRun": "L’exécution de ce lien n’a pas pu être ouverte.",
-      "execute": "Impossible d’exécuter un script"
+      "execute": "Impossible d’exécuter le script"
     },
     "actions": {
       "backToScripts": "Retour aux scripts",
@@ -1053,7 +1053,7 @@
       "exitCodeSeverity": "Sévérité des codes de sortie"
     },
     "ai": {
-      "toggleTitle": "Activer/désactiver Breeze AI (⌘⇧I)",
+      "toggleTitle": "Afficher/masquer Breeze AI (⌘⇧I)",
       "button": "Breeze AI"
     },
     "parameters": {
@@ -1064,7 +1064,7 @@
     },
     "execution": {
       "timeoutHint": "Le script est arrêté après cette durée. La valeur par défaut 300s (5 min) convient à la plupart des tâches. Maximum 3600s (1 heure).",
-      "elevatedHint": "Utilisez sudo sur macOS/Linux, runas sur Windows."
+      "elevatedHint": "Utilise sudo sur macOS/Linux, runas sur Windows."
     },
     "exitCodeSeverity": {
       "emptyPrefix": "Associez des codes de sortie spécifiques à des sévérités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, politique ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la sévérité configurée ; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
@@ -1090,7 +1090,7 @@
         "description": "Exécuter avec l’utilisateur connecté"
       },
       "elevated": {
-        "label": "Élevé",
+        "label": "Privilèges élevés",
         "description": "Exécuter avec des privilèges administrateur"
       }
     },
@@ -1156,7 +1156,7 @@
     "customFieldHelp": {
       "title": "Lire et écrire les champs personnalisés",
       "readLabel": "Lecture :",
-      "read": "liez un paramètre à un champ personnalisé (source « Depuis un champ personnalisé de l’appareil »). La valeur arrive sous forme de variable d’environnement",
+      "read": "liez un paramètre à un champ personnalisé (source « À partir d’un champ personnalisé de l’appareil »). La valeur arrive sous forme de variable d’environnement",
       "readPlaceholders": "et d’espace réservé",
       "writeLabel": "Écriture :",
       "write": "affichez une ligne sur stdout sous la forme",
@@ -1248,9 +1248,9 @@
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
       "generic": "Une erreur est survenue",
-      "add": "Impossible d’ajouter un tag",
+      "add": "Impossible d’ajouter l’étiquette",
       "delete": "Impossible de supprimer le tag",
-      "assign": "Impossible d’attribuer des tags"
+      "assign": "Impossible d’attribuer les étiquettes"
     },
     "loading": "Chargement des tags...",
     "title": "Tags de scripts",
@@ -1281,8 +1281,8 @@
   },
   "scriptTemplateGallery": {
     "errors": {
-      "fetch": "Impossible de récupérer des modèles",
-      "load": "Impossible de charger des modèles"
+      "fetch": "Impossible de récupérer les modèles",
+      "load": "Impossible de charger les modèles"
     },
     "title": "Galerie de modèles",
     "description": "Parcourez les modèles de scripts réutilisables.",
@@ -1301,7 +1301,7 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Impossible de récupérer les versions des scripts"
+      "fetch": "Impossible de récupérer les versions du script"
     },
     "loading": "Chargement de l’historique des versions...",
     "version": "Version {{number}}",
@@ -1324,11 +1324,11 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
-      "execute": "Impossible d’exécuter un script",
-      "delete": "Impossible de supprimer un script",
+      "execute": "Impossible d’exécuter le script",
+      "delete": "Impossible de supprimer le script",
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",
       "alreadyInLibrary": "\"{{name}}\" est déjà dans votre bibliothèque",
-      "import": "Impossible d’importer un script",
+      "import": "Impossible d’importer le script",
       "duplicate": "Impossible de dupliquer le script",
       "runLink": "Le script de ce lien n’est pas dans la liste ; il ne peut pas être exécuté d’ici.",
       "linkForbidden": "Vous n'avez pas l'autorisation que ce lien exige."
@@ -1479,7 +1479,7 @@
     "loadError": "Impossible de charger cette proposition.",
     "object": "proposition de script",
     "pageName": "Proposition de script",
-    "evidenceErased": "Les preuves de révision de cette proposition ont été effacées (l'organisation source a été fusionnée ou sa période de conservation a expiré). L'exécution de script qui en résulte reste visible dans l'historique de l'appareil.",
+    "evidenceErased": "Les preuves d'examen de cette proposition ont été effacées (l'organisation source a été fusionnée ou la période de conservation de ses données a expiré). L'exécution de script qui en résulte reste visible dans l'historique de l'appareil.",
     "riskTierLabel": "Niveau de risque",
     "reviewSummaryLabel": "Résumé du réviseur",
     "savedScript": "Enregistré dans la bibliothèque",

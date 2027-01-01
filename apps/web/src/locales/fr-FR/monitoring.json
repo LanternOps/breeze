@@ -14,7 +14,7 @@
       "needsConversion": "Conversion requise"
     },
     "title": "Moniteurs",
-    "description": "Surveillez une condition, réagissez sur l’appareil, notifiez et escaladez lorsqu’elle persiste.",
+    "description": "Surveillez une condition, réagissez sur l’appareil, notifiez et escaladez lorsqu’elle se répète.",
     "new": "Nouveau moniteur",
     "empty": "Aucun moniteur pour l’instant.",
     "emptyDescription": "Créez un moniteur pour surveiller une condition sur vos appareils et déclencher une alerte lorsqu’elle est remplie.",
@@ -24,7 +24,7 @@
       "severity": "Gravité",
       "deployedTo": "Déployé sur",
       "enabled": "Activé",
-      "owner": "Responsable"
+      "owner": "Propriétaire"
     },
     "allOrgs": "Toutes les orgs",
     "policiesCount_one": "{{count}} politique de configuration",
@@ -70,7 +70,7 @@
     "attachedOne": "Il est rattaché à {{formatted}} politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques."
   },
   "monitorFilters": {
-    "searchScope": "Rechercher des moniteurs par nom, type, gravité, déploiement ou responsable",
+    "searchScope": "Rechercher des moniteurs par nom, type, gravité, déploiement ou propriétaire",
     "disabled": "Désactivé",
     "notHere": "La liste des moniteurs ne peut pas être filtrée ainsi",
     "ownerNotKnown": "Organisation inconnue",
@@ -147,7 +147,7 @@
       },
       "partnerWideHint": "Une organisation qui a sa propre valeur par défaut utilise celle-ci plutôt que la valeur héritée affichée ici.",
       "inheritedUnavailable": "Impossible de charger les valeurs héritées. Vous pouvez tout de même enregistrer.",
-      "windowWarning": "La fenêtre d’événements ({{window}} min) est plus courte que le temps de recharge ({{cooldown}} min). Un nouvel événement pendant le temps de recharge peut sortir de la fenêtre avant la réouverture de l’alerte."
+      "windowWarning": "La fenêtre d’événements ({{window}} min) est plus courte que le délai de repos ({{cooldown}} min). Un nouvel événement pendant le délai de repos peut sortir de la fenêtre avant la réouverture de l’alerte."
     },
     "tabs": {
       "settings": "Paramètres",
@@ -160,7 +160,7 @@
       "description": "Description",
       "kind": "Type",
       "severity": "Gravité",
-      "cooldownMinutes": "Temps de recharge (minutes)",
+      "cooldownMinutes": "Délai de repos (minutes)",
       "autoResolve": "Résoudre automatiquement lorsque la condition se rétablit",
       "deliveryMode": "Diffusion",
       "channels": "Canaux",
@@ -173,14 +173,14 @@
     },
     "deliveryModes": {
       "inherit": "Utiliser les règles de routage",
-      "channels": "Règles de routage plus ces chaînes",
+      "channels": "Règles de routage plus ces canaux",
       "none": "Ne pas notifier"
     },
     "responsesHint": "Les réponses s’exécutent dans l’ordre sur l’appareil qui a enfreint la condition.",
-    "recurrenceHint": "Compté en épisodes de manquement : un nouvel épisode ne commence qu’après le rétablissement de la condition.",
+    "recurrenceHint": "Compté en épisodes de dépassement : un nouvel épisode ne commence qu’après le rétablissement de la condition.",
     "ownerScope": {
       "legend": "Propriétaire",
-      "partner": "Toutes les organisations (à l’échelle des partenaires)",
+      "partner": "Toutes les organisations (à l’échelle du partenaire)",
       "organization": "Cette organisation seulement"
     },
     "actions": {
@@ -274,7 +274,7 @@
       "hint": "Se résout uniquement sur un événement journalisé après l'événement déclencheur de l'alerte.",
       "noneHint": "Aucune condition de rétablissement n'est définie : l'alerte se résout dès que le déclencheur ne correspond plus.",
       "add": "Ajouter une condition de rétablissement",
-      "removeCondition": "Supprimer",
+      "removeCondition": "Retirer",
       "keepCustom": "Conserver la condition personnalisée",
       "customTitle": "Condition de rétablissement personnalisée (API)",
       "customHint": "Cette condition a été définie via l'API et ne peut pas être modifiée ici. L'enregistrement la conserve telle quelle.",
@@ -307,15 +307,15 @@
     "service": "Service arrêté",
     "process": "Processus arrêté",
     "process_resource": "Ressource du processus",
-    "cert_expiry": "Expiration du certificat",
+    "cert_expiry": "Expiration du certificat mTLS de l’agent",
     "bandwidth": "Bande passante",
     "disk_io": "E/S disque",
     "network_errors": "Erreurs réseau",
     "antivirus": "Protection antivirus",
     "software_presence": "Présence logicielle",
     "backup_continuity": "Continuité des sauvegardes",
-    "script": "Vérification de script",
-    "network_check": "Vérification réseau",
+    "script": "Contrôle par script",
+    "network_check": "Contrôle réseau",
     "hardware_health": "État du matériel",
     "time_sync": "Synchronisation de l’heure",
     "container_image_currency": "Actualité des images de conteneur",
@@ -343,7 +343,7 @@
     "errorType": "Direction de l’erreur",
     "interfaceName": "Interface (facultatif)",
     "check": "Vérification",
-    "staleAfterDays": "Périmé après (jours)",
+    "staleAfterDays": "Obsolète après (jours)",
     "minThreatCount": "Nombre minimal de menaces",
     "softwareName": "Nom du logiciel",
     "vendor": "Éditeur (facultatif)",
@@ -357,7 +357,7 @@
     "scriptLoadError": "Échec du chargement des scripts",
     "intervalMinutes": "Exécuter toutes les (minutes)",
     "timeoutSeconds": "Délai d’expiration (secondes)",
-    "breachOnNonZeroExit": "Manquement si le code de sortie est différent de zéro",
+    "breachOnNonZeroExit": "Déclencher si le code de sortie est différent de zéro",
     "scriptDurationHint": "Facultatif. N’alerte que lorsque le script échoue depuis cette durée, de la première à la dernière exécution en échec. Une durée inférieure à l’intervalle d’exécution équivaut à deux échecs consécutifs.",
     "checkType": "Type de vérification",
     "target": "Cible",
@@ -423,7 +423,7 @@
   },
   "antivirusChecks": {
     "not_protected": "Non protégé",
-    "definitions_stale": "Définitions périmées",
+    "definitions_stale": "Définitions obsolètes",
     "realtime_disabled": "Protection en temps réel désactivée",
     "threats_present": "Menaces présentes"
   },
@@ -507,7 +507,7 @@
   },
   "policyTab": {
     "title": "Moniteurs",
-    "description": "Moniteurs joints à cette politique. Les lignes désactivées désactivent un moniteur pour le périmètre de cette politique ; les outremises en modifient les seuils.",
+    "description": "Moniteurs joints à cette politique. Les lignes désactivées désactivent un moniteur pour le périmètre de cette politique ; les dérogations en modifient les seuils.",
     "attachExisting": "Joindre un moniteur existant",
     "createNew": "Créer un moniteur",
     "empty": "Aucun moniteur joint.",
@@ -515,13 +515,13 @@
       "monitor": "Moniteur",
       "kind": "Type",
       "enabled": "Activé",
-      "overrides": "Remplacements",
+      "overrides": "Dérogations",
       "source": "Source"
     },
     "inherited": "Hérité du niveau supérieur",
     "overrideEditor": {
-      "title": "Outremise pour cette politique",
-      "clear": "Effacer les outremises"
+      "title": "Dérogation pour cette politique",
+      "clear": "Effacer les dérogations"
     },
     "save": "Enregistrer",
     "errors": {
@@ -538,7 +538,7 @@
       "name": "Nom",
       "template": "Modèle",
       "target": "Cible",
-      "owner": "Responsable",
+      "owner": "Propriétaire",
       "active": "Actif"
     },
     "targets": {
@@ -598,7 +598,7 @@
     "orgUnknown": "organisation inconnue",
     "columns": {
       "enabled": "Activé",
-      "overrides": "Remplacements",
+      "overrides": "Dérogations",
       "source": "Politique source"
     },
     "empty": "Aucun appareil n’est encore couvert par ce moniteur.",
@@ -638,7 +638,7 @@
       "notHere": "Les appareils d’un moniteur ne peuvent pas être filtrés ainsi"
     },
     "loadFailed": "Impossible de charger l’activité de ce moniteur.",
-    "factsFailed": "Impossible de charger l’état, le système d’exploitation et le site des appareils. D’ici là, aucune action ne peut y être exécutée.",
+    "factsFailed": "Impossible de charger le statut, le système d’exploitation et le site des appareils. D’ici là, aucune action ne peut y être exécutée.",
     "orgsFailed": "Impossible de charger les organisations des appareils.",
     "episodes": {
       "title": "Épisodes",
@@ -690,7 +690,7 @@
     "devicesChecked_one": "{{count}} appareil vérifié pour un comportement identique.",
     "devicesChecked_other": "{{count}} appareils vérifiés pour un comportement identique.",
     "blocked": {
-      "parent_unconverted": "Convertissez d'abord la politique parente : ses règles intégrées déterminent ce que cette politique hérite.",
+      "parent_unconverted": "Convertissez d'abord la politique parente : ses règles intégrées déterminent ce dont cette politique hérite.",
       "prerequisite_missing": "Un correctif prérequis n'est pas encore déployé sur ce serveur. La conversion est désactivée jusque-là."
     },
     "refusedTitle_one": "Conversion refusée : {{count}} appareil changerait de comportement.",
@@ -711,7 +711,7 @@
       "alert_templates": "Modèle d'alerte",
       "automations": "Automatisation déclenchée par alerte",
       "config_policy_automations": "Automatisation de politique",
-      "network_monitors": "Vérification réseau"
+      "network_monitors": "Contrôle réseau"
     },
     "outcomes": {
       "convertible": "Conversion possible",
@@ -786,14 +786,14 @@
         "auto_resolve_conditions": "les conditions de résolution personnalisées ne peuvent pas être conservées",
         "target_unconvertible": "la cible de la réponse ne peut pas être convertie",
         "already_managed": "déjà gérée par un moniteur",
-        "no_org": "la vérification n’appartient à aucune organisation",
+        "no_org": "le contrôle n’appartient à aucune organisation",
         "asset_missing": "l’actif découvert associé n’existe plus",
-        "condition_invalid": "les paramètres de la vérification ne forment pas une condition de moniteur valide",
-        "no_active_rules": "la vérification n’a aucune règle d’alerte active",
-        "multiple_network_rules": "la vérification a plus d’une règle d’alerte active",
+        "condition_invalid": "les paramètres du contrôle ne forment pas une condition de moniteur valide",
+        "no_active_rules": "le contrôle n’a aucune règle d’alerte active",
+        "multiple_network_rules": "le contrôle a plus d’une règle d’alerte active",
         "network_predicate_unsupported": "la condition d’alerte n’a pas d’équivalent dans les moniteurs",
         "network_threshold_out_of_range": "le seuil d’échec est hors limites (100 échecs consécutifs au maximum)",
-        "site_binding_unrepresentable": "la vérification liée à un site n’est associée à aucun actif découvert",
+        "site_binding_unrepresentable": "le contrôle lié à un site n’est associé à aucun actif découvert",
         "config_override_unrepresentable": "la cible ou le délai personnalisé ne peut pas être conservé",
         "built_in": "règle système intégrée ; elle continue d’alerter d’elle-même",
         "no_rules": "le modèle n’a aucune règle à convertir",
@@ -942,7 +942,7 @@
     },
     "actions": {
       "setUp": "Configurer la surveillance",
-      "exportCsv": "Exporter en CSV",
+      "exportCsv": "Exporter au format CSV",
       "retry": "Réessayer"
     },
     "empty": {

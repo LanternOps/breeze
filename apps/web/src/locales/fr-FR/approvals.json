@@ -60,9 +60,9 @@
     "searchLabel": "Recherche",
     "searchPlaceholder": "Rechercher par action, machine ou agent…",
     "sortLabel": "Trier par",
-    "sortExpiringSoonest": "Expire bientôt",
+    "sortExpiringSoonest": "Expiration la plus proche",
     "sortNewest": "Plus récentes",
-    "showingLoaded": "{{shown}} sur {{loaded}} chargées affichées",
+    "showingLoaded": "{{shown}} affichées sur {{loaded}} chargées",
     "loadedOnly": "Seules les {{loaded}} demandes chargées sont prises en compte. D’autres sont en attente.",
     "clearFilters": "Effacer les filtres",
     "noMatches": {
@@ -126,7 +126,7 @@
     "expired": "Cette demande a expiré avant qu’une décision ne soit prise.",
     "targetRemoved": "L’appareil, la session ou la demande concernés par cette approbation ont été supprimés.",
     "decisionFailed": "Impossible d’envoyer la décision. Réessayez.",
-    "batchStepUp": "Ce lot nécessite une connexion plus forte. Approuvez les demandes une par une.",
+    "batchStepUp": "Ce lot nécessite une authentification plus forte. Approuvez les demandes une par une.",
     "batchNotHomogeneous": "Ces demandes ne peuvent plus être traitées ensemble.",
     "batchTooLarge": "Ce lot contient trop de demandes pour être traité ensemble. Approuvez-les par groupes plus petits.",
     "batchScopeNotPermitted": "Seul un approbateur au niveau du partenaire peut traiter ensemble des demandes de plusieurs organisations. Traitez les demandes de chaque organisation séparément.",
@@ -211,11 +211,11 @@
     "recursive": "Toute l'arborescence",
     "thisFolderOnly": "Ce dossier et les fichiers qu'il contient directement",
     "sensitiveHeading": "Magasins sensibles demandés explicitement",
-    "noSensitive": "Les emplacements connus des mots de passe et cookies du navigateur, des magasins d'identifiants, des clés privées et des jetons enregistrés sont retenus, même dans ces chemins. Il s'agit d'une liste fixe ; tout le reste dans ces chemins est lisible.",
+    "noSensitive": "Les emplacements connus des mots de passe et cookies du navigateur, des magasins d'identifiants, des clés privées et des jetons enregistrés sont exclus, même dans ces chemins. Il s'agit d'une liste fixe ; tout le reste dans ces chemins est lisible.",
     "opList": "lister",
     "opRead": "lire",
     "classes": {
-      "browser_secrets": "Mots de passe, cookies du navigateur et leurs clés",
+      "browser_secrets": "Mots de passe et cookies du navigateur, et leurs clés de chiffrement",
       "credential_store": "Magasins d'identifiants du système d'exploitation",
       "private_keys": "Clés privées (SSH, GnuPG, TLS)",
       "session_tokens": "Jetons de session et identifiants cloud enregistrés"
@@ -235,7 +235,7 @@
     "invalid": "Ce plan n’a pas pu être affiché en entier. Ne l’approuvez pas."
   },
   "intentStatus": {
-    "title": "État de l’approbation",
+    "title": "Statut de l’approbation",
     "waitingForApprovers": "En attente des approbateurs",
     "notFound": "Cette approbation est introuvable.",
     "status": {
@@ -243,7 +243,7 @@
       "in_progress": "En cours",
       "completed": "Terminée",
       "failed": "Échec",
-      "rejected": "Refusé",
+      "rejected": "Refusée",
       "expired": "Expirée",
       "cancelled": "Annulée"
     }

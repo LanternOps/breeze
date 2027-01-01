@@ -33,7 +33,7 @@
       "sendMessage": "Envoyer un message"
     },
     "tabs": {
-      "overview": "Aperçu",
+      "overview": "Vue d’ensemble",
       "contacts": "Contacts",
       "sites": "Sites",
       "devices": "Appareils",
@@ -88,7 +88,7 @@
       }
     },
     "devices": {
-      "noneEnrolled": "Aucun appareil enrôlé dans {{orgName}} pour l'instant",
+      "noneEnrolled": "Aucun appareil inscrit dans {{orgName}} pour l'instant",
       "addDevice": "Ajouter un appareil"
     },
     "overview": {
@@ -102,7 +102,7 @@
         "invoicesSub": "Prochaine échéance {{date}}",
         "invoicesOverdue_one": "{{count}} en retard",
         "invoicesOverdue_other": "{{count}} en retard",
-        "invoicesNothingDue": "Rien à payer",
+        "invoicesNothingDue": "Aucun montant dû",
         "contacts": "Contacts",
         "portalUsers": "Utilisateurs du portail"
       },
@@ -175,7 +175,7 @@
     },
     "unavailable": {
       "title": "Non disponible dans cet espace de travail",
-      "description": "Les fiches organisation sont une vue au niveau du partenaire. Votre connexion est limitée à une seule organisation, il n'y a donc rien à changer ici.",
+      "description": "Les fiches organisation sont une vue au niveau du partenaire. Votre connexion est limitée à une seule organisation, il n'y en a donc pas d'autre vers laquelle basculer ici.",
       "action": "Aller au tableau de bord"
     },
     "error": {
@@ -185,7 +185,7 @@
       "tabs": {
         "open": "Ouverts",
         "all": "Tous",
-        "closed": "Fermé"
+        "closed": "Fermés"
       },
       "newTicket": "Nouveau ticket",
       "loadFailed": "Les tickets n’ont pas été chargés.",
@@ -491,7 +491,7 @@
         "revisionMismatch": "Cette page a changé depuis son chargement. Rechargez-la et réessayez.",
         "templateChanged": "Le modèle du Centre de confiance de votre partenaire a changé depuis le chargement de cette page. Rechargez-la et publiez à nouveau.",
         "authorizationRequired": "Indiquez qui a autorisé la publication.",
-        "mfaRequired": "La publication nécessite l'authentification multifacteur. Activez l'MFA dans les paramètres de sécurité de votre profil, puis réessayez.",
+        "mfaRequired": "La publication nécessite l'authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez.",
         "trustProbation": "La publication s'ouvre dès que votre compte est approuvé.",
         "trustRestricted": "La publication s'ouvre dès que votre compte est approuvé.",
         "slugInvalid": "L'adresse de la page n'est pas valide. Corrigez le slug dans les paramètres de l'organisation.",
@@ -557,11 +557,11 @@
         "remove": "Retirer",
         "moveUp": "Monter",
         "moveDown": "Descendre",
-        "superseded": "Remplacé — reliez la version plus récente",
+        "superseded": "Remplacé — liez la version plus récente",
         "save": "Enregistrer les documents",
         "saved": "Documents enregistrés.",
         "saveFailed": "Impossible d'enregistrer les documents.",
-        "unavailable": "Ces documents ne sont plus disponibles : {{titles}}. Retirez-les ou reliez-les à nouveau.",
+        "unavailable": "Ces documents ne sont plus disponibles : {{titles}}. Retirez-les ou liez-les à nouveau.",
         "disclosureTitle": "Publier ce document ?",
         "disclosureMessage": "« {{title}} » sera visible par toute personne disposant du lien de la page publique.",
         "disclosureCheckbox": "Je confirme que ce document est approuvé pour diffusion publique",
@@ -608,9 +608,9 @@
     },
     "documents": {
       "title": "Bibliothèque de documents",
-      "subtitle": "Guides opérationnels, lignes de base, politiques et preuves de livraison pour cette organisation.",
-      "empty": "Aucun document pour le moment. Téléversez un guide opérationnel, une ligne de base ou une politique signée pour démarrer la bibliothèque.",
-      "emptyPortalHint": "Votre client voit les documents marqués Visible dans le portail. Une proposition ou un accord signé et une ligne de base de sécurité sont de bons premiers documents.",
+      "subtitle": "Guides opérationnels, références, politiques et preuves de livraison pour cette organisation.",
+      "empty": "Aucun document pour le moment. Téléversez un guide opérationnel, une référence ou une politique signée pour démarrer la bibliothèque.",
+      "emptyPortalHint": "Votre client voit les documents marqués Visible dans le portail. Une proposition ou une convention signée et une référence de sécurité sont de bons premiers documents.",
       "upload": "Téléverser un document",
       "uploading": "Téléversement…",
       "replace": "Remplacer",
@@ -655,9 +655,9 @@
         "description": "Descriptif",
         "category": "Catégorie",
         "portalVisible": "Visible dans le portail client",
-        "portalNowVisible": "Ce document est devenu visible dans le portail pendant que ce formulaire était ouvert. Rien n’a encore été envoyé. Vérifiez la case ci-dessus, puis cliquez à nouveau sur Remplacer.",
-        "portalNowHidden": "Ce document a été masqué dans le portail pendant que ce formulaire était ouvert. Rien n’a encore été envoyé. Vérifiez la case ci-dessus, puis cliquez à nouveau sur Remplacer.",
-        "portalNotRead": "Impossible de vérifier si ce document est visible dans le portail actuellement. Rien n’a été envoyé. Réessayez.",
+        "portalNowVisible": "Ce document est devenu visible dans le portail pendant que ce formulaire était ouvert. Rien n’a encore été téléversé. Vérifiez la case ci-dessus, puis cliquez à nouveau sur Remplacer.",
+        "portalNowHidden": "Ce document a été masqué dans le portail pendant que ce formulaire était ouvert. Rien n’a encore été téléversé. Vérifiez la case ci-dessus, puis cliquez à nouveau sur Remplacer.",
+        "portalNotRead": "Impossible de vérifier si ce document est visible dans le portail actuellement. Rien n’a été téléversé. Réessayez.",
         "file": "Fichier",
         "fileHint": "PDF, JPEG, PNG ou WebP, jusqu'à 10 Mo.",
         "replaceHint": "La version actuelle est conservée dans l'historique et le nouveau fichier devient la version courante."
@@ -669,7 +669,7 @@
         "baseline": "Référence",
         "runbook": "Guide opérationnel",
         "policy": "Politique",
-        "evidence": "Justificatif",
+        "evidence": "Preuves",
         "report": "Rapport",
         "export": "Exportation",
         "other": "Autre"
@@ -715,7 +715,7 @@
     "title": "Organisations",
     "description": "Chaque client, ce qu'il lui manque encore et ce qui est en cours.",
     "actions": {
-      "addOrganization": "Ajouter l’organisation",
+      "addOrganization": "Ajouter une organisation",
       "tryAgain": "Réessayer",
       "openRecord": "Ouvrir la fiche",
       "contact": "Contacter {{name}}",
@@ -734,7 +734,7 @@
       "openTickets": "Tickets ouverts",
       "trial": "Essai",
       "archived": "Archivées",
-      "unlinked": "Non liés",
+      "unlinked": "Non liées",
       "notHere": "La liste des organisations ne peut pas être filtrée ainsi"
     },
     "columns": { "setup": "Configuration", "account": "Données du compte", "tickets": "Tickets ouverts", "integrations": "Intégrations", "order": "Ordre", "name": "Organisation", "status": "Statut", "devices": "Appareils", "sites": "Sites", "contact": "Contact principal" },
@@ -749,7 +749,7 @@
       "denied": "Vous n’avez pas accès à l’état de préparation de ces organisations.",
       "pending": "Vérification des organisations…",
       "partial": "Certaines organisations n'ont pas pu être vérifiées.",
-      "unlinked": "Non liés",
+      "unlinked": "Non liées",
       "partialMark": "Les nombres suivis d’un + ne les comptent pas."
     },
     "chips": {
@@ -787,7 +787,7 @@
     },
     "integrations": {
       "system": { "psa": "PSA", "dns_filter": "Filtre DNS" },
-      "state": { "linked": "Lié", "pending": "En attente", "error": "Nécessite une attention", "identity": "Identité seulement", "not_linked": "Non lié" },
+      "state": { "linked": "Lié", "pending": "En attente", "error": "Attention requise", "identity": "Identité seulement", "not_linked": "Non lié" },
       "reason": {
         "suggested_match": "Correspondance suggérée, pas encore confirmée",
         "sync_error": "Échec de la dernière synchronisation",
@@ -865,15 +865,15 @@
       }
     },
     "add": {
-      "title": "Ajouter l’organisation",
+      "title": "Ajouter une organisation",
       "description": "Créez une nouvelle organisation avec les détails ci-dessous.",
       "submit": "Créer une organisation",
       "created": "{{name}} ajoutée. Sa ligne indique ce qu'il reste à configurer."
     },
     "errors": {
-      "fetchOrganizations": "Impossible de récupérer des organisations",
+      "fetchOrganizations": "Impossible de récupérer les organisations",
       "generic": "Une erreur s’est produite",
-      "saveOrder": "Impossible d’enregistrer l’ordre organisationnel",
+      "saveOrder": "Impossible d’enregistrer l’ordre des organisations",
       "saveOrganization": "Impossible d’enregistrer l’organisation"
     },
     "unchecked": {
