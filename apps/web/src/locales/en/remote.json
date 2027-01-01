@@ -552,6 +552,7 @@
       "loadDevices": "Failed to load devices"
     },
     "lastSeen": "Last Seen",
+    "loadMore": "Load more",
     "modes": {
       "files": {
         "action": "Open Files",

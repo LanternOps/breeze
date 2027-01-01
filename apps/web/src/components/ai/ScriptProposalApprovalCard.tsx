@@ -10,6 +10,7 @@ import {
   ProposalAcknowledgeRequirement, ProposalDevices, ProposalExpiry, ProposalField, ProposalFindings, ProposalLanguage, ProposalLinksInNewTab, ProposalNoReview,
   ProposalRisk, ProposalRunFacts, ProposalRunState, ProposalSavedScript, ProposalScanHits, ProposalVerdict, readProposalReview, useProposalStatusLabel,
 } from '../scripts/ScriptProposalParts';
+import { scriptPatternName } from '../scripts/scriptPatternText';
 import SaveProposalToLibraryDialog from './SaveProposalToLibraryDialog';
 
 const COLLAPSE_AFTER_LINES = 40;
@@ -95,7 +96,7 @@ function ProposalCard({
   onChanged,
   onDismissError,
 }: ScriptProposalApprovalCardProps) {
-  const { t } = useTranslation(['ai', 'approvals', 'common']);
+  const { t } = useTranslation(['ai', 'approvals', 'common', 'scripts']);
   const { data, loading, error, errorStatus, reload } = useScriptProposal(proposalId);
   const statusLabel = useProposalStatusLabel();
   const [acked, setAcked] = useState<Set<string>>(new Set());
@@ -284,7 +285,7 @@ function ProposalCard({
                   })
                 }
               />
-              <span>{hit}</span>
+              <span>{scriptPatternName(t, hit)}</span>
             </label>
           ))}
           {!allAcked && data.viewer.canAcknowledge && (

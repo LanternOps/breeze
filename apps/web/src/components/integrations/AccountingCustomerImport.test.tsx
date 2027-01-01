@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { i18n, loadLocale } from "@/lib/i18n";
 import AccountingCustomerImport from "./AccountingCustomerImport";
 
 const fetchWithAuthMock = vi.fn();
@@ -602,5 +603,44 @@ describe("AccountingCustomerImport", () => {
 
       expect(screen.queryByTestId("quickbooks-import-show-all")).toBeNull();
     });
+  });
+});
+
+describe("what an import of customers brought, in words", () => {
+  const ids = ["1", "2", "3"];
+  const error = (customerId: string) => ({ customerId, displayName: customerId, error: "boom" });
+  const importAll = async (data: { imported: unknown[]; skipped: unknown[]; errors: unknown[] }) => {
+    const customers = ids.map((id) => ({ id, displayName: `Customer ${id}`, alreadyImported: false, organizationId: null }));
+    fetchWithAuthMock
+      .mockReturnValueOnce(jsonResponse({ data: customers }))
+      .mockReturnValueOnce(jsonResponse({ data }))
+      .mockReturnValue(jsonResponse({ data: [] }));
+    render(<AccountingCustomerImport provider="quickbooks" />);
+    fireEvent.click(screen.getByTestId("quickbooks-import-load"));
+    fireEvent.click(await screen.findByTestId("quickbooks-import-select-all"));
+    fireEvent.click(screen.getByTestId("quickbooks-import-submit"));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalled());
+    return showToastMock.mock.calls[0]![0] as { type: string; message: string };
+  };
+
+  const some = { imported: [{ customerId: "1" }], skipped: [{ customerId: "2" }], errors: [error("3")] };
+  const none = { imported: [], skipped: [], errors: ids.map(error) };
+
+  it("says it in English as before", async () => {
+    expect(await importAll(some)).toEqual({ type: "warning", message: "1 imported, 1 skipped, 1 failed." });
+  });
+
+  it.each([
+    ["es-419", some, "1 importado, 1 omitido, 1 con error."],
+    ["es-419", none, "La importación falló: 0 importados, 3 con error."],
+    ["de-DE", none, "Import fehlgeschlagen: 0 importiert, 3 fehlgeschlagen."],
+  ] as const)("says it in %s", async (locale, data, message) => {
+    await loadLocale(locale);
+    await i18n.changeLanguage(locale);
+    try {
+      expect((await importAll({ imported: [...data.imported], skipped: [...data.skipped], errors: [...data.errors] })).message).toBe(message);
+    } finally {
+      await act(async () => { await i18n.changeLanguage("en"); });
+    }
   });
 });

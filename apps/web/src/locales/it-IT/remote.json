@@ -552,6 +552,7 @@
       "loadDevices": "Impossibile caricare i dispositivi"
     },
     "lastSeen": "Ultima connessione",
+    "loadMore": "Carica altri",
     "modes": {
       "files": {
         "action": "Apri file",

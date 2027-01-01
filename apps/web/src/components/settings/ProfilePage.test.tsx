@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import ProfilePage from './ProfilePage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -1083,5 +1084,21 @@ describe('ProfilePage: leaving the page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Profile updated successfully');
     expect(asksBeforeLeaving()).toBe(false);
+  });
+});
+
+describe('ProfilePage: the product tour, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says in that language that the tour was reset', async () => {
+    installLocalStorageStub();
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ passkeys: [] }));
+    render(<ProfilePage initialUser={{ id: 'user-1', name: 'Old Name', email: 'user@example.com', mfaEnabled: false }} />);
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('settings:profilePage.restartTour') }));
+    expect(await screen.findByText('Tour zurückgesetzt. Sie erscheint beim nächsten Laden einer Seite.')).toBeInTheDocument();
   });
 });

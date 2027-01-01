@@ -791,8 +791,8 @@ export default function Pax8Integration() {
               onChange={(e) => setClientId(e.target.value)}
               placeholder={
                 integration?.hasClientId
-                  ? "•••••••••• (stored)"
-                  : "Pax8 client ID"
+                  ? t("pax8Integration.storedSecret")
+                  : t("pax8Integration.clientIdPlaceholder")
               }
               className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
               data-testid="pax8-client-id"

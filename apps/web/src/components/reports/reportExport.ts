@@ -93,21 +93,21 @@ export async function exportReport(
   const baseFilename = `${reportType}-report-${dateStr}`;
 
   if (format === 'csv') {
-    if (rows.length === 0) throw new Error('No data to export');
+    if (rows.length === 0) throw new Error(i18n.t('reports:reports.reportExport.noData'));
     const csvContent = rowsToCsv(rows, { notes: groupsLine ? [groupsLine] : [] });
     downloadBlob(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), `${baseFilename}.csv`);
     return format;
   }
 
   if (format === 'excel') {
-    if (rows.length === 0) throw new Error('No data to export');
+    if (rows.length === 0) throw new Error(i18n.t('reports:reports.reportExport.noData'));
     // #9956: a real workbook (was TSV text saved as .xls). Throws
     // XlsxLimitError past Excel's worksheet limits; callers surface the message.
     let workbook: Uint8Array<ArrayBuffer>;
     if (reportType === 'ticket_sla_performance') {
       // A priorities-only workbook would read as complete while every breach is missing.
       if (!isTicketSlaPerformanceSummary(summary)) {
-        throw new Error('This SLA performance run has no readable summary, so its breaches cannot be exported.');
+        throw new Error(i18n.t('reports:reports.reportExport.slaSummaryUnreadable'));
       }
       // Shared with the API's stored-run download (#11277) so the two cannot drift.
       workbook = sheetsToXlsx(ticketSlaPerformanceSheets(rows, summary));

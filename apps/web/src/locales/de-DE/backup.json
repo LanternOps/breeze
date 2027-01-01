@@ -1794,6 +1794,7 @@
     "moveGroupDown": "Gruppe nach unten verschieben",
     "removeGroup": "Gruppe entfernen",
     "groupName": "Gruppenname",
+    "unnamedGroup": "Wiederherstellungsgruppe {{number}}",
     "coreServices": "Kerndienstleistungen",
     "estimatedDuration": "Geschätzte Dauer",
     "dependency": "Abhängigkeit",

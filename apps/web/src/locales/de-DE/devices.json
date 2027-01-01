@@ -1057,6 +1057,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Das Gerät konnte nicht isoliert werden",
     "failedToRemoveIsolation": "Die Isolierung konnte nicht entfernt werden",
+    "incidentCreateError": "Der Vorfall konnte nicht erstellt werden",
     "endpointProtectionEdr": "Endpunktschutz (EDR)",
     "isolateDevice": "Gerät isolieren",
     "removeIsolation": "Isolation entfernen",
@@ -2867,6 +2868,7 @@
     "confirmUninstallTitle": "{{name}} deinstallieren?",
     "empty": "Kein Softwarebestand gemeldet.",
     "emptyFiltered": "Keine Software passt zu Ihren Filtern.",
+    "failedToFetch": "Das Softwareinventar konnte nicht geladen werden",
     "filters": {
       "allPublishers": "Alle Hersteller ({{count}})",
       "apple": "Apple",
@@ -3086,7 +3088,7 @@
       "title_one": "{{count}} Gerät endgültig löschen?",
       "title_other": "{{count}} Geräte endgültig löschen?"
     },
-    "confirmRunAction": "Führen Sie {{script}} aus",
+    "confirmRunAction": "{{script}} ausführen",
     "confirmRunOffline_one": "{{count}} Gerät ist offline und führt es nur aus, wenn es rechtzeitig wieder online ist; danach verfällt die Ausführung.",
     "confirmRunOffline_other": "{{count}} Geräte sind offline und führen es nur aus, wenn sie rechtzeitig wieder online sind; danach verfällt die Ausführung.",
     "confirmRunOfflineAtLeast_one": "Mindestens {{count}} Gerät ist offline. Ein Gerät, das offline ist, führt es nur aus, wenn es rechtzeitig wieder online ist; danach verfällt die Ausführung.",

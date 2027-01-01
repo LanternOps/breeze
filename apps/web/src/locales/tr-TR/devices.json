@@ -1057,6 +1057,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Cihaz yalıtılamadı",
     "failedToRemoveIsolation": "Yalıtım kaldırılamadı",
+    "incidentCreateError": "Olay oluşturulamadı",
     "endpointProtectionEdr": "Uç Nokta Koruması (EDR)",
     "isolateDevice": "Cihazı izole edin",
     "removeIsolation": "İzolasyonu kaldır",
@@ -2867,6 +2868,7 @@
     "confirmUninstallTitle": "{{name}} kaldırılsın mı?",
     "empty": "Yazılım envanteri bildirilmedi.",
     "emptyFiltered": "Filtrelerinizle eşleşen hiçbir yazılım yok.",
+    "failedToFetch": "Yazılım envanteri yüklenemedi",
     "filters": {
       "allPublishers": "Tüm Yayıncılar ({{count}})",
       "apple": "Apple",
@@ -3090,7 +3092,7 @@
       "message_one": "Seçilen {{total}} cihazdan {{skipped}} tanesi çıkarıldı ve atlanacak — artık yönetilen bir aracıları yok. Kalan {{count}} cihazla devam edilsin mi? Çevrimdışı olanlar bir sonraki bağlantıda bunu çalıştıracaktır.",
       "message_other": "Seçilen {{total}} cihazdan {{skipped}} tanesi çıkarıldı ve atlanacak — artık yönetilen bir aracıları yok. Kalan {{count}} cihazla devam edilsin mi? Çevrimdışı olanlar bir sonraki bağlantıda bunu çalıştıracaktır."
     },
-    "confirmRunAction": "Çalıştır {{script}}",
+    "confirmRunAction": "{{script}} çalıştır",
     "confirmRunOffline_one": "{{count}} cihaz çevrimdışı ve yalnızca zamanında yeniden çevrimiçi olursa çalıştırır; sonra çalıştırmanın süresi dolar.",
     "confirmRunOffline_other": "{{count}} cihaz çevrimdışı ve yalnızca zamanında yeniden çevrimiçi olurlarsa çalıştırır; sonra çalıştırmanın süresi dolar.",
     "confirmRunOfflineAtLeast_one": "En az {{count}} cihaz çevrimdışı. Çevrimdışı bir cihaz yalnızca zamanında yeniden çevrimiçi olursa çalıştırır; sonra çalıştırmanın süresi dolar.",

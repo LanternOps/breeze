@@ -6426,6 +6426,7 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reset the product tour to see the welcome walkthrough again.",
     "restartTour": "Restart tour",
+    "tourReset": "Tour reset. It will appear on your next page load.",
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
@@ -6918,6 +6919,7 @@
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
+    "marginSummary": "Margin {{margin}} · Markup {{markup}} · Profit {{profit}}",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX settings failed to load.",
     "tDSYNNEXSettingsSaved": "TD SYNNEX settings saved",
     "tDSYNNEXConnectionTestSucceeded": "TD SYNNEX connection test succeeded",

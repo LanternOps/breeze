@@ -1794,6 +1794,7 @@
     "moveGroupDown": "Move group down",
     "removeGroup": "Remove group",
     "groupName": "Group name",
+    "unnamedGroup": "Recovery group {{number}}",
     "coreServices": "Core services",
     "estimatedDuration": "Estimated duration",
     "dependency": "Dependency",

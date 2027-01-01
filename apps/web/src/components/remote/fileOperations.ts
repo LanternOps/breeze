@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { fetchSystemTools, SYSTEM_TOOLS_TIMEOUT_MS, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 
 export type FileOpResult = {
@@ -165,7 +166,7 @@ export async function uploadFile(
     body: JSON.stringify(body),
     signal: opts?.signal,
   }, unknown);
-  if (!response.ok) throw await writeError(response, 'Upload failed', unknown);
+  if (!response.ok) throw await writeError(response, i18n.t('remote:fileManager.errors.upload'), unknown);
   const json = await response.json();
   return json.data ?? { path: body.path };
 }

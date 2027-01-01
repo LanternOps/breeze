@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DeviceOption, DeviceOptionPage } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
@@ -101,7 +102,7 @@ async function responseError(response: Response): Promise<Error> {
   } catch {
     // A status is still enough to produce a stable, actionable error.
   }
-  return new Error(detail || `Device options request failed (${response.status})`);
+  return new Error(detail || i18n.t('common:listReadErrors.devicesStatus', { status: response.status }));
 }
 
 function isDeviceOptionPage(value: unknown): value is DeviceOptionPage {
@@ -277,7 +278,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
       const response = await request(url, controller.signal);
       if (!response.ok) throw await responseError(response);
       const body: unknown = await response.json();
-      if (!isDeviceOptionPage(body)) throw new Error('Device options response was malformed');
+      if (!isDeviceOptionPage(body)) throw new Error(i18n.t('common:listReadErrors.devicesMalformed'));
       return body;
     };
 
@@ -327,7 +328,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
         setState((current) => ({
           ...current,
           state: 'error',
-          error: error instanceof Error ? error : new Error('Device options request failed'),
+          error: error instanceof Error ? error : new Error(i18n.t('common:listReadErrors.devices')),
         }));
       }
     };
@@ -351,7 +352,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
 
       const body: unknown = await response.json();
       if (generation !== requestGeneration.current) return;
-      if (!isDeviceOptionPage(body)) throw new Error('Device options response was malformed');
+      if (!isDeviceOptionPage(body)) throw new Error(i18n.t('common:listReadErrors.devicesMalformed'));
 
       setState((current) => {
         const options = mergeOptions(current.options, body.data);
@@ -367,7 +368,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
       setState((current) => ({
         ...current,
         state: 'error',
-        error: error instanceof Error ? error : new Error('Device options request failed'),
+        error: error instanceof Error ? error : new Error(i18n.t('common:listReadErrors.devices')),
       }));
     } finally {
       if (generation === requestGeneration.current) loadingMore.current = false;

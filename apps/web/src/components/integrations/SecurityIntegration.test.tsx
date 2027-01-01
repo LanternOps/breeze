@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
@@ -770,5 +771,20 @@ describe("SecurityIntegration", () => {
       fireEvent.click(screen.getByTestId("s1-sites-pager-next"));
       expect(shown()).toHaveLength(10);
     });
+  });
+});
+
+describe("SecurityIntegration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  it("names the choice of an organization for a site", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration, sites: [discoveredSite] });
+    render(<SecurityIntegration />);
+    expect(await screen.findByRole("combobox", { name: "Acme Site einer Breeze-Organisation zuordnen" })).toBeInTheDocument();
   });
 });

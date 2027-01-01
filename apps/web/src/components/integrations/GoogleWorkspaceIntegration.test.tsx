@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import { GOOGLE_DWD_SCOPES_CSV } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
@@ -222,5 +223,31 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(screen.queryByDisplayValue("acme.test")).toBeNull();
     expect(fetchWithAuthMock.mock.calls.at(-1)![1]).toMatchObject({ orgIdOverride: "org-b" });
     act(() => useOrgStore.setState({ currentOrgId: null }));
+  });
+});
+
+describe("GoogleWorkspaceIntegration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false });
+  });
+
+  it("says what to paste and that saving asks for MFA", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByPlaceholderText("Fügen Sie hier die vollständige JSON-Schlüsseldatei des Dienstkontos ein")).toBeInTheDocument();
+    expect(screen.getByText(/Zum Speichern ist eine MFA-Bestätigung erforderlich\.$/)).toBeInTheDocument();
+  });
+
+  it("says that a key is stored", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByPlaceholderText("•••••••••• (gespeichert, verschlüsselt)")).toBeInTheDocument();
   });
 });

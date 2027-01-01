@@ -3357,6 +3357,38 @@
     "cta": "MFA'yı zorunlu kıl",
     "dismiss": "MFA ilkesi hatırlatmasını bugünlük kapat"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Doğrulama bekleniyor",
+      "restricted": "Hesap kısıtlandı"
+    },
+    "unavailable": {
+      "remote_control": "Uzaktan kontrol geçici olarak kullanılamıyor.",
+      "device_execute": "Komut dosyası çalıştırma geçici olarak kullanılamıyor.",
+      "installer_distribute": "Yükleyici dağıtımı geçici olarak kullanılamıyor.",
+      "agent_enroll": "Aracı kaydı geçici olarak kullanılamıyor.",
+      "custom_sending_domain": "Özel gönderim alan adı geçici olarak kullanılamıyor.",
+      "trust_page_publish": "Güven Merkezi yayını geçici olarak kullanılamıyor."
+    },
+    "body": {
+      "pending": "Uzaktan kontrol ve komut dosyası çalıştırma, ilk kart ödemeniz tamamlandığında (yaklaşık 24 saat) veya hesabınızı incelediğimizde açılır.",
+      "restricted": "Hesabınız inceleniyor. İnceleme tamamlanana kadar bazı özellikler kullanılamaz. İnceleme isteyin veya bir görüşme planlayın; sizinle iletişime geçeceğiz."
+    },
+    "checklist": {
+      "label": "Doğrulama kontrol listesi",
+      "ageOk": "Kayıttan bu yana 24 saat",
+      "emailVerified": "E-posta doğrulandı",
+      "cardSettled": "Kart ödemesi tamamlandı",
+      "complete": "tamamlandı",
+      "pending": "bekliyor"
+    },
+    "requestReview": "İnceleme iste",
+    "requestingReview": "İsteniyor…",
+    "reviewRequested": "İnceleme istendi",
+    "requestFailed": "İnceleme istenemedi",
+    "bookCall": "Görüşme planla",
+    "dismiss": "Doğrulama bildirimini kapat"
+  },
   "inheritedField": {
     "inheritsFrom": "{{source}} değerinden devralır",
     "noneConfigured": "Yapılandırılmış {{source}} yok",
@@ -3449,6 +3481,27 @@
     "title": "Bu bölüm çöktü",
     "description": "Bir görüntüleme hatası bu sayfanın gösterilmesini engelledi. Tekrar deneyin; sorun devam ederse bildirirken aşağıdaki mesajı ekleyin.",
     "retry": "Tekrar dene"
+  },
+  "listReadErrors": {
+    "partners": "İş ortakları yüklenemedi",
+    "organizations": "Kuruluşlar yüklenemedi",
+    "sites": "Siteler yüklenemedi",
+    "devices": "Cihazlar yüklenemedi",
+    "devicesStatus": "Cihazlar yüklenemedi (HTTP {{status}})",
+    "devicesMalformed": "Cihazları içeren yanıt eksikti"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}}: {{org}} içindeki {{count}} cihazda yapılsın mı?",
+    "oneOrg_other": "{{action}}: {{org}} içindeki {{count}} cihazda yapılsın mı?",
+    "severalOrgs_one": "{{action}}: {{orgs}} kuruluştaki ({{names}}) {{count}} cihazda yapılsın mı?",
+    "severalOrgs_other": "{{action}}: {{orgs}} kuruluştaki ({{names}}) {{count}} cihazda yapılsın mı?",
+    "selectedOrg": "seçili kuruluş"
+  },
+  "extensionHost": {
+    "unavailable": "Bu uzantı şu anda kullanılamıyor.",
+    "pageNotFound": "Sayfa bulunamadı",
+    "pageNotFoundHint": "Bu uzantı sayfası yok veya uzantı etkin değil.",
+    "chooseOrganization": "Bu uzantı sayfası tek bir kuruluşa aittir."
   },
   "featureLock": {
     "lockedLabel": "Kilitli",

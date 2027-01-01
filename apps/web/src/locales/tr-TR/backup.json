@@ -1794,6 +1794,7 @@
     "moveGroupDown": "Grubu aşağı taşı",
     "removeGroup": "Grubu kaldır",
     "groupName": "Grup adı",
+    "unnamedGroup": "Kurtarma grubu {{number}}",
     "coreServices": "Temel hizmetler",
     "estimatedDuration": "Tahmini süre",
     "dependency": "Bağımlılık",

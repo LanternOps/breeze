@@ -1,5 +1,6 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ReadOnlyNote, useMayChangeTicketSetup } from './PermissionFieldset';
@@ -68,9 +69,10 @@ const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.core
 
 export default function TicketStatusesTab() {
   const { t } = useTranslation('settings');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mayChange = useMayChangeTicketSetup();
   const friendlyCode = (code: string): string | undefined =>
-    FRIENDLY_CODE_KEYS[code] ? t(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
+    FRIENDLY_CODE_KEYS[code] ? stableT(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
   const [statuses, setStatuses] = useState<StatusRow[]>([]);
   // False until the first answer: a list that is read again stays on screen.
   const [everRead, setEverRead] = useState(false);
@@ -188,14 +190,14 @@ export default function TicketStatusesTab() {
       await change(() => runAction({
         request: () =>
           fetchWithAuth('/ticket-config/statuses', { method: 'POST', body: JSON.stringify(body) }),
-        errorFallback: t('ticketStatusesTab.statusCreationFailedRetry'),
-        successMessage: t('ticketStatusesTab.statusCreated', { name: addName.trim() }),
+        errorFallback: stableT('ticketStatusesTab.statusCreationFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.statusCreated', { name: addName.trim() }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       }));
       closeAdd();
     } catch (err) {
-      handleActionError(err, t('ticketStatusesTab.statusCreationFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.statusCreationFailedRetry'));
     } finally {
       setAdding(false);
     }
@@ -210,15 +212,15 @@ export default function TicketStatusesTab() {
       await change(() => runAction({
         request: () =>
           fetchWithAuth(`/ticket-config/statuses/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
-        errorFallback: t('ticketStatusesTab.updateFailedRetry'),
-        successMessage: t('ticketStatusesTab.statusUpdated'),
+        errorFallback: stableT('ticketStatusesTab.updateFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.statusUpdated'),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
         // In the list before the form closes: an edit that is opened now starts from it.
       }), () => keep(id, payload));
       setEditingId(null);
     } catch (err) {
-      handleActionError(err, t('ticketStatusesTab.updateFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.updateFailedRetry'));
     } finally {
       setSaving(false);
     }
@@ -234,15 +236,15 @@ export default function TicketStatusesTab() {
             method: 'PATCH',
             body: JSON.stringify({ isActive: !s.isActive }),
           }),
-        errorFallback: t('ticketStatusesTab.updateFailedRetry'),
+        errorFallback: stableT('ticketStatusesTab.updateFailedRetry'),
         successMessage: s.isActive
-          ? t('ticketStatusesTab.statusDeactivated', { name: s.name })
-          : t('ticketStatusesTab.statusActivated', { name: s.name }),
+          ? stableT('ticketStatusesTab.statusDeactivated', { name: s.name })
+          : stableT('ticketStatusesTab.statusActivated', { name: s.name }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       }), () => keep(s.id, { isActive: !s.isActive }));
     } catch (err) {
-      handleActionError(err, t('ticketStatusesTab.updateFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.updateFailedRetry'));
     } finally {
       setToggling((prev) => new Set([...prev].filter((id) => id !== s.id)));
     }
@@ -263,8 +265,8 @@ export default function TicketStatusesTab() {
             method: 'POST',
             body: JSON.stringify({ ids: order }),
           }),
-        errorFallback: t('ticketStatusesTab.reorderFailedRetry'),
-        successMessage: t('ticketStatusesTab.orderSaved'),
+        errorFallback: stableT('ticketStatusesTab.reorderFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.orderSaved'),
         onUnauthorized: UNAUTHORIZED,
       }));
     } catch (err) {
@@ -273,7 +275,7 @@ export default function TicketStatusesTab() {
         const was = new Map(statuses.map((row) => [row.id, row.sortOrder]));
         setStatuses((prev) => prev.map((row) => ({ ...row, sortOrder: was.get(row.id) ?? row.sortOrder })));
       }
-      handleActionError(err, t('ticketStatusesTab.reorderFailedRetry'));
+      handleActionError(err, stableT('ticketStatusesTab.reorderFailedRetry'));
     }
   }, [statuses, change]);
 

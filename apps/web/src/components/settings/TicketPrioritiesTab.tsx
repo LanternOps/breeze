@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import PermissionFieldset, { useMayChangeTicketSetup } from './PermissionFieldset';
@@ -84,6 +85,7 @@ const EMPTY_PRIORITIES: PrioritiesState = Object.fromEntries(
 
 export default function TicketPrioritiesTab() {
   const { t } = useTranslation('settings');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mayChange = useMayChangeTicketSetup();
   const [priorities, setPriorities] = useState<PrioritiesState>(EMPTY_PRIORITIES);
   const [draft, setDraft] = useState<DraftState>(buildDraft(EMPTY_PRIORITIES));
@@ -149,8 +151,8 @@ export default function TicketPrioritiesTab() {
             method: 'PUT',
             body: JSON.stringify(payload),
           }),
-        errorFallback: t('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'),
-        successMessage: t('ticketPrioritiesTab.prioritiesAndSLAsSaved'),
+        errorFallback: stableT('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'),
+        successMessage: stableT('ticketPrioritiesTab.prioritiesAndSLAsSaved'),
         onUnauthorized: UNAUTHORIZED,
       });
       invalidateTicketConfig();
@@ -164,7 +166,7 @@ export default function TicketPrioritiesTab() {
         return [p, row];
       })) as DraftState);
     } catch (err) {
-      handleActionError(err, t('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'));
+      handleActionError(err, stableT('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'));
     }
     setSaving(false);
   }, [draft, saving]);

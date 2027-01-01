@@ -5,6 +5,7 @@
 //   markup% = profit / cost   (drives the sell price from cost)
 //   margin% = profit / price  (share of revenue that is profit)
 
+import { i18n } from '@/lib/i18n';
 import { priceFromMarkup, roundToCurrency } from '@breeze/shared';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 
@@ -55,7 +56,12 @@ export function computeMarginBreakdown(cost: number | null, price: number | null
 /** Format a margin breakdown as a one-line summary, e.g.
  *  "Margin 22.6% · Markup 29.2% · Profit USD 30.00". */
 export function formatMarginSummary(b: MarginBreakdown, currency = 'USD'): string {
-  return `Margin ${formatPercent(b.marginPct / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} · Markup ${formatPercent(b.markupPct / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} · Profit ${currency} ${formatNumber(b.profit, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const percent = (value: number) => formatPercent(value / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return i18n.t('settings:tdSynnexCatalogPanel.marginSummary', {
+    margin: percent(b.marginPct),
+    markup: percent(b.markupPct),
+    profit: `${currency} ${formatNumber(b.profit, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+  });
 }
 
 /**

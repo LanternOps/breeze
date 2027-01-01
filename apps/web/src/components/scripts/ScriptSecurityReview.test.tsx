@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import ScriptSecurityReview from './ScriptSecurityReview';
 
@@ -127,5 +127,23 @@ describe('ScriptSecurityReview', () => {
     expect(checkboxFor(HKLM).disabled).toBe(true);
     fireEvent.click(checkboxFor(HKLM));
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ScriptSecurityReview in another language', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('names and explains the pattern in that language, and still sends what the device compares', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    const onChange = vi.fn();
+    render(<ScriptSecurityReview content={schtasksLine} value={[]} onChange={onChange} />);
+
+    const box = screen.getByRole('checkbox', { name: /Erstellen einer geplanten Aufgabe/ });
+    expect(box).toHaveAccessibleName(/die nach dem Ende dieses Skripts weiterläuft/);
+    expect(screen.queryByText(SCHTASKS)).not.toBeInTheDocument();
+
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenCalledWith([SCHTASKS]);
   });
 });

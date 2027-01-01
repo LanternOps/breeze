@@ -552,6 +552,7 @@
       "loadDevices": "Geräte konnten nicht geladen werden"
     },
     "lastSeen": "Zuletzt gesehen",
+    "loadMore": "Mehr laden",
     "modes": {
       "files": {
         "action": "Dateien öffnen",

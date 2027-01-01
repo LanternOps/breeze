@@ -1057,6 +1057,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Falha ao isolar o dispositivo",
     "failedToRemoveIsolation": "Falha ao remover o isolamento",
+    "incidentCreateError": "Falha ao criar o incidente",
     "endpointProtectionEdr": "Proteção de endpoint (EDR)",
     "isolateDevice": "Isolar dispositivo",
     "removeIsolation": "Remover isolamento",
@@ -2867,6 +2868,7 @@
     "confirmUninstallTitle": "Desinstalar {{name}}?",
     "empty": "Nenhum inventário de software informado.",
     "emptyFiltered": "Nenhum software corresponde aos seus filtros.",
+    "failedToFetch": "Falha ao carregar o inventário de software",
     "filters": {
       "allPublishers": "Todos os fornecedores ({{count}})",
       "apple": "Apple",

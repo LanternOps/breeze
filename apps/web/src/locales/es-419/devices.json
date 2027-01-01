@@ -1057,6 +1057,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "No se pudo aislar el dispositivo",
     "failedToRemoveIsolation": "No se pudo eliminar el aislamiento",
+    "incidentCreateError": "No se pudo crear el incidente",
     "endpointProtectionEdr": "Protección de terminales (EDR)",
     "isolateDevice": "Dispositivo de aislamiento",
     "removeIsolation": "Quitar aislamiento",
@@ -2867,6 +2868,7 @@
     "confirmUninstallTitle": "¿Desinstalar {{name}}?",
     "empty": "No se informó ningún inventario de software.",
     "emptyFiltered": "Ningún software coincide con sus filtros.",
+    "failedToFetch": "No se pudo cargar el inventario de software",
     "filters": {
       "allPublishers": "Todos los editores ({{count}})",
       "apple": "Apple",
@@ -3085,7 +3087,7 @@
       "title_one": "¿Eliminar definitivamente {{count}} dispositivo?",
       "title_other": "¿Eliminar definitivamente {{count}} dispositivos?"
     },
-    "confirmRunAction": "Ejecute {{script}}",
+    "confirmRunAction": "Ejecutar {{script}}",
     "confirmRunOffline_one": "{{count}} dispositivo está sin conexión y lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",
     "confirmRunOffline_other": "{{count}} dispositivos están sin conexión y lo ejecutan solo si vuelven a estar en línea a tiempo; después la ejecución caduca.",
     "confirmRunOfflineAtLeast_one": "Al menos {{count}} dispositivo está sin conexión. Un dispositivo sin conexión lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",

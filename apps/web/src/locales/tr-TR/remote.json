@@ -552,6 +552,7 @@
       "loadDevices": "Cihazlar yüklenemedi"
     },
     "lastSeen": "Son Görülme",
+    "loadMore": "Daha fazla yükle",
     "modes": {
       "files": {
         "action": "Dosyaları Aç",
