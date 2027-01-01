@@ -39,12 +39,16 @@ describe('AccessVerifyView', () => {
     render(<AccessVerifyView />);
     fireEvent.click(screen.getByTestId('trust-access-confirm'));
     await waitFor(() => expect(screen.getByTestId('trust-access-invalid')).toHaveTextContent('This link is invalid or has expired.'));
+    expect(screen.getByTestId('trust-access-ask-again')).toHaveTextContent('Ask for the documents again on the trust page.');
+    // One alert, so a screen reader hears the problem and the next step together.
+    expect(screen.getByRole('alert')).toContainElement(screen.getByTestId('trust-access-ask-again'));
   });
 
   it('no token in the hash shows invalid and never requests', () => {
     window.history.replaceState(null, '', '/trust/access/verify');
     render(<AccessVerifyView />);
     expect(screen.getByTestId('trust-access-invalid')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-access-ask-again')).toBeInTheDocument();
     expect(screen.queryByTestId('trust-access-confirm')).toBeNull();
     expect(verifyAccess).not.toHaveBeenCalled();
   });
@@ -55,6 +59,7 @@ describe('AccessVerifyView', () => {
     fireEvent.click(screen.getByTestId('trust-access-confirm'));
     await waitFor(() => expect(screen.getByTestId('trust-access-retry')).toBeInTheDocument());
     expect(screen.queryByTestId('trust-access-invalid')).toBeNull();
+    expect(screen.queryByTestId('trust-access-ask-again')).toBeNull(); // the link still works: no new request needed
     fireEvent.click(screen.getByTestId('trust-access-confirm'));
     await waitFor(() => expect(screen.getByTestId('trust-access-verified')).toBeInTheDocument());
     expect(verifyAccess).toHaveBeenNthCalledWith(2, 'tok123');

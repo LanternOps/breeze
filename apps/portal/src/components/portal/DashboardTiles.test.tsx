@@ -2,6 +2,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardTiles, DashboardUnavailable } from './DashboardTiles';
+import { withBase } from '@/lib/basePath';
 import type { BackupTileDto, DashboardDto } from '@breeze/shared';
 
 const BACKUP_TILE: BackupTileDto = {
@@ -465,5 +466,72 @@ describe('DashboardTiles — backup row gate (#9351)', () => {
   it('headlines devices only when there is no backup tile', () => {
     render(<DashboardTiles dashboard={withoutBackup()} />);
     expect(screen.getByText('All 2 devices have endpoint protection.')).toBeTruthy();
+  });
+});
+
+describe('DashboardTiles — rows that open their page', () => {
+  const ON = { enableSecurity: true, enableTickets: true };
+  const full: DashboardDto = {
+    ...dashboard,
+    backup: { ...BACKUP_TILE, status: 'ok', completedAt: '2026-09-02T11:00:00.000Z', verificationType: 'automated', configured: 10 },
+    service: {
+      status: 'ok', windowDays: 90, deliveredOnTime: 5, deliveredLate: 1, missed: 0, nextDue: null,
+      asOf: '2026-10-15T12:00:00.000Z',
+    },
+  };
+  const linkIn = (tile: string) =>
+    within(screen.getByTestId(`portal-dashboard-tile-${tile}`)).queryByRole('link');
+
+  it.each([
+    ['devices', 'Endpoint protection', '/security'],
+    ['security', 'Security score', '/security'],
+    ['backup', 'Last backup verified', '/backups'],
+    ['service', 'Service delivered (90 days)', '/service'],
+    ['support', 'Support', '/tickets'],
+  ])('%s opens the page that holds its figure, named by its label', (tile, label, path) => {
+    render(<DashboardTiles dashboard={full} branding={ON} />);
+    const link = linkIn(tile);
+    expect(link).toHaveAccessibleName(label);
+    expect(link?.getAttribute('href')).toBe(withBase(path));
+    // The whole ruled line takes the tap, not only the small label.
+    expect(link?.className).toContain('after:absolute');
+    expect(screen.getByTestId(`portal-dashboard-tile-${tile}`).className).toContain('relative');
+  });
+
+  it('links nothing to a page that is switched off', () => {
+    render(<DashboardTiles dashboard={full} branding={{ enableSecurity: false, enableTickets: false }} />);
+    for (const tile of ['devices', 'security', 'support']) expect(linkIn(tile)).toBeNull();
+  });
+
+  it('reads an absent switch the way the menu does: Security off, Support on', () => {
+    render(<DashboardTiles dashboard={full} branding={{}} />);
+    expect(linkIn('security')).toBeNull();
+    expect(linkIn('support')?.getAttribute('href')).toBe(withBase('/tickets'));
+  });
+
+  it('without the switches, links only what the dashboard itself proves is on', () => {
+    // The API sends the backup and service tiles only when their page is on.
+    render(<DashboardTiles dashboard={full} />);
+    expect(linkIn('backup')?.getAttribute('href')).toBe(withBase('/backups'));
+    expect(linkIn('service')?.getAttribute('href')).toBe(withBase('/service'));
+    for (const tile of ['devices', 'security', 'support']) expect(linkIn(tile)).toBeNull();
+  });
+
+  it('does not link a figure that no page lists', () => {
+    // The Security page shows neither the action items nor the patches applied this month.
+    render(<DashboardTiles dashboard={full} branding={ON} />);
+    expect(linkIn('action-items')).toBeNull();
+    expect(linkIn('patches')).toBeNull();
+  });
+
+  it('does not link a row that has no figure to open', () => {
+    render(
+      <DashboardTiles
+        dashboard={{ ...full, backup: BACKUP_TILE, support: { ...full.support, openTickets: null } }}
+        branding={ON}
+      />,
+    );
+    expect(linkIn('backup')).toBeNull();
+    expect(linkIn('support')).toBeNull();
   });
 });

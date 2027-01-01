@@ -5,6 +5,7 @@ import {
   TRUST_CONTROL_CATEGORY_ORDER,
   trustCopyFor,
   type FrameworkRef,
+  type SupportedLocale,
   type TelemetryControlId,
   type TrustControlCategory,
   type TrustControlStatus,
@@ -102,6 +103,12 @@ export function cardMeta(
     signedCopy: t.signedCopy,
     verificationKeys: t.verificationKeys,
   };
+}
+
+/** `<html lang>`, title and description of the "no page here" answer, in the visitor's language. */
+export function unavailableMeta(locale: SupportedLocale): { lang: string; title: string; description: string } {
+  const t = pickTrustCopy(pageCopy, locale);
+  return { lang: locale, title: t.pageTitle, description: t.genericDescription };
 }
 
 function isKnownLocale(l: string): boolean {

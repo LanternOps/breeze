@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { copyParityProblems, defineTrustCopy, formatTrustDate, pickTrustCopy } from './trustCopy';
+import { acceptLanguageTags, copyParityProblems, defineTrustCopy, formatTrustDate, pickTrustCopy, visitorTrustLocale } from './trustCopy';
 
 const COPY = defineTrustCopy({
   en: { title: 'Declared controls', count: (n: number) => `${n} declared` },
@@ -34,5 +34,25 @@ describe('trust copy mechanism', () => {
     expect(formatTrustDate('2026-10-01T12:00:00.000Z', 'en')).toMatch(/2026/);
     expect(formatTrustDate('2026-10-01T12:00:00.000Z', 'de-DE')).not.toBe(formatTrustDate('2026-10-01T12:00:00.000Z', 'en'));
     expect(formatTrustDate('not a date', 'en')).toBe('');
+  });
+});
+
+describe('visitor language', () => {
+  it('takes the first tag we have: exact, then the same language, then English', () => {
+    expect(visitorTrustLocale(['ja', 'fr-CA', 'fr-FR'])).toBe('fr-CA');
+    expect(visitorTrustLocale(['FR-ca'])).toBe('fr-CA');
+    expect(visitorTrustLocale(['fr-BE'])).toBe('fr-FR');
+    expect(visitorTrustLocale(['es-MX', 'en'])).toBe('es-419');
+    expect(visitorTrustLocale(['pt'])).toBe('pt-BR');
+    expect(visitorTrustLocale(['en-GB', 'de-DE'])).toBe('en');
+    expect(visitorTrustLocale(['ja'])).toBe('en');
+    expect(visitorTrustLocale([])).toBe('en');
+  });
+
+  it('reads an Accept-Language header in order of preference', () => {
+    expect(acceptLanguageTags('en;q=0.5, de-AT, de;q=0.9')).toEqual(['de-AT', 'de', 'en']);
+    expect(acceptLanguageTags('tr;q=0, *, it;q=abc, es')).toEqual(['es']);
+    expect(acceptLanguageTags(null)).toEqual([]);
+    expect(acceptLanguageTags('')).toEqual([]);
   });
 });

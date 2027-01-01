@@ -1,7 +1,7 @@
 import type { DashboardDto, SecurityScoreBand, TileStatus } from '@breeze/shared';
 import type { ReactNode } from 'react';
 import { withBase } from '@/lib/basePath';
-import type { PortalAgreementSummary } from '@/lib/api';
+import type { BrandingConfig, PortalAgreementSummary } from '@/lib/api';
 import { AgreementsAwaitingSignature } from './AgreementsAwaitingSignature';
 import { cn, formatDateTime, formatRelativeTime } from '@/lib/utils';
 import { ErrorNotice, PageHeader, StatusMark } from './ui';
@@ -18,6 +18,10 @@ const FIGURE = 'text-figures font-display text-lg font-semibold text-foreground'
 const QUIET = 'text-sm text-muted-foreground';
 const LINK =
   'font-semibold text-primary-on-tint underline underline-offset-4 transition-colors duration-150 hover:text-foreground';
+
+/** A row's label as a link; the focus ring is drawn around the whole row. */
+const ROW_LINK =
+  'text-primary-on-tint underline underline-offset-4 after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring';
 
 /**
  * What the register says when a figure is not there. The customer reads plain
@@ -102,27 +106,51 @@ function effectiveStatus(status: TileStatus, hasValue: boolean): TileStatus {
   return status === 'ok' && !hasValue ? 'no_data' : status;
 }
 
-/** One ruled line of the register: label on the left, figure on the right. */
+/**
+ * One ruled line of the register: label on the left, figure on the right.
+ * With a `href` the whole line opens the page that holds the figure. The label
+ * is the link (so that is what a screen reader names) and its `after:` layer
+ * stretches over the row.
+ */
 function LedgerRow({
   testId,
   label,
   status,
+  hasValue,
+  href,
   children,
 }: {
   testId: string;
   label: string;
   status: TileStatus;
+  hasValue: boolean;
+  /** Only a page that is switched on and lists what the figure counts. */
+  href?: string | false;
   children?: ReactNode;
 }) {
+  const shown = effectiveStatus(status, hasValue);
+  // A row without a figure has nothing to open.
+  const opens = hasValue && href;
   return (
     <div
       data-testid={testId}
-      className="flex flex-col gap-1.5 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
+      className={cn(
+        'flex flex-col gap-1.5 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6',
+        opens && 'relative transition-colors duration-150 hover:bg-accent/55',
+      )}
     >
-      <dt className={LABEL}>{label}</dt>
+      <dt className={LABEL}>
+        {opens ? (
+          <a className={ROW_LINK} href={opens}>
+            {label}
+          </a>
+        ) : (
+          label
+        )}
+      </dt>
       <dd className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 sm:justify-end sm:text-right">
         {children}
-        {status !== 'ok' && <StatusMark tone="neutral">{UNAVAILABLE[status]}</StatusMark>}
+        {shown !== 'ok' && <StatusMark tone="neutral">{UNAVAILABLE[shown]}</StatusMark>}
       </dd>
     </div>
   );
@@ -316,10 +344,13 @@ function ServiceValue({ tile }: { tile: NonNullable<DashboardDto['service']> }) 
 export function DashboardTiles({
   dashboard,
   agreements = [],
+  branding,
 }: {
   dashboard: DashboardDto;
   /** The portal agreements read; signable ones feed the awaiting-you line and the card under the heading. */
   agreements?: PortalAgreementSummary[];
+  /** The org's page switches, read the way the menu reads them (lib/navItems.ts). Unknown links nothing. */
+  branding?: Pick<BrandingConfig, 'enableSecurity' | 'enableTickets'>;
 }) {
   const {
     securityScore,
@@ -331,6 +362,9 @@ export function DashboardTiles({
     awaitingYou,
     service,
   } = dashboard;
+
+  const securityPage = branding?.enableSecurity === true && withBase('/security');
+  const supportPage = branding !== undefined && branding.enableTickets !== false && withBase('/tickets');
 
   return (
     <div>
@@ -344,12 +378,9 @@ export function DashboardTiles({
         <LedgerRow
           testId="portal-dashboard-tile-devices"
           label="Endpoint protection"
-          status={effectiveStatus(
-            devicesProtected.status,
-            devicesProtected.protected != null &&
-              devicesProtected.unknown != null &&
-              devicesProtected.total != null,
-          )}
+          status={devicesProtected.status}
+          hasValue={devicesProtected.protected != null && devicesProtected.unknown != null && devicesProtected.total != null}
+          href={securityPage}
         >
           <DevicesValue tile={devicesProtected} />
         </LedgerRow>
@@ -357,15 +388,20 @@ export function DashboardTiles({
         <LedgerRow
           testId="portal-dashboard-tile-security"
           label="Security score"
-          status={effectiveStatus(securityScore.status, securityScore.score != null)}
+          status={securityScore.status}
+          hasValue={securityScore.score != null}
+          href={securityPage}
         >
           <SecurityValue tile={securityScore} />
         </LedgerRow>
 
+        {/* No link: no portal page lists the action items, nor the patches
+            below. A row that opens a page without them explains nothing. */}
         <LedgerRow
           testId="portal-dashboard-tile-action-items"
           label="Action items"
-          status={effectiveStatus(actionItems.status, actionItems.count != null)}
+          status={actionItems.status}
+          hasValue={actionItems.count != null}
         >
           {actionItems.count != null && <span className={FIGURE}>{actionItems.count}</span>}
         </LedgerRow>
@@ -373,18 +409,22 @@ export function DashboardTiles({
         <LedgerRow
           testId="portal-dashboard-tile-patches"
           label="Patches applied this month"
-          status={effectiveStatus(patchesApplied.status, patchesApplied.applied != null)}
+          status={patchesApplied.status}
+          hasValue={patchesApplied.applied != null}
         >
           {patchesApplied.applied != null && (
             <span className={FIGURE}>{patchesApplied.applied}</span>
           )}
         </LedgerRow>
 
+        {/* The API sends this tile, and the service one, only when its page is on. */}
         {backup && (
           <LedgerRow
             testId="portal-dashboard-tile-backup"
             label="Last backup verified"
-            status={effectiveStatus(backup.status, backup.completedAt != null)}
+            status={backup.status}
+            hasValue={backup.completedAt != null}
+            href={withBase('/backups')}
           >
             <BackupValue tile={backup} timezone={dashboard.timezone} />
           </LedgerRow>
@@ -396,10 +436,9 @@ export function DashboardTiles({
           <LedgerRow
             testId="portal-dashboard-tile-service"
             label="Service delivered (90 days)"
-            status={effectiveStatus(
-              service.status,
-              service.deliveredOnTime != null || service.nextDue != null,
-            )}
+            status={service.status}
+            hasValue={service.deliveredOnTime != null || service.nextDue != null}
+            href={withBase('/service')}
           >
             <ServiceValue tile={service} />
           </LedgerRow>
@@ -408,7 +447,9 @@ export function DashboardTiles({
         <LedgerRow
           testId="portal-dashboard-tile-support"
           label="Support"
-          status={effectiveStatus(support.status, support.openTickets != null)}
+          status={support.status}
+          hasValue={support.openTickets != null}
+          href={supportPage}
         >
           {support.openTickets != null && (
             <>

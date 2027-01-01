@@ -1,6 +1,6 @@
 // Copy for the Trust Center gated-document request flow (W02d): documents list, request form, verify and grant views.
-import { SUPPORTED_LOCALES, type SupportedLocale } from '@breeze/shared';
-import { defineTrustCopy } from '../trustCopy';
+import type { SupportedLocale } from '@breeze/shared';
+import { defineTrustCopy, visitorTrustLocale } from '../trustCopy';
 
 export const accessCopy = defineTrustCopy({
   en: {
@@ -13,6 +13,7 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Confirm your document request', verifyConfirm: 'Confirm request', verifyConfirming: 'Confirming…',
     verified: (org: string) => `Request confirmed. ${org} will review it.`,
     invalid: 'This link is invalid or has expired.',
+    askAgain: 'Ask for the documents again on the trust page.',
     retry: 'Something went wrong on our side. Try again in a moment.',
     rateLimited: 'Too many requests right now. Please try again later.',
     tryAgain: 'Try again',
@@ -32,6 +33,7 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Confirme sua solicitação de documentos', verifyConfirm: 'Confirmar solicitação', verifyConfirming: 'Confirmando…',
     verified: (org: string) => `Solicitação confirmada. ${org} irá analisá-la.`,
     invalid: 'Este link é inválido ou expirou.',
+    askAgain: 'Solicite os documentos novamente na página de confiança.',
     retry: 'Algo deu errado do nosso lado. Tente novamente em instantes.',
     rateLimited: 'Muitas solicitações no momento. Tente novamente mais tarde.',
     tryAgain: 'Tentar novamente',
@@ -51,9 +53,10 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Confirma tu solicitud de documentos', verifyConfirm: 'Confirmar solicitud', verifyConfirming: 'Confirmando…',
     verified: (org: string) => `Solicitud confirmada. ${org} la revisará.`,
     invalid: 'Este enlace no es válido o ha caducado.',
-    retry: 'Algo deu errado do nosso lado. Tente novamente em instantes.',
-    rateLimited: 'Muitas solicitações no momento. Tente novamente mais tarde.',
-    tryAgain: 'Tentar novamente',
+    askAgain: 'Vuelve a solicitar los documentos en la página de confianza.',
+    retry: 'Algo salió mal de nuestro lado. Inténtalo de nuevo en unos instantes.',
+    rateLimited: 'Hay demasiadas solicitudes en este momento. Inténtalo de nuevo más tarde.',
+    tryAgain: 'Intentar de nuevo',
     grantHeading: 'Tus documentos', loading: 'Cargando…',
     expires: (date: string) => `Este enlace funciona hasta el ${date}.`,
     downloadDoc: 'Descargar', downloading: 'Descargando…',
@@ -70,6 +73,7 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Confirmez votre demande de documents', verifyConfirm: 'Confirmer la demande', verifyConfirming: 'Confirmation…',
     verified: (org: string) => `Demande confirmée. ${org} va l’examiner.`,
     invalid: 'Ce lien est invalide ou a expiré.',
+    askAgain: 'Demandez à nouveau les documents sur la page de confiance.',
     retry: 'Un problème est survenu de notre côté. Réessayez dans un instant.',
     rateLimited: 'Trop de demandes pour le moment. Veuillez réessayer plus tard.',
     tryAgain: 'Réessayer',
@@ -89,6 +93,7 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Confirmez votre demande de documents', verifyConfirm: 'Confirmer la demande', verifyConfirming: 'Confirmation en cours…',
     verified: (org: string) => `Demande confirmée. ${org} va l’examiner.`,
     invalid: 'Ce lien est invalide ou a expiré.',
+    askAgain: 'Demandez à nouveau les documents sur la page de confiance.',
     retry: 'Un problème est survenu de notre côté. Réessayez dans quelques instants.',
     rateLimited: 'Trop de demandes en ce moment. Veuillez réessayer plus tard.',
     tryAgain: 'Réessayer',
@@ -108,6 +113,7 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Bestätigen Sie Ihre Dokumentenanfrage', verifyConfirm: 'Anfrage bestätigen', verifyConfirming: 'Wird bestätigt…',
     verified: (org: string) => `Anfrage bestätigt. ${org} wird sie prüfen.`,
     invalid: 'Dieser Link ist ungültig oder abgelaufen.',
+    askAgain: 'Fordern Sie die Dokumente auf der Trust-Seite erneut an.',
     retry: 'Bei uns ist ein Fehler aufgetreten. Versuchen Sie es gleich noch einmal.',
     rateLimited: 'Gerade gibt es zu viele Anfragen. Bitte versuchen Sie es später erneut.',
     tryAgain: 'Erneut versuchen',
@@ -127,6 +133,7 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Conferma la tua richiesta di documenti', verifyConfirm: 'Conferma richiesta', verifyConfirming: 'Conferma in corso…',
     verified: (org: string) => `Richiesta confermata. ${org} la esaminerà.`,
     invalid: 'Questo link non è valido o è scaduto.',
+    askAgain: 'Richiedi di nuovo i documenti nella pagina di trasparenza.',
     retry: 'Si è verificato un problema da parte nostra. Riprova tra poco.',
     rateLimited: 'Troppe richieste in questo momento. Riprova più tardi.',
     tryAgain: 'Riprova',
@@ -146,6 +153,7 @@ export const accessCopy = defineTrustCopy({
     verifyHeading: 'Belge talebinizi onaylayın', verifyConfirm: 'Talebi onayla', verifyConfirming: 'Onaylanıyor…',
     verified: (org: string) => `Talep onaylandı. ${org} talebi inceleyecek.`,
     invalid: 'Bu bağlantı geçersiz veya süresi dolmuş.',
+    askAgain: 'Belgeleri güven sayfasından yeniden isteyin.',
     retry: 'Bizim tarafımızda bir sorun oluştu. Birazdan yeniden deneyin.',
     rateLimited: 'Şu anda çok fazla istek var. Lütfen daha sonra yeniden deneyin.',
     tryAgain: 'Yeniden dene',
@@ -157,11 +165,7 @@ export const accessCopy = defineTrustCopy({
   },
 });
 
-/** Locale for pages with no payload (verify/download): first exact match in navigator.languages, else 'en'. */
+/** Locale for pages with no payload (verify/download): the visitor's browser languages, else 'en'. */
 export function detectAccessLocale(): SupportedLocale {
-  const langs = typeof navigator !== 'undefined' ? navigator.languages ?? [] : [];
-  for (const l of langs) {
-    if ((SUPPORTED_LOCALES as readonly string[]).includes(l)) return l as SupportedLocale;
-  }
-  return 'en';
+  return visitorTrustLocale(typeof navigator !== 'undefined' ? navigator.languages ?? [] : []);
 }
