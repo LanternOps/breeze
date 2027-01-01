@@ -12,6 +12,8 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 // ring painted over on the field being edited, in a token documented at ~2.3:1
 // (below the 3:1 non-text minimum). See shared/saveCues for the full rationale.
 import { SrSaved, fieldRing } from '../billing/shared/saveCues';
+import { hasText, isTyped, useUnsavedForm } from '../billing/shared/draftWork';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import {
   createContract,
   updateContract,
@@ -216,13 +218,15 @@ interface Props {
   presetOrgId?: string;
   /** Called after a successful mutation so the parent can reload. */
   onChanged?: () => void;
+  /** The contract was created or its draft deleted: called before the page is left. */
+  onDone?: () => void;
   /** A new value reads the list of signed agreements again (one was recorded from the header). */
   agreementsVersion?: number;
   /** The view that the list opens on: "pending" after sending one. */
   agreementsView?: StatusView;
 }
 
-export default function ContractEditor({ detail, presetOrgId, onChanged, autopayEnabled = false, agreementsVersion = 0, agreementsView }: Props) {
+export default function ContractEditor({ detail, presetOrgId, onChanged, onDone, autopayEnabled = false, agreementsVersion = 0, agreementsView }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -731,13 +735,16 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
         onUnauthorized: UNAUTHORIZED,
       });
       const newId = result?.data?.id;
-      if (newId) void navigateTo(`/contracts/${newId}`);
+      if (newId) {
+        onDone?.();
+        void navigateTo(`/contracts/${newId}`);
+      }
     } catch (err) {
       handleActionError(err, t('contracts.contractEditor.errors.createContract'));
     } finally {
       setBusy(false);
     }
-  }, [busy, canSaveHeader, orgId, name, billingTiming, effectiveMonths, startDate, endDate, autoIssue, autoRenew, renewalTermMonths, renewalNoticeDays, notes, terms, t]);
+  }, [busy, canSaveHeader, orgId, name, billingTiming, effectiveMonths, startDate, endDate, autoIssue, autoRenew, renewalTermMonths, renewalNoticeDays, notes, terms, onDone, t]);
 
   // ---- edit flow: per-field blur/change autosave ---------------------------
   // Each header field PATCHes independently (updateContractSchema is fully
@@ -749,6 +756,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   // checkboxes, which have no dirty ring) can roll their optimistic local state
   // back on failure — a rejected save must never leave a control displaying
   // unpersisted state.
+  // What was saved since the contract on screen was read: until the next read
+  // arrives, or when it fails, the contract still shows the old value.
+  const shownContract = useRef(contract);
+  shownContract.current = contract;
+  const landed = useRef<{ on: typeof contract; patch: Record<string, unknown> }>({ on: contract, patch: {} });
   const savePatch = useCallback(async (patch: Record<string, unknown>, key: string): Promise<boolean> => {
     if (!contract) return false;
     const ok = await runScoped(key, async () => {
@@ -758,6 +770,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
         onUnauthorized: UNAUTHORIZED,
       });
       refresh();
+      const shown = shownContract.current;
+      landed.current = { on: shown, patch: { ...(landed.current.on === shown ? landed.current.patch : {}), ...patch } };
     }, t('contracts.contractEditor.errors.saveContract'));
     if (ok) flashSaved(key);
     return ok;
@@ -775,6 +789,42 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   const persistedNotice = contract?.renewalNoticeDays != null ? String(contract.renewalNoticeDays) : '';
   const renewalTermDirty = !isCreate && renewalTermMonths !== persistedTerm;
   const renewalNoticeDirty = !isCreate && renewalNoticeDays !== persistedNotice;
+
+  // ---- what is typed here and not saved ------------------------------------
+  // A change whose request is under way is not lost; a refused one is.
+  const stored = (key: 'name' | 'startDate' | 'endDate' | 'intervalMonths' | 'autoRenew' | 'renewalTermMonths' | 'renewalNoticeDays' | 'notes' | 'terms') => {
+    const value = landed.current.on === contract && key in landed.current.patch ? landed.current.patch[key] : contract?.[key];
+    return String(value ?? '').trim();
+  };
+  const headerDirty = !isCreate && canWrite && (
+    (name.trim() !== stored('name') && !isPending('name'))
+    || (startDate !== stored('startDate') && !isPending('startDate'))
+    || (endDate !== stored('endDate') && !isPending('endDate'))
+    || (intervalCustom && customMonths.trim() !== stored('intervalMonths') && !isPending('interval'))
+    || (notes.trim() !== stored('notes') && !isPending('notes'))
+    || (terms.trim() !== stored('terms') && !isPending('terms'))
+    || (autoRenew && !isPending('autoRenew') && !isPending('renewalTerm')
+      && (String(autoRenew) !== stored('autoRenew') || renewalTermMonths !== stored('renewalTermMonths')))
+    || (autoRenew && renewalNoticeDays !== stored('renewalNoticeDays') && !isPending('autoRenew') && !isPending('renewalNotice'))
+  );
+  const createForm = JSON.stringify([
+    name.trim(), billingTiming, intervalCustom ? customMonths : intervalMonths, startDate, endDate, autoIssue,
+    autoRenew, renewalTermMonths, renewalNoticeDays, notes.trim(), terms.trim(),
+  ]);
+  const openedForm = useRef(createForm);
+  const createDirty = isCreate && (createForm !== openedForm.current || (orgChosen.current && orgId !== (presetOrgId ?? '')));
+  // A type, a site or an item that was only picked is no text.
+  const newLineDirty = !isCreate && !busy && (
+    (hasText(lineDesc) && lineDesc.trim() !== lineCatalogItem?.name.trim())
+    || (!lineCatalogItem && isTyped(linePrice, 0))
+    || (lineType === 'manual' && isTyped(lineQty, 1))
+    || hasText(lineIncludedQty, lineOveragePrice, lineBlockHours, lineBlockCap, lineBlockAlert)
+  );
+  const openLine = lines.some((l) => l.id === editingLineId) ? editBase : null;
+  const editedLineDirty = openLine !== null && editDraft !== null
+    && Object.keys(buildLinePatch(openLine, editDraft)).length > 0 && !isPending(`edit-${openLine.id}`);
+  const unsaved = headerDirty || createDirty || newLineDirty || editedLineDirty;
+  useUnsavedForm(unsaved);
 
   const commitName = useCallback(() => {
     if (!canWrite || isCreate) return;
@@ -982,6 +1032,22 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     }
   }, [busy, contract, refresh, t]);
 
+  const startActivation = () => {
+    if (overlapping.length > 0) setActivateOverlapOpen(true);
+    else void activate();
+  };
+  // The editor of a draft goes when the contract is active, and its text with it.
+  const { requestClose: askToActivate, discardDialog: activateDialog } = useDiscardGuard({
+    dirty: unsaved,
+    busy,
+    onClose: startActivation,
+    question: {
+      title: t('settings:discardChanges.title'),
+      message: t('contracts.contractEditor.actions.activateUnsaved'),
+      confirmLabel: t('contracts.contractEditor.actions.activateContract'),
+    },
+  });
+
   // Shared field chrome. `transition-colors` pairs with fieldRing's border-color
   // cue (border-color is not in the shadow property set, so `transition-shadow`
   // would make the amber→green change snap); the `border` width is what lets a
@@ -1003,7 +1069,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
               ? { contractId: contract.id, onAdopted }
               : undefined}
           />
-          <div className="space-y-6 rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-header-form">
+          <div className="space-y-6 rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-header-form" inert={isCreate && busy}>
             {/* Existing contracts blur-autosave per field; a single polite live
                 region announces the "Saved" that the amber→green ring shows. */}
             <SrSaved show={!isCreate && savedKeys.size > 0} label={t('common:states.saved')} testId="contract-field-saved" />
@@ -1288,7 +1354,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                           <tr key={l.id} className="border-t" data-testid={`line-row-${idx}`}>
                             {editing && d ? (
                               <td className="px-3 py-3" colSpan={6}>
-                                <div className="sticky left-3 flex w-[calc(100cqw-1.5rem)] flex-col gap-3" data-testid={`line-edit-form-${idx}`}>
+                                <div className="sticky left-3 flex w-[calc(100cqw-1.5rem)] flex-col gap-3" data-testid={`line-edit-form-${idx}`} inert={isPending(`edit-${l.id}`)}>
                                   <span className="text-xs text-muted-foreground" data-testid={`line-edit-type-locked-${idx}`}>
                                     {t(/* i18n-dynamic */ LINE_TYPE_LABELS[l.lineType])} — <span data-testid="line-edit-type-locked">{t('contracts.contractEditor.editLine.typeLocked')}</span>
                                   </span>
@@ -1690,7 +1756,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
               </div>
 
               {/* Add line */}
-              <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-add-line">
+              <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-add-line" inert={busy}>
                 {can('contracts', 'write') && (ecActive || pax8Active || (pax8IntegrationId && orgId)) && (
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                     <span className="text-xs text-muted-foreground">{t('contracts.contractEditor.addLine.integrationHint')}</span>
@@ -2150,7 +2216,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                 {can('contracts', 'manage') && contract?.status === 'draft' && (
                   <button
                     type="button"
-                    onClick={() => (overlapping.length > 0 ? setActivateOverlapOpen(true) : void activate())}
+                    onClick={askToActivate}
                     disabled={busy || lines.length === 0}
                     data-testid="activate-contract-btn"
                     className="inline-flex w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
@@ -2163,7 +2229,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                     {t('contracts.contractEditor.actions.activateHint')}
                   </p>
                 )}
-                {contract && <DeleteDraftContract contract={contract} onChanged={refresh} />}
+                {contract && <DeleteDraftContract contract={contract} onChanged={refresh} onDeleted={onDone} />}
               </>
             )}
           </div>
@@ -2192,6 +2258,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
         />
       )}
 
+      {activateDialog}
       <ActivateOverlapConfirm
         open={activateOverlapOpen}
         siblings={overlapping}

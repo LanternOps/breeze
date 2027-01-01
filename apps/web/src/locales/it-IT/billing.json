@@ -318,7 +318,8 @@
       "actions": {
         "createContract": "Crea contratto",
         "activateContract": "Attiva contratto",
-        "activateHint": "Aggiungi almeno una riga per attivare."
+        "activateHint": "Aggiungi almeno una riga per attivare.",
+        "activateUnsaved": "Questo contratto contiene una modifica non salvata. Attivare il contratto senza questa modifica?"
       },
       "removeLineConfirm": {
         "title": "Rimuovi riga",
@@ -328,6 +329,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Questo contratto contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
       "errors": {
         "missingContractId": "ID contratto mancante",
         "notFound": "Contratto non trovato.",

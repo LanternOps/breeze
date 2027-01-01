@@ -313,7 +313,7 @@ describe('TicketCategoriesPage', () => {
       fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
 
       // Verify prefilled values
-      expect(screen.getByTestId('ticket-category-edit-response-sla')).toHaveValue(60);
+      expect(screen.getByTestId('ticket-category-edit-response-sla')).toHaveValue('60');
       expect(screen.queryByTestId('ticket-category-edit-rate')).not.toBeInTheDocument();
 
       // Change name, clear response SLA, set rate to 99.5
@@ -415,30 +415,45 @@ describe('TicketCategoriesPage', () => {
     });
   });
 
-  describe('numeric guard on save', () => {
-    it.each(['60a', '1e999'])('refuses non-finite numeric input %s with an error toast and no PATCH', async (bad) => {
+  describe('SLA targets are typed as on Priorities', () => {
+    const openChild = async () => {
       mockGetCategories([CAT_CHILD]);
       render(<TicketCategoriesPage />);
-      await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`);
+      fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+    };
+    const response = () => screen.getByTestId('ticket-category-edit-response-sla');
+    const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)));
+    const save = () => fireEvent.click(screen.getByTestId(`ticket-category-save-${CAT_CHILD.id}`));
 
-      fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
-      // '60a' → NaN; '1e999' → Infinity. Both JSON-serialize to null, silently
-      // nulling the field server-side — the guard must refuse both.
-      // jsdom sanitizes invalid strings on type=number inputs to '' before React
-      // sees them (real browsers pass e.g. '1e999' through), so flip the type to
-      // text for the change event to exercise the guard the way a browser would.
-      const rateInput = screen.getByTestId('ticket-category-edit-response-sla') as HTMLInputElement;
-      rateInput.type = 'text';
-      fireEvent.change(rateInput, { target: { value: bad } });
-      fireEvent.click(screen.getByTestId(`ticket-category-save-${CAT_CHILD.id}`));
+    it('"4h" is four hours, "1h 30m" ninety minutes, and a number without a unit minutes', async () => {
+      await openChild();
+      expect(response()).toHaveAttribute('type', 'text');
+      expect(response()).toHaveAccessibleDescription(/4h or 1h 30m/);
+      fireEvent.change(response(), { target: { value: '4h' } });
+      fireEvent.change(screen.getByTestId('ticket-category-edit-resolution-sla'), { target: { value: '1h 30m' } });
+      save();
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(patches()[0]).toMatchObject({ responseSlaMinutes: 240, resolutionSlaMinutes: 90 });
+      fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      fireEvent.change(response(), { target: { value: '45' } });
+      save();
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()[1]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: 480 });
+    });
 
-      await waitFor(() => {
-        expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'SLA minutes must be numbers.' });
-      });
-      expect(fetchMock).not.toHaveBeenCalledWith(
-        `/ticket-categories/${CAT_CHILD.id}`,
-        expect.objectContaining({ method: 'PATCH' })
-      );
+    // The API takes a target from one minute up.
+    it.each(['60a', '1e999', 'four hours', '0'])('"%s" is not sent: the reason stands at the field, which gets the focus', async (bad) => {
+      await openChild();
+      fireEvent.change(response(), { target: { value: bad } });
+      expect(screen.queryByTestId('ticket-category-edit-response-sla-error')).toBeNull();
+      save();
+      expect(screen.getByTestId('ticket-category-edit-response-sla-error')).toHaveTextContent('Not a time.');
+      expect(response()).toHaveFocus();
+      expect(response()).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.queryByTestId('ticket-category-edit-resolution-sla-error')).toBeNull();
+      expect(patches()).toEqual([]);
+      fireEvent.change(response(), { target: { value: '4h' } });
+      expect(screen.queryByTestId('ticket-category-edit-response-sla-error')).toBeNull();
     });
   });
 

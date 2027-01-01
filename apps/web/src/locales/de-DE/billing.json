@@ -318,7 +318,8 @@
       "actions": {
         "createContract": "Vertrag erstellen",
         "activateContract": "Vertrag aktivieren",
-        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu."
+        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu.",
+        "activateUnsaved": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Den Vertrag ohne diese Änderung aktivieren?"
       },
       "removeLineConfirm": {
         "title": "Position entfernen",
@@ -328,6 +329,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
       "errors": {
         "missingContractId": "Fehlende Vertrags-ID",
         "notFound": "Vertrag nicht gefunden.",

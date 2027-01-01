@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { variablesForContext } from '@breeze/shared';
 import {
   listCannedResponses,
@@ -12,6 +12,8 @@ import {
 } from '../../lib/ticketResponseTemplatesApi';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SortedList } from './SortedList';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 
 interface FormState {
   id: string | null; // null = creating a new one
@@ -48,9 +50,29 @@ export default function CannedResponsesCard() {
     void load();
   }, [load]);
 
-  const openNew = () => setForm({ ...EMPTY_FORM });
+  // As the form was opened: only what differs from it can be lost.
+  const opened = useRef<FormState | null>(null);
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(opened.current);
+  useUnsavedForm(dirty);
+  // What takes the place of the open form once its text may go.
+  const next = useRef<FormState | null>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy: saving,
+    onClose: () => {
+      opened.current = next.current;
+      setForm(next.current);
+    },
+  });
+  const show = (target: FormState | null) => {
+    // It is open already, with whatever was typed in it.
+    if (form && target && form.id === target.id) return;
+    next.current = target;
+    requestClose();
+  };
+  const openNew = () => show({ ...EMPTY_FORM });
   const openEdit = (response: CannedResponse) =>
-    setForm({ id: response.id, name: response.name, category: response.category ?? '', body: response.body });
+    show({ id: response.id, name: response.name, category: response.category ?? '', body: response.body });
 
   const save = useCallback(async () => {
     if (!form || !form.name.trim() || !form.body.trim() || saving) return;
@@ -179,7 +201,7 @@ export default function CannedResponsesCard() {
               </button>
               <button
                 type="button"
-                onClick={() => setForm(null)}
+                onClick={() => show(null)}
                 disabled={saving}
                 className="rounded-md border px-3 py-1.5 text-sm"
                 data-testid="canned-response-cancel"
@@ -237,6 +259,7 @@ export default function CannedResponsesCard() {
           </SortedList>
         )}
       </section>
+      {discardDialog}
       <ConfirmDialog
         open={deleting !== null}
         onClose={() => { if (!removing) setDeleting(null); }}

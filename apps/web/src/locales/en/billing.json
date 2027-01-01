@@ -318,7 +318,8 @@
       "actions": {
         "createContract": "Create contract",
         "activateContract": "Activate contract",
-        "activateHint": "Add at least one line to activate."
+        "activateHint": "Add at least one line to activate.",
+        "activateUnsaved": "This contract has an edit that is not saved. Activate the contract without it?"
       },
       "removeLineConfirm": {
         "title": "Remove line",
@@ -328,6 +329,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "This contract has an edit that is not saved. Leave this page and discard it?",
       "errors": {
         "missingContractId": "Missing contract id",
         "notFound": "Contract not found.",

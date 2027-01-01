@@ -318,7 +318,8 @@
       "actions": {
         "createContract": "Créer le contrat",
         "activateContract": "Activer le contrat",
-        "activateHint": "Ajoutez au moins une ligne pour activer."
+        "activateHint": "Ajoutez au moins une ligne pour activer.",
+        "activateUnsaved": "Ce contrat contient une modification non enregistrée. Activer le contrat sans cette modification ?"
       },
       "removeLineConfirm": {
         "title": "Supprimer la ligne",
@@ -328,6 +329,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Ce contrat contient une modification non enregistrée. Quitter cette page et l'abandonner ?",
       "errors": {
         "missingContractId": "ID de contrat manquant",
         "notFound": "Contrat introuvable.",

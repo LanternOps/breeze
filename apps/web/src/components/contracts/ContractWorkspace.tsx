@@ -1,5 +1,5 @@
 import { useRecordPageContext } from '@/hooks/useRecordPageContext';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
@@ -9,6 +9,8 @@ import { writeHashFlag } from '@/lib/hashFlag';
 import '@/lib/i18n';
 import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
+import { UnsavedDraft } from '../billing/shared/draftWork';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import { usePermissions } from '../../lib/permissions';
 import type { StatusView } from '../agreements/SignedAgreementsPage';
 import { isSignedAgreementsAnchor } from '../agreements/signedAgreementsAnchor';
@@ -36,13 +38,25 @@ interface Props {
   contractId?: string;
 }
 
+interface PageProps extends Props {
+  /** The contract was created or deleted: what was typed on this page needs no question any more. */
+  onDone: () => void;
+}
+
 export default function ContractWorkspace({ contractId }: Props) {
+  const { t } = useTranslation('billing');
   // Another id is another page: nothing typed, open or still under way passes to it.
-  return contractId === 'new' ? <NewContract /> : <ContractRecord key={contractId} contractId={contractId} />;
+  return (
+    <UnsavedDraft key={contractId} question={t('contracts.contractWorkspace.unsavedConfirm')}>
+      {({ documentDone }) => (contractId === 'new'
+        ? <NewContract onDone={documentDone} />
+        : <ContractRecord contractId={contractId} onDone={documentDone} />)}
+    </UnsavedDraft>
+  );
 }
 
 /** The create form: there is no record yet, so none of the record's page either. */
-function NewContract() {
+function NewContract({ onDone }: PageProps) {
   const { t } = useTranslation('billing');
   // Deep-linked org (e.g. `/contracts/new#orgId=…`), adopted post-mount to avoid
   // SSR hydration mismatches (#2421).
@@ -58,12 +72,12 @@ function NewContract() {
         <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
         <PageHeader title={t('contracts.contractWorkspace.newContract')} headingTestId="contract-workspace-title" />
       </div>
-      <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} />
+      <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} onDone={onDone} />
     </div>
   );
 }
 
-function ContractRecord({ contractId }: Props) {
+function ContractRecord({ contractId, onDone }: PageProps) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -78,14 +92,22 @@ function ContractRecord({ contractId }: Props) {
   // `#edit=1`, so a reload and a link keep it. An anchor of this page
   // (`#signed-agreements`, with or without the keys of a list) is no change of state: the editor stays as it is.
   const editingRef = useRef(false);
-  const [editing, setEditing] = useHashState(false, (hash) => (
+  const editingIn = (hash: string) => (
     isSignedAgreementsAnchor(hash) ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
-  ));
+  );
+  const [editing, setEditing] = useHashState(false, editingIn);
   editingRef.current = editing;
-  const toggleEditing = () => {
+  // The editor of an active contract closes with Done editing or with the
+  // address, and what is typed in it goes: asked first. A draft's stays open.
+  const draftForms = useContext(UnsavedFormsContext);
+  const { register: activeForms, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: String(editing),
+    viewOf: (hash) => String(editingIn(hash)),
+  });
+  const toggleEditing = () => leaveView(() => {
     setEditing(!editing);
     writeHashFlag('edit', !editing);
-  };
+  });
 
   // Mirrors `detail` for `load()` without making it a dependency: a background
   // refresh (editor autosave -> onChanged) must not change `load`'s identity and
@@ -252,6 +274,7 @@ function ContractRecord({ contractId }: Props) {
 
   return (
     <div data-testid={status === 'ready' ? 'contract-workspace' : undefined}>
+      {leaveViewDialog}
       <RecordPage<ContractDetailData>
         kind="contract"
         id={contractId ?? ''}
@@ -300,7 +323,11 @@ function ContractRecord({ contractId }: Props) {
                   onSent={(view = 'pending') => readAgreementsAgain(view)}
                 />
               )}
-              {showEditor ? <ContractEditor {...shared} autopayEnabled={d.autopayEnabled} /> : <ContractDetail {...shared} />}
+              {showEditor ? (
+                <UnsavedFormsContext.Provider value={d.contract.status === 'active' ? activeForms : draftForms}>
+                  <ContractEditor {...shared} autopayEnabled={d.autopayEnabled} onDone={onDone} />
+                </UnsavedFormsContext.Provider>
+              ) : <ContractDetail {...shared} />}
             </>
           );
         }}

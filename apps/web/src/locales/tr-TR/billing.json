@@ -318,7 +318,8 @@
       "actions": {
         "createContract": "Sözleşme oluştur",
         "activateContract": "Sözleşmeyi etkinleştir",
-        "activateHint": "Etkinleştirmek için en az bir satır ekleyin."
+        "activateHint": "Etkinleştirmek için en az bir satır ekleyin.",
+        "activateUnsaved": "Bu sözleşmede kaydedilmemiş bir değişiklik var. Sözleşme bu değişiklik olmadan etkinleştirilsin mi?"
       },
       "removeLineConfirm": {
         "title": "Satırı kaldır",
@@ -328,6 +329,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Bu sözleşmede kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
       "errors": {
         "missingContractId": "Sözleşme kimliği eksik",
         "notFound": "Sözleşme bulunamadı.",

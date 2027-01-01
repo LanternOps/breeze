@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useJwtClaims } from '@/lib/authScope';
@@ -9,6 +9,9 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
+import { parseSlaMinutes } from './slaMinutes';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 import WorkTypeSelect, { type WorkTypeOption } from '../shared/WorkTypeSelect';
 
 interface Category {
@@ -35,6 +38,17 @@ interface EditDraft {
   defaultTimeEntryMinutes: string;
   defaultWorkTypeId: string | null;
 }
+
+const SLA_FIELDS = [
+  { field: 'responseSlaMinutes', id: 'edit-response-sla', testId: 'ticket-category-edit-response-sla', label: 'ticketCategoriesPage.responseSLAMinutes' },
+  { field: 'resolutionSlaMinutes', id: 'edit-resolution-sla', testId: 'ticket-category-edit-resolution-sla', label: 'ticketCategoriesPage.resolutionSLAMinutes' },
+] as const;
+
+/** As on Priorities, but a category takes a target from one minute up. */
+const slaOf = (text: string) => {
+  const minutes = parseSlaMinutes(text);
+  return minutes === 0 ? undefined : minutes;
+};
 
 // Single comparator shared by hierarchyOrder and moveWithinSiblings — the
 // rendered order and the move order MUST agree (sortOrder, name tiebreak), so
@@ -107,12 +121,36 @@ export default function TicketCategoriesPage() {
   const [name, setName] = useState('');
   const [color, setColor] = useState('#1c8a9e');
   const [createParentId, setCreateParentId] = useState('');
+  const [adding, setAdding] = useState(false);
 
   // Edit state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft>({
     name: '', color: '#1c8a9e', parentId: '', defaultPriority: '',
     responseSlaMinutes: '', resolutionSlaMinutes: '', defaultTimeEntryMinutes: '', defaultWorkTypeId: null
+  });
+
+  const [saving, setSaving] = useState(false);
+  // After a Save that was not sent: says at each field what is wrong with it.
+  const [showInvalid, setShowInvalid] = useState(false);
+  // As the edit was opened: only what differs from it can be lost.
+  const opened = useRef(draft);
+  const editDirty = editingId !== null && JSON.stringify(draft) !== JSON.stringify(opened.current);
+  useUnsavedForm(editDirty);
+  useUnsavedForm(name.trim() !== '');
+  // What takes the place of the open edit once its text may go.
+  const next = useRef<{ id: string; draft: EditDraft } | null>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: editDirty,
+    busy: saving,
+    onClose: () => {
+      setShowInvalid(false);
+      setEditingId(next.current?.id ?? null);
+      if (next.current) {
+        opened.current = next.current.draft;
+        setDraft(next.current.draft);
+      }
+    },
   });
 
   const validDefaultTimeEntryMinutes = draft.defaultTimeEntryMinutes === '' || (
@@ -146,9 +184,10 @@ export default function TicketCategoriesPage() {
   }, []);
 
   const create = useCallback(async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || adding) return;
     const body: Record<string, unknown> = { name: name.trim(), color };
     if (createParentId) body.parentId = createParentId;
+    setAdding(true);
     try {
       await runAction({
         request: () => fetchWithAuth('/ticket-categories', { method: 'POST', body: JSON.stringify(body) }),
@@ -162,8 +201,10 @@ export default function TicketCategoriesPage() {
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
+    } finally {
+      setAdding(false);
     }
-  }, [name, color, createParentId, load]);
+  }, [name, color, createParentId, adding, load]);
 
   const toggleActive = useCallback(async (cat: Category) => {
     try {
@@ -182,9 +223,10 @@ export default function TicketCategoriesPage() {
     }
   }, [load]);
 
-  const startEdit = useCallback((cat: Category) => {
-    setEditingId(cat.id);
-    setDraft({
+  const startEdit = (cat: Category) => {
+    // It is open already, with whatever was typed in it.
+    if (editingId === cat.id) return;
+    next.current = { id: cat.id, draft: {
       name: cat.name,
       color: cat.color,
       parentId: cat.parentId ?? '',
@@ -193,16 +235,20 @@ export default function TicketCategoriesPage() {
       resolutionSlaMinutes: cat.resolutionSlaMinutes?.toString() ?? '',
       defaultTimeEntryMinutes: cat.defaultTimeEntryMinutes?.toString() ?? '',
       defaultWorkTypeId: cat.defaultWorkTypeId ?? null,
-    });
-  }, []);
+    } };
+    requestClose();
+  };
+  const cancelEdit = () => {
+    next.current = null;
+    requestClose();
+  };
 
   const saveEdit = useCallback(async (id: string) => {
-    if (!draft.name.trim() || !validDefaultTimeEntryMinutes) return;
-    // Number('60a') is NaN and Number('1e999') is Infinity — both JSON-serialize
-    // to null, so refuse anything non-finite instead of silently nulling.
-    const numeric = [draft.responseSlaMinutes, draft.resolutionSlaMinutes];
-    if (numeric.some((v) => v !== '' && !Number.isFinite(Number(v)))) {
-      showToast({ type: 'error', message: t('ticketCategoriesPage.slaMinutesMustBeNumbers') });
+    if (!draft.name.trim() || !validDefaultTimeEntryMinutes || saving) return;
+    const unreadable = SLA_FIELDS.find(({ field }) => slaOf(draft[field]) === undefined);
+    if (unreadable) {
+      setShowInvalid(true);
+      document.getElementById(unreadable.id)?.focus();
       return;
     }
     const payload = {
@@ -210,11 +256,12 @@ export default function TicketCategoriesPage() {
       color: draft.color,
       parentId: draft.parentId || null,
       defaultPriority: draft.defaultPriority || null,
-      responseSlaMinutes: draft.responseSlaMinutes === '' ? null : Number(draft.responseSlaMinutes),
-      resolutionSlaMinutes: draft.resolutionSlaMinutes === '' ? null : Number(draft.resolutionSlaMinutes),
+      responseSlaMinutes: slaOf(draft.responseSlaMinutes),
+      resolutionSlaMinutes: slaOf(draft.resolutionSlaMinutes),
       defaultTimeEntryMinutes: draft.defaultTimeEntryMinutes === '' ? null : Number(draft.defaultTimeEntryMinutes),
       defaultWorkTypeId: draft.defaultWorkTypeId,
     };
+    setSaving(true);
     try {
       await runAction({
         request: () => fetchWithAuth(`/ticket-categories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
@@ -222,13 +269,16 @@ export default function TicketCategoriesPage() {
         successMessage: t('ticketCategoriesPage.categoryUpdated'),
         onUnauthorized: UNAUTHORIZED
       });
+      setShowInvalid(false);
       setEditingId(null);
       void load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
+    } finally {
+      setSaving(false);
     }
-  }, [draft, load, validDefaultTimeEntryMinutes]);
+  }, [draft, saving, load, validDefaultTimeEntryMinutes]);
 
   const move = useCallback(async (cat: Category, dir: -1 | 1) => {
     const order = moveWithinSiblings(categories, cat.id, dir);
@@ -276,6 +326,7 @@ export default function TicketCategoriesPage() {
           <input
             id="cat-name"
             value={name}
+            disabled={adding}
             onChange={(e) => setName(e.target.value)}
             className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
             data-testid="ticket-categories-name-input"
@@ -304,7 +355,7 @@ export default function TicketCategoriesPage() {
         <button
           type="button"
           onClick={() => void create()}
-          disabled={!name.trim()}
+          disabled={!name.trim() || adding}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
           data-testid="ticket-categories-create-button"
         >
@@ -392,7 +443,8 @@ export default function TicketCategoriesPage() {
               {editingId === c.id && (
                 <tr key={`edit-${c.id}`}>
                   <td colSpan={4} className="bg-muted/30 px-4 py-3">
-                    <div className="grid grid-cols-2 gap-3">
+                    {/* The edit closes with the answer: text typed meanwhile would go with it. */}
+                    <fieldset disabled={saving} className="grid min-w-0 grid-cols-2 gap-3">
                       <div>
                         <label className="text-xs font-medium" htmlFor="edit-name">{t('ticketCategoriesPage.name')}</label>
                         <input
@@ -444,33 +496,29 @@ export default function TicketCategoriesPage() {
                           ))}
                         </select>
                       </div>
-                      <div>
-                        <p className="mb-2 text-xs text-amber-700" data-testid="ticket-category-sla-direction-note">
-                          {t('ticketCategoriesPage.categorySlaOverridesOrgNote')}
-                        </p>
-                        <label className="text-xs font-medium" htmlFor="edit-response-sla">{t('ticketCategoriesPage.responseSLAMinutes')}</label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={draft.responseSlaMinutes}
-                          onChange={(e) => setDraft((d) => ({ ...d, responseSlaMinutes: e.target.value }))}
-                          className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
-                          id="edit-response-sla"
-                          data-testid="ticket-category-edit-response-sla"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs font-medium" htmlFor="edit-resolution-sla">{t('ticketCategoriesPage.resolutionSLAMinutes')}</label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={draft.resolutionSlaMinutes}
-                          onChange={(e) => setDraft((d) => ({ ...d, resolutionSlaMinutes: e.target.value }))}
-                          className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
-                          id="edit-resolution-sla"
-                          data-testid="ticket-category-edit-resolution-sla"
-                        />
-                      </div>
+                      <p className="col-span-2 text-xs text-amber-700" data-testid="ticket-category-sla-direction-note">
+                        {t('ticketCategoriesPage.categorySlaOverridesOrgNote')}
+                      </p>
+                      {SLA_FIELDS.map(({ field, id, testId, label }) => {
+                        const invalid = showInvalid && slaOf(draft[field]) === undefined;
+                        return (
+                          <div key={field}>
+                            <label className="text-xs font-medium" htmlFor={id}>{t(/* i18n-dynamic */ label)}</label>
+                            <input
+                              type="text"
+                              value={draft[field]}
+                              onChange={(e) => setDraft((d) => ({ ...d, [field]: e.target.value }))}
+                              aria-invalid={invalid || undefined}
+                              aria-describedby={invalid ? `${id}-error` : 'edit-sla-format'}
+                              className={`w-full rounded-md border bg-background px-2.5 py-1.5 text-sm ${invalid ? 'border-destructive' : ''}`}
+                              id={id}
+                              data-testid={testId}
+                            />
+                            {invalid && <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-destructive" data-testid={`${testId}-error`}>{t('ticketPrioritiesTab.slaTimeInvalid')}</p>}
+                          </div>
+                        );
+                      })}
+                      <p id="edit-sla-format" className="col-span-2 text-xs text-muted-foreground">{t('ticketPrioritiesTab.slaTimeFormat')}</p>
                       <div>
                         <label className="text-xs font-medium" htmlFor="edit-time-entry-minutes">{t('ticketCategoriesPage.defaultTimeEntryMinutes')}</label>
                         <input
@@ -497,19 +545,20 @@ export default function TicketCategoriesPage() {
                         </label>
                         <p className="mt-1 text-xs text-muted-foreground">{t('ticketCategories.defaultWorkTypeHelp')}</p>
                       </div>
-                    </div>
+                    </fieldset>
                     <div className="mt-3 flex gap-2">
                       <button
                         type="button"
                         onClick={() => void saveEdit(c.id)}
-                        disabled={!draft.name.trim() || !validDefaultTimeEntryMinutes}
+                        disabled={saving || !draft.name.trim() || !validDefaultTimeEntryMinutes}
                         className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
                         data-testid={`ticket-category-save-${c.id}`}
                       >
                         {t('ticketCategoriesPage.save')}</button>
                       <button
                         type="button"
-                        onClick={() => setEditingId(null)}
+                        onClick={cancelEdit}
+                        disabled={saving}
                         className="rounded-md border px-3 py-1.5 text-sm font-medium"
                         data-testid={`ticket-category-cancel-${c.id}`}
                       >
@@ -522,6 +571,7 @@ export default function TicketCategoriesPage() {
           ))}
         </tbody>
       </table>
+      {discardDialog}
     </div>
   );
 }

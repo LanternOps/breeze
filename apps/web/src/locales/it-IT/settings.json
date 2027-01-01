@@ -7023,7 +7023,6 @@
     "inactive": "Inattiva",
     "deactivate": "Disattiva",
     "activate": "Attiva",
-    "slaMinutesMustBeNumbers": "I minuti SLA devono essere numeri.",
     "categorySlaOverridesOrgNote": "Questo SLA ha la priorità su qualsiasi sostituzione dell'SLA a livello di organizzazione per i ticket in questa categoria."
   },
   "ticketPrioritiesTab": {
@@ -7174,7 +7173,8 @@
     "categoryFallback": "Categoria",
     "edit": "Modifica",
     "delete": "Elimina",
-    "confirmDelete": "Conferma eliminazione",
+    "deleteTitle": "Eliminare il modulo di raccolta?",
+    "deleteMessage": "\"{{name}}\" non potrà più essere compilato nei nuovi ticket. I ticket che contengono già le sue risposte le mantengono. Non può essere ripristinato.",
     "validation": {
       "nameRequired": "Il nome è obbligatorio.",
       "selectOrgRequired": "Seleziona un'organizzazione per un modulo con ambito organizzazione.",

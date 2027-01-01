@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -16,6 +16,9 @@ import { loginPathWithNext } from '../../lib/authScope';
 import TicketFormFields from '../tickets/TicketFormFields';
 import { OwnerOrgName } from './OrgName';
 import { SortedList } from './SortedList';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 
 interface TicketForm {
   id: string;
@@ -79,7 +82,8 @@ interface FormDraft {
   sortOrder: number;
 }
 
-type Editing = { id?: string; draft: FormDraft } | null;
+/** `opened`: the work in the draft as the editor was opened. Only what differs from it can be lost. */
+type Editing = { id?: string; draft: FormDraft; opened: string } | null;
 
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 
@@ -92,6 +96,14 @@ const EMPTY_FIELD: DraftField = {
   optionsText: '',
   expanded: false
 };
+
+const EMPTY_FIELD_TEXT = JSON.stringify(EMPTY_FIELD);
+
+/** What of a draft is somebody's work: not which fields are unfolded, nor an added field with nothing in it. */
+function workOf(draft: FormDraft): string {
+  const fields = draft.fields.map((field) => JSON.stringify({ ...field, expanded: false })).filter((field) => field !== EMPTY_FIELD_TEXT);
+  return JSON.stringify({ ...draft, fields });
+}
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -208,7 +220,8 @@ export default function TicketFormsCard() {
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState<string[]>([]);
   const [previewValues, setPreviewValues] = useState<Record<string, unknown>>({});
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<TicketForm | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -258,17 +271,27 @@ export default function TicketFormsCard() {
     void load();
   }, [load]);
 
-  const openNew = () => {
+  const dirty = editing !== null && workOf(editing.draft) !== editing.opened;
+  useUnsavedForm(dirty);
+  // What takes the place of the open form once its text may go.
+  const next = useRef<Editing>(null);
+  const showNext = () => {
     setIssues([]);
     setPreviewValues({});
-    setConfirmDeleteId(null);
-    setEditing({ draft: { ...emptyDraft(), ...(mayChangeShared ? {} : { ownerScope: 'organization' as const }) } });
+    setEditing(next.current);
   };
-  const openEdit = (form: TicketForm) => {
-    setIssues([]);
-    setPreviewValues({});
-    setConfirmDeleteId(null);
-    setEditing({ id: form.id, draft: draftFromForm(form) });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: showNext });
+  const open = (id: string | undefined, draft: FormDraft) => {
+    // It is open already, with whatever was typed in it.
+    if (editing && editing.id === id) return;
+    next.current = { id, draft, opened: workOf(draft) };
+    requestClose();
+  };
+  const openNew = () => open(undefined, { ...emptyDraft(), ...(mayChangeShared ? {} : { ownerScope: 'organization' as const }) });
+  const openEdit = (form: TicketForm) => open(form.id, draftFromForm(form));
+  const cancelEdit = () => {
+    next.current = null;
+    requestClose();
   };
   const closeEditor = () => {
     setEditing(null);
@@ -427,27 +450,25 @@ export default function TicketFormsCard() {
     }
   }, [editing, saving, load, orgsLoadFailed]);
 
-  const remove = useCallback(
-    async (id: string) => {
-      if (confirmDeleteId !== id) {
-        setConfirmDeleteId(id);
-        return;
-      }
-      setConfirmDeleteId(null);
-      try {
-        await runAction({
-          request: () => fetchWithAuth(`/ticket-forms/${id}`, { method: 'DELETE' }),
-          successMessage: t('ticketFormsCard.formDeleted'),
-          errorFallback: t('ticketFormsCard.deleteFailed'),
-          onUnauthorized: UNAUTHORIZED
-        });
-        await load();
-      } catch (err) {
-        if (!(err instanceof ActionError)) throw err;
-      }
-    },
-    [confirmDeleteId, load]
-  );
+  const remove = async (form: TicketForm) => {
+    setRemoving(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/ticket-forms/${form.id}`, { method: 'DELETE' }),
+        successMessage: t('ticketFormsCard.formDeleted'),
+        errorFallback: t('ticketFormsCard.deleteFailed'),
+        onUnauthorized: UNAUTHORIZED
+      });
+      setDeleting(null);
+      setEditing((open) => (open?.id === form.id ? null : open));
+      await load();
+    } catch (err) {
+      if (!(err instanceof ActionError)) throw err;
+      // Said by runAction; the question stays for another try.
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   return (
     <div className="max-w-4xl" data-testid="ticket-forms-card">
@@ -470,6 +491,8 @@ export default function TicketFormsCard() {
 
         {editing && draft && (
           <div className="mb-4 rounded-md border bg-muted/20 p-3" data-testid="ticket-form-editor">
+            {/* The editor closes with the answer: text typed meanwhile would go with it. */}
+            <fieldset disabled={saving} className="contents">
             <div className="grid gap-4 md:grid-cols-2">
               {/* Left column: form metadata + field editor */}
               <div className="space-y-3">
@@ -847,6 +870,7 @@ export default function TicketFormsCard() {
                 </div>
               </div>
             </div>
+            </fieldset>
 
             {issues.length > 0 && (
               <ul className="mt-3 list-inside list-disc text-xs text-destructive" data-testid="ticket-form-issues">
@@ -868,7 +892,7 @@ export default function TicketFormsCard() {
               </button>
               <button
                 type="button"
-                onClick={closeEditor}
+                onClick={cancelEdit}
                 disabled={saving}
                 className="rounded-md border px-3 py-1.5 text-sm"
                 data-testid="ticket-form-cancel"
@@ -959,11 +983,11 @@ export default function TicketFormsCard() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void remove(form.id)}
+                    onClick={() => setDeleting(form)}
                     className="text-muted-foreground hover:text-foreground"
                     data-testid={`ticket-form-delete-${form.id}`}
                   >
-                    {confirmDeleteId === form.id ? t('ticketFormsCard.confirmDelete') : t('ticketFormsCard.delete')}
+                    {t('ticketFormsCard.delete')}
                   </button>
                 </div>}
               </li>
@@ -972,6 +996,18 @@ export default function TicketFormsCard() {
           </SortedList>
         )}
       </section>
+      {discardDialog}
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => { if (!removing) setDeleting(null); }}
+        onConfirm={() => { if (deleting) void remove(deleting); }}
+        title={t('ticketFormsCard.deleteTitle')}
+        message={t('ticketFormsCard.deleteMessage', { name: deleting?.name })}
+        confirmLabel={t('ticketFormsCard.delete')}
+        isLoading={removing}
+        confirmTestId="ticket-form-delete-confirm"
+        dialogTestId="ticket-form-delete-dialog"
+      />
     </div>
   );
 }

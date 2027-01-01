@@ -318,7 +318,8 @@
       "actions": {
         "createContract": "Crear contrato",
         "activateContract": "Activar contrato",
-        "activateHint": "Agregue al menos una línea para activar."
+        "activateHint": "Agregue al menos una línea para activar.",
+        "activateUnsaved": "Este contrato tiene un cambio sin guardar. ¿Activar el contrato sin ese cambio?"
       },
       "removeLineConfirm": {
         "title": "Quitar línea",
@@ -328,6 +329,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Este contrato tiene un cambio sin guardar. ¿Salir de esta página y descartarlo?",
       "errors": {
         "missingContractId": "Falta la identificación del contrato",
         "notFound": "Contrato no encontrado.",

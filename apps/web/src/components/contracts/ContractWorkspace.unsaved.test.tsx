@@ -1,0 +1,273 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import ContractWorkspace from './ContractWorkspace';
+import * as api from '../../lib/api/contracts';
+import type { ContractDetail } from '../../lib/api/contracts';
+import { fetchWithAuth } from '../../stores/auth';
+import { navigateTo } from '@/lib/navigation';
+import { asksBeforeLeaving } from '../settings/unsavedFormsFixture';
+
+// What is typed on a contract and not saved is asked about before it goes.
+vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: vi.fn() }) }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
+  useAuthStore: Object.assign(
+    (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+    { getState: () => ({ tokens: null }) },
+  ),
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('@/components/wisp/WispTalkButton', () => ({ default: () => null }));
+vi.mock('../catalog/CatalogItemPicker', () => ({ default: () => null }));
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
+vi.mock('./ContractDeliverablesSection', () => ({ default: () => null }));
+vi.mock('./ContractDetail', () => ({ default: () => <div data-testid="read-view" /> }));
+vi.mock('../../lib/api/contractDocuments', async (importOriginal) => ({
+  ...await importOriginal<object>(), listContractDocuments: vi.fn().mockResolvedValue({ ok: false }),
+}));
+vi.mock('../../lib/api/catalog', () => ({
+  listCatalog: vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [] }) }),
+}));
+vi.mock('../../lib/api/contracts', async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  getContract: vi.fn(), createContract: vi.fn(), updateContract: vi.fn(), addContractLine: vi.fn(), updateContractLine: vi.fn(),
+  contractTransition: vi.fn(), deleteContract: vi.fn(), getContractEstimate: vi.fn(),
+}));
+
+const resp = (payload: unknown, status = 200) => ({ ok: status < 400, status, statusText: '', json: async () => payload }) as Response;
+const held = () => {
+  let settle!: (r: Response) => void;
+  return { promise: new Promise<Response>((r) => { settle = r; }), settle: (r: Response) => act(async () => { settle(r); }) };
+};
+let stored: ContractDetail;
+const contractWith = (change: object): ContractDetail => ({
+  autopayEnabled: false,
+  contract: {
+    id: 'ct-1', partnerId: 'p1', orgId: 'org-1', name: 'Managed IT', status: 'draft', billingTiming: 'advance', intervalMonths: 1,
+    startDate: '2026-06-01', endDate: null, nextBillingAt: null, autoIssue: false, autoRenew: false, autopayExcluded: false,
+    renewalTermMonths: null, renewalNoticeDays: null, currencyCode: 'USD', notes: null, terms: null,
+    createdBy: null, createdAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z', ...change,
+  },
+  lines: [{
+    id: 'cl-1', contractId: 'ct-1', orgId: 'org-1', lineType: 'flat', description: 'Managed services', catalogItemId: null,
+    unitPrice: '500.00', manualQuantity: null, includedQuantity: null, overageMode: null, overageUnitPrice: null,
+    siteId: null, siteName: null, site: null, deviceRoles: null, deviceGroupId: null, deviceGroupName: null, deviceGroup: null,
+    taxable: false, sortOrder: 0, createdAt: '2026-06-01T00:00:00Z',
+  }],
+  periods: [],
+}) as ContractDetail;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.location.hash = '';
+  stored = contractWith({});
+  vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => resp({
+    data: String(url).startsWith('/orgs/organizations') ? [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Beta' }] : [],
+  }));
+  vi.mocked(api.getContract).mockImplementation(async () => resp({ data: stored }));
+  vi.mocked(api.getContractEstimate).mockResolvedValue(resp({ data: { currencyCode: 'USD', periodTotal: '500.00', lines: [], uncoveredDevices: null, overages: [] } }));
+  vi.mocked(api.updateContract).mockImplementation(async (_id, patch) => { stored = contractWith({ ...stored.contract, ...patch }); return resp({ data: {} }); });
+  for (const call of [api.addContractLine, api.updateContractLine, api.contractTransition, api.deleteContract]) vi.mocked(call).mockResolvedValue(resp({ data: { ok: true } }));
+});
+
+const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+const press = (id: string) => fireEvent.click(screen.getByTestId(id));
+const question = () => screen.queryByTestId('settings-discard-dialog');
+
+describe('a new contract', () => {
+  const open = async () => {
+    render(<ContractWorkspace contractId="new" />);
+    await screen.findByRole('option', { name: 'Beta' });
+  };
+
+  it('asks before the page is left, once something was typed, and names the contract', async () => {
+    await open();
+    expect(asksBeforeLeaving()).toBe(false);
+    type('contract-form-name', 'Backup');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith('This contract has an edit that is not saved. Leave this page and discard it?');
+    confirm.mockRestore();
+    type('contract-form-name', '');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it.each([
+    ['contract-form-notes', 'Call first'], ['contract-form-terms', 'Net 30'], ['contract-form-start', '2026-01-01'],
+    ['contract-form-end', '2030-01-01'], ['contract-form-timing', 'arrears'], ['contract-form-interval', '12'], ['contract-form-org', 'org-2'],
+  ])('%s alone is asked about too', async (id, value) => {
+    await open();
+    type(id, value);
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
+  it('created: goes to the contract without a question; refused: still asks', async () => {
+    await open();
+    let askedOnTheWay: boolean | null = null;
+    vi.mocked(navigateTo).mockImplementation(async () => { askedOnTheWay = asksBeforeLeaving(); });
+    vi.mocked(api.createContract).mockResolvedValueOnce(resp({ error: 'no' }, 500)).mockResolvedValueOnce(resp({ data: { id: 'ct-9' } }));
+    type('contract-form-org', 'org-1');
+    type('contract-form-name', 'Backup');
+    press('save-contract-btn');
+    await waitFor(() => expect(screen.getByTestId('save-contract-btn')).toBeEnabled());
+    expect(asksBeforeLeaving()).toBe(true);
+    press('save-contract-btn');
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/contracts/ct-9'));
+    expect(askedOnTheWay).toBe(false);
+  });
+
+  it('takes no more text while it is being created, because the page is left with the answer', async () => {
+    await open();
+    const { promise, settle } = held();
+    vi.mocked(api.createContract).mockReturnValue(promise);
+    type('contract-form-org', 'org-1');
+    type('contract-form-name', 'Backup');
+    expect(screen.getByTestId('contract-header-form')).not.toHaveAttribute('inert');
+    press('save-contract-btn');
+    expect(screen.getByTestId('contract-header-form')).toHaveAttribute('inert');
+    await settle(resp({ error: 'no' }, 500));
+    expect(screen.getByTestId('contract-header-form')).not.toHaveAttribute('inert');
+  });
+});
+
+describe('a contract that exists', () => {
+  const open = async (change: object = {}) => {
+    stored = contractWith(change);
+    const page = render(<ContractWorkspace contractId="ct-1" />);
+    await screen.findByTestId('contract-editor');
+    await act(async () => {});
+    return page;
+  };
+
+  it('a half-typed new line asks, and no more once it was added', async () => {
+    await open();
+    expect(asksBeforeLeaving()).toBe(false);
+    type('contract-line-type', 'manual');
+    expect(asksBeforeLeaving()).toBe(false);
+    type('contract-line-desc', 'Backup');
+    expect(asksBeforeLeaving()).toBe(true);
+    press('add-line-btn');
+    await waitFor(() => expect(screen.getByTestId('contract-line-desc')).toHaveValue(''));
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it.each([['contract-line-price', '12'], ['contract-line-qty', '3']])('so does %s of a new line', async (id, value) => {
+    await open();
+    type('contract-line-type', 'manual');
+    type(id, value);
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
+  it('a changed line asks, not one that was only opened or was saved', async () => {
+    await open();
+    press('line-edit-0');
+    expect(asksBeforeLeaving()).toBe(false);
+    type('line-edit-desc-0', 'Managed services and backup');
+    expect(asksBeforeLeaving()).toBe(true);
+    press('line-edit-save-0');
+    await waitFor(() => expect(screen.queryByTestId('line-edit-desc-0')).toBeNull());
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a field that saves itself asks only while it holds what was not saved', async () => {
+    await open();
+    type('contract-form-name', 'Managed IT plus');
+    expect(asksBeforeLeaving()).toBe(true);
+    // Saved, though the contract could not be read again.
+    vi.mocked(api.getContract).mockResolvedValue(resp({}, 500));
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    await waitFor(() => expect(api.updateContract).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a field whose value was refused, or that was never sent, asks', async () => {
+    await open();
+    vi.mocked(api.updateContract).mockResolvedValue(resp({ error: 'no' }, 500));
+    type('contract-form-notes', 'Call first');
+    fireEvent.blur(screen.getByTestId('contract-form-notes'));
+    await waitFor(() => expect(api.updateContract).toHaveBeenCalled());
+    await act(async () => {});
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
+  it('spaces at the end, which are not saved, are no edit', async () => {
+    await open({ notes: 'Call first' });
+    type('contract-form-notes', 'Call first  ');
+    fireEvent.blur(screen.getByTestId('contract-form-notes'));
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('Activate asks before it drops a half-typed line; Cancel keeps both', async () => {
+    await open();
+    type('contract-line-desc', 'Backup');
+    press('activate-contract-btn');
+    expect(question()).toHaveTextContent('Activate');
+    expect(api.contractTransition).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(question()).toBeNull());
+    expect(screen.getByTestId('contract-line-desc')).toHaveValue('Backup');
+    press('activate-contract-btn');
+    press('settings-discard-confirm');
+    await waitFor(() => expect(api.contractTransition).toHaveBeenCalledWith('ct-1', 'activate'));
+  });
+
+  it('Activate without half-typed text asks nothing', async () => {
+    await open();
+    press('activate-contract-btn');
+    expect(question()).toBeNull();
+    await waitFor(() => expect(api.contractTransition).toHaveBeenCalledTimes(1));
+  });
+
+  it('a deleted draft is left without a question', async () => {
+    await open();
+    type('contract-line-desc', 'Backup');
+    let askedOnTheWay: boolean | null = null;
+    vi.mocked(navigateTo).mockImplementation(async () => { askedOnTheWay = asksBeforeLeaving(); });
+    press('contract-delete-open');
+    press('contract-delete-confirm');
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/contracts'));
+    expect(askedOnTheWay).toBe(false);
+  });
+
+  describe('active, with the editor open', () => {
+    it('Done editing asks before it drops a half-typed line', async () => {
+      window.location.hash = '#edit=1';
+      await open({ status: 'active' });
+      type('contract-line-desc', 'Backup');
+      press('contract-edit-toggle');
+      expect(question()).toBeInTheDocument();
+      expect(screen.getByTestId('contract-line-desc')).toHaveValue('Backup');
+      press('settings-discard-confirm');
+      expect(await screen.findByTestId('read-view')).toBeInTheDocument();
+      expect(window.location.hash).not.toContain('edit');
+      expect(asksBeforeLeaving()).toBe(false);
+    });
+
+    it('without typed text it closes at once; leaving the page with it asks', async () => {
+      window.location.hash = '#edit=1';
+      await open({ status: 'active' });
+      press('contract-edit-toggle');
+      expect(question()).toBeNull();
+      await act(async () => { window.location.hash = '#edit=1'; });
+      type(await screen.findByTestId('contract-line-desc').then(() => 'contract-line-desc'), 'Backup');
+      expect(asksBeforeLeaving()).toBe(true);
+    });
+
+    it('an address without the editor asks; the anchor of the signed agreements does not', async () => {
+      window.location.hash = '#edit=1';
+      await open({ status: 'active' });
+      type('contract-line-desc', 'Backup');
+      await act(async () => { window.location.hash = '#signed-agreements'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(question()).toBeNull();
+      expect(screen.getByTestId('contract-line-desc')).toHaveValue('Backup');
+      await act(async () => { window.location.hash = '#other'; });
+      await waitFor(() => expect(question()).toBeInTheDocument());
+      expect(screen.getByTestId('contract-line-desc')).toHaveValue('Backup');
+    });
+  });
+});
