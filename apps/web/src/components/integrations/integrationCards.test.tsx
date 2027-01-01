@@ -513,3 +513,164 @@ it("EDR providers: a failed read again keeps the list and the typed form", async
   expect(screen.queryByTestId("edr-providers-add")).toBeNull();
   expect(within(notice).getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });
+
+describe("Huntress numbers that cannot be read", () => {
+  const busy = () => json({ error: "busy" }, 500);
+
+  it("the first time it says only that, and Retry reads them", async () => {
+    const good = { status: server["GET /huntress/status"]!, incidents: server["GET /huntress/incidents"]! };
+    server["GET /huntress/status"] = busy;
+    server["GET /huntress/incidents"] = busy;
+    render(<HuntressIntegration />);
+    const notice = await screen.findByTestId("huntress-status-failed");
+    expect(notice).toHaveTextContent("The numbers and incidents of Huntress could not be loaded.");
+    expect(notice).not.toHaveTextContent(/below/);
+    server["GET /huntress/status"] = good.status;
+    server["GET /huntress/incidents"] = good.incidents;
+    fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByTestId("huntress-status-failed")).toBeNull());
+    expect(screen.getByTestId("huntress-coverage-scope")).toBeInTheDocument();
+  });
+
+  it("with some of them shown, it says that they may be out of date", async () => {
+    server["GET /huntress/incidents"] = busy;
+    render(<HuntressIntegration />);
+    expect(await screen.findByTestId("huntress-status-failed")).toHaveTextContent(/below may be incomplete or out of date/);
+  });
+
+  it("refused, they are not there and nothing is offered again", async () => {
+    server["GET /huntress/status"] = () => json({ error: "Forbidden" }, 403);
+    render(<HuntressIntegration />);
+    await screen.findByText("Partner connection");
+    expect(screen.queryByTestId("huntress-status-failed")).toBeNull();
+    expect(screen.queryByText(/could not be (fully )?loaded/)).toBeNull();
+  });
+});
+
+describe("Huntress: whose a recent incident is", () => {
+  beforeEach(() => {
+    server["GET /huntress/incidents"] = () => json({ data: [
+      { id: "i-1", orgId: "org-a", title: "Foothold", severity: "high", status: "sent", reportedAt: stamp },
+      { id: "i-2", orgId: "org-b", title: "Ransom note", severity: "high", status: "sent", reportedAt: stamp },
+    ] });
+  });
+
+  it("each row names its organization", async () => {
+    render(<HuntressIntegration />);
+    expect(await screen.findByTestId("huntress-incident-org-i-1")).toHaveTextContent("Acme");
+    expect(screen.getByTestId("huntress-incident-org-i-2")).toHaveTextContent("Borealis");
+  });
+
+  it("with one organization there is nothing to tell apart", async () => {
+    useOrgStore.setState({ organizations: ORGS.slice(0, 1) as never });
+    render(<HuntressIntegration />);
+    await screen.findByText("Foothold");
+    expect(screen.queryByTestId("huntress-incident-org-i-1")).toBeNull();
+  });
+
+  it("an organization user is not told their own organization", async () => {
+    jwt.claims = ORG_USER;
+    render(<HuntressIntegration />);
+    await screen.findByText("Foothold");
+    expect(screen.queryByTestId("huntress-incident-org-i-1")).toBeNull();
+  });
+});
+
+it("Huntress: a saved account key leaves the field and is not sent again", async () => {
+  render(<HuntressIntegration />);
+  await screen.findByText("Partner connection");
+  const key = screen.getAllByPlaceholderText("************")[0]!;
+  fireEvent.change(key, { target: { value: "account-key" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
+  await waitFor(() => expect(key).toHaveValue(""));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Update$/ })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
+  await waitFor(() => expect(sent("POST", "/huntress/integration")).toHaveLength(2));
+  const [first, second] = sent("POST", "/huntress/integration").map(bodyOf);
+  expect(first).toHaveProperty("accountKey", "account-key");
+  expect(second).not.toHaveProperty("accountKey");
+});
+
+it("Huntress: an account key that was not saved stays in the field", async () => {
+  server["POST /huntress/integration"] = () => json({ error: "no" }, 400);
+  render(<HuntressIntegration />);
+  await screen.findByText("Partner connection");
+  fireEvent.change(screen.getAllByPlaceholderText("************")[0]!, { target: { value: "account-key" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
+  await screen.findByText("no");
+  expect(screen.getAllByPlaceholderText("************")[0]!).toHaveValue("account-key");
+});
+
+it.each([
+  ["here", 200],
+  ["by a colleague", 404],
+])("Huntress: disconnected %s during a sync, the card says nothing more about the sync", async (_who, answer) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    server["POST /huntress/sync"] = () => json({ queued: true });
+    server["DELETE /huntress/integration"] = () => { huntress = null; return json({ success: answer === 200 }, answer); };
+    render(<HuntressIntegration />);
+    await screen.findByText("Partner connection");
+    fireEvent.click(screen.getByRole("button", { name: /Sync now/i }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    fireEvent.click(screen.getByTestId("huntress-disconnect"));
+    fireEvent.click(await screen.findByTestId("huntress-disconnect-confirm"));
+    await screen.findByText("Not connected");
+    const before = sent("GET", "/huntress/integration").length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(130_000); });
+    expect(screen.queryByText(/taking longer/)).toBeNull();
+    expect(sent("GET", "/huntress/integration")).toHaveLength(before);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("Pax8: a saved connection is no longer said to be unread", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    server["POST /pax8/sync"] = () => json({ queued: true });
+    server["POST /pax8/integration"] = () => json(pax8);
+    render(<Pax8Integration />);
+    fireEvent.click(await screen.findByTestId("pax8-sync"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    // The watch sees the end of the sync; the read after it fails.
+    pax8 = { ...pax8, updatedAt: "2026-06-19T12:00:00.000Z", lastSyncAt: "2026-06-19T12:00:00.000Z" };
+    let ends = 0;
+    server["GET /pax8/integration"] = () => (ends++ === 0 ? json({ data: pax8 }) : json({ error: "busy" }, 500));
+    for (let i = 0; i < 4; i++) await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    expect(await screen.findByTestId("pax8-refresh-failed")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("pax8-save"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success", message: "Pax8 integration updated" })));
+    await waitFor(() => expect(screen.queryByTestId("pax8-refresh-failed")).toBeNull());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["pax8-client-id", "pax8-client-secret"])("Pax8: the test waits while %s is typed and not saved, and says why", async (field) => {
+  server["POST /pax8/integration"] = () => json(pax8);
+  render(<Pax8Integration />);
+  const button = await screen.findByTestId("pax8-test");
+  expect(button).toBeEnabled();
+  fireEvent.change(screen.getByTestId(field), { target: { value: "typed" } });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAccessibleDescription(/Save the new credentials first/);
+  expect(screen.getByTestId("pax8-test-needs-save")).toBeVisible();
+  fireEvent.click(screen.getByTestId("pax8-save"));
+  await waitFor(() => expect(screen.getByTestId("pax8-test")).toBeEnabled());
+  expect(screen.queryByTestId("pax8-test-needs-save")).toBeNull();
+});
+
+it.each([
+  ["Huntress", HuntressIntegration, "GET /huntress/integration", "huntress-load-error"],
+  ["SentinelOne", SecurityIntegration, "GET /s1/integration", "s1-load-error"],
+  ["Pax8", Pax8Integration, "GET /pax8/integration", "pax8-load-error"],
+  ["QuickBooks", Accounting, "GET /accounting/quickbooks", "quickbooks-load-error"],
+  ["EDR providers", EdrProvidersIntegration, "GET /edr/connections", "edr-providers-error"],
+] as const)("%s: a refused read shows no access, and no Retry", async (_vendor, Card, read, error) => {
+  server["GET /edr/providers"] = () => json({ data: [] });
+  server[read] = () => json({ error: "Forbidden" }, 403);
+  render(<Card />);
+  expect(await screen.findByTestId(error)).toHaveTextContent(/access/i);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});

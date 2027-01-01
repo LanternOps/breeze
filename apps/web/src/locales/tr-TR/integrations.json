@@ -420,7 +420,8 @@
   "connectionCard": {
     "notConnected": "Bağlı değil",
     "refreshFailed": "{{name}} yeniden okunamadı. Gösterilenler güncel olmayabilir.",
-    "organizationsFailed": "Seçilebilecek kuruluşlar yüklenemedi."
+    "organizationsFailed": "Seçilebilecek kuruluşlar yüklenemedi.",
+    "testNeedsSave": "Önce yeni kimlik bilgilerini kaydedin. Test, kayıtlı olanları kullanır."
   },
   "mappingMove": {
     "field": "{{name}} için Breeze kuruluşu",
@@ -514,6 +515,7 @@
     "noOrganizationsMatchTheCurrentFilter": "Mevcut filtreyle eşleşen kuruluş yok. ",
     "recentIncidents": "Son olaylar",
     "liveStatusError": "Canlı Huntress durumu tam olarak yüklenemedi. Aşağıdaki kapsam ve olay verileri eksik veya güncelliğini kaybetmiş olabilir.",
+    "statusLoadFailed": "Huntress sayıları ve olayları yüklenemedi.",
     "severity": {
       "critical": "kritik",
       "high": "yüksek",
@@ -978,7 +980,7 @@
     "disconnectOtherFirst": "Önce {{provider}} bağlantısını kesin",
     "pendingTenant": "Bir kuruluş seçin",
     "finishOtherFirst": "{{provider}} bağlantısını önce tamamlayın veya iptal edin",
-    "loadFailed": "Muhasebe sağlayıcıları yüklenemedi. Tekrar denemek için sayfayı yenileyin.",
+    "loadFailed": "Muhasebe sağlayıcıları yüklenemedi.",
     "noProviderConfigured": "Bu örnekte yapılandırılmış bir muhasebe sağlayıcısı yok."
   },
   "securityIntegration": {

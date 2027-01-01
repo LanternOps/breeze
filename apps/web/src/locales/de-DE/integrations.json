@@ -420,7 +420,8 @@
   "connectionCard": {
     "notConnected": "Nicht verbunden",
     "refreshFailed": "{{name}} konnte nicht erneut gelesen werden. Die Anzeige ist möglicherweise veraltet.",
-    "organizationsFailed": "Die Organisationen zur Auswahl konnten nicht geladen werden."
+    "organizationsFailed": "Die Organisationen zur Auswahl konnten nicht geladen werden.",
+    "testNeedsSave": "Speichern Sie zuerst die neuen Zugangsdaten. Der Test verwendet die gespeicherten."
   },
   "mappingMove": {
     "field": "Breeze-Organisation von {{name}}",
@@ -514,6 +515,7 @@
     "noOrganizationsMatchTheCurrentFilter": "Keine Organisation entspricht dem aktuellen Filter.",
     "recentIncidents": "Aktuelle Vorfälle",
     "liveStatusError": "Der Status „Live Huntress“ konnte nicht vollständig geladen werden. Die unten aufgeführten Abdeckungs- und Vorfalldaten sind möglicherweise unvollständig oder veraltet.",
+    "statusLoadFailed": "Die Zahlen und Vorfälle von Huntress konnten nicht geladen werden.",
     "severity": {
       "critical": "kritisch",
       "high": "hoch",
@@ -978,7 +980,7 @@
     "disconnectOtherFirst": "Trennen Sie zuerst {{provider}}",
     "pendingTenant": "Wählen Sie eine Organisation",
     "finishOtherFirst": "Schließen Sie die {{provider}}-Verbindung zuerst ab oder brechen Sie sie ab",
-    "loadFailed": "Die Buchhaltungsanbieter konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+    "loadFailed": "Die Buchhaltungsanbieter konnten nicht geladen werden.",
     "noProviderConfigured": "Auf dieser Instanz ist kein Buchhaltungsanbieter konfiguriert."
   },
   "securityIntegration": {

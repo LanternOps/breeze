@@ -135,6 +135,8 @@ export default function Pax8Integration() {
   const isConfigured = !!integration;
   // A fresh integration needs both credentials; an existing one may save with
   // either field blank to keep the stored secret (the API keeps existing if omitted).
+  // The test uses the stored credentials, so its answer would not be about these.
+  const credentialsTyped = clientId.trim() !== "" || clientSecret.trim() !== "";
   const canSave =
     name.trim().length > 0 &&
     (isConfigured ||
@@ -149,10 +151,11 @@ export default function Pax8Integration() {
       return null;
     }
     const json = await res.json().catch(() => ({}));
+    // Saved or disconnected meanwhile: what this read says, or that it failed, is past.
+    if (connection !== connectionRef.current) return null;
     if (!res.ok) {
       throw Object.assign(new HttpError(res.status, res.statusText), { body: json });
     }
-    if (connection !== connectionRef.current) return null;
     const { data, disconnected } = json as { data: Pax8Integration | null; disconnected?: Pax8Kept };
     setRead(true);
     setLoadError(null);
@@ -284,6 +287,7 @@ export default function Pax8Integration() {
         onUnauthorized: UNAUTHORIZED,
       });
       connectionRef.current += 1;
+      setLoadError(null);
       setIntegration(result);
       setKept(null);
       setName(result.name);
@@ -891,7 +895,8 @@ export default function Pax8Integration() {
               <button
                 type="button"
                 onClick={() => void handleTest()}
-                disabled={testing}
+                disabled={testing || credentialsTyped}
+                aria-describedby={credentialsTyped ? "pax8-test-needs-save" : undefined}
                 className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
                 data-testid="pax8-test"
               >
@@ -922,6 +927,11 @@ export default function Pax8Integration() {
                 onDisconnected={handleDisconnected}
                 onUncertain={checkDisconnected}
               />
+              {credentialsTyped && (
+                <p id="pax8-test-needs-save" className="text-xs text-muted-foreground" data-testid="pax8-test-needs-save">
+                  {t("connectionCard.testNeedsSave")}
+                </p>
+              )}
             </>
           )}
           {testResult && (

@@ -21,7 +21,7 @@ import EdrTenantMapping from "./EdrTenantMapping";
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
 import MaturityBadge from "../shared/MaturityBadge";
 import ReadFailed from "../shared/ReadFailed";
-import { ErrorState, StateRegion } from "../shared/states";
+import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import "@/lib/i18n";
 import { useMayChange } from "../settings/PermissionFieldset";
 
@@ -62,7 +62,7 @@ export default function EdrProvidersIntegration() {
   const [connections, setConnections] = useState<EdrConnection[]>([]);
   const [providers, setProviders] = useState<EdrProviderDescriptor[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [testResult, setTestResult] = useState<EdrConnectionTestResult | null>(null);
 
   const [adding, setAdding] = useState(false);
@@ -79,15 +79,17 @@ export default function EdrProvidersIntegration() {
       if (mine !== loadSeq.current) return;
       setConnections(conns);
       setProviders(provs);
-      setLoadError(false);
+      setLoadError(null);
+      setLoading(false);
     } catch (err) {
       console.error("[EdrProvidersIntegration] load:", err);
       if (mine !== loadSeq.current) return;
       // Never fall through to the empty state: "no provider connected" and
       // "we could not ask" are different facts, and only one is an all-clear.
-      setLoadError(true);
-    } finally {
-      if (mine === loadSeq.current) setLoading(false);
+      const error = loadErrorFromThrown(err);
+      setLoadError(error);
+      // None: the session ended, and the redirect to the login page is on its way.
+      if (error) setLoading(false);
     }
   }, [isOrgScoped]);
 
@@ -312,7 +314,8 @@ export default function EdrProvidersIntegration() {
           <Loader2 className="h-4 w-4 animate-spin" /> {t("common:states.loading")}
         </div>
       ) : loadError && connections.length === 0 ? (
-        <ErrorState
+        <LoadErrorState
+          error={loadError}
           title={t("edrProviders.errorLoad")}
           onRetry={() => { setLoading(true); void load(); }}
           testId="edr-providers-error"

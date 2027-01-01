@@ -420,7 +420,8 @@
   "connectionCard": {
     "notConnected": "No conectado",
     "refreshFailed": "No se pudo volver a leer {{name}}. Es posible que lo que se muestra esté desactualizado.",
-    "organizationsFailed": "No se pudieron cargar las organizaciones para elegir."
+    "organizationsFailed": "No se pudieron cargar las organizaciones para elegir.",
+    "testNeedsSave": "Guarde primero las nuevas credenciales. La prueba usa las guardadas."
   },
   "mappingMove": {
     "field": "Organización de Breeze de {{name}}",
@@ -514,6 +515,7 @@
     "noOrganizationsMatchTheCurrentFilter": "Ninguna organización coincide con el filtro actual.",
     "recentIncidents": "Incidentes recientes",
     "liveStatusError": "El estado en vivo Huntress no se pudo cargar completamente. Los datos de cobertura e incidentes que aparecen a continuación pueden estar incompletos o desactualizados.",
+    "statusLoadFailed": "No se pudieron cargar las cifras ni los incidentes de Huntress.",
     "severity": {
       "critical": "crítico",
       "high": "alto",
@@ -978,7 +980,7 @@
     "disconnectOtherFirst": "Desconecte {{provider}} primero",
     "pendingTenant": "Elija una organización",
     "finishOtherFirst": "Termine o cancele primero la conexión de {{provider}}",
-    "loadFailed": "No se pudieron cargar los proveedores de contabilidad. Actualice la página para intentarlo de nuevo.",
+    "loadFailed": "No se pudieron cargar los proveedores de contabilidad.",
     "noProviderConfigured": "No hay ningún proveedor de contabilidad configurado en esta instancia."
   },
   "securityIntegration": {

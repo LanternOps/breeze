@@ -31,6 +31,7 @@ import { useSortedPages } from "../settings/useSortedPages";
 import { ActionError, runAction, handleActionError, mayHaveHappened } from "../../lib/runAction";
 import { HttpError } from "../../lib/httpError";
 import { usePermissions } from "../../lib/permissions";
+import { RowOrganization } from "../security/RowOrganization";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { useMappingMove, type MappedThing } from "./useMappingMove";
@@ -83,6 +84,7 @@ type IncidentSummary = {
 
 type Incident = {
   id: string;
+  orgId?: string | null;
   severity: string | null;
   title: string;
   status: string;
@@ -226,7 +228,7 @@ export default function HuntressIntegration() {
   // False until the connection was read: then nothing says whether there is one.
   const [read, setRead] = useState(false);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
   const [integration, setIntegration] = useState<Integration | null>(null);
   const [mappedForOrg, setMappedForOrg] = useState(true);
   const [coverage, setCoverage] = useState<StatusSummary | null>(null);
@@ -280,6 +282,9 @@ export default function HuntressIntegration() {
   // (the header selection is transient and null during pre-hydration).
   const jwt = useJwtClaims();
   const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
+  // The incidents are those of all organizations, whatever the header shows.
+  const severalOrganizations = useOrgStore((s) => s.organizations.length > 1);
+  const namesOrganizations = isPartnerAdmin && severalOrganizations;
   const orgDependency = isPartnerAdmin ? null : currentOrgId;
   // GET /huntress/incidents needs devices:read; without it there is nothing to ask for.
   const { permissions, can } = usePermissions();
@@ -393,6 +398,7 @@ export default function HuntressIntegration() {
     if (!isPartnerAdmin) return;
     const res = await fetchWithAuth("/huntress/status", { orgIdOverride: null });
     const json = await res.json().catch(() => ({}));
+    if (res.status === 403) return; // Not for this person, so nothing is missing.
     if (!res.ok) throw readFailure(res, json);
     if (!isLatest()) return;
     setCoverage((json as { coverage?: StatusSummary }).coverage ?? null);
@@ -416,10 +422,10 @@ export default function HuntressIntegration() {
     const isLatest = () => mine === numbersSeq.current;
     try {
       await Promise.all([fetchStatus(isLatest), fetchRecentIncidents(isLatest)]);
-      if (isLatest()) setStatusError(null);
+      if (isLatest()) setStatusFailed(false);
     } catch (err) {
       console.error("[HuntressIntegration] Failed to load status or incidents:", err);
-      if (isLatest()) setStatusError(t("huntressIntegration.liveStatusError"));
+      if (isLatest()) setStatusFailed(true);
     }
   }, [fetchStatus, fetchRecentIncidents]);
 
@@ -530,6 +536,7 @@ export default function HuntressIntegration() {
       });
       setApiKey("");
       setApiSecret("");
+      setAccountKey("");
       setWebhookSecret("");
       setGeneratedSecretNotice(false);
       // Connected just now, and not read since: the form to connect would be untrue.
@@ -564,6 +571,7 @@ export default function HuntressIntegration() {
       setWebhookSecret("");
       setGeneratedSecretNotice(false);
       setSaveState({ status: "idle" });
+      syncPollRef.current += 1; // nothing left to wait for
       setSyncState({ status: "idle" });
       setIntegration(null);
       await load(true);
@@ -571,6 +579,10 @@ export default function HuntressIntegration() {
       setDisconnectOpen(false);
       handleActionError(err, t("huntressIntegration.failedToDisconnect"));
       // A 404 means it was already disconnected elsewhere: show the real state.
+      if (err instanceof ActionError && err.status === 404) {
+        syncPollRef.current += 1;
+        setSyncState({ status: "idle" });
+      }
       void load(true);
     } finally {
       setDisconnecting(false);
@@ -595,6 +607,7 @@ export default function HuntressIntegration() {
         body: JSON.stringify({}),
       });
       const json = await res.json().catch(() => ({}));
+      if (syncPollRef.current !== token) return; // disconnected or unmounted meanwhile
       if (!res.ok) {
         setSyncState({
           status: "error",
@@ -606,6 +619,7 @@ export default function HuntressIntegration() {
         return;
       }
     } catch (err) {
+      if (syncPollRef.current !== token) return;
       setSyncState({
         status: "error",
         message:
@@ -796,11 +810,17 @@ export default function HuntressIntegration() {
           testId="huntress-refresh-failed"
         />
       )}
-      {statusError && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{statusError}</span>
-        </div>
+      {statusFailed && !loadError && (
+        <ReadFailed
+          variant="warning"
+          message={
+            coverage || incidents || recentIncidents.length > 0
+              ? t("huntressIntegration.liveStatusError")
+              : t("huntressIntegration.statusLoadFailed")
+          }
+          onRetry={fetchNumbers}
+          testId="huntress-status-failed"
+        />
       )}
       {!isPartnerAdmin && !integration && mappedForOrg && (
         <div className="rounded-xl border bg-card p-8 text-center shadow-xs">
@@ -1456,6 +1476,11 @@ export default function HuntressIntegration() {
                       defaultValue: incident.status,
                     })}
                   </div>
+                  {namesOrganizations && (
+                    <div className="text-xs" data-testid={`huntress-incident-org-${incident.id}`}>
+                      <RowOrganization orgId={incident.orgId} />
+                    </div>
+                  )}
                 </div>
                 <SeverityBadge severity={incident.severity} />
               </div>

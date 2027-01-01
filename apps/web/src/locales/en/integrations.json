@@ -399,7 +399,8 @@
   "connectionCard": {
     "notConnected": "Not connected",
     "refreshFailed": "{{name}} could not be read again. What is shown may be out of date.",
-    "organizationsFailed": "The organizations to choose from could not be loaded."
+    "organizationsFailed": "The organizations to choose from could not be loaded.",
+    "testNeedsSave": "Save the new credentials first. The test uses the saved ones."
   },
   "mappingMove": {
     "field": "Breeze organization of {{name}}",
@@ -493,6 +494,7 @@
     "noOrganizationsMatchTheCurrentFilter": "No organizations match the current filter. ",
     "recentIncidents": "Recent incidents",
     "liveStatusError": "Live Huntress status could not be fully loaded. Coverage and incident data below may be incomplete or out of date.",
+    "statusLoadFailed": "The numbers and incidents of Huntress could not be loaded.",
     "severity": {
       "critical": "critical",
       "high": "high",
@@ -957,7 +959,7 @@
     "disconnectOtherFirst": "Disconnect {{provider}} first",
     "pendingTenant": "Choose an organisation",
     "finishOtherFirst": "Finish or cancel the {{provider}} connection first",
-    "loadFailed": "Could not load the accounting providers. Refresh the page to try again.",
+    "loadFailed": "Could not load the accounting providers.",
     "noProviderConfigured": "No accounting provider is configured on this instance."
   },
   "securityIntegration": {

@@ -425,7 +425,7 @@ describe("HuntressIntegration", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/Live Huntress status could not be fully loaded/),
+        screen.getByText(/The numbers and incidents of Huntress could not be loaded/),
       ).toBeInTheDocument(),
     );
   });

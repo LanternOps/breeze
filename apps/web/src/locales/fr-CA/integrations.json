@@ -420,7 +420,8 @@
   "connectionCard": {
     "notConnected": "Non connectée",
     "refreshFailed": "{{name}} n’a pas pu être relu. Ce qui est affiché n’est peut-être plus à jour.",
-    "organizationsFailed": "Les organisations à choisir n’ont pas pu être chargées."
+    "organizationsFailed": "Les organisations à choisir n’ont pas pu être chargées.",
+    "testNeedsSave": "Enregistrez d’abord les nouveaux identifiants. Le test utilise ceux qui sont enregistrés."
   },
   "mappingMove": {
     "field": "Organisation Breeze de {{name}}",
@@ -514,6 +515,7 @@
     "noOrganizationsMatchTheCurrentFilter": "Aucune organisation ne correspond au filtre actuel. ",
     "recentIncidents": "Incidents récents",
     "liveStatusError": "Le statut Live Huntress n’a pas pu être entièrement chargé. Les données de couverture et d’incidents ci-dessous peuvent être incomplètes ou obsolètes.",
+    "statusLoadFailed": "Les chiffres et les incidents de Huntress n’ont pas pu être chargés.",
     "severity": {
       "critical": "Critique",
       "high": "Élevée",
@@ -978,7 +980,7 @@
     "disconnectOtherFirst": "Déconnectez d'abord {{provider}}",
     "pendingTenant": "Choisissez une organisation",
     "finishOtherFirst": "Terminez ou annulez d'abord la connexion {{provider}}",
-    "loadFailed": "Impossible de charger les fournisseurs comptables. Actualisez la page pour réessayer.",
+    "loadFailed": "Impossible de charger les fournisseurs comptables.",
     "noProviderConfigured": "Aucun fournisseur comptable n'est configuré sur cette instance."
   },
   "securityIntegration": {
