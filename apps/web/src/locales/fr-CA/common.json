@@ -484,9 +484,6 @@
     },
     "security": {
       "title": "Posture de sécurité",
-      "good": "En bonne santé",
-      "fair": "Besoin d'attention",
-      "poor": "À risque",
       "empty": "Aucune donnée de sécurité pour l'instant",
       "trendLabel": "Tendance du score sur 30 jours",
       "atRiskCount": "{{count}} appareils à risque",

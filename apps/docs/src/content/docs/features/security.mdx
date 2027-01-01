@@ -433,6 +433,10 @@ The overall score is graded on a letter scale:
 | **D** | 60 - 69 |
 | **F** | 0 - 59 |
 
+The console says the same word for a score on the dashboard, the **Security** overview and the **Security Score** page, for the overall score and for each of its parts: **Good** from 80, **Needs work** from 60 to 79, and **At risk** below 60.
+
+A device that was removed leaves the score, its parts and the device counts on the same day. Points of an organization's trend that were already stored stay as they are.
+
 ### Risk Levels
 
 Each device is assigned a risk level based on its posture:
@@ -601,7 +605,9 @@ GET /security/dashboard?orgId={orgId}
 | `recommendations` | Top open security recommendations with priority and category; completed and dismissed ones are left out |
 | `trend` | 30-day score trend as timestamp/score data points |
 
-`protectedDevices`, `atRiskDevices` and `unprotectedDevices` measure overall posture risk (falling back to per-device status when no posture snapshot exists), not antivirus coverage: a device with real-time protection on still counts as at risk when its posture score is below 85. For antivirus coverage, read the `antivirus` block. The **Antivirus** page tiles and the **Security** overview card both use it: the total is `protected + unprotected + unknown`, and coverage is `protected` divided by that total.
+`protectedDevices`, `atRiskDevices` and `unprotectedDevices` measure overall posture risk (falling back to per-device status when no posture snapshot exists), not antivirus coverage: a device with real-time protection on still counts as at risk when its posture score is below 85. For antivirus coverage, read the `antivirus` block. There, a device that never sent a security report counts as `unknown`.
+
+The **Antivirus**, **Firewall** and **Encryption** cards of the **Security** overview count the devices of the page that each opens, and every number opens exactly its devices. Percentages are of the devices that sent a report; the others stand beside them as **Not reported**. The percentage on the **Password Policy** card is of the devices whose policy was measured.
 
 ### Score Breakdown
 
@@ -611,7 +617,7 @@ For a detailed per-factor breakdown, use the score breakdown endpoint:
 GET /security/score-breakdown
 ```
 
-Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold (`affectedDevices`). A device that sent no data for a component is not affected: `noDataDevices` counts those. A component that no device sent data for has the score `null`, and so has `overallScore` when no device was measured.
+Returns each posture component with its score, weight, status (`good` from 80, `warning` from 60, `critical` below), and the count of affected devices below the threshold (`affectedDevices`). A device that sent no data for a component is not affected: `noDataDevices` counts those. A component that no device sent data for has the score `null`, and so has `overallScore` when no device was measured.
 
 ---
 

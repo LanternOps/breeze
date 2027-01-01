@@ -484,9 +484,6 @@
     },
     "security": {
       "title": "Güvenlik duruşu",
-      "good": "İyi durumda",
-      "fair": "Çalışmaya ihtiyaç var",
-      "poor": "Risk altında",
       "empty": "Henüz güvenlik verisi yok",
       "trendLabel": "30 günlük puan trendi",
       "atRiskCount": "{{count}} cihazlar risk altında",

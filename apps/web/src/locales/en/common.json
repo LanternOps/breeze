@@ -484,9 +484,6 @@
     },
     "security": {
       "title": "Security posture",
-      "good": "Good standing",
-      "fair": "Needs work",
-      "poor": "At risk",
       "empty": "No security data yet",
       "trendLabel": "30-day score trend",
       "atRiskCount": "{{count}} devices at risk",
