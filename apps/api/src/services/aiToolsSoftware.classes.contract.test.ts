@@ -17,6 +17,9 @@ function actionsOf(tool: keyof typeof softwareToolSchemas): string[] | undefined
   return action?.options ? [...action.options] : undefined;
 }
 
+// The one read whose REST route carries `requireMfa()` (aiToolMfaGate.routeParity.contract.test.ts).
+const MFA_GATED_READS = new Set(['manage_software_deployments:preview_windows']);
+
 describe('W12 MFA gate covers every write and no read (#6782)', () => {
   it.each(W12)('%s', (tool) => {
     const actions = actionsOf(tool);
@@ -28,7 +31,7 @@ describe('W12 MFA gate covers every write and no read (#6782)', () => {
     }
     const reads = new Set(TIER1_READ_ACTIONS[tool] ?? []);
     for (const action of actions) {
-      expect(isMfaGatedToolAction(tool, action), `${tool}:${action}`).toBe(!reads.has(action));
+      expect(isMfaGatedToolAction(tool, action), `${tool}:${action}`).toBe(!reads.has(action) || MFA_GATED_READS.has(`${tool}:${action}`));
     }
   });
 
