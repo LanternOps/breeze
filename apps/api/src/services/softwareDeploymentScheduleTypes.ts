@@ -22,3 +22,8 @@ export const POLICY_WINDOW_SCHEDULE_TYPE = 'policy_window';
 export function isPolicyWindowScheduleType(scheduleType: string): boolean {
   return scheduleType === POLICY_WINDOW_SCHEDULE_TYPE;
 }
+
+/** What createDeploymentSchema (softwareDeploymentOps.ts) accepts as `scheduleType`. */
+export const SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES = ['immediate', 'scheduled', 'maintenance', POLICY_WINDOW_SCHEDULE_TYPE] as const;
+
+export type SoftwareDeploymentScheduleType = (typeof SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES)[number];

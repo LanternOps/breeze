@@ -33,6 +33,8 @@ function sqlText(query: any): string {
     .join('');
 }
 
+// Only the results read asks it, and it brings the whole fan-out with it.
+vi.mock('./policyWindowStart', () => ({}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => {

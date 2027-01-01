@@ -15,6 +15,8 @@ function chain(rows: unknown[]): any {
   return p;
 }
 
+// Only the results read asks it, and it brings the whole fan-out with it.
+vi.mock('./policyWindowStart', () => ({}));
 vi.mock('../db', () => ({
   db: { select: vi.fn(() => chain(selectQueue.shift() ?? [])) },
 }));

@@ -43,6 +43,8 @@ const DEADLINE_BEFORE_END_MS = 5 * MINUTE;
 /** After an error, and while the organization is being merged. */
 const CHECK_AFTER_ERROR_MINUTES = 5;
 const DEPLOYMENT_LOCK_WAIT_MS = 3000;
+/** The last limit of the sweep (`LAST_LIMIT_MS` in jobs/policyWindowRowSweep.ts): what it ends has no known outcome. */
+const SWEEP_LAST_LIMIT_MS = 24 * 60 * MINUTE;
 
 /** A row as the scheduler read it. The times are text: a JavaScript date drops the microseconds that the guard compares. */
 export interface DueRow {
@@ -74,7 +76,7 @@ export function findingOf(window: DeviceWindow | null, now: Date): WindowFinding
 export const windowDeadline = (closesAt: Date, waitUntil: Date): Date =>
   new Date(Math.min(closesAt.getTime() - DEADLINE_BEFORE_END_MS, waitUntil.getTime()));
 
-/** Why a waiting device has no window to show. Null: it has one, or was not looked up yet. */
+/** Why a device has no window to install in: one that waits, or one that failed for that. Null: it has one, or was not looked up yet. */
 export type WindowReason = 'none' | 'opens_too_late' | 'earlier_install_may_run';
 
 /**
@@ -87,18 +89,41 @@ export type WindowReason = 'none' | 'opens_too_late' | 'earlier_install_may_run'
  * A retry keeps both, so until the next check, within a minute, they say what
  * the last one found.
  *
+ * The end of a row keeps both too, so they also answer for a row that failed
+ * because no window came ({@link endedWithoutWindow}). `dispatchedAt` and
+ * `completedAt` are for that, and any caller that can hold such a row gives them.
+ *
  * `command` is the one that the row names, null when it is gone.
  */
 export function windowReasonOf(
-  row: Pick<InstallRow, 'status' | 'deviceCommandId' | 'windowNextCheckAt' | 'windowWaitUntil'> & { windowOpensAt: Date | null; windowClosesAt: Date | null },
+  row: Pick<InstallRow, 'status' | 'deviceCommandId' | 'windowNextCheckAt' | 'windowWaitUntil'>
+    & { windowOpensAt: Date | null; windowClosesAt: Date | null; dispatchedAt?: Date | null; completedAt?: Date | null },
   command: Parameters<typeof earliestSafeStart>[1],
   now: Date,
 ): WindowReason | null {
-  if (row.status !== 'pending' || row.windowNextCheckAt === null || row.windowWaitUntil === null) return null;
+  if (row.windowWaitUntil === null) return null;
+  if (row.status === 'failed') {
+    if (!endedWithoutWindow(row.windowWaitUntil, row.dispatchedAt, row.completedAt)) return null;
+    // Never looked up is `none` here: its text says that no window reached the device.
+    if (row.windowOpensAt === null) return 'none';
+    return row.windowOpensAt > row.windowWaitUntil ? 'opens_too_late' : null;
+  }
+  if (row.status !== 'pending' || row.windowNextCheckAt === null) return null;
   if (row.windowOpensAt === null) return row.windowClosesAt === null ? null : 'none';
   if (row.windowOpensAt > row.windowWaitUntil) return 'opens_too_late';
   const safe = earliestSafeStart(row, command);
   return row.windowOpensAt <= now && safe !== null && safe > now ? 'earlier_install_may_run' : null;
+}
+
+/**
+ * A row that failed because its wait was over (`endOfWait`), and with no install
+ * queued for it. Every other failure comes before the end of the wait, except the
+ * last limit of the sweep, a day after it: that one says "unknown".
+ */
+function endedWithoutWindow(waitUntil: Date, dispatchedAt: Date | null | undefined, completedAt: Date | null | undefined): boolean {
+  if (dispatchedAt || !completedAt) return false;
+  const after = completedAt.getTime() - waitUntil.getTime();
+  return after >= 0 && after < SWEEP_LAST_LIMIT_MS;
 }
 
 // ── Rows that wait ──────────────────────────────────────────────────────────

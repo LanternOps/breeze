@@ -274,6 +274,7 @@ const deploymentIdParamSchema = z.object({ id: z.string().guid() });
 
 const listDeploymentResultsSchema = z.object({
   status: z.enum(DEPLOYMENT_RESULT_STATUSES).optional(),
+  waiting: z.literal('true').optional(),
   limit: z.string().optional(),
   offset: z.string().optional(),
 });
@@ -1655,6 +1656,7 @@ softwareRoutes.get(
       orgId,
       deploymentId: id,
       status: query.status,
+      waiting: query.waiting === 'true',
       limit,
       offset,
     });

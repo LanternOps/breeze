@@ -13,7 +13,7 @@
  * sends with c.json(body, status).
  */
 import { z } from 'zod';
-import { withFilterBounds } from '@breeze/shared';
+import { withFilterBounds, type PolicyWindowCounts, type PolicyWindowOpening } from '@breeze/shared';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
@@ -29,8 +29,13 @@ import type { RouteAuditInput } from './auditEvents';
 import { resolveDeploymentTargets } from './deploymentTargetResolver';
 import { checkRequestTargetFilter } from './requestRule';
 import { canAccessSite, type UserPermissions } from './permissions';
-import { createSoftwareDeployment } from './softwareDeployment';
-import { isMaintenanceScheduleType } from './softwareDeploymentScheduleTypes';
+import { countPolicyWindows } from './policyWindowPreview';
+import { databaseNow } from './policyWindowStart';
+import { serverFeatureReady } from './serverFeatures';
+import { createPolicyWindowSoftwareDeployment, createSoftwareDeployment } from './softwareDeployment';
+import {
+  SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES, isMaintenanceScheduleType, isPolicyWindowScheduleType, type SoftwareDeploymentScheduleType,
+} from './softwareDeploymentScheduleTypes';
 import { activeCatalog } from './softwareCatalogOps';
 
 export * from './softwareDeploymentQueries';
@@ -153,7 +158,10 @@ export const createDeploymentSchema = z.object({
   targetIds: z.array(z.string().guid()).optional(),
   // Within the filter limits (MAX_FILTER_CONDITIONS, MAX_FILTER_DEPTH).
   targetFilter: withFilterBounds(z.unknown()).optional(),
-  scheduleType: z.enum(['immediate', 'scheduled', 'maintenance']),
+  // 'policy_window': each device waits for the maintenance window of its own
+  // Configuration Policy. 'maintenance' with a window id stays accepted and is
+  // deprecated.
+  scheduleType: z.enum(SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES),
   scheduledAt: z.string().datetime().optional(),
   maintenanceWindowId: z.string().guid().optional(),
   options: z.record(z.string(), z.unknown()).optional()
@@ -205,6 +213,17 @@ export const createDeploymentSchema = z.object({
       path: ['maintenanceWindowId'],
       message: 'maintenanceWindowId is required for maintenance-window deployments',
     });
+  }
+  // The windows come from the policies of the devices, so the request names none.
+  if (isPolicyWindowScheduleType(data.scheduleType)) {
+    for (const field of ['maintenanceWindowId', 'scheduledAt'] as const) {
+      if (data[field] === undefined) continue;
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [field],
+        message: `${field} does not apply to policy_window deployments`,
+      });
+    }
   }
   if (data.scheduleType === 'scheduled') {
     if (!data.scheduledAt) {
@@ -279,7 +298,7 @@ export type ManagerDeploymentPayload = {
   targetType: 'devices' | 'groups' | 'sites' | 'all' | 'filter';
   targetIds?: string[];
   targetFilter?: unknown;
-  scheduleType: 'immediate' | 'scheduled' | 'maintenance';
+  scheduleType: SoftwareDeploymentScheduleType;
   scheduledAt?: string;
   maintenanceWindowId?: string;
   options?: Record<string, unknown>;
@@ -289,6 +308,70 @@ const PLATFORM_NAME_SUFFIX: Record<'windows' | 'macos', string> = {
   windows: ' (Windows)',
   macos: ' (macOS)',
 };
+
+/**
+ * Asked before anything is written, and after the request was found valid and
+ * allowed. An older server would undo or misread devices that wait for a window,
+ * so none may be running. Null: go on. The reason is for the operator's log only.
+ */
+async function refusalWhileServersUpdate(scheduleType: SoftwareDeploymentScheduleType): Promise<SoftwareOpResult | null> {
+  if (!isPolicyWindowScheduleType(scheduleType)) return null;
+  const ready = await serverFeatureReady('policy_window');
+  if (ready.ok) return null;
+  console.warn(`[SoftwareDeployment] A policy_window deployment was refused, because not every running server is known to support it: ${ready.reason}`);
+  return { status: 409, body: { code: 'SERVERS_UPDATING', error: 'The servers are being updated. Try again in a few minutes.' } };
+}
+
+type CreateInput = Omit<Parameters<typeof createSoftwareDeployment>[0], 'scheduleType' | 'scheduledAt' | 'maintenanceWindowId' | 'deferDelivery'>;
+
+/**
+ * Creates the one deployment of `input` with the schedule of the request. With
+ * `policy_window` its devices wait, and `windows` counts the devices that got a
+ * row; no other schedule has counts.
+ */
+async function createWithScheduleOf(
+  payload: Pick<ManagerDeploymentPayload, 'scheduleType' | 'scheduledAt' | 'maintenanceWindowId'>,
+  input: CreateInput,
+): Promise<{ result: Awaited<ReturnType<typeof createSoftwareDeployment>>; windows: PolicyWindowCounts | null }> {
+  const { scheduleType } = payload;
+  if (scheduleType === 'policy_window') {
+    const result = await createPolicyWindowSoftwareDeployment(input);
+    return { result, windows: await countPolicyWindows(input.deviceIds, await databaseNow()) };
+  }
+  const result = await createSoftwareDeployment({
+    ...input,
+    scheduleType,
+    scheduledAt: payload.scheduledAt ? new Date(payload.scheduledAt) : undefined,
+    maintenanceWindowId: payload.maintenanceWindowId ?? null,
+    deferDelivery: true,
+  });
+  return { result, windows: null };
+}
+
+/** For the audit: numbers only. */
+const auditOfWindows = (scheduleType: SoftwareDeploymentScheduleType, windows: PolicyWindowCounts | null) => windows === null ? {} : {
+  scheduleType,
+  devicesWithWindow: windows.withWindow,
+  devicesWithoutWindow: windows.withoutWindow.none + windows.withoutWindow.opensTooLate,
+};
+
+/** The counts of two deployments of one request. Their devices differ. */
+function sumOfWindows(a: PolicyWindowCounts, b: PolicyWindowCounts): PolicyWindowCounts {
+  const pick = (one: PolicyWindowOpening | null, other: PolicyWindowOpening | null, earlier: boolean) =>
+    !one || !other ? one ?? other : (one.at <= other.at) === earlier ? one : other;
+  return {
+    devices: a.devices + b.devices,
+    withWindow: a.withWindow + b.withWindow,
+    openNow: a.openNow + b.openNow,
+    withoutWindow: {
+      none: a.withoutWindow.none + b.withoutWindow.none,
+      opensTooLate: a.withoutWindow.opensTooLate + b.withoutWindow.opensTooLate,
+    },
+    suppressPatching: a.suppressPatching + b.suppressPatching,
+    nextOpening: pick(a.nextOpening, b.nextOpening, true),
+    lastDeviceOpening: pick(a.lastDeviceOpening, b.lastDeviceOpening, false),
+  };
+}
 
 /**
  * A software_deployments row references exactly ONE install method
@@ -391,25 +474,26 @@ export async function createManagerDeployments(params: {
   // writes their "No install method for this device OS" result rows.
   groups[0]!.deviceIds.push(...split.other);
 
+  const refusal = await refusalWhileServersUpdate(payload.scheduleType);
+  if (refusal) return refusal;
+
   const isSplit = groups.length > 1;
   const results = [];
+  let allWindows: PolicyWindowCounts | null = null;
   for (const group of groups) {
     // Only winget can install a pinned version. In a split request the
     // Homebrew half silently falls back to 'latest' rather than failing the
     // whole request — brew is latest-only in phase 1.
     const groupVersionMode = group.method.kind === 'winget' ? versionMode : 'latest';
-    const result = await createSoftwareDeployment({
+    const { result, windows } = await createWithScheduleOf(payload, {
       orgId,
       installMethodId: group.method.id,
       versionMode: groupVersionMode,
       requestedVersion: groupVersionMode === 'exact' ? payload.requestedVersion : undefined,
       deploymentType: payload.deploymentType,
       deviceIds: group.deviceIds,
-      scheduleType: payload.scheduleType,
       createdBy,
       name: isSplit ? `${payload.name}${PLATFORM_NAME_SUFFIX[group.platform]}` : payload.name,
-      scheduledAt: payload.scheduledAt ? new Date(payload.scheduledAt) : undefined,
-      maintenanceWindowId: payload.maintenanceWindowId ?? null,
       // A split deployment records the devices it actually owns; an unsplit one
       // preserves the caller's raw selection, same as the version path.
       targetType: isSplit ? 'devices' : payload.targetType,
@@ -418,11 +502,11 @@ export async function createManagerDeployments(params: {
         payload.targetType === 'filter'
           ? { ...(payload.options ?? {}), targetFilter: payload.targetFilter ?? null }
           : payload.options ?? undefined,
-      deferDelivery: true,
       ...(requestId ? { requestId } : {}),
     });
     if (result.deliver) deliveries.push(result.deliver);
     results.push(result);
+    if (windows) allWindows = allWindows ? sumOfWindows(allWindows, windows) : windows;
 
     audit({
       orgId,
@@ -438,6 +522,7 @@ export async function createManagerDeployments(params: {
         platform: group.platform,
         kind: group.method.kind,
         versionMode: groupVersionMode,
+        ...auditOfWindows(payload.scheduleType, windows),
       },
     });
   }
@@ -454,7 +539,7 @@ export async function createManagerDeployments(params: {
   }
   // `data` stays the (first) deployment object for parity with the version
   // path; `deployments` carries every row a split produced.
-  return { status: 201, body: { data: deployments[0], deployments } };
+  return { status: 201, body: { data: deployments[0], deployments, ...(allWindows ? { windows: allWindows } : {}) } };
 }
 
 export type CreateDeploymentPayload = z.infer<typeof createDeploymentSchema>;
@@ -556,23 +641,22 @@ export async function createSoftwareDeploymentFromRequest(params: {
   }
   const targetDeviceIds = resolvedTargets.deviceIds;
 
-  const result = await createSoftwareDeployment({
+  const refusal = await refusalWhileServersUpdate(payload.scheduleType);
+  if (refusal) return refusal;
+
+  const { result, windows } = await createWithScheduleOf(payload, {
     orgId,
     softwareVersionId: payload.softwareVersionId,
     deploymentType: payload.deploymentType,
     deviceIds: targetDeviceIds,
-    scheduleType: payload.scheduleType,
     createdBy,
     name: payload.name,
-    scheduledAt: payload.scheduledAt ? new Date(payload.scheduledAt) : undefined,
-    maintenanceWindowId: payload.maintenanceWindowId ?? null,
     targetType: payload.targetType,
     targetIds: payload.targetIds ?? null,
     options:
       payload.targetType === 'filter'
         ? { ...(payload.options ?? {}), targetFilter: payload.targetFilter ?? null }
         : payload.options ?? undefined,
-    deferDelivery: true,
     ...(requestId ? { requestId } : {}),
   });
   if (result.deliver) deliveries.push(result.deliver);
@@ -591,8 +675,9 @@ export async function createSoftwareDeploymentFromRequest(params: {
       deploymentType: payload.deploymentType,
       targetType: payload.targetType,
       deviceCount: targetDeviceIds.length,
+      ...auditOfWindows(payload.scheduleType, windows),
     },
   });
 
-  return { status: 201, body: { data: result.deployment } };
+  return { status: 201, body: { data: result.deployment, ...(windows ? { windows } : {}) } };
 }

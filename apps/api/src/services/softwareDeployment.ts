@@ -1,6 +1,6 @@
 import { cancelledCommandError } from './commandCancelMessage';
-import { and, eq, inArray, isNull, type SQL } from 'drizzle-orm';
-import { findVariableTokens, isSoftwareFileType, variableToken } from '@breeze/shared';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { POLICY_WINDOW_WAIT_DAYS, findVariableTokens, isSoftwareFileType, variableToken } from '@breeze/shared';
 import { assertInTransaction, db, withDbTransaction, withDbTransactionIfHeld } from '../db';
 import {
   deploymentResults,
@@ -50,6 +50,7 @@ import {
   fingerprintSoftwareInstallMethodDependency,
   fingerprintSoftwareVersionDependency,
 } from './softwareDependencyIdentity';
+import { isPolicyWindowScheduleType, POLICY_WINDOW_SCHEDULE_TYPE } from './softwareDeploymentScheduleTypes';
 
 export interface CreateSoftwareDeploymentInput {
   orgId: string;
@@ -1455,8 +1456,48 @@ export async function buildAndDispatchSoftwareInstalls(
   return { status: 'pending', dispatchedDeviceIds, deviceResults, ...failures, ...deferredFanoutDelivery(pendingDeliveries) };
 }
 
+/**
+ * The create of every schedule but `policy_window`, which its type and the check
+ * below keep out: a caller has to choose {@link createPolicyWindowSoftwareDeployment}.
+ */
 export async function createSoftwareDeployment(
   input: CreateSoftwareDeploymentInput,
+): Promise<CreateSoftwareDeploymentResult> {
+  if (isPolicyWindowScheduleType(input.scheduleType)) {
+    throw new Error("createSoftwareDeployment does not take the schedule type 'policy_window'");
+  }
+  return insertSoftwareDeployment(input);
+}
+
+export type CreatePolicyWindowSoftwareDeploymentInput = Omit<
+  CreateSoftwareDeploymentInput,
+  'scheduleType' | 'deploymentType' | 'scheduledAt' | 'maintenanceWindowId' | 'softwarePolicyId' | 'deferDelivery'
+>;
+
+/**
+ * An install in which each device waits for the maintenance window of its own
+ * Configuration Policy. Writes the deployment and one waiting row per device, and
+ * queues and pushes nothing: the scheduler starts the devices
+ * (jobs/policyWindowStarts.ts). The caller asks
+ * `serverFeatureReady('policy_window')` first and runs this in one transaction.
+ */
+export function createPolicyWindowSoftwareDeployment(
+  input: CreatePolicyWindowSoftwareDeploymentInput,
+): Promise<CreateSoftwareDeploymentResult> {
+  return insertSoftwareDeployment({ ...input, deploymentType: 'install', scheduleType: POLICY_WINDOW_SCHEDULE_TYPE });
+}
+
+/** What makes a row wait: a first check now, and the end of the wait. Without parameters, so that the limit of one statement stays as far away as before. */
+const waitingRowValues = () => ({
+  windowNextCheckAt: sql`statement_timestamp()`,
+  // Hours, because a day of an interval is not always 24 of them.
+  windowWaitUntil: sql`statement_timestamp() + interval '${sql.raw(String(POLICY_WINDOW_WAIT_DAYS * 24))} hours'`,
+});
+
+async function insertSoftwareDeployment(
+  input: Omit<CreateSoftwareDeploymentInput, 'scheduleType'> & {
+    scheduleType: CreateSoftwareDeploymentInput['scheduleType'] | typeof POLICY_WINDOW_SCHEDULE_TYPE;
+  },
 ): Promise<CreateSoftwareDeploymentResult> {
   const {
     orgId,
@@ -1579,6 +1620,7 @@ export async function createSoftwareDeployment(
         deploymentId: deployment.id,
         deviceId,
         status: 'pending' as const,
+        ...(isPolicyWindowScheduleType(scheduleType) ? waitingRowValues() : {}),
       })),
     ).returning({ id: deploymentResults.id, deviceId: deploymentResults.deviceId })
     : [];

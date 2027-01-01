@@ -735,7 +735,8 @@ function retryPolicyWindowDeployment(params: Parameters<typeof retrySoftwareDepl
       details: {
         retriedCount: retriedDeviceIds.length,
         skippedCount: skippedDeviceIds.length,
-        ...(deviceIds.length > 0 ? { requestedDeviceIds: deviceIds } : {}),
+        // How many were named, not which. Nobody named any: all that failed.
+        ...(deviceIds.length > 0 ? { requestedCount: deviceIds.length } : {}),
       },
     });
     return { status: 200, body: { retriedDeviceIds, skippedDeviceIds } };

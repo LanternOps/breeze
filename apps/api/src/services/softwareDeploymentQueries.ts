@@ -6,7 +6,7 @@
  * code. `orgId` is always already resolved (resolveScopedOrgId) and the
  * caller runs inside its own request/auth DB context.
  */
-import { and, eq, gte, lt, sql, desc, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, lt, sql, desc, inArray, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import {
@@ -16,10 +16,12 @@ import {
   deviceCommands,
 } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
+import { readDeviceWindows } from './deviceWindows';
+import { databaseNow, windowReasonOf, type WindowReason } from './policyWindowStart';
 import { dateFromSqlValue } from './portal/sqlTimestamp';
 import { deploymentResultRestorePointSql } from './restorePointInline';
 import { canAccessSite, type UserPermissions } from './permissions';
-import { POLICY_WINDOW_SCHEDULE_TYPE, isPolicyWindowScheduleType } from './softwareDeploymentScheduleTypes';
+import { POLICY_WINDOW_SCHEDULE_TYPE, isPolicyWindowScheduleType, type SoftwareDeploymentScheduleType } from './softwareDeploymentScheduleTypes';
 
 /**
  * A software deployment is an indivisible parent: its target metadata and
@@ -321,10 +323,7 @@ export const deploymentListFilterFields = {
   createdBefore: z.string().datetime({ offset: true }).transform((value) => new Date(value)).optional(),
 };
 
-/** What createDeploymentSchema (softwareDeploymentOps.ts) accepts as `scheduleType`. */
-export const SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES = ['immediate', 'scheduled', 'maintenance'] as const;
-
-export type SoftwareDeploymentScheduleType = (typeof SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES)[number];
+export { SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES, type SoftwareDeploymentScheduleType } from './softwareDeploymentScheduleTypes';
 
 /** Common inputs of the deployment reads: the caller and its resolved org. */
 type DeploymentReadScope = {
@@ -558,6 +557,94 @@ export async function getSoftwareDeployment(params: DeploymentReadScope & { depl
   };
 }
 
+/** What the results read takes for a `policy_window` row, and never returns. */
+const policyWindowColumns = () => ({
+  nextCheckAt: deploymentResults.windowNextCheckAt,
+  opensAt: deploymentResults.windowOpensAt,
+  closesAt: deploymentResults.windowClosesAt,
+  waitUntil: deploymentResults.windowWaitUntil,
+  dispatchedAt: deploymentResults.dispatchedAt,
+  cancelRequestedAt: deploymentResults.cancelRequestedAt,
+  commandStatus: deviceCommands.status,
+  commandDeliverBy: deviceCommands.deliverBy,
+  // Only the part that says whether the device answered: a result can be large.
+  commandAnswer: sql<string | null>`${deviceCommands.result}->>'status'`,
+});
+type PolicyWindowColumns = {
+  nextCheckAt: Date | null; opensAt: Date | null; closesAt: Date | null; waitUntil: Date | null; dispatchedAt: Date | null; cancelRequestedAt: Date | null;
+  commandStatus: string | null; commandDeliverBy: Date | null; commandAnswer: string | null;
+};
+
+/** The fields of a `policy_window` deployment in a row of the results read. Rows of the other schedules do not have them. */
+export interface PolicyWindowResultFields {
+  /** The device waits for its window: nothing is queued for it. */
+  waiting: boolean;
+  /** The window of the last check, as ISO times in the answer. Both or none: null when there is no window to show. */
+  windowOpensAt: Date | null;
+  windowClosesAt: Date | null;
+  /** The zone of the window that applies now. Null when no policy gives one, and for a device that does not wait. */
+  windowTimezone: string | null;
+  /** When the device stops waiting. */
+  waitUntil: Date;
+  windowReason: WindowReason | null;
+  /** The device waits again, because its last install was not begun while the window was open. */
+  missedWindow: boolean;
+  /** A person cancelled when the install was with the device already, and its outcome is not known yet. */
+  cancelRequested: boolean;
+}
+
+/**
+ * The one place that turns the window columns into an answer. They hold marks as
+ * well as dates: only two dates together are a window to show.
+ */
+export function policyWindowFieldsOf(
+  row: { status: string; deviceCommandId: string | null; completedAt: Date | null; sentAt: Date | null },
+  stored: PolicyWindowColumns & { waitUntil: Date },
+  found: { now: Date; timezone: string | null },
+): PolicyWindowResultFields {
+  const waiting = isWaitingRow(row.status, stored);
+  const hasWindow = stored.opensAt !== null && stored.closesAt !== null;
+  const command = stored.commandStatus === null ? null : {
+    status: stored.commandStatus, executedAt: row.sentAt, deliverBy: stored.commandDeliverBy, result: { status: stored.commandAnswer },
+  };
+  return {
+    waiting,
+    windowOpensAt: hasWindow ? stored.opensAt : null,
+    windowClosesAt: hasWindow ? stored.closesAt : null,
+    windowTimezone: waiting ? found.timezone : null,
+    waitUntil: stored.waitUntil,
+    windowReason: windowReasonOf({
+      status: row.status as DeploymentResultStatus, deviceCommandId: row.deviceCommandId, completedAt: row.completedAt, dispatchedAt: stored.dispatchedAt,
+      windowNextCheckAt: stored.nextCheckAt, windowWaitUntil: stored.waitUntil, windowOpensAt: stored.opensAt, windowClosesAt: stored.closesAt,
+    }, command, found.now),
+    // Set when an install was queued for this attempt; a retry empties it.
+    missedWindow: waiting && stored.dispatchedAt !== null,
+    cancelRequested: row.status === 'pending' && stored.cancelRequestedAt !== null,
+  };
+}
+
+const isWaitingRow = (status: string, stored: Pick<PolicyWindowColumns, 'nextCheckAt'>): boolean => status === 'pending' && stored.nextCheckAt !== null;
+
+type StoredResult = Parameters<typeof policyWindowFieldsOf>[0] & { deviceId: string; policyWindow: PolicyWindowColumns | null };
+
+/**
+ * The rows of one page as they are answered. The zone is read for the waiting
+ * rows of the page only, in the caller's context. What a waiting row still says
+ * of its last command (sent, stage, queued) is over and not shown.
+ */
+async function withPolicyWindowFields<Row extends StoredResult>(
+  rows: readonly Row[],
+): Promise<Array<Omit<Row, 'policyWindow'> & Partial<PolicyWindowResultFields>>> {
+  const waiting = rows.filter((row) => row.policyWindow?.waitUntil && isWaitingRow(row.status, row.policyWindow));
+  const now = waiting.length > 0 ? await databaseNow() : new Date();
+  const windows = waiting.length > 0 ? await readDeviceWindows(waiting.map((row) => row.deviceId), now) : null;
+  return rows.map(({ policyWindow: stored, ...row }) => {
+    if (!stored?.waitUntil) return row;
+    const fields = policyWindowFieldsOf(row, { ...stored, waitUntil: stored.waitUntil }, { now, timezone: windows?.get(row.deviceId)?.timezone ?? null });
+    return { ...row, ...(fields.waiting ? { queuedOffline: false, sentAt: null, agentStage: null, agentStageAt: null } : {}), ...fields };
+  });
+}
+
 /**
  * GET /deployments/:id/results — one page of per-device results (hostname,
  * restore point, queued-offline and in-flight signals), or null when the
@@ -566,6 +653,8 @@ export async function getSoftwareDeployment(params: DeploymentReadScope & { depl
 export async function listSoftwareDeploymentResults(params: DeploymentReadScope & {
   deploymentId: string;
   status?: DeploymentResultStatus;
+  /** Only the devices that wait for a window; `total` counts those. */
+  waiting?: boolean;
   limit: number;
   offset: number;
 }) {
@@ -583,6 +672,9 @@ export async function listSoftwareDeploymentResults(params: DeploymentReadScope 
   const conditions: SQL[] = [eq(deploymentResults.deploymentId, id)];
   if (params.status) {
     conditions.push(eq(deploymentResults.status, params.status));
+  }
+  if (params.waiting) {
+    conditions.push(eq(deploymentResults.status, 'pending'), isNotNull(deploymentResults.windowNextCheckAt));
   }
   // Site is an app-layer concept only — RLS doesn't defend it — so a
   // site-restricted caller must not see per-device results (hostname, exit
@@ -636,6 +728,7 @@ export async function listSoftwareDeploymentResults(params: DeploymentReadScope 
       sentAt: deviceCommands.executedAt,
       agentStage: deviceCommands.progressStage,
       agentStageAt: deviceCommands.progressAt,
+      policyWindow: policyWindowColumns(),
     })
       .from(deploymentResults)
       .leftJoin(devices, eq(deploymentResults.deviceId, devices.id))
@@ -649,5 +742,5 @@ export async function listSoftwareDeploymentResults(params: DeploymentReadScope 
       .where(whereClause),
   ]);
 
-  return { data: results, total: Number(countRows[0]?.count ?? 0) };
+  return { data: await withPolicyWindowFields(results), total: Number(countRows[0]?.count ?? 0) };
 }

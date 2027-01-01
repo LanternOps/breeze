@@ -57,6 +57,27 @@ describe('windowReasonOf', () => {
   ])('%s', (_name, given, command, reason) => {
     expect(windowReasonOf(given, command, now)).toBe(reason);
   });
+
+  // The wait ended five minutes ago. One case for each way a row can end, see `endOfWait` and the sweep.
+  const over = { ...row, windowNextCheckAt: null, windowWaitUntil: at(-5), dispatchedAt: null as Date | null, completedAt: at(-4) as Date | null };
+  const failed = { ...over, status: 'failed' };
+  const late = { windowOpensAt: at(600), windowClosesAt: at(700) };
+  it.each([
+    ['no window at the last check', { ...failed, windowClosesAt: at(-10) }, 'none'],
+    ['never looked up', failed, 'none'],
+    ['opens after the wait', { ...failed, ...late }, 'opens_too_late'],
+    ['opens after the wait, and no opening in reach', { ...failed, windowOpensAt: at(1435) }, 'opens_too_late'],
+    ['an install was queued once', { ...failed, ...late, dispatchedAt: at(-900) }, null],
+    ['a window was there and not used', { ...failed, windowOpensAt: at(-60), windowClosesAt: at(-30) }, null],
+    ['moved, decommissioned or cancelled', { ...over, status: 'cancelled', windowClosesAt: at(-10) }, null],
+    ['the package changed or the start was refused, before the wait was over', { ...failed, windowClosesAt: at(-10), completedAt: at(-6) }, null],
+    ['the sweep closed it a day later: the outcome is unknown', { ...failed, windowWaitUntil: at(-1446), windowClosesAt: at(-1500), completedAt: at(-4) }, null],
+    ['done', { ...over, status: 'completed', windowClosesAt: at(-10) }, null],
+    ['another schedule', { ...failed, windowWaitUntil: null }, null],
+    ['retried, not looked up yet', { ...row, dispatchedAt: null, completedAt: null }, null],
+  ])('a row that ended: %s', (_name, given, reason) => {
+    expect(windowReasonOf(given, null, now)).toBe(reason);
+  });
 });
 
 it('a start refuses to run inside another transaction: the push would go out before that one commits', async () => {
