@@ -139,6 +139,8 @@ vi.mock('../db', () => ({
   // Context helpers behave as passthroughs but ARE spies: the service routes
   // some validation reads through a system-scope DB context (RLS concern) and
   // deliberately does NOT route others (#3258 W03 I6).
+  // The real one waits for the commit; with no context held it runs the work at once, as here.
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); },
   runOutsideDbContext: (fn: () => unknown) => ctxMocks.runOutsideDbContext(fn),
   withSystemDbAccessContext: (fn: () => unknown) => ctxMocks.withSystemDbAccessContext(fn),
   db: {

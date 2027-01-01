@@ -2102,10 +2102,11 @@ describe('POST /tickets/bulk', () => {
   it('a mixed-org bulk action writes one audit row per org, each with only that org\'s ids and counts', async () => {
     const T3 = 'cccccccc-1111-4222-8333-444455556666';
     const T4 = 'dddddddd-1111-4222-8333-444455556666';
+    // The route reads them by id, not in the order sent.
     dbSelectMock
       .mockResolvedValueOnce([{ ...STUB_TICKET, id: T1, orgId: 'org-a' }])
-      .mockResolvedValueOnce([]) // T3: out of scope or missing
       .mockResolvedValueOnce([{ ...STUB_TICKET, id: T2, orgId: 'org-b' }])
+      .mockResolvedValueOnce([]) // T3: out of scope or missing
       .mockResolvedValueOnce([{ ...STUB_TICKET, id: T4, orgId: 'org-a' }]);
     serviceMocks.changeTicketStatus
       .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
