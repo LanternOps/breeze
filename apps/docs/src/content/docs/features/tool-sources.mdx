@@ -8,7 +8,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 Tool Sources let you point Breeze at an **MCP server you already run** — your documentation platform, your PSA, an internal service — or at a **REST API described by an OpenAPI document**, and have its tools appear alongside Breeze's own in AI chat. Each discovered tool gets a risk tier, so the same approval rules that govern Breeze's built-in tools govern yours.
 
 <Aside type="note">
-  Tool Sources is off by default. A self-hosted deployment enables it with `TOOL_SOURCES_ENABLED=true` on the API; while it is off, the `/tool-sources` routes answer 404, the nav item is hidden, and AI chat resolves zero external tools.
+  Tool Sources is off by default. A self-hosted deployment enables it with `TOOL_SOURCES_ENABLED=true` on the API; while it is off, the `/tool-sources` routes answer 404, the **Tool Sources** card on the Settings page is hidden, and AI chat resolves zero external tools.
 </Aside>
 
 ## What a tool source is
@@ -23,13 +23,15 @@ Every tool is addressed as `<slug>__<name>`, where the slug is yours (`hudu__get
 
 1. Go to **Settings → AI → Tool Sources** and choose **Add source**.
 
-2. Give it a display name. The slug is derived from the name and stays editable until you save — lowercase letters and digits, up to 24 characters.
+2. Give it a display name. The slug is derived from the name and stays editable until you save — 2 to 24 lowercase letters and digits, starting with a letter.
 
-3. Enter the endpoint URL. It must be `https`. Breeze sends your credential **only** to that URL's origin, and it never follows redirects — a 3xx response fails the call rather than forwarding anything to the new location.
+3. Pick the **Kind**: **MCP server** or **OpenAPI (REST)**. Then enter the URL. It must be `https`, unless a self-hosted deployment sets `TOOL_SOURCES_ALLOW_PRIVATE_EGRESS=true`, which also allows `http`. Breeze sends your credential **only** to that URL's origin, and it never follows redirects — a 3xx response fails the call rather than forwarding anything to the new location.
 
 4. Pick an authentication method — none, bearer token, API key header, username and password, or OAuth2 client credentials. Credentials are encrypted at rest and never returned by the API.
 
-5. Choose the availability (see below), then save. Discovery is queued immediately; the detail page shows the tools as soon as it finishes.
+5. Set **Calls per minute** (default 120, at most 6,000), choose the availability (see below), then save. Discovery is queued immediately and the source's page opens. Reload that page after a moment to see the tools.
+
+6. Enable the tools you want. Each new tool is marked **Review needed** and stays off until you set its tier (see [Enabling tools](#enabling-tools)).
 
 </Steps>
 
@@ -41,7 +43,7 @@ Partner-wide is the right default for a tool your team uses the same way for eve
 
 ## Tiers and what they mean for approvals
 
-Discovery proposes a tier for each tool from the server's own annotations; you can change it, and your choice sticks across re-discovery.
+Discovery proposes a tier for each tool from the server's own annotations; you can change it, and your choice sticks across re-discovery. The one exception: if the proposed tier itself changes to Tier 3, the tool is set to Tier 3.
 
 | Tier | Behaviour |
 | --- | --- |
@@ -59,17 +61,18 @@ A Tier-3 external call is **pinned to the tool definition the approver saw**. If
 
 On a source's detail page each tool shows its proposed tier, its effective tier, an enable switch, and any flags:
 
-- **Review needed** — the upstream definition changed since you last looked. The tool keeps working at the tier you set, and the flag clears when you set its tier again (confirming the new definition is still worth that approval bar). Toggling it off and on does not clear it.
-- **Removed upstream** — the server no longer lists it. It cannot be re-enabled; it reappears on its own if the server offers it again.
+- **Review needed** — the upstream definition changed since you last looked. An enabled tool keeps working, and the flag clears when you set its tier again (confirming the definition is still worth that approval bar). Toggling it off and on does not clear it. Every newly discovered tool starts with this flag too, and cannot be enabled until you set its tier. To keep the tier that is already shown, pick another tier and then pick the first one again.
 - **Name not usable** — the tool's name cannot be addressed as `<slug>__<name>` (too long, or characters Breeze cannot route). It can never resolve, so it cannot be enabled.
+
+A tool the server stops listing leaves the list and is turned off. If the server offers it again, it comes back turned off. If the tool was enabled, the source goes to **Error** and names it, and the source's other tools are not offered to the assistant until the next **Re-discover tools** succeeds.
 
 To enable several tools, tick them and choose **Enable selected**. Breeze asks once: how many tools you are enabling, which of them can change something in the connected system, and which are set to read-only in Breeze. Read-only here is the tier someone set. Breeze does not check what a call does at the provider, so for an OpenAPI source the question also shows each tool's method and path. If a colleague changes one of the tools while the question is open, Breeze enables nothing, says what changed and asks again. A tool that is already enabled, or that needs review, cannot be ticked.
 
-**Enable all reads** turns on every Tier-1 tool at once; **Disable all** is the fast way back.
+**Enable all reads** lists the Tier-1 tools it will turn on and asks you to confirm. It skips tools marked **Review needed**. **Disable all** turns every tool off at once, without asking.
 
 ## Testing a tool
 
-Tier-1 tools have a **Test** action: supply arguments as JSON and Breeze performs the real call with the source's credential, showing the raw result and how long it took. A failed call reports as a failure — it is a live call, not a simulation, so run it against a source you are comfortable touching.
+Tier-1 tools have a **Test** action. Enable the tool first: a test of a tool that is off is refused. Supply arguments as JSON, choose **Run test**, and Breeze performs the real call with the source's credential, showing the raw result and how long it took. A failed call reports as a failure — it is a live call, not a simulation, so run it against a source you are comfortable touching.
 
 ## OpenAPI sources
 
