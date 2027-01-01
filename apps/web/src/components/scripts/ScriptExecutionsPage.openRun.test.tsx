@@ -1,12 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
+import '@/lib/i18n';
+import { choose, menuOf } from './runListKit';
 import ScriptExecutionsPage from './ScriptExecutionsPage';
 import { useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+// jsdom applies no CSS: with the phone cards each row would be there twice.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchWithAuthMock,
@@ -59,23 +63,25 @@ describe('Run again', () => {
     const answer = fetchWithAuthMock.getMockImplementation()!;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => (url === '/scripts/s1' ? json({}, 500) : answer(url, init)));
     await show();
-    await waitFor(() => expect(screen.queryByTestId('run-again-near')).toBeNull());
+    await screen.findByTestId('script-unread');
+    expect(menuOf('near')).toEqual([]);
   });
 
   it('is offered when it was read', async () => {
     await show();
-    expect(await screen.findByTestId('run-again-near')).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Run Script' });
+    expect(menuOf('near').map((entry) => entry.textContent)).toEqual(['Run again']);
   });
 });
 
 describe('the open run in the address', () => {
   it('is written when a run opens and goes when it closes', async () => {
     await show();
-    fireEvent.click(screen.getByTitle('View details'));
+    fireEvent.click(screen.getByRole('button', { name: /^View details/ }));
     expect(await screen.findByText('NEAR OUT')).toBeInTheDocument();
-    expect(window.location.hash).toBe('#run=near');
+    expect(window.location.hash).toBe('#size=50&run=near');
     fireEvent.click(screen.getByText('Close'));
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe('#size=50');
     expect(screen.queryByText('NEAR OUT')).toBeNull();
   });
 
@@ -119,7 +125,7 @@ describe('the open run in the address', () => {
 describe('starting runs from the list of runs', () => {
   it('opens the run dialog for the device of the row', async () => {
     await show();
-    fireEvent.click(screen.getByRole('button', { name: 'Run again on host-near' }));
+    await choose('near', 'Run again');
     expect(screen.getByTestId('run-dialog')).toHaveAttribute('data-devices', 'd1');
   });
 

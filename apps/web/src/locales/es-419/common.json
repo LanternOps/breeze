@@ -619,6 +619,8 @@
       "isNotEmpty": "no esta vacio",
       "isNull": "es nulo",
       "isNotNull": "no es nulo",
+      "isUnknown": "es desconocido",
+      "isKnown": "es conocido",
       "before": "antes de",
       "after": "después de",
       "between": "entre",
@@ -1420,29 +1422,23 @@
         "actions": {
           "pause": "Pausa",
           "resume": "Reanudar",
-          "syncNow": "Sincronizar ahora",
           "importCompanies": "Importar empresas"
         },
-        "connectionCount": "{{filtered}} de conexiones {{total}}",
         "empty": {
           "noConnections": "Conecte un proveedor PSA para probarlo e importar sus empresas.",
-          "noMatches": "Ninguna conexión coincide con su búsqueda o filtros.",
           "title": "No hay conexiones PSA configuradas"
-        },
-        "filters": {
-          "allStatuses": "Todos los estados",
-          "statusFilterLabel": "Estado de la conexión"
         },
         "headers": {
           "connection": "Conexión",
-          "lastSync": "Última sincronización",
           "provider": "Proveedor"
         },
-        "never": "Nunca",
+        "object": "conexiones PSA",
+        "cut": "Se muestran las primeras {{shown}} de {{total}} conexiones. La búsqueda y los filtros solo consideran estas.",
+        "sortCut": "La lista no contiene todas las conexiones, por lo que no se puede ordenar.",
+        "filterNotHere": "Esta lista solo se puede filtrar por un estado a la vez.",
         "searchPlaceholder": "Buscar conexiones",
         "status": {
-          "paused": "En pausa",
-          "syncing": "Sincronizando"
+          "paused": "En pausa"
         },
         "title": "Conexiones PSA",
         "allOrgs": "Todas las orgs",
@@ -1504,26 +1500,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "No hay entradas que coincidan con su búsqueda o filtros.",
           "noMatchesOnPage": "Ningún ticket de esta página coincide con su búsqueda. No se busca en los tickets de otras páginas.",
           "noTickets": "Aún no hay tickets de alertas. Activa la creación de tickets en la conexión vinculada de ConnectWise Manage.",
           "title": "Sin tickets de PSA"
-        },
-        "filters": {
-          "allStatuses": "Todos los estados",
-          "statusFilterLabel": "Estado del ticket"
         },
         "headers": {
           "linkedAlert": "Alerta vinculada",
           "ticket": "Ticket",
           "updated": "Actualizado"
         },
+        "sortNotHere": "Los tickets con los cambios más recientes aparecen primero. Esta lista todavía no se puede ordenar de otra manera.",
+        "filterNotHere": "Esta lista solo se puede filtrar por un estado a la vez.",
         "searchPlaceholder": "Buscar tickets",
         "searchPagePlaceholder": "Buscar en esta página",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} de {{shown}} tickets en esta página",
-        "ticketTotal_one": "{{count}} ticket en total",
-        "ticketTotal_other": "{{count}} tickets en total",
         "title": "Tickets de alertas",
         "unlinked": "Desvinculado",
         "notCreated": "No creado",
@@ -2216,7 +2207,6 @@
         "noEntries": "No hay entradas",
         "billable": "facturable",
         "rate": "Tasa",
-        "selectEntry": "Seleccionar la entrada {{entry}}",
         "selectDay": "Seleccionar todo del {{day}}",
         "selectWeek": "Seleccionar todas las entradas de la semana que se pueden aprobar",
         "selectRunning": "Este temporizador sigue en marcha. Detenlo para aprobar la entrada.",
@@ -2554,8 +2544,6 @@
         "serviceNamePlaceholder": "p. ej. Spooler",
         "rebootWarning": "Los dispositivos seleccionados se reinician de inmediato apenas se despache esta ejecución. Las sesiones activas terminan y se pierde el trabajo sin guardar.",
         "targetsHeading": "Dispositivos por remediar",
-        "selectAll": "Seleccionar todos",
-        "selectNone": "Borrar selección",
         "selectedCount": "{{selected}} de {{total}} dispositivos seleccionados",
         "noTargets": "Selecciona al menos un dispositivo para continuar.",
         "osIncompatibleNotice": "{{count}} dispositivos no pueden ejecutar este script y fueron excluidos. Solo admite {{os}}.",
@@ -3415,6 +3403,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Seleccionar todo",
       "selectPage": "Seleccionar todo en esta página",
       "selectRow": "Seleccionar {{name}}",
       "selectAllMatching": "Seleccionar las {{formatted}} coincidencias",

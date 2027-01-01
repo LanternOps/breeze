@@ -108,7 +108,7 @@ const namespaceDuplicateBaselines = {
     // 0 cognates.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Firewall" (column, filter)
+    'factsSecurity.json': 21, // #15690: 15 antivirus product names, 4 encryption products, "Firewall" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in pt-BR.
     'fleetDesign.json': 2,
@@ -153,12 +153,10 @@ const namespaceDuplicateBaselines = {
     'scriptSchedule.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
-    // +1: scriptProposalDetail.statusLabel — "Status" is the same cognate in
-    // pt-BR already accepted above for bulkOrgImport.preview.status.
     // +3 #5288: automationsPage.title and automationEditPage.breadcrumb.
     // automations are both "Jobs" (same loanword in pt-BR); tabs.webhooks is
     // "Webhooks" in both languages.
-    'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
+    'scripts.json': 63, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +3 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 155, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, Adware); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
     // First ceiling; W23 of #15677 lowers it to the real count.
@@ -329,7 +327,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 2, // #15690: the product name OneDrive and "No"
-    'factsSecurity.json': 18, // #15690: 15 antivirus product names, "Antivirus" (column, filter) and "No"
+    'factsSecurity.json': 22, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter) and "No"
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in es-419.
     'fleetDesign.json': 2,
@@ -448,7 +446,8 @@ const namespaceDuplicateBaselines = {
     'ai.json': 12, // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" and
     // waitReason "information" are identical cognates in fr-FR.
-    'aiOperator.json': 3,
+    // +1: phase.label — "Phase" is the same French word.
+    'aiOperator.json': 4,
     'alerts.json': 58,
     // +1: approvals charCount "{{count}}/{{max}}" is two interpolations and a
     // slash — no wording to translate. +3: operatorPlan groupM365/groupGoogle are
@@ -544,7 +543,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Antivirus" (column, filter)
+    'factsSecurity.json': 21, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +2 W04 (#5654): legacy.columns.script — "Script" — and legacy.columns.notes —
     // "Notes" — both spell identically in fr-FR.
@@ -691,7 +690,8 @@ const namespaceDuplicateBaselines = {
     'ai.json': 12, // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" and
     // waitReason "information" are identical cognates in fr-CA.
-    'aiOperator.json': 3,
+    // +1: phase.label — "Phase" is the same French word.
+    'aiOperator.json': 4,
     'alerts.json': 59,
     // +1: approvals charCount "{{count}}/{{max}}" is two interpolations and a
     // slash — no wording to translate. +3: operatorPlan groupM365/groupGoogle are
@@ -781,7 +781,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Antivirus" (column, filter)
+    'factsSecurity.json': 21, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +2 W04 (#5654): legacy.columns.script — "Script" — and legacy.columns.notes —
     // "Notes" — both spell identically in fr-CA.
@@ -924,7 +924,8 @@ const namespaceDuplicateBaselines = {
     'ai.json': 9, // +3 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +4 W07 (#5212, AI Operator task detail): originKind "ticket"/"sweep"/
     // "chat" and waitReason "information" are identical cognates in de-DE.
-    'aiOperator.json': 4,
+    // +1: phase.label — "Phase" is the same German word.
+    'aiOperator.json': 5,
     'alerts.json': 46,
     // +1: approvals charCount "{{count}}/{{max}}" is two interpolations and a
     // slash — no wording to translate. +3: operatorPlan groupM365/groupGoogle are
@@ -1033,7 +1034,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 19, // #15690: 15 antivirus product names, "Antivirus" and "Firewall" (column, filter)
+    'factsSecurity.json': 23, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" and "Firewall" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     'fleetDesign.json': 1,
     // Flows (#5218): 'Name', 'Status', 'Webhook' and 'Version {{version}}' are spelled identically in German.
@@ -1071,11 +1072,9 @@ const namespaceDuplicateBaselines = {
     'scriptSchedule.json': 0,
     // +1: automationRunHistory.scriptOutput.stderr — a stream name, not
     // wording; intentionally identical in every catalog (#3162).
-    // +1: scriptProposalDetail.statusLabel — "Status" is the standard
-    // loanword in this locale, same as the German "Status" used elsewhere.
     // +1 #5288: automationsPage.tabs.webhooks — "Webhooks" is the same word
     // in de-DE.
-    'scripts.json': 59, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
+    'scripts.json': 58, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +1 #6263 W01: securityScansPage.scansTab — "Scans" is the standard
     // German loanword in this locale, same root cause as "Status" above.
     // +4 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
@@ -1231,7 +1230,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 2, // #15690: the product name OneDrive and "No"
-    'factsSecurity.json': 20, // #15690: 15 antivirus product names, "Antivirus" and "Firewall" (column, filter) and "No"
+    'factsSecurity.json': 24, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" and "Firewall" (column, filter) and "No"
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in it-IT.
     'fleetDesign.json': 2,
@@ -1404,7 +1403,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 15, // #15690: 15 antivirus product names
+    'factsSecurity.json': 19, // #15690: 15 antivirus product names, 4 encryption products
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     'fleetDesign.json': 1,
     // Flows (#5218): 'Webhook' is the untranslated industry loanword.

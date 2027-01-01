@@ -46,8 +46,7 @@
       "agentsFailed": "The agents could not be read, so this filter is not complete."
     },
     "detail": {
-      "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
-      "pageTitle": "{{agent}} · {{started}} · Run | Breeze RMM",
+      "object": "agent run",
       "header": {
         "title": "{{agent}} run",
         "startedLabel": "Started",
@@ -3593,11 +3592,8 @@
       "detail": {
         "title": "Run detail",
         "back": "Back to runs",
-        "notFound": "Run not found.",
-        "loading": "Loading run…",
         "errors": {
-          "load": "Could not load this run.",
-          "notFound": "Run not found."
+          "load": "Could not load this run."
         },
         "labels": {
           "agent": "Agent",

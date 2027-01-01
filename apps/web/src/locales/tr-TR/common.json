@@ -619,6 +619,8 @@
       "isNotEmpty": "boş değil",
       "isNull": "null",
       "isNotNull": "null değil",
+      "isUnknown": "bilinmiyor",
+      "isKnown": "biliniyor",
       "before": "öncesi",
       "after": "sonrası",
       "between": "arasında",
@@ -1420,29 +1422,23 @@
         "actions": {
           "pause": "Duraklat",
           "resume": "Devam Et",
-          "syncNow": "Şimdi senkronize et",
           "importCompanies": "İthalat şirketleri"
         },
-        "connectionCount": "{{filtered}} / {{total}} bağlantı",
         "empty": {
           "noConnections": "Bir PSA sağlayıcısını test etmek ve şirketlerini içe aktarmak için bağlayın.",
-          "noMatches": "Aramanızla veya filtrelerinizle eşleşen bağlantı yok.",
           "title": "Yapılandırılmış PSA bağlantısı yok"
-        },
-        "filters": {
-          "allStatuses": "Tüm durumlar",
-          "statusFilterLabel": "Bağlantı durumu"
         },
         "headers": {
           "connection": "Bağlantı",
-          "lastSync": "Son Senkronizasyon",
           "provider": "Sağlayıcı"
         },
-        "never": "Hiçbir zaman",
+        "object": "PSA bağlantısı",
+        "cut": "{{total}} bağlantıdan ilk {{shown}} tanesi gösteriliyor. Arama ve filtreler yalnızca bunlara bakar.",
+        "sortCut": "Liste tüm bağlantıları içermediği için sıralanamaz.",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir.",
         "searchPlaceholder": "Bağlantıları arayın",
         "status": {
-          "paused": "Duraklatıldı",
-          "syncing": "Senkronizasyon"
+          "paused": "Duraklatıldı"
         },
         "title": "PSA Bağlantıları",
         "allOrgs": "Tüm kuruluşlar",
@@ -1504,26 +1500,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Aramanızla veya filtrelerinizle eşleşen bilet yok.",
           "noMatchesOnPage": "Bu sayfada aramanızla eşleşen bilet yok. Diğer sayfalardaki biletler aranmaz.",
           "noTickets": "Henüz uyarı bileti yok. Başlamak için bağlı ConnectWise Manage bağlantısında uyarı biletlerini etkinleştirin.",
           "title": "PSA bileti yok"
-        },
-        "filters": {
-          "allStatuses": "Tüm durumlar",
-          "statusFilterLabel": "Bilet durumu"
         },
         "headers": {
           "linkedAlert": "Bağlantılı Uyarı",
           "ticket": "Bilet",
           "updated": "Güncellendi"
         },
+        "sortNotHere": "En son değişen biletler önce gelir. Bu liste henüz başka bir sıraya konulamaz.",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir.",
         "searchPlaceholder": "Bilet arayın",
         "searchPagePlaceholder": "Bu sayfada arayın",
         "ticketCount": "{{filtered}} / {{total}} bilet",
         "ticketCountOnPage": "Bu sayfadaki {{shown}} biletten {{filtered}} tanesi",
-        "ticketTotal_one": "{{count}} bilet",
-        "ticketTotal_other": "{{count}} bilet",
         "title": "Uyarı biletleri",
         "unlinked": "Bağlantı kaldırıldı",
         "notCreated": "Oluşturulmadı",
@@ -2216,7 +2207,6 @@
         "noEntries": "Giriş yok",
         "billable": "Faturalandırılabilir",
         "rate": "Oranı",
-        "selectEntry": "Girişi seçin: {{entry}}",
         "selectDay": "{{day}} gününün tümünü seç",
         "selectWeek": "Haftanın onaylanabilecek tüm girişlerini seç",
         "selectRunning": "Bu zamanlayıcı hâlâ çalışıyor. Girişi onaylamak için durdurun.",
@@ -2554,8 +2544,6 @@
         "serviceNamePlaceholder": "ör. Biriktirici",
         "rebootWarning": "Seçilen cihazlar, bu çalıştırma gönderildiğinde hemen yeniden başlatılır. Etkin oturumlar sona erer ve kaydedilmeyen çalışmalar kaybolur.",
         "targetsHeading": "Düzeltilecek cihazlar",
-        "selectAll": "Tümünü seç",
-        "selectNone": "Seçimi temizle",
         "selectedCount": "{{selected}} / {{total}} cihaz seçildi",
         "noTargets": "Devam etmek için en az bir cihaz seçin.",
         "osIncompatibleNotice": "{{count}} cihazlar bu komut dosyasını çalıştıramaz ve hariç tutuldu. Yalnızca {{os}}'yi destekler.",
@@ -3415,6 +3403,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Tümünü seç",
       "selectPage": "Bu sayfadaki tümünü seç",
       "selectRow": "{{name}} öğesini seç",
       "selectAllMatching": "Eşleşen {{formatted}} satırın tümünü seç",

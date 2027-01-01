@@ -451,13 +451,11 @@
     "title": "Aufträge",
     "description": "Geplante, manuelle, Webhook- und ereignisgesteuerte Aufträge.",
     "actions": {
-      "new": "Neuer Auftrag",
-      "deleting": "Löschen..."
+      "new": "Neuer Auftrag"
     },
     "deleteDialog": {
       "title": "Auftrag löschen",
-      "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "confirmSuffix": "Diese Aktion kann nicht rückgängig gemacht werden."
+      "message": "„{{name}}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden."
     },
     "tabs": {
       "ariaLabel": "Auftragstypen",
@@ -536,17 +534,20 @@
       "queued": "Das Skript wartet auf die Übermittlung an das Gerät",
       "queuedAwaitingPickup": "Noch keine aktive Agent-Sitzung hat dies abgeholt. Das Skript wird zugestellt, sobald sich der Agent des Geräts das nächste Mal meldet.",
       "deviceOffline": "Das Gerät ist offline. Das Skript wird zugestellt, sobald es wieder verbunden ist.",
+      "notPickedUp": "Das Gerät hat diese Ausführung nicht rechtzeitig abgeholt.",
       "cancelling": "Abbruch angefordert – warte auf Bestätigung durch das Gerät.",
       "cancelled": "Das Skript wurde auf dem Gerät gestoppt",
       "cancelledBeforeDelivery": "Abgebrochen, bevor es das Gerät erreicht hat – es wurde nichts ausgeführt"
     },
     "fields": {
       "startedAt": "Begonnen um",
+      "requestedAt": "Angefordert am",
       "duration": "Dauer",
       "durationNotRun": "Nicht ausgeführt",
       "exitCode": "Exit-Code",
       "completedAt": "Abgeschlossen am",
-      "runAs": "Ausführungskontext"
+      "runAs": "Ausführungskontext",
+      "parameters": "Parameter"
     },
     "status": {
       "running": "Wird ausgeführt...",
@@ -599,22 +600,25 @@
     "headers": {
       "script": "Skript",
       "started": "Begonnen",
+      "completed": "Abgeschlossen",
       "duration": "Dauer",
-      "exitCode": "Exit-Code"
+      "exitCode": "Exit-Code",
+      "lastOutput": "Letzte Ausgabe"
     },
     "empty": "Keine Ausführungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "noneYet": "Dieses Skript wurde noch nicht ausgeführt.",
+    "object": "Skriptausführungen",
     "requested": "Angefordert {{time}}",
+    "expires": "Läuft {{when}} ab",
     "pageOnly": {
       "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
       "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
     },
     "actions": {
       "viewDetails": "Details anzeigen",
-      "runAgainOn": "Auf {{device}} erneut ausführen",
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
-      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort.",
       "confirmStopOnDevice": "Sie sind dabei, {{script}} auf {{device}} zu stoppen.",
       "stopRules": "Eine Ausführung, die das Gerät noch nicht erhalten hat, wird nicht gestartet. Andernfalls bittet Breeze das Gerät, sie zu stoppen; das kann einige Sekunden dauern. Ein Gerät, das offline ist, wird gefragt, wenn es innerhalb von 2 Stunden wieder online ist. „Sofort stoppen“ überspringt die Karenzzeit: Das Gerät beendet den Prozess, sobald es die Anforderung erhält."
     },
@@ -627,10 +631,11 @@
       "title_one": "{{count}} Ausführung stoppen?",
       "title_other": "{{count}} Ausführungen stoppen?",
       "message": "Sie sind dabei, {{script}} auf diesen Geräten zu stoppen.",
+      "messageOnDevice": "Sie sind dabei, diese Skripte auf {{device}} zu stoppen.",
       "states": "Laufend: {{running}}. Wartet auf das Gerät: {{waiting}}. Gerät offline: {{offline}}.",
       "hasEnded": "Diese Ausführung ist beendet.",
-      "noneOpen": "Auf dieser Seite kann keine Ausführung mehr gestoppt werden.",
       "result": "{{script}} stoppen: {{result}}",
+      "resultOnDevice": "Ausführungen auf {{device}} stoppen: {{result}}",
       "asked_one": "Stopp für {{count}} Ausführung angefordert.",
       "asked_other": "Stopp für {{count}} Ausführungen angefordert.",
       "stopped_one": "{{count}} gestoppt.",
@@ -720,7 +725,7 @@
     },
     "deleteDialog": {
       "title": "Kategorie löschen",
-      "description": "Dadurch werden die Kategorie und ihre Unterkategorien entfernt. Skripte bleiben bestehen, werden aber nicht kategorisiert."
+      "message": "„{{name}}“ und die Unterkategorien löschen? Die Skripte bleiben bestehen, haben dann aber keine Kategorie mehr."
     },
     "status": {
       "active": "Aktiv",
@@ -941,11 +946,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
-      "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
       "openRun": "Die Ausführung aus diesem Link konnte nicht geöffnet werden.",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
-    "loading": "Ausführungen werden geladen...",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
       "runScript": "Skript ausführen"
@@ -1266,8 +1269,7 @@
     "bulkDescription": "Wählen Sie Skripte und dann die anzuwendenden Tags aus.",
     "deleteDialog": {
       "title": "Tag löschen",
-      "confirmPrefix": "Löschen:",
-      "confirmSuffix": "Etikett? Dadurch wird es aus allen Skripten entfernt."
+      "message": "Das Tag „{{name}}“ löschen? Es wird aus allen Skripten entfernt."
     }
   },
   "scriptTemplateGallery": {
@@ -1370,8 +1372,6 @@
     "importButton": "Bundle importieren",
     "exportTitle": "Skript-Bundle exportieren",
     "exportDescription": "Skripte auswählen, um sie als portables JSON-Bundle herunterzuladen.",
-    "selectAll": "Alle auswählen",
-    "clearSelection": "Auswahl aufheben",
     "exportSelected": "{{count}} ausgewählte exportieren",
     "exportEmpty": "Keine Skripte zum Exportieren verfügbar.",
     "incomplete": "Diese Liste ist nicht vollständig: Sie zeigt {{shown}} Skripte, und es gibt weitere. „Alle auswählen“ umfasst nur die angezeigten Skripte.",
@@ -1469,12 +1469,10 @@
     "evidenceErased": "Prüfnachweis gelöscht"
   },
   "scriptProposalDetail": {
-    "loading": "Wird geladen …",
     "loadError": "Dieser Vorschlag konnte nicht geladen werden.",
     "object": "Skriptvorschlag",
     "pageName": "Skriptvorschlag",
     "evidenceErased": "Die Prüfnachweise dieses Vorschlags wurden gelöscht (die Quellorganisation wurde zusammengeführt oder die Aufbewahrungsfrist ist abgelaufen). Die daraus resultierende Skriptausführung ist weiterhin im Geräteverlauf sichtbar.",
-    "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
     "savedScript": "In der Bibliothek gespeichert",

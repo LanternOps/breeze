@@ -619,6 +619,8 @@
       "isNotEmpty": "ist nicht leer",
       "isNull": "ist null",
       "isNotNull": "ist nicht null",
+      "isUnknown": "ist unbekannt",
+      "isKnown": "ist bekannt",
       "before": "vor",
       "after": "nach",
       "between": "zwischen",
@@ -1420,29 +1422,23 @@
         "actions": {
           "pause": "Pausieren",
           "resume": "Fortsetzen",
-          "syncNow": "Jetzt synchronisieren",
           "importCompanies": "Firmen importieren"
         },
-        "connectionCount": "{{filtered}} von {{total}} Verbindungen",
         "empty": {
           "noConnections": "Verbinden Sie einen PSA-Anbieter, um ihn zu testen und seine Unternehmen zu importieren.",
-          "noMatches": "Keine Verbindungen entsprechen Ihrer Suche oder den Filtern.",
           "title": "Keine PSA-Verbindungen konfiguriert"
-        },
-        "filters": {
-          "allStatuses": "Alle Status",
-          "statusFilterLabel": "Verbindungsstatus"
         },
         "headers": {
           "connection": "Verbindung",
-          "lastSync": "Letzte Synchronisierung",
           "provider": "Anbieter"
         },
-        "never": "Nie",
+        "object": "PSA-Verbindungen",
+        "cut": "Es werden die ersten {{shown}} von {{total}} Verbindungen angezeigt. Suche und Filter berücksichtigen nur diese.",
+        "sortCut": "Die Liste enthält nicht alle Verbindungen und kann deshalb nicht sortiert werden.",
+        "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
         "searchPlaceholder": "Verbindungen suchen",
         "status": {
-          "paused": "Pausiert",
-          "syncing": "Wird synchronisiert"
+          "paused": "Pausiert"
         },
         "title": "PSA-Verbindungen",
         "allOrgs": "Alle Orgs",
@@ -1504,26 +1500,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Keine Tickets entsprechen Ihrer Suche oder den Filtern.",
           "noMatchesOnPage": "Kein Ticket auf dieser Seite entspricht Ihrer Suche. Tickets auf anderen Seiten werden nicht durchsucht.",
           "noTickets": "Noch keine Alarmtickets. Aktivieren Sie Alarmtickets für die zugeordnete ConnectWise-Manage-Verbindung.",
           "title": "Keine PSA-Tickets"
-        },
-        "filters": {
-          "allStatuses": "Alle Status",
-          "statusFilterLabel": "Ticketstatus"
         },
         "headers": {
           "linkedAlert": "Verknüpfte Warnmeldung",
           "ticket": "Ticket",
           "updated": "Aktualisiert"
         },
+        "sortNotHere": "Die zuletzt geänderten Tickets stehen zuerst. Eine andere Reihenfolge ist für diese Liste noch nicht möglich.",
+        "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
         "searchPlaceholder": "Tickets suchen",
         "searchPagePlaceholder": "Diese Seite durchsuchen",
         "ticketCount": "{{filtered}} von {{total}} Tickets",
         "ticketCountOnPage": "{{filtered}} von {{shown}} Tickets auf dieser Seite",
-        "ticketTotal_one": "{{count}} Ticket",
-        "ticketTotal_other": "{{count}} Tickets",
         "title": "Alarmtickets",
         "unlinked": "Nicht verknüpft",
         "notCreated": "Nicht erstellt",
@@ -2216,7 +2207,6 @@
         "noEntries": "Keine Einträge",
         "billable": "Abrechnungsfähig",
         "rate": "Bewerten",
-        "selectEntry": "Eintrag {{entry}} auswählen",
         "selectDay": "Alle vom {{day}} auswählen",
         "selectWeek": "Alle Einträge der Woche auswählen, die genehmigt werden können",
         "selectRunning": "Dieser Timer läuft noch. Stoppen Sie ihn, um den Eintrag zu genehmigen.",
@@ -2554,8 +2544,6 @@
         "serviceNamePlaceholder": "z. B. Spooler",
         "rebootWarning": "Die ausgewählten Geräte starten sofort neu, sobald dieser Lauf versendet wird. Aktive Sitzungen enden und nicht gespeicherte Arbeit geht verloren.",
         "targetsHeading": "Zu behebende Geräte",
-        "selectAll": "Alle auswählen",
-        "selectNone": "Auswahl aufheben",
         "selectedCount": "{{selected}} von {{total}} Geräten ausgewählt",
         "noTargets": "Wählen Sie mindestens ein Gerät aus, um fortzufahren.",
         "osIncompatibleNotice": "{{count}} Geräte können dieses Skript nicht ausführen und wurden ausgeschlossen. Es unterstützt nur {{os}}.",
@@ -3415,6 +3403,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Alle auswählen",
       "selectPage": "Alle auf dieser Seite auswählen",
       "selectRow": "{{name}} auswählen",
       "selectAllMatching": "Alle {{formatted}} Treffer auswählen",

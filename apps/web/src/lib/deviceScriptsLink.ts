@@ -30,6 +30,9 @@ export type ScriptsView = 'latest' | 'all';
 
 const VIEW_SEGMENT_PREFIX = 'view=';
 
+/** The tab and its selection end where the keys of a list begin: `#scripts/view=all&peers.page=2`. */
+const beforeKeys = (segment: string): string => segment.split('&', 1)[0]!;
+
 /** `#scripts/view=latest|all`. Execution ids are UUIDs, so `view=` cannot collide. */
 export function deviceScriptsViewHash(view: ScriptsView): string {
   return `scripts/${VIEW_SEGMENT_PREFIX}${view}`;
@@ -39,7 +42,7 @@ export function deviceScriptsViewHash(view: ScriptsView): string {
 export function scriptsViewFromHash(hash: string): ScriptsView | undefined {
   const [tab, segment] = hash.split('/');
   if (tab !== 'scripts' || !segment?.startsWith(VIEW_SEGMENT_PREFIX)) return undefined;
-  const value = segment.slice(VIEW_SEGMENT_PREFIX.length);
+  const value = beforeKeys(segment).slice(VIEW_SEGMENT_PREFIX.length);
   return value === 'latest' || value === 'all' ? value : undefined;
 }
 
@@ -60,7 +63,7 @@ export function decodeScriptExecutionId(rawSegment: string | undefined): string 
   // #7413 — `view=…` is the Scripts-tab view toggle, never an execution id.
   if (rawSegment.startsWith(VIEW_SEGMENT_PREFIX)) return undefined;
   try {
-    return decodeURIComponent(rawSegment);
+    return decodeURIComponent(beforeKeys(rawSegment)) || undefined;
   } catch {
     return undefined;
   }

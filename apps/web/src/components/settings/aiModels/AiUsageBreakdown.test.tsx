@@ -173,7 +173,7 @@ describe('AiUsageBreakdown quality view (W11)', () => {
     fetchWithAuth.mockResolvedValue(jsonRes(quality('model', [{ ...QT, key: OFF, label: 'Sonnet 5.5', connectionName: null }])));
     render(<AiUsageBreakdown orgId={null} />);
     const cell = await screen.findByTestId(`ai-quality-failover-${OFF}`);
-    expect(cell.textContent).toBe('—');
+    expect(cell.textContent).toBe('—Not reported (Not recorded on this server yet)');
     expect(cell.querySelector('[title]')!.getAttribute('title')).toBe('Not recorded on this server yet');
     expect(screen.getByTestId(`ai-quality-flag-${OFF}`).textContent).toMatch(/33\.3%.*2 flagged automatically/);
     expect(screen.getByTestId(`ai-quality-turns-${OFF}`).textContent).toMatch(/4.*2 resolved/);

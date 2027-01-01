@@ -129,17 +129,26 @@ describe('NetworkDeviceDetailPage accessibility', () => {
     await waitFor(() => expect(document.activeElement).toBe(panel));
   });
 
-  it('gives every em-dash placeholder an accessible unknown label', async () => {
+  /** The shared mark hides its dash and says the reason beside it; older ones label the dash. */
+  const expectWordsFor = (dash: HTMLElement) => {
+    if (dash.getAttribute('aria-hidden') === 'true') {
+      expect(dash.nextElementSibling?.textContent).toMatch(/^Not (reported|applicable)/);
+    } else {
+      expect(dash.closest('[aria-label]')).not.toBeNull();
+    }
+  };
+
+  it('puts words to hear beside every em-dash placeholder', async () => {
     await renderLoaded({ model: null, osFingerprint: null, macAddress: null });
     for (const dash of screen.getAllByText('—')) {
-      expect(dash.closest('[aria-label]')).not.toBeNull();
+      expectWordsFor(dash);
     }
   });
 
-  it('labels missing timestamps and empty SNMP values as unknown', async () => {
+  it('puts words to hear beside missing timestamps and empty SNMP values', async () => {
     await renderLoaded({ firstSeenAt: null, snmpData: { sysName: '' } });
     for (const dash of screen.getAllByText('—')) {
-      expect(dash.closest('[aria-label]')).not.toBeNull();
+      expectWordsFor(dash);
     }
     openMonitoringTab();
     expect(screen.getByRole('tabpanel', { name: 'Monitoring' })).toBeTruthy();

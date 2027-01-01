@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ThirdPartyCatalog from './ThirdPartyCatalog';
@@ -76,6 +76,7 @@ const sampleItems = [
 describe('ThirdPartyCatalog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, '', '/admin/third-party-catalog');
     fetchMock.mockResolvedValue(makeJsonResponse({ items: sampleItems, total: sampleItems.length }));
   });
 
@@ -119,15 +120,15 @@ describe('ThirdPartyCatalog', () => {
   });
 
   it('Refresh clears the message of an action that failed', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('121.0');
     render(<ThirdPartyCatalog />);
     await screen.findByTestId('catalog-row-1');
     fetchMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
-    fireEvent.click(screen.getByTestId('catalog-row-1-delete'));
-    await screen.findByText('Failed to delete entry');
+    fireEvent.click(screen.getByTestId('catalog-row-1-retest'));
+    await screen.findByText('Failed to queue test (500)');
     fireEvent.click(screen.getByTestId('catalog-refresh'));
-    await waitFor(() => expect(screen.queryByText('Failed to delete entry')).toBeNull());
-    confirmSpy.mockRestore();
+    await waitFor(() => expect(screen.queryByText('Failed to queue test (500)')).toBeNull());
+    promptSpy.mockRestore();
   });
 
   it('a read that takes longer than the poll of a running test still lands', async () => {
@@ -216,6 +217,42 @@ describe('ThirdPartyCatalog', () => {
     await waitFor(() => {
       expect(screen.getByTestId('catalog-total').textContent).toBe(String(sampleItems.length));
     });
+  });
+
+  it('the search and the filter stand in the address', async () => {
+    render(<ThirdPartyCatalog />);
+    await screen.findByTestId('catalog-row-1');
+    expect(screen.getByRole('textbox', { name: /Search by name, vendor, or winget ID/ })).toBe(screen.getByTestId('catalog-search'));
+    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'firefox' } });
+    await waitFor(() => expect(window.location.hash).toContain('q=firefox'));
+    fireEvent.click(screen.getByTestId('catalog-filter-tested'));
+    await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/third-party-catalog?limit=500&search=firefox&breezeTested=true'));
+    const address = window.location.hash;
+
+    // The same address, opened anew, asks for the same entries at once and for no others.
+    cleanup();
+    fetchMock.mockClear();
+    window.history.replaceState(null, '', `/admin/third-party-catalog${address}`);
+    render(<ThirdPartyCatalog />);
+    await screen.findByTestId('catalog-row-1');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/third-party-catalog?limit=500&search=firefox&breezeTested=true']);
+    expect(screen.getByTestId('catalog-search')).toHaveValue('firefox');
+    expect(screen.getByTestId('catalog-filter-tested')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a filter in the address that the list cannot be asked for loads nothing and can be cleared', async () => {
+    window.history.replaceState(null, '', '/admin/third-party-catalog#filters=broken');
+    render(<ThirdPartyCatalog />);
+    await screen.findByTestId('catalog-held');
+    fireEvent.click(screen.getByTestId('catalog-add-button'));
+    for (const field of ['packageId', 'vendor', 'friendlyName']) fireEvent.change(screen.getByTestId(`catalog-editor-${field}`), { target: { value: 'New' } });
+    fireEvent.click(screen.getByTestId('catalog-editor-submit'));
+    await waitFor(() => expect(screen.queryByTestId('catalog-editor-modal')).toBeNull());
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/third-party-catalog']);
+    fetchMock.mockClear();
+    fireEvent.click(screen.getByTestId('catalog-held-clear'));
+    await screen.findByTestId('catalog-row-1');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/third-party-catalog?limit=500']);
   });
 
   it('refetches with search query when search input changes', async () => {
@@ -368,7 +405,6 @@ describe('ThirdPartyCatalog', () => {
   });
 
   it('DELETEs entry after confirmation', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
       const method = (init as RequestInit | undefined)?.method ?? 'GET';
@@ -382,6 +418,7 @@ describe('ThirdPartyCatalog', () => {
     await screen.findByText('Mozilla Firefox');
 
     fireEvent.click(screen.getByTestId('catalog-row-1-delete'));
+    fireEvent.click(await screen.findByTestId('catalog-delete-confirm'));
 
     await waitFor(() => {
       const deleteCall = fetchMock.mock.calls.find(([url, init]) =>
@@ -389,8 +426,6 @@ describe('ThirdPartyCatalog', () => {
       );
       expect(deleteCall).toBeDefined();
     });
-
-    confirmSpy.mockRestore();
   });
 
   it('renders a platform-admin permission state on any 403 (#721 Case 1)', async () => {

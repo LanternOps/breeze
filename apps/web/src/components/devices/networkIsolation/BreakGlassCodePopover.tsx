@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
 import ReleaseTokenTab from './ReleaseTokenTab';
 import '../../../lib/i18n';
 
@@ -64,12 +65,24 @@ export default function BreakGlassCodePopover({ deviceId, isolationId, generatio
       <p className="text-xs text-muted-foreground">{t('networkIsolation.codeValidUntil', { date: formatDateTime(codes.currentValidUntil) })}</p>
     </div>}
   </>;
+  // An incident shows one strip per isolated device: their ids must differ.
+  const idPrefix = `isolation-tab-${isolationId}-`;
   if (!releaseTokenAvailable) return <div className="relative text-sm">{codeView}</div>;
   return <div className="relative space-y-2 text-sm">
-    <div role="tablist" className="flex gap-1">
-      <button type="button" role="tab" data-testid="isolation-tab-code" aria-selected={tab === 'code'} onClick={() => setTab('code')} className={`rounded-md border px-3 py-1 text-xs ${tab === 'code' ? 'bg-muted font-medium' : 'hover:bg-muted'}`}>{t('networkIsolation.tabCode')}</button>
-      <button type="button" role="tab" data-testid="isolation-tab-token" aria-selected={tab === 'token'} onClick={() => setTab('token')} className={`rounded-md border px-3 py-1 text-xs ${tab === 'token' ? 'bg-muted font-medium' : 'hover:bg-muted'}`}>{t('networkIsolation.tabToken')}</button>
+    {/* As wide as its tabs, so it scrolls: a strip that folds by width would fold itself. */}
+    <OverflowTabs
+      tabs={[
+        { id: 'code', label: t('networkIsolation.tabCode'), icon: null, testId: 'isolation-tab-code' },
+        { id: 'token', label: t('networkIsolation.tabToken'), icon: null, testId: 'isolation-tab-token' },
+      ]}
+      activeTab={tab}
+      onTabChange={(id) => setTab(id === 'token' ? 'token' : 'code')}
+      testIdPrefix={idPrefix}
+      alwaysScroll
+      ariaLabel={t('networkIsolation.heading')}
+    />
+    <div role="tabpanel" id={overflowPanelId(tab, idPrefix)} aria-labelledby={overflowTabId(tab, idPrefix)}>
+      {tab === 'code' ? codeView : tokenTab}
     </div>
-    {tab === 'code' ? <div>{codeView}</div> : tokenTab}
   </div>;
 }

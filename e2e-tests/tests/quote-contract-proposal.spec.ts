@@ -327,7 +327,7 @@ test.describe('quote + contract proposal lifecycle', () => {
 
     // The list searches on the server after a pause in typing, so wait for the
     // row itself and not for whatever the list showed before.
-    const contractLink = page.locator('[data-testid^="contract-row-link-"]').filter({ hasText: quoteTitle }).first();
+    const contractLink = page.locator('[data-testid^="contract-row-link-"]:visible').filter({ hasText: quoteTitle }).first();
     await expect(contractLink).toBeVisible({ timeout: 20_000 });
     const contractHref = await contractLink.getAttribute('href');
     expect(contractHref).not.toBeNull();

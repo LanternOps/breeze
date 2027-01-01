@@ -37,6 +37,12 @@ import {
   type Pax8MappingSummary,
 } from "./matching/pax8Suggestions";
 import { waitForSyncCompletion } from "./pax8SyncPoll";
+import {
+  Pax8DisconnectButton,
+  Pax8DisconnectedNotice,
+  type Pax8Kept,
+  type Pax8KeptSoFar,
+} from "./Pax8Disconnect";
 
 // ── Types mirrored from apps/api/src/routes/pax8.ts ────────────────────────
 interface Pax8Integration {
@@ -112,6 +118,10 @@ export default function Pax8Integration() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [integration, setIntegration] = useState<Pax8Integration | null>(null);
+  // Set while Pax8 is disconnected but was connected before.
+  const [kept, setKept] = useState<Pax8KeptSoFar | null>(null);
+  // Counts what this page did to the connection: a read from before is dropped.
+  const connectionRef = useRef(0);
 
   // Config form
   const [name, setName] = useState("Pax8");
@@ -129,6 +139,7 @@ export default function Pax8Integration() {
 
   // Companies + subscriptions
   const [companies, setCompanies] = useState<Pax8Company[]>([]);
+  const [companiesRead, setCompaniesRead] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Pax8Subscription[]>([]);
   const [subsSearch, setSubsSearch] = useState("");
   const [subsLoading, setSubsLoading] = useState(false);
@@ -167,6 +178,7 @@ export default function Pax8Integration() {
       (clientId.trim().length > 0 && clientSecret.trim().length > 0));
 
   const fetchIntegration = useCallback(async () => {
+    const connection = connectionRef.current;
     const res = await fetchWithAuth("/pax8/integration");
     if (res.status === 401) {
       UNAUTHORIZED();
@@ -181,9 +193,13 @@ export default function Pax8Integration() {
         }),
       );
     }
-    const data = (json as { data: Pax8Integration | null }).data;
+    if (connection !== connectionRef.current) return null;
+    const { data, disconnected } = json as { data: Pax8Integration | null; disconnected?: Pax8Kept };
     setIntegration(data);
+    setKept(data ? null : (disconnected ?? null));
     if (data) setName(data.name);
+    // The form goes on with the name from before, unless another was typed.
+    else if (disconnected) setName((typed) => (typed === "Pax8" ? disconnected.name : typed));
     return data;
   }, []);
 
@@ -238,12 +254,15 @@ export default function Pax8Integration() {
   }, [subsSearch, loadSubscriptions]);
 
   const fetchCompaniesAndSubs = useCallback(async () => {
+    const connection = connectionRef.current;
     const [companiesRes] = await Promise.all([
       fetchWithAuth("/pax8/companies"),
       loadSubscriptions(),
     ]);
     const companiesJson = await companiesRes.json().catch(() => ({}));
     let loadedCompanies: Pax8Company[] | null = null;
+    if (connection !== connectionRef.current) return loadedCompanies;
+    setCompaniesRead(companiesRes.ok);
     if (companiesRes.ok) {
       const body = companiesJson as {
         data?: Pax8Company[];
@@ -331,7 +350,9 @@ export default function Pax8Integration() {
           : t("pax8Integration.integrationConnected"),
         onUnauthorized: UNAUTHORIZED,
       });
+      connectionRef.current += 1;
       setIntegration(result);
+      setKept(null);
       setName(result.name);
       setClientId("");
       setClientSecret("");
@@ -445,6 +466,53 @@ export default function Pax8Integration() {
       if (!controller.signal.aborted) setSyncing(false);
     }
   }, [integration, companies, fetchIntegration, fetchCompaniesAndSubs]);
+
+  const mappedCustomers = useMemo(
+    () => (companiesRead
+      ? new Set(companies.flatMap((c) => (c.mappedOrgId && !c.ignored ? [c.mappedOrgId] : []))).size
+      : null),
+    [companies, companiesRead],
+  );
+
+  /** Back to the form to connect. What was typed stays; what belongs to the connection goes. */
+  const handleDisconnected = useCallback(() => {
+    connectionRef.current += 1;
+    subsSeq.current += 1;
+    syncAbortRef.current?.abort();
+    syncAbortRef.current = null;
+    setSyncing(false);
+    setNewSinceSync(0);
+    setTestResult(null);
+    setLoadError(null);
+    setReviewOpen(false);
+    setLinkingSub(null);
+    setIntegration(null);
+    setCompanies([]);
+    setCompaniesRead(false);
+    setSummary(null);
+    setSubscriptions([]);
+    setSubsAnswer(null);
+    setSubsError(null);
+    setSubsLoading(false);
+    setSubsSearch("");
+    subsQueryRef.current = { page: 1, search: "" };
+    subsShownRef.current = null;
+    setKept({ mappedOrganizations: mappedCustomers, linkedSubscriptions: null });
+    // The server's own numbers; without them the note stays as it is.
+    fetchIntegration().catch((err) => console.warn("[pax8] could not read what was kept:", err));
+  }, [mappedCustomers, fetchIntegration]);
+
+  /** The answer to a disconnect got lost: shows it if it happened, else leaves the page alone. */
+  const checkDisconnected = useCallback(async () => {
+    try {
+      const res = await fetchWithAuth("/pax8/integration");
+      if (!res.ok) return;
+      const json = (await res.json()) as { data?: Pax8Integration | null };
+      if (json.data === null) handleDisconnected();
+    } catch {
+      // Still no answer. The failed disconnect was already reported.
+    }
+  }, [handleDisconnected]);
 
   const mapCompany = useCallback(
     async (
@@ -766,6 +834,7 @@ export default function Pax8Integration() {
         <p className="mb-4 text-sm text-muted-foreground">
           {t("pax8Integration.enterYourPax8OAuthClientCredentialsSecretsAre")}
         </p>
+        {!isConfigured && kept && <Pax8DisconnectedNotice kept={kept} />}
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
@@ -932,6 +1001,12 @@ export default function Pax8Integration() {
                 )}
                 {t("pax8Integration.syncNow")}
               </button>
+              <Pax8DisconnectButton
+                mappedCustomers={mappedCustomers}
+                disabled={saving || testing}
+                onDisconnected={handleDisconnected}
+                onUncertain={checkDisconnected}
+              />
             </>
           )}
           {testResult && (

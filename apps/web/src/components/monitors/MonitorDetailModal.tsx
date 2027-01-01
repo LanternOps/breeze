@@ -16,6 +16,7 @@ import { formatLastSeen } from '../../lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type MonitorDetail = {
   id: string;
@@ -224,7 +225,7 @@ export default function MonitorDetailModal({ monitorId, onClose, onUpdated }: Mo
             <h3 className="text-sm font-semibold mb-2">{t('longTail.monitors.MonitorDetailModal.recentResults.title', { count: monitor.recentResults.length })}</h3>
             <div className="max-h-60 overflow-y-auto rounded-md border">
               <table className="min-w-full divide-y text-xs">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-3 py-2">{t('longTail.monitors.MonitorDetailModal.recentResults.time')}</th>
                     <th className="px-3 py-2">{t('common:labels.status')}</th>

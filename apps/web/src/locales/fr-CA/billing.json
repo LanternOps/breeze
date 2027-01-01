@@ -354,13 +354,10 @@
       "newContract": "Nouveau contrat",
       "accessDenied": "Vous n'avez pas l'autorisation de consulter les contrats.",
       "errors": {
-        "loadOrganizations": "Impossible de charger les organisations.",
-        "loadContracts": "Impossible de charger des contrats"
+        "loadOrganizations": "Impossible de charger les organisations."
       },
       "filters": {
-        "allStatuses": "Tous les statuts",
-        "searchPlaceholder": "Rechercher par nom ou org.",
-        "searchAria": "Rechercher des contrats"
+        "searchPlaceholder": "Rechercher par nom ou org."
       },
       "stats": {
         "estimatedMonthlyRecurring": "Mensuel récurrent estimé",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} contrat actif",
         "activeContractCount_other": "{{count}} contrats actifs"
       },
-      "actions": {
-        "tryAgain": "Réessayer",
-        "clearFilters": "Effacer les filtres"
-      },
       "empty": {
-        "noMatches": "Aucun contrat ne correspond à ces filtres.",
         "title": "Aucun contrat pour le moment",
         "description": "Les contrats facturent une organisation de façon récurrente et génèrent automatiquement les factures pour vous.",
         "createFirst": "Créer votre premier contrat"
       },
       "table": {
-        "selectAllAria": "Sélectionner tous les contrats",
         "startDate": "Date de début",
         "cadence": "Périodicité",
         "nextBill": "Prochaine facture",
-        "estimatedPerPeriod": "Est. / période",
-        "selectContractAria": "Sélectionner le contrat {{name}}"
+        "estimatedPerPeriod": "Est. / période"
       },
       "bulk": {
         "deleteDrafts": "Supprimer les brouillons",
@@ -451,6 +441,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} factures en brouillon",
       "blockingDrafts_one": "{{count}} facture en brouillon",
+      "blockingDraftsMore_one": "et {{count}} autre",
+      "blockingDraftsMore_other": "et {{count}} autres",
       "columns": {
         "contract": "Contrat",
         "organization": "Organisation",
@@ -1913,21 +1905,15 @@
       "duplicateAria": "Dupliquer le devis {{quote}}",
       "duplicateError": "Impossible de dupliquer le devis.",
       "empty": {
-        "clearFilters": "Effacer les filtres",
         "description": "Rédigez une proposition avec des titres, du texte enrichi et un tableau de prix, puis envoyez-la pour acceptation.",
-        "filtered": "Aucun devis ne correspond à ces filtres.",
         "title": "Aucun devis pour le moment"
       },
       "errors": {
         "loadOrganizations": "Impossible de charger les organisations.",
-        "loadQuotes": "Impossible de charger des devis",
         "loadSites": "Impossible de charger les sites."
       },
       "filters": {
-        "allStatuses": "Tous les statuts",
-        "searchAria": "Rechercher des devis",
-        "searchPlaceholder": "Rechercher par numéro ou org.",
-        "statusAria": "Filtrer par statut"
+        "searchPlaceholder": "Rechercher par numéro ou org."
       },
       "newQuote": "Nouveau devis",
       "stats": {
@@ -1942,12 +1928,9 @@
         "draftQuote": "Devis brouillon",
         "firstPeriodSuffix": "première période",
         "number": "Numéro",
-        "selectAll": "Sélectionner tous les devis",
-        "selectQuote": "Sélectionner le devis {{quote}}",
         "total": "Total"
       },
-      "title": "Devis",
-      "tryAgain": "Réessayer"
+      "title": "Devis"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Devise du prix du flux inconnue — saisissez un prix en {{currency}}",
@@ -2026,6 +2009,16 @@
       "noResults": "Aucune organisation correspondante.",
       "capNote": "Affichage des {{count}} premières correspondances — continuez à taper pour affiner."
     },
+    "listFilter": {
+      "statusAndDates": "Cette liste accepte un seul statut, ainsi qu'une première et une dernière date d'émission.",
+      "oneStatus": "Cette liste ne peut être filtrée que par un statut à la fois."
+    },
+    "listObject": {
+      "invoices": "factures",
+      "quotes": "devis",
+      "contracts": "contrats"
+    },
+    "askedRecords": "Éléments sélectionnés",
     "listFooter": {
       "shown": "{{shown}} sur {{total}} affichés",
       "shownOnly": "{{shown}} affichés",
@@ -2588,21 +2581,14 @@
     },
     "empty": {
       "description": "Assemblez le temps et les pièces non facturés dans un brouillon ou démarrez une facture vierge.",
-      "filtered": "Aucune facture ne correspond à ces filtres.",
       "title": "Aucune facture pour le moment"
     },
     "errors": {
-      "loadInvoices": "Impossible de charger les factures",
       "loadOrganizations": "Impossible de charger les organisations.",
       "loadSites": "Impossible de charger les sites."
     },
     "filters": {
-      "allStatuses": "Tous les statuts",
-      "issuedFrom": "Émise depuis le",
-      "issuedTo": "Émise jusqu’au",
-      "searchAria": "Rechercher des factures",
-      "searchPlaceholder": "Rechercher par numéro ou org.",
-      "statusAria": "Filtrer par statut"
+      "searchPlaceholder": "Rechercher par numéro ou org."
     },
     "newInvoice": "Nouvelle facture",
     "stats": {
@@ -2620,12 +2606,9 @@
       "due": "Échéance",
       "issued": "Émise",
       "number": "Numéro",
-      "selectAll": "Sélectionner toutes les factures",
-      "selectInvoice": "Sélectionner la facture {{invoice}}",
       "total": "Total"
     },
     "title": "Factures",
-    "tryAgain": "Réessayer",
     "exportBillables": "Exporter les éléments facturables",
     "exportBillablesDialogTitle": "Exporter les éléments facturables"
   },

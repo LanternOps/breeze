@@ -316,7 +316,6 @@
     "notReported": "Nicht gemeldet",
     "detailsNotListed": "Dieses Gerät steht nicht auf der Listenseite, die dieser Link öffnet.",
     "openDevice": "Gerät öffnen",
-    "securityReport": "Sicherheitsbericht empfangen",
     "totalsFailed": "Die Gesamtzahlen konnten nicht geladen werden."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Abdeckung",
-    "disabled": "Deaktiviert",
     "unknown": "Unbekannt",
-    "unknownFilterChip": "Firewall ist Unbekannt",
-    "enabled": "Aktiviert",
     "firewall": "Firewall",
     "firewallStatus": "Firewall-Status",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Gesamtzahl der Geräte",
     "windows": "Windows",
     "details": "Einzelheiten",
-    "unknown": "Unbekannt",
-    "unknownFilterChip": "Compliance ist Unbekannt"
+    "unknown": "Unbekannt"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Die Empfehlung konnte nicht aktualisiert werden.",
@@ -1796,16 +1791,14 @@
       "allTypes": "Alle Typen",
       "allRisks": "Alle Risiken",
       "allStatuses": "Alle Status",
-      "searchPage": "Dateipfade auf dieser Seite durchsuchen",
+      "searchAll": "Dateipfade und Geräte aller Befunde durchsuchen",
       "ofScan": "Nur Befunde, die Scan {{scan}} zuerst gefunden hat",
       "allScans": "Befunde aller Scans anzeigen"
     },
     "actions": {
-      "remediateSelected": "Beheben ({{count}})",
-      "acceptRiskTitle": "Akzeptieren Sie das Risiko",
-      "accept": "Akzeptiere",
-      "markFalsePositiveTitle": "Als falsch positiv markieren",
-      "fp": "FP"
+      "remediate": "Beheben",
+      "acceptRiskTitle": "Risiko akzeptieren",
+      "markFalsePositiveTitle": "Als falsch positiv markieren"
     },
     "mayNotRun": "Sie sind nicht berechtigt, Aktionen auf Geräten auszuführen, und können daher keine Scans starten oder Befunde ändern.",
     "table": {
@@ -1816,8 +1809,7 @@
       "confidence": "Vertrauen",
       "status": "Status",
       "device": "Gerät",
-      "lastSeen": "Zuletzt gesehen",
-      "actions": "Aktionen"
+      "lastSeen": "Zuletzt gesehen"
     },
     "empty": {
       "neverScannedTitle": "Es wurde noch nichts gescannt",
@@ -1830,12 +1822,8 @@
       "cleanDescription": "Die abgeschlossenen Scans haben nichts gefunden, das ihren Erkennungsklassen entspricht.",
       "scansUnknown": "Es gibt keine Befunde, und Breeze konnte nicht prüfen, ob ein Scan gelaufen ist",
       "goToScans": "Zu den Scans",
-      "noSearchMatches": "Keine Befunde auf dieser Seite entsprechen Ihrer Suche."
-    },
-    "pagination": {
-      "showingSearch": "Es werden {{visible}} von {{pageCount}} auf dieser Seite angezeigt ({{total}} insgesamt)",
-      "showingTotal": "Zeigt {{visible}} von {{total}} Befunden",
-      "pageOf": "Seite {{page}} von {{totalPages}}"
+      "searched": "Kein Befund enthält „{{search}}“ im Dateipfad oder im Namen des Geräts. Gesetzte Filter gelten ebenfalls.",
+      "clearSearch": "Suche und Filter löschen"
     },
     "toasts": {
       "riskAccepted": "Risiko akzeptiert",
@@ -1863,12 +1851,18 @@
       "saving": "Speichern...",
       "update": "Aktualisieren"
     },
+    "access": {
+      "noPermission": "Sie haben keine Berechtigung, Geräte zu ändern, und können daher keine Scan-Richtlinien erstellen, ändern oder löschen.",
+      "partnerWide": "Diese Richtlinie gilt für alle Organisationen. Nur Personen mit vollem Partnerzugriff können sie ändern.",
+      "schedule": "Eine Richtlinie mit Zeitplan startet Scans. Um sie einzuschalten oder im eingeschalteten Zustand zu ändern, ist die Berechtigung nötig, Aktionen auf Geräten auszuführen."
+    },
     "form": {
       "editPolicy": "Richtlinie bearbeiten",
       "createPolicy": "Richtlinie erstellen",
       "scope": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWidePolicyParenthetical": "(partnerweite Richtlinie)",
+      "chooseOrganization": "Wählen Sie die Organisation, für die diese Richtlinie gilt.",
       "thisOrganizationOnly": "Nur diese Organisation",
       "name": "Name",
       "policyNamePlaceholder": "Richtlinienname",
@@ -1892,9 +1886,9 @@
       "name": "Name",
       "detectionClasses": "Erkennungsklassen",
       "schedule": "Zeitplan",
-      "active": "Aktiv",
-      "actions": "Aktionen"
+      "active": "Aktiv"
     },
+    "emptyNone": "Noch keine Richtlinien.",
     "empty": "Noch keine Richtlinien. Erstellen Sie zunächst eine Richtlinie.",
     "badges": {
       "partnerWideTitle": "Partnerweite Richtlinie – scannt Geräte in jeder Organisation",
@@ -1998,6 +1992,7 @@
       "showAll_other": "Alle {{count}} Befunde anzeigen"
     },
     "newest": "Es werden die neuesten {{shown}} Scans angezeigt. Ältere sind nicht aufgeführt.",
+    "emptyNone": "Noch keine Scans.",
     "empty": "Noch keine Scans. Erstellen Sie zunächst einen neuen Scan."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -3435,7 +3430,6 @@
     },
     "a11y": {
       "editPolicy": "Richtlinie {{name}} bearbeiten",
-      "deletePolicy": "Richtlinie {{name}} löschen",
       "togglePolicyActive": "Aktiv: {{name}}"
     }
   },

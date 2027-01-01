@@ -316,7 +316,6 @@
     "notReported": "Non segnalato",
     "detailsNotListed": "Questo dispositivo non è nella pagina dell’elenco aperta da questo link.",
     "openDevice": "Apri il dispositivo",
-    "securityReport": "Report di sicurezza ricevuto",
     "totalsFailed": "Impossibile caricare i totali."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Copertura",
-    "disabled": "Disabilitato",
     "unknown": "Sconosciuto",
-    "unknownFilterChip": "Firewall è Sconosciuto",
-    "enabled": "Abilitato",
     "firewall": "Firewall",
     "firewallStatus": "Stato firewall",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Dispositivi totali",
     "windows": "Windows",
     "details": "Dettagli",
-    "unknown": "Sconosciuto",
-    "unknownFilterChip": "Conformità è Sconosciuto"
+    "unknown": "Sconosciuto"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossibile aggiornare la raccomandazione.",
@@ -1796,16 +1791,14 @@
       "allTypes": "Tutti i tipi",
       "allRisks": "Tutti i rischi",
       "allStatuses": "Tutti gli stati",
-      "searchPage": "Cerca nei percorsi dei file di questa pagina",
+      "searchAll": "Cerca nei percorsi e nei dispositivi di tutti i rilevamenti",
       "ofScan": "Solo i rilevamenti trovati per primi dalla scansione {{scan}}",
       "allScans": "Mostra i rilevamenti di tutte le scansioni"
     },
     "actions": {
-      "remediateSelected": "Esegui remediation ({{count}})",
+      "remediate": "Esegui remediation",
       "acceptRiskTitle": "Accetta rischio",
-      "accept": "Accetta",
-      "markFalsePositiveTitle": "Segna falso positivo",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Segna falso positivo"
     },
     "mayNotRun": "Non si dispone dell’autorizzazione per eseguire azioni sui dispositivi, quindi non è possibile avviare scansioni o modificare i risultati.",
     "table": {
@@ -1816,8 +1809,7 @@
       "confidence": "Confidenza",
       "status": "Stato",
       "device": "Dispositivo",
-      "lastSeen": "Ultimo rilevamento",
-      "actions": "Azioni"
+      "lastSeen": "Ultimo rilevamento"
     },
     "empty": {
       "neverScannedTitle": "Non è stato ancora scansionato nulla",
@@ -1830,12 +1822,8 @@
       "cleanDescription": "Le scansioni terminate non hanno trovato nulla che corrisponda alle loro classi di rilevamento.",
       "scansUnknown": "Non ci sono rilevamenti e Breeze non ha potuto verificare se è stata eseguita una scansione",
       "goToScans": "Vai alle scansioni",
-      "noSearchMatches": "Nessun rilevamento in questa pagina corrisponde alla ricerca."
-    },
-    "pagination": {
-      "showingSearch": "Visualizzati {{visible}} di {{pageCount}} in questa pagina ({{total}} totali)",
-      "showingTotal": "Visualizzati {{visible}} di {{total}} rilevamenti",
-      "pageOf": "Pagina {{page}} di {{totalPages}}"
+      "searched": "Nessun rilevamento contiene “{{search}}” nel percorso del file o nel nome del dispositivo. Valgono anche i filtri impostati.",
+      "clearSearch": "Cancella ricerca e filtri"
     },
     "toasts": {
       "riskAccepted": "Rischio accettato",
@@ -1863,12 +1851,18 @@
       "saving": "Salvataggio...",
       "update": "Aggiorna"
     },
+    "access": {
+      "noPermission": "Non si dispone dell’autorizzazione per modificare i dispositivi, quindi non è possibile creare, modificare o eliminare criteri di scansione.",
+      "partnerWide": "Questo criterio vale per tutte le organizzazioni. Solo chi ha accesso partner completo può modificarlo.",
+      "schedule": "Un criterio con una pianificazione avvia scansioni. Per attivarlo, o modificarlo mentre è attivo, serve l’autorizzazione a eseguire azioni sui dispositivi."
+    },
     "form": {
       "editPolicy": "Modifica criterio",
       "createPolicy": "Crea criterio",
       "scope": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
       "partnerWidePolicyParenthetical": "(criterio a livello di Partner)",
+      "chooseOrganization": "Scegliere l’organizzazione a cui è destinato questo criterio.",
       "thisOrganizationOnly": "Solo questa organizzazione",
       "name": "Nome",
       "policyNamePlaceholder": "Nome criterio",
@@ -1892,9 +1886,9 @@
       "name": "Nome",
       "detectionClasses": "Classi di rilevamento",
       "schedule": "Pianificazione",
-      "active": "Attivo",
-      "actions": "Azioni"
+      "active": "Attivo"
     },
+    "emptyNone": "Nessun criterio ancora.",
     "empty": "Nessun criterio ancora. Creane uno per iniziare.",
     "badges": {
       "partnerWideTitle": "Criterio a livello di Partner: scansiona dispositivi in ogni organizzazione",
@@ -1998,6 +1992,7 @@
       "showAll_other": "Mostra tutti i {{count}} rilevamenti"
     },
     "newest": "Sono mostrate le {{shown}} scansioni più recenti. Quelle precedenti non sono in elenco.",
+    "emptyNone": "Nessuna scansione ancora.",
     "empty": "Nessuna scansione ancora. Crea una nuova scansione per iniziare."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -3435,7 +3430,6 @@
     },
     "a11y": {
       "editPolicy": "Modifica criterio {{name}}",
-      "deletePolicy": "Elimina criterio {{name}}",
       "togglePolicyActive": "Attivo: {{name}}"
     }
   },

@@ -6,14 +6,14 @@
 
 export type GroupableExecution = {
   id?: string;
-  scriptId?: string;
-  scriptName?: string;
-  name?: string;
-  startedAt?: string;
-  createdAt?: string;
-  stdout?: string;
-  stderr?: string;
-  errorMessage?: string;
+  scriptId?: string | null;
+  scriptName?: string | null;
+  name?: string | null;
+  startedAt?: string | null;
+  createdAt?: string | null;
+  stdout?: string | null;
+  stderr?: string | null;
+  errorMessage?: string | null;
 };
 
 export type ScriptRunGroup<T extends GroupableExecution> = {

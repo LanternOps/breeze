@@ -4,11 +4,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceScriptHistory from './DeviceScriptHistory';
 import { fetchWithAuth } from '../../stores/auth';
+import { openDetails } from '../scripts/runListKit';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: vi.fn() };
 });
+// jsdom applies no CSS: with the phone cards each row would be there twice.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const LIST = '/devices/device-1/scripts?output=excerpt';
@@ -26,16 +29,16 @@ let answers: Record<string, () => Response | Promise<Response>>;
 const calls = (url: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([input]) => String(input) === url).length;
 const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const hide = (hidden: boolean) => {
-  Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
   document.dispatchEvent(new Event('visibilitychange'));
 };
 
 async function show(props: { highlightExecutionId?: string } = {}) {
-  render(<DeviceScriptHistory deviceId="device-1" {...props} />);
+  render(<DeviceScriptHistory deviceId="device-1" deviceName="Front Desk" {...props} />);
   await pass();
 }
-async function open(name = 'Collect Inventory') {
-  fireEvent.click(screen.getByText(name));
+async function open(id = 'run-1') {
+  await openDetails(id);
   await pass();
 }
 
@@ -44,14 +47,14 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   window.location.hash = '#scripts/view=all';
   listed = [run()];
-  answers = { [record('run-1')]: () => json({ id: 'run-1', status: 'completed', stdout: 'first\nlast line', stderr: 'warned' }) };
+  answers = { [record('run-1')]: () => json({ deviceId: 'device-1', id: 'run-1', status: 'completed', stdout: 'first\nlast line', stderr: 'warned' }) };
   vi.mocked(fetchWithAuth).mockReset().mockImplementation(async (input) => {
     const url = String(input);
     return url === LIST ? json({ data: listed }) : (answers[url]?.() ?? json({}, 404));
   });
 });
 afterEach(() => {
-  delete (document as { hidden?: boolean }).hidden;
+  delete (document as { visibilityState?: string }).visibilityState;
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -74,7 +77,7 @@ describe('DeviceScriptHistory output', () => {
     expect(screen.getByTestId('execution-output-loading')).toBeInTheDocument();
     expect(screen.queryByText('No output')).toBeNull();
 
-    answer(json({ id: 'run-1', status: 'completed', stdout, stderr: '' }));
+    answer(json({ deviceId: 'device-1', id: 'run-1', status: 'completed', stdout, stderr: '' }));
     await pass();
     expect(screen.queryByTestId('execution-output-loading')).toBeNull();
     fireEvent.click(screen.getByTitle('Copy to clipboard'));
@@ -112,7 +115,7 @@ describe('DeviceScriptHistory output', () => {
 
   it('reads again when the run ends, and polls in between leave the output alone', async () => {
     listed = [run(running)];
-    answers[record('run-1')] = () => json({ id: 'run-1', status: 'running', stdout: 'partial', stderr: '' });
+    answers[record('run-1')] = () => json({ deviceId: 'device-1', id: 'run-1', status: 'running', stdout: 'partial', stderr: '' });
     await show();
     await open();
     expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
@@ -121,7 +124,7 @@ describe('DeviceScriptHistory output', () => {
     expect(calls(record('run-1'))).toBe(1);
 
     listed = [run()];
-    answers[record('run-1')] = () => json({ id: 'run-1', status: 'completed', stdout: 'all of it', stderr: '' });
+    answers[record('run-1')] = () => json({ deviceId: 'device-1', id: 'run-1', status: 'completed', stdout: 'all of it', stderr: '' });
     await pass(2000);
     expect(screen.getByText('all of it')).toBeInTheDocument();
     expect(screen.queryByTestId('execution-output-waiting')).toBeNull();
@@ -133,12 +136,12 @@ describe('DeviceScriptHistory output', () => {
     listed = [run(), run({ id: 'run-2', scriptName: 'Other' })];
     let late!: (response: Response) => void;
     answers[record('run-1')] = () => new Promise((resolve) => { late = resolve; });
-    answers[record('run-2')] = () => json({ id: 'run-2', status: 'completed', stdout: 'output of run 2', stderr: '' });
+    answers[record('run-2')] = () => json({ deviceId: 'device-1', id: 'run-2', status: 'completed', stdout: 'output of run 2', stderr: '' });
     await show();
     await open();
     fireEvent.click(screen.getByText('Close'));
-    await open('Other');
-    late(json({ id: 'run-1', status: 'completed', stdout: 'output of run 1', stderr: '' }));
+    await open('run-2');
+    late(json({ deviceId: 'device-1', id: 'run-1', status: 'completed', stdout: 'output of run 1', stderr: '' }));
     await pass();
     expect(screen.getByText('output of run 2')).toBeInTheDocument();
     expect(screen.queryByText('output of run 1')).toBeNull();
@@ -152,7 +155,7 @@ describe('DeviceScriptHistory output', () => {
 
   it('finds the end of a run that newer runs pushed off the list, one read at a time', async () => {
     listed = [run(running)];
-    answers[record('run-1')] = () => json({ id: 'run-1', status: 'running', stdout: '', stderr: '' });
+    answers[record('run-1')] = () => json({ deviceId: 'device-1', id: 'run-1', status: 'running', stdout: '', stderr: '' });
     await show();
     await open();
 
@@ -161,7 +164,7 @@ describe('DeviceScriptHistory output', () => {
     answers[record('run-1')] = () => new Promise((resolve) => { slow = resolve; });
     await pass(8000);
     expect(calls(record('run-1'))).toBe(2);
-    slow(json({ id: 'run-1', status: 'completed', stdout: 'ended unseen', stderr: '' }));
+    slow(json({ deviceId: 'device-1', id: 'run-1', status: 'completed', stdout: 'ended unseen', stderr: '' }));
     await pass();
     expect(screen.getByText('ended unseen')).toBeInTheDocument();
     await pass(8000);
