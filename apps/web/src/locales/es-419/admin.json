@@ -178,7 +178,11 @@
       },
       "errors": {
         "approve": "No se pudo aprobar el dispositivo",
-        "deny": "No se pudo denegar el dispositivo"
+        "deny": "No se pudo denegar el dispositivo",
+        "noLongerQuarantined": "Este dispositivo ya no está en cuarentena, así que no se cambió nada. Es posible que alguien ya haya decidido."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificado mTLS caducado"
       },
       "empty": {
         "title": "No hay dispositivos en cuarentena",

@@ -178,7 +178,11 @@
       },
       "errors": {
         "approve": "Gerät konnte nicht genehmigt werden",
-        "deny": "Gerät konnte nicht abgelehnt werden"
+        "deny": "Gerät konnte nicht abgelehnt werden",
+        "noLongerQuarantined": "Dieses Gerät ist nicht mehr in Quarantäne, es wurde nichts geändert. Möglicherweise wurde bereits darüber entschieden."
+      },
+      "reasons": {
+        "mtlsCertExpired": "mTLS-Zertifikat abgelaufen"
       },
       "empty": {
         "title": "Keine Geräte in Quarantäne",

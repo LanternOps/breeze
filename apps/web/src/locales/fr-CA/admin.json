@@ -178,7 +178,11 @@
       },
       "errors": {
         "approve": "Impossible d’approuver l’appareil",
-        "deny": "Impossible de refuser l’appareil"
+        "deny": "Impossible de refuser l’appareil",
+        "noLongerQuarantined": "Cet appareil n’est plus en quarantaine; rien n’a été modifié. Quelqu’un a peut-être déjà décidé."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificat mTLS expiré"
       },
       "empty": {
         "title": "Pas d’appareils en quarantaine",

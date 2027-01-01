@@ -6204,6 +6204,17 @@
     "removalPending": "Dieses Gerät wird bereits entfernt. Mit „Rückgängig“ können Sie das stoppen.",
     "maintenanceUntil": "In Wartung bis {{date}}.",
     "maintenanceReason": "Grund: {{reason}}",
+    "quarantine": {
+      "title": "Dieses Gerät wartet in der Quarantäne",
+      "reason": "Grund: {{reason}}",
+      "since": "Seit {{date}}",
+      "meaning": "Breeze weist seine Verbindung ab. Bis jemand entscheidet, meldet es sich nicht und erhält keine Befehle.",
+      "choice": "Genehmigen Sie es, damit es sich wieder verbinden und sein Zertifikat erneuern kann, oder lehnen Sie es ab, um es aus der Verwaltung zu entfernen.",
+      "whoDecides": "Wer Geräte bearbeiten darf, kann es hier genehmigen oder ablehnen.",
+      "approved": "Genehmigt. Laden Sie die Seite neu, falls das Gerät noch als unter Quarantäne gestellt angezeigt wird.",
+      "denied": "Abgelehnt. Laden Sie die Seite neu, falls das Gerät noch als unter Quarantäne gestellt angezeigt wird.",
+      "gone": "Dieses Gerät ist nicht mehr in Quarantäne. Laden Sie die Seite neu, um seinen Status zu sehen."
+    },
     "toasts": {
       "commandSent": "{{action}}: Befehl an {{hostname}} gesendet",
       "homebrewFailed": "Die Homebrew-Installation für {{hostname}} konnte nicht eingereiht werden",

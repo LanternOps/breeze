@@ -6204,6 +6204,17 @@
     "removalPending": "Cet appareil est déjà en cours de retrait. Utilisez « Annuler » pour l’arrêter.",
     "maintenanceUntil": "En maintenance jusqu’au {{date}}.",
     "maintenanceReason": "Motif : {{reason}}",
+    "quarantine": {
+      "title": "Cet appareil attend en quarantaine",
+      "reason": "Motif : {{reason}}",
+      "since": "Depuis le {{date}}",
+      "meaning": "Breeze refuse sa connexion : il n’envoie aucune donnée et ne reçoit aucune commande tant que personne n’a décidé.",
+      "choice": "Approuvez-le pour qu’il se reconnecte et renouvelle son certificat, ou refusez-le pour le retirer de la gestion.",
+      "whoDecides": "Une personne autorisée à modifier des appareils peut l’approuver ou le refuser ici.",
+      "approved": "Approuvé. Rechargez la page si l’appareil y figure encore en quarantaine.",
+      "denied": "Refusé. Rechargez la page si l’appareil y figure encore en quarantaine.",
+      "gone": "Cet appareil n’est plus en quarantaine. Rechargez la page pour voir son état."
+    },
     "toasts": {
       "commandSent": "{{action}} : commande envoyée à {{hostname}}",
       "homebrewFailed": "Impossible de mettre en file l’installation de Homebrew pour {{hostname}}",

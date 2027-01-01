@@ -6204,6 +6204,17 @@
     "removalPending": "This device is already being removed. Use Undo to stop it.",
     "maintenanceUntil": "In maintenance until {{date}}.",
     "maintenanceReason": "Reason: {{reason}}",
+    "quarantine": {
+      "title": "This device is waiting in quarantine",
+      "reason": "Reason: {{reason}}",
+      "since": "Since {{date}}",
+      "meaning": "Breeze refuses its connection, so it does not report and receives no commands until someone decides.",
+      "choice": "Approve it to let it connect again and renew its certificate, or deny it to remove it from management.",
+      "whoDecides": "Someone with permission to edit devices can approve or deny it here.",
+      "approved": "Approved. Reload the page if it still shows the device as quarantined.",
+      "denied": "Denied. Reload the page if it still shows the device as quarantined.",
+      "gone": "This device is no longer in quarantine. Reload the page to see its state."
+    },
     "toasts": {
       "commandSent": "{{action}}: command sent to {{hostname}}",
       "homebrewFailed": "Failed to queue Homebrew install for {{hostname}}",
