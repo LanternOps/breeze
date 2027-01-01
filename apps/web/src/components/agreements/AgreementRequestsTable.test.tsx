@@ -423,6 +423,15 @@ describe('AgreementRequestsTable', () => {
       expect(api.voidAgreementRequest).not.toHaveBeenCalled();
     });
 
+    it('asks the same when "Cancel" would drop the typed reason', async () => {
+      render(<AgreementRequestsTable bucket="pending" orgNames={{ 'org-1': 'Acme' }} />);
+      await press('r1', 'Void');
+      fireEvent.change(await screen.findByTestId('agreement-request-void-reason'), { target: { value: 'Wrong template' } });
+      fireEvent.click(within(screen.getByTestId('agreement-request-void-dialog')).getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('agreement-request-void-reason')).toHaveValue('Wrong template');
+    });
+
     it('says that the requests could not be read, and Retry reads them', async () => {
       api.listAgreementRequests.mockResolvedValueOnce(resp({}, 500));
       render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);

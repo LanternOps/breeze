@@ -320,10 +320,22 @@ describe('getDocsForPath', () => {
       expect(result.url).toContain('/features/device-groups/');
     });
 
-    it('/integrations/webhooks maps to webhooks docs', () => {
-      const result = getDocsForPath('/integrations/webhooks');
-      expect(result.label).toBe('Webhooks');
-      expect(result.url).toContain('/features/webhooks/');
+    it.each([
+      ['#webhooks', 'Webhooks', '/features/webhooks/'],
+      ['#webhooks?ownerScope=partner', 'Webhooks', '/features/webhooks/'],
+      ['#psa', 'PSA Integrations', '/features/psa-integrations/'],
+      // The lists of the tab keep their state behind its name; a value may hold a slash.
+      ['#psa&connections.q=a/b&tickets.page=2', 'PSA Integrations', '/features/psa-integrations/'],
+      ['#huntress', 'Integrations', '/features/integrations/'],
+      ['', 'Integrations', '/features/integrations/'],
+    ])('/integrations%s opens the article of its tab', (hash, label, path) => {
+      expect(getDocsForPath('/integrations', hash)).toEqual({ url: `${DOCS_BASE_URL}${path}`, label });
+    });
+
+    it('ignores what a tab of another page keeps behind its name', () => {
+      const tab = getDocsForPath('/devices/abc', '#eventlog');
+      expect(tab).not.toEqual(getDocsForPath('/devices/abc'));
+      expect(getDocsForPath('/devices/abc', '#eventlog&from=2026-01-01')).toEqual(tab);
     });
 
     it('/alerts/channels maps to alerts docs', () => {

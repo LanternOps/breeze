@@ -118,7 +118,7 @@ describe('ModeChoice (Task 13, #5051 — extracted from AiAgentForm)', () => {
       <ModeChoice mode="shadow" onChange={vi.fn()} kind="triage" actSupported enteringActMode={false} actAck={false} onActAckChange={vi.fn()} actKeysWillBeOmitted={false} />,
     );
     expect(screen.getByTestId('ai-agent-shadow-info')).toHaveTextContent(
-      'Proposals land in Approvals; approving one runs it for real, not a dry run.',
+      'Proposals land in Action approvals; approving one runs it for real, not a dry run.',
     );
 
     rerender(

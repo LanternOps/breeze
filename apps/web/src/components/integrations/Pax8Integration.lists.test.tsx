@@ -164,6 +164,7 @@ describe("the list of Pax8 companies", () => {
     const field = (id: string) => within(table()).getByTestId(`pax8-company-map-${id}`);
     fireEvent.change(field("c1"), { target: { value: "org-1" } });
     fireEvent.change(field("c2"), { target: { value: "org-2" } });
+    await waitFor(() => expect(saves).toHaveLength(2));
     await act(async () => { saves[0]!(await json({ data: {} })); });
     await waitFor(() => expect(field("c1")).toBeEnabled());
     expect(field("c2")).toBeDisabled();

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (original) => ({ ...(await original<typeof import('../../stores/auth')>()), fetchWithAuth, handleSessionExpired: vi.fn() }));
 const denied = vi.hoisted(() => ({ value: '' }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => `${r}:${a}` !== denied.value }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

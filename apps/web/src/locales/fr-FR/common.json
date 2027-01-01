@@ -490,9 +490,6 @@
     },
     "security": {
       "title": "Posture de sécurité",
-      "good": "Bon état",
-      "fair": "À améliorer",
-      "poor": "À risque",
       "empty": "Pas encore de données de sécurité",
       "trendLabel": "Tendance du score sur 30 jours",
       "atRiskCount": "{{count}} appareils à risque",
@@ -2198,6 +2195,7 @@
           "entryUpdated": "Entrée mise à jour",
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
           "entryMovedNotKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
+          "timeLoggedIn": "Temps enregistré. Il figure à la date du {{day}}, dans la semaine du {{week}}.",
           "entryListed": "Entrée mise à jour. La feuille de temps la place au {{day}}.",
           "approvalRemoved": "Son approbation a été retirée ; elle doit donc être approuvée de nouveau.",
           "entryDeleted": "Entrée supprimée"
@@ -2418,7 +2416,7 @@
         "partialWarning": "Certaines données peuvent être incomplètes. Échec du chargement : {{endpoints}}",
         "cards": {
           "policies": "Politiques",
-          "deployments": "Déploiements",
+          "activeDeployments": "Déploiements actifs",
           "failedCount": "{{count}} échoué",
           "patches": "Correctifs",
           "alerts": "Alertes",
@@ -3698,6 +3696,9 @@
       "reasonOnEach": "Le motif est enregistré sur chaque constat écarté.",
       "reasonSeveralOrganizations": "Les constats sélectionnés appartiennent à plusieurs organisations, et le motif est enregistré sur chacun d’eux. N’y nommez aucun client.",
       "onlyActive": "Seuls les constats ouverts et pris en compte peuvent être écartés",
+      "someGone_one": "{{formatted}} constat sélectionné a quitté la liste ou a été fermé entre-temps. Il ne sera pas écarté.",
+      "someGone_other": "{{formatted}} constats sélectionnés ont quitté la liste ou ont été fermés entre-temps. Ils ne seront pas écartés.",
+      "allGone": "Aucun constat n’a été écarté : tous les constats sélectionnés ont quitté la liste ou ont été fermés entre-temps.",
       "done_one": "{{formatted}} constat écarté",
       "done_other": "{{formatted}} constats écartés",
       "partial": "{{dismissed}} constats écartés sur {{total}}",

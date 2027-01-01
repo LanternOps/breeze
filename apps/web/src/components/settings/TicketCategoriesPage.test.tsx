@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketCategoriesPage, { moveWithinSiblings } from './TicketCategoriesPage';
@@ -313,7 +313,7 @@ describe('TicketCategoriesPage', () => {
       fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
 
       // Verify prefilled values
-      expect(screen.getByTestId('ticket-category-edit-response-sla')).toHaveValue(60);
+      expect(screen.getByTestId('ticket-category-edit-response-sla')).toHaveValue('60');
       expect(screen.queryByTestId('ticket-category-edit-rate')).not.toBeInTheDocument();
 
       // Change name, clear response SLA, set rate to 99.5
@@ -415,30 +415,48 @@ describe('TicketCategoriesPage', () => {
     });
   });
 
-  describe('numeric guard on save', () => {
-    it.each(['60a', '1e999'])('refuses non-finite numeric input %s with an error toast and no PATCH', async (bad) => {
+  describe('SLA targets are typed as on Priorities', () => {
+    const openChild = async () => {
       mockGetCategories([CAT_CHILD]);
       render(<TicketCategoriesPage />);
-      await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`);
+      fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+    };
+    const response = () => screen.getByTestId('ticket-category-edit-response-sla');
+    const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)));
+    const save = () => fireEvent.click(screen.getByTestId(`ticket-category-save-${CAT_CHILD.id}`));
 
-      fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
-      // '60a' → NaN; '1e999' → Infinity. Both JSON-serialize to null, silently
-      // nulling the field server-side — the guard must refuse both.
-      // jsdom sanitizes invalid strings on type=number inputs to '' before React
-      // sees them (real browsers pass e.g. '1e999' through), so flip the type to
-      // text for the change event to exercise the guard the way a browser would.
-      const rateInput = screen.getByTestId('ticket-category-edit-response-sla') as HTMLInputElement;
-      rateInput.type = 'text';
-      fireEvent.change(rateInput, { target: { value: bad } });
-      fireEvent.click(screen.getByTestId(`ticket-category-save-${CAT_CHILD.id}`));
+    it('"4h" is four hours, "1h 30m" ninety minutes, and a number without a unit minutes', async () => {
+      await openChild();
+      expect(response()).toHaveAttribute('type', 'text');
+      expect(response()).toHaveAccessibleDescription(/4h or 1h 30m/);
+      fireEvent.change(response(), { target: { value: '4h' } });
+      fireEvent.change(screen.getByTestId('ticket-category-edit-resolution-sla'), { target: { value: '1h 30m' } });
+      const answers = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url, init) => (String(url) === '/ticket-categories' && !init?.method ? new Promise<Response>(() => {}) : answers(url, init)));
+      save();
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(patches()[0]).toMatchObject({ responseSlaMinutes: 240, resolutionSlaMinutes: 90 });
+      // The list is still being read: the edit opens with what was saved.
+      fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      fireEvent.change(response(), { target: { value: '45' } });
+      save();
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()[1]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: 90 });
+    });
 
-      await waitFor(() => {
-        expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'SLA minutes must be numbers.' });
-      });
-      expect(fetchMock).not.toHaveBeenCalledWith(
-        `/ticket-categories/${CAT_CHILD.id}`,
-        expect.objectContaining({ method: 'PATCH' })
-      );
+    // The API takes a target from one minute up.
+    it.each(['60a', '1e999', 'four hours', '0'])('"%s" is not sent: the reason stands at the field, which gets the focus', async (bad) => {
+      await openChild();
+      fireEvent.change(response(), { target: { value: bad } });
+      expect(screen.queryByTestId('ticket-category-edit-response-sla-error')).toBeNull();
+      save();
+      expect(screen.getByTestId('ticket-category-edit-response-sla-error')).toHaveTextContent('Not a time.');
+      expect(response()).toHaveFocus();
+      expect(response()).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.queryByTestId('ticket-category-edit-resolution-sla-error')).toBeNull();
+      expect(patches()).toEqual([]);
+      fireEvent.change(response(), { target: { value: '4h' } });
+      expect(screen.queryByTestId('ticket-category-edit-response-sla-error')).toBeNull();
     });
   });
 
@@ -558,6 +576,61 @@ describe('reorder buttons', () => {
       expect(JSON.parse(String(putCall![1]!.body))).toEqual({ ids: ['r2', 'p1'] });
     });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Order saved' }));
+  });
+
+  describe('a change and a read of the list at the same time', () => {
+    const later = () => { let settle!: (r: Response) => void; return { promise: new Promise<Response>((r) => { settle = r; }), settle: (r: Response) => act(async () => { settle(r); }) }; };
+    const list = (hardware: object, software: object) => makeJsonResponse({ data: [{ ...CAT_PARENT, ...hardware }, { ...CAT_ROOT2, ...software }] });
+    const rows = () => screen.getAllByTestId(/^ticket-category-row-/).map((r) => r.getAttribute('data-testid')!.slice('ticket-category-row-'.length));
+
+    it('a read from before a new order does not bring the former order back', async () => {
+      mockGetCategories([CAT_PARENT, CAT_ROOT2]);
+      render(<TicketCategoriesPage />);
+      await screen.findByTestId('ticket-category-row-r2');
+      const answers = fetchMock.getMockImplementation()!;
+      const reads = [later(), later()];
+      const order = later();
+      let read = 0;
+      fetchMock.mockImplementation((url, init) => {
+        if (String(url) === '/ticket-categories' && !init?.method) return reads[read++]!.promise;
+        if (init?.method === 'PUT') return order.promise;
+        return answers(url, init);
+      });
+      fireEvent.click(screen.getByTestId('ticket-category-toggle-r2'));
+      await waitFor(() => expect(read).toBe(1));
+      fireEvent.click(screen.getByTestId('ticket-category-move-down-p1'));
+      expect(rows()).toEqual(['r2', 'p1']);
+      await reads[0]!.settle(list({}, { isActive: false }));
+      expect(rows()).toEqual(['r2', 'p1']);
+      await order.settle(makeJsonResponse({ success: true }));
+      expect(rows()).toEqual(['r2', 'p1']);
+      // What the dropped read would have shown is read again.
+      await waitFor(() => expect(read).toBe(2));
+      await reads[1]!.settle(list({ sortOrder: 1, name: 'Hardware 2' }, { sortOrder: 0, isActive: false }));
+      expect(rows()).toEqual(['r2', 'p1']);
+      expect(screen.getByTestId('ticket-category-row-p1')).toHaveTextContent('Hardware 2');
+    });
+
+    it('a change that ends while an order is being saved reads the list only after that', async () => {
+      mockGetCategories([CAT_PARENT, CAT_ROOT2]);
+      render(<TicketCategoriesPage />);
+      await screen.findByTestId('ticket-category-row-r2');
+      const answers = fetchMock.getMockImplementation()!;
+      const order = later();
+      let reads = 0;
+      fetchMock.mockImplementation((url, init) => {
+        if (String(url) === '/ticket-categories' && !init?.method) { reads += 1; return Promise.resolve(list({ sortOrder: 1 }, { sortOrder: 0, isActive: false })); }
+        if (init?.method === 'PUT') return order.promise;
+        return answers(url, init);
+      });
+      fireEvent.click(screen.getByTestId('ticket-category-move-down-p1'));
+      fireEvent.click(screen.getByTestId('ticket-category-toggle-r2'));
+      await waitFor(() => expect(screen.getByTestId('ticket-category-row-r2')).toHaveTextContent('Inactive'));
+      expect(reads).toBe(0);
+      await order.settle(makeJsonResponse({ success: true }));
+      await waitFor(() => expect(reads).toBe(1));
+      expect(rows()).toEqual(['r2', 'p1']);
+    });
   });
 
   it('disables the up arrow on the first sibling and down arrow on the last', async () => {

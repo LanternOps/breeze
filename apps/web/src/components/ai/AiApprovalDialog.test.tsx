@@ -77,7 +77,7 @@ describe('AiApprovalDialog', () => {
     expect(screen.queryByRole('button', { name: /^deny$/i })).not.toBeInTheDocument();
     expect(screen.getByText(/waiting for an approver/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/needs approval in the approvals area or the breeze mobile app/i),
+      screen.getByText(/needs approval in action approvals or the breeze mobile app/i),
     ).toBeInTheDocument();
   });
 
@@ -466,7 +466,7 @@ describe('intent-backed self-approve (sole operator)', () => {
     expect(screen.getByText(/your approval is required/i)).toBeInTheDocument();
     expect(screen.queryByText(/waiting for an approver/i)).toBeNull();
     expect(
-      screen.queryByText(/needs approval in the approvals area or the breeze mobile app/i),
+      screen.queryByText(/needs approval in action approvals or the breeze mobile app/i),
     ).toBeNull();
   });
 

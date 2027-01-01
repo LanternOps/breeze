@@ -29,14 +29,13 @@ const card = vi.hoisted(() => (id: string) => () => {
       <button type="button" disabled={allowed === false} data-testid={id}>{id}</button>
     </>
   );
-  return { default: Card, OrgApprovalSecurityTab: Card, CallerVerificationPolicyForm: ({ readOnly }: { readOnly?: boolean }) => <button type="button" disabled={readOnly} data-testid={id}>{id}</button> };
+  return { default: Card, CallerVerificationPolicyForm: ({ readOnly }: { readOnly?: boolean }) => <button type="button" disabled={readOnly} data-testid={id}>{id}</button> };
 });
 vi.mock('./OrgDefaultsEditor', card('defaults'));
 vi.mock('./OrgBrandingEditor', card('branding'));
 vi.mock('./OrgNotificationSettings', card('notifications'));
 vi.mock('./OrgAiProcessingToggle', card('ai-processing'));
 vi.mock('../callerVerification/CallerVerificationPolicyForm', card('caller-verification'));
-vi.mock('./OrgApprovalSecurityTab', card('approval-security'));
 vi.mock('./aiModels/OrgModelDefaultsCard', card('model-defaults'));
 vi.mock('./OrgAiBudgetSettings', card('ai-budget'));
 vi.mock('./OrgAiApprovalTimeoutCard', card('ai-timeout'));
@@ -74,7 +73,6 @@ const CASES: Array<[tab: string, control: string, grant: string]> = [
   ['notifications', 'notifications', 'organizations:write'],
   ['security', 'ai-processing', 'organizations:write'],
   ['security', 'caller-verification', 'organizations:write'],
-  ['approval-security', 'approval-security', 'users:write'],
   ['ai', 'ai-budget', 'organizations:write'],
   ['ai', 'ai-timeout', 'organizations:write'],
   ['ai', 'ml', 'organizations:write'],
@@ -120,12 +118,6 @@ describe('OrgSettingsPage for a person who may read but not change', () => {
     await open('branding');
     expect(await screen.findByTestId('branding')).toBeEnabled();
     expect(screen.queryByTestId('settings-read-only')).toBeNull();
-  });
-
-  it('offers the rule for the whole MSP only to somebody with every organization', async () => {
-    signIn(['*:*'], false);
-    await open('approval-security');
-    expect(await screen.findByTestId('approval-security')).toBeDisabled();
   });
 
   it('can copy the organization ID without the right to change anything', async () => {

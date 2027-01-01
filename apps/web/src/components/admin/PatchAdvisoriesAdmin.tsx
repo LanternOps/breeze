@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/patchAdvisories';
 import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
 import { ADVISORY_STATES, patchAdvisoryFilterFields } from './patchAdvisoryFilter';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -160,6 +161,12 @@ export default function PatchAdvisoriesAdmin() {
     );
     if (done && mounted.current) setWithdrawing(null);
   };
+
+  const { requestClose: closeWithdraw, discardDialog } = useDiscardGuard({
+    dirty: withdrawing !== null && reason !== '',
+    busy,
+    onClose: () => setWithdrawing(null),
+  });
 
   const openWithdraw = (row: AdminPatchAdvisory) => {
     setReason('');
@@ -315,7 +322,7 @@ export default function PatchAdvisoriesAdmin() {
       />
 
       {withdrawing && (
-        <Dialog open onClose={() => setWithdrawing(null)} title={t('patchAdvisories.withdrawDialog.title')} labelledBy="withdraw-advisory-title" maxWidth="md" className="p-6">
+        <Dialog open onClose={closeWithdraw} title={t('patchAdvisories.withdrawDialog.title')} labelledBy="withdraw-advisory-title" maxWidth="md" className="p-6">
           <h2 id="withdraw-advisory-title" className="text-lg font-semibold">{t('patchAdvisories.withdrawDialog.title')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {t('patchAdvisories.withdrawDialog.explain', { packageId: withdrawing.packageId, version: withdrawing.version })}
@@ -343,7 +350,7 @@ export default function PatchAdvisoriesAdmin() {
               <p className="mt-1 text-xs text-muted-foreground">{t('patchAdvisories.withdrawDialog.reasonHint', { min: REASON_MIN })}</p>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setWithdrawing(null)} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+              <button type="button" onClick={closeWithdraw} disabled={busy} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.cancel')}
               </button>
               <button
@@ -358,6 +365,7 @@ export default function PatchAdvisoriesAdmin() {
           </form>
         </Dialog>
       )}
+      {discardDialog}
     </div>
   );
 }

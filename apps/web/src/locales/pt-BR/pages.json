@@ -80,8 +80,6 @@
     "incidents": "Resposta de segurança",
     "dashboard": "Painel",
     "integrations": "Integrações",
-    "integrationsPsa": "Integrações PSA",
-    "integrationsWebhooks": "Webhooks",
     "login": "Entrar",
     "logs": "Logs",
     "monitoring": "Rede",
@@ -364,6 +362,10 @@
     "search": {
       "label": "Pesquisar configurações",
       "placeholder": "Pesquisar configurações…"
+    },
+    "tabs": {
+      "heading": "Dentro destas páginas",
+      "onPage": "Na página {{page}}"
     },
     "noResults": "Nenhuma configuração corresponde à sua pesquisa.",
     "noResultsAi": "Nenhuma configuração de IA corresponde à sua pesquisa.",

@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Criar contrato",
         "activateContract": "Ativar contrato",
-        "activateHint": "Adicione pelo menos uma linha para ativar."
+        "activateHint": "Adicione pelo menos uma linha para ativar.",
+        "activateUnsaved": "Este contrato tem uma alteração não salva. Ativar o contrato sem ela?",
+        "activateUnread": "O contrato não foi ativado: não foi possível lê-lo após a última alteração. Tente novamente.",
+        "activeUnread": "Este contrato está ativo, mas a página não conseguiu lê-lo novamente."
       },
       "removeLineConfirm": {
         "title": "Remover linha",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Este contrato tem uma alteração não salva. Sair desta página e descartá-la?",
       "errors": {
         "missingContractId": "ID do contrato ausente",
         "notFound": "Contrato não encontrado.",
@@ -603,6 +607,11 @@
         "version": "Este texto parte do texto da versão {{number}}. Salvar cria uma nova versão a partir dele.",
         "new": "Este é um texto novo. Salvar cria uma nova versão a partir dele.",
         "empty": "O editor contém um texto vazio. Escreva aqui e salve para criar uma nova versão."
+      },
+      "reading": {
+        "source": "Este é o texto da versão {{number}}.",
+        "empty": "Este modelo não tem texto escrito.",
+        "showText": "Mostrar texto"
       },
       "previewExamples": "Os nomes, datas e valores nesta visualização são exemplos. Um orçamento preenche os próprios.",
       "preview": "Pré-visualização",
@@ -1068,6 +1077,7 @@
       "addSection": {
         "captionPlaceholder": "Legenda (opcional)",
         "headingPlaceholder": "Texto do título",
+        "imageFileLabel": "Arquivo de imagem",
         "imageHelp": "PNG ou JPEG, até 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Adicionar seção",

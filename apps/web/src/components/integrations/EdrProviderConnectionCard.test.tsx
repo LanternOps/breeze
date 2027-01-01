@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import EdrProviderConnectionCard from './EdrProviderConnectionCard';
-import type { EdrConnection } from '@/lib/edrProviders';
+import type { EdrConnection, EdrProviderDescriptor } from '@/lib/edrProviders';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -30,11 +30,11 @@ const conn = (o: Record<string, unknown> = {}): EdrConnection =>
     ...o,
   }) as EdrConnection;
 
-function mount(c: EdrConnection, canManage = true, onChanged = vi.fn()) {
+function mount(c: EdrConnection, canManage = true, onChanged = vi.fn(), provider?: EdrProviderDescriptor) {
   render(
     <EdrProviderConnectionCard
       connection={c}
-      provider={undefined}
+      provider={provider}
       canManage={canManage}
       onChanged={onChanged}
       onTestResult={vi.fn()}
@@ -183,5 +183,35 @@ describe('EdrProviderConnectionCard stream last-sync label for a failed first sy
     const last = screen.getByTestId('edr-connection-inventory-c1-last');
     expect(last).toHaveTextContent(/Last sync/);
     expect(last).not.toHaveTextContent(/Never synced/);
+  });
+});
+
+describe('EdrProviderConnectionCard test of the connection', () => {
+  const provider = {
+    key: 'bitdefender', label: 'GravityZone', capabilities: {}, baseUrlPolicy: { required: false },
+    credentialFields: [{ name: 'apiKey', label: 'API key', secret: true, required: true }],
+  } as unknown as EdrProviderDescriptor;
+
+  it.each([['credential', 'edr-connection-cred-apiKey'], ['address', 'edr-connection-base-url']])(
+    'waits while a new %s is typed and not saved, and says why', async (_what, field) => {
+      mount(conn(), true, vi.fn(), provider);
+      const button = screen.getByTestId('edr-connection-test');
+      expect(button).toBeEnabled();
+      fireEvent.click(screen.getByTestId('edr-connection-edit-credentials'));
+      expect(button).toBeEnabled();
+      fireEvent.change(screen.getByTestId(field), { target: { value: 'typed' } });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(/Save the new credentials first/);
+      fireEvent.click(screen.getByTestId('edr-connection-save'));
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(screen.queryByTestId('edr-connection-test-needs-save')).toBeNull();
+    });
+
+  it('goes on when the typed credentials are dropped', () => {
+    mount(conn(), true, vi.fn(), provider);
+    fireEvent.click(screen.getByTestId('edr-connection-edit-credentials'));
+    fireEvent.change(screen.getByTestId('edr-connection-cred-apiKey'), { target: { value: 'typed' } });
+    fireEvent.click(screen.getByTestId('edr-connection-cancel-credentials'));
+    expect(screen.getByTestId('edr-connection-test')).toBeEnabled();
   });
 });

@@ -130,6 +130,8 @@
     "checklistTitle": "Liste de vérification : {{done}} étapes sur {{total}} terminées",
     "merged": "Fusionné",
     "ageTitle": "Ouvert le {{created}} · Mis à jour le {{updated}}",
+    "due": "Échéance le {{date}}",
+    "noDueDate": "Aucune date d’échéance",
     "imported": "Importé",
     "wantsPerson": "Souhaite parler à une personne"
   },
@@ -364,8 +366,6 @@
       "confirm": "Ignorer le courriel",
       "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le courriel a été ignoré. La file est relue."
     },
-    "prev": "Précédent",
-    "pageOf": "Page {{page}} de {{totalPages}}",
     "pickOrgFirst": "Choisissez d’abord une organisation.",
     "convertFailed": "Conversion en billet échouée. Réessayez.",
     "ticketCreated": "Billet créé à partir d’un courriel",
@@ -467,7 +467,7 @@
     "createTicket": "Créer un billet",
     "reviewQueue": "File de révision",
     "archived": "Archivé",
-    "searchPlaceholder": "Rechercher des billets",
+    "searchPlaceholder": "Rechercher par numéro ou sujet",
     "assigneeLockedTitle": "Cet onglet filtre déjà par personne assignée",
     "sortTickets": "Trier les billets",
     "loadFailed": "Les billets n’ont pas été chargés.",

@@ -38,6 +38,8 @@ interface Props {
   onLogged: (logged: LoggedTime, stillOpen: boolean) => void | Promise<void>;
   /** No answer came: the entry may exist. The form stays as it is. */
   onNotKnown?: (logged: LoggedTime) => void;
+  /** The message after saving, for a host that says more than "Time logged". */
+  savedMessage?: (logged: LoggedTime) => string | undefined;
 }
 
 /** How often an open form looks whether midnight has passed. */
@@ -57,7 +59,7 @@ function Problem({ id, children }: { id: string; children: string }) {
  * `entrySpan` decides when an entry of an earlier day starts. A page that gives
  * `UnsavedFormsContext` is told whether something is typed.
  */
-export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTicket = false, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', onLogged, onNotKnown }: Props) {
+export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTicket = false, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', onLogged, onNotKnown, savedMessage }: Props) {
   const { t } = useTranslation('tickets');
   const runAction = useTicketAction();
   const messageText = useTicketMessageText();
@@ -230,7 +232,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
             }),
           }),
         errorFallback: t('ticketTimeBilling.toast.logFailed'),
-        successMessage: t('ticketTimeBilling.toast.logged'),
+        successMessage: (answer: { data?: { startedAt?: string } }) =>
+          savedMessage?.({ startedAt: answer.data?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'),
         parseSuccess: (data) => requireApiAnswer(data) as { data?: { startedAt?: string } },
         suppressErrorToast: outcome.suppressErrorToast,
       });

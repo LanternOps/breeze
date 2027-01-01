@@ -54,7 +54,7 @@
     },
     "nextAction": {
       "label": "Nächster Schritt",
-      "approveInInbox": "In Genehmigungen genehmigen",
+      "approveInInbox": "In Aktionsfreigaben genehmigen",
       "answerQuestion": "Frage beantworten",
       "waitingForDevice": "Wartet auf Gerät",
       "waitingForMaintenanceWindow": "Wartet auf Wartungsfenster",
@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Offboarding für eine Person",
     "close": "Schließen",
+    "notAllowed": "Ihre Rolle erlaubt es nicht, dieses Rezept zu starten.",
     "unnamedContact": "Kontakt ohne Namen",
     "unnamedSite": "Standort ohne Namen",
     "person": {
@@ -539,7 +540,7 @@
     "availableTo": "Temporäres Passwort für {{name}} verfügbar bis {{date}}",
     "availableToNoDate": "Temporäres Passwort für {{name}} verfügbar",
     "askTo": "Bitten Sie {{name}}, das temporäre Passwort weiterzugeben — nur diese Person kann es anzeigen",
-    "reveal": "In der KI-Aktivität (Genehmigungen) anzeigen",
+    "reveal": "In „KI-Governance, Zulassungen“ anzeigen",
     "revealed": "Temporäres Passwort bereits angezeigt",
     "expired": "Temporäres Passwort ist abgelaufen, ohne angezeigt worden zu sein",
     "expiredRecovery": "Setzen Sie das Passwort zurück. Erstellen Sie kein zweites Konto.",
@@ -549,6 +550,6 @@
     "theApprover": "die Person, die die Kontoerstellung genehmigt hat",
     "whoReveals": "Nur die Person, die die Kontoerstellung genehmigt hat, kann ein temporäres Passwort anzeigen, und zwar einmalig – nicht der Techniker, der diese Aufgabe gestartet hat. Übergeben Sie es persönlich oder telefonisch.",
     "noRevealer": "Breeze hat niemanden gefunden, der dieses temporäre Passwort anzeigen kann.",
-    "revealNeedsFeedAccess": "Nur Sie können es in der KI-Aktivität (Genehmigungen) anzeigen, aber Ihre Rolle kann diese Seite nicht öffnen. Bitten Sie einen Administrator um Zugriff auf das KI-Sitzungsprotokoll."
+    "revealNeedsFeedAccess": "Nur Sie können es in „KI-Governance, Zulassungen“ anzeigen, aber Ihre Rolle kann diese Seite nicht öffnen. Bitten Sie einen Administrator um Zugriff auf das KI-Sitzungsprotokoll."
   }
 }

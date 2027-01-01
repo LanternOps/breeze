@@ -106,7 +106,7 @@ export async function notifyAgreementOutcome(input: {
       orgName: prepared.orgName,
       signerName: input.signerName ?? null,
       declineReason: input.outcome === 'declined' ? prepared.declineReason : null,
-      agreementsUrl: webBase ? `${webBase}/agreements/signed` : null,
+      agreementsUrl: webBase ? `${webBase}/agreements/signed${AGREEMENTS_LIST[input.outcome].hash}` : null,
     });
     // INTERNAL notice to MSP staff, never customer-facing (mailPurposes §8.2) —
     // platform sender.
@@ -123,6 +123,12 @@ export async function notifyAgreementOutcome(input: {
   }
 }
 
+/** The list of the web page that holds the agreement now; without a hash it opens the signed ones. */
+const AGREEMENTS_LIST = {
+  signed: { hash: '', label: 'View signed agreements' },
+  declined: { hash: '#status=closed', label: 'View closed agreements' },
+} as const;
+
 export interface AgreementOutcomeEmailParams {
   outcome: 'signed' | 'declined';
   /** The request label, else the template name. */
@@ -130,12 +136,13 @@ export interface AgreementOutcomeEmailParams {
   orgName: string;
   signerName: string | null;
   declineReason: string | null;
-  /** Deep link to Signed agreements; null when no web base is configured. */
+  /** Deep link to the list that holds the agreement; null when no web base is configured. */
   agreementsUrl: string | null;
 }
 
 export function buildAgreementOutcomeTemplate(params: AgreementOutcomeEmailParams): EmailTemplate {
   const verb = params.outcome;
+  const listLabel = AGREEMENTS_LIST[params.outcome].label;
   // Header-safe: a staff-authored label must not carry a line break into Subject.
   const subject = `Agreement ${params.agreementName} ${verb} — ${params.orgName}`.replace(/[\r\n]+/g, ' ');
   const who = params.signerName?.trim() ? `${params.signerName.trim()} at ${params.orgName}` : params.orgName;
@@ -151,7 +158,7 @@ export function buildAgreementOutcomeTemplate(params: AgreementOutcomeEmailParam
       <p style="${BODY_PARA}">${escapeHtml(who)} has <strong>${verb}</strong> the agreement <strong>${escapeHtml(params.agreementName)}</strong>.</p>
       ${reasonBlock}
       ${signedLine}
-      ${params.agreementsUrl ? renderButton('View signed agreements', params.agreementsUrl) : ''}
+      ${params.agreementsUrl ? renderButton(listLabel, params.agreementsUrl) : ''}
   `;
   const html = renderLayout({
     title: subject,
@@ -163,7 +170,7 @@ export function buildAgreementOutcomeTemplate(params: AgreementOutcomeEmailParam
     `${who} has ${verb} the agreement ${params.agreementName}.`,
     reason ? `Their note: ${reason}` : null,
     params.outcome === 'signed' ? 'The signed agreement has been filed, and a copy is being emailed to the signer.' : null,
-    params.agreementsUrl ? `View signed agreements: ${params.agreementsUrl}` : null,
+    params.agreementsUrl ? `${listLabel}: ${params.agreementsUrl}` : null,
   ].filter(Boolean).join('\n');
   return { subject, html, text };
 }

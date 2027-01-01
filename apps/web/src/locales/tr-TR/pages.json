@@ -80,8 +80,6 @@
     "incidents": "Güvenlik Müdahalesi",
     "dashboard": "Kontrol Paneli",
     "integrations": "Entegrasyonlar",
-    "integrationsPsa": "PSA Entegrasyonları",
-    "integrationsWebhooks": "Webhooklar",
     "login": "Giriş Yap",
     "logs": "Günlükler",
     "monitoring": "Ağ",
@@ -364,6 +362,10 @@
     "search": {
       "label": "Ayarlarda ara",
       "placeholder": "Ayarlarda ara…"
+    },
+    "tabs": {
+      "heading": "Bu sayfaların içinde",
+      "onPage": "{{page}} sayfasında"
     },
     "noResults": "Aramanızla eşleşen ayar yok.",
     "noResultsAi": "Aramanızla eşleşen yapay zekâ ayarı yok.",

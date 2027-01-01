@@ -172,7 +172,7 @@ The Automations list page displays all automations in a table with columns for n
 - **Search and filter.** Use the search bar to find automations by name or description. Filter by trigger type (Schedule, Event, Webhook, Manual) or by status (Enabled / Disabled).
 - **Sort and page.** Click a column heading to sort. The list shows 50 automations at a time; choose another number below it. When there are more than 1,000, it shows the 1,000 that were changed last, says so, and cannot be sorted.
 - **Enable or disable.** Toggle the switch in the Enabled column. Disabled automations do not fire on schedule or in response to events.
-- **Run manually.** Click **Run** next to any enabled automation to trigger it immediately. The AI assistant and the MCP `manage_automations` tool cannot start a run.
+- **Run manually.** Click **Run** next to any enabled automation to start it now. A question comes first: it names the automation, its organization and its target, with the number of devices when that is known. The AI assistant and the MCP `manage_automations` tool cannot start a run.
 - **Edit.** Click the name of the automation, or select **Edit** in the three-dot menu, to open the automation editor and modify triggers, conditions, actions, or failure policies.
 - **Delete.** Open the three-dot menu and select **Delete**. A confirmation dialog appears before the automation is removed. For a Job that was moved to Flows, see [Deleting a Job that was moved to Flows](#deleting-a-job-that-was-moved-to-flows).
 - **View run history.** Open the three-dot menu and select **Run History** to see the state of each run.
@@ -184,9 +184,9 @@ The Automations list page displays all automations in a table with columns for n
 To see past executions for an automation, click **Run History** from the three-dot menu on the automations list. A modal opens with a chronological list of runs.
 
 Each run entry shows:
-- **Status badge** -- Running (blue), Success (green), Failed (red), or Partial (yellow).
+- **Status badge** -- Running (blue), Success (green), Failed (red), Partial (yellow), or Cancelled (gray).
 - **Trigger source** -- Scheduled, Event Triggered, Webhook, Manual, or API Call.
-- **Device counts** -- how many devices passed, failed, or were skipped.
+- **Device counts** -- how many devices passed, failed, were skipped, or were cancelled.
 - **Duration** -- total run time.
 
 Click a run to expand it and view:
@@ -194,7 +194,7 @@ Click a run to expand it and view:
 - **Logs** -- click **View Logs** to see a terminal-style log output showing action dispatches and results.
 - **Timestamps** -- exact start and completion times.
 
-Use the status filter dropdown to narrow results to Success, Failed, Partial, or Running.
+Use the status filter dropdown to narrow results to Success, Failed, Partial, Running, Skipped, or Cancelled.
 
 ### Cancelling a run
 

@@ -21,7 +21,7 @@ vi.mock('../../stores/auth', () => ({
     const path = url.split('?')[0];
     const body =
       path === '/alerts/summary' ? { total: 9, bySeverity: { critical: 2, high: 1 }, byStatus: { active: 4, resolved: 5 } }
-      : path === '/deployments' ? { data: [], total: 5, byStatus: { failed: 1 } }
+      : path === '/deployments' ? { data: [], total: 5, byStatus: { failed: 1, running: 1, installing: 1 } }
       : path === '/patches/compliance' ? { data: { summary: { pending: 6, installed: 3, failed: 2 } } }
       : { data: [], total: 7 };
     return new Response(JSON.stringify(body), { status: 200 });
@@ -98,6 +98,12 @@ describe('a figure opens the rows it counts, without the right to use AI', () =>
     }
     expect(screen.getByRole('link', { name: 'View devices with pending patches' })).toHaveAttribute('href', '/patches#compliance&status=needs-patches');
     expect(screen.getByRole('link', { name: 'View devices with failed patches' })).toHaveAttribute('href', '/patches#compliance&status=failed');
+  });
+
+  it('the deployments say that only the active ones are counted', async () => {
+    await show();
+    // 5 in all, of which 2 are under way.
+    expect(chip('deployments')).toHaveTextContent(/^2\s*Active deployments/);
   });
 
   it('a figure that was refused opens nothing', async () => {

@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import { testSourceTool, type ToolSourceToolDto, type ToolTestResult } from './api';
 
@@ -32,10 +33,13 @@ export function ToolTestDrawer({
   onClose: () => void;
 }) {
   const { t } = useTranslation('toolSources');
-  const [input, setInput] = useState(() => seedInput(tool.inputSchema));
+  const [seed] = useState(() => seedInput(tool.inputSchema));
+  const [input, setInput] = useState(seed);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ToolTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: input !== seed, busy: running, onClose });
 
   const run = async () => {
     let parsed: Record<string, unknown>;
@@ -63,44 +67,47 @@ export function ToolTestDrawer({
   };
 
   return (
-    <Dialog open onClose={onClose} title={t('test.title', { tool: tool.qualifiedName })}>
-      <div className="space-y-3" data-testid="tool-test-drawer">
-        <label className="block text-xs font-medium text-muted-foreground" htmlFor="tool-test-input">
-          {t('test.input')}
-        </label>
-        <textarea
-          id="tool-test-input"
-          data-testid="tool-test-input"
-          rows={6}
-          className="w-full rounded-md border bg-background p-2 font-mono text-xs"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        {error && <p data-testid="tool-test-error" className="text-sm text-destructive">{error}</p>}
-        {result && (
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">{t('test.result')}</p>
-            <pre data-testid="tool-test-result" className="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs">
-              {result.result}
-            </pre>
-            <p className="mt-1 text-xs text-muted-foreground">{t('test.duration', { ms: result.durationMs })}</p>
+    <>
+      <Dialog open onClose={requestClose} title={t('test.title', { tool: tool.qualifiedName })}>
+        <div className="space-y-3" data-testid="tool-test-drawer">
+          <label className="block text-xs font-medium text-muted-foreground" htmlFor="tool-test-input">
+            {t('test.input')}
+          </label>
+          <textarea
+            id="tool-test-input"
+            data-testid="tool-test-input"
+            rows={6}
+            className="w-full rounded-md border bg-background p-2 font-mono text-xs"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+          />
+          {error && <p data-testid="tool-test-error" className="text-sm text-destructive">{error}</p>}
+          {result && (
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">{t('test.result')}</p>
+              <pre data-testid="tool-test-result" className="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs">
+                {result.result}
+              </pre>
+              <p className="mt-1 text-xs text-muted-foreground">{t('test.duration', { ms: result.durationMs })}</p>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="h-9 rounded-md border px-3 text-sm disabled:opacity-50" disabled={running} onClick={requestClose}>
+              {t('form.cancel')}
+            </button>
+            <button
+              type="button"
+              data-testid="tool-test-run"
+              disabled={running}
+              className="h-9 rounded-md bg-primary px-3 text-sm text-primary-foreground disabled:opacity-50"
+              onClick={() => void run()}
+            >
+              {running ? t('test.running') : t('test.run')}
+            </button>
           </div>
-        )}
-        <div className="flex justify-end gap-2">
-          <button type="button" className="h-9 rounded-md border px-3 text-sm" onClick={onClose}>
-            {t('form.cancel')}
-          </button>
-          <button
-            type="button"
-            data-testid="tool-test-run"
-            disabled={running}
-            className="h-9 rounded-md bg-primary px-3 text-sm text-primary-foreground disabled:opacity-50"
-            onClick={() => void run()}
-          >
-            {running ? t('test.running') : t('test.run')}
-          </button>
         </div>
-      </div>
-    </Dialog>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -12,10 +12,12 @@ import { handleActionError } from "@/lib/runAction";
 import { useHashState } from "@/lib/useHashState";
 import { cn } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
+import HashLink from "../../shared/HashLink";
 import { ListPager } from "../../shared/list";
 import { LoadErrorState, StateRegion } from "../../shared/states";
 import { showToast } from "../../shared/Toast";
 import { SCANS_TABS } from "../scansHash";
+import { failedScansHash } from "../useFleetScans";
 import { useListPaging } from "../useListPaging";
 import { useHeldUntilRead } from "../useHeldUntilRead";
 import { useListRead } from "../useListRead";
@@ -23,6 +25,24 @@ import SweepCancelDialog, { type SweepCancelRequest } from "./SweepCancelDialog"
 import SweepDialog, { type SweepDialogPrefill } from "./SweepDialog";
 import { describeSweepProgress } from "./sweepProgress";
 import { cancelSweep, cancelSweepGroup, getSweepGroup, isGroupRefusal, listSweeps } from "./sweepsApi";
+
+/** The progress in words; the number of failed scans opens them. It counts the states by the same words as `describeSweepProgress`. */
+function ProgressText({ sweep, label }: { sweep: SweepSummary; label: string }) {
+  const { t } = useTranslation("security");
+  const failed = sweep.progress.failed > 0 ? t("sweeps.progress.failed", { count: sweep.progress.failed }) : null;
+  return (
+    <p className="mt-1 text-xs text-muted-foreground">
+      {label.split(" · ").map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && " · "}
+          {part === failed
+            ? <HashLink hash={failedScansHash(sweep.id)} className="font-medium text-primary hover:underline">{part}</HashLink>
+            : part}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
 
 /** Active sweeps are re-read this often while the tab is mounted. */
 const POLL_MS = 10_000;
@@ -200,6 +220,12 @@ export default function SweepsPanel({
       ) : sweeps.length === 0 ? (
         <p data-testid="sweeps-empty" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
           {t("sweeps.panel.empty")}
+          {canRun && (
+            <>
+              {" "}
+              <a href="/security/detection-rules" className="font-medium text-primary hover:underline">{t("detectionRules.title")}</a>
+            </>
+          )}
         </p>
       ) : (
         <div className={cn("overflow-x-auto rounded-lg border bg-card", turning && "opacity-60")} aria-busy={turning || undefined}>
@@ -254,18 +280,18 @@ export default function SweepsPanel({
                     </td>
                     <td className="px-3 py-2">{t(/* i18n-dynamic */ `sweeps.panel.origin.${s.origin}`)}</td>
                     <td className="min-w-40 px-3 py-2">
-                      <div
-                        data-testid={`sweep-progress-${s.id}`}
-                        role="progressbar"
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={progress.percent}
-                        aria-label={progress.label}
-                      >
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div data-testid={`sweep-progress-${s.id}`}>
+                        <div
+                          role="progressbar"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={progress.percent}
+                          aria-label={progress.label}
+                          className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                        >
                           <div className={`h-full ${TONE_BAR[progress.tone]}`} style={{ width: `${progress.percent}%` }} />
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground">{progress.label}</p>
+                        <ProgressText sweep={s} label={progress.label} />
                         {s.state === "active" && s.progress.queued + s.progress.running > 0 && (
                           <p className="text-xs text-muted-foreground">
                             {[

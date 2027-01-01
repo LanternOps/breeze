@@ -162,6 +162,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox', () => {
   it('shows the platform-default approver-device notice to a partner without an explicit choice', async () => {
     fetchMock.mockImplementation((async (url: string) => {

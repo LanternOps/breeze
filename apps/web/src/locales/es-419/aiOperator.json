@@ -54,7 +54,7 @@
     },
     "nextAction": {
       "label": "Próxima acción",
-      "approveInInbox": "Aprobar en Aprobaciones",
+      "approveInInbox": "Aprobar en Aprobaciones de acciones",
       "answerQuestion": "Responder una pregunta",
       "waitingForDevice": "Esperando el dispositivo",
       "waitingForMaintenanceWindow": "Esperando la ventana de mantenimiento",
@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Dar de baja a una persona",
     "close": "Cerrar",
+    "notAllowed": "Su rol no permite iniciar esta receta.",
     "unnamedContact": "Contacto sin nombre",
     "unnamedSite": "Sitio sin nombre",
     "person": {
@@ -539,7 +540,7 @@
     "availableTo": "Contraseña temporal disponible para {{name}} hasta el {{date}}",
     "availableToNoDate": "Contraseña temporal disponible para {{name}}",
     "askTo": "Pida a {{name}} que comparta la contraseña temporal; solo esa persona puede revelarla",
-    "reveal": "Revélela en la actividad de IA (Aprobaciones)",
+    "reveal": "Revélela en Gobernanza de IA, Aprobaciones",
     "revealed": "La contraseña temporal ya se reveló",
     "expired": "La contraseña temporal venció sin haberse revelado",
     "expiredRecovery": "Restablezca la contraseña. No cree una segunda cuenta.",
@@ -549,6 +550,6 @@
     "theApprover": "la persona que aprobó la creación de la cuenta",
     "whoReveals": "Solo la persona que aprobó la creación de la cuenta puede revelar una contraseña temporal, y una sola vez; no el técnico que inició esta tarea. Entréguela en persona o por teléfono.",
     "noRevealer": "Breeze no encontró a nadie que pueda revelar esta contraseña temporal.",
-    "revealNeedsFeedAccess": "Solo usted puede revelarla, en la actividad de IA (Aprobaciones), pero su rol no puede abrir esa página. Pida a un administrador acceso a la auditoría de sesiones de IA."
+    "revealNeedsFeedAccess": "Solo usted puede revelarla, en Gobernanza de IA, Aprobaciones, pero su rol no puede abrir esa página. Pida a un administrador acceso a la auditoría de sesiones de IA."
   }
 }

@@ -11,6 +11,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
@@ -57,6 +59,9 @@ const failedRow = {
     executedAt: '2026-09-16T10:00:01.000Z',
   },
 };
+
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
 
 describe('RecentApprovals (#6022)', () => {
   beforeEach(() => {

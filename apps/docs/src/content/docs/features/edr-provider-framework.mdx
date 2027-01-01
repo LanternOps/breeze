@@ -31,7 +31,7 @@ Huntress and SentinelOne keep their own dedicated integrations; see [EDR Integra
 3. Choose the provider and give the connection a name.
 4. Fill in the credential fields. The fields come from the provider, so they differ per product. Secret values are encrypted at rest and are never shown again after saving.
 5. Enter the **Access URL** if the provider asks for one.
-6. Save, then use **Test connection** to confirm Breeze can reach the vendor. An initial sync is scheduled automatically.
+6. Save, then use **Test** to confirm Breeze can reach the vendor. The test uses the saved credentials, so the button is off while new ones are typed and not saved. An initial sync is scheduled automatically.
 </Steps>
 
 A connection reports its own health: connected, needs re-authentication, or error, along with the last inventory and detection sync times. You can pause a connection, trigger a manual sync, or delete it. Deleting is permanent and asks you to confirm the number of detections and endpoints that will be removed.

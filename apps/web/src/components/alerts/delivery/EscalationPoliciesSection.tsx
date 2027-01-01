@@ -10,8 +10,9 @@ import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
 import type { ChannelChoice } from './useDeliveryResource';
 import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { useUnlistedChannels, type UnlistedChannel } from './useUnlistedChannels';
 import { useRecordForm } from './useDeliveryHash';
-import EscalationPolicyDrawer, { type EscalationDrawerValues } from './EscalationPolicyDrawer';
+import EscalationPolicyDrawer, { type EscalationDrawerChange, type EscalationDrawerValues } from './EscalationPolicyDrawer';
 import { runEscalationPolicyDelete, runEscalationPolicySave, canEditEscalationPolicy, isPartnerRail, type EditableEscalationPolicy, type EscalationPolicy } from './deliveryActions';
 
 export default function EscalationPoliciesSection({ policies, channels, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
@@ -45,6 +46,13 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
   const [error, setError] = useState<string>();
   const search = useDeliverySearch('policyq', policies, (policy) => [policy.name]);
 
+  // That a channel is deleted is the server's word. One that it does not name and that is not in the list is asked for its name.
+  const missingIds = (p: EscalationPolicy | null) => (p && p.inherited !== true ? p.missingChannelIds ?? [] : []);
+  const unlistedIn = (p: EscalationPolicy) => p.inherited === true || !Array.isArray(p.steps) ? [] : p.steps.flatMap((step) =>
+    Array.isArray(step?.channelIds) ? step.channelIds.filter((id) => typeof id === 'string' && !channels.some((channel) => channel.id === id) && !missingIds(p).includes(id)) : []);
+  const nameOf = useUnlistedChannels(policies.flatMap(unlistedIn));
+  const unlistedOf = (p: EscalationPolicy | null) => (id: string): UnlistedChannel => (missingIds(p).includes(id) ? 'deleted' : nameOf(id));
+
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setSaving(true); setError(undefined);
     try { await fn(); await onChanged(); closeDrawer(); setDeleting(null); }
@@ -53,11 +61,15 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
       if (!(err instanceof ActionError)) setError(err instanceof Error ? err.message : fallback);
     } finally { setSaving(false); }
   };
-  const save = (values: EscalationDrawerValues) => run(() => runEscalationPolicySave({
-    ...(drawer.policy ? { id: drawer.policy.id } : {}),
-    name: values.name.trim(), steps: values.steps,
-    ...(!drawer.policy ? { ownerScope: isPartnerScope ? values.ownerScope : 'organization', orgId: currentOrgId } : {}),
-  }, { onUnauthorized }), t('deliveryPage.escalation.failedToSave'));
+  const save = (values: EscalationDrawerValues, changed: EscalationDrawerChange) => {
+    const { policy } = drawer;
+    // Nothing was changed, so there is nothing to send: another person's change stays.
+    if (policy && Object.keys(changed).length === 0) { closeDrawer(); return; }
+    void run(() => runEscalationPolicySave(policy
+      ? { id: policy.id, ...changed }
+      : { name: values.name.trim(), steps: values.steps, ownerScope: isPartnerScope ? values.ownerScope : 'organization', orgId: currentOrgId },
+    { onUnauthorized }), t('deliveryPage.escalation.failedToSave'));
+  };
 
   return (
     <section className="space-y-3" data-testid="delivery-escalation">
@@ -86,12 +98,17 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
         <NoMatchState size="sm" object={t('deliveryPage.search.policyObjects')} onClearFilters={() => search.setSearch('')} testId="escalation-no-match" />
       ) : (
         <ul className="space-y-2">
-          {search.shown.map((p) => (
+          {search.shown.map((p) => {
+            const faulty = p.missingChannelSteps ?? [];
+            return (
             <li key={p.id} data-testid={`escalation-row-${p.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-sm font-medium">{p.name}</span>
                   {isPartnerRail(p) && <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="escalation-partner-wide-badge" />}
+                  {faulty.length > 0 && <span data-testid="escalation-deleted-channel" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning-ink">
+                    {t('deliveryPage.escalation.deletedChannelSteps', { count: faulty.length, steps: faulty.join(', ') })}
+                  </span>}
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {t('deliveryPage.escalation.stepCount', { count: p.inherited === true ? p.stepCount : Array.isArray(p.steps) ? p.steps.length : 0 })}
@@ -108,11 +125,12 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
                 </div>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {drawer.open && (
-        <EscalationPolicyDrawer key={`${siteLimited ? 'view' : 'edit'}-${drawer.policy?.id ?? 'new'}`} open readOnly={siteLimited} policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={requestClose} onDirtyChange={handleDirtyChange} />
+        <EscalationPolicyDrawer key={`${siteLimited ? 'view' : 'edit'}-${drawer.policy?.id ?? 'new'}`} open readOnly={siteLimited} policy={drawer.policy} channels={channels} unlisted={unlistedOf(drawer.policy)} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={requestClose} onDirtyChange={handleDirtyChange} />
       )}
       <DiscardQuestion
         title={t('deliveryPage.escalation.discardTitle')} testId="escalation-discard" unsaved={drawer.open && dirty}

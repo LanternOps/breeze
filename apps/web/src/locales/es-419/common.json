@@ -490,9 +490,6 @@
     },
     "security": {
       "title": "Postura de seguridad",
-      "good": "En buen estado",
-      "fair": "Necesita atención",
-      "poor": "En riesgo",
       "empty": "Aún no hay datos de seguridad",
       "trendLabel": "Tendencia del puntaje (30 días)",
       "atRiskCount": "{{count}} dispositivos en riesgo",
@@ -2198,6 +2195,7 @@
           "entryUpdated": "Entrada actualizada",
           "entryMoved": "Entrada actualizada. Ahora figura en el día {{day}}, en la semana del {{week}}.",
           "entryMovedNotKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Si se guardó, la entrada figura ahora en el día {{day}}, en la semana del {{week}}. Revise allí antes de volver a intentarlo.",
+          "timeLoggedIn": "Tiempo registrado. Figura en el día {{day}}, en la semana del {{week}}.",
           "entryListed": "Entrada actualizada. La hoja de horas la muestra en {{day}}.",
           "approvalRemoved": "Se quitó su aprobación, por lo que debe aprobarse de nuevo.",
           "entryDeleted": "Entrada eliminada"
@@ -2418,7 +2416,7 @@
         "partialWarning": "Algunos datos pueden estar incompletos. No se pudo cargar: {{endpoints}}",
         "cards": {
           "policies": "Políticas",
-          "deployments": "Implementaciones",
+          "activeDeployments": "Implementaciones activas",
           "failedCount": "{{count}} falló",
           "patches": "Parches",
           "alerts": "Alertas",
@@ -3698,6 +3696,9 @@
       "reasonOnEach": "El motivo se guarda en cada hallazgo que se descarta.",
       "reasonSeveralOrganizations": "Los hallazgos seleccionados pertenecen a varias organizaciones y el motivo se guarda en cada uno. No menciones a ningún cliente.",
       "onlyActive": "Solo se pueden descartar los hallazgos abiertos y reconocidos",
+      "someGone_one": "{{formatted}} hallazgo seleccionado salió de la lista o se cerró mientras tanto. No se descartará.",
+      "someGone_other": "{{formatted}} hallazgos seleccionados salieron de la lista o se cerraron mientras tanto. No se descartarán.",
+      "allGone": "No se descartó nada: todos los hallazgos seleccionados salieron de la lista o se cerraron mientras tanto.",
       "done_one": "{{formatted}} hallazgo descartado",
       "done_other": "{{formatted}} hallazgos descartados",
       "partial": "{{dismissed}} de {{total}} hallazgos descartados",

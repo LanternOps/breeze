@@ -130,6 +130,8 @@
     "checklistTitle": "Liste de contrôle : {{done}} étapes sur {{total}} terminées",
     "merged": "Fusionné",
     "ageTitle": "Ouvert le {{created}} · Mis à jour le {{updated}}",
+    "due": "Échéance le {{date}}",
+    "noDueDate": "Aucune date d’échéance",
     "imported": "Importé",
     "wantsPerson": "Souhaite parler à une personne"
   },
@@ -364,8 +366,6 @@
       "confirm": "Ignorer l’e-mail",
       "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si l’e-mail a été ignoré. La file est relue."
     },
-    "prev": "Précédent",
-    "pageOf": "Page {{page}} de {{totalPages}}",
     "pickOrgFirst": "Choisissez d’abord une organisation.",
     "convertFailed": "Conversion en ticket échouée. Réessayez.",
     "ticketCreated": "Ticket créé à partir d’un e-mail",
@@ -467,7 +467,7 @@
     "createTicket": "Créer un ticket",
     "reviewQueue": "File d’attente pour les révisions",
     "archived": "Archivé",
-    "searchPlaceholder": "Rechercher des tickets",
+    "searchPlaceholder": "Rechercher par numéro ou sujet",
     "assigneeLockedTitle": "Cet onglet filtre déjà par assigné",
     "sortTickets": "Trier les tickets",
     "loadFailed": "Les tickets n’ont pas été chargés.",

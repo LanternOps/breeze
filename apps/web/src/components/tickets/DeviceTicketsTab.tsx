@@ -9,12 +9,10 @@ import { formatLastSeen } from '@/lib/formatTime';
 import { navigateTo } from '@/lib/navigation';
 import { fetchForOrg } from '@/lib/orgFetch';
 import type { RecordFetch } from '@/hooks/useRecordOrg';
-import { useAuthStore } from '../../stores/auth';
-import { usePermissions } from '../../lib/permissions';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { MAX_TAB_ROWS, TAB_ROWS_STEP, tabRowsWanted, useTabFilters } from '../devices/useTabFilters';
 import EarlierChats from '../endpointMessages/EarlierChats';
-import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import { ActionMenu } from '../shared/ActionMenu';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink, entityHref } from '../shared/EntityLink';
@@ -28,6 +26,7 @@ import SlaChip from './SlaChip';
 import { STATUS_ORDER } from './ticketFilterQuery';
 import { ticketDisplayNumber, type TicketSummary } from './ticketConfig';
 import { TicketMarks, TicketOwner, TicketPriorityChip, TicketStatusChip } from './ticketRowCells';
+import { useTicketRowActions } from './ticketRowActions';
 import { assignTicketToMe, deleteTicket } from './ticketRowRequests';
 import { deviceTicketStatus, useDeviceTickets } from './useDeviceTickets';
 
@@ -62,10 +61,7 @@ const STICKY_END = '@4xl:sticky @4xl:right-0 @4xl:z-[1] @4xl:bg-card';
 
 function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
-  const { can } = usePermissions();
-  const mayWrite = can('tickets', 'write');
-  const mayManage = can('tickets', 'manage');
-  const myId = useAuthStore((s) => s.user?.id);
+  const rowActions = useTicketRowActions();
   // Pinned to the device's own org: the ambient switcher org would AND to zero
   // rows for a device in another org (#11644).
   const send = useCallback<RecordFetch>((path, init) => fetchForOrg(orgId, path, init), [orgId]);
@@ -122,18 +118,6 @@ function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
     // Not confirmed, it may be gone all the same.
     onChanged?.();
     reload();
-  };
-
-  const rowActions = (ticket: TicketSummary): ActionMenuItem[] => {
-    // A merged ticket is read-only.
-    const merged = Boolean(ticket.mergedIntoTicketId);
-    return [
-      { id: 'open', label: t('ticketQueueList.menu.open'), href: entityHref('ticket', ticket.id) },
-      ...(mayWrite && !merged && ticket.assignedTo !== myId
-        ? [{ id: 'assign', label: t('ticketQueueList.menu.assignToMe'), onSelect: () => void assignMe(ticket) }] : []),
-      ...(mayManage && !merged
-        ? [{ id: 'delete', label: t('ticketQueueList.menu.delete'), tone: 'destructive' as const, separatorBefore: true, onSelect: () => setAsked(ticket) }] : []),
-    ];
   };
 
   const statusName = (core: (typeof STATUS_ORDER)[number]) =>
@@ -240,7 +224,7 @@ function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
                       ) : (
                         <ActionMenu
                           label={t('common:list.row.menuLabel', { name: ticketDisplayNumber(ticket) })}
-                          items={rowActions(ticket)}
+                          items={rowActions(ticket, { testIdPrefix: 'device-ticket', on: 'device', onAssignToMe: (tk) => void assignMe(tk), onAskDelete: setAsked })}
                           testId={`device-ticket-menu-${ticket.id}`}
                           triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground @max-4xl:h-11 @max-4xl:w-11"
                         />

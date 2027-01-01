@@ -490,9 +490,6 @@
     },
     "security": {
       "title": "Security posture",
-      "good": "Good standing",
-      "fair": "Needs work",
-      "poor": "At risk",
       "empty": "No security data yet",
       "trendLabel": "30-day score trend",
       "atRiskCount": "{{count}} devices at risk",
@@ -2198,6 +2195,7 @@
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
+          "timeLoggedIn": "Time logged. It is under {{day}}, in the week of {{week}}.",
           "entryListed": "Entry updated. The timesheet lists it under {{day}}.",
           "approvalRemoved": "Its approval was removed, so it has to be approved again.",
           "entryDeleted": "Entry deleted"
@@ -2418,7 +2416,7 @@
         "partialWarning": "Some data may be incomplete. Failed to load: {{endpoints}}",
         "cards": {
           "policies": "Policies",
-          "deployments": "Deployments",
+          "activeDeployments": "Active deployments",
           "failedCount": "{{count}} failed",
           "patches": "Patches",
           "alerts": "Alerts",
@@ -3698,6 +3696,9 @@
       "reasonOnEach": "The reason is stored on every finding that is dismissed.",
       "reasonSeveralOrganizations": "The selected findings belong to several organizations, and the reason is stored on every one of them. Do not name a customer in it.",
       "onlyActive": "Only open and acknowledged findings can be dismissed",
+      "someGone_one": "{{formatted}} selected finding left the list or was closed meanwhile. It is not dismissed.",
+      "someGone_other": "{{formatted}} selected findings left the list or were closed meanwhile. They are not dismissed.",
+      "allGone": "Nothing was dismissed: every selected finding left the list or was closed meanwhile.",
       "done_one": "{{formatted}} finding dismissed",
       "done_other": "{{formatted}} findings dismissed",
       "partial": "{{dismissed}} of {{total}} findings dismissed",

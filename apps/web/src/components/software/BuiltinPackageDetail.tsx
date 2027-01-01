@@ -115,7 +115,7 @@ export default function BuiltinPackageDetail({
                 href={gap.fixHref}
                 className="mt-1 inline-flex items-center gap-1 text-xs font-medium underline"
               >
-                {gap.fixHref === "/integrations"
+                {gap.fixHref.startsWith("/integrations")
                   ? i18n.t(
                       "policies:software.builtinPackageDetail.openIntegrations",
                     )

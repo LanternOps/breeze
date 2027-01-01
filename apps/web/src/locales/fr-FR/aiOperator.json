@@ -54,7 +54,7 @@
     },
     "nextAction": {
       "label": "Prochaine action",
-      "approveInInbox": "Approuver dans Approbations",
+      "approveInInbox": "Approuver dans Approbations d'actions",
       "answerQuestion": "Répondre à une question",
       "waitingForDevice": "En attente de l'appareil",
       "waitingForMaintenanceWindow": "En attente de la fenêtre de maintenance",
@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Gérer le départ d'une personne",
     "close": "Fermer",
+    "notAllowed": "Votre rôle ne permet pas de lancer cette recette.",
     "unnamedContact": "Contact sans nom",
     "unnamedSite": "Site sans nom",
     "person": {
@@ -539,7 +540,7 @@
     "availableTo": "Mot de passe temporaire disponible pour {{name}} jusqu'au {{date}}",
     "availableToNoDate": "Mot de passe temporaire disponible pour {{name}}",
     "askTo": "Demandez à {{name}} de transmettre le mot de passe temporaire : seule cette personne peut le révéler",
-    "reveal": "Le révéler dans l'activité de l'IA (Approbations)",
+    "reveal": "Le révéler dans Gouvernance de l'IA, Approbations",
     "revealed": "Mot de passe temporaire déjà révélé",
     "expired": "Mot de passe temporaire expiré sans avoir été révélé",
     "expiredRecovery": "Réinitialisez le mot de passe. Ne créez pas de second compte.",
@@ -549,6 +550,6 @@
     "theApprover": "la personne qui a approuvé la création du compte",
     "whoReveals": "Seule la personne qui a approuvé la création du compte peut révéler un mot de passe temporaire, et une seule fois, et non le technicien qui a lancé cette tâche. Transmettez-le en personne ou par téléphone.",
     "noRevealer": "Breeze n'a trouvé personne pouvant révéler ce mot de passe temporaire.",
-    "revealNeedsFeedAccess": "Vous seul pouvez le révéler, dans l'activité de l'IA (Approbations), mais votre rôle ne peut pas ouvrir cette page. Demandez à un administrateur l'accès à l'audit des sessions de l'IA."
+    "revealNeedsFeedAccess": "Vous seul pouvez le révéler, dans Gouvernance de l'IA, Approbations, mais votre rôle ne peut pas ouvrir cette page. Demandez à un administrateur l'accès à l'audit des sessions de l'IA."
   }
 }
