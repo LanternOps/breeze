@@ -14,7 +14,7 @@ vi.mock('./toolRuns', () => ({ startToolRun: vi.fn() }));
 import { flowsEnabled } from '../../config/env';
 import { resolveFlowToolForCall, type FlowToolDescriptor } from './flowTools';
 import { startToolRun } from './toolRuns';
-import { agentFlowToolRunStarter, agentRunMayCallFlows, gateAgentFlowToolCall, resolveAgentFlowTools } from './agentFlowTools';
+import { agentFlowToolRunStarter, agentRunMayCallFlows, draftFlowCatalogTools, gateAgentFlowToolCall, resolveAgentFlowTools } from './agentFlowTools';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const RUN = '22222222-2222-4222-8222-222222222222';
@@ -78,6 +78,25 @@ describe('resolveAgentFlowTools (exposure)', () => {
   it('a flow that fails to resolve is skipped, not fatal', async () => {
     vi.mocked(resolveFlowToolForCall).mockRejectedValueOnce(new Error('db down'));
     expect(await resolveAgentFlowTools(run, unrestricted, policy({ toolAllowlist: ['flow__report'] }))).toEqual([]);
+  });
+});
+
+describe('draftFlowCatalogTools (review card, #13749)', () => {
+  const draft = (toolAllowlist: string[]) => ({ partnerWide: false, orgId: ORG, toolAllowlist });
+
+  it('names the tier-1 flows only, as one selectable operation each', async () => {
+    const tools = await draftFlowCatalogTools(unrestricted, draft(['query_devices', 'flow__report', 'flow__report', 'flow__fixit', 'flow__gone']));
+    expect(tools).toEqual([expect.objectContaining({ name: 'flow__report', label: 'flow__report', readOnly: false, operations: [expect.objectContaining({ key: 'flow__report', action: null })] })]);
+    expect(resolveFlowToolForCall).toHaveBeenCalledWith(unrestricted, 'flow__report', ORG);
+  });
+
+  it('flows off, no flow ticked or a failed read: none, and no error', async () => {
+    expect(await draftFlowCatalogTools(unrestricted, draft(['query_devices']))).toEqual([]);
+    vi.mocked(flowsEnabled).mockReturnValueOnce(false);
+    expect(await draftFlowCatalogTools(unrestricted, draft(['flow__report']))).toEqual([]);
+    expect(resolveFlowToolForCall).not.toHaveBeenCalled();
+    vi.mocked(resolveFlowToolForCall).mockRejectedValueOnce(new Error('db down'));
+    expect(await draftFlowCatalogTools(unrestricted, draft(['flow__report']))).toEqual([]);
   });
 });
 

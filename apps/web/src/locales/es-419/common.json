@@ -2989,7 +2989,8 @@
           "timestamp": "Marca de tiempo",
           "level": "Nivel",
           "category": "Categoría",
-          "message": "Mensaje"
+          "message": "Mensaje",
+          "eventId": "ID del evento"
         },
         "unknownSite": "Sitio desconocido",
         "empty": "Ningún registro coincidió con los filtros actuales.",

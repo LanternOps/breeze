@@ -2989,7 +2989,8 @@
           "timestamp": "Zaman Damgası",
           "level": "Seviye",
           "category": "Kategori",
-          "message": "Mesaj"
+          "message": "Mesaj",
+          "eventId": "Olay kimliği"
         },
         "unknownSite": "Bilinmeyen site",
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",

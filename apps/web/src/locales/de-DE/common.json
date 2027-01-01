@@ -2989,7 +2989,8 @@
           "timestamp": "Zeitstempel",
           "level": "Ebene",
           "category": "Kategorie",
-          "message": "Nachricht"
+          "message": "Nachricht",
+          "eventId": "Ereignis-ID"
         },
         "unknownSite": "Unbekannte Seite",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",

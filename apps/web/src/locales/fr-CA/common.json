@@ -2989,7 +2989,8 @@
           "timestamp": "Horodatage",
           "level": "Niveau",
           "category": "Catégorie",
-          "message": "Message"
+          "message": "Message",
+          "eventId": "ID de l'événement"
         },
         "unknownSite": "Site inconnu",
         "empty": "Aucun journal ne correspondait aux filtres actuels.",

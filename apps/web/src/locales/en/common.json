@@ -2989,7 +2989,8 @@
           "timestamp": "Timestamp",
           "level": "Level",
           "category": "Category",
-          "message": "Message"
+          "message": "Message",
+          "eventId": "Event ID"
         },
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",

@@ -2989,7 +2989,8 @@
           "timestamp": "Data/hora",
           "level": "Nível",
           "category": "Categoria",
-          "message": "Mensagem"
+          "message": "Mensagem",
+          "eventId": "ID do evento"
         },
         "unknownSite": "Local desconhecido",
         "empty": "Nenhum log correspondeu aos filtros atuais.",

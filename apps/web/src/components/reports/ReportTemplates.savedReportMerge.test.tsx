@@ -7,7 +7,8 @@ const fetchWithAuth = vi.fn();
 // existing assertion here is about the General section only.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => 
+    selector({ user: { permissions: [{ resource: 'reports', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -30,7 +31,10 @@ function mockSavedReports(rows: Record<string, unknown>[]) {
 }
 
 describe('ReportTemplates — saved reports beside the curated cards', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+  window.history.replaceState(null, '', '/reports/templates');
+  vi.clearAllMocks();
+});
 
   it('keeps the curated card when a saved report has its name', async () => {
     mockSavedReports([
