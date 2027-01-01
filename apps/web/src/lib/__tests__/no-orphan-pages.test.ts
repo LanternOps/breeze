@@ -7,7 +7,8 @@
  * import the React sidebar. A page is "in the registry" when a nav `href` or
  * `activePaths` entry (hash and query stripped) equals its route, or the route
  * is the Home route. Record pages with a dynamic segment (`[id]`) are reached
- * from their list, not the nav, and are exempt. Redirect = `Astro.redirect(`.
+ * from their list, not the nav, and are exempt. Redirect = `Astro.redirect(`, or a
+ * page on `RedirectLayout.astro`, which moves on in the browser.
  * Baseline: baselines/no-orphan-pages.txt (shrink-only), paths relative to
  * apps/web/src, i.e. the page files under pages/.
  */
@@ -45,6 +46,9 @@ export function navRoutes(sidebarSrc: string): Set<string> {
   return routes;
 }
 
+/** A page that only sends the browser on, from the server or (`RedirectLayout.astro`) in the browser. */
+export const isRedirect = (page: string): boolean => /Astro\.redirect\(/.test(page) || /<RedirectLayout[\s>]/.test(page);
+
 const spec: GuardSpec = {
   name: 'no-orphan-pages',
   rule: 'rule 11',
@@ -59,7 +63,7 @@ function orphans(): string[] {
     if (f.startsWith('pages/settings/')) return false;
     if (/\[[^\]]+\]/.test(f)) return false; // record page, reached from its list
     if (nav.has(routeOf(f))) return false;
-    return !/Astro\.redirect\(/.test(readFileSync(join(WEB_SRC, f), 'utf8'));
+    return !isRedirect(readFileSync(join(WEB_SRC, f), 'utf8'));
   });
 }
 
@@ -73,5 +77,13 @@ describe('no-orphan-pages', () => {
     expect([...r].sort()).toEqual(['/', '/flows', '/jobs', '/tickets', '/x/y']);
     expect(routeOf('pages/devices/index.astro')).toBe('/devices');
     expect(routeOf('pages/index.astro')).toBe('/');
+  });
+
+  it('a page on RedirectLayout is a redirect, and one on another layout is not (helper self-check)', () => {
+    expect(isRedirect(`return Astro.redirect('/incidents', 301);`)).toBe(true);
+    expect(isRedirect(`<RedirectLayout titleKey="titles.jobs">\n  <AutomationsRedirect client:load />\n</RedirectLayout>`)).toBe(true);
+    expect(isRedirect(`<DashboardLayout titleKey="titles.jobs">\n  <JobsPage client:load />\n</DashboardLayout>`)).toBe(false);
+    // Named, but not used as the layout of the page.
+    expect(isRedirect(`// unlike RedirectLayout.astro\n<DashboardLayout title="x" />`)).toBe(false);
   });
 });

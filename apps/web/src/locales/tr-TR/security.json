@@ -438,7 +438,7 @@
     "loadingEDRPosture": "EDR duruşu yükleniyor...",
     "sentineloneActiveThreats": "SentinelOne Aktif Tehditler",
     "sentineloneAgents": "SentinelOne Temsilcileri",
-    "openProvider": "{{provider}} için EDR sayfasını aç",
+    "openProvider": "Açık {{provider}} tehditlerini göster",
     "highOrCriticalCount_one": "{{count}} yüksek/kritik",
     "highOrCriticalCount_other": "{{count}} yüksek/kritik",
     "infectedCount_one": "{{count}} virüslü",

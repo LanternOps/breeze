@@ -156,6 +156,11 @@ describe('the first result for a word', () => {
     expect(all(query)).not.toContain('/security/vulnerabilities');
   });
 
+  it.each(['edr', 'sentinelone', 'huntress', 'endpoint detection'])('%s finds the combined threat list, and not the EDR page', (query) => {
+    expect(all(query)).toContain('/security/threats');
+    expect(all(query)).not.toContain('/security/edr');
+  });
+
   it('is the page with its translated name', () => {
     expect(first(textIn('de-DE', 'pages:titles.securityFirewall')!, {}, {}, 'de-DE')?.href).toBe('/security/firewall');
     expect(first('firewall status', {}, {}, 'de-DE')?.href).toBe('/security/firewall');

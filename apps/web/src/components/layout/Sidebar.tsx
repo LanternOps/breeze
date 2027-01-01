@@ -99,7 +99,6 @@ import RailSectionFlyout from './RailSectionFlyout';
 import { useNavCounts } from './useNavCounts';
 import { useNavPins } from './useNavPins';
 import { tabbableNodes } from '../shared/tabbable';
-import { ENABLE_EDR_INTEGRATIONS } from '../../lib/featureFlags';
 import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
 import '../../lib/i18n';
 
@@ -385,9 +384,6 @@ export const navSections: NavSection[] = [
       { name: 'IOC Scans', labelKey: 'nav.securityScans', href: '/security/scans', heading: 'respond', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },
       // YARA rule sets used by IOC scans (#6267).
       { name: 'Detection Rules', labelKey: 'nav.securityDetectionRules', href: '/security/detection-rules', heading: 'respond', icon: FileCode, requiredPermission: { resource: 'devices', action: 'read' } },
-      ...(ENABLE_EDR_INTEGRATIONS
-        ? [{ name: 'EDR', labelKey: 'nav.edr', href: '/security/edr', heading: 'respond', icon: ShieldAlert, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'edr_framework' } satisfies NavItem]
-        : []),
       { name: 'DNS Security', labelKey: 'nav.dnsSecurity', href: '/dns-security', heading: 'protect', icon: Network, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'PAM', labelKey: 'nav.pam', href: '/pam', heading: 'protect', icon: KeyRound, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'pam' },
       { name: 'Peripherals', labelKey: 'nav.peripherals', href: '/peripherals', heading: 'protect', icon: Usb, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'peripheral_control' },

@@ -15,6 +15,8 @@ import type { EdrStatusProviderSummary } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import EdrSummaryPanel from './EdrSummaryPanel';
 import { answer, reads, serve } from './readStatesTestKit';
+import { filterOf } from './threats/findingFilters';
+import { findingsHref } from './threats/findingLinks';
 
 const SYNCED = '2026-12-01T10:00:00.000Z';
 const NO_S1 = { integration: null, summary: { totalAgents: 0, mappedDevices: 0, infectedAgents: 0, activeThreats: 0, highOrCriticalThreats: 0, pendingActions: 0, reportedThreatCount: 0 } };
@@ -40,6 +42,8 @@ const card = () => screen.findByTestId('edr-provider-bitdefender-c1');
 const facts = (el: HTMLElement) =>
   Object.fromEntries([...el.querySelectorAll('dl > div')].map((row) => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent]));
 
+const threatsLink = () => screen.queryByRole('link', { name: 'Show the open threats of these providers' });
+
 beforeEach(() => {
   flags.edr = true;
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -60,7 +64,7 @@ describe('a card for every provider', () => {
     expect(el).toHaveTextContent('Connected');
     expect(facts(el)).toEqual({ Endpoints: '1,250', Unhealthy: '0', 'Customers without a mapping': '0', 'Last sync': formatDateTime(SYNCED) });
     expect(screen.queryByTestId('edr-providers-partial')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open these providers on the EDR page' })).toHaveAttribute('href', '/security/edr#other-edr');
+    expect(threatsLink()).toHaveAttribute('href', findingsHref(filterOf({ source: ['bitdefender'] })));
   });
 
   it('stale', async () => {
@@ -105,6 +109,22 @@ describe('a card for every provider', () => {
     render(<EdrSummaryPanel />);
     await card();
     expect(screen.getByTestId('edr-provider-emsisoft-c2')).toHaveTextContent('Emsisoft');
+    // The link opens the threats of the providers that are shown.
+    expect(threatsLink()).toHaveAttribute('href', findingsHref(filterOf({ source: ['bitdefender', 'emsisoft'] })));
+  });
+
+  it('two connections of one provider are one source', async () => {
+    routes['/edr/status'] = () => answer(status([provider(), provider({ connectionId: 'c2' })]));
+    render(<EdrSummaryPanel />);
+    await card();
+    expect(threatsLink()).toHaveAttribute('href', findingsHref(filterOf({ source: ['bitdefender'] })));
+  });
+
+  it('a provider that the threat list cannot be asked for has no link', async () => {
+    routes['/edr/status'] = () => answer(status([provider({ provider: 'later' as never, label: 'Later EDR' })]));
+    render(<EdrSummaryPanel />);
+    expect(await screen.findByTestId('edr-provider-later-c1')).toHaveTextContent('Later EDR');
+    expect(threatsLink()).toBeNull();
   });
 
   it('a person of one organization reads nothing about a connection, and no "Never"', async () => {

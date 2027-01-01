@@ -203,7 +203,7 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/peripherals', docsPath: '/features/peripheral-control/', label: 'Peripheral Control' },
   { pattern: '/security/antivirus', docsPath: '/deploy/antivirus-exceptions/', label: 'Antivirus Exceptions' },
   { pattern: '/security/user-risk', docsPath: '/features/user-risk/', label: 'User Risk' },
-  { pattern: '/security/edr', docsPath: '/features/edr-integrations/', label: 'EDR Operations' },
+  { pattern: '/security/threats', docsPath: '/features/security/', label: 'Threats' },
   { pattern: '/security/detection-rules', docsPath: '/features/security/#detection-rules', label: 'Detection Rules' },
   { pattern: '/security', docsPath: '/features/security/', label: 'Security' },
   { pattern: '/pam', docsPath: '/features/pam/', label: 'Privileged Access' },

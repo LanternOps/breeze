@@ -14,6 +14,8 @@ import {
   type Read,
 } from "../shared/states";
 import SecurityStatCard from "./SecurityStatCard";
+import { filterOf } from "./threats/findingFilters";
+import { findingsHref } from "./threats/findingLinks";
 import {
   COVERAGE_STATES,
   coverageStateLabel,
@@ -23,6 +25,7 @@ import {
 } from "@/lib/securityAgentCoverage";
 import { fetchEdrStatus } from "@/lib/edrProviders";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import EdrProviderStrip from "./EdrProviderStrip";
 interface S1Summary {
   totalAgents: number;
@@ -53,6 +56,8 @@ interface HuntressStatus {
     open: number;
   };
 }
+/** What the list shows of one product as it opens: the same states that its number here counts. */
+const openThreatsOf = (source: string) => findingsHref(filterOf({ source: [source] }));
 /** Reads one part of the panel. A failure leaves a line in the console: the card only says that it failed. */
 function usePanelRead<T>(url: string | null, load: (signal: AbortSignal) => Promise<T>): Read<T> {
   return useRead(url, async (_url, signal) => {
@@ -225,12 +230,12 @@ export default function EdrSummaryPanel() {
       {(showS1 || showHuntress) && (
         <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {showS1 && (
-            <a href="/security/edr#sentinelone" className="text-primary hover:underline">
+            <a href={openThreatsOf("sentinelone")} onClick={claimSamePageHashClick} className="text-primary hover:underline">
               {t("securityEdrSummaryPanel.openProvider", { provider: "SentinelOne" })}
             </a>
           )}
           {showHuntress && (
-            <a href="/security/edr#huntress" className="text-primary hover:underline">
+            <a href={openThreatsOf("huntress")} onClick={claimSamePageHashClick} className="text-primary hover:underline">
               {t("securityEdrSummaryPanel.openProvider", { provider: "Huntress" })}
             </a>
           )}

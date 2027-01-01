@@ -438,7 +438,7 @@
     "loadingEDRPosture": "Chargement de la posture EDR...",
     "sentineloneActiveThreats": "SentinelOne Menaces actives",
     "sentineloneAgents": "Agents SentinelOne",
-    "openProvider": "Ouvrir {{provider}} sur la page EDR",
+    "openProvider": "Afficher les menaces ouvertes de {{provider}}",
     "highOrCriticalCount_one": "{{count}} élevée/critique",
     "highOrCriticalCount_other": "{{count}} élevées/critiques",
     "infectedCount_one": "{{count}} infecté",

@@ -438,7 +438,7 @@
     "loadingEDRPosture": "EDR-Sicherheitsstatus wird geladen...",
     "sentineloneActiveThreats": "Aktive SentinelOne-Bedrohungen",
     "sentineloneAgents": "SentinelOne-Agenten",
-    "openProvider": "{{provider}} auf der EDR-Seite öffnen",
+    "openProvider": "Offene Bedrohungen von {{provider}} anzeigen",
     "highOrCriticalCount_one": "{{count}} hoch/kritisch",
     "highOrCriticalCount_other": "{{count}} hoch/kritisch",
     "infectedCount_one": "{{count}} infiziert",

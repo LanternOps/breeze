@@ -44,7 +44,6 @@
     "automationsSections": "Otomasyon bölümleri",
     "monitoring": "İzleme",
     "networkDiscovery": "Ağ Keşfi",
-    "edr": "EDR",
     "dnsSecurity": "DNS Güvenlik",
     "pam": "PAM",
     "userRisk": "Kullanıcı Riski",

@@ -12,6 +12,8 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 
 import { i18n, loadLocale } from '@/lib/i18n';
 import EdrSummaryPanel from './EdrSummaryPanel';
+import { filterOf } from './threats/findingFilters';
+import { findingsHref } from './threats/findingLinks';
 
 function ok(b: unknown) {
   return { ok: true, status: 200, json: async () => b } as Response;
@@ -62,9 +64,9 @@ describe('EdrSummaryPanel', () => {
     expect(await screen.findByTestId('edr-card-s1-active-threats')).toHaveTextContent('3');
     expect(screen.getByTestId('edr-card-huntress-open-incidents')).toHaveTextContent('4');
     expect(screen.getByTestId('edr-card-huntress-coverage')).toHaveTextContent('9/12');
-    // Each provider leads to its own tab of the EDR page.
-    expect(screen.getByRole('link', { name: 'Open SentinelOne on the EDR page' })).toHaveAttribute('href', '/security/edr#sentinelone');
-    expect(screen.getByRole('link', { name: 'Open Huntress on the EDR page' })).toHaveAttribute('href', '/security/edr#huntress');
+    // Each provider leads to its own open threats in the combined list.
+    expect(screen.getByRole('link', { name: 'Show open SentinelOne threats' })).toHaveAttribute('href', findingsHref(filterOf({ source: ['sentinelone'] })));
+    expect(screen.getByRole('link', { name: 'Show open Huntress threats' })).toHaveAttribute('href', findingsHref(filterOf({ source: ['huntress'] })));
   });
 
   it('hides a provider whose integration is null', async () => {

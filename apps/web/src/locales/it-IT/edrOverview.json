@@ -16,5 +16,5 @@
   "partial": "Breeze potrebbe non avere tutto ciò che questi provider hanno trovato.",
   "denied": "Non hai accesso allo stato degli altri provider EDR.",
   "loadFailed": "Impossibile caricare lo stato degli altri provider EDR.",
-  "open": "Apri questi provider nella pagina EDR"
+  "open": "Mostra le minacce aperte di questi provider"
 }

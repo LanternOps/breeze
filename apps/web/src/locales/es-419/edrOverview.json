@@ -16,5 +16,5 @@
   "partial": "Es posible que Breeze no tenga todo lo que encontraron estos proveedores.",
   "denied": "No tiene acceso al estado de los demás proveedores de EDR.",
   "loadFailed": "No se pudo cargar el estado de los demás proveedores de EDR.",
-  "open": "Abrir estos proveedores en la página de EDR"
+  "open": "Mostrar las amenazas abiertas de estos proveedores"
 }

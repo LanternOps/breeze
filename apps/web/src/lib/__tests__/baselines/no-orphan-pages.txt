@@ -20,7 +20,6 @@ pages/auth.astro
 pages/auth/connect-sso.astro
 pages/auth/mfa/setup.astro
 pages/auth/verify-email.astro
-pages/automations/index.astro
 pages/configuration-policies/defaults.astro
 pages/configuration-policies/new.astro
 pages/devices/compare.astro

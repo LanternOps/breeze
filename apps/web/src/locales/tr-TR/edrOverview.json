@@ -16,5 +16,5 @@
   "partial": "Breeze, bu sağlayıcıların bulduğu her şeye sahip olmayabilir.",
   "denied": "Diğer EDR sağlayıcılarının durumuna erişiminiz yok.",
   "loadFailed": "Diğer EDR sağlayıcılarının durumu yüklenemedi.",
-  "open": "Bu sağlayıcıları EDR sayfasında aç"
+  "open": "Bu sağlayıcıların açık tehditlerini göster"
 }

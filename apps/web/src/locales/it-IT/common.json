@@ -44,7 +44,6 @@
     "automationsSections": "Sezioni delle automazioni",
     "monitoring": "Monitoraggio",
     "networkDiscovery": "Rilevamento rete",
-    "edr": "EDR",
     "dnsSecurity": "Sicurezza DNS",
     "pam": "PAM",
     "userRisk": "Rischio utente",

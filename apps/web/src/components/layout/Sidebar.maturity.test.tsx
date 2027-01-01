@@ -34,7 +34,6 @@ const BETA_NAV: ReadonlyArray<readonly [string, string]> = [
   ['/wisp', 'wisp'],
   ['/ai-for-office', 'ai_for_office'],
   ['/endpoint-messages', 'endpoint_messages'],
-  ['/security/edr', 'edr_framework'],
   ['/pam', 'pam'],
   ['/security/user-risk', 'user_risk'],
   ['/peripherals', 'peripheral_control'],
@@ -42,8 +41,6 @@ const BETA_NAV: ReadonlyArray<readonly [string, string]> = [
   ['/analytics', 'analytics'],
   ['/admin/wisp', 'wisp'],
 ];
-// Rendered only behind other switches this suite does not turn on.
-const NOT_RENDERED_HERE = new Set(['/security/edr']);
 
 // jsdom's accessible-name computation trims inline children, so it reads
 // "PAM(Beta)"; browsers keep the space (the sr-only span is absolutely
@@ -88,12 +85,10 @@ afterEach(() => vi.clearAllMocks());
 describe('Sidebar feature maturity', () => {
   it.each(BETA_NAV)('the %s entry is declared with feature %s', (href, key) => {
     const item = allItems().find((i) => i.href === href);
-    // EDR is behind a build-time flag; its entry still carries the key when built in.
-    if (NOT_RENDERED_HERE.has(href) && !item) return;
     expect(item?.feature).toBe(key);
   });
 
-  it.each(BETA_NAV.filter(([href]) => !NOT_RENDERED_HERE.has(href)))(
+  it.each(BETA_NAV)(
     'renders the Beta tag on %s before /config answers',
     async (href, key) => {
       const { container } = render(<Sidebar currentPath="/" />);
@@ -168,5 +163,21 @@ describe('Sidebar feature maturity', () => {
     const { container } = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(container.querySelector('[data-testid="nav-section-rail-extensions"]')).not.toBeNull());
     expect(container.querySelector('[data-testid="nav-section-rail-extensions"]')).toHaveAttribute('aria-label', 'Extensions (Beta)');
+  });
+});
+
+describe('the EDR page is part of Threats (#15686)', () => {
+  afterEach(() => {
+    vi.doUnmock('../../lib/featureFlags');
+    vi.resetModules();
+  });
+
+  it.each([true, false])('with the EDR switch %s the navigation has Threats and no EDR entry', async (on) => {
+    vi.resetModules();
+    vi.doMock('../../lib/featureFlags', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/featureFlags')>()), ENABLE_EDR_INTEGRATIONS: on }));
+    const { navSections: sections } = await import('./Sidebar');
+    const security = sections.find((s) => s.id === 'security')!.items;
+    expect(security.map((i) => i.href)).toContain('/security/threats');
+    expect(security.filter((i) => i.name === 'EDR' || i.href === '/security/edr' || i.feature === 'edr_framework')).toEqual([]);
   });
 });

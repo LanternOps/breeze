@@ -31,7 +31,6 @@ import { EXTENSION_NAV_FEATURE, navSections, topLevelNav } from '../../component
 import { SETTINGS_CATALOG } from '../settingsCatalog';
 import { ALL_TABS } from '../../components/settings/partnerSettings/tabRegistry';
 import { QUICK_ACTIONS } from '../../components/layout/CommandPalette';
-import { ENABLE_EDR_INTEGRATIONS } from '../featureFlags';
 
 const WEB_SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../..'); // apps/web/src
 // Manifest `webComponents` entries are relative to the web app root (apps/web).
@@ -734,7 +733,6 @@ describe('feature maturity contract — Beta nav placements (pinned)', () => {
     '/dr': 'dr_plans',
     '/analytics': 'analytics',
     '/admin/wisp': 'wisp',
-    ...(ENABLE_EDR_INTEGRATIONS ? { '/security/edr': 'edr_framework' } : {}),
   };
 
   it('the sidebar carries exactly these feature keys', () => {
@@ -744,9 +742,8 @@ describe('feature maturity contract — Beta nav placements (pinned)', () => {
     expect(actual).toEqual(SIDEBAR);
   });
 
-  it('the build-flagged EDR entry carries edr_framework when built in', () => {
-    const src = readFileSync(join(WEB_SRC, 'components/layout/Sidebar.tsx'), 'utf-8');
-    expect(src).toMatch(/href: '\/security\/edr'[^\n]*feature: 'edr_framework'/);
+  it('the sidebar has no EDR entry, also where the build has the feature', () => {
+    expect(readFileSync(join(WEB_SRC, 'components/layout/Sidebar.tsx'), 'utf-8')).not.toMatch(/edr_framework|\/security\/edr/);
   });
 
   it('the Extensions section is Beta and workspace links carry knowledge_sources', () => {

@@ -4,8 +4,12 @@ import type { EdrStatusProviderSummary, EdrStatusSummary } from '@breeze/shared'
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { cn } from '@/lib/utils';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import ReadFailed from '../shared/ReadFailed';
 import { LoadingState, type Read } from '../shared/states';
+import { filterOf } from './threats/findingFilters';
+import { isKnownFindingSource } from './threats/findingLabels';
+import { findingsHref } from './threats/findingLinks';
 
 function ProviderCard({ provider: p }: { provider: EdrStatusProviderSummary }) {
   const { t } = useTranslation('edrOverview');
@@ -66,15 +70,19 @@ export default function EdrProviderStrip({ read, className }: { read: Read<EdrSt
     return read.loading ? <div className={className}><LoadingState layout="block" rows={2} label={t('title')} testId="edr-framework-loading" /></div> : null;
   const { providers, coverage } = read.data;
   if (providers.length === 0) return null;
+  // Each once: a provider can have several connections. The threat list holds on a source that it does not know.
+  const sources = [...new Set(providers.map((p) => p.provider))].filter(isKnownFindingSource);
   return (
     <section className={cn('space-y-3', className)} aria-label={t('title')} data-testid="edr-providers">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {providers.map((provider) => <ProviderCard key={`${provider.provider}-${provider.connectionId ?? 'org'}`} provider={provider} />)}
       </div>
       {coverage.partial && <p className="text-sm text-muted-foreground" data-testid="edr-providers-partial">{t('partial')}</p>}
-      <p className="text-sm">
-        <a href="/security/edr#other-edr" className="text-primary hover:underline">{t('open')}</a>
-      </p>
+      {sources.length > 0 && (
+        <p className="text-sm">
+          <a href={findingsHref(filterOf({ source: sources }))} onClick={claimSamePageHashClick} className="text-primary hover:underline">{t('open')}</a>
+        </p>
+      )}
     </section>
   );
 }

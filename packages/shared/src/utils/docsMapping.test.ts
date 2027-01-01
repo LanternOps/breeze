@@ -126,10 +126,10 @@ describe('getDocsForPath', () => {
       expect(result.url).toContain('/features/user-risk/');
     });
 
-    it('/security/edr maps to EDR docs (not generic security)', () => {
-      const result = getDocsForPath('/security/edr');
-      expect(result.label).toBe('EDR Operations');
-      expect(result.url).toContain('/features/edr-integrations/');
+    it('/security/threats maps to the security docs, under its own name', () => {
+      const result = getDocsForPath('/security/threats');
+      expect(result.label).toBe('Threats');
+      expect(result.url).toContain('/features/security/');
     });
 
     it('/fleet maps to fleet hygiene docs', () => {
