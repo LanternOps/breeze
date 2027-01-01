@@ -6084,8 +6084,12 @@ func (h *Heartbeat) monitoringResultsURL() string {
 
 func (h *Heartbeat) resetHeartbeatFailures() {
 	h.mu.Lock()
+	recovered := h.hbConsecutiveFailures > 0
 	h.hbConsecutiveFailures = 0
 	h.mu.Unlock()
+	if recovered && h.principalTokens != nil {
+		h.principalTokens.serverAnswersAgain()
+	}
 }
 
 // recordHeartbeatFailure advances the consecutive-failure counter and, past
