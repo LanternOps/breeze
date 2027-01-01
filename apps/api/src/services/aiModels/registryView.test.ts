@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../../db', () => ({
-  db: { select: () => ({ from: () => ({ where: async () => h.allRows }) }) },
+  db: { select: () => ({ from: () => ({ leftJoin: () => ({ where: async () => h.allRows }) }) }) },
   runOutsideDbContext: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
 }));
@@ -53,12 +53,16 @@ vi.mock('./assignmentRows', () => ({
   listAssignmentRows: async (input: { orgId?: string | null }) => (input.orgId ? h.orgRows : h.partnerRows),
 }));
 
-import { buildCatalogSummary, buildOrgModelDefaults, buildPartnerModelsSnapshot } from './registryView';
+import { buildCatalogSummary, buildOrgModelDefaults, buildPartnerModelsSnapshot as buildSnapshot, ORG_OVERRIDE_NAMES_MAX } from './registryView';
 import { endpointFingerprint } from './gatewayCapabilities';
 import { SURFACE_READINESS_KEY, SURFACE_TURN_VERSION, readinessProfileKey } from './surfaceReadiness';
 import { FIDELITY_HARNESS_VERSION } from '../llm/providerFidelityHarness';
 
 const P = '22222222-2222-4222-8222-222222222222';
+/** Most tests are not about who may be named: their caller sees every organization. */
+const buildPartnerModelsSnapshot = (
+  partnerId: string, catalog: Parameters<typeof buildSnapshot>[1], canAccessOrg: (orgId: string) => boolean = () => true,
+) => buildSnapshot(partnerId, catalog, canAccessOrg);
 /** A fake tool catalog (#11398): the registry and the script builder each declare a handful of names. */
 const CATALOG = {
   surfaceNames: (s: string) => new Set(s === 'script_builder'
@@ -236,6 +240,43 @@ describe('buildPartnerModelsSnapshot', () => {
     expect(chat.requiresTools).toBe(true);
     expect(chat.partner).toMatchObject({ defaultOfferingId: A, updatedAt: T.toISOString() });
     expect(chat.orgOverrideCount).toBe(2);
+  });
+
+  describe('orgOverrides: the organizations behind orgOverrideCount', () => {
+    const own = (orgId: string, orgName: string | null, o: Record<string, unknown> = {}) =>
+      ({ surface: 'chat', role: 'default', orgId, orgName, defaultOfferingId: null, ...o });
+    const entry = (s: Awaited<ReturnType<typeof buildSnapshot>>, surface: string, role = 'default') =>
+      s.defaults.find((d) => d.surface === surface && d.role === role)!;
+
+    it('names the organizations with their own row for exactly this surface and role, sorted by name', async () => {
+      h.allRows = [
+        own('o1', 'Northwind'), own('o2', 'Contoso'),
+        own('o3', 'Fabrikam', { surface: 'ai_agents' }), own('o4', 'Adatum', { surface: 'ai_agents', role: 'triage' }),
+        { surface: 'chat', role: 'default', orgId: null, orgName: null, defaultOfferingId: A },
+      ];
+      const s = await buildPartnerModelsSnapshot(P, CATALOG);
+      expect(entry(s, 'chat').orgOverrides).toEqual([{ id: 'o2', name: 'Contoso' }, { id: 'o1', name: 'Northwind' }]);
+      expect(entry(s, 'ai_agents').orgOverrides).toEqual([{ id: 'o3', name: 'Fabrikam' }]);
+      expect(entry(s, 'ai_agents', 'triage').orgOverrides).toEqual([{ id: 'o4', name: 'Adatum' }]);
+      expect(entry(s, 'helper').orgOverrides).toEqual([]);
+    });
+
+    it('names only organizations the caller can see, and keeps the count', async () => {
+      h.allRows = [own('o1', 'Northwind'), own('o2', 'Contoso'), own('o3', null)];
+      const s = await buildPartnerModelsSnapshot(P, CATALOG, (orgId) => orgId !== 'o2');
+      expect(entry(s, 'chat').orgOverrides).toEqual([{ id: 'o1', name: 'Northwind' }]);
+      expect(entry(s, 'chat').orgOverrideCount).toBe(3);
+      expect(JSON.stringify(s)).not.toContain('Contoso');
+    });
+
+    it('names at most the first 200 by name, and keeps the count', async () => {
+      h.allRows = Array.from({ length: 203 }, (_, i) => own(`o${i}`, `Org ${String(202 - i).padStart(3, '0')}`));
+      const { orgOverrides, orgOverrideCount } = entry(await buildPartnerModelsSnapshot(P, CATALOG), 'chat');
+      expect(ORG_OVERRIDE_NAMES_MAX).toBe(200);
+      expect(orgOverrides).toHaveLength(200);
+      expect([orgOverrides![0]!.name, orgOverrides![199]!.name]).toEqual(['Org 000', 'Org 199']);
+      expect(orgOverrideCount).toBe(203);
+    });
   });
 
   it('marks prices editable only for discovered/manual offerings', async () => {

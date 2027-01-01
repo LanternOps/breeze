@@ -737,19 +737,6 @@ describe('manage_automations managed-row protection', () => {
     expect(handler.slice(createIdx, updateIdx)).toContain('containsAiTriageAction(input.actions)');
     expect(handler.slice(updateIdx, deleteIdx)).toContain('containsAiTriageAction(input.actions)');
   });
-
-  it('refuses to run a managed automation before inserting an automation run', async () => {
-    const result = JSON.parse(await tool.handler({
-      action: 'run',
-      automationId: managed.id,
-    }, auth));
-
-    expect(result).toEqual({
-      error: 'automation_managed_by_agent',
-      agentId: 'agent-1',
-    });
-    expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
-  });
 });
 
 describe('manage_automations conversion summary (#5221 W06 B1)', () => {
@@ -882,19 +869,6 @@ describe('manage_automations managed-by-monitor guard (#5289)', () => {
     });
     expect(vi.mocked(db.update)).not.toHaveBeenCalled();
   });
-
-  it('refuses to run a monitor-managed automation', async () => {
-    const result = JSON.parse(await tool.handler({
-      action: 'run',
-      automationId: monitorManaged.id,
-    }, auth));
-
-    expect(result).toEqual({
-      error: 'automation_managed_by_monitor',
-      monitorId: 'monitor-1',
-    });
-    expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
-  });
 });
 
 describe('manage_automations on a switched (converted) row (#5221 W06 B7)', () => {
@@ -943,11 +917,18 @@ describe('manage_automations on a switched (converted) row (#5221 W06 B7)', () =
     vi.mocked(db.select).mockImplementation(defaultSelectImplementation!);
   });
 
-  it('manage_automations run on a switched row is automation_converted', async () => {
+  it('manage_automations run starts nothing and says where a person starts one', async () => {
     const result = JSON.parse(await tool.handler({ action: 'run', automationId: switched.id }, auth));
-    expect(result).toEqual({ error: 'automation_converted', flowId: FLOW_ID });
+    expect(result).toEqual({ error: expect.stringContaining('Jobs page') });
+    expect(vi.mocked(db.select)).not.toHaveBeenCalled();
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
     expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+  });
+
+  it('manage_automations does not offer run', () => {
+    const { description, input_schema: schema } = tool.definition;
+    expect((schema.properties as { action: { enum: string[] } }).action.enum).not.toContain('run');
+    expect(description).toContain('cannot start a run');
   });
 
   it.each(['enable', 'disable'])('manage_automations %s on a switched row is automation_converted', async (action) => {

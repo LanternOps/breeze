@@ -5,8 +5,7 @@
 import { Settings, MapPin, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { WebPages } from '@breeze/shared';
-import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
-import { typeConfig, approvalStatusConfig } from '../../discovery/DiscoveredAssetList';
+import { typeConfig, approvalStatusConfig, type DiscoveredAsset } from '../../networkAssets/assetTypes';
 import { EntityLink } from '../../shared/EntityLink';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
 import { formatReachability, type ReachabilityTone, type TFn } from './reachabilityCopy';

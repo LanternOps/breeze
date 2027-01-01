@@ -8,6 +8,10 @@ import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 const ALL = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
 const ONE = { ...ALL, scope: 'org', orgId: 'org-1' };
 const state = vi.hoisted(() => ({ scope: null as unknown }));
@@ -34,13 +38,13 @@ describe('backup tabs with all organizations in view', () => {
   it('keeps the tab strip; a tab that needs one organization says so and offers it', async () => {
     render(<BackupDashboard />);
     expect(await screen.findByTestId('stub-health')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));
     const prompt = screen.getByTestId('org-required-state');
     expect(prompt).toHaveTextContent('The Snapshots tab works for one organization at a time');
     expect(screen.getByRole('button', { name: 'Contoso' })).toBeInTheDocument();
     expect(screen.queryByTestId('stub-health')).toBeNull();
     expect(window.location.hash).toBe('#snapshots');
-    fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expect(screen.getByTestId('stub-health')).toBeInTheDocument();
     // None of the reads that need an organization went out.
     expect(fetchWithAuth).not.toHaveBeenCalled();

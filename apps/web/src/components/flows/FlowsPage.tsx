@@ -181,7 +181,7 @@ export default function FlowsPage() {
         card: 'field',
         cell: (flow) =>
           (flow.triggerTypes ?? [flow.triggerType])
-            .map((type) => t(/* i18n-dynamic */ `trigger.${type}`, { defaultValue: type }))
+            .map((type) => t(/* i18n-dynamic */ `trigger.${type}`, { defaultValue: t('trigger.unknown') }))
             .join(', '),
       },
       { id: 'updated', label: t('list.updated'), card: 'field', cell: (flow) => formatDateTime(flow.updatedAt) },

@@ -40,7 +40,7 @@ vi.mock('@/lib/featureFlags', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/featureFlags')>()),
   ENABLE_ENDPOINT_MESSAGING: true,
 }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
 vi.mock('../../hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: vi.fn() }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: () => vi.fn() }));
 vi.mock('../../stores/featuresStore', async (importOriginal) => ({

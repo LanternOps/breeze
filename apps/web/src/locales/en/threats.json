@@ -1,0 +1,35 @@
+{
+  "title": "Threats",
+  "description": "What Breeze scans and your security products found, in one list.",
+  "search": "Search threats by name, file or device",
+  "columns": {
+    "process": "Process",
+    "site": "Site",
+    "closed": "Closed"
+  },
+  "incident": {
+    "column": "Incident",
+    "view": "View incident",
+    "exists": "Has an incident"
+  },
+  "sent": {
+    "quarantine": "Quarantine sent",
+    "remove": "Removal sent",
+    "restore": "Restore sent",
+    "kill": "Kill sent",
+    "rollback": "Rollback sent",
+    "create_incident": "Incident is being created"
+  },
+  "disconnected": "Disconnected",
+  "filter": {
+    "open": "Open or in progress",
+    "critical": "Critical",
+    "noIncident": "No incident",
+    "allStates": "All states",
+    "showAllStates": "Show all states",
+    "organizationIs": "Organization is {{name}}",
+    "oneOrganization": "One organization",
+    "deviceIs": "Device is {{name}}",
+    "oneDevice": "One device"
+  }
+}

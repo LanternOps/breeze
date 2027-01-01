@@ -6,9 +6,12 @@ import FleetPostureReport from './FleetPostureReport';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
+const session = vi.hoisted(() => ({ scope: 'partner' }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) =>
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope }))}.x` } }),
 }));
 
 vi.mock('../../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
@@ -67,6 +70,7 @@ function mockSummaries(main: unknown, remoteAccess: unknown = raEmpty) {
 }
 
 beforeEach(() => {
+  session.scope = 'partner';
   fetchWithAuthMock.mockReset();
   window.location.hash = '';
 });
@@ -278,6 +282,13 @@ describe('FleetPostureReport across an organization switch (#14316)', () => {
     expect(orgSwitchKeptHash()).toBeNull();
   });
 
+  it('keeps the window too, never the opened product of the old organization', () => {
+    mockSummaries(summaryPayload());
+    window.location.hash = '#backup&window=30&open=org-1,Datto%20RMM,active&posture.page=3';
+    render(<FleetPostureReport />);
+    expect(orgSwitchKeptHash()).toBe('backup&window=30');
+  });
+
   it('keeps nothing when the hash names no known category', () => {
     mockSummaries(summaryPayload());
     window.location.hash = '#posture.page=3';
@@ -298,6 +309,15 @@ describe('FleetPostureReport names, export and language', () => {
     expect(within(section).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
     expect(within(screen.getByTestId('posture-orphan-callout')).getByRole('link', { name: 'Acme Corp' }))
       .toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('names the organization without a link for an organization user, who may not open its record', async () => {
+    session.scope = 'organization';
+    mockSummaries(summaryPayload({ orgs: [{ orgId: 'org-1', ...emptyTotals, totalDevices: 3, products: [] }] }));
+    render(<FleetPostureReport />);
+    const section = await screen.findByTestId('posture-org-section');
+    expect(within(section).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(section).queryByRole('link', { name: 'Acme Corp' })).toBeNull();
   });
 
   it('says why Export cannot be used while there is no report', async () => {

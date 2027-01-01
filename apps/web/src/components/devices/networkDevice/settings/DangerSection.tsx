@@ -13,7 +13,7 @@ import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { useNetworkAssetMutations } from './useNetworkAssetMutations';
 

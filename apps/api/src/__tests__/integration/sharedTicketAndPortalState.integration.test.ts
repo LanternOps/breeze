@@ -21,6 +21,7 @@ import { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { portalUsers, users } from '../../db/schema';
 import { eq } from 'drizzle-orm';
+import { createMailLink } from '../../services/mailLinks/store';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
 
@@ -250,11 +251,15 @@ describe('portal state with NODE_ENV=staging', () => {
     await expect(B.capability.consumePortalCapabilityToken('reset', raw!)).resolves.toBeNull();
   });
 
-  it('a self-registration link issued on A is consumed once, on B', async () => {
+  it('a self-registration link made anywhere is consumed once, on B', async () => {
     const { org } = await seedPortalUser();
-    const raw = await A.capability.issuePortalSelfRegistrationToken(selfRegistration(org.id));
-    await expect(B.capability.consumePortalSelfRegistrationToken(raw!)).resolves.not.toBeNull();
-    await expect(A.capability.consumePortalSelfRegistrationToken(raw!)).resolves.toBeNull();
+    const claims = A.capability.portalSelfRegistrationClaims(selfRegistration(org.id));
+    const token = `w4e-${randomUUID()}`;
+    await createMailLink({
+      subject: { purpose: 'portal_self_register', address: claims.email }, claims: { ...claims }, token, delivery: 'caller',
+    });
+    await expect(B.capability.consumePortalSelfRegistrationToken(token)).resolves.not.toBeNull();
+    await expect(A.capability.consumePortalSelfRegistrationToken(token)).resolves.toBeNull();
   });
 
   it('a sign-in flow started on A finishes once, on B', async () => {

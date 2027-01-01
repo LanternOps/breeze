@@ -180,6 +180,10 @@
         "label": "Saat düzeltmesi reddedildi",
         "hint": "Saat sapması Windows’un kendiliğinden düzeltemeyeceği kadar büyük; yeniden eşitleyin veya el ile düzeltin."
       },
+      "clock_offset": {
+        "label": "Cihazın saati yanlış",
+        "hint": "Saat, Breeze sunucusundan {offset} farklı (+ ileri, - geri). {device} üzerindeki tarih ve saati kontrol edin, sonra yeniden eşitleyin."
+      },
       "timezone_mismatch": {
         "label": "Saat dilimi beklenenden farklı",
         "hint": "Saat dilimi {actual}, beklenen {expected} ({site or policy} kaynağından)."
@@ -232,6 +236,7 @@
       "offline": "Çevrimdışıyken kuyruğa alındı — 1 saat sonra süresi dolar",
       "delivered": "İletildi — yürütülmeyi bekliyor",
       "noExpected": "Atlandı — beklenen saat dilimi yok",
+      "otherOrganization": "Gönderilmedi: cihaz artık bu raporun kuruluşunda değil.",
       "outcomes": "Komut sonuçları",
       "checking": "Geçerli beklenen saat dilimi denetleniyor"
     },
@@ -896,6 +901,8 @@
     "refresh": "Yenile",
     "howThisDeviceFaresAcrossEvery": "Bu cihazın, kendisine atanan her Yapılandırma Politikası uyumluluk kuralında nasıl performans gösterdiği.",
     "check": "Kontrol et",
+    "policy": "İlke",
+    "policyNotNamed": "Bu denetimin ilkesi burada adlandırılamadı.",
     "status": "Durum",
     "remediation": "Düzeltme",
     "lastChecked": "Son Kontrol Edildi",
@@ -961,7 +968,7 @@
     "scriptExecutionHistory": "Komut dosyası yürütme geçmişi",
     "management": "Yönetim",
     "agentSettingsAndDeviceManagement": "Temsilci ayarları ve cihaz yönetimi",
-    "config": "Yapılandırma",
+    "config": "Uygulanan ilkeler",
     "resolvedConfigurationFromAllAssignedPolicies": "Atanan tüm ilkelerden çözümlenen yapılandırma",
     "security": "Güvenlik",
     "playbooks": "Başucu Kitapları",
@@ -1019,6 +1026,15 @@
     "scopeCue": {
       "viewing": "{{org}} cihazını görüntülüyorsunuz",
       "switch": "{{org}} kuruluşuna geç"
+    },
+    "cancelRestart": {
+      "action": "Yeniden başlatmayı iptal et",
+      "keep": "Kalsın",
+      "title": "Planlanan yeniden başlatma iptal edilsin mi?",
+      "message": "{{device}} cihazının {{time}} zamanındaki yeniden başlatması yapılmayacak. Yeniden başlatma gerektiren güncellemeler beklemeye devam eder ve Breeze daha sonra, örneğin bir sonraki yama çalıştırmasından sonra, yenisini planlayabilir.",
+      "sent": "{{device}} cihazına yeniden başlatmayı iptal etmesi söylendi. İşaret, cihazın bir sonraki raporuyla kalkar.",
+      "offline": "Cihaz çevrimiçi değil, bu yüzden yeniden başlatma şimdi iptal edilemez.",
+      "error": "Yeniden başlatma iptal edilemedi"
     }
   },
   "deviceEdrPanel": {
@@ -1108,6 +1124,7 @@
         "enableProxy": "Ağ proxy'si",
         "clipboardHostToViewer": "Cihazdan pano",
         "clipboardViewerToHost": "Cihaza pano",
+        "blankWallpaper": "Duvar kağıdını karart",
         "sessionPromptMode": "Oturum istemi",
         "consentUnavailableBehavior": "Kimse yanıt vermezse",
         "requireSignedReleaseToken": "İmzalı serbest bırakma belirteci gerekli",
@@ -1532,6 +1549,12 @@
     "reportUsageMore": "ve {{count}} tane daha",
     "reportUsageNextRun": "Yine de silebilirsiniz. Başka bir grup seçilene kadar bunların her biri bir sonraki çalıştırmasında başarısız olur.",
     "reportUsageUnavailable": "Bu grubu hangi raporların kullandığı kontrol edilemedi.",
+    "policiesUsingGroup": "Bu gruba atanmış ilkeler ({{count}}):",
+    "automationsUsingGroup": "Bu grubu kullanan otomasyonlar ({{count}}):",
+    "groupRulesUsingGroup": "Kuralında bu grubu kullanan diğer gruplar ({{count}}):",
+    "usagePolicyRemoved": "Grubu silmek onu bu ilkelerden kaldırır.",
+    "usageKeepsGroup": "Otomasyonlar ve grup kuralları, siz değiştirene kadar silinen grubu göstermeye devam eder.",
+    "usageUnavailable": "Bu grubu hangi ilkelerin, otomasyonların ve grupların kullandığı kontrol edilemedi.",
     "failedToRunScriptOnGroups": "Komut dosyası gruplarda çalıştırılamadı",
     "bulkScriptNoDevices": "Seçilen gruplarda komut dosyası çalıştırabileceğiniz cihaz yok.",
     "bulkScriptTooManyDevices": "Seçilen gruplar {{count}} cihaz içeriyor; bir komut dosyası aynı anda en fazla {{max}} cihazda çalıştırılabilir. Daha az grup seçin.",
@@ -2293,6 +2316,10 @@
   "devicePatchStatusTab": {
     "released": "Yayın tarihi: {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} hariç tutuldu",
+      "excluded_other": "{{count}} hariç tutuldu",
+      "excludedHidden_one": "{{count}} hariç tutuldu (gizlendi)",
+      "excludedHidden_other": "{{count}} hariç tutuldu (gizlendi)",
       "compliant": "{{percent}}% uyumlu",
       "description": "Bekleyen ve yüklü güncellemeler",
       "installed": "{{count}} kuruldu",
@@ -2313,6 +2340,7 @@
       "message_other": "{{count}} yamanın bu cihaza yüklenmesi kuyruğa alınsın mı? Yeniden başlatma gerekebilir."
     },
     "controls": {
+      "hideExcluded": "Hariç tutulanları gizle",
       "description": "Bu cihaz için taramaları ve yüklemeleri sıraya alın",
       "installOsPatches": "Bekleyen işletim sistemi yamalarını yükleyin ({{count}})",
       "installThirdPartyPatches": "3. taraf yamaları yükleyin ({{count}})",
@@ -2445,7 +2473,17 @@
       "decisionDeferredUntil": "{{date}} tarihine kadar ertelendi",
       "decisionDeferredUntilTitle": "Biri bu yamayı erteledi. {{date}} tarihinden önce hiçbir zamanlanmış çalıştırma onu yüklemez; sonrasında güncelleme halkasının kendi kuralları yeniden geçerli olur.",
       "decisionDeferredNoDate": "Biri karar verene kadar ertelendi",
-      "decisionDeferredNoDateTitle": "Biri bu yamayı tarih vermeden erteledi; onaylanana veya reddedilene kadar zamanlanmış çalıştırmalar onu atlar."
+      "decisionDeferredNoDateTitle": "Biri bu yamayı tarih vermeden erteledi; onaylanana veya reddedilene kadar zamanlanmış çalıştırmalar onu atlar.",
+      "advisory": "Breeze bildirimi",
+      "advisoryUntil": "{{date}} tarihine kadar Breeze bildirimi",
+      "excludedAdvisoryTitle": "Breeze bu sürümü önermiyor, bu yüzden zamanlanmış yüklemeler bildirimin süresi dolana veya sürüm serbest bırakılana kadar onu atlar.",
+      "heldWhy": {
+        "removesApp": "Cihazlarda uygulamayı kaldırdı",
+        "failsToInstall": "Cihazlarda kurulamadı",
+        "manual": "Elle bekletildi",
+        "advisoryRemovesApp": "Uygulamayı kaldırdığı bildirildi",
+        "advisoryFailsToInstall": "Kurulamadığı bildirildi"
+      }
     },
     "installPatchRingManagedTitle": "{{name}}, {{ring}} güncelleme halkası tarafından yönetilir ve bir sonraki zamanlanmış yama çalıştırmasıyla yüklenir. Şimdi yüklemek için el ile onay gerekir.",
     "heldInstall": {
@@ -2458,8 +2496,11 @@
       "why": {
         "removesApp": "cihazlarda uygulamayı kaldırdı",
         "failsToInstall": "cihazlarda kurulamadı",
-        "manual": "elle bekletildi"
-      }
+        "manual": "elle bekletildi",
+        "advisoryRemovesApp": "bir Breeze bildirimine göre uygulamayı kaldırıyor",
+        "advisoryFailsToInstall": "bir Breeze bildirimine göre kurulamıyor"
+      },
+      "leftOut": "Bunlar dışarıda bırakılır, çünkü bu cihazın aracısı bunların bekletilen sürümlerini denetlemek için çok eski. Kurmak için aracıyı güncelleyin:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2881,6 +2922,11 @@
       "noReason": "Cihaz bir neden bildirmedi.",
       "running": "Kaldırılıyor…",
       "succeeded": "Kaldırıldı"
+    },
+    "heldUpdate": {
+      "title": "Bekletilen sürümü olan paket güncellensin mi?",
+      "confirm": "Yine de güncelle",
+      "question": "Güncelleme, paket yöneticisinin sunduğu sürümü kurar; bu, bekletilen bir sürüm olabilir. Bu cihazda yine de güncellensin mi?"
     }
   },
   "deviceUserIdleStat": {
@@ -3191,6 +3237,7 @@
       "bulkWakeAllBlockedByPolicy": "Uyandırma gönderilmedi: {{count}} cihaz Wake-on-LAN ilkesi tarafından engellendi",
       "bulkWakeLookupFailedSkipped": "{{count}} cihaz denetlenemedi, tekrar deneyin",
       "bulkWakeAllLookupFailed": "Uyandırma gönderilmedi: {{count}} cihaz denetlenemedi, tekrar deneyin",
+      "scriptDeliveryUnknownOne": "Betik {{hostname}} cihazına gönderilirken bağlantı koptu. Orada çalışıp çalışmadığı bilinmiyor ve yeniden gönderilmez",
       "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz, çalıştırmanın süresi dolmadan yeniden bağlanırsa çalışacak",
       "matchingOrgUnknown": "Eşleşen cihazların kuruluşu belirlenemedi. Bunun yerine sayfadaki cihazları işaretleyin.",
       "matchingBusy": "Başka bir işlem hâlâ sürüyor. Bittiğinde yeniden deneyin."
@@ -4019,6 +4066,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Bir ağ kontrolü, varlık yanıt vermeyi bıraktığında uyarı oluşturabilir.",
       "emptyTitle": "Yapılandırılmış SNMP eşik uyarısı yok",
       "emptyDescription": "Bu varlıkta sorgulanan değerler henüz herhangi bir uyarı oluşturmayacak."
     },
@@ -4401,6 +4449,8 @@
     "addTitle": "Manuel varlık ekle",
     "editTitle": "Manuel varlığı düzenle",
     "cancel": "İptal",
+    "viewTitle": "Manuel varlık",
+    "close": "Kapat",
     "create": "Oluştur",
     "save": "Kaydet",
     "unlink": "Bağlantıyı kaldır",
@@ -5919,9 +5969,9 @@
     "listShowsGroup": "Liste bir grubu gösteriyor. Ondan yeni bir grup oluşturmak için önce grubun kuralını düzenleyin.",
     "waitForList": "Liste bu filtreyi gösterene kadar bekleyin, ardından bir gruba kaydedin.",
     "notSaved": {
-      "search": "Arama metni",
+      "maintenance": "Bakım: grup, bu listenin bakımda gösterdiği cihazları da içerebilir",
+      "acknowledgedAlerts": "Onaylanan kritik uyarılar: grup yalnızca etkin olanları sayar",
       "vpn": "VPN filtresi",
-      "deviceClass": "Cihaz sınıfı",
       "sort": "Sıralama düzeni",
       "columns": "Sütun seçimi",
       "pageSize": "Sayfa boyutu"
@@ -5945,7 +5995,11 @@
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
     "updateFailed": "Grup güncellenemedi",
-    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz"
+    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz",
+    "saveAsGroupPageFilter": "Bu sayfanın kendi filtresi “{{name}}” bir gruba kaydedilemez.",
+    "saveAsGroupSearch": "Bu filtreyi grup olarak kaydetmek için arama metnini kaldırın.",
+    "saveAsGroupClass": "Bir grup yalnızca temsilcili cihazları içerir. Bu filtreyi grup olarak kaydetmek için cihaz sınıfını “{{name}}” yerine Temsilci veya Hepsi yapın.",
+    "updateGroupPageFilter": "Bu sayfa ayrıca “{{name}}” ile filtreliyor. Yeni bir grup kaydedin veya grubun kuralını Cihazlar sayfasında güncelleyin."
   },
   "deviceListV2": {
     "label": "Cihazlar",

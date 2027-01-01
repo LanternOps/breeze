@@ -4,7 +4,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { Drawer } from '../shared/Drawer';
 import ReadFailed from '../shared/ReadFailed';
 import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead, type LoadError } from '../shared/states';
+import { useHashState } from '../../lib/useHashState';
 import { normalizePatch } from './patchHelpers';
+import { fromJobInHash, withOpenJob } from './patchesHash';
 import '../../lib/i18n';
 import { formatDateOnly, parseDateOnly } from '../../lib/dateOnly';
 import { formatDate as formatInstantDate } from '@/lib/dateTimeFormat';
@@ -103,6 +105,7 @@ function Fact({ label, children, testId }: { label: string; children: React.Reac
 export default function PatchDetailsDrawer({ patchId, patch: listed, onClose, ...ringProps }: Props) {
   const { t } = useTranslation('patches');
   const read = useRead(listed ? null : patchId, readPatch);
+  const [fromJobId] = useHashState<string | null>(null, fromJobInHash);
   if (!patchId) return null;
 
   const patch = listed ?? read.data;
@@ -112,7 +115,13 @@ export default function PatchDetailsDrawer({ patchId, patch: listed, onClose, ..
         {patch ? (
           <PatchFacts patch={patch} {...ringProps} />
         ) : read.error?.kind === 'notFound' ? (
-          <NotFoundState object={t('patchDetails.object')} homeHref="/patches" testId="patch-details-not-found" />
+          <NotFoundState
+            object={t('patchDetails.object')}
+            detail={<p>{t('patchDetails.notInCatalog')}</p>}
+            homeHref={fromJobId ? `/patches${withOpenJob('#jobs', fromJobId)}` : '/patches#patches'}
+            homeLabel={fromJobId ? t('patchDetails.backToJob') : undefined}
+            testId="patch-details-not-found"
+          />
         ) : read.error ? (
           <LoadErrorState
             error={read.error}

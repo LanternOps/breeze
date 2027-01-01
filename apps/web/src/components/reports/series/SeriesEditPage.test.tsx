@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -149,6 +149,101 @@ describe('SeriesEditPage', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.getByTestId('report-builder-submit')).not.toBeDisabled();
+  });
+
+  it('sends the organizations again after a lost answer, also when the choice is back to what was loaded', async () => {
+    let lost = true;
+    routes({ 'PUT /reports/series/s-1/targets': () => (lost ? Promise.reject(new TypeError('Failed to fetch')) : res(DETAIL)) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    await user.click(await screen.findByTestId('series-target-org-o-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await screen.findByTestId('report-builder-error');
+    lost = false;
+    await user.click(screen.getByTestId('series-target-org-o-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports#series/s-1'));
+    const puts = callsTo('/reports/series/s-1/targets', 'PUT');
+    expect(puts).toHaveLength(2);
+    expect(JSON.parse((puts[1]![1] as { body: string }).body)).toEqual({ targetMode: 'all', orgIds: [] });
+  });
+
+  it('shows a stored day that is a number, and keeps it', async () => {
+    const config = { schedule: { time: '07:30', date: 31 } };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, config } }) });
+    render(<SeriesEditPage seriesId="s-1" />);
+    expect(await screen.findByLabelText('Day of month')).toHaveDisplayValue('Last day of the month');
+  });
+
+  it('says saved only once the organizations are saved too', async () => {
+    let answerTargets: (value: unknown) => void = () => {};
+    routes({ 'PUT /reports/series/s-1/targets': () => new Promise((resolve) => { answerTargets = resolve; }) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    await user.click(await screen.findByTestId('series-target-org-o-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(callsTo('/reports/series/s-1/targets', 'PUT')).toHaveLength(1));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    answerTargets(await res(DETAIL));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(showToast.mock.calls.filter(([toast]) => toast.type === 'success')).toHaveLength(1);
+  });
+
+  it('names the organizations as the part that failed, and saves only them on the next try', async () => {
+    let fail = true;
+    routes({ 'PUT /reports/series/s-1/targets': () => (fail ? res({ error: 'boom' }, 500) : res(DETAIL)) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    await user.click(await screen.findByTestId('series-target-org-o-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    expect(await screen.findByText(/The settings were saved, but the organizations covered were not updated/)).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports#series/s-1'));
+    expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(1);
+    expect(callsTo('/reports/series/s-1/targets', 'PUT')).toHaveLength(2);
+  });
+
+  it('saves the settings again when they changed after the organizations failed', async () => {
+    let fail = true;
+    routes({ 'PUT /reports/series/s-1/targets': () => (fail ? res({ error: 'boom' }, 500) : res(DETAIL)) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    await user.click(await screen.findByTestId('series-target-org-o-2'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await screen.findByText(/The settings were saved, but/);
+    fail = false;
+    await user.type(screen.getByTestId('report-builder-name'), ' 2');
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(2);
+  });
+
+  const ORG = {
+    orgId: 'o-1', orgName: 'Acme', state: 'active', childReportId: 'r-1',
+    lastRun: { id: 'run-1', status: 'completed', completedAt: '2026-03-01T09:00:00Z', deliveryStatus: 'sent', recipientCount: 2 },
+  };
+
+  it('shows each organization with its state, a way to it, and Run now', async () => {
+    routes({
+      'GET /reports/series/s-1': () => res({ ...DETAIL, orgs: [ORG, { orgId: 'o-2', orgName: 'Birch', state: 'blocked_no_recipients', childReportId: 'r-2', lastRun: null }] }),
+      'POST /reports/r-1/generate': () => res({ id: 'run-2' }),
+    });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    const row = await screen.findByTestId('series-org-row-o-1');
+    expect(within(row).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/o-1');
+    expect(screen.getByTestId('series-org-row-o-2')).toHaveTextContent('No customer recipient');
+    // The form below chooses the organizations, so the table does not change them too.
+    expect(screen.queryByTestId('series-org-exclude-o-1')).toBeNull();
+    expect(screen.queryByTestId('series-org-detach-o-1')).toBeNull();
+    await user.type(screen.getByTestId('report-builder-name'), ' draft');
+    await user.click(within(row).getByTestId('series-org-run-o-1'));
+    await waitFor(() => expect(callsTo('/reports/r-1/generate', 'POST')).toHaveLength(1));
+    await waitFor(() => expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(0));
+    // The table is read again; the typed name stays.
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/reports/series/s-1')).toHaveLength(2));
+    expect(screen.getByTestId('report-builder-name')).toHaveValue('Monthly health draft');
   });
 
   it('shows not-found for a deleted series', async () => {

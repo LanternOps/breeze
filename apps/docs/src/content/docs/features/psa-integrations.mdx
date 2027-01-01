@@ -169,6 +169,10 @@ The **Alert tickets** card lives at **Settings → Integrations → PSA**, on th
   This integration is **not yet verified against a live ConnectWise Manage tenant**. The developer-instance lab gate (#10534) was waived on October 31, 2026 because no instance was available. Live create/close verification with the merged build remains owed under #10528; unit tests do not replace it.
 </Aside>
 
+### Ticket summary
+
+The summary is the severity, the alert's title and the device name, for example `[HIGH] Disk full — HOST01`. When the title already names the device, the name is not added again, for example `[HIGH] Pending reboot on HOST01`.
+
 ### Manual creation
 
 In external ticketing mode, staff with **tickets:write** permission can choose **Create PSA ticket** on an accessible alert. This bypasses severity, rule, and monitor filters, but still requires active alert ticketing on the bound connection and a valid company link. Repeated requests return the existing mapping. In native mode, use native ticket creation instead.

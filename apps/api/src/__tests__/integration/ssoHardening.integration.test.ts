@@ -26,6 +26,8 @@ import {
   userSsoIdentities,
   users,
   refreshTokenFamilies,
+  organizationUsers,
+  ssoTokenExchangeGrants,
 } from '../../db/schema';
 import {
   createPartner,
@@ -578,6 +580,45 @@ describe('SSO hardening — real-DB (SR2-10 … SR2-12)', () => {
     // admin would resolve to null and this would be invalid_provider_configuration.
     expect(res.headers.get('location')).toContain('#ssoCode=');
     expect(await userExistsByEmail(newEmail)).toBe(true);
+  });
+
+  it("#6b JIT for an email already in use outside the provider's organization → user_creation_failed, and nothing is kept", async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const adminRole = await createRole({ scope: 'organization', orgId: org.id });
+    await grantRolePermissions(adminRole.id, [{ resource: 'devices', action: 'read' }]);
+    const admin = await seedPasswordlessUser({ partnerId: partner.id, orgId: org.id, email: `admin6b-${randomUUID()}@${EMAIL_DOMAIN}` });
+    await assignUserToOrganization(admin.id, org.id, adminRole.id);
+    const defaultRole = await createRole({ scope: 'organization', orgId: org.id });
+    await grantRolePermissions(defaultRole.id, [{ resource: 'devices', action: 'read' }]);
+    await seedVerifiedDomain(org.id, EMAIL_DOMAIN);
+    const provider = await seedOrgProvider(org.id, {
+      autoProvision: true,
+      defaultRoleId: defaultRole.id,
+      defaultRoleConfiguredBy: admin.id,
+    });
+
+    const otherPartner = await createPartner();
+    const otherOrg = await createOrganization({ partnerId: otherPartner.id });
+    const existing = await seedPasswordlessUser({
+      partnerId: otherPartner.id, orgId: otherOrg.id, email: `newhire6b-${randomUUID()}@${EMAIL_DOMAIN}`,
+    });
+
+    const { state, nonce, cookie } = await seedLoginSession(provider.id, provider.configVersion);
+    setCallbackMocks(`sub-${randomUUID()}`, existing.email, nonce, true);
+    const res = await callback(app, state, cookie);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/login?error=user_creation_failed');
+    expect(res.headers.get('set-cookie') ?? '').not.toContain('breeze_refresh_token=');
+    // The existing account is untouched and no second one exists.
+    expect(await getTestDb().select().from(users).where(eq(users.email, existing.email))).toEqual([existing]);
+    expect(await identityCountFor(provider.id)).toBe(0);
+    expect(await familyCountFor(existing.id)).toBe(0);
+    const members = await getTestDb().select({ userId: organizationUsers.userId }).from(organizationUsers)
+      .where(eq(organizationUsers.orgId, org.id));
+    expect(members).toEqual([{ userId: admin.id }]);
+    expect(await getTestDb().select().from(ssoTokenExchangeGrants)).toEqual([]);
   });
 
   it('#7 repair path: an offboarded configurer bricks JIT; re-saving the default role as a current admin restores it', async () => {
