@@ -227,9 +227,13 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   }, [open, orgId, lockedContractId]);
 
   // Recipients default to the org's billing contact (same lookup as the quote
-  // composer). A functional update + the `prefilled` ref mean a slow response
-  // or an org switch never overwrites an address the tech typed.
+  // composer). Functional updates + the `prefilled` ref mean a slow response or
+  // an org switch never overwrites an address the tech typed.
   useEffect(() => {
+    // The contact of the organization before goes at once: this agreement is not theirs.
+    const former = prefilled.current;
+    prefilled.current = '';
+    setRecipientsText((cur) => (cur === former ? '' : cur));
     if (!open || !orgId) return;
     let cancelled = false;
     void (async () => {
@@ -240,9 +244,8 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
         const org = (await res.json()) as { billingContact?: { email?: string | null } | null };
         const email = org.billingContact?.email?.trim();
         if (cancelled) return;
-        const previous = prefilled.current;
         prefilled.current = email ?? '';
-        setRecipientsText((cur) => (cur === '' || cur === previous ? email ?? '' : cur));
+        setRecipientsText((cur) => (cur === '' ? email ?? '' : cur));
       } catch (err) {
         // Leave Recipients empty; the tech types them.
         console.warn('[SendAgreementDialog] billing-contact prefill failed', err);

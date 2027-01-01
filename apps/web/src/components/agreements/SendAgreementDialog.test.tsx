@@ -201,6 +201,46 @@ describe('SendAgreementDialog', () => {
     await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
   });
 
+  describe('when another organization is chosen', () => {
+    const choose = async (contactOfSecond: () => Promise<Response>) => {
+      fetchWithAuth.mockImplementation(async (path: string) => {
+        if (path === '/orgs/organizations/org-1') return resp({ billingContact: { email: 'billing@acme.test' } });
+        if (path === '/orgs/organizations/org-2') return contactOfSecond();
+        return resp({ data: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] });
+      });
+      renderDialog({ lockedOrgId: undefined });
+      const orgs = screen.getByTestId('agreements-send-org');
+      await waitFor(() => expect(orgs.querySelectorAll('option').length).toBeGreaterThan(2));
+      fireEvent.change(orgs, { target: { value: 'org-1' } });
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
+      return orgs;
+    };
+
+    it("the first one's billing contact goes at once, before the answer for the new one", async () => {
+      let release!: (r: Response) => void;
+      const orgs = await choose(() => new Promise((resolve) => { release = resolve; }));
+      fireEvent.change(orgs, { target: { value: 'org-2' } });
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('');
+      release(resp({ billingContact: { email: 'office@globex.test' } }));
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('office@globex.test'));
+    });
+
+    it('it does not come back when the new one cannot be read', async () => {
+      const orgs = await choose(async () => resp({}, 500));
+      fireEvent.change(orgs, { target: { value: 'org-2' } });
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/organizations/org-2'));
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('');
+    });
+
+    it('an address that somebody typed stays', async () => {
+      const orgs = await choose(async () => resp({ billingContact: { email: 'office@globex.test' } }));
+      fireEvent.change(screen.getByTestId('agreements-send-recipients'), { target: { value: 'ceo@acme.test' } });
+      fireEvent.change(orgs, { target: { value: 'org-2' } });
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/organizations/org-2'));
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('ceo@acme.test');
+    });
+  });
+
   it('does not clobber recipients the tech already typed', async () => {
     let release: (r: Response) => void = () => {};
     fetchWithAuth.mockImplementation((path: string) =>
