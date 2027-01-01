@@ -217,11 +217,15 @@ export class SentinelOneClient {
     this.maxPages = Math.max(1, opts.maxPages ?? envMaxPages ?? DEFAULT_MAX_PAGES);
   }
 
-  async listAgents(updatedSince?: Date): Promise<PagedResult<S1Agent>> {
+  /**
+   * `oldest` change first is for reading the whole list over several calls, as in
+   * {@link listThreats}; `newest` keeps the latest changes when the page limit cuts in.
+   */
+  async listAgents(updatedSince?: Date, first: 'newest' | 'oldest' = 'newest'): Promise<PagedResult<S1Agent>> {
     const query: Record<string, string> = {
       limit: '200',
       sortBy: 'updatedAt',
-      sortOrder: 'desc'
+      sortOrder: first === 'oldest' ? 'asc' : 'desc'
     };
     if (updatedSince) {
       query.updatedAt__gte = updatedSince.toISOString();
