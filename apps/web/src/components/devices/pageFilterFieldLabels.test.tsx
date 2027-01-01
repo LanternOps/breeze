@@ -169,11 +169,13 @@ const FIELD_HOOKS: Record<string, unknown> = { useDeviceFilterFields };
 /**
  * What a `<FilterBar>` in this source is given that cannot be checked here: its
  * fields must be a name, set from a listed factory (`useMemo(() => xFilterFields(t), …)`,
- * which may take more than `t`) or a listed hook.
+ * which may take more than `t`) or a listed hook. A bar with the search alone says so
+ * with an empty list, which has no label to check.
  */
 function uncheckedBarFields(source: string): string[] {
   return [...source.matchAll(/<FilterBar(?=\s)/g)].flatMap((m) => {
     const name = /\sfields=\{([^}]*)\}/.exec(source.slice(m.index))?.[1]!.trim() ?? 'no fields';
+    if (name === '[]') return [];
     if (!/^\w+$/.test(name)) return [name];
     const set = new RegExp(`const ${name}(?::[^=]+)? = (?:useMemo(?:<[^(]*>)?\\(\\s*\\(\\)\\s*=>\\s*(\\w+)\\(t[,)]|(\\w+)\\(\\))`).exec(source);
     const known = set && ((set[1] && set[1] in FACTORIES) || (set[2] && set[2] in FIELD_HOOKS));
@@ -289,6 +291,10 @@ describe('every page builds its filter fields from a listed factory', () => {
     ['a hook that is not listed', 'const fields = useTicketFilterFields();\n<FilterBar fields={fields} />'],
   ])('refuses a bar with %s', (_case, source) => {
     expect(uncheckedBarFields(source)).toHaveLength(1);
+  });
+
+  it('takes a bar with the search alone', () => {
+    expect(uncheckedBarFields('<FilterBar state={s} fields={[]} testId="b" />')).toEqual([]);
   });
 
   it('takes a bar with a listed factory or hook', () => {
