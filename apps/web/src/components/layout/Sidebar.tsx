@@ -47,6 +47,7 @@ import {
   X,
   Cloud,
   ShieldEllipsis,
+  ShieldX,
   UserCheck,
   UserX,
   Clock,
@@ -377,6 +378,8 @@ export const navSections: NavSection[] = [
     // A billing-only role has no devices:read grant, so the whole section hides.
     items: [
       { name: 'Overview', labelKey: 'nav.securityOverview', href: '/security', icon: ShieldCheck, requiredPermission: { resource: 'devices', action: 'read' } },
+      // What Breeze scans and every connected security product found (#15677).
+      { name: 'Threats', labelKey: 'nav.threats', href: '/security/threats', heading: 'respond', icon: ShieldX, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Security Response', labelKey: 'nav.incidents', href: '/incidents', heading: 'respond', icon: ShieldAlert, requiredPermission: { resource: 'alerts', action: 'read' }, feature: 'security_incidents' },
       { name: 'Vulnerabilities', labelKey: 'nav.vulnerabilities', href: '/vulnerabilities', heading: 'respond', icon: Bug, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'IOC Scans', labelKey: 'nav.securityScans', href: '/security/scans', heading: 'respond', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },

@@ -1,16 +1,6 @@
 ---
-import DashboardLayout from '../../layouts/DashboardLayout.astro';
-import VulnerabilitiesPage from '../../components/security/VulnerabilitiesPage';
-import Breadcrumbs from '../../components/layout/Breadcrumbs';
-import { tServer } from '../../lib/i18n/server';
-
-const locale = Astro.locals.locale;
+// The threat list moved to /security/threats (#15677). Dashboards, bookmarks and
+// old notices keep this address; the browser keeps the filter in the hash, and
+// the page there reads it in its old form too (oldThreatLinks.ts).
+return Astro.redirect('/security/threats', 301);
 ---
-
-<DashboardLayout titleKey="titles.securityVulnerabilities">
-  <Breadcrumbs client:load items={[
-    { label: tServer(locale, 'titles.security'), href: '/security' },
-    { label: tServer(locale, 'titles.securityVulnerabilities') }
-  ]} />
-  <VulnerabilitiesPage client:load />
-</DashboardLayout>

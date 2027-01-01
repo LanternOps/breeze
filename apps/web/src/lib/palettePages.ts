@@ -71,7 +71,6 @@ const UNLISTED_PAGES: readonly PaletteView[] = [
   { parent: '/security', href: '/security/encryption', name: 'Encryption Status', labelKey: 'pages:titles.securityEncryption', keywords: ['encryption', 'disk encryption', 'bitlocker', 'filevault', 'recovery key', 'recovery keys'] },
   { parent: '/security', href: '/security/password-policy', name: 'Password Policy', labelKey: 'pages:titles.securityPasswordPolicy', keywords: ['password length', 'password complexity', 'lockout'] },
   { parent: '/security', href: '/security/admin-audit', name: 'Admin Account Audit', labelKey: 'pages:titles.securityAdminAudit', keywords: ['admin audit', 'admin accounts', 'local admins', 'administrators', 'privileged accounts'] },
-  { parent: '/security', href: '/security/vulnerabilities', name: 'Threats', labelKey: 'pages:titles.securityVulnerabilities', keywords: ['detected threats', 'virus', 'viruses', 'infections'] },
   // Reports
   { parent: '/organizations', href: '/partner', name: 'Partner overview', labelKey: 'pages:titles.partner', keywords: ['partner dashboard', 'portfolio', 'all customers', 'customer overview', 'monthly recurring revenue'], requiredPermission: devicesRead },
   { parent: '/reports', href: '/reports/templates', name: 'Report Templates', labelKey: 'pages:titles.reportsTemplates', keywords: ['report library', 'ready-made reports'] },

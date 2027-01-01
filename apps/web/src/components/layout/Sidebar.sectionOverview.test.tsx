@@ -32,9 +32,12 @@ vi.mock('../extensions/useExtensionNavigation', () => ({
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner' }) }));
 vi.mock('./BrandHeader', () => ({ default: () => null }));
 
-import Sidebar, { sectionOverviewPaths } from './Sidebar';
+import Sidebar, { navSections, sectionOverviewPaths } from './Sidebar';
+
+const EVERYTHING = [{ resource: '*', action: '*' }];
 
 beforeEach(() => {
+  state.user.permissions = EVERYTHING;
   fetchWithAuthMock.mockReset();
   fetchWithAuthMock.mockImplementation(() => Promise.resolve({ ok: false, status: 404, json: async () => ({}) } as Response));
   localStorage.clear();
@@ -73,7 +76,6 @@ describe('Sidebar: a section overview entry is lit on its own page only (#14388)
     '/security/antivirus',
     '/security/password-policy',
     '/security/recommendations',
-    '/security/vulnerabilities',
   ])('%s opens Security and lights no entry', async (path) => {
     const container = await renderAt(path);
     expect(expanded(container, 'security')).toBe('true');
@@ -82,6 +84,7 @@ describe('Sidebar: a section overview entry is lit on its own page only (#14388)
 
   it.each([
     ['/security', '/security', 'security'],
+    ['/security/threats', '/security/threats', 'security'],
     ['/security/scans', '/security/scans', 'security'],
     ['/security/scans/abc', '/security/scans', 'security'],
     ['/security/detection-rules', '/security/detection-rules', 'security'],
@@ -101,5 +104,21 @@ describe('Sidebar: a section overview entry is lit on its own page only (#14388)
     expect(active(container)).toEqual([href]);
     if (section) expect(expanded(container, section)).toBe('true');
     if (section !== 'security') expect(expanded(container, 'security')).toBe('false');
+  });
+});
+
+describe('Sidebar: the combined threat list', () => {
+  it('is the first entry under Respond, named Threats', async () => {
+    const respond = navSections.find((s) => s.id === 'security')!.items.filter((i) => i.heading === 'respond');
+    expect(respond[0]).toMatchObject({ name: 'Threats', labelKey: 'nav.threats', href: '/security/threats' });
+    const container = await renderAt('/security/threats');
+    expect(container.querySelector('a[href="/security/threats"]')).toHaveTextContent('Threats');
+  });
+
+  it('is hidden without devices:read', async () => {
+    state.user.permissions = [{ resource: 'alerts', action: 'read' }];
+    const { container } = render(<Sidebar currentPath="/incidents" />);
+    await waitFor(() => expect(container.querySelector('a[href="/incidents"]')).not.toBeNull());
+    expect(container.querySelector('a[href="/security/threats"]')).toBeNull();
   });
 });

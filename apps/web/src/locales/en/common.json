@@ -109,6 +109,7 @@
     "serviceManagement": "Service Management",
     "ticketing": "Ticketing",
     "deliverableTemplates": "Deliverable Templates",
+    "threats": "Threats",
     "securityScans": "IOC Scans",
     "system": "System",
     "monitorConversion": "Monitor Conversion",

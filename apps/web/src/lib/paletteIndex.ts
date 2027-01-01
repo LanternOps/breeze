@@ -60,6 +60,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/onedrive': ['sharepoint', 'cloud files'],
   '/endpoint-messages': ['popup', 'notify users', 'message users', 'broadcast'],
   '/security': ['security dashboard', 'protection', 'posture'],
+  '/security/threats': ['detected threats', 'virus', 'viruses', 'malware', 'infections'],
   '/security/scans': ['scans', 'ioc', 'yara', 'malware', 'threat hunt'],
   '/security/detection-rules': ['yara', 'rules', 'ioc'],
   '/security/edr': ['endpoint detection', 'sentinelone', 'huntress', 'defender'],

@@ -52,7 +52,6 @@ pages/security/password-policy.astro
 pages/security/recommendations.astro
 pages/security/score.astro
 pages/security/trends.astro
-pages/security/vulnerabilities.astro
 pages/setup.astro
 pages/tickets/import.astro
 pages/tickets/new.astro

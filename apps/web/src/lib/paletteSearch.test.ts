@@ -99,7 +99,8 @@ describe('the first result for a word', () => {
     ['encryption', '/security/encryption'],
     ['password policy', '/security/password-policy'],
     ['admin audit', '/security/admin-audit'],
-    ['threats', '/security/vulnerabilities'],
+    ['threats', '/security/threats'],
+    ['virus', '/security/threats'],
     ['security', '/security'],
     // Backup
     ['sql server', '/backup#mssql'],
@@ -148,6 +149,11 @@ describe('the first result for a word', () => {
       return hit?.href === view.href ? [] : [`${view.name}: ${hit?.href}, not ${view.href}`];
     });
     expect(missed).toEqual([]);
+  });
+
+  it.each(['threats', 'virus', 'malware'])('%s finds the combined threat list, and the old address is not offered', (query) => {
+    expect(all(query)).toContain('/security/threats');
+    expect(all(query)).not.toContain('/security/vulnerabilities');
   });
 
   it('is the page with its translated name', () => {
