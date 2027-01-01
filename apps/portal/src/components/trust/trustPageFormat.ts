@@ -5,6 +5,7 @@ import {
   TRUST_CONTROL_CATEGORY_ORDER,
   trustCopyFor,
   type FrameworkRef,
+  type SupportedLocale,
   type TelemetryControlId,
   type TrustControlCategory,
   type TrustControlStatus,

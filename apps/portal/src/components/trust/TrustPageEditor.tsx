@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TELEMETRY_CONTROL_IDS, type TelemetryControlId } from '@breeze/shared';
 import { withBase } from '@/lib/basePath';
+import { cn } from '@/lib/utils';
 import {
   changedTrustDraftFields,
   trustEditorApi,
@@ -42,9 +43,9 @@ const TEXT_FIELD_IDS: Record<TrustTextField, string> = {
 const answerLost = (res: { statusCode?: number }) => res.statusCode === undefined || res.statusCode >= 500 || res.statusCode < 300;
 
 /** Marks a field that now shows the provider's newer value. The control it belongs to names it as its description. */
-function ProviderMark({ id }: { id: string }) {
+function ProviderMark({ id, className }: { id: string; className?: string }) {
   return (
-    <span id={`${id}-changed`} data-testid={`${id}-changed`} className="mt-1 block text-xs font-medium text-muted-foreground">
+    <span id={`${id}-changed`} data-testid={`${id}-changed`} className={cn('mt-1 block text-xs font-medium text-muted-foreground', className)}>
       Changed by your provider
     </span>
   );
@@ -69,7 +70,7 @@ function ProviderConflict({ id, label, theirs, disabled, onKeep, onTake }: {
         </>
       }
     >
-      <p>Your provider changed this to: <strong className="break-all">{theirs ?? '(empty)'}</strong></p>
+      <p>Your provider changed this to: <strong className="break-words">{theirs ?? '(empty)'}</strong></p>
     </Notice>
   );
 }
@@ -324,7 +325,7 @@ export function TrustPageEditor({ initialPage, orgName }: { initialPage: PortalT
           />
           <span>Show coverage percentages</span>
         </label>
-        {marked('showPercentages') && <ProviderMark id="trust-editor-show-percentages" />}
+        {marked('showPercentages') && <ProviderMark id="trust-editor-show-percentages" className="ml-8" />}
         <label className="flex items-start gap-3 text-sm text-foreground">
           <input
             type="checkbox"
@@ -336,7 +337,7 @@ export function TrustPageEditor({ initialPage, orgName }: { initialPage: PortalT
           />
           <span>Show the number of devices</span>
         </label>
-        {marked('showDeviceCount') && <ProviderMark id="trust-editor-show-device-count" />}
+        {marked('showDeviceCount') && <ProviderMark id="trust-editor-show-device-count" className="ml-8" />}
       </section>
 
       <section className="space-y-3">
@@ -356,7 +357,7 @@ export function TrustPageEditor({ initialPage, orgName }: { initialPage: PortalT
                 />
                 <span>Hide “{controlCopy(id).title}”</span>
               </label>
-              {marked(`control:${id}`) && <ProviderMark id={`trust-editor-hide-${id}`} />}
+              {marked(`control:${id}`) && <ProviderMark id={`trust-editor-hide-${id}`} className="ml-8" />}
             </li>
           ))}
         </ul>
