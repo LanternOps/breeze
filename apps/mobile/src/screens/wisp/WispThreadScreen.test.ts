@@ -93,6 +93,7 @@ const retryUnsent = async () => {
   void screen.props('UnsentMessages').onRetry(unsent()[0].id);
   await screen.settle();
 };
+const poll = async () => { await vi.advanceTimersByTimeAsync(3_000); await screen.settle(); };
 const answers = (...messages: [string, 'user' | 'assistant', string][]) => ({
   messages: messages.map(([id, role, content]) => ({ id, role, content, createdAt: 't' })), lastTurnModel: null,
 });
@@ -196,6 +197,7 @@ describe('a failure is seen and can be retried (M24)', () => {
     expect(errorLine()).toBe('The connection was lost. Tap to retry.');
     h.read.mockResolvedValue(answers(['1', 'user', 'hi'], ['2', 'assistant', 'half and whole']));
     await retry();
+    await poll();
     expect(h.streams).toHaveLength(1);
     expect(texts()).toEqual(['u:hi', 'a:half and whole']);
   });
@@ -206,9 +208,57 @@ describe('a failure is seen and can be retried (M24)', () => {
     expect(unsent()).toMatchObject([{ content: 'hi', state: 'unknown' }]);
     h.read.mockResolvedValue(answers(['1', 'user', 'hi'], ['2', 'assistant', 'hello']));
     await retryUnsent();
+    await poll();
     expect(h.streams).toHaveLength(1);
     expect(unsent()).toEqual([]);
     expect(texts()).toEqual(['u:hi', 'a:hello']);
+  });
+
+  it('an answer that Wisp is still writing is followed to its end', async () => {
+    await send('hi');
+    await event({ type: 'content_delta', delta: 'half' });
+    await done({ sawDone: false, stopped: false });
+    h.read.mockResolvedValue(answers(['1', 'user', 'hi'], ['2', 'assistant', 'First I look.']));
+    await retry();
+    expect(screen.props('Composer').disabled).toBe(true);
+    h.read.mockResolvedValue(answers(['1', 'user', 'hi'], ['2', 'assistant', 'First I look.'], ['3', 'assistant', 'Done.']));
+    await poll();
+    await poll();
+    expect(texts()).toEqual(['u:hi', 'a:First I look.', 'a:Done.']);
+    expect(last(rows())).toMatchObject({ isStreaming: false });
+    expect(screen.props('Composer').disabled).toBe(false);
+  });
+
+  it('a refused second run keeps the retry that runs it again', async () => {
+    await send('hi');
+    await event({ type: 'content_delta', delta: 'half' });
+    await event({ type: 'error', message: 'The model took too long.', code: 'timeout' });
+    await done();
+    h.read.mockResolvedValue(answers(['1', 'user', 'hi'], ['2', 'assistant', 'half']));
+    await retry();
+    await fail(new h.HttpError('x', 503, { error: 'Try again later.' }));
+    expect(errorLine()).toBe('Try again later.');
+    await retry();
+    expect(h.streams).toHaveLength(3);
+    expect(last(h.streams)).toMatchObject({ content: 'hi', retry: true });
+  });
+
+  it('a lost reply of an ended conversation is looked for there, not sent again', async () => {
+    await send('A');
+    await fail(new Error('Network error'));
+    await send('B');
+    await fail(expired());
+    await event({ type: 'content_delta', delta: 'b' });
+    await done();
+    expect(h.streams).toHaveLength(3);
+    h.read.mockImplementation(async (sid: string) => {
+      expect(sid).toBe('s1');
+      return answers(['1', 'user', 'A'], ['2', 'assistant', 'answer to A']);
+    });
+    await retryUnsent();
+    expect(h.streams).toHaveLength(3);
+    expect(unsent()).toEqual([]);
+    expect(texts()).toEqual(['u:A', 'a:answer to A', 'u:B', 'a:b']);
   });
 
   it('two taps on Send send one reply', async () => {

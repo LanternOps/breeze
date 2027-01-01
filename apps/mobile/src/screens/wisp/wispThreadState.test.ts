@@ -249,12 +249,21 @@ describe('wispSessionReducer', () => {
         { type: 'userSent', id: 'u2', content: 'b', sentAt: 't', assistantId: 'a2' },
       ], sent());
       const answer: ChatMessage = { id: 'sa', role: 'assistant', content: 'new', toolEvents: [], sentAt: 't', isStreaming: false };
-      const s = run([{ type: 'loaded', messages: [user('su', 'b'), answer] }], rolled);
+      const s = run([{ type: 'loaded', messages: [user('su', 'b'), answer], complete: true }], rolled);
       expect(s.messages.map((m) => m.id)).toEqual(['u1', 'a1', 'su', 'sa']);
       expect(s).toMatchObject({ status: 'idle', error: null });
-      const open = run([{ type: 'loaded', messages: [user('su', 'b')] }], rolled);
+      const open = run([{ type: 'loaded', messages: [user('su', 'b')], complete: true }], rolled);
       expect(open).toMatchObject({ status: 'error', error: WISP_NO_ANSWER });
       expect(open.messages.at(-1)).toMatchObject({ role: 'assistant', failed: true });
+      const writing = run([{ type: 'loaded', messages: [user('su', 'b'), answer], complete: false }], rolled);
+      expect(writing).toMatchObject({ status: 'streaming', error: null });
+      expect(writing.messages.at(-1)).toMatchObject({ content: 'new', isStreaming: true });
+      // A turn of the ended conversation takes its own place; the open one stays where it is.
+      const earlier = run([{ type: 'earlierTurn', userMessageId: 'u1', messages: [user('s-u1', 'hi'), { ...answer, id: 's-a1' }] }], rolled);
+      expect(earlier.messages.map((m) => m.id)).toEqual(['s-u1', 's-a1', 'u2', 'a2']);
+      const added = run([{ type: 'earlierTurn', userMessageId: 'gone', messages: [user('s-x', 'x')] }], rolled);
+      expect(added.messages.map((m) => m.id)).toEqual(['u1', 'a1', 's-x', 'failed-s-x', 'u2', 'a2']);
+      expect(added.messages[added.sessionFrom].id).toBe('u2');
     });
   });
 

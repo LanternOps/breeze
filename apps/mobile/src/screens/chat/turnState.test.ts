@@ -132,6 +132,13 @@ describe('retryStep', () => {
     expect(retryStep({ local: local.slice(0, 2), server, userMessageId: 'm1', code: 'timeout' })).toBe('rerun');
   });
 
+  it('a second run that may have happened is looked for, not repeated', () => {
+    const before = [said('s1', 'one'), assistant('a1', 'half')];
+    const input = { local: local.slice(0, 2), userMessageId: 'm1', code: 'timeout', beforeRerun: transcriptSignature(before) };
+    expect(retryStep({ ...input, server: before })).toBe('rerun');
+    expect(retryStep({ ...input, server: [...before, assistant('a2', 'the answer')] })).toBe('show');
+  });
+
   it('an older question goes out as a new message, and only when it has no answer', () => {
     const later = [said('s2', 'two'), assistant('a2', 'done')];
     expect(retryStep({ local, server: [said('s1', 'one'), ...later], userMessageId: 'm1', code: 'disconnect' })).toBe('resend');

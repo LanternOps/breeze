@@ -7,7 +7,7 @@ import reducer, {
   addUserMessage,
   appendDelta,
   appendToolEvent,
-  discardTurn,
+  offerInNewChat,
   failAssistantMessage,
   finishAssistantMessage,
   loadHistory,
@@ -388,18 +388,6 @@ describe('aiChatSlice model provenance (W05)', () => {
     expect(a2.role === 'assistant' && a2.turnModel).toEqual(turnModel);
   });
 
-  it('discardTurn drops the optimistic rows of a refused turn and returns to idle', () => {
-    let s = reducer(INITIAL, addUserMessage({ id: 'u0', content: 'keep', sentAt: 't' }));
-    s = reducer(s, addUserMessage({ id: 'u1', content: 'switch', sentAt: 't' }));
-    s = reducer(s, addPendingAssistantMessage({ id: 'a1', sentAt: 't' }));
-    s = reducer(s, setInFlightTool({ toolUseId: 't', toolName: 'x' }));
-    s = reducer(s, discardTurn({ ids: ['u1', 'a1'] }));
-    expect(s.messages.map((m) => m.id)).toEqual(['u0']);
-    expect(s.streamingMessageId).toBeNull();
-    expect(s.inFlightTool).toBeNull();
-    expect(s.status).toBe('idle');
-    expect(s.error).toBeNull();
-  });
 });
 
 describe('a message is never lost', () => {
@@ -466,6 +454,38 @@ describe('a message is never lost', () => {
     expect(s.unsent).toEqual([]);
     expect(s.messages.at(-1)).toMatchObject({ id: 'm1a', failed: true, failureCode: 'disconnect', isStreaming: false });
     expect(s).toMatchObject({ status: 'error', error: 'Lost.' });
+  });
+
+  it('leaving while a message is being checked leaves a retry, here and when coming back', () => {
+    const checking = play(open, say('m1', 'help'), pulse('m1a'), read([u('s-1', 'old'), a('a-1')], false));
+    expect(reducer(checking, resetChat()).unsent).toMatchObject([{ id: 'm1', state: 'unknown', verify: true }]);
+    let s = reducer(checking, loadHistory({ sessionId: 's2', messages: [] }));
+    s = reducer(s, loadHistory({ sessionId: 's1', messages: [u('s-1', 'old'), a('a-1')] }));
+    expect(s.unsent).toMatchObject([{ id: 'm1', state: 'unknown', sessionId: 's1' }]);
+  });
+
+  it('messages of a conversation that is over come along to the next new one', () => {
+    const over = play(
+      open, say('m1'), messageNotSent({ id: 'm1', reason: 'x', needsNewChat: true }),
+      say('m2'), messageNotSent({ id: 'm2', reason: 'x', needsNewChat: true }),
+    );
+    let s = reducer(over, resetChat());
+    expect(s.unsent).toMatchObject([{ id: 'm1', sessionId: null, needsNewChat: false }, { id: 'm2', sessionId: null }]);
+    s = play(open, loadHistory({ sessionId: 's2', messages: [] }));
+    s = reducer(reducer(over, loadHistory({ sessionId: 's2', messages: [] })), resetChat());
+    s = reducer(s, sessionCreated({ sessionId: 's3' }));
+    expect(s.unsent.map((m) => m.sessionId)).toEqual(['s3', 's3']);
+  });
+
+  it('a stored message whose conversation is over is offered for a new one, and keeps its place', () => {
+    const s = play(
+      open, say('m1', 'help'), userMessageStored({ id: 'm1' }), pulse('m1a'), appendDelta({ id: 'm1a', delta: 'half' }),
+      failAssistantMessage({ id: 'm1a', error: 'x' }), turnRerun({ userMessageId: 'm1' }), pulse('m1b'),
+      offerInNewChat({ userMessageId: 'm1', reason: 'This conversation has ended.' }),
+    );
+    expect(s.messages.map((m) => m.id)).toEqual(['s-1', 'a-1', 'm1', 'm1a']);
+    expect(s.unsent).toMatchObject([{ content: 'help', needsNewChat: true }]);
+    expect(s).toMatchObject({ status: 'idle', streamingMessageId: null });
   });
 
   it('"New chat" keeps a message of a real conversation and discards one that had none', () => {

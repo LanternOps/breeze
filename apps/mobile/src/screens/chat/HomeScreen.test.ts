@@ -15,8 +15,9 @@ const h = vi.hoisted(() => {
     store: null as any,
     picker: {
       selection: () => null, pending: () => undefined, commit: vi.fn(), hasMenu: () => true, load: vi.fn(async () => true),
-      lastLoadFailure: () => null, setSuggested: vi.fn(), setContinuation: vi.fn(), clearSelection: vi.fn(),
-      forgetPref: vi.fn(async () => undefined), reset: vi.fn(), continuation: null, continuationRef: { current: null as any },
+      lastLoadFailure: () => null, setSuggested: vi.fn(),
+      setContinuation: vi.fn((c: unknown) => { h.picker.continuationRef.current = c; h.picker.continuation = c; }), clearSelection: vi.fn(),
+      forgetPref: vi.fn(async () => undefined), reset: vi.fn(), continuation: null as unknown, continuationRef: { current: null as any },
       state: { selection: null },
     },
   };
@@ -100,11 +101,13 @@ const event = async (ev: unknown) => { last(h.streams).onEvent(ev); await screen
 const fail = async (err: Error) => { last(h.streams).onError(err); await screen.settle(); };
 const done = async (end = { sawDone: true, stopped: false }) => { last(h.streams).onDone(end); await screen.settle(); };
 const retryAnswer = async (i = -1) => {
+  vi.advanceTimersByTime(1);
   const row = chat().messages.filter((m: any) => m.failed).at(i);
   void screen.props('ConversationList').onRetry(row.id);
   await screen.settle();
 };
 const retryUnsent = async () => {
+  vi.advanceTimersByTime(1);
   void screen.props('UnsentMessages').onRetry(chat().unsent[0].id);
   await screen.settle();
 };
@@ -113,6 +116,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   h.streams = [];
+  h.picker.continuation = h.picker.continuationRef.current = null;
   h.read.mockReset();
   h.create.mockReset();
   h.interrupt.mockReset().mockResolvedValue({ ok: true });
@@ -215,6 +219,133 @@ describe('the connection broke, the work went on (M11 b)', () => {
     void onRetry(row.id);
     await screen.settle();
     expect(h.streams).toHaveLength(2);
+  });
+});
+
+describe('a second run whose connection breaks too', () => {
+  const half = answers(u('1', 'restart it'), a('2', 'half'));
+  const rerun = async () => {
+    await send('restart it');
+    await event({ type: 'content_delta', delta: 'half' });
+    await event({ type: 'error', message: 'The model took too long.', code: 'timeout' });
+    await done();
+    h.read.mockResolvedValue(half);
+    await retryAnswer();
+    expect(last(h.streams)).toMatchObject({ retry: true });
+  };
+
+  it('before its first event: the next Retry shows what it did, and does not run it a third time', async () => {
+    await rerun();
+    await fail(lost());
+    await poll();
+    expect(last(chat().messages as any[])).toMatchObject({ content: 'half', failed: true });
+    h.read.mockResolvedValue(answers(u('1', 'restart it'), a('2', 'half'), a('3', 'Restarted.')));
+    await retryAnswer();
+    await poll();
+    expect(h.streams).toHaveLength(2);
+    expect(texts()).toEqual(['u:restart it', 'a:half', 'a:Restarted.']);
+  });
+
+  it('after its first event: the old answer does not pass for the new one', async () => {
+    await rerun();
+    await event({ type: 'message_start' });
+    appState.go('background');
+    appState.go('active');
+    await screen.settle();
+    await poll();
+    await poll();
+    expect(chat().status).toBe('streaming');
+    h.read.mockResolvedValue(answers(u('1', 'restart it'), a('2', 'half'), a('3', 'Restarted.')));
+    await poll();
+    await poll();
+    expect(chat().status).toBe('idle');
+    expect(texts()).toEqual(['u:restart it', 'a:half', 'a:Restarted.']);
+  });
+
+  it('in a conversation that is over offers the message for a new chat', async () => {
+    await rerun();
+    await fail(new h.HttpError('x', 410, { code: 'session_expired' }));
+    expect(chat().unsent).toMatchObject([{ content: 'restart it', needsNewChat: true }]);
+    expect(texts()).toEqual(['u:restart it', 'a:half']);
+  });
+});
+
+describe('a model switch that cannot continue the conversation', () => {
+  const required = {
+    error: 'switch', code: 'continuation_required', reason: 'cross_connection', recoverable: true,
+    target: { offeringId: '7c9e6679-7425-40de-944b-e07fc1f90ae7', displayName: 'Other' },
+  };
+  const park = async () => {
+    await send('help');
+    await fail(new h.HttpError('switch', 409, required));
+    expect(screen.has('ContinuationPrompt')).toBe(true);
+  };
+
+  it('keeps the message whatever happens to the prompt', async () => {
+    await park();
+    expect(unsent()).toEqual([['help', 'not_sent']]);
+    screen.props('ChatHeader').onNewChat();
+    await screen.settle();
+    expect(chat().unsent).toMatchObject([{ content: 'help', sessionId: 's1' }]);
+  });
+
+  it('"Keep" while another answer is written loses nothing, and later sends it once', async () => {
+    await park();
+    await send('other');
+    screen.props('ContinuationPrompt').onKeep();
+    await screen.settle();
+    expect(unsent()).toEqual([['help', 'not_sent']]);
+    await event({ type: 'content_delta', delta: 'ok' });
+    await done();
+    screen.props('ContinuationPrompt').onKeep();
+    await screen.settle();
+    expect(h.streams.map((s) => s.content)).toEqual(['help', 'other', 'help']);
+    expect(unsent()).toEqual([]);
+    expect(screen.has('ContinuationPrompt')).toBe(false);
+  });
+
+  it('"Keep" on a second run runs the stored message, with no second copy', async () => {
+    await send('help');
+    await event({ type: 'content_delta', delta: 'half' });
+    await event({ type: 'error', message: 'The model took too long.', code: 'timeout' });
+    await done();
+    h.read.mockResolvedValue(answers(u('1', 'help'), a('2', 'half')));
+    await retryAnswer();
+    await fail(new h.HttpError('switch', 409, required));
+    screen.props('ContinuationPrompt').onKeep();
+    await screen.settle();
+    expect(h.streams).toHaveLength(3);
+    expect(last(h.streams)).toMatchObject({ content: 'help', retry: true });
+  });
+});
+
+describe('another conversation opened from Systems', () => {
+  const openOther = async () => {
+    h.store.dispatch(loadHistory({ sessionId: 'b', messages: [] }));
+    await screen.settle();
+  };
+
+  it('while a new chat is being started: the message is not sent into it', async () => {
+    h.store.dispatch(resetChat());
+    await screen.settle();
+    let created!: (v: unknown) => void;
+    h.create.mockReturnValueOnce(new Promise((r) => { created = r; }));
+    await send('help');
+    await openOther();
+    created({ id: 's2', orgId: null });
+    await screen.settle();
+    expect(h.streams).toHaveLength(0);
+    expect(chat().sessionId).toBe('b');
+    expect(chat().unsent).toMatchObject([{ content: 'help', state: 'not_sent' }]);
+  });
+
+  it('while an answer is written: the answer does not appear there', async () => {
+    await send('help');
+    await openOther();
+    await event({ type: 'content_delta', delta: 'x' });
+    await done();
+    expect(chat()).toMatchObject({ sessionId: 'b', messages: [], status: 'idle' });
+    expect(chat().unsent).toMatchObject([{ content: 'help', sessionId: 's1', verify: true }]);
   });
 });
 

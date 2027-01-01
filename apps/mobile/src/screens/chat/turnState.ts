@@ -215,13 +215,17 @@ export function retryStep(input: {
   server: ChatMessage[];
   userMessageId: string;
   code?: string;
+  /** The stored conversation (`transcriptSignature`) before a second run that may have happened after all. */
+  beforeRerun?: string;
 }): RetryStep {
   const index = matchStored(input.local, [], input.server).get(input.userMessageId);
   if (index === undefined) return 'resend';
   const userRows = input.server.flatMap((m, i) => (m.role === 'user' ? [i] : []));
   const isLast = index === userRows.length - 1;
   const turn = input.server.slice(userRows[index], isLast ? undefined : userRows[index + 1]);
-  const ended = input.code !== undefined && TURN_ENDED_CODES.has(input.code);
+  // A conversation that has changed since holds the work of the second run.
+  const unchanged = input.beforeRerun === undefined || input.beforeRerun === transcriptSignature(input.server);
+  const ended = unchanged && input.code !== undefined && TURN_ENDED_CODES.has(input.code);
   if (!ended && isTurnComplete(turn)) return 'show';
   return isLast ? 'rerun' : 'resend';
 }

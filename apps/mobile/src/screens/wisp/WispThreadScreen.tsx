@@ -53,9 +53,11 @@ import {
   classifyRefusal,
   failureToAnnounce,
   isStreamLostError,
+  isTurnComplete,
   matchStored,
   questionOf,
   retryStep,
+  transcriptSignature,
   waitingMessages,
 } from '../chat/turnState';
 import type { ChatMessage } from '../../store/aiChatSlice';
@@ -110,6 +112,10 @@ const LIVE_LINE_POLL_MS = 30_000;
 /** W08: page size of the full activity timeline (cursor-paged). */
 const ACTIVITY_PAGE = 20;
 
+/** After a lost connection: how often, and how long, to look for the rest of an answer. */
+const FOLLOW_POLL_MS = 3_000;
+const FOLLOW_MAX_POLLS = 40;
+
 const statusOf = errorStatus;
 const WISP_NOT_ACTIVE = 'Wisp is not active. Your reply is still here.';
 
@@ -156,6 +162,9 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
   const [activity, setActivity] = useState<ActivityState>(EMPTY_ACTIVITY);
 
   const sessionIdRef = useRef<string | null>(null);
+  /** The conversation each of the technician's messages belongs to: the thread can hold several. */
+  const homeRef = useRef(new Map<string, string>());
+  const followTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Bumped on every thread switch: async work started for an older thread drops its result. */
   const generation = useRef(0);
   const streamRef = useRef<SseStreamHandle | null>(null);
@@ -184,6 +193,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
       mounted.current = false;
       streamRef.current?.abort();
       streamRef.current = null;
+      if (followTimerRef.current) clearTimeout(followTimerRef.current);
     };
   }, []);
 
@@ -194,8 +204,10 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
     streamRef.current?.abort();
     streamRef.current = null;
     lostRef.current = null;
+    if (followTimerRef.current) clearTimeout(followTimerRef.current);
     busyRef.current = false;
     sessionIdRef.current = null;
+    homeRef.current.clear();
     dispatchSession({ type: 'reset' });
     // Never render (or reply under) the previous thread's grant while the new
     // one loads or if its load fails.
@@ -465,12 +477,13 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
 
   /** One turn of the open conversation: `rerun` runs a stored reply again instead of adding one. */
   const runTurn = useCallback(
-    (sessionId: string, content: string, turn: { userMessageId: string; rerun?: boolean; rolled?: boolean }) => {
+    (sessionId: string, content: string, turn: { userMessageId: string; rerun?: { code?: string; beforeRerun: string }; rolled?: boolean }) => {
       const gen = generation.current;
       const assistantId = `wisp-${Date.now()}-a`;
       const now = () => new Date().toISOString();
       const sentAt = now();
       const { userMessageId } = turn;
+      homeRef.current.set(userMessageId, sessionId);
       let accepted = false;
       let failed = false;
       const accept = () => {
@@ -488,7 +501,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
         busyRef.current = false;
         lostRef.current = null;
         if (accepted || turn.rerun) {
-          dispatchSession({ type: 'failed', error: 'The connection was lost. Tap to retry.', code: 'disconnect' });
+          dispatchSession({ type: 'failed', error: 'The connection was lost. Tap to retry.', code: 'disconnect', ...turn.rerun });
         } else {
           dispatchSession({
             type: 'notSent', id: userMessageId, content, sentAt, reason: 'The server cannot be reached.', verify: true,
@@ -501,7 +514,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
       streamRef.current = streamChat({
         sessionId,
         content,
-        retry: turn.rerun,
+        retry: turn.rerun !== undefined,
         onEvent: (ev: AiStreamEvent) => {
           if (!current()) return;
           accept();
@@ -587,7 +600,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
               return;
             }
           }
-          if (turn.rerun) dispatchSession({ type: 'failed', error: refusal.reason });
+          if (turn.rerun) dispatchSession({ type: 'failed', error: refusal.reason, ...turn.rerun });
           else dispatchSession(notSent);
         },
         onDone: (end) => {
@@ -661,7 +674,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
       const gen = generation.current;
       try {
         const { messages: rows, lastTurnModel } = await getAiSessionMessages(sid);
-        if (!mounted.current || gen !== generation.current || sessionIdRef.current !== sid) return null;
+        if (!mounted.current || gen !== generation.current) return null;
         return historyToMessages(rows, lastTurnModel);
       } catch (err) {
         safeReport(err, 'wisp-thread-retry');
@@ -670,6 +683,41 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
       }
     },
     [say],
+  );
+
+  /** Show one turn of a conversation that is over, as the server has it. `index`: its user message. */
+  const showEarlier = useCallback((sid: string, userMessageId: string, server: ChatMessage[], index: number) => {
+    const starts = server.flatMap((m, i) => (m.role === 'user' ? [i] : []));
+    const messages = server.slice(starts[index], starts[index + 1]);
+    for (const m of messages) if (m.role === 'user') homeRef.current.set(m.id, sid);
+    dispatchSession({ type: 'earlierTurn', userMessageId, messages });
+  }, []);
+
+  /** Show the open conversation as it was read, and go on reading until it has stopped changing. */
+  const follow = useCallback(
+    (sid: string, server: ChatMessage[], attempt = 0) => {
+      const gen = generation.current;
+      for (const m of server) if (m.role === 'user') homeRef.current.set(m.id, sid);
+      busyRef.current = true;
+      dispatchSession({ type: 'loaded', messages: server, complete: false });
+      followTimerRef.current = setTimeout(async () => {
+        const next = await readConversation(sid);
+        if (!mounted.current || gen !== generation.current) return;
+        if (!next) {
+          busyRef.current = false;
+          dispatchSession({ type: 'failed', error: 'The connection was lost. Tap to retry.', code: 'disconnect' });
+          return;
+        }
+        const settled = transcriptSignature(next) === transcriptSignature(server) && isTurnComplete(next);
+        if (!settled && attempt < FOLLOW_MAX_POLLS) {
+          follow(sid, next, attempt + 1);
+          return;
+        }
+        busyRef.current = false;
+        dispatchSession({ type: 'loaded', messages: next, complete: true });
+      }, FOLLOW_POLL_MS);
+    },
+    [readConversation],
   );
 
   /** "Tap to retry" on a failed answer: the same decision as in Home (`retryStep`). */
@@ -687,9 +735,8 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
         dispatchSession({ type: 'resent', userMessageId: question.id });
         void send(question.content);
       };
-      const sid = sessionIdRef.current;
-      const inOpenConversation = state.messages.indexOf(answer) >= state.sessionFrom;
-      if (!sid || !inOpenConversation) {
+      const sid = homeRef.current.get(question.id);
+      if (!sid) {
         resend();
         return;
       }
@@ -699,18 +746,28 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
       // A thread switch released the box already, perhaps for a new reply.
       if (gen === generation.current) busyRef.current = false;
       if (!server) return;
-      const local = sessionRef.current.messages.slice(sessionRef.current.sessionFrom);
-      const step = retryStep({ local, server, userMessageId: question.id, code: answer.failureCode });
-      if (step === 'show') {
-        dispatchSession({ type: 'loaded', messages: server });
+      const isOpen = sid === sessionIdRef.current;
+      const local = sessionRef.current.messages.filter((m) => m.role === 'user' && homeRef.current.get(m.id) === sid);
+      const { failureCode: code, beforeRerun } = answer;
+      const step = retryStep({ local, server, userMessageId: question.id, code, beforeRerun });
+      if (step === 'show' && isOpen) {
+        follow(sid, server);
+      } else if (step === 'show') {
+        const index = matchStored(local, [], server).get(question.id) ?? 0;
+        showEarlier(sid, question.id, server, index);
+      } else if (step === 'rerun' && !isOpen) {
+        resend();
       } else if (step === 'resend') {
         resend();
       } else {
         busyRef.current = true;
-        runTurn(sid, question.content, { userMessageId: question.id, rerun: true });
+        runTurn(sid, question.content, {
+          userMessageId: question.id,
+          rerun: { code, beforeRerun: transcriptSignature(server) },
+        });
       }
     },
-    [readConversation, runTurn, say, send],
+    [follow, readConversation, runTurn, say, send, showEarlier],
   );
 
   /** Retry on a reply that did not go out. */
@@ -722,8 +779,8 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
         say(WISP_NOT_ACTIVE);
         return;
       }
-      const sid = sessionIdRef.current;
-      if (message.verify && sid && message.sessionId === sid) {
+      const sid = message.sessionId;
+      if (message.verify && sid) {
         const gen = generation.current;
         busyRef.current = true;
         dispatchSession({ type: 'unsentChanged', id, state: 'checking', reason: null });
@@ -735,17 +792,19 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
           return;
         }
         const now = sessionRef.current;
-        const local = { sessionId: sid, messages: now.messages.slice(now.sessionFrom), unsent: now.unsent };
-        if (matchStored(local.messages, waitingMessages(local, sid), server).has(id)) {
+        const messages = now.messages.filter((m) => m.role === 'user' && homeRef.current.get(m.id) === sid);
+        const index = matchStored(messages, waitingMessages({ sessionId: sid, messages, unsent: now.unsent }, sid), server).get(id);
+        if (index !== undefined) {
           dispatchSession({ type: 'unsentRemoved', id });
-          dispatchSession({ type: 'loaded', messages: server });
+          if (sid === sessionIdRef.current) follow(sid, server);
+          else showEarlier(sid, id, server, index);
           return;
         }
       }
       dispatchSession({ type: 'unsentRemoved', id });
       void send(message.content);
     },
-    [readConversation, say, send],
+    [follow, readConversation, say, send, showEarlier],
   );
 
   // iOS can drop the connection in the background without telling anyone.

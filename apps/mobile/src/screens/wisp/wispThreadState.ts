@@ -189,12 +189,14 @@ export type WispSessionEvent =
   | { type: 'resent'; userMessageId: string }
   /** The stored reply runs again under a new answer row. */
   | { type: 'rerun'; userMessageId: string; assistantId: string; sentAt: string }
-  /** The open conversation as the server has it. */
-  | { type: 'loaded'; messages: ChatMessage[] }
+  /** The open conversation as the server has it. Without `complete` Wisp may still be writing. */
+  | { type: 'loaded'; messages: ChatMessage[]; complete: boolean }
+  /** One turn of a conversation that is over, as the server has it: in place of ours, or before the open one. */
+  | { type: 'earlierTurn'; userMessageId: string; messages: ChatMessage[] }
   | { type: 'delta'; id: string; delta: string; sentAt: string }
   | { type: 'toolEvent'; id: string; event: ToolEvent; sentAt: string }
   | { type: 'done' }
-  | { type: 'failed'; error: string; code?: string }
+  | { type: 'failed'; error: string; code?: string; beforeRerun?: string }
   | { type: 'reset' };
 
 type AssistantMessage = Extract<ChatMessage, { role: 'assistant' }>;
@@ -206,15 +208,15 @@ function pendingAnswer(id: string, sentAt: string): AssistantMessage {
 }
 
 /** End the turn on screen with a failure: on its answer row, or on a new one when it has none. */
-function failLastAnswer(messages: ChatMessage[], code?: string): ChatMessage[] {
+function failLastAnswer(messages: ChatMessage[], code?: string, beforeRerun?: string): ChatMessage[] {
   const last = messages[messages.length - 1];
   if (!last) return messages;
   if (last.role === 'assistant') {
-    return [...messages.slice(0, -1), { ...last, isStreaming: false, failed: true, failureCode: code }];
+    return [...messages.slice(0, -1), { ...last, isStreaming: false, failed: true, failureCode: code, beforeRerun }];
   }
   return [
     ...messages,
-    { ...pendingAnswer(`failed-${last.id}`, last.sentAt), isStreaming: false, failed: true, failureCode: code },
+    { ...pendingAnswer(`failed-${last.id}`, last.sentAt), isStreaming: false, failed: true, failureCode: code, beforeRerun },
   ];
 }
 
@@ -226,7 +228,7 @@ function withoutFailure(messages: ChatMessage[], userMessageId: string): ChatMes
   return messages.flatMap((m, i): ChatMessage[] => {
     if (m.role === 'user') inTurn = i === start;
     if (!inTurn || m.role !== 'assistant' || !m.failed) return [m];
-    const { failed: _, failureCode: __, ...rest } = m;
+    const { failed: _, failureCode: __, beforeRerun: ___, ...rest } = m;
     return m.content || m.toolEvents.length > 0 ? [rest] : [];
   });
 }
@@ -341,12 +343,39 @@ export function wispSessionReducer(state: WispSessionState, event: WispSessionEv
       };
     case 'loaded': {
       const messages = [...state.messages.slice(0, state.sessionFrom), ...event.messages];
-      const unanswered = messages[messages.length - 1]?.role === 'user';
+      const last = messages[messages.length - 1];
+      const unanswered = last?.role === 'user';
+      if (!event.complete && last) {
+        return {
+          ...state,
+          messages: last.role === 'user'
+            ? [...messages, pendingAnswer(`pending-${last.id}`, last.sentAt)]
+            : [...messages.slice(0, -1), { ...last, isStreaming: true }],
+          status: 'streaming',
+          error: null,
+        };
+      }
       return {
         ...state,
         messages: unanswered ? failLastAnswer(messages) : messages,
         status: unanswered ? 'error' : 'idle',
         error: unanswered ? WISP_NO_ANSWER : null,
+      };
+    }
+    case 'earlierTurn': {
+      const at = state.messages.findIndex((m) => m.id === event.userMessageId);
+      const rest = withoutTurn(state.messages, event.userMessageId);
+      const removed = state.messages.length - rest.length;
+      const start = at === -1 ? state.sessionFrom : at;
+      const turn = event.messages[event.messages.length - 1]?.role === 'user'
+        ? failLastAnswer(event.messages, 'no_reply')
+        : event.messages;
+      return {
+        ...state,
+        messages: [...rest.slice(0, start), ...turn, ...rest.slice(start)],
+        sessionFrom: state.sessionFrom - removed + turn.length,
+        status: 'idle',
+        error: null,
       };
     }
     case 'delta':
@@ -388,7 +417,7 @@ export function wispSessionReducer(state: WispSessionState, event: WispSessionEv
     case 'failed':
       return {
         ...state,
-        messages: failLastAnswer(state.messages, event.code),
+        messages: failLastAnswer(state.messages, event.code, event.beforeRerun),
         status: 'error',
         error: event.error,
       };

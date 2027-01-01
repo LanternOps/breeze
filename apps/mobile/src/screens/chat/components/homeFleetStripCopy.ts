@@ -37,9 +37,13 @@ export function formatFleetStripCopy(
 /**
  * The strip's bar, through the mapping the Systems hero uses (#5364): offline
  * devices are amber on both. Findings are absent on both: they carry no
- * severity, only a count.
+ * severity, only a count. `null`: the alerts are not known. Left out, every active
+ * alert of the summary counts, as it has no severities; the strip always passes it.
  */
-export function deriveStripFleetSegments(summary: MobileSummary, issues: StripIssues | null = null): FleetSegments {
+export function deriveStripFleetSegments(
+  summary: MobileSummary,
+  issues: StripIssues | null = { critical: 0, warning: summary.alerts.active },
+): FleetSegments {
   const { total, offline, maintenance } = summary.devices;
   return deriveFleetBarSegments({
     total,

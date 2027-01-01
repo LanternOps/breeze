@@ -56,6 +56,8 @@ export type ChatMessage =
       failed?: boolean;
       /** Why it failed, as the server names it; decides what a retry does (`retryStep`). */
       failureCode?: string;
+      /** The stored conversation before a second run whose fate is unknown (`retryStep`). */
+      beforeRerun?: string;
       /**
        * The action plan this turn proposed (`propose_action_plan`, plan-first
        * approval modes). The tool call also stays in `toolEvents` so turn
@@ -158,6 +160,22 @@ function removeTurn(state: AiChatState, userMessageId: string): ChatMessage | un
 const confirmedCount = (messages: ChatMessage[]) =>
   messages.filter((m) => m.role === 'user' && !m.unconfirmed).length;
 
+/** Put messages of a conversation that leaves the screen where they can be found and sent again. */
+function settleUnsent(state: AiChatState) {
+  if (state.sessionId === null) return;
+  setAsideUnconfirmed(state, { state: 'unknown', reason: null });
+  for (const m of state.unsent) {
+    if (m.sessionId !== state.sessionId) continue;
+    // The check ends with the conversation on screen; Retry does it again.
+    if (m.state === 'checking') m.state = 'unknown';
+    // History does not list a conversation that is over: its messages wait for the next new one.
+    if (m.needsNewChat) {
+      m.sessionId = null;
+      m.needsNewChat = false;
+    }
+  }
+}
+
 /** Keep every message whose fate is unknown when its conversation leaves the screen or cannot be read. */
 function setAsideUnconfirmed(state: AiChatState, next: Pick<UnsentMessage, 'state' | 'reason'>) {
   const seenUserRows = confirmedCount(state.messages);
@@ -221,6 +239,23 @@ const aiChatSlice = createSlice({
       state.status = 'idle';
       state.error = null;
     },
+    /** A stored message whose conversation takes no second run: offer its text for a new one. */
+    offerInNewChat(state, action: PayloadAction<{ userMessageId: string; reason: string }>) {
+      const msg = state.messages.find((m) => m.id === action.payload.userMessageId);
+      if (!msg) return;
+      const rows = turnRows(state, state.messages[state.messages.indexOf(msg) + 1]?.id ?? '');
+      for (const r of rows) r.isStreaming = false;
+      const empty = new Set(rows.filter(rowIsEmpty).map((r) => r.id));
+      state.messages = state.messages.filter((m) => !empty.has(m.id));
+      state.unsent.push({
+        id: `again-${msg.id}`, content: msg.content, sentAt: msg.sentAt, sessionId: state.sessionId,
+        state: 'not_sent', reason: action.payload.reason, verify: false, seenUserRows: 0, needsNewChat: true,
+      });
+      state.streamingMessageId = null;
+      state.inFlightTool = null;
+      state.status = 'idle';
+      state.error = null;
+    },
     unsentChanged(state, action: PayloadAction<{ id: string; state: UnsentMessage['state']; reason: string | null }>) {
       const msg = state.unsent.find((m) => m.id === action.payload.id);
       if (!msg) return;
@@ -238,6 +273,7 @@ const aiChatSlice = createSlice({
       for (const r of rows) {
         delete r.failed;
         delete r.failureCode;
+        delete r.beforeRerun;
       }
       const empty = new Set(rows.filter(rowIsEmpty).map((r) => r.id));
       if (empty.size > 0) state.messages = state.messages.filter((m) => !empty.has(m.id));
@@ -398,13 +434,17 @@ const aiChatSlice = createSlice({
       }
       state.inFlightTool = null;
     },
-    failAssistantMessage(state, action: PayloadAction<{ id: string; error: string; code?: string }>) {
+    failAssistantMessage(
+      state,
+      action: PayloadAction<{ id: string; error: string; code?: string; beforeRerun?: string }>,
+    ) {
       const rows = turnRows(state, action.payload.id);
       for (const r of rows) r.isStreaming = false;
       const msg = rows[rows.length - 1];
       if (msg) {
         msg.failed = true;
         msg.failureCode = action.payload.code;
+        msg.beforeRerun = action.payload.beforeRerun;
       }
       if (
         state.streamingMessageId
@@ -421,19 +461,6 @@ const aiChatSlice = createSlice({
       const msg = liveRow(state, action.payload.messageId);
       if (msg) msg.turnModel = action.payload.turnModel;
     },
-    /**
-     * The server refused this turn before it ran (a model switch that needs a
-     * continuation, or a model that is no longer usable): drop its optimistic
-     * rows so the transcript matches the server's.
-     */
-    discardTurn(state, action: PayloadAction<{ ids: string[] }>) {
-      const ids = new Set(action.payload.ids);
-      state.messages = state.messages.filter((m) => !ids.has(m.id));
-      if (state.streamingMessageId && ids.has(state.streamingMessageId)) state.streamingMessageId = null;
-      state.inFlightTool = null;
-      state.status = 'idle';
-      state.error = null;
-    },
     setStatus(state, action: PayloadAction<ChatStatus>) {
       state.status = action.payload;
     },
@@ -448,16 +475,17 @@ const aiChatSlice = createSlice({
     resetChat(state) {
       // "New chat" on a chat that never started discards what it holds; text
       // written for a real conversation waits there.
-      if (state.sessionId !== null) setAsideUnconfirmed(state, { state: 'not_sent', reason: null });
+      settleUnsent(state);
       Object.assign(state, {
         ...initialState,
-        unsent: state.unsent.filter((m) => m.sessionId !== null || state.sessionId !== null),
+        unsent: state.sessionId === null ? state.unsent.filter((m) => m.sessionId !== null) : state.unsent,
       });
     },
     loadHistory(
       state,
       action: PayloadAction<{ sessionId: string; messages: ChatMessage[]; orgId?: string | null }>,
     ) {
+      settleUnsent(state);
       setAsideUnconfirmed(state, { state: 'not_sent', reason: null });
       // A message that did arrive in the meantime is part of this conversation now.
       const stored = matchStored([], waitingMessages({ ...state, messages: [] }, action.payload.sessionId), action.payload.messages);
@@ -538,8 +566,8 @@ const aiChatSlice = createSlice({
      * message that may not have arrived is offered again as such; an answer
      * that broke off offers its retry.
      */
-    catchUpFailed(state, action: PayloadAction<{ error: string; code?: string }>) {
-      const { error, code = 'disconnect' } = action.payload;
+    catchUpFailed(state, action: PayloadAction<{ error: string; code?: string; beforeRerun?: string }>) {
+      const { error, code = 'disconnect', beforeRerun } = action.payload;
       const before = state.unsent.length;
       setAsideUnconfirmed(state, { state: 'unknown', reason: 'The server cannot be reached.' });
       let waiting = state.unsent.length > before;
@@ -561,10 +589,11 @@ const aiChatSlice = createSlice({
       if (last?.role === 'assistant') {
         last.failed = true;
         last.failureCode = code;
+        last.beforeRerun = beforeRerun;
       } else if (last) {
         state.messages.push({
           id: `failed-${last.id}`, role: 'assistant', content: '', toolEvents: [], sentAt: last.sentAt,
-          isStreaming: false, failed: true, failureCode: code,
+          isStreaming: false, failed: true, failureCode: code, beforeRerun,
         });
       }
       state.status = 'error';
@@ -594,7 +623,7 @@ export const {
   finishAssistantMessage,
   failAssistantMessage,
   setTurnModel,
-  discardTurn,
+  offerInNewChat,
   setStatus,
   setError,
   clearError,
