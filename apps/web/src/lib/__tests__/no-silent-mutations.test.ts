@@ -439,6 +439,7 @@ const TARGET_GLOBS = [
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
   'src/components/remote/RemoteToolsPage.tsx',
+  'src/components/discovery/NetworkChangesPanel.tsx',
   'src/components/discovery/NetworkBaselinesPanel.tsx',
   // Cancelling a scan reported nothing.
   'src/components/discovery/DiscoveryJobList.tsx',

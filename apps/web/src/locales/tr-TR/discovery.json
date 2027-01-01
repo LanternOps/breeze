@@ -536,17 +536,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Teşekkürler",
-      "allBaselines": "Tüm değişiklikleri göster",
-      "acknowledgeSelected": "Seçileni Onayla",
       "acknowledging": "Teşekkür ediyorum...",
       "details": "Ayrıntılar",
       "goToProfiles": "Profillere Git",
       "link": "Bağlantı",
-      "resetFilters": "Filtreleri sıfırla",
       "clearFilters": "Filtreleri temizle",
       "loadMore": "Daha fazla yükle",
       "loadingMore": "Daha fazlası yükleniyor...",
       "showAcknowledged": "Onaylananları da göster"
+    },
+    "acknowledgeQuestion": {
+      "title": "İşaretli olayları onayla ({{count}})",
+      "message": "Onaylandı olarak işaretlenir ve onaylanmamış olaylar listesinden çıkarlar. Bu işlem burada geri alınamaz.",
+      "note": "Hepsi için not (isteğe bağlı)"
     },
     "columns": {
       "detected": "Algılandı",
@@ -554,6 +556,8 @@
       "linkedDevice": "Bağlantılı Cihaz"
     },
     "description": "Keşif profillerindeki ağ değişikliği olaylarını inceleyin ve önceliklendirin.",
+    "object": "ağ değişiklikleri",
+    "filterNotHere": "Ağ değişiklikleri buna göre filtrelenemez",
     "empty": {
       "alertingDisabled": "Keşif taramaları, keşif profilinde Uyarı etkinleştirilene kadar değişiklikleri kaydetmez.",
       "enableAlerting": "Uyarıyı Etkinleştir",
@@ -570,19 +574,20 @@
       "acknowledgeSelected": "Seçilen etkinlikler onaylanamadı",
       "linkDevice": "Cihaz bağlanamadı",
       "loadChanges": "Ağ değişiklikleri yüklenemedi",
-      "loadDevices": "Cihazlar yüklenemedi",
-      "loadMetadata": "Ağ meta verileri yüklenemedi",
       "loadProfileFilters": "Profil filtreleri yüklenemedi",
       "loadMore": "Sonraki olaylar yüklenemedi"
     },
     "eventsLoaded": "{{count}} olaylar yüklendi",
+    "pagerCountsLoaded": "Sayfa numaraları ve toplamlar yalnızca yüklenen olayları sayar.",
     "fields": {
-      "acknowledged": "Onaylandı",
+      "baseline": "Taban çizgisi",
       "eventType": "Etkinlik Türü",
       "profile": "Profil",
-      "since": "O zamandan beri"
+      "since": "Başlangıç"
     },
-    "loading": "Ağ değişiklikleri yükleniyor...",
+    "sinceTime": "{{time}} tarihinden beri",
+    "oneBaseline": "Tek bir taban çizgisinin değişiklikleri",
+    "beingRead": "Bu filtrenin olayları hâlâ yükleniyor",
     "messages": {
       "acknowledgedCount": "{{count}} olay(lar) onaylandı.",
       "deviceLinked": "Cihaz bağlandı.",
@@ -590,19 +595,11 @@
     },
     "noMac": "MAC yok",
     "notLinked": "Bağlantılı değil",
-    "onlyBaseline": "Yalnızca {{subnet}} taban çizgisinin değişiklikleri gösteriliyor.",
-    "onlyOneBaseline": "Yalnızca bir taban çizgisinin değişiklikleri gösteriliyor.",
     "options": {
-      "allProfiles": "Tüm profiller",
-      "allSites": "Tüm siteler",
-      "allTypes": "Tüm türler"
+      "allSites": "Tüm siteler"
     },
     "permissionAcknowledge": "Sunucu son onayı reddetti; bu nedenle onaylama burada kapatıldı. Rolünüzün uyarıları onaylama izni olmayabilir.",
     "permissionLink": "Sunucu cihazı bağlamayı reddetti; bu nedenle bağlama burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
-    "placeholders": {
-      "bulkNotes": "İsteğe bağlı toplu onay notları"
-    },
-    "selectedUnacknowledged": "{{count}} onaylanmamış etkinlik(ler) seçildi",
     "status": {
       "acknowledged": "Onaylandı",
       "unacknowledged": "Onaylanmadı"

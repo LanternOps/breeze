@@ -536,17 +536,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Acquitter",
-      "allBaselines": "Afficher toutes les modifications",
-      "acknowledgeSelected": "Mention de la sélection",
       "acknowledging": "En acquiesçant...",
       "details": "Détails",
       "goToProfiles": "Aller dans Profils",
       "link": "Lier",
-      "resetFilters": "Réinitialisation des filtres",
       "clearFilters": "Effacer les filtres",
       "loadMore": "Charger plus",
       "loadingMore": "Chargement de la suite...",
       "showAcknowledged": "Afficher aussi les événements reconnus"
+    },
+    "acknowledgeQuestion": {
+      "title": "Acquitter les événements cochés ({{count}})",
+      "message": "Ils sont marqués comme acquittés et quittent la liste des événements non acquittés. Cette action ne peut pas être annulée ici.",
+      "note": "Note pour tous (facultatif)"
     },
     "columns": {
       "detected": "Détecté",
@@ -554,6 +556,8 @@
       "linkedDevice": "Dispositif lié"
     },
     "description": "Examiner et trier les événements de changement de réseau à travers les profils de découverte.",
+    "object": "changements du réseau",
+    "filterNotHere": "Les changements du réseau ne peuvent pas être filtrés par ceci",
     "empty": {
       "alertingDisabled": "Les analyses de découverte n’enregistreront pas les modifications tant que l’alerte n’est pas activée sur un profil de découverte.",
       "enableAlerting": "Activer l’alerte",
@@ -570,19 +574,20 @@
       "acknowledgeSelected": "Impossible d’accuser réception des événements sélectionnés",
       "linkDevice": "Impossible de lier l’appareil",
       "loadChanges": "Impossible de charger les changements réseau",
-      "loadDevices": "Impossible de charger les appareils",
-      "loadMetadata": "Impossible de charger les métadonnées réseau",
       "loadProfileFilters": "Impossible de charger les filtres de profil",
       "loadMore": "Les événements suivants n’ont pas pu être chargés"
     },
     "eventsLoaded": "{{count}} événements chargés",
+    "pagerCountsLoaded": "Les numéros de page et les totaux ne comptent que les événements chargés.",
     "fields": {
-      "acknowledged": "Acquitté",
+      "baseline": "Base",
       "eventType": "Type d’événement",
       "profile": "Profil",
-      "since": "Puisque"
+      "since": "Depuis"
     },
-    "loading": "Changements de chargement du réseau...",
+    "sinceTime": "Depuis le {{time}}",
+    "oneBaseline": "Changements d’une seule base",
+    "beingRead": "Les événements de ce filtre sont en cours de chargement",
     "messages": {
       "acknowledgedCount": "Événement(s) {{count}} reconnu(s).",
       "deviceLinked": "Appareil lié.",
@@ -590,19 +595,11 @@
     },
     "noMac": "Pas de MAC",
     "notLinked": "Non lié",
-    "onlyBaseline": "Seules les modifications de la base {{subnet}} sont affichées.",
-    "onlyOneBaseline": "Seules les modifications d’une base sont affichées.",
     "options": {
-      "allProfiles": "Tous les profils",
-      "allSites": "Tous les sites",
-      "allTypes": "Tous types"
+      "allSites": "Tous les sites"
     },
     "permissionAcknowledge": "Le serveur a refusé la dernière confirmation : la confirmation est donc désactivée ici. Votre rôle ne permet peut-être pas de confirmer les alertes.",
     "permissionLink": "Le serveur a refusé d’associer l’appareil : l’association est donc désactivée ici. Votre rôle ne permet peut-être pas de modifier les appareils.",
-    "placeholders": {
-      "bulkNotes": "Notes optionnelles de reconnaissance, en bloc"
-    },
-    "selectedUnacknowledged": "{{count}} événement(s) non accusé de réception sélectionné",
     "status": {
       "acknowledged": "Acquitté",
       "unacknowledged": "Non reconnu"

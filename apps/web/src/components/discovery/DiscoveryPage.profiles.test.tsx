@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FilterCondition } from '@breeze/shared';
 
 import DiscoveryPage from './DiscoveryPage';
 import { assetSummary } from './discoveryAssetFixtures';
 import { fetchWithAuth } from '../../stores/auth';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 import '@/lib/i18n';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
@@ -120,24 +122,28 @@ describe('DiscoveryPage: what the profile list says', () => {
 
 describe('DiscoveryPage: the site of the changes', () => {
   const BASELINE = 'aaaaaaaa-0000-4000-8000-000000000001';
-  const before = `#changes/site/${SITE_1}&changes.ack=all&changes.baseline=${BASELINE}`;
+  const link = `changes/site/${SITE_1}&changes.ack=all&changes.baseline=${BASELINE}`;
+  const filtered = (...conditions: FilterCondition[]) => `changes.filters=${encodeListFilter({ operator: 'AND', conditions })}`;
+  const anyState: FilterCondition = { field: 'state', operator: 'equals', value: 'all' };
+  const before = `#changes/site/${SITE_1}&${filtered(anyState, { field: 'baseline', operator: 'equals', value: BASELINE })}`;
+  const ofOneBaseline = 'Changes of one baseline';
   const back = async () => {
     window.history.back();
     await waitFor(() => expect(window.location.hash).toBe(before));
-    expect(await screen.findByText('Only changes of one baseline are shown.')).toBeInTheDocument();
+    expect(await screen.findByText(ofOneBaseline)).toBeInTheDocument();
   };
 
   it('another site takes the baseline off, and Back brings both back', async () => {
-    await open(before.slice(1), 'Only changes of one baseline are shown.');
+    await open(link, ofOneBaseline);
     fireEvent.change(await screen.findByLabelText('Site'), { target: { value: SITE_2 } });
-    expect(window.location.hash).toBe(`#changes/site/${SITE_2}&changes.ack=all`);
-    await waitFor(() => expect(screen.queryByText('Only changes of one baseline are shown.')).not.toBeInTheDocument());
+    expect(window.location.hash).toBe(`#changes/site/${SITE_2}&${filtered(anyState)}`);
+    await waitFor(() => expect(screen.queryByText(ofOneBaseline)).not.toBeInTheDocument());
     await back();
   });
 
-  it('"Reset filters" takes the site and all filters off, and Back brings them back', async () => {
-    await open(before.slice(1), 'Only changes of one baseline are shown.');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+  it('"Clear filters" takes the site and all filters off, and Back brings them back', async () => {
+    await open(link, ofOneBaseline);
+    fireEvent.click(screen.getByTestId('network-changes-filter-clear'));
     expect(window.location.hash).toBe('#changes');
     await back();
   });

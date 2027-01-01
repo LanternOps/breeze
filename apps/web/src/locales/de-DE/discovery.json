@@ -536,17 +536,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Bestätigen",
-      "allBaselines": "Alle Änderungen anzeigen",
-      "acknowledgeSelected": "Ausgewählte bestätigen",
       "acknowledging": "Anerkennung...",
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",
       "link": "Link",
-      "resetFilters": "Filter zurücksetzen",
       "clearFilters": "Filter löschen",
       "loadMore": "Mehr laden",
       "loadingMore": "Weitere werden geladen...",
       "showAcknowledged": "Auch bestätigte anzeigen"
+    },
+    "acknowledgeQuestion": {
+      "title": "Ausgewählte Ereignisse bestätigen ({{count}})",
+      "message": "Sie werden als bestätigt markiert und verschwinden aus der Liste der unbestätigten Ereignisse. Das lässt sich hier nicht rückgängig machen.",
+      "note": "Notiz für alle (optional)"
     },
     "columns": {
       "detected": "Erkannt",
@@ -554,6 +556,8 @@
       "linkedDevice": "Verknüpftes Gerät"
     },
     "description": "Überprüfen und selektieren Sie Netzwerkänderungsereignisse über alle Erkennungsprofile hinweg.",
+    "object": "Netzwerkänderungen",
+    "filterNotHere": "Die Netzwerkänderungen können hiernach nicht gefiltert werden",
     "empty": {
       "alertingDisabled": "Erkennungsscans zeichnen Änderungen erst auf, wenn die Benachrichtigung für ein Erkennungsprofil aktiviert ist.",
       "enableAlerting": "Aktivieren Sie die Benachrichtigung",
@@ -570,19 +574,20 @@
       "acknowledgeSelected": "Ausgewählte Ereignisse konnten nicht bestätigt werden",
       "linkDevice": "Gerät konnte nicht verknüpft werden",
       "loadChanges": "Netzwerkänderungen konnten nicht geladen werden",
-      "loadDevices": "Geräte konnten nicht geladen werden",
-      "loadMetadata": "Netzwerkmetadaten konnten nicht geladen werden",
       "loadProfileFilters": "Profilfilter konnten nicht geladen werden",
       "loadMore": "Die nächsten Ereignisse konnten nicht geladen werden"
     },
     "eventsLoaded": "{{count}} Ereignisse geladen",
+    "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Ereignisse.",
     "fields": {
-      "acknowledged": "Anerkannt",
+      "baseline": "Baseline",
       "eventType": "Ereignistyp",
       "profile": "Profil",
-      "since": "Seitdem"
+      "since": "Seit"
     },
-    "loading": "Netzwerkänderungen werden geladen...",
+    "sinceTime": "Seit {{time}}",
+    "oneBaseline": "Änderungen einer einzelnen Baseline",
+    "beingRead": "Die Ereignisse zu diesem Filter werden noch geladen",
     "messages": {
       "acknowledgedCount": "Bestätigte {{count}} Ereignisse.",
       "deviceLinked": "Gerät verknüpft.",
@@ -590,19 +595,11 @@
     },
     "noMac": "Keine MAC",
     "notLinked": "Nicht verlinkt",
-    "onlyBaseline": "Nur Änderungen der Baseline {{subnet}} werden angezeigt.",
-    "onlyOneBaseline": "Nur Änderungen einer einzelnen Baseline werden angezeigt.",
     "options": {
-      "allProfiles": "Alle Profile",
-      "allSites": "Alle Seiten",
-      "allTypes": "Alle Arten"
+      "allSites": "Alle Seiten"
     },
     "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
     "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
-    "placeholders": {
-      "bulkNotes": "Optionale Massenbestätigungsnotizen"
-    },
-    "selectedUnacknowledged": "{{count}} unbestätigte Ereignisse ausgewählt",
     "status": {
       "acknowledged": "Anerkannt",
       "unacknowledged": "Unbestätigt"

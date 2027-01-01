@@ -536,17 +536,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Reconocer",
-      "allBaselines": "Mostrar todos los cambios",
-      "acknowledgeSelected": "Confirmar seleccionado",
       "acknowledging": "Reconociendo...",
       "details": "Detalles",
       "goToProfiles": "Ir a perfiles",
       "link": "Enlace",
-      "resetFilters": "Restablecer filtros",
       "clearFilters": "Limpiar filtros",
       "loadMore": "Cargar más",
       "loadingMore": "Cargando más...",
       "showAcknowledged": "Mostrar también los reconocidos"
+    },
+    "acknowledgeQuestion": {
+      "title": "Reconocer los eventos marcados ({{count}})",
+      "message": "Se marcan como reconocidos y salen de la lista de eventos no reconocidos. Aquí no se puede deshacer.",
+      "note": "Nota para todos (opcional)"
     },
     "columns": {
       "detected": "Detectado",
@@ -554,6 +556,8 @@
       "linkedDevice": "Dispositivo vinculado"
     },
     "description": "Revise y clasifica los eventos de cambio de red en todos los perfiles de descubrimiento.",
+    "object": "cambios de red",
+    "filterNotHere": "Los cambios de red no se pueden filtrar por esto",
     "empty": {
       "alertingDisabled": "Los análisis de descubrimiento no registrarán cambios hasta que se habiliten las alertas en un perfil de descubrimiento.",
       "enableAlerting": "Habilitar alertas",
@@ -570,19 +574,20 @@
       "acknowledgeSelected": "No se pudieron reconocer los eventos seleccionados",
       "linkDevice": "No se pudo vincular el dispositivo",
       "loadChanges": "No se pudieron cargar los cambios de red",
-      "loadDevices": "No se pudieron cargar los dispositivos",
-      "loadMetadata": "No se pudieron cargar los metadatos de la red",
       "loadProfileFilters": "No se pudieron cargar los filtros de perfil",
       "loadMore": "No se pudieron cargar los eventos siguientes"
     },
     "eventsLoaded": "eventos {{count}} cargados",
+    "pagerCountsLoaded": "Los números de página y los totales solo cuentan los eventos cargados.",
     "fields": {
-      "acknowledged": "Reconocido",
+      "baseline": "Línea base",
       "eventType": "Tipo de evento",
       "profile": "Perfil",
       "since": "Desde"
     },
-    "loading": "Cargando cambios de red...",
+    "sinceTime": "Desde {{time}}",
+    "oneBaseline": "Cambios de una línea base",
+    "beingRead": "Los eventos de este filtro aún se están cargando",
     "messages": {
       "acknowledgedCount": "Eventos {{count}} reconocidos.",
       "deviceLinked": "Dispositivo vinculado.",
@@ -590,19 +595,11 @@
     },
     "noMac": "Sin MAC",
     "notLinked": "No vinculado",
-    "onlyBaseline": "Solo se muestran los cambios de la línea base {{subnet}}.",
-    "onlyOneBaseline": "Solo se muestran los cambios de una línea base.",
     "options": {
-      "allProfiles": "Todos los perfiles",
-      "allSites": "Todos los sitios",
-      "allTypes": "Todos los tipos"
+      "allSites": "Todos los sitios"
     },
     "permissionAcknowledge": "El servidor rechazó el último reconocimiento, por lo que aquí no se pueden reconocer eventos. Es posible que tu rol no permita reconocer alertas.",
     "permissionLink": "El servidor rechazó vincular el dispositivo, por lo que aquí no se pueden vincular dispositivos. Es posible que tu rol no permita modificar dispositivos.",
-    "placeholders": {
-      "bulkNotes": "Notas de reconocimiento masivo opcionales"
-    },
-    "selectedUnacknowledged": "{{count}} evento(s) no reconocido(s) seleccionado(s)",
     "status": {
       "acknowledged": "Reconocido",
       "unacknowledged": "No reconocido"

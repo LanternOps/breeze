@@ -25,6 +25,7 @@ import AssetDetailModal, { type AssetDetail } from './AssetDetailModal';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { readBody, useRead } from '../shared/states/useRead';
 import NetworkTopologyMap from './NetworkTopologyMap';
+import { changesFiltersForOtherSite } from './networkChangeFilter';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
 import { fetchWithAuth } from '../../stores/auth';
@@ -592,7 +593,7 @@ export default function DiscoveryPage() {
       tab: 'changes',
       siteId,
       // A baseline is one site's: it goes with the site, in the same history entry.
-      filters: resetFilters ? {} : { ...readDiscoveryFilters(window.location.hash, 'changes'), baseline: undefined },
+      filters: resetFilters ? {} : changesFiltersForOtherSite(window.location.hash),
     });
   }, []);
 
