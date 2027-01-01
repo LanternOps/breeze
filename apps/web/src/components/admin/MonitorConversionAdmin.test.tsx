@@ -99,8 +99,10 @@ it('shows a page of the partners and says how many there are; search and sort co
   await waitFor(() => expect(names()[0]).toBe('Partner 59'));
   fireEvent.change(screen.getByLabelText('Search partners by name'), { target: { value: ' partner 5' } });
   await waitFor(() => expect(names()).toHaveLength(10));
-  // All of it in the browser: the endpoint sends every partner.
-  expect(request.mock.calls.map(([url]) => url)).toEqual(['/admin/monitor-conversion/partners']);
+  // All of it in the browser: the endpoint sends every partner. The list keeps the
+  // chosen order on the account a moment later; that is not another read of it.
+  const reads = request.mock.calls.map(([url]) => String(url)).filter((url) => !url.startsWith('/users/me/preferences/'));
+  expect(reads).toEqual(['/admin/monitor-conversion/partners']);
 });
 
 it('keeps the result in the row, and the search, when the list was read again after a conversion', async () => {
