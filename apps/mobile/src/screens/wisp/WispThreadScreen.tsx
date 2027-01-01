@@ -114,9 +114,11 @@ const ACTIVITY_PAGE = 20;
 
 /** After a lost connection: how often, and how long, to look for the rest of an answer. */
 const FOLLOW_POLL_MS = 3_000;
-const FOLLOW_MAX_POLLS = 40;
+/** The server waits up to five minutes for an approval. */
+const FOLLOW_MAX_POLLS = 100;
 
 const statusOf = errorStatus;
+const WISP_CHECKING = 'Checking your last reply. You can send in a moment.';
 const WISP_NOT_ACTIVE = 'Wisp is not active. Your reply is still here.';
 
 /**
@@ -172,6 +174,8 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
   const lostRef = useRef<(() => void) | null>(null);
   /** A reply is on its way: a second tap does nothing. Read at once, unlike `session.status`. */
   const busyRef = useRef(false);
+  /** Retry is reading the conversation: nothing is sent until it is known what goes out. */
+  const [checking, setChecking] = useState(false);
   /** Whether Wisp takes a reply now. Without it a retry would drop the text it holds. */
   const activeRef = useRef(false);
   activeRef.current = thread?.grant.status === 'active';
@@ -206,6 +210,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
     lostRef.current = null;
     if (followTimerRef.current) clearTimeout(followTimerRef.current);
     busyRef.current = false;
+    setChecking(false);
     sessionIdRef.current = null;
     homeRef.current.clear();
     dispatchSession({ type: 'reset' });
@@ -467,13 +472,8 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
     [params.grantId, loadConcerns, showToast],
   );
 
-  const say = useCallback(
-    (text: string) => {
-      showToast({ kind: 'error', text });
-      AccessibilityInfo.announceForAccessibility(text);
-    },
-    [showToast],
-  );
+  /** Say that something did not work. The toast is read out by itself. */
+  const say = useCallback((text: string) => showToast({ kind: 'error', text }), [showToast]);
 
   /** One turn of the open conversation: `rerun` runs a stored reply again instead of adding one. */
   const runTurn = useCallback(
@@ -667,7 +667,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
 
   /**
    * Read the open conversation before anything goes out again. Resolves to
-   * null when the screen has moved on, or when the read failed and was told.
+   * null when the screen has moved on, or when the read failed.
    */
   const readConversation = useCallback(
     async (sid: string): Promise<ChatMessage[] | null> => {
@@ -678,11 +678,27 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
         return historyToMessages(rows, lastTurnModel);
       } catch (err) {
         safeReport(err, 'wisp-thread-retry');
-        if (mounted.current && gen === generation.current) say('Could not reach the server. Try again.');
         return null;
       }
     },
-    [say],
+    [],
+  );
+
+  /** `readConversation` for a Retry: sending is off meanwhile. */
+  const check = useCallback(
+    async (sid: string): Promise<ChatMessage[] | null> => {
+      const gen = generation.current;
+      busyRef.current = true;
+      setChecking(true);
+      const server = await readConversation(sid);
+      // A thread switch released the box already, perhaps for a new reply.
+      if (mounted.current && gen === generation.current) {
+        busyRef.current = false;
+        setChecking(false);
+      }
+      return server;
+    },
+    [readConversation],
   );
 
   /** Show one turn of a conversation that is over, as the server has it. `index`: its user message. */
@@ -715,6 +731,9 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
         }
         busyRef.current = false;
         dispatchSession({ type: 'loaded', messages: next, complete: true });
+        if (!settled) {
+          dispatchSession({ type: 'failed', error: 'Lost track of this reply. Tap to retry.', code: 'disconnect' });
+        }
       }, FOLLOW_POLL_MS);
     },
     [readConversation],
@@ -741,16 +760,20 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
         return;
       }
       const gen = generation.current;
-      busyRef.current = true;
-      const server = await readConversation(sid);
-      // A thread switch released the box already, perhaps for a new reply.
-      if (gen === generation.current) busyRef.current = false;
-      if (!server) return;
+      const server = await check(sid);
+      if (!mounted.current || gen !== generation.current) return;
+      if (!server) {
+        say('Could not reach the server. Try again.');
+        return;
+      }
       const isOpen = sid === sessionIdRef.current;
       const local = sessionRef.current.messages.filter((m) => m.role === 'user' && homeRef.current.get(m.id) === sid);
       const { failureCode: code, beforeRerun } = answer;
       const step = retryStep({ local, server, userMessageId: question.id, code, beforeRerun });
-      if (step === 'show' && isOpen) {
+      if (step !== 'show' && !activeRef.current) {
+        // Paused meanwhile: the failed answer keeps its retry.
+        say(WISP_NOT_ACTIVE);
+      } else if (step === 'show' && isOpen) {
         follow(sid, server);
       } else if (step === 'show') {
         const index = matchStored(local, [], server).get(question.id) ?? 0;
@@ -767,7 +790,7 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
         });
       }
     },
-    [follow, readConversation, runTurn, say, send, showEarlier],
+    [check, follow, runTurn, say, send, showEarlier],
   );
 
   /** Retry on a reply that did not go out. */
@@ -782,11 +805,9 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
       const sid = message.sessionId;
       if (message.verify && sid) {
         const gen = generation.current;
-        busyRef.current = true;
         dispatchSession({ type: 'unsentChanged', id, state: 'checking', reason: null });
-        const server = await readConversation(sid);
-        if (gen !== generation.current) return;
-        busyRef.current = false;
+        const server = await check(sid);
+        if (!mounted.current || gen !== generation.current) return;
         if (!server) {
           dispatchSession({ type: 'unsentChanged', id, state: 'unknown', reason: 'The server cannot be reached.' });
           return;
@@ -800,11 +821,15 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
           else showEarlier(sid, id, server, index);
           return;
         }
+        if (!activeRef.current) {
+          dispatchSession({ type: 'unsentChanged', id, state: 'not_sent', reason: 'Wisp is not active.' });
+          return;
+        }
       }
       dispatchSession({ type: 'unsentRemoved', id });
       void send(message.content);
     },
-    [follow, readConversation, say, send, showEarlier],
+    [check, follow, say, send, showEarlier],
   );
 
   // iOS can drop the connection in the background without telling anyone.
@@ -993,7 +1018,11 @@ export function WispThreadScreen({ route, navigation }: Props): React.JSX.Elemen
 
       <View style={{ paddingBottom: insets.bottom }}>
         <Composer
-          onSend={(text) => void send(text)}
+          onSend={(text) => {
+            if (busyRef.current || !activeRef.current) return false;
+            void send(text);
+          }}
+          sendBlocked={checking ? WISP_CHECKING : undefined}
           disabled={!replyEnabled(thread.grant.status, session.status)}
           placeholder={thread.grant.status === 'active' ? 'Reply to Wisp…' : 'Wisp is not active'}
         />

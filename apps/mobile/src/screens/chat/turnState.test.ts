@@ -127,6 +127,27 @@ describe('retryStep', () => {
     expect(retryStep({ local: local.slice(0, 2), server: [said('s1', 'one')], userMessageId: 'm1', code: 'disconnect' })).toBe('rerun');
   });
 
+  it('after a broken connection any row of an answer means: follow it, never run it again', () => {
+    const waiting = { ...assistant('a1', 'I restart it.'), toolEvents: [{ toolUseId: 't1', toolName: 'restart', state: 'started' as const }] };
+    const one = local.slice(0, 2);
+    for (const code of ['disconnect', undefined]) {
+      expect(retryStep({ local: one, server: [said('s1', 'one'), waiting], userMessageId: 'm1', code })).toBe('show');
+      expect(retryStep({ local: one, server: [said('s1', 'one'), assistant('a1', '')], userMessageId: 'm1', code })).toBe('show');
+    }
+    // Later messages follow it: its steps still count as done.
+    const later = [said('s1', 'one'), waiting, said('s2', 'two'), assistant('a2', 'done')];
+    expect(retryStep({ local, server: later, userMessageId: 'm1', code: 'disconnect' })).toBe('show');
+    // A second run that has left a row since is followed too.
+    const before = transcriptSignature([said('s1', 'one'), assistant('a1', 'half')]);
+    const second = [said('s1', 'one'), assistant('a1', 'half'), waiting];
+    expect(retryStep({ local: one, server: second, userMessageId: 'm1', code: 'timeout', beforeRerun: before })).toBe('show');
+  });
+
+  it('an answer that ended without a word runs again', () => {
+    const server = [said('s1', 'one'), assistant('a1', '')];
+    expect(retryStep({ local: local.slice(0, 2), server, userMessageId: 'm1', code: 'no_reply' })).toBe('rerun');
+  });
+
   it('runs a turn the server itself gave up again, whatever it had written', () => {
     const server = [said('s1', 'one'), assistant('a1', 'half an ans')];
     expect(retryStep({ local: local.slice(0, 2), server, userMessageId: 'm1', code: 'timeout' })).toBe('rerun');

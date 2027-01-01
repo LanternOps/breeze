@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Pressable, Text, TextInput, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -21,7 +21,10 @@ import { track } from '../../../lib/analytics';
 interface Props {
   disabled?: boolean;
   placeholder?: string;
-  onSend: (text: string) => void;
+  /** Return false when the text was not taken: it then stays in the box. */
+  onSend: (text: string) => void | boolean;
+  /** Why nothing can be sent right now. Shown above the box, which can still be written in. */
+  sendBlocked?: string;
   /**
    * Set while an answer is being written: Stop takes the place of Send and of
    * the microphone. The text box stays open for the next message.
@@ -89,7 +92,7 @@ function MicGlyph({ color }: { color: string }) {
   );
 }
 
-export function Composer({ disabled, placeholder, onSend, onStop, stopping, draft, onDraftConsumed }: Props) {
+export function Composer({ disabled, placeholder, onSend, sendBlocked, onStop, stopping, draft, onDraftConsumed }: Props) {
   const theme = useApprovalTheme('dark');
   const [text, setText] = useState('');
   const lastConsumedDraft = useRef<string | undefined>(undefined);
@@ -153,7 +156,10 @@ export function Composer({ disabled, placeholder, onSend, onStop, stopping, draf
 
   const trimmed = text.trim();
   const hasText = trimmed.length > 0;
-  const canSend = !disabled && hasText && !onStop;
+  const canSend = !disabled && hasText && !onStop && !sendBlocked;
+  useEffect(() => {
+    if (sendBlocked) AccessibilityInfo.announceForAccessibility(sendBlocked);
+  }, [sendBlocked]);
   const sendBg = canSend ? theme.brand : theme.bg3;
   const sendFg = canSend ? palette.approve.onBase : theme.textLo;
 
@@ -171,8 +177,7 @@ export function Composer({ disabled, placeholder, onSend, onStop, stopping, draf
   function handleSend() {
     if (!canSend) return;
     haptic.tap();
-    onSend(trimmed);
-    setText('');
+    if (onSend(trimmed) !== false) setText('');
   }
 
   function handleMicPress() {
@@ -215,6 +220,9 @@ export function Composer({ disabled, placeholder, onSend, onStop, stopping, draf
             </Pressable>
           ) : null}
         </View>
+      ) : null}
+      {sendBlocked ? (
+        <Text style={[type.meta, { color: theme.textMd, marginBottom: spacing[2] }]}>{sendBlocked}</Text>
       ) : null}
       <View
         style={{
@@ -281,6 +289,7 @@ export function Composer({ disabled, placeholder, onSend, onStop, stopping, draf
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Send message"
+            accessibilityHint={sendBlocked}
             accessibilityState={{ disabled: !canSend }}
             style={{
               width: 44,
