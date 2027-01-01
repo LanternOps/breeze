@@ -993,7 +993,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                         // tick, and the work type, marks, figures and actions follow on the next. From `lg` all
                         // stand side by side: the middle keeps a readable width, and the work type gives way first.
                         <>
-                          <span className="order-2 self-center max-w-full break-words text-sm text-muted-foreground lg:order-none lg:w-32 lg:self-auto lg:min-w-20 lg:shrink-[99]" data-testid={`timesheet-work-type-${entry.id}`}>
+                          <span className="order-2 max-w-full self-center break-words text-sm text-muted-foreground lg:order-none lg:max-w-32 lg:shrink-0 lg:grow-[99] lg:basis-20 lg:self-auto" data-testid={`timesheet-work-type-${entry.id}`}>
                             {entry.workType ? t('tickets:timesheet.workTypeOf', { name: entry.workType.name }) : t('tickets:workType.none')}
                           </span>
                           {canApprove && <SelectRowBox row={entry} id={entry.id} selection={entry.isApproved ? approvedTicks : openTicks} testId={`timesheet-select-${entry.id}`} />}
