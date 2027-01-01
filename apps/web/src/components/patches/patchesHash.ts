@@ -15,6 +15,8 @@
 // `job` is the patch job open over the tab. The list of its results keeps its search, filter, order, page and
 // page size in `job.q`, `job.filters`, `job.sort`, `job.page` and `job.size`, which go when the job closes.
 // The list of jobs keeps its own in `jobs.filters`, `jobs.page` and `jobs.size`.
+// The list of rings keeps its search, order, page and page size in `rings.q`, `rings.sort`, `rings.page` and
+// `rings.size`, also while the editor of a ring stands in its place.
 // The patches list keeps its filter, search, sort, page and page size in `patches.filters`, `patches.q`,
 // `patches.sort`, `patches.page` and `patches.size`; `patches.class=all` also lists the patches no device needs. `#patches&q=<text>` is the old form of its search:
 // `adoptPatchListLink` turns it into `patches.q`.
@@ -36,6 +38,9 @@ export const VENDOR_UPDATES_LIST_HASH_PREFIX = 'vendor';
 
 /** Prefix of the patches list's hash keys (`patches.filters`, `patches.sort`, …). */
 export const PATCH_LIST_HASH_PREFIX = 'patches';
+
+/** Prefix of the list of rings' hash keys (`rings.q`, `rings.sort`, …). */
+export const RING_LIST_HASH_PREFIX = 'rings';
 
 export const PATCHES_TABS = ['rings', 'patches', 'held-versions', 'compliance', 'jobs', 'missing-apps', 'vendor-updates'] as const;
 export type PatchesTab = (typeof PATCHES_TABS)[number];
@@ -294,6 +299,7 @@ const OLD_PATCH_LIST_LINK = { ...PATCH_LIST_OPTIONS, legacyKeys: { q: (values: s
 const segmentsOf = (hash: string): string[] => hash.replace(/^#/, '').split('&').filter((segment) => segment !== '');
 const isPatchListKey = (segment: string): boolean => segment.startsWith(`${PATCH_LIST_HASH_PREFIX}.`);
 const isPageKey = (segment: string): boolean => segment.startsWith(`${PATCH_LIST_HASH_PREFIX}.page=`);
+const isRingListKey = (segment: string): boolean => segment.startsWith(`${RING_LIST_HASH_PREFIX}.`);
 const isRingKey = (segment: string): boolean => /^(ring|held)=/.test(segment);
 const joined = (segments: string[]): string => (segments.length > 0 ? `#${segments.join('&')}` : '');
 
@@ -314,7 +320,7 @@ export function withPatchesTab(hash: string, tab: PatchesTab, ringId: string | n
   return joined([
     ...(tab === 'compliance' ? [] : [tab]),
     ...(ringId && carriesRing(tab) ? [`ring=${encodeURIComponent(ringId)}`] : []),
-    ...segmentsOf(hash).filter((segment) => isPatchListKey(segment) && !isPageKey(segment)),
+    ...segmentsOf(hash).filter((segment) => (isPatchListKey(segment) && !isPageKey(segment)) || (tab === 'rings' && isRingListKey(segment))),
   ]);
 }
 
@@ -396,7 +402,7 @@ export function ringEditorFromHash(hash: string): string | null {
   return tab === 'rings' ? selection : null;
 }
 
-/** A link to the ring editor, or to the list of rings for null. */
-export function withRingEditor(ringId: string | null): string {
-  return ringId ? `#rings/${encodeURIComponent(ringId)}` : '#rings';
+/** A link to the ring editor, or to the list of rings for null. `hash`: the address it is followed from, whose view of the list stays. */
+export function withRingEditor(ringId: string | null, hash = ''): string {
+  return joined([ringId ? `rings/${encodeURIComponent(ringId)}` : 'rings', ...segmentsOf(hash).filter(isRingListKey)]);
 }

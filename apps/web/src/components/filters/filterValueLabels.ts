@@ -73,7 +73,7 @@ export function titleCaseValue(value: string): string {
 
 /**
  * How one value of a field reads. A field's own labels (`enumLabels`, a
- * page's columns and the group picker) come first; then the catalog's labels
+ * page's columns, the group picker, On and Off of a yes/no fact) come first; then the catalog's labels
  * for its fixed values; then Yes / No on a yes/no field. Anything else is
  * returned as it is (free text, a hostname), or `null` when `fallback` is
  * 'none' so the caller can choose (an unknown group id, a Title-Cased enum).
@@ -86,7 +86,7 @@ export function filterValueLabel(field: FilterFieldDefinition | undefined, value
   if (field && hasFixedValueLabel(field, text)) return FIXED_VALUE_LABELS[fieldBaseKey(field)]!(text)!;
   if (field?.type === 'boolean') {
     const yes = yesNoValue(value);
-    if (yes !== null) return yesNoLabel(yes);
+    if (yes !== null) return field.enumLabels?.[String(yes)] ?? yesNoLabel(yes);
   }
   return fallback === 'none' ? null : text;
 }

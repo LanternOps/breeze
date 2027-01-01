@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), waitForPendingRefresh: async () => {} }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -72,7 +73,7 @@ beforeEach(() => {
 
 const searches = () => fetchMock.mock.calls.filter(([url]) => url === '/logs/search').map(([, init]) => JSON.parse(String(init?.body)) as Body);
 const picker = () => screen.getByLabelText('Saved queries');
-const found = (id = 'a') => screen.findByText(`Message ${id}`);
+const found = (id = 'a') => tableScreen.findByText(`Message ${id}`);
 const pick = async () => {
   await screen.findByRole('option', { name: 'Disk trouble' });
   fireEvent.change(picker(), { target: { value: SAVED_ID } });
@@ -409,7 +410,7 @@ describe('Load more', () => {
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await found('c');
-    expect(screen.getAllByText(/^Message /).map((node) => node.textContent)).toEqual(['Message a', 'Message b', 'Message c']);
+    expect(tableScreen.getAllByText(/^Message /).map((node) => node.textContent)).toEqual(['Message a', 'Message b', 'Message c']);
     expect(searches().map(({ offset }) => offset)).toEqual([0, 2]);
     expect(searches()[1].timeRange).toEqual(searches()[0].timeRange);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
@@ -425,11 +426,11 @@ describe('Load more', () => {
     await found('a');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByTestId('log-search-more-error');
-    expect(screen.getByText('Message a')).toBeInTheDocument();
+    expect(tableScreen.getByText('Message a')).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await found('c');
-    expect(screen.getByText('Message a')).toBeInTheDocument();
+    expect(tableScreen.getByText('Message a')).toBeInTheDocument();
   });
 });
 
@@ -437,7 +438,7 @@ describe('the lines', () => {
   it('say whose device it is while all organizations are shown, and only then', async () => {
     const first = render(<LogSearch />);
     await found();
-    expect(screen.getByRole('link', { name: 'Second Org' })).toHaveAttribute('href', '/organizations/org-2');
+    expect(tableScreen.getByRole('link', { name: 'Second Org' })).toHaveAttribute('href', '/organizations/org-2');
     first.unmount();
     Object.assign(orgState, { currentOrgId: 'org-2', allOrgs: false });
     render(<LogSearch />);

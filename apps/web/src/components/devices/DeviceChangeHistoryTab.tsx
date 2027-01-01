@@ -5,6 +5,8 @@ import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
+import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
+import { MissingValue } from '@/components/shared/states/MissingValue';
 
 type ChangeItem = {
   id: string;
@@ -46,8 +48,7 @@ const CHANGE_TYPES = [
 const CHANGE_ACTIONS = ["added", "removed", "modified", "updated"] as const;
 const PAGE_LIMIT = 100;
 
-function formatDateTime(value?: string | null): string {
-  if (!value) return "—";
+function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return formatUserDateTime(date, {
@@ -173,7 +174,7 @@ function ChangeCell({
   const hasBefore = before !== null && before !== undefined;
   const hasAfter = after !== null && after !== undefined;
   if (!hasBefore && !hasAfter) {
-    return <span className="text-muted-foreground">—</span>;
+    return <MissingValue reason="notReported" />;
   }
   if (!hasBefore) {
     return (
@@ -186,7 +187,7 @@ function ChangeCell({
     );
   }
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex flex-wrap items-center gap-1.5 max-sm:justify-end">
       <span className="text-muted-foreground line-through">
         {formatValue(before)}
       </span>
@@ -310,6 +311,60 @@ export default function DeviceChangeHistoryTab({
   }, [fetchPage]);
 
   const hasFilters = Boolean(typeFilter || actionFilter);
+  const columns: HistoryColumn<ChangeItem>[] = [
+    {
+      id: "when",
+      label: t("deviceChangeHistoryTab.colWhen"),
+      card: "subtitle",
+      cell: (item) => (
+        <span className="whitespace-nowrap text-muted-foreground">
+          {item.timestamp ? formatDateTime(item.timestamp) : <MissingValue reason="notReported" />}
+        </span>
+      ),
+    },
+    {
+      id: "type",
+      label: t("deviceChangeHistoryTab.colType"),
+      cell: (item) => (
+        <span
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForType(item.changeType)}`}
+        >
+          {typeLabel(t, item.changeType)}
+        </span>
+      ),
+    },
+    {
+      id: "action",
+      label: t("deviceChangeHistoryTab.colAction"),
+      cell: (item) => (
+        <span
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForAction(item.changeAction)}`}
+        >
+          {actionLabel(t, item.changeAction)}
+        </span>
+      ),
+    },
+    {
+      id: "subject",
+      label: t("deviceChangeHistoryTab.colSubject"),
+      card: "title",
+      cell: (item) =>
+        item.subject ? (
+          <span className="font-medium">{item.subject}</span>
+        ) : (
+          <MissingValue reason="notReported" />
+        ),
+    },
+    {
+      id: "change",
+      label: t("deviceChangeHistoryTab.colChange"),
+      cell: (item) => (
+        <span className="text-xs">
+          <ChangeCell before={item.beforeValue} after={item.afterValue} />
+        </span>
+      ),
+    },
+  ];
 
   if (loading) {
     return (
@@ -346,7 +401,7 @@ export default function DeviceChangeHistoryTab({
   }
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <History className="h-4 w-4 text-muted-foreground" />
@@ -391,79 +446,26 @@ export default function DeviceChangeHistoryTab({
         </div>
       </div>
 
-      <div className="mt-4 overflow-hidden rounded-md border">
-        <div className="max-h-[560px] overflow-auto">
-          <table className="min-w-full divide-y">
-            <thead className="sticky top-0 bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">
-                  {t("deviceChangeHistoryTab.colWhen")}
-                </th>
-                <th className="px-4 py-3">
-                  {t("deviceChangeHistoryTab.colType")}
-                </th>
-                <th className="px-4 py-3">
-                  {t("deviceChangeHistoryTab.colAction")}
-                </th>
-                <th className="px-4 py-3">
-                  {t("deviceChangeHistoryTab.colSubject")}
-                </th>
-                <th className="px-4 py-3">
-                  {t("deviceChangeHistoryTab.colChange")}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {items.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    data-testid="change-history-empty"
-                    className="px-4 py-6 text-center text-sm text-muted-foreground"
-                  >
-                    {hasFilters
-                      ? t("deviceChangeHistoryTab.emptyFiltered")
-                      : t("deviceChangeHistoryTab.empty")}
-                  </td>
-                </tr>
-              ) : (
-                items.map((item) => (
-                  <tr
-                    key={item.id}
-                    data-testid="change-history-row"
-                    className="text-sm hover:bg-muted/30"
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                      {formatDateTime(item.timestamp)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForType(item.changeType)}`}
-                      >
-                        {typeLabel(t, item.changeType)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForAction(item.changeAction)}`}
-                      >
-                        {actionLabel(t, item.changeAction)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-medium">{item.subject}</td>
-                    <td className="px-4 py-3 text-xs">
-                      <ChangeCell
-                        before={item.beforeValue}
-                        after={item.afterValue}
-                      />
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <HistoryTable
+        label={t("deviceChangeHistoryTab.title")}
+        columns={columns}
+        rows={items}
+        getRowId={(item) => item.id}
+        total={hasMore ? null : items.length}
+        empty={
+          <p
+            data-testid="change-history-empty"
+            className="px-4 py-6 text-center text-sm text-muted-foreground"
+          >
+            {hasFilters
+              ? t("deviceChangeHistoryTab.emptyFiltered")
+              : t("deviceChangeHistoryTab.empty")}
+          </p>
+        }
+        scrollBox="tall"
+        className="mt-4 overflow-hidden rounded-md sm:border"
+        testId="change-history"
+      />
 
       {hasMore && (
         <div className="mt-4 flex flex-col items-center gap-2">

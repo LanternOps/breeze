@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '../../lib/permissions';
 import type { Deliverable } from '../../lib/api/serviceDeliverables';
 import DeliverableForm from '../deliverables/DeliverableForm';
 import DeliverableTable from '../deliverables/DeliverableTable';
@@ -32,13 +33,15 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
   const [movingHere, setMovingHere] = useState(false);
   const [selected, setSelected] = useState<Deliverable | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  // What the routes of all three ask for.
+  const canWrite = usePermissions().can('contracts', 'write');
   const refresh = () => setRefreshKey((n) => n + 1);
 
   return (
     <div className="rounded-lg border bg-card shadow-xs" data-testid="contract-deliverables">
       <div className="flex items-center justify-between border-b px-3 py-2">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('section.title')}</h3>
-        <div className="flex items-center gap-2">
+        {canWrite && <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setMovingHere(true)}
@@ -63,7 +66,7 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
           >
             {t('actions.add')}
           </button>
-        </div>
+        </div>}
       </div>
 
       {contractIsDraft && (
@@ -72,13 +75,15 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
         </p>
       )}
 
-      <DeliverableTable
-        fetcher={fetchWithAuth}
-        orgId={orgId}
-        contractId={contractId}
-        onSelect={setSelected}
-        refreshKey={refreshKey}
-      />
+      <div className="p-3">
+        <DeliverableTable
+          fetcher={fetchWithAuth}
+          orgId={orgId}
+          contractId={contractId}
+          onSelect={setSelected}
+          refreshKey={refreshKey}
+        />
+      </div>
 
       <Dialog open={adding} onClose={() => setAdding(false)} title={t('actions.add')} maxWidth="xl" className="p-5">
         <h3 className="mb-3 text-base font-semibold">{t('actions.add')}</h3>

@@ -10,7 +10,11 @@
     "nextDue": "Próximo vencimento",
     "lastDelivered": "Última entrega",
     "status": "Status",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "entregas do serviço",
+    "search": "Buscar por nome ou descrição",
+    "searchWithContract": "Buscar por nome, descrição ou contrato",
+    "oneStatus": "Esta lista aceita um status por vez."
   },
   "cadence": {
     "monthly": "Mensal",
@@ -291,12 +295,10 @@
     "collision": "Nada foi movido. Estes nomes já existem no contrato de destino: {{names}}"
   },
   "bulk": {
-    "select": "Selecionar {{name}}",
-    "selectAll": "Selecionar todas as entregas",
-    "count_one": "{{count}} selecionada",
-    "count_other": "{{count}} selecionadas",
     "reschedule": "Reagendar selecionadas",
-    "clear": "Limpar",
+    "dialogTitle": "Reagendar entregas",
+    "explain_one": "A ocorrência aberta mais antiga desta entrega recebe a nova data de vencimento:",
+    "explain_other": "A ocorrência aberta mais antiga de cada uma destas {{count}} entregas recebe a nova data de vencimento:",
     "newDate": "Nova data de vencimento",
     "done_one": "{{count}} ocorrência reagendada",
     "done_other": "{{count}} ocorrências reagendadas",
