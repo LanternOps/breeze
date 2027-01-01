@@ -2,16 +2,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { BackupHealthRow, BackupHealthSummary } from '@breeze/shared';
+import { BACKUP_HEALTH_CURSOR_MISMATCH, type BackupHealthOrder, type BackupHealthRow, type BackupHealthSummary } from '@breeze/shared';
 
 import { formatNumber } from '@/lib/i18n/format';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ErrorState } from '../shared/states/ErrorState';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
-import { HEALTH_STATES, healthFiltersOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
+import { HEALTH_STATES, healthFiltersOfHash, healthOrderOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
 import { recencyBuckets, statusBuckets } from './backupHealthBuckets';
 import '../../lib/i18n';
 
@@ -27,6 +27,8 @@ const NO_ROWS: BackupHealthRow[] = [];
 function mergeRows(shown: BackupHealthRow[], read: BackupHealthRow[]): BackupHealthRow[] {
   return [...new Map([...shown, ...read].map((row) => [row.key, row])).values()];
 }
+
+const sameOrder = (a: BackupHealthOrder, b: BackupHealthOrder) => a.sort === b.sort && a.order === b.order;
 
 /** Holds the place of the counts while a list is read, so that the filters below them do not jump. */
 function SummaryPlaceholder() {
@@ -98,27 +100,41 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [loading, setLoading] = useState(true);
   // The page whose read failed (null: the first), for Retry to ask for again.
   const [failed, setFailed] = useState<{ cursor: string | null } | null>(null);
-  // Which list is asked for: the organization and its filters. A blank typed after the search asks for the same one.
+  // Which list is asked for: the person, the organization and its filters. A blank typed after the search asks for the same one.
   const { health, source, withBackup } = filters;
   const search = filters.search.trim();
-  const list = JSON.stringify([orgId, health, source, search, withBackup]);
+  const view = JSON.stringify([orgId, health, source, search, withBackup]);
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const list = JSON.stringify([userId, view]);
   // The list the answer on screen is of. Another one's is never shown.
   const [answerOf, setAnswerOf] = useState<string | null>(null);
 
-  // Which list the rows on screen are of, and how many pages of it were asked
+  // The order is the server's when its answer names one. An older server says nothing about it, nor
+  // does one whose list is too long to be ordered: the list then sorts in the browser, once all rows are loaded. Null before the first answer.
+  const [serverOrder, setServerOrder] = useState<boolean | null>(null);
+  const sorts = useRef<boolean | null>(null);
+  const { order } = useHealthAddress();
+  // Goes up when the server took no cursor of ours: the list starts at its first page again.
+  const [restarts, setRestarts] = useState(0);
+
+  // Which list in which order the rows on screen are of, and how many pages of it were asked
   // for; only the newest read is shown.
   const shown = useRef<{ of: string; pages: number }>({ of: '', pages: 0 });
   const latest = useRef(0);
   const load = useCallback(
-    async (cursor: string | null) => {
+    /** False when a newer read took its place. */
+    async (cursor: string | null, { quiet = false }: { quiet?: boolean } = {}): Promise<boolean> => {
       const mine = ++latest.current;
-      const same = shown.current.of === list;
+      const by = healthOrderOfHash(window.location.hash);
+      // Where the browser sorts, the rows are the same ones in every order.
+      const wanted = () => (sorts.current === false ? list : `${list}:${by.sort}.${by.order}`);
+      const same = shown.current.of === wanted();
       if (cursor) shown.current.pages += 1;
       // Read again behind the rows: as many pages as there are on screen.
       // A list opened on a later page needs the pages before it as well.
-      const pages = cursor ? 1 : same ? shown.current.pages
+      let pages = cursor ? 1 : same ? shown.current.pages
         : Math.min(MAX_READS, Math.ceil(healthRowsNeeded(window.location.hash) / PAGE_ROWS));
-      setLoading(true);
+      if (!quiet) setLoading(true);
       const params = new URLSearchParams();
       if (orgId) params.set('orgId', orgId);
       if (health !== 'all') params.set('health', health);
@@ -126,35 +142,61 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       if (search) params.set('search', search);
       params.set('withBackup', String(withBackup));
       params.set('limit', String(PAGE_ROWS));
+      params.set('sort', by.sort);
+      params.set('order', by.order);
       if (cursor) params.set('cursor', cursor);
       try {
-        const read: BackupHealthRow[] = [];
+        let read: BackupHealthRow[] = [];
         let data;
+        let restarted = false;
         let reads = 0;
         let anyStale = false;
         do {
           const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
+          if (response.status === 400 && params.has('cursor')) {
+            const refused = await response.json().catch(() => null);
+            if (mine !== latest.current) return false;
+            if (refused?.code !== BACKUP_HEALTH_CURSOR_MISMATCH) throw new Error(`${response.status}`);
+            // The cursor is of another order (the server was updated meanwhile): the first page again.
+            params.delete('cursor');
+            read = [];
+            anyStale = false;
+            pages = 1;
+            reads = 0;
+            restarted = true;
+            data = { nextCursor: true };
+            continue;
+          }
           if (!response.ok) throw new Error(`${response.status}`);
           const payload = await response.json();
-          if (mine !== latest.current) return;
+          if (mine !== latest.current) return false;
           data = payload?.data ?? {};
           read.push(...(data.rows ?? []));
           if (data.nextCursor) params.set('cursor', data.nextCursor);
           anyStale ||= Boolean(data.stale);
           reads += 1;
         } while (reads < pages && data.nextCursor);
-        if (!same) shown.current = { of: list, pages: reads };
+        // The person chose another order meanwhile. Nothing else asks for it when the server did not sort before.
+        const now = healthOrderOfHash(window.location.hash);
+        if (data.orderedBy && !sameOrder(data.orderedBy, now) && !sameOrder(by, now)) return load(null, { quiet });
+        sorts.current = Boolean(data.orderedBy);
+        setServerOrder(sorts.current);
+        const added = cursor !== null && !restarted;
+        shown.current = { of: wanted(), pages: same && !restarted ? shown.current.pages : reads };
+        if (restarted) setRestarts((n) => n + 1);
         setFailed(null);
         setAnswerOf(list);
-        setRows((current) => mergeRows(cursor ? current : [], read));
+        setRows((current) => mergeRows(added ? current : [], read));
         setSummary(data.summary ?? null);
         setNextCursor(data.nextCursor ?? null);
         // One page of old data is enough for the notice.
-        setStale((before) => anyStale || (cursor !== null && before));
+        setStale((before) => anyStale || (added && before));
         setUnmappedDevices(Number(data.unmappedDevices ?? 0));
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
-        if (mine !== latest.current) return;
+        if (mine !== latest.current) return false;
+        // Nobody asked for a quiet read: the rows stay as they were, when they are of this list.
+        if (quiet && same) return true;
         if (cursor) shown.current.pages -= 1;
         // What is on screen is of another organization or of other filters.
         if (!same) {
@@ -172,15 +214,37 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       } finally {
         if (mine === latest.current) setLoading(false);
       }
+      return true;
     },
     [orgId, health, source, search, withBackup, list],
   );
 
+  // What was asked for last. The saved order comes into the address while the list is set up, before this
+  // runs: it is read here and not from the render, so that the list is read once.
+  const askedFor = useRef<{ load: typeof load; readAgain: number | undefined; order: string; userId: string | null } | null>(null);
   useEffect(() => {
-    if (ready) void load(null);
-  }, [ready, load, readAgain]);
+    if (!ready) return;
+    const by = healthOrderOfHash(window.location.hash);
+    const now = { load, readAgain, order: `${by.sort}.${by.order}`, userId };
+    const was = askedFor.current;
+    // Signed out on this page: the rows are gone, and the next person's are read when they are here.
+    if (was && was.userId !== null && userId === null) return;
+    askedFor.current = now;
+    if (was && was.load === load && was.readAgain === readAgain && (was.order === now.order || sorts.current === false)) return;
+    void load(null);
+  }, [ready, load, readAgain, order, userId]);
 
   const current = answerOf === list;
+
+  // After a backup started the list is read once more, behind the rows, when no other read is under way.
+  // One that "Load more" or a filter overtook is made up for after that read.
+  const [started, setStarted] = useState(0);
+  const onStarted = useCallback(() => setStarted((n) => n + 1), []);
+  const readFor = useRef(0);
+  useEffect(() => {
+    if (started === readFor.current || loading) return;
+    void load(null, { quiet: true }).then((done) => { if (done) readFor.current = started; });
+  }, [started, loading, load]);
   const shownRows = current ? rows : NO_ROWS;
   const shownSummary = current ? summary : null;
   const shownFailed = current ? failed : null;
@@ -306,7 +370,11 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
 
       {current && nextCursor && (
         <div data-testid="backup-health-cut" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          <p>{t('backupHealth.notAllLoaded', { shown: formatNumber(shownRows.length) })}</p>
+          <p>
+            {serverOrder
+              ? t('backupHealth.loadedSoFar', { shown: formatNumber(shownRows.length) })
+              : t('backupHealth.notAllLoaded', { shown: formatNumber(shownRows.length) })}
+          </p>
           <button
             type="button"
             data-testid="backup-health-load-more"
@@ -327,7 +395,9 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         loading={loading || !current}
         failed={shownFailed !== null && shownRows.length === 0}
         onRetry={retry}
-        narrowKey={list}
+        serverOrder={serverOrder === true}
+        narrowKey={restarts > 0 ? `${view}:${restarts}` : view}
+        onStarted={onStarted}
       />
     </div>
   );
