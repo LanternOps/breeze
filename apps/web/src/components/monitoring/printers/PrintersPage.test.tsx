@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterCondition, FilterConditionGroup, PrinterFleetResponse, PrinterFleetRow, PrinterUsageResponse } from '@breeze/shared';
 
 import PrintersPage from './PrintersPage';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
@@ -138,6 +138,7 @@ beforeEach(() => {
   window.localStorage.clear();
   scopeState.scope = 'org';
   scopeState.orgId = 'org-1';
+  useAuthStore.setState({ user: null, preferencesUnread: false });
   window.history.replaceState(window.history.state, '', '/monitoring/printers');
 });
 
@@ -1194,6 +1195,8 @@ describe('PrintersPage — the order of the supplies', () => {
   const ATTENTION_FIRST = ['p-crit', 'p-low', 'p-notrep', 'p-nodata', 'p-ok', NOT_MONITORED_ID];
 
   it('starts with what needs attention, turns the pressed column round, and Supplies brings the start back', async () => {
+    // The address takes the order of the start once it is known whose list it is.
+    useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
     renderPage();
     await table();
     expect(shownIds()).toEqual(ATTENTION_FIRST);
