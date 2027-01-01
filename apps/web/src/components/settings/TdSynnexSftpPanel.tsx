@@ -207,6 +207,10 @@ function TdSynnexSftpPanel() {
       setSearchedTerm(term);
     } catch (err) {
       if (seq !== searchSeq.current) return;
+      // The rows of the search before must not stand under the new words.
+      setProducts([]);
+      setHasMore(false);
+      setSearchedTerm(null);
       showToast({
         message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed'),
         type: 'error',

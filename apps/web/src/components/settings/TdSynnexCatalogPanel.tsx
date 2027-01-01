@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Plug } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
@@ -147,6 +147,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
   const [testing, setTesting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
+  // Only the newest search may answer.
+  const searchSeq = useRef(0);
   const [products, setProducts] = useState<TdSynnexProduct[]>([]);
   const [draftProduct, setDraftProduct] = useState<TdSynnexProduct | null>(null);
   const [importForm, setImportForm] = useState<ImportForm | null>(null);
@@ -281,6 +283,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
 
   const searchProducts = useCallback(async () => {
     if (!query.trim()) return;
+    const seq = ++searchSeq.current;
     setSearching(true);
     setProducts([]);
     try {
@@ -295,11 +298,13 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
       if (isApiFailure(body, res.status)) {
         throw new Error(extractApiError(body, t('tdSynnexCatalogPanel.tDSYNNEXSearchFailed')));
       }
+      if (seq !== searchSeq.current) return;
       setProducts(body?.data ?? []);
     } catch (err) {
+      if (seq !== searchSeq.current) return;
       showToast({ message: err instanceof Error ? err.message : t('tdSynnexCatalogPanel.tDSYNNEXSearchFailed'), type: 'error' });
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   }, [query]);
 

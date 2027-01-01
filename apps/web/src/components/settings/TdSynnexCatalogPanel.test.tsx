@@ -167,6 +167,54 @@ describe('TdSynnexCatalogPanel', () => {
     expect(sent()).toHaveLength(1);
   });
 
+  describe('two searches, the first one slower', () => {
+    const slowFirst = async () => {
+      let answerFirst!: (r: Response) => void;
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string) => (
+        url.includes('q=old') ? new Promise<Response>((resolve) => { answerFirst = resolve; }) : base(url)
+      ));
+      render(<TdSynnexCatalogPanel />);
+      await screen.findByTestId('td-synnex-panel');
+      const box = screen.getByTestId('td-synnex-search-query');
+      fireEvent.change(box, { target: { value: 'old' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      fireEvent.change(box, { target: { value: 'dock' } });
+      return { box, answerFirst: (r: Response) => act(async () => answerFirst(r)) };
+    };
+
+    it('keeps the answer to the newer search when the older one arrives late', async () => {
+      searchResponse = jsonResponse({ data: [product] });
+      const { box, answerFirst } = await slowFirst();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await screen.findByText('ThinkPad Dock');
+
+      await answerFirst(jsonResponse({ data: [{ ...product, sourceProductId: 'td-old', name: 'Old Dock' }] }));
+      expect(screen.getByText('ThinkPad Dock')).toBeTruthy();
+      expect(screen.queryByText('Old Dock')).toBeNull();
+    });
+
+    it('says nothing of an older search that fails late', async () => {
+      searchResponse = jsonResponse({ data: [product] });
+      const { box, answerFirst } = await slowFirst();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await screen.findByText('ThinkPad Dock');
+
+      await answerFirst(jsonResponse({ error: 'boom' }, 500));
+      expect(showToast).not.toHaveBeenCalled();
+      expect(screen.getByText('ThinkPad Dock')).toBeTruthy();
+    });
+
+    it('goes on saying that it searches until the newer answer is there', async () => {
+      const { box, answerFirst } = await slowFirst();
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string) => (url.includes('q=dock') ? new Promise<Response>(() => undefined) : base(url)));
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await answerFirst(jsonResponse({ data: [] }));
+      expect(screen.getByTestId('td-synnex-search')).toBeDisabled();
+    });
+  });
+
   it('imports a selected product and calls the imported callback', async () => {
     const onImported = vi.fn();
     searchResponse = jsonResponse({ data: [product] });

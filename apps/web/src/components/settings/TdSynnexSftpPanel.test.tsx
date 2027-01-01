@@ -407,6 +407,32 @@ describe('TdSynnexSftpPanel', () => {
     expect(screen.queryByTestId('td-synnex-sftp-product-OLD-1')).toBeNull();
   });
 
+  it('takes the rows of the search before away when a search fails, and says why', async () => {
+    productsResponse = jsonResponse({ data: Array.from({ length: 51 }, (_, i) => ({ ...product, id: `r${i}`, synnexSku: `SNX-${i}` })) });
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    search('SNX');
+    await screen.findByTestId('td-synnex-sftp-product-SNX-1');
+
+    productsResponse = jsonResponse({ error: 'boom' }, 500);
+    search('other');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'boom' })));
+    expect(screen.queryByTestId('td-synnex-sftp-products')).toBeNull();
+    // A failed search is no "no match", neither for the new words nor for those before.
+    expect(screen.queryByTestId('td-synnex-sftp-products-empty')).toBeNull();
+  });
+
+  it('keeps the rows when the box is cleared', async () => {
+    productsResponse = jsonResponse({ data: [product] });
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    search('SNX');
+    await screen.findByTestId('td-synnex-sftp-product-SNX-1');
+    fireEvent.keyDown(screen.getByTestId('td-synnex-sftp-search'), { key: 'Escape' });
+    expect(screen.getByTestId('td-synnex-sftp-product-SNX-1')).toBeTruthy();
+    expect(productCalls()).toHaveLength(1);
+  });
+
   it('toasts (does not silently render empty) when the product search fails', async () => {
     productsResponse = jsonResponse({ error: 'boom' }, 500);
 
