@@ -1,7 +1,8 @@
 ---
 import PortalLayout from '../../layouts/PortalLayout.astro';
+import { withBase } from '../../lib/basePath';
 import { TrustPageEditor } from '../../components/trust/TrustPageEditor';
-import { EmptyState, ErrorNotice, PageHeader } from '../../components/portal/ui';
+import { EmptyState, LoadFailed, PageHeader } from '../../components/portal/ui';
 import { PORTAL_TRUST_EDITOR_CODES, trustEditorApi } from '../../lib/trustEditorApi';
 import { buildServerApiConfig, loadPortalProfile } from '../../lib/server';
 import { redirectToLoginAfter401 } from '../../lib/session';
@@ -46,7 +47,7 @@ const orgName = profile?.orgName ?? profile?.organizationName ?? '';
           )
       : (
           <div data-testid="trust-editor-load-error">
-            <ErrorNotice>We couldn't load your trust page just now. Your IT team can help.</ErrorNotice>
+            <LoadFailed what="your trust page" retryHref={withBase('/security/trust-page')} />
           </div>
         )
   }

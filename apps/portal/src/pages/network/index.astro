@@ -1,8 +1,9 @@
 ---
 import PortalLayout from '../../layouts/PortalLayout.astro';
+import { withBase } from '../../lib/basePath';
 import { NetworkOverview } from '../../components/portal/NetworkOverview';
 import { NetworkAssetTable } from '../../components/portal/NetworkAssetTable';
-import { ErrorNotice } from '../../components/portal/ui';
+import { LoadFailed, PageHeader } from '../../components/portal/ui';
 import { portalApi } from '../../lib/api';
 import { buildServerApiConfig } from '../../lib/server';
 import { redirectToLoginAfter401 } from '../../lib/session';
@@ -39,9 +40,13 @@ if (response.data?.dataStatus === 'not_enabled' || assets.data?.dataStatus === '
       <NetworkOverview overview={response.data} />
     ) : (
       <div data-testid="portal-network-error">
+        <PageHeader
+          title="Network"
+          lede="Which devices are on your network, and whether they can be reached."
+        />
         {/* The transport error is ours to read, not the customer's: they can
             act on "ask your IT team", never on a connection string. */}
-        <ErrorNotice>We couldn't load your network data just now. Your IT team can help.</ErrorNotice>
+        <LoadFailed what="your network data" retryHref={withBase('/network')} />
       </div>
     )
   }

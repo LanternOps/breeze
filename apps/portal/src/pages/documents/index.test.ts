@@ -15,7 +15,7 @@ describe('documents page', () => {
   it('never prints a raw transport error at the customer', () => {
     expect(pageSource).not.toMatch(/\{response\.error\}/);
     expect(pageSource).toContain('data-testid="portal-documents-error"');
-    expect(pageSource).toContain("We couldn't load your documents just now. Your IT team can help.");
+    expect(pageSource).toContain(`<LoadFailed what="your documents" retryHref={withBase('/documents')} />`);
   });
   it('downloads through the API path, never a presigned url', () => {
     expect(componentSource).toContain('portalApi.documentContentUrl');

@@ -1,7 +1,8 @@
 import { HardDrive } from 'lucide-react';
 import type { BackupDeviceRow } from '@breeze/shared';
+import { withBase } from '@/lib/basePath';
 import { cn, formatDateTime } from '@/lib/utils';
-import { CELL, EmptyState, ErrorNotice, ROW, StatusMark, TH } from './ui';
+import { CELL, EmptyState, LoadFailed, ROW, StatusMark, TH } from './ui';
 import { HEALTH_LABEL, HEALTH_TONE, humanizeStatus, testRestoreMark } from './BackupOverview';
 
 /**
@@ -53,9 +54,7 @@ export function BackupDeviceTable({
       <div data-testid="portal-backup-device-error">
         {/* The transport error is ours to read, not the customer's: they can
             act on "ask your IT team", never on a connection string. */}
-        <ErrorNotice>
-          We couldn&apos;t load your backup devices just now. Your IT team can help.
-        </ErrorNotice>
+        <LoadFailed what="your backup devices" retryHref={withBase('/backups')} />
       </div>
     );
   }

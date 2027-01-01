@@ -1,7 +1,8 @@
 ---
 import PortalLayout from '../../layouts/PortalLayout.astro';
+import { withBase } from '../../lib/basePath';
 import { DocumentLibrary } from '../../components/portal/DocumentLibrary';
-import { PageHeader, ErrorNotice } from '../../components/portal/ui';
+import { PageHeader, LoadFailed } from '../../components/portal/ui';
 import { portalApi } from '../../lib/api';
 import { buildServerApiConfig } from '../../lib/server';
 import { redirectToLoginAfter401 } from '../../lib/session';
@@ -29,9 +30,7 @@ if (isPortalPageDisabled(response)) {
       />
       {/* The transport error is ours to read, not the customer's: they can
           act on "ask your IT team", never on a connection string. */}
-      <ErrorNotice>
-        We couldn't load your documents just now. Your IT team can help.
-      </ErrorNotice>
+      <LoadFailed what="your documents" retryHref={withBase('/documents')} />
     </div>
   )}
 </PortalLayout>

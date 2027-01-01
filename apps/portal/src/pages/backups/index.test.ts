@@ -21,3 +21,8 @@ describe('backups page visibility gate', () => {
     expect(pageSource).not.toMatch(/isPortalPageDisabled\([^)]*dashboard/);
   });
 });
+
+it('a summary that did not load keeps the title of the page and can be tried again', () => {
+  expect(pageSource).toMatch(/<PageHeader\s+title="Backups"/);
+  expect(pageSource).toContain(`<LoadFailed what="your backups" retryHref={withBase('/backups')} />`);
+});

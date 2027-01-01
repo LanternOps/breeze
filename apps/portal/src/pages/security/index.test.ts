@@ -28,16 +28,12 @@ describe('security page fetch states', () => {
     expect(pageSource).not.toMatch(/\{devices\.error\}/);
   });
 
-  it('surfaces both failures through ErrorNotice with copy that names the recovery', () => {
-    expect(pageSource).toMatch(/import \{[^}]*ErrorNotice[^}]*\} from '\.\.\/\.\.\/components\/portal\/ui'/);
+  it('surfaces both failures through LoadFailed, each with a way to try again', () => {
+    expect(pageSource).toMatch(/import \{[^}]*LoadFailed[^}]*\} from '\.\.\/\.\.\/components\/portal\/ui'/);
     expect(pageSource).toContain('data-testid="portal-security-error"');
-    expect(pageSource).toContain(
-      "We couldn't load your security summary just now. Your IT team can help.",
-    );
+    expect(pageSource).toContain(`<LoadFailed what="your security summary" retryHref={withBase('/security')} />`);
     expect(pageSource).toContain('data-testid="portal-security-devices-error"');
-    expect(pageSource).toContain(
-      "We couldn't load your device list just now. Your IT team can help.",
-    );
+    expect(pageSource).toContain(`<LoadFailed what="your device list" retryHref={withBase('/security')} />`);
   });
 
   it('keeps a page title even when the summary fails to load', () => {

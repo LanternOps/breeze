@@ -11,3 +11,7 @@ it('hands over the code of the refusal, so a colleague without the role is not t
 it('treats a page that belongs to the provider as a refusal too, not as a failed load', () => {
   expect(PORTAL_TRUST_EDITOR_CODES).toContain('PORTAL_TRUST_PAGE_PROVIDER_ONLY');
 });
+
+it('a page that did not load can be tried again', () => {
+  expect(pageSource).toContain(`<LoadFailed what="your trust page" retryHref={withBase('/security/trust-page')} />`);
+});

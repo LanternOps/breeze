@@ -46,3 +46,8 @@ describe('network page data states', () => {
     expect(pageSource).toContain('portal-network-error');
   });
 });
+
+it('a summary that did not load keeps the title of the page and can be tried again', () => {
+  expect(pageSource).toMatch(/<PageHeader\s+title="Network"/);
+  expect(pageSource).toContain(`<LoadFailed what="your network data" retryHref={withBase('/network')} />`);
+});

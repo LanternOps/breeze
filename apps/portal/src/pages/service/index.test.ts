@@ -20,7 +20,7 @@ describe('service page fetch states', () => {
   });
   it('names the recovery in the failure copy and keeps the page title', () => {
     expect(pageSource).toContain('data-testid="portal-service-error"');
-    expect(pageSource).toContain("We couldn't load your service summary just now. Your IT team can help.");
+    expect(pageSource).toContain(`<LoadFailed what="your service summary" retryHref={withBase('/service')} />`);
     expect(pageSource).toMatch(/<PageHeader\s+title="Service"/);
   });
 });
