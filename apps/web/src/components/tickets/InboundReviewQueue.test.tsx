@@ -2,7 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> }));
+vi.mock('../../stores/auth', () => {
+  const state = () => ({ user: { id: 'u-1', permissions: auth.permissions } });
+  return {
+    fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+    registerOrgIdProvider: vi.fn(),
+    useAuthStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state()) : state()), { getState: state }),
+  };
+});
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login' }));
@@ -16,6 +24,8 @@ vi.mock('../../lib/runAction', () => ({
 }));
 
 import InboundReviewQueue from './InboundReviewQueue';
+import { showToast } from '../shared/Toast';
+import { navigateTo } from '@/lib/navigation';
 
 function jsonRes(body: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => body, blob: async () => new Blob() } as unknown as Response;
@@ -46,6 +56,9 @@ function routeFetch(rows: unknown[]) {
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
+  vi.mocked(showToast).mockClear();
+  vi.mocked(navigateTo).mockClear();
+  auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'email_review' }];
 });
 
 describe('InboundReviewQueue', () => {
@@ -195,7 +208,7 @@ describe('InboundReviewQueue', () => {
       return Promise.resolve(jsonRes({ data: [] }));
     });
     render(<InboundReviewQueue />);
-    fireEvent.click(await screen.findByTestId('inbound-page-next'));
+    fireEvent.click(await screen.findByTestId('inbound-pager-next'));
     expect(await screen.findByTestId('inbound-review-error')).toBeInTheDocument();
     expect(screen.queryByTestId('inbound-row-r-1')).toBeNull();
     fetchWithAuth.mockClear();
@@ -217,5 +230,103 @@ describe('InboundReviewQueue', () => {
     render(<InboundReviewQueue />);
     expect(await screen.findByTestId('inbound-review-error')).toBeInTheDocument();
     expect(screen.queryByTestId('inbound-review-empty')).toBeNull();
+  });
+});
+
+describe('the pages of the review queue (S8)', () => {
+  /** A queue on the server: pages of 50, and an email that is handled leaves it. */
+  const serve = (count: number) => {
+    let waiting = Array.from({ length: count }, (_, i) => ({ ...ROW, id: `r-${i + 1}`, subject: `Mail ${i + 1}` }));
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.includes('email-inbound?')) {
+        const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+        return jsonRes({ data: waiting.slice((page - 1) * 50, page * 50), pagination: { page, limit: 50, total: waiting.length } });
+      }
+      const handled = /email-inbound\/([^/]+)\/(convert|dismiss)$/.exec(url);
+      if (handled) {
+        waiting = waiting.filter((row) => row.id !== handled[1]);
+        return jsonRes({ data: { id: handled[1], parseStatus: 'created', ticketId: 'tk-9' } });
+      }
+      return jsonRes({ data: [{ id: 'o-1', name: 'Acme Org' }] });
+    });
+  };
+  const toLastPage = async () => {
+    fireEvent.click(await screen.findByTestId('inbound-pager-last'));
+    await screen.findByTestId('inbound-row-r-51');
+  };
+  const convert = async (id: string) => {
+    fireEvent.click(await screen.findByTestId(`inbound-convert-${id}`));
+    fireEvent.change(await screen.findByTestId(`inbound-convert-org-${id}`), { target: { value: 'o-1' } });
+    fireEvent.click(screen.getByTestId(`inbound-convert-submit-${id}`));
+  };
+  const dismiss = async (id: string) => {
+    fireEvent.click(await screen.findByTestId(`inbound-dismiss-${id}`));
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-confirm'));
+  };
+
+  it.each([['Dismiss', dismiss], ['Create ticket', convert]])(
+    'after %s on the last email of page 2 the emails of page 1 are shown, never "Nothing to review"', async (_name, handle) => {
+      serve(51);
+      render(<InboundReviewQueue />);
+      await toLastPage();
+      await handle('r-51');
+      expect(await screen.findByTestId('inbound-row-r-50')).toBeInTheDocument();
+      expect(screen.queryByTestId('inbound-review-empty')).toBeNull();
+      expect(screen.queryByTestId('inbound-row-r-51')).toBeNull();
+    });
+
+  it('with two pages left it steps to the last of them, and the pager says so', async () => {
+    serve(101);
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-pager-last'));
+    await dismiss('r-101');
+    expect(await screen.findByTestId('inbound-row-r-100')).toBeInTheDocument();
+    expect(screen.getByTestId('inbound-pager-page-2')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('inbound-pager-range')).toHaveTextContent('100');
+  });
+
+  it('says that there is nothing to review once the last email of all is handled', async () => {
+    serve(1);
+    render(<InboundReviewQueue />);
+    await dismiss('r-1');
+    expect(await screen.findByTestId('inbound-review-empty')).toHaveTextContent('Nothing to review.');
+    expect(screen.queryByTestId('inbound-pager-next')).toBeNull();
+  });
+
+  it('a page turned while an email is handled stays the page that is shown', async () => {
+    serve(120);
+    const impl = fetchWithAuth.getMockImplementation()!;
+    let answer!: () => void;
+    const held = new Promise<void>((done) => { answer = done; });
+    fetchWithAuth.mockImplementation(async (url: string) => { if (url.includes('/convert')) await held; return impl(url); });
+    render(<InboundReviewQueue />);
+    await convert('r-1');
+    fireEvent.click(screen.getByTestId('inbound-pager-next'));
+    await screen.findByTestId('inbound-row-r-51');
+    await act(async () => { answer(); });
+    await waitFor(() => expect(screen.queryByTestId('inbound-row-r-51')).toBeNull());
+    expect(screen.getByTestId('inbound-row-r-52')).toBeInTheDocument();
+    expect(screen.queryByTestId('inbound-row-r-2')).toBeNull();
+  });
+
+  const created = () => vi.mocked(showToast).mock.calls.map(([toast]) => toast).filter((toast) => toast.type === 'success');
+
+  it('says that the ticket was created and opens it from the message', async () => {
+    serve(1);
+    render(<InboundReviewQueue />);
+    await convert('r-1');
+    await waitFor(() => expect(created()).toHaveLength(1));
+    expect(created()[0]).toMatchObject({ message: 'Ticket created from email', action: { label: 'Open ticket' } });
+    created()[0]!.action!.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/tickets/tk-9');
+  });
+
+  it('offers no way to the ticket to a person who may not read tickets', async () => {
+    auth.permissions = [{ resource: 'tickets', action: 'email_review' }];
+    serve(1);
+    render(<InboundReviewQueue />);
+    await convert('r-1');
+    await waitFor(() => expect(created()).toHaveLength(1));
+    expect(created()[0]!.action).toBeUndefined();
   });
 });

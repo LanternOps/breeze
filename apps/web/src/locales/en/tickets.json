@@ -130,6 +130,8 @@
     "checklistTitle": "Checklist: {{done}} of {{total}} steps done",
     "merged": "Merged",
     "ageTitle": "Opened {{created}} · Updated {{updated}}",
+    "due": "Due {{date}}",
+    "noDueDate": "No due date",
     "imported": "Imported",
     "wantsPerson": "Wants a person"
   },
@@ -364,8 +366,6 @@
       "confirm": "Dismiss email",
       "notKnown": "No answer came back, so it is not known whether the email was dismissed. The queue is read again."
     },
-    "prev": "Prev",
-    "pageOf": "Page {{page}} of {{totalPages}}",
     "pickOrgFirst": "Pick an organization first.",
     "convertFailed": "Convert to ticket failed. Retry.",
     "ticketCreated": "Ticket created from email",
@@ -467,7 +467,7 @@
     "createTicket": "Create ticket",
     "reviewQueue": "Review queue",
     "archived": "Archived",
-    "searchPlaceholder": "Search tickets",
+    "searchPlaceholder": "Search by number or subject",
     "assigneeLockedTitle": "Tab already filters by assignee",
     "sortTickets": "Sort tickets",
     "loadFailed": "Tickets failed to load.",

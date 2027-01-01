@@ -121,6 +121,24 @@ describe('notifyAgreementOutcome', () => {
     expect(envelope.partnerId).toBeUndefined();
   });
 
+  it.each([
+    ['declined', 'https://app.example.com/agreements/signed#status=closed', 'View closed agreements'],
+    ['signed', 'https://app.example.com/agreements/signed', 'View signed agreements'],
+  ] as const)('a %s agreement: the button opens the list that holds it, and says so', async (outcome, url, label) => {
+    vi.stubEnv('PUBLIC_APP_URL', 'https://app.example.com/');
+    try {
+      dbResults.push([requestRow()]);
+      dbResults.push([creator()]);
+      await notifyAgreementOutcome({ requestId: REQUEST_ID, outcome, source: 'customer' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const { html, text } = sendEmailMock.mock.calls[0]![0];
+    expect(html).toContain(`href="${url}"`);
+    expect(html).toContain(label);
+    expect(text.split('\n').at(-1)).toBe(`${label}: ${url}`);
+  });
+
   it('falls back to the partner billing inbox when the creator has no email / is gone', async () => {
     dbResults.push([requestRow({ createdBy: 'u-gone' })]);
     dbResults.push([]); // creator missing

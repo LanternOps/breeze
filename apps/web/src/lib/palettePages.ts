@@ -93,7 +93,8 @@ const UNLISTED_PAGES: readonly PaletteView[] = [
 /** Tabs and views with an address of their own inside a page. A page's first tab is the page itself. */
 const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/devices/unassigned', href: '/devices/unassigned#deploy-keys', name: 'Deploy keys', labelKey: 'devices:unassignedDevices.tabs.deployKeys', keywords: ['deploy key', 'image key', 'image-key settings', 'golden image'], requiresPartnerWideAdmin: true },
-  { parent: '/agreements/templates', href: '/agreements/signed', name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature', 'awaiting signature'] },
+  { parent: '/agreements/templates', href: '/agreements/signed', name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature'] },
+  { parent: '/agreements/templates', href: '/agreements/signed#status=pending', name: 'Awaiting signature', labelKey: 'billing:agreements.signedPage.filter.pending', keywords: ['pending agreements', 'unsigned agreements'] },
   { parent: '/contracts', href: '/contracts#tab=currency-mismatches', name: 'Currency mismatches', labelKey: 'billing:contracts.currencyMismatches.title', keywords: ['currency report'] },
   // Patches
   { parent: '/patches', href: '/patches#patches', name: 'Patches', labelKey: 'patches:patchesPage.tabs.patches', keywords: ['patch list', 'approve patches', 'patch approval'], generic: true },
