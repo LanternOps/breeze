@@ -593,7 +593,6 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_groups (create/update/delete)', description: 'Create, update, or delete device groups', category: 'Fleet Operations' },
       // #10149: membership writes feed group-targeted policies and agent run scope.
       { name: 'manage_groups (add_devices/remove_devices)', description: 'Add devices to or remove devices from a static group', category: 'Fleet Operations' },
-      { name: 'manage_automations (run)', description: 'Run an automation on demand', category: 'Fleet Operations' },
       // Ticketing (P2-4, #4191)
       { name: 'manage_tickets (move_org)', description: 'Move a ticket to a different organization', category: 'Ticketing' },
       { name: 'manage_tickets (edit_comment/delete_comment)', description: 'Edit or delete a ticket comment (customer-visible text, no restore)', category: 'Ticketing' },

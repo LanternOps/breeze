@@ -141,6 +141,7 @@
       "completed": "Completed",
       "failed": "Failed",
       "rejected": "Denied",
+      "refused": "Stopped",
       "expired": "Expired",
       "cancelled": "Cancelled"
     },
@@ -182,6 +183,8 @@
     "error": "Error",
     "failed": "Failed",
     "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found among the calls and requests you can see.",
+    "noMatch": "No entry matches your search.",
+    "titlesIncomplete": "Not every conversation title is known, so an entry may be missing here.",
     "rejected": "Denied",
     "rejectionsAndDenials": "Denied & blocked",
     "stopped": "Stopped",
@@ -314,23 +317,16 @@
     "notConnectedDescription": "Connect {{provider}} under Integrations to see its detections here.",
     "huntressIncidents": "Huntress Incidents",
     "sentineloneThreats": "SentinelOne Threats",
-    "threatsAndIncidentsAcrossYourFleetFrom": "Threats and incidents across your fleet from SentinelOne and Huntress.",
+    "description": "Threats and incidents that the EDR providers you connected found on your devices.",
     "iocScansLink": "Looking for Breeze IOC scans? →"
   },
   "securityOtherEdr": {
     "tabLabel": "Other EDR",
     "statusError": "Couldn't check for other EDR providers.",
     "title": "Other EDR detections",
-    "loading": "Loading detections...",
     "loadFailed": "The detections could not be loaded",
-    "showing": "Showing {{from}}-{{to}} of {{total}}",
     "refresh": "Refresh",
     "filters": {
-      "severity": "Severity",
-      "status": "Status",
-      "provider": "Provider",
-      "allSeverities": "All severities",
-      "allProviders": "All providers",
       "openDefault": "Open (default)",
       "allStatuses": "All statuses"
     },
@@ -370,7 +366,6 @@
     "never": "Never",
     "coverageHeading": "Coverage information",
     "emptyPartial": "No detections returned. Coverage is incomplete - see notes above.",
-    "empty": "No detections match your filters.",
     "table": {
       "provider": "Provider",
       "detection": "Detection",
@@ -383,11 +378,44 @@
     "unnamedDetection": "Detection",
     "detached": "Detached",
     "promoteToIncident": "Promote to incident",
-    "promoted": "Promoted",
     "alreadyPromoted": "Already promoted",
-    "promoteFailed": "Failed to create incident",
-    "previous": "Previous",
-    "next": "Next"
+    "promoteFailed": "Failed to create incident"
+  },
+  "edrFindings": {
+    "title": "Title",
+    "finding": "Finding",
+    "detections": "detections",
+    "classification": "Classification",
+    "process": "Process",
+    "techniques": "MITRE techniques",
+    "resolvedAt": "Resolved",
+    "providerId": "ID at the provider",
+    "description": "Description",
+    "recommendation": "Recommendation",
+    "gone": "This finding is no longer in the list. Below is what was last read of it.",
+    "loadFailed": "The finding could not be loaded",
+    "threatsLoadFailed": "The threats could not be loaded",
+    "incidentsLoadFailed": "The incidents could not be loaded",
+    "notFoundTitle": "This finding is not in the list",
+    "notFoundDescription": "The filter leaves it out, its provider no longer reports it, or the list is too long to look through.",
+    "incidentUnsure": "An incident names this provider ID, but may be about another finding",
+    "openOnly": "Closed detections are left out. Choose a status to see them.",
+    "noneOpen": "No open detections.",
+    "detectionCount_one": "{{count}} detection",
+    "detectionCount_other": "{{count}} detections",
+    "showOpen_one": "Show the {{count}} open detection of {{provider}}",
+    "showOpen_other": "Show the {{count}} open detections of {{provider}}",
+    "onlyActive": "Only an active threat of a connected integration can be quarantined",
+    "quarantineMessage": "SentinelOne moves the files into quarantine. Nobody can open them there, and programs that need them stop working.",
+    "withoutDevice_one": "{{count}} threat has no device that Breeze knows.",
+    "withoutDevice_other": "{{count}} threats have no device that Breeze knows.",
+    "quarantineRequested_one": "Quarantine of {{count}} threat was requested from SentinelOne",
+    "quarantineRequested_other": "Quarantine of {{count}} threats was requested from SentinelOne",
+    "quarantineRequestedSome": "Quarantine was requested for {{done}} of {{total}} threats",
+    "refused": {
+      "nested": "Conditions on findings can only be joined with AND, outside a group",
+      "notHere": "This list cannot be filtered by this"
+    }
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "EDR status couldn't be loaded",
@@ -452,10 +480,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Coverage",
-    "disabled": "Disabled",
     "unknown": "Unknown",
-    "unknownFilterChip": "Firewall is Unknown",
-    "enabled": "Enabled",
     "firewall": "Firewall",
     "firewallStatus": "Firewall Status",
     "linux": "Linux",
@@ -468,32 +493,12 @@
   "securityHuntressIncidentList": {
     "disconnectedIntegration": "Disconnected integration",
     "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
-    "actions": "Actions",
-    "all": "all",
-    "allSeverities": "All severities",
-    "allStatuses": "All statuses",
     "category": "Category",
-    "critical": "Critical",
-    "device": "Device",
-    "dismissed": "Dismissed",
-    "failedToCreateIncident": "Failed to create incident",
-    "high": "High",
     "huntressIncidents": "Huntress Incidents",
-    "inProgress": "In progress",
     "incidentsMatchYourFilters": "{{count}} incidents match your filters",
-    "loadingFleetIncidents": "Loading fleet incidents...",
-    "loadingHuntressIncidents": "Loading Huntress incidents...",
-    "low": "Low",
-    "medium": "Medium",
     "noHuntressIncidentsFound": "No Huntress incidents found.",
-    "open": "Open",
-    "promoteToIncident": "Promote to Incident",
-    "refresh": "Refresh",
     "reported": "Reported",
-    "resolved": "Resolved",
     "searchIncidents": "Search incidents",
-    "severity": "Severity",
-    "status": "Status",
     "title": "Title"
   },
   "securityPasswordPolicyPage": {
@@ -537,8 +542,7 @@
     "totalDevices": "Total Devices",
     "windows": "Windows",
     "details": "Details",
-    "unknown": "Unknown",
-    "unknownFilterChip": "Compliance is Unknown"
+    "unknown": "Unknown"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Could not update the recommendation.",
@@ -634,34 +638,9 @@
   "securityS1ThreatList": {
     "disconnectedIntegration": "Disconnected integration",
     "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
-    "actions": "Actions",
-    "active": "Active",
-    "all": "all",
-    "severityFilterLabel": "Severity",
-    "statusFilterLabel": "Status",
-    "allSeverities": "All severities",
-    "allStatuses": "All statuses",
-    "critical": "Critical",
-    "detected": "Detected",
-    "device": "Device",
-    "endDate": "End date",
-    "failedToCreateIncident": "Failed to create incident",
-    "high": "High",
-    "inProgress": "In progress",
-    "loadingFleetThreats": "Loading fleet threats...",
-    "loadingSentinelOneThreats": "Loading SentinelOne threats...",
-    "low": "Low",
-    "medium": "Medium",
     "noSentinelOneThreatsFound": "No SentinelOne threats found.",
-    "promoteToIncident": "Promote to Incident",
-    "quarantined": "Quarantined",
-    "refresh": "Refresh",
-    "resolved": "Resolved",
     "searchThreats": "Search threats",
     "sentineloneThreats": "SentinelOne Threats",
-    "severity": "Severity",
-    "startDate": "Start date",
-    "status": "Status",
     "threat": "Threat",
     "threatsMatchYourFilters": "{{count}} threats match your filters",
     "unknownThreat": "Unknown threat"
@@ -831,6 +810,12 @@
     "activeScans": "Active scans",
     "allScanRequestsFailed": "All {{count}} scan requests failed",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Cancel the scan on {{device}}?",
+    "cancelMessage": "1 device: the scan has not started yet and will not run. If the device starts it first, it finishes the scan, and Breeze tells you.",
+    "keepScan": "Keep the scan",
+    "scanAlreadyEnded": "The scan has already ended.",
+    "scanOfSweep": "This scan is part of a sweep. Cancel the sweep instead.",
+    "partOfSweep": "Part of a sweep",
     "customPath": "Custom path",
     "customScan": "Custom scan",
     "device": "Device",
@@ -1148,8 +1133,11 @@
     "device": "Device",
     "loadFailed": "The threats could not be loaded",
     "malware": "Malware",
+    "matchingFilters": "Matching the filters",
     "next": "Next",
     "noThreatsFound": "No threats found.",
+    "notCountedForDevice": "Not counted for one device",
+    "openThreat": "Open threat",
     "pageOfTotal": "Page {{page}} of {{totalPages}} ({{total}} total)",
     "previous": "Previous",
     "pup": "PUP",
@@ -1168,18 +1156,25 @@
     "vulnerabilities": "Threats",
     "quarantineSent": "Quarantine sent, not confirmed by the device yet",
     "removalSent": "Removal sent, not confirmed by the device yet",
+    "restoreSent": "Restore sent, not confirmed by the device yet",
     "quarantineSentCount_one": "Quarantine sent for {{count}} threat. It waits for the device.",
     "quarantineSentCount_other": "Quarantine sent for {{count}} threats. Each waits for its device.",
     "removalSentCount_one": "Removal sent for {{count}} threat. It waits for the device.",
     "removalSentCount_other": "Removal sent for {{count}} threats. Each waits for its device.",
     "requestFailed": "The request could not be sent",
+    "requestFailedFor": "The request for “{{name}}” failed. Reason: {{reason}}",
     "requestsFailed_one": "{{count}} request failed, and its threat stays selected. Reason: {{reason}}",
     "requestsFailed_other": "{{count}} requests failed, and their threats stay selected. Last reason: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refused: device decision record unavailable",
+    "endedWithAnother": "Ended early: another elevation on this device had to end.",
+    "notConfirmed": "Not confirmed by the device.",
+    "notDispatchedInTime": "Not sent in time. Will not start.",
+    "userDecisionPending": "No answer on the device",
     "userDeclined": "Declined on the device",
-    "userDecisionPending": "No answer on the device"
+    "waitingForDevice": "Not confirmed by the device yet. Breeze keeps trying.",
+    "waitingForOther": "Waiting for another elevation on this device to end."
   },
   "pamRespond": {
     "withdrawnConflict": "The user withdrew this request on the device."
@@ -2031,6 +2026,11 @@
       "title": "No DNS integrations configured",
       "description": "Connect a supported provider to start ingesting DNS query logs."
     },
+    "coverage": {
+      "with": "Organizations with an active DNS integration: {{covered}} of {{total}}",
+      "sites": "An integration is set up for a whole organization. It cannot be limited to a site.",
+      "without": "Organizations without an active DNS integration: {{total}}"
+    },
     "table": {
       "name": "Name",
       "provider": "Provider",
@@ -2414,6 +2414,13 @@
       "approved": "Approved",
       "rejected": "Rejected"
     },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "The device moved to another organization before the change was sent."
+    },
+    "returned": {
+      "approval_expired": "The approval ran out before the change was sent. Approve it again.",
+      "approver_lacks_execute": "The person who approved it may no longer do so. Approve it again."
+    },
     "actions": {
       "apply": "apply",
       "rollback": "rollback"
@@ -2552,8 +2559,7 @@
       "os": "OS",
       "profile": "Profile",
       "active": "Active",
-      "updated": "Updated",
-      "actions": "Actions"
+      "updated": "Updated"
     },
     "emptyHint": "Create a baseline to check devices against it and to apply it.",
     "os": {
@@ -2740,7 +2746,6 @@
       "devices": "Devices",
       "created": "Created",
       "expires": "Expires",
-      "actions": "Actions",
       "requestedBy": "Requested by"
     },
     "approvalFilters": {
@@ -2762,6 +2767,7 @@
       "you": "You",
       "requesterLoading": "Loading the name...",
       "requesterUnnamed": "Another user (name not available)",
+      "ownRequest": "Somebody else has to approve your request.",
       "namesLoading": "Loading device names...",
       "unnamedDevices_one": "{{count}} more device whose name cannot be shown",
       "unnamedDevices_other": "{{count}} more devices whose names cannot be shown"
@@ -2869,6 +2875,17 @@
       "busy_same_sweep": "An identical sweep is still active on these devices.",
       "rule_set_not_eligible": "The device's operating system or organization is outside the rule set's reach."
     },
+    "cancelDialog": {
+      "title_one": "Cancel this sweep on {{count}} device?",
+      "title_other": "Cancel this sweep on {{count}} devices?",
+      "titleMany_one": "Cancel {{count}} sweep?",
+      "titleMany_other": "Cancel {{count}} sweeps?",
+      "message": "Devices that have not received their scan yet, such as offline ones, are not scanned. A device that already received its scan finishes it and still reports what it finds. A cancelled sweep cannot be resumed.",
+      "progress": "Waiting: {{queued}} · Handed out or running: {{running}}",
+      "confirm": "Cancel sweep",
+      "confirmMany": "Cancel all sweeps",
+      "keep": "Keep it running"
+    },
     "dialog": {
       "title": "Sweep devices for IOC matches",
       "ruleSets": "Rule sets: {{names}}",
@@ -2935,11 +2952,13 @@
     },
     "panel": {
       "empty": "No IOC sweeps yet. Start one from a detection rule set.",
+      "loadFailed": "The sweeps could not be loaded",
       "refreshFailed": "The list could not be refreshed. What you see may be out of date.",
       "allSweeps": "All sweeps",
       "openGroup": "Open group",
       "cancel": "Cancel",
       "cancelAll": "Cancel all",
+      "groupCancelRefused": "Nothing was cancelled. A group is cancelled only as a whole, and you may not cancel every sweep in it. You can cancel the others one by one.",
       "resweep": "Sweep again with the current rules",
       "rulesChanged": "Rules changed since this sweep started",
       "queued": "Queued: {{queued}}",
@@ -2996,6 +3015,11 @@
       "builtin": "Breeze (built-in)",
       "allOrgs": "All organizations",
       "organization": "Organization"
+    },
+    "filters": {
+      "searchScope": "Search rule sets by name or description",
+      "notHere": "The rule sets cannot be filtered by this",
+      "ownerNotKnown": "Organization not known"
     },
     "badges": {
       "builtin": "Built-in",
@@ -3076,10 +3100,12 @@
         "import": "Import IOCs",
         "test": "Test a file"
       },
-      "rename": "Rename rule set",
+      "editDetails": "Edit name and description",
       "enabled": "Enabled",
       "autoQuarantine": "Auto-quarantine",
       "autoQuarantineHelp": "Move matching files to quarantine on every device that scans with this set.",
+      "autoQuarantineOn": "Auto-quarantine is on.",
+      "autoQuarantineOff": "Auto-quarantine is off.",
       "deleteSet": "Delete",
       "deleteSetTitle": "Delete this rule set?",
       "deleteSetMessage": "Its rules are deleted too. Policies that still list it record it as not found on their next scan.",
@@ -3100,6 +3126,9 @@
       "errorLine": "Line {{line}}:",
       "publishedVersion": "Published version {{version}}",
       "readOnlyBuiltin": "The built-in rule set is read-only. Its rules update with Breeze releases.",
+      "readOnlyPermission": "You do not have permission to change rule sets.",
+      "readOnlyPartnerWide": "This rule set is for all organizations. You do not have access to change it.",
+      "rulesNeedExecute": "Auto-quarantine is on for this rule set. Changing its rules needs the devices:execute permission.",
       "refreshFailed": "The change was sent, but the rule set could not be reloaded. What you see may be out of date."
     },
     "dialog": {

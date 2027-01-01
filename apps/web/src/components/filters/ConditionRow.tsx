@@ -90,6 +90,7 @@ export function ConditionRow({
             onChange={handleOperatorChange}
             operators={selectedField?.operators || []}
             fieldType={selectedField?.type || 'string'}
+            fieldKey={value.field}
           />
 
           <div className="flex-1">

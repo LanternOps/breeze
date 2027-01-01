@@ -147,8 +147,8 @@ export function ValueInput({
         {current === '' && (
           <option value="" disabled>{t('filters.value.selectValue')}</option>
         )}
-        <option value="true">{t('labels.yes')}</option>
-        <option value="false">{t('labels.no')}</option>
+        <option value="true">{filterValueLabel(field, true)}</option>
+        <option value="false">{filterValueLabel(field, false)}</option>
       </select>
     );
   }
@@ -417,16 +417,17 @@ const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
   decommissioned: 'filters.value.enumOverrides.decommissioned'
 };
 
-// A value reads as its label (#14387): the field's own labels first. Only
-// Device Group and Site carry them here, and an id without one is a group or
-// site that is not among the options (deleted, or of another organization)
-// (#13448). Then
-// the labels the app uses for the catalog's fixed values ("Online", "macOS");
+// A value reads as its label (#14387): the field's own labels first. A
+// Device Group or Site id without one is a group or site that is not among the
+// options (deleted, or of another organization) (#13448); any other value
+// without one (an encryption method typed before it was a list) reads as it is,
+// as on the chip. Then the labels the app uses for the catalog's fixed values ("Online", "macOS");
 // a value none covers is Title-Cased.
 function enumLabel(field: FilterFieldDefinition | undefined, value: string, t: (key: string) => string): string {
   if (field?.enumLabels) {
     if (Object.hasOwn(field.enumLabels, value)) return field.enumLabels[value];
-    return fieldBaseKey(field) === 'siteId' ? t('filters.value.unknownSite') : t('filters.value.unknownGroup');
+    if (fieldBaseKey(field) === 'siteId') return t('filters.value.unknownSite');
+    return fieldBaseKey(field) === 'groupId' ? t('filters.value.unknownGroup') : value;
   }
   return filterValueLabel(field, value, 'none') ?? formatEnumValue(value, t);
 }

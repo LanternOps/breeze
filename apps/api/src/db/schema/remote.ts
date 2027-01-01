@@ -73,6 +73,13 @@ export const remoteSessions = pgTable('remote_sessions', {
   // Redis holds only the lease TTL, so a renew after a Redis flush re-derives
   // the baseline from here. NULL on rows predating the revocation lease.
   permissionsEpochSnapshot: bigint('permissions_epoch_snapshot', { mode: 'number' }),
+  // users.auth_epoch / users.mfa_epoch of the sign-in that opened this session
+  // (services/remoteSessionSignIn.ts). The live check of an open socket compares
+  // them with the user row, so a sign-out ends the session whatever Redis
+  // remembers. NULL on rows from before 2027-03-03 and on rows the previous
+  // release writes during a rolling update.
+  authEpochSnapshot: integer('auth_epoch_snapshot'),
+  mfaEpochSnapshot: integer('mfa_epoch_snapshot'),
   // Why the session ended (#11839; first value 'ended_by_user' from #10190 W06).
   // Written by every terminal writer through terminalIntentSet as
   // COALESCE(existing, new), so a reason recorded while the row was still live

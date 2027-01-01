@@ -269,7 +269,8 @@ describe('org group evaluation in a real queue worker', () => {
     });
     expect(queued).toContainEqual([stale, 'status_backstop']);
     expect(queued.map(([id]) => id)).not.toContain(fresh);
-    expect(queued.map(([id]) => id)).not.toContain(noStatus);
+    // Every other org group has the same limit, under its own reason.
+    expect(queued).toContainEqual([noStatus, 'age_backstop']);
     expect(queued.map(([id]) => id)).not.toContain(failing);
     expect(queued).toContainEqual([failedLongAgo, 'status_backstop']);
     expect(queued.map(([id]) => id)).not.toContain(unreadable);

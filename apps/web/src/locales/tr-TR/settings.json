@@ -8344,6 +8344,12 @@
       "removeOrg": "Kaldır {{name}}"
     }
   },
+  "inviteMail": {
+    "notSent": "E-posta gönderilmedi",
+    "notSentHint": "Davet e-postası gönderilmedi. Daveti yeniden gönderin.",
+    "pending": "E-posta gönderiliyor",
+    "pendingHint": "Davet e-postası yolda veya kısa süre içinde yeniden denenecek."
+  },
   "userList": {
     "title": "Kullanıcılar",
     "description": "Erişimi ve rolleri yönetin.",

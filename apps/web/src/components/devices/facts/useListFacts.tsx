@@ -27,7 +27,6 @@ import type { ListColumn } from '../../shared/list/types';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import type { PageFilterField } from '../pageFilterFields';
 import {
-  factFamilyOfSort,
   factFilterFields,
   factInRules,
   factLimits,
@@ -43,6 +42,7 @@ import {
   type FactOffer,
 } from './factRequest';
 import { DEVICE_FACT_COLUMNS, factFamilyLabel } from './index';
+import { familyOfField, familyOfSort, pageFieldOf } from './pageFields';
 import { useDeviceFacts } from './useDeviceFacts';
 
 /** `show=<family>[,<family>]` in the address switches on the family's default columns for one visit. */
@@ -76,6 +76,12 @@ function savedColumnIds(userId: string | undefined, listId: string): ReadonlySet
   return new Set(columns.flatMap((col) => (isRecord(col) && typeof col.id === 'string' && col.visible === true ? [col.id] : [])));
 }
 
+/** The name of a field the list does not offer: a page field has none in the shared definitions. */
+function nameOf(key: string, t: TFunction): string {
+  const family = pageFieldOf(key) && familyOfField(key);
+  return (family ? DEVICE_FACT_COLUMNS[family].filterLabels(t)[key]?.label : deviceFactField(key)?.label) ?? key;
+}
+
 /** A fact's cell: a dash on a row that is no agent, and no answer yet on a row read before the column was shown. */
 function factCell(col: ListColumn<DeviceRow>, projection: string, loading: string): ListColumn<DeviceRow>['cell'] {
   return (row) => {
@@ -94,11 +100,17 @@ function factCell(col: ListColumn<DeviceRow>, projection: string, loading: strin
 
 const isOffered = (col: ListColumn<DeviceRow> | undefined): boolean => col?.available?.({ scope: 'all', orgId: null, permissions: new Set() }) === true;
 
+/** Whether the class takes the sort. With `factSorts` class All takes a fact's too, never a page field's. */
+const classTakesSort = (cls: DeviceListClass, key: string, factSorts: boolean): boolean =>
+  deviceListSortKeyAllowed(cls, key, { factSorts: factSorts && !pageFieldOf(key) });
+
 export interface ListFacts {
   /** The families' columns, those the page brings itself left out. */
   columns: ListColumn<DeviceRow>[];
   /** The page's own fields, then the facts'. */
   fields: readonly PageFilterField[];
+  /** Those of `fields` the list may name but not offer: page fields of a projection it does not read now. */
+  hiddenFields: readonly string[];
   /** Columns `show=` in the address names, without those the person hid before the list was last refreshed. */
   visitColumns: readonly string[];
   /** Notes the columns shown, by which a refreshed list knows what the person hid. */
@@ -226,12 +238,21 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
     return facts.length > 0 ? [...filterFields, ...facts] : filterFields;
   }, [full, filterFields, offer, t]);
 
+  const hiddenFields = useMemo<readonly string[]>(() => {
+    const read = new Set([...page, ...(JSON.parse(requested) as string[])]);
+    const own = new Set(filterFields.map((field) => field.key));
+    return fields.map((field) => field.key).filter((key) => {
+      const family = pageFieldOf(key) && familyOfField(key);
+      return family !== undefined && !own.has(key) && !read.has(projectionOf(family));
+    });
+  }, [fields, page, requested, filterFields]);
+
   // Whether the server takes the sort, as far as it has said.
   const sortTaken = useCallback(
     (cls: DeviceListClass, key: string): boolean => {
-      const family = full ? factFamilyOfSort(key) : undefined;
+      const family = full ? familyOfSort(key) : undefined;
       if (family && !page.has(projectionOf(family)) && !factsOffered(offer, family)) return false;
-      return deviceListSortKeyAllowed(cls, key, { factSorts: factLimits(offer).classAllSort });
+      return classTakesSort(cls, key, factLimits(offer).classAllSort);
     },
     [full, page, offer],
   );
@@ -261,9 +282,7 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
       return supportsFacts(group, {
         page,
         offer,
-        unknown: (key) => t('common:filterBar.unknownField', {
-          field: fields.find((field) => field.key === key)?.label ?? deviceFactField(key)?.label ?? key,
-        }),
+        unknown: (key) => t('common:filterBar.unknownField', { field: fields.find((field) => field.key === key)?.label ?? nameOf(key, t) }),
         full: limitReason,
       });
     },
@@ -272,8 +291,8 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
 
   const sortAllowed = useCallback(
     (cls: DeviceListClass, key: string): boolean => {
-      const family = full ? factFamilyOfSort(key) : undefined;
-      if (family && asking) return deviceListSortKeyAllowed(cls, key, { factSorts: true });
+      const family = full ? familyOfSort(key) : undefined;
+      if (family && asking) return classTakesSort(cls, key, true);
       // Without room beside the filter's projections the server is not asked for the order, so no list names it.
       if (family && fitFactFamilies(page, [...(JSON.parse(filtered) as DeviceFactFamily[]), family], factLimits(offer).projections).left.includes(family)) return false;
       return sortTaken(cls, key);
@@ -286,6 +305,7 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
   return {
     columns,
     fields,
+    hiddenFields,
     visitColumns: visitNow,
     noteShown,
     include: ownInclude,

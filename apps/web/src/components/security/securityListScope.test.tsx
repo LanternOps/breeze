@@ -42,7 +42,7 @@ interface Page {
 
 const PAGES: Page[] = [
   { name: 'Encryption', Component: EncryptionPage, list: 'encryption-list', status: { label: 'Encrypted', condition: { field: 'securityStatus.encryptionStatus', operator: 'equals', value: 'encrypted' } } },
-  { name: 'Firewall', Component: FirewallPage, list: 'firewall-list', status: { label: 'Enabled', condition: { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true } } },
+  { name: 'Firewall', Component: FirewallPage, list: 'firewall-list', status: { label: 'On', condition: { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true } } },
   { name: 'Password policy', Component: PasswordPolicyPage, list: 'password-policy-list', status: { label: 'Compliant', condition: { field: 'securityStatus.passwordPolicyCompliant', operator: 'equals', value: true } } },
   { name: 'Antivirus', Component: AntivirusPage, list: 'antivirus-list', status: { label: 'Protected', condition: { field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'protected' } } },
 ];

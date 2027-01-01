@@ -8,8 +8,10 @@ import { clearUnansweredActions } from '../../lib/unansweredActions';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { showToast } from '../shared/Toast';
 
+const session = vi.hoisted(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] as object[] | undefined } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(session),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
 }));
 
@@ -570,6 +572,52 @@ describe('VMRestoreWizard', () => {
     expect(screen.getByText(/Enter a VM name on the VM Name step/i)).toBeTruthy();
   });
 
+  it.each([
+    ['Instant Boot', '9', '10'],
+    ['Full Restore', '0', '1'],
+  ])('%s: a disk smaller than the least size is not sent, and the page says the least', async (name, tooSmall, least) => {
+    render(<VMRestoreWizard orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
+    fireEvent.click(await screen.findByRole('radio'));
+    fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+    fireEvent.change(screen.getByLabelText(/VM Name/i), { target: { value: 'Copy' } });
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(name, 'i') }));
+    const disk = (value: string) => {
+      fireEvent.click(screen.getByRole('button', { name: /4\. VM Specs/i }));
+      fireEvent.change(screen.getByLabelText(/Disk/i), { target: { value } });
+    };
+    disk(tooSmall);
+    expect(screen.getByTestId('vm-restore-missing')).toHaveTextContent(new RegExp(`\\b${least} GB`));
+    fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    expect(screen.getByRole('button', { name: new RegExp(`Start ${name}`, 'i') })).toBeDisabled();
+    disk(least);
+    fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    expect(screen.queryByTestId('vm-restore-missing')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`Start ${name}`, 'i') }));
+    await waitFor(() => {
+      const sent = fetchMock.mock.calls.find(([url]) => /restore\/(instant-boot|as-vm)$/.test(String(url)));
+      expect(JSON.parse(String(sent?.[1]?.body)).vmSpecs.diskSizeGb).toBe(Number(least));
+    });
+  });
+
+  it.each([
+    ['may only read backups', [{ resource: 'backup', action: 'read' }], true],
+    ['is not known yet', undefined, false],
+  ])('shows no Start when the role %s, and says so only when it is known', async (_name, permissions, said) => {
+    session.user.permissions = permissions;
+    try {
+      render(<VMRestoreWizard orgId="org-1" />);
+      fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      expect(screen.queryByRole('button', { name: /Start Full Restore/i })).toBeNull();
+      expect(!!screen.queryByText('Your role does not allow you to start a restore.')).toBe(said);
+    } finally {
+      session.user.permissions = [{ resource: '*', action: '*' }];
+    }
+  });
+
   it('sends the nested VM spec payload for instant boot', async () => {
     render(<VMRestoreWizard orgId="org-1" />);
 
@@ -998,6 +1046,54 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
       hyperv: { vmName: 'srv-01-restored', switchName: 'Isolated', memoryMb: 8192, cpuCount: 4 },
     });
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+  });
+
+  it('keeps an emptied size empty and says what is missing instead of putting in another number (F46)', async () => {
+    mockWithSnapshots([windowsSnapshot]);
+    render(<VMRestoreWizard orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Windows Server Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /4\. VM Specs/i }));
+    await waitFor(() => expect(screen.getByLabelText(/Memory/i)).toHaveValue(8192));
+    const missing = () => screen.queryByTestId('vm-restore-missing');
+    for (const [label, words] of [[/Memory/i, '512 MB of memory'], [/CPU/i, '1 CPU'], [/Disk/i, 'disk size']] as const) {
+      const field = screen.getByLabelText(label) as HTMLInputElement;
+      const before = field.value;
+      fireEvent.change(field, { target: { value: '' } });
+      expect(field).toHaveValue(null);
+      expect(missing()).toHaveTextContent(words);
+      expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+      fireEvent.change(field, { target: { value: before } });
+      expect(missing()).toBeNull();
+    }
+  });
+
+  it.each(['full', 'rebuild'])('does not start a %s restore with an emptied size, also when Review is opened directly (F46)', async (mode) => {
+    mockWithSnapshots([windowsSnapshot]);
+    render(<VMRestoreWizard orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Windows Server Snapshot/i }));
+    if (mode === 'rebuild') {
+      fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+      fireEvent.click(await screen.findByTestId('vm-restore-engine-rebuild'));
+      fireEvent.click(await screen.findByRole('radio', { name: /hv-rebuild-01/i }));
+      fireEvent.change(screen.getByTestId('vm-restore-hyperv-vm-name'), { target: { value: 'srv-01-restored' } });
+      fireEvent.change(screen.getByTestId('vm-restore-rebuild-output-path'), { target: { value: 'C:\\Rebuild\\srv-01.vhdx' } });
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: /3\. Target/i }));
+      fireEvent.click((await screen.findAllByRole('radio'))[0]!);
+      fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+      fireEvent.change(screen.getByLabelText(/VM Name/i), { target: { value: 'srv-01-restored' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: /\d\. VM Specs/i }));
+    const memory = () => screen.getByLabelText(/Memory/i);
+    await waitFor(() => expect(memory()).toHaveValue(8192));
+    const start = () => screen.getByRole('button', { name: /^Start/ });
+    fireEvent.click(screen.getByRole('button', { name: /\d\. Review/i }));
+    expect(start()).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /\d\. VM Specs/i }));
+    fireEvent.change(memory(), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /\d\. Review/i }));
+    expect(start()).toBeDisabled();
+    expect(screen.getByTestId('vm-restore-missing')).toHaveTextContent('512 MB of memory');
   });
 
   it('never sends an odd hyperv.memoryMb (Hyper-V needs a multiple of 2 MB; the API refuses it)', async () => {

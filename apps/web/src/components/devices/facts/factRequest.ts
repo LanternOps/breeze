@@ -8,17 +8,19 @@
 import {
   DEVICE_FACTS,
   deviceFactFamilyOf,
-  deviceFactFamilyOfSort,
   deviceFactField,
   type DeviceFactFamily,
+  type DeviceFactField,
   type DeviceFactsAnswer,
   type DeviceListQuery,
   type FilterCondition,
   type FilterConditionGroup,
   type FilterFieldDefinition,
+  type FilterOperator,
 } from '@breeze/shared';
 import type { FilterSupport } from '../../shared/filter/types';
 import type { PageFilterField } from '../pageFilterFields';
+import { familyOfField, familyOfSort, pageFieldOf, pageFieldsOf } from './pageFields';
 import type { DeviceFactColumns } from './types';
 
 /** What every server takes: the limits of the release before the facts. */
@@ -45,17 +47,13 @@ export function filterConditions(group: FilterConditionGroup | null | undefined)
     'conditions' in entry ? filterConditions(entry as FilterConditionGroup) : [entry as FilterCondition]);
 }
 
-/** Whether a filter names a fact that the server did not name to this caller. */
+/** Whether a filter names a fact, or a page field of its family, that the server did not name to this caller. */
 export function filterNeedsUnnamedFact(group: FilterConditionGroup | null | undefined, offer: FactOffer): boolean {
   return filterConditions(group).some(({ field }) => {
-    const family = deviceFactFamilyOf(field);
+    const family = familyOfField(field);
     return family !== undefined && !factsNamed(offer, family);
   });
 }
-
-/** The family a sort key belongs to; undefined for a key of no family. */
-export const factFamilyOfSort = (key: string | undefined): DeviceFactFamily | undefined =>
-  key === undefined ? undefined : deviceFactFamilyOfSort(key);
 
 /** The families a list uses, those it cannot do without first: its filter's, its sort's, its columns'. */
 export function usedFactFamilies(use: {
@@ -64,8 +62,8 @@ export function usedFactFamilies(use: {
   columnFamilies?: readonly DeviceFactFamily[];
 }): DeviceFactFamily[] {
   const named = [
-    ...filterConditions(use.filter).map(({ field }) => deviceFactFamilyOf(field)),
-    factFamilyOfSort(use.sortKey),
+    ...filterConditions(use.filter).map(({ field }) => familyOfField(field)),
+    familyOfSort(use.sortKey),
     ...(use.columnFamilies ?? []),
   ];
   return [...new Set(named.filter((family): family is DeviceFactFamily => family !== undefined))];
@@ -118,7 +116,7 @@ export function withFactInclude(
   const include = [...kept, ...fit.map(projectionOf).filter((name) => !base.has(name)).map((name) => ({ name, args: {} }))];
 
   const { include: _include, sort, ...rest } = query;
-  const sortFamily = factFamilyOfSort(sort?.key);
+  const sortFamily = familyOfSort(sort?.key);
   const names = namesOf(include);
   return {
     ...rest,
@@ -146,7 +144,7 @@ export function supportsFacts(
         walk(entry as FilterConditionGroup, at);
         return;
       }
-      const family = deviceFactFamilyOf(entry.field);
+      const family = familyOfField(entry.field);
       if (family === undefined || page.has(projectionOf(family))) return;
       if (!factsOffered(offer, family)) unsupported.push({ path: at, reason: args.unknown(entry.field) });
       else if (left.includes(family)) unsupported.push({ path: at, reason: args.full });
@@ -155,7 +153,11 @@ export function supportsFacts(
   return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
 }
 
-/** The filter fields of an offered family. Operators that older servers refuse wait until the server names the family. */
+/**
+ * The filter fields of an offered family: its facts, then its page fields, which no rule holds and which the
+ * list offers only while it reads the projection (`ListFacts.hiddenFields`). Operators that older servers
+ * refuse wait until the server names the family.
+ */
 export function factFilterFields(
   family: DeviceFactFamily,
   offer: FactOffer,
@@ -165,24 +167,31 @@ export function factFilterFields(
   if (!factsOffered(offer, family)) return [];
   const named = factsNamed(offer, family);
   const inRules = DEVICE_FACTS[family].groupUse && offer.answer?.families[family]?.group === true;
-  return DEVICE_FACTS[family].fields.flatMap((fact): PageFilterField[] => {
-    const words = labels[fact.key];
+  const define = ({ key, type, values }: Pick<DeviceFactField, 'key' | 'type' | 'values'>, operators: readonly FilterOperator[]): FilterFieldDefinition[] => {
+    const words = labels[key];
     if (!words) return [];
-    const definition: FilterFieldDefinition = {
-      key: fact.key,
+    return [{
+      key,
       label: words.label,
       category: `facts.${family}`,
       categoryLabel,
-      type: fact.type,
-      operators: fact.operators.filter((operator) => named || !fact.newOperators?.includes(operator)),
-      ...(fact.values ? { enumValues: [...fact.values], enumLabels: words.values ?? {} } : {}),
-    };
-    return [{ ...definition, ...(inRules ? { inRules } : {}) }];
-  });
+      type,
+      operators: [...operators],
+      ...(values ? { enumValues: [...values] } : {}),
+      ...(words.values ? { enumLabels: words.values } : {}),
+    }];
+  };
+  return [
+    ...DEVICE_FACTS[family].fields.filter(({ key }) => !pageFieldOf(key)).flatMap((fact) =>
+      define(fact, fact.operators.filter((operator) => named || !fact.newOperators?.includes(operator)))
+        .map((definition): PageFilterField => ({ ...definition, ...(inRules ? { inRules } : {}) }))),
+    ...pageFieldsOf(family).flatMap((field) => define(field, field.operators)),
+  ];
 }
 
-/** Whether a group's rule can hold the condition: a fact whose family groups take, compared as a group can. */
+/** Whether a group's rule can hold the condition: a fact whose family groups take, compared as a group can; never a page field. */
 export function factInRules(condition: FilterCondition, { answer }: FactOffer): boolean {
+  if (pageFieldOf(condition.field)) return false;
   const family = deviceFactFamilyOf(condition.field);
   const fact = deviceFactField(condition.field);
   if (!family || !fact || !DEVICE_FACTS[family].groupUse || answer?.families[family]?.group !== true) return false;

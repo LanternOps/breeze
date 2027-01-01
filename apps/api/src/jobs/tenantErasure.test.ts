@@ -23,6 +23,7 @@ const {
   clearRequestMock,
   legalHoldMock,
   claimMock,
+  refusalMock,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
   getJobMock: vi.fn(),
@@ -41,6 +42,7 @@ const {
   clearRequestMock: vi.fn(),
   legalHoldMock: vi.fn(),
   claimMock: vi.fn(),
+  refusalMock: vi.fn(async (): Promise<string | null> => null),
 }));
 
 vi.mock('bullmq', () => ({
@@ -108,8 +110,13 @@ vi.mock('../services/fixMemory/store', () => ({
 }));
 
 vi.mock('../services/orgJobRequests', () => ({
+  adminErasureRefusal: (...a: unknown[]) => refusalMock(...(a as [])),
   claimOrgJobRequest: (...a: unknown[]) => claimMock(...(a as [])),
   closeOrgJobRequest: vi.fn(async () => undefined),
+  closedRequestReason: vi.fn(async () => null),
+  nothingDeletedNote: vi.fn(async () => 'nothing was deleted'),
+  confirmErasureClaim: vi.fn(async () => undefined),
+  ErasureClaimLostError: class ErasureClaimLostError extends Error {},
 }));
 
 const REQ = '99999999-9999-4999-8999-999999999999';
@@ -181,6 +188,11 @@ describe('tenantErasure worker', () => {
   it('exposes constant QUEUE_NAME and JOB_NAME', () => {
     expect(__testOnly.QUEUE_NAME).toBe('tenant-erasure');
     expect(__testOnly.JOB_NAME).toBe('tenant-erasure');
+  });
+
+  it('enqueueTenantErasure gives one organization one job id, however its id is spelled', async () => {
+    await enqueueTenantErasure({ orgId: 'ORG-XYZ' });
+    expect(addMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ jobId: 'tenant-erasure-org-xyz' }));
   });
 
   it('enqueueTenantErasure adds a job with a stable per-org jobId', async () => {
@@ -275,7 +287,7 @@ describe('tenantErasure worker', () => {
 
   it('worker processor invokes cascadeDeleteOrg with the requester from the claimed request', async () => {
     claimMock.mockResolvedValue(adminRequest('admin-1'));
-    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true, email: 'admin@example.com' }]);
+    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true, status: 'active', email: 'admin@example.com' }]);
     createTenantErasureWorker();
     const processor = capturedWorkerProcessor.current!;
     const result = await processor({
@@ -283,7 +295,9 @@ describe('tenantErasure worker', () => {
       id: 'tenant-erasure-org-xyz',
       data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1', performedByEmail: 'admin@example.com' },
     });
-    expect(cascadeDeleteOrgMock).toHaveBeenCalledWith('org-xyz', 'admin-1', 'admin@example.com', { erasureJobId: 'tenant-erasure-org-xyz' });
+    expect(cascadeDeleteOrgMock).toHaveBeenCalledWith('org-xyz', 'admin-1', 'admin@example.com', {
+      erasureJobId: 'tenant-erasure-org-xyz', beforeStep: expect.any(Function), holdClaim: expect.any(Function),
+    });
     expect(result).toMatchObject({
       orgId: 'org-xyz',
       totalRowsDeleted: 2,
@@ -419,7 +433,7 @@ describe('tenantErasure worker', () => {
   it('preserves the trusted platform-admin route, which enqueues without soft-deleting first', async () => {
     claimMock.mockResolvedValue(adminRequest('admin-1'));
     orgStateRows.splice(0, orgStateRows.length, [{ status: 'active', deletedAt: null }]);
-    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true }]);
+    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true, status: 'active' }]);
     createTenantErasureWorker();
     const processor = capturedWorkerProcessor.current!;
 
@@ -451,7 +465,7 @@ describe('tenantErasure worker', () => {
    */
   it('refuses a live organization on a system-initiated request even when the payload names a platform admin', async () => {
     orgStateRows.splice(0, orgStateRows.length, [{ status: 'active', deletedAt: null }]);
-    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true }]);
+    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true, status: 'active' }]);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     createTenantErasureWorker();
     const processor = capturedWorkerProcessor.current!;

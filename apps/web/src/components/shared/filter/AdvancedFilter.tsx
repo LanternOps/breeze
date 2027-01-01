@@ -147,7 +147,7 @@ function DamagedNotice({ parts, lookup }: { parts: readonly DamagedPart[]; looku
     if (part.kind === 'group') return t('filterBar.unreadable.group');
     if (part.field === undefined) return t('filterBar.unreadable.condition');
     const label = lookup.get(part.field)?.label ?? part.field;
-    return part.operator === undefined ? label : `${label} ${operatorLabel(part.operator as FilterOperator)}`;
+    return part.operator === undefined ? label : `${label} ${operatorLabel(part.operator as FilterOperator, part.field)}`;
   };
   return (
     <div role="alert" className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/15 px-3 py-2 text-sm text-warning-ink">

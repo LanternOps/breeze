@@ -50,12 +50,14 @@ vi.mock('../facts/security', () => ({
     { field: 'adminAccounts', id: 'adminAccounts', label: 'Admin accounts' },
   ]),
 }));
-vi.mock('../facts/onedrive', () => ({
-  ONEDRIVE_FACT_COLUMNS: factColumns('onedrive', 'onedrive', [
+vi.mock('../facts/onedrive', () => {
+  const family = factColumns('onedrive', 'onedrive', [
     { field: 'signedIn', id: 'onedriveSignedIn', label: 'OneDrive sign-in' },
     { field: 'lastReportedAt', id: 'onedriveLastReported', label: 'OneDrive last report' },
-  ]),
-}));
+  ]);
+  // A filter without a column, with operators that older servers refuse.
+  return { ONEDRIVE_FACT_COLUMNS: { ...family, filterLabels: (t: never) => ({ ...family.filterLabels(t), 'onedrive.driftCount': { label: 'Library drift' } }) } };
+});
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'devices-list-v2';
@@ -580,21 +582,21 @@ describe('a page with columns, fields and filters of its own', () => {
     fireEvent.click(screen.getByTestId(`filter-add-field-${field}`));
     // A number starts with a value, so it is applied at once; its chip opens the editor.
     fireEvent.click(await screen.findByTestId(`filter-chip-${field}`));
-    return [...(await screen.findByRole('combobox', { name: i18n.t('common:filterBar.operator', { field: 'Admin accounts' }) })).querySelectorAll('option')].map((option) => option.value);
+    return [...(await screen.findByRole('combobox', { name: i18n.t('common:filterBar.operator', { field: 'Library drift' }) })).querySelectorAll('option')].map((option) => option.value);
   };
   it('newOperators are offered only when the server names the family', async () => {
     answerFacts = NO_ENDPOINT;
-    open('', { ownFacts: 'security' });
+    open('', { ownFacts: 'onedrive' });
     await rows();
     await settle();
-    expect(await operatorsOf('securityStatus.adminAccounts')).not.toContain('isNull');
+    expect(await operatorsOf('onedrive.driftCount')).not.toContain('isNull');
     cleanup();
     forgetDeviceFacts();
     answerFacts = () => json(facts());
-    open('', { ownFacts: 'security' });
+    open('', { ownFacts: 'onedrive' });
     await rows();
     await settle();
-    expect(await operatorsOf('securityStatus.adminAccounts')).toContain('isNull');
+    expect(await operatorsOf('onedrive.driftCount')).toContain('isNull');
   });
 });
 

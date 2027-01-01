@@ -619,6 +619,8 @@
       "isNotEmpty": "non è vuoto",
       "isNull": "è nullo",
       "isNotNull": "non è nullo",
+      "isUnknown": "è sconosciuto",
+      "isKnown": "è noto",
       "before": "prima di",
       "after": "dopo",
       "between": "tra",
@@ -894,12 +896,16 @@
       "searching": "Ricerca…",
       "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, ticket, script, avvisi e impostazioni.",
       "noResults": "Nessun risultato trovato. Prova una query diversa.",
+      "searchingIdentifiers": "Ricerca nei numeri di serie e negli indirizzi…",
+      "identifiersFailed": "Impossibile cercare nei numeri di serie e negli indirizzi.",
+      "flowsFailed": "Impossibile cercare nei flussi.",
       "navigationHint": "Usa le frecce per navigare, Invio per aprire",
       "closeHint": "Esc per chiudere",
       "sections": {
         "quick-actions": "Azioni rapide",
         "recent": "Recente",
         "devices": "Dispositivi",
+        "devices-by-identifier": "Dispositivi per indirizzo o numero di serie",
         "scripts": "Script",
         "alerts": "Avvisi",
         "pages": "Pagine",
@@ -907,6 +913,11 @@
         "settings": "Impostazioni",
         "recent-devices": "Dispositivi recenti",
         "recent-pages": "Visitati di recente"
+      },
+      "match": {
+        "serialNumber": "Numero di serie: {{value}}",
+        "macAddress": "Indirizzo MAC: {{value}}",
+        "ipAddress": "Indirizzo IP: {{value}}"
       },
       "actions": {
         "newDevice": "Nuovo dispositivo",
@@ -1351,10 +1362,10 @@
           "username": "Nome utente o email"
         },
         "help": {
-          "defaultQueue": "Facoltativo. Utilizzato durante la creazione di ticket dagli avvisi Breeze.",
+          "defaultQueue": "Facoltativo, solo come promemoria. Breeze lo salva, ma non lo usa quando crea i ticket.",
           "providerFixed": "Il fornitore di una connessione salvata non può essere modificato. Aggiungi una nuova connessione per un altro fornitore."
         },
-        "keepExisting": "(lascia vuoto per continuare a esistere)",
+        "keepExisting": "(lascia vuoto per mantenere il valore attuale)",
         "placeholders": {
           "apiKey": "api-key",
           "apiToken": "api-token",
@@ -1489,6 +1500,7 @@
       "PsaTicketList": {
         "empty": {
           "noMatches": "Nessun ticket corrisponde alla tua ricerca o ai tuoi filtri.",
+          "noMatchesOnPage": "Nessun ticket di questa pagina corrisponde alla ricerca. I ticket delle altre pagine non vengono cercati.",
           "noTickets": "Nessun ticket di avviso. Abilita i ticket degli avvisi nella connessione ConnectWise Manage associata.",
           "title": "Nessun ticket PSA"
         },
@@ -1502,7 +1514,11 @@
           "updated": "Aggiornato"
         },
         "searchPlaceholder": "Cerca ticket",
+        "searchPagePlaceholder": "Cerca in questa pagina",
         "ticketCount": "{{filtered}} di {{total}} ticket",
+        "ticketCountOnPage": "{{filtered}} di {{shown}} ticket in questa pagina",
+        "ticketTotal_one": "{{count}} ticket",
+        "ticketTotal_other": "{{count}} ticket",
         "title": "Ticket degli avvisi",
         "unlinked": "Scollegato",
         "notCreated": "Non creato",
@@ -1799,7 +1815,6 @@
           "deleteWebhook": "Impossibile eliminare il webhook",
           "disableWebhook": "Impossibile disabilitare il webhook",
           "enableWebhook": "Impossibile abilitare il webhook",
-          "fetchDeliveries": "Impossibile recuperare la cronologia delle consegne",
           "fetchWebhooks": "Impossibile recuperare i webhook",
           "generic": "Si è verificato un errore",
           "invalidPayloadTemplate": "Il modello di carico utile non è valido JSON.",
@@ -1833,6 +1848,7 @@
           "active": "attivo",
           "completed": "completato",
           "failed": "fallito",
+          "cancelled": "annullato",
           "error": "errore",
           "revoked": "revocato",
           "running": "in esecuzione",
@@ -1851,6 +1867,12 @@
           "configs": "Configurazioni",
           "jobs": "Processi",
           "items": "Elementi"
+        },
+        "objects": {
+          "connections": "connessioni",
+          "configs": "configurazioni",
+          "jobs": "processi",
+          "items": "elementi"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1895,11 +1917,13 @@
           "restoreNotImplemented": "Il ripristino non è ancora disponibile, quindi non è stato ripristinato nulla."
         },
         "syncNotImplemented": "I lavori di sincronizzazione non sono ancora implementati",
+        "inOrganization": "In {{organization}}: {{message}}",
+        "inAnotherOrganization": "Un'altra organizzazione: {{message}}",
         "connectionActions": {
           "sync": "Sincronizza",
-          "syncName": "Sincronizza {{name}}",
           "test": "Verifica",
           "testName": "Verifica {{name}}",
+          "testRunning": "La verifica è in corso.",
           "testFailed": "Impossibile verificare la connessione \"{{name}}\"",
           "testUnknown": "Nessuna risposta per la verifica di \"{{name}}\". Il risultato non è noto.",
           "testNoMessage": "Il server non ha inviato alcun messaggio.",
@@ -1907,7 +1931,6 @@
           "triedToken": "Breeze ha verificato se dispone di un token di accesso valido di Microsoft o se può ottenerne uno nuovo. Non ha letto alcuna casella di posta né alcun file.",
           "triedStatus": "Breeze ha guardato solo lo stato salvato. Non ha contattato il fornitore e non ha provato le credenziali.",
           "checkedAt": "Verificato: {{time}}",
-          "removeName": "Rimuovi {{name}}",
           "removeTitle": "Rimuovere la connessione \"{{name}}\"?",
           "removeMessage": "Breeze contrassegna la connessione come revocata. Resta in questo elenco. Breeze non revoca l’accesso presso il fornitore. La rimozione non può essere annullata: per usarla di nuovo devi aggiungere nuovamente la connessione.",
           "uses": "Queste configurazioni la usano. Non vengono modificate né eliminate: una attiva resta attiva. Disattivale o eliminale in \"{{tab}}\":",
@@ -1922,12 +1945,13 @@
         "targetUsersUnreadable": "Non visualizzabile",
         "configActions": {
           "new": "Nuova configurazione",
+          "editName": "Modifica {{name}}",
           "needsConnection": "Aggiungi prima una connessione: una configurazione ne richiede una non revocata.",
           "connectionsUnread": "Non è stato possibile leggere le connessioni, quindi ora non si può creare alcuna configurazione.",
+          "linkMissing": "La configurazione indicata da questo link non è in questo elenco.",
+          "linkReadOnly": "Non hai l’autorizzazione per modificare la configurazione \"{{name}}\".",
           "connectionRemoved": "La sua connessione \"{{name}}\" è stata rimossa.",
           "switchOffRemoved": "Disattiva la configurazione o eliminala.",
-          "editName": "Modifica {{name}}",
-          "deleteName": "Elimina {{name}}",
           "deleteTitle": "Eliminare la configurazione \"{{name}}\"?",
           "deleteMessage": "La configurazione viene eliminata e non può essere recuperata. Se ha già processi o elementi di backup, il server rifiuta e non viene eliminato nulla.",
           "deleted": "La configurazione \"{{name}}\" è stata eliminata",
@@ -1936,14 +1960,15 @@
         },
         "searchItemsPlaceholder": "Cerca elementi...",
         "filters": {
-          "allTypes": "Tutti i tipi"
+          "allTypes": "Tutti i tipi",
+          "unknownType": "{{type}} (tipo sconosciuto)"
         },
         "itemTypes": {
           "email": "email",
           "file": "File",
-          "calendar": "Calendario",
+          "calendar_event": "Calendario",
           "contact": "Contatto",
-          "chat": "Chat"
+          "chat_message": "Chat"
         },
         "filterByUserEmail": "Indirizzo email completo dell'utente",
         "browseItems": "Sfoglia elementi",
@@ -2032,6 +2057,7 @@
         },
         "title": "Aggiungi connessione cloud",
         "selectProvider": "Seleziona il provider cloud di cui eseguire il backup.",
+        "changeProvider": "I dati inseriti sono per {{provider}}. Se scegli un altro provider, vengono eliminati.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",
@@ -2076,7 +2102,8 @@
         "redirectingToMicrosoft": "Reindirizzamento a Microsoft...",
         "grantAccessWithMicrosoft": "Concedi l'accesso con Microsoft",
         "validationUnavailable": "La convalida della connessione non è ancora disponibile. Salva la connessione per completare la configurazione.",
-        "saveConnection": "Salva connessione"
+        "saveConnection": "Salva connessione",
+        "saved": "La connessione \"{{name}}\" è stata salvata"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2113,10 @@
         "description": "Il ripristino non è ancora disponibile. Puoi cercare e consultare gli elementi di backup.",
         "searchItems": "Cerca elementi",
         "searchPlaceholder": "Cerca oggetto o nome file",
-        "allTypes": "Tutti i tipi",
-        "itemTypes": {
-          "email": "email",
-          "file": "File",
-          "calendar_event": "Calendario",
-          "contact": "Contatto",
-          "chat_message": "Chat"
-        },
         "reset": "Azzera",
         "selectItems": "Seleziona elementi",
         "shownOfTotal": "{{shown}} elementi mostrati su {{total}}, {{selected}} selezionati",
         "shownTotalUnknown": "{{shown}} elementi mostrati, {{selected}} selezionati. Possono essercene altri.",
-        "table": {
-          "item": "Elemento",
-          "path": "Percorso",
-          "size": "Dimensioni",
-          "date": "Data"
-        },
-        "emptySearch": "Nessun elemento di backup corrisponde alla ricerca corrente.",
         "untitledItem": "Elemento senza titolo",
         "selectedItems": "Elementi selezionati",
         "noUser": "Nessun utente"
@@ -2137,6 +2149,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
+          "approvalCheckFailed": "Non è stato possibile rileggere le voci scelte, quindi non è stato approvato nulla. Riprova.",
           "saveEntryFailed": "Impossibile salvare la voce. Riprova.",
           "loadTimesheetFailed": "Impossibile caricare la scheda attività.",
           "refreshTimesheetFailed": "Impossibile aggiornare la scheda attività. Le voci qui sotto potrebbero non essere aggiornate.",
@@ -2146,6 +2159,9 @@
           "bulkSkipped": "{{updated}} aggiornato, {{skipped}} saltato ({{reasons}})",
           "bulkApproved": "{{count}} approvato",
           "bulkUnapproved": "{{count}} non approvato",
+          "leftOut_one": "{{count}} voce è stata esclusa perché nel frattempo è stata modificata, approvata o eliminata: {{entries}}",
+          "leftOut_other": "{{count}} voci sono state escluse perché nel frattempo sono state modificate, approvate o eliminate: {{entries}}",
+          "andMore": "{{entries}} e altre {{count}}",
           "entryUpdated": "Voce aggiornata",
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",
@@ -2162,6 +2178,24 @@
           "other_other": "{{count}} non è stato possibile modificarle"
         },
         "title": "Scheda attività",
+        "views": {
+          "label": "Viste del foglio ore",
+          "week": "Settimana",
+          "unapproved": "Non approvate"
+        },
+        "unapproved": {
+          "intro": "Voci concluse di tutte le settimane non ancora approvate.",
+          "introOwn": "Le tue voci concluse di tutte le settimane non ancora approvate.",
+          "allTechnicians": "Tutti i tecnici",
+          "oneTechnician": "Un tecnico",
+          "count_one": "{{shown}} voce non approvata",
+          "count_other": "{{shown}} voci non approvate",
+          "selectPage": "Seleziona tutte le voci di questa pagina",
+          "open": "Apri nella settimana",
+          "openEntry": "Apri nella settimana: {{entry}}",
+          "empty": "Nessuna voce in attesa di approvazione",
+          "loadFailed": "Impossibile caricare le voci."
+        },
         "selectTechnician": "Seleziona tecnico",
         "techniciansFailed": "Impossibile caricare i tecnici.",
         "myTimesheet": "La mia scheda attività",
@@ -2638,6 +2672,7 @@
           "decommissioned": "Il dispositivo è rimosso",
           "timeout": "Scaduto dopo 30 minuti",
           "dispatchEnqueueFailed": "Mai inviato: accodamento non riuscito",
+          "notSentInTime": "Non inviato in tempo: riavvialo se serve ancora",
           "maintenanceWindow": "Il dispositivo è in una finestra di manutenzione"
         },
         "viewProgress": "Vedi avanzamento",
@@ -2717,6 +2752,16 @@
         "backToIncidents": "Torna agli incidenti",
         "severity": "Gravità",
         "assignedTo": "Assegnato a",
+        "sourceFinding": {
+          "heading": "Originato da",
+          "s1_threat": "Minaccia SentinelOne",
+          "huntress_incident": "Incidente Huntress",
+          "edr_detection": "Rilevamento EDR",
+          "elsewhere": "Appartiene a un’organizzazione diversa da quella scelta. Scegli quell’organizzazione in cima alla pagina per aprirlo.",
+          "unsure": "Non è certo di quale rilevamento si tratti: nessuno, o più di uno, corrisponde a quanto registrato dall’incidente.",
+          "showList": "Mostra i rilevamenti con questo nome",
+          "failed": "Impossibile cercare il rilevamento"
+        },
         "dates": {
           "detected": "Rilevato",
           "contained": "Contenuto",
@@ -3619,6 +3664,7 @@
       "deployments": "distribuzioni",
       "packages": "pacchetti",
       "threats": "minacce",
+      "ruleSets": "set di regole",
       "incidents": "incidenti",
       "devices": "dispositivi",
       "networkAssets": "risorse di rete",
@@ -3638,7 +3684,8 @@
       "fixes": "correzioni",
       "applications": "applicazioni",
       "alerts": "avvisi",
-      "deviceGroups": "gruppi di dispositivi"
+      "deviceGroups": "gruppi di dispositivi",
+      "virtualMachines": "macchine virtuali"
     }
   },
   "filterBar": {

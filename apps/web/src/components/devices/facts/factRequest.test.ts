@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEVICE_FACT_FAMILIES, DEVICE_FACTS, type DeviceFactsAnswer, type DeviceListQuery, type FilterConditionGroup } from '@breeze/shared';
-import { factFamilyOfSort, factFilterFields, factInRules, pageInclude, supportsFacts, withFactInclude, type FactOffer } from './factRequest';
+import { type DeviceFactsAnswer, type DeviceListQuery, type FilterConditionGroup } from '@breeze/shared';
+import { factFilterFields, factInRules, pageInclude, supportsFacts, withFactInclude, type FactOffer } from './factRequest';
 
 const and = (...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator: 'AND', conditions });
 const is = (field: string, value: unknown = true) => ({ field, operator: 'equals', value }) as FilterConditionGroup['conditions'][number];
@@ -77,15 +77,6 @@ describe('withFactInclude', () => {
   });
 });
 
-describe('factFamilyOfSort', () => {
-  it("finds every key of each family's list, and no other", () => {
-    for (const family of DEVICE_FACT_FAMILIES) {
-      for (const key of DEVICE_FACTS[family].sortKeys) expect(factFamilyOfSort(key), key).toBe(family);
-    }
-    for (const key of [undefined, 'hostname', 'patch.pending', 'custom.cost_center', 'onedrive.reported']) expect(factFamilyOfSort(key), key).toBeUndefined();
-  });
-});
-
 describe('supportsFacts', () => {
   const check = (filter: FilterConditionGroup, offer: FactOffer, page: string[] = []) =>
     supportsFacts(filter, { page: new Set(page), offer, unknown: (field) => `unknown ${field}`, full: 'full' });
@@ -114,6 +105,7 @@ describe('factFilterFields', () => {
     'securityStatus.localAccounts': { label: 'Local accounts' },
   };
   const fieldsOf = (offer: FactOffer) => factFilterFields('security', offer, labels, 'Security');
+  const driftOf = (offer: FactOffer) => factFilterFields('onedrive', offer, { 'onedrive.driftCount': { label: 'Drift' } }, 'OneDrive')[0]!.operators;
 
   it('fields left out of the answer are not offered', () => {
     expect(fieldsOf(NONE)).toEqual([]);
@@ -127,16 +119,16 @@ describe('factFilterFields', () => {
   });
 
   it('newOperators are offered only when the server names the family', () => {
-    const accounts = (offer: FactOffer) => fieldsOf(offer).find((field) => field.key === 'securityStatus.localAccounts')!.operators;
-    expect(accounts({ ...NONE, own: 'security' })).not.toContain('isNull');
-    expect(accounts({ ...NONE, own: 'security' })).toContain('greaterThan');
-    expect(accounts({ ...BOTH, own: 'security' })).toEqual(expect.arrayContaining(['greaterThan', 'isNull', 'isNotNull']));
+    expect(driftOf({ ...NONE, own: 'onedrive' })).not.toContain('isNull');
+    expect(driftOf({ ...NONE, own: 'onedrive' })).toContain('greaterThan');
+    expect(driftOf({ ...BOTH, own: 'onedrive' })).toEqual(expect.arrayContaining(['greaterThan', 'isNull', 'isNotNull']));
   });
 
   it('a fact can be in a rule once the server takes the family there, compared as a rule can', () => {
     const open = answer({ security: { list: true, group: true }, onedrive: { list: true, group: true } });
     expect(fieldsOf(BOTH).some((field) => field.inRules)).toBe(false);
-    expect(fieldsOf(open).every((field) => field.inRules)).toBe(true);
+    // Never a page field.
+    expect(fieldsOf(open).filter((field) => field.inRules).map((field) => field.key)).toEqual(['securityStatus.antivirusStatus']);
     const lastReport = (operator: string) => ({ field: 'onedrive.lastReportedAt', operator, value: '2026-01-01' }) as never;
     expect([factInRules(lastReport('withinLast'), open), factInRules(lastReport('before'), open), factInRules(lastReport('withinLast'), BOTH)])
       .toEqual([true, false, false]);
