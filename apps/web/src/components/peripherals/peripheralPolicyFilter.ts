@@ -20,7 +20,7 @@ export const deviceClassLabel = (t: TFunction<'peripherals'>, value: string): st
 export const policyActionLabel = (t: TFunction<'peripherals'>, value: string): string =>
   t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.actions.${value}`, { defaultValue: value.replaceAll('_', ' ') });
 
-export function policyFilterFields(t: TFunction<'peripherals'>): FilterFieldDefinition[] {
+export function peripheralPolicyFilterFields(t: TFunction<'peripherals'>): FilterFieldDefinition[] {
   const field = (key: keyof typeof POLICY_FILTER_VALUES, label: string, enumLabels: Record<string, string>): FilterFieldDefinition => ({
     key, label, category: 'peripheralPolicy', categoryLabel: t('peripherals:peripheralPage.tabs.policies'), type: 'enum', operators: ['equals'],
     enumValues: [...POLICY_FILTER_VALUES[key]], enumLabels,

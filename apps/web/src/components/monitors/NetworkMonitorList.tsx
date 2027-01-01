@@ -17,7 +17,7 @@ import { ObjectList, type ListQueryState, type ListSource, type ObjectAction } f
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { CHECK_COLUMNS, checkedAssetName, networkCheckColumns, type CheckedAsset, type NetworkMonitor } from './networkCheckColumns';
-import { CHECKS_HASH_PREFIX, CHECK_FILTER_VALUES, CHECK_LEGACY_KEYS, checkFilterFields } from './networkCheckFilter';
+import { CHECKS_HASH_PREFIX, CHECK_FILTER_VALUES, CHECK_LEGACY_KEYS, networkCheckFilterFields } from './networkCheckFilter';
 import { useTranslation } from 'react-i18next';
 
 type NetworkMonitorListProps = {
@@ -51,7 +51,7 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
   const [filterAssetId, setFilterAssetId] = useState<string | null>(assetId ?? null);
 
   const supports = useMemo(() => oneValuePerField(CHECK_FILTER_VALUES, t('longTail.monitors.NetworkMonitorList.filterNotHere')), [t]);
-  const fields = useMemo(() => checkFilterFields(t), [t]);
+  const fields = useMemo(() => networkCheckFilterFields(t), [t]);
   const filterState = useListFilterHash({ hashPrefix: CHECKS_HASH_PREFIX, legacyKeys: CHECK_LEGACY_KEYS, supports });
   const filterType = valueOfField(filterState.filter, 'type');
   const filterStatus = valueOfField(filterState.filter, 'status');

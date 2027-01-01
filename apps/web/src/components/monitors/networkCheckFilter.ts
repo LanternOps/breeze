@@ -33,7 +33,7 @@ export function checkStatusLabel(t: TFunction, status: string): string {
   return Object.hasOwn(labels, status) ? labels[status]! : t('common:states.unknown');
 }
 
-export function checkFilterFields(t: TFunction): FilterFieldDefinition[] {
+export function networkCheckFilterFields(t: TFunction): FilterFieldDefinition[] {
   const own = { category: 'networkCheck', categoryLabel: t('common:longTail.monitors.NetworkMonitorList.regionLabel'), type: 'enum' as const, operators: ['equals' as const] };
   const labelled = (values: readonly string[], label: (value: string) => string) => ({
     enumValues: [...values],

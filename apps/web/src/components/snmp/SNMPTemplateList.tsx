@@ -1,6 +1,7 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PlusCircle } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -111,6 +112,15 @@ function matchesTemplate(template: TemplateRow, { filter, search }: ListQuerySta
 function scrollToEditor() {
   const editor = document.getElementById('snmp-template-editor');
   if (editor) scrollWithinNearest(editor, { block: 'start', behavior: 'smooth' });
+}
+
+/** What the list can be filtered by, as its filter bar names it. */
+export function snmpTemplateFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: 'source', label: t('longTail.snmp.SNMPTemplateList.source'), category: 'snmpTemplate', categoryLabel: t('longTail.snmp.SNMPTemplateList.title'),
+    type: 'enum', operators: ['equals'], enumValues: [...SOURCES],
+    enumLabels: { builtin: t('longTail.snmp.SNMPTemplateList.builtIn'), custom: t('longTail.snmp.SNMPTemplateList.custom') },
+  }];
 }
 
 export default function SNMPTemplateList({
@@ -301,11 +311,7 @@ export default function SNMPTemplateList({
   ];
 
   const supports = useMemo(() => oneValuePerField(FILTER_VALUES, t('longTail.snmp.SNMPTemplateList.filterNotHere')), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: 'source', label: t('longTail.snmp.SNMPTemplateList.source'), category: 'snmpTemplate', categoryLabel: t('longTail.snmp.SNMPTemplateList.title'),
-    type: 'enum', operators: ['equals'], enumValues: [...SOURCES],
-    enumLabels: { builtin: t('longTail.snmp.SNMPTemplateList.builtIn'), custom: t('longTail.snmp.SNMPTemplateList.custom') },
-  }], [t]);
+  const fields = useMemo(() => snmpTemplateFilterFields(t), [t]);
   const failure = loadError && (
     <LoadErrorState
       error={loadError}

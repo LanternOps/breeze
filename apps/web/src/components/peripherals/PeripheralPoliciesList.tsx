@@ -20,7 +20,7 @@ import { FilterBar, useListFilterHash } from "../shared/filter";
 import { ObjectList, type ListQueryState, type ListSource, type ObjectAction } from "../shared/list";
 import OpenPolicy, { readStoredPolicy, storedPolicyUrl } from "./OpenPolicy";
 import { POLICY_COLUMNS, peripheralPolicyColumns } from "./peripheralPolicyColumns";
-import { POLICIES_HASH_PREFIX, POLICY_FILTER_VALUES, POLICY_LEGACY_KEYS, deviceClassLabel, policyActionLabel, policyFilterFields } from "./peripheralPolicyFilter";
+import { POLICIES_HASH_PREFIX, POLICY_FILTER_VALUES, POLICY_LEGACY_KEYS, deviceClassLabel, policyActionLabel, peripheralPolicyFilterFields } from "./peripheralPolicyFilter";
 import { PERIPHERAL_TABS, useMayChangePolicy, viewOf, type PeripheralPolicy } from "./peripheralView";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, NoMatchState, StateRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
@@ -60,7 +60,7 @@ export default function PeripheralPoliciesList() {
   const [params, setParams] = useHashParams(PERIPHERAL_TABS);
   const openId = readId(params, "policy") ?? null;
   const supports = useMemo(() => oneValuePerField(POLICY_FILTER_VALUES, t("peripheralPoliciesList.filterNotHere")), [t]);
-  const fields = useMemo(() => policyFilterFields(t), [t]);
+  const fields = useMemo(() => peripheralPolicyFilterFields(t), [t]);
   const filterState = useListFilterHash({ hashPrefix: POLICIES_HASH_PREFIX, knownTabs: PERIPHERAL_TABS, legacyKeys: POLICY_LEGACY_KEYS, supports });
   const query = new URLSearchParams();
   for (const field of ["deviceClass", "action", "isActive"] as const) {

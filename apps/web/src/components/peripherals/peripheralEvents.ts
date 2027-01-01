@@ -48,7 +48,7 @@ export const nameOf = ({ product, vendor, serialNumber }: PeripheralEvent): stri
 export const mayBeAllowed = (event: PeripheralEvent): event is PeripheralEvent & BlockedPeripheral =>
   event.eventType === 'blocked' && Boolean(event.policyId && event.policyName && nameOf(event));
 
-export function eventFilterFields(t: TFunction<'peripherals'>, filter: FilterConditionGroup | null): FilterFieldDefinition[] {
+export function peripheralEventFilterFields(t: TFunction<'peripherals'>, filter: FilterConditionGroup | null): FilterFieldDefinition[] {
   const own = { category: 'peripheralEvent', categoryLabel: t('peripherals:peripheralPage.tabs.activity') };
   const labelled = (values: readonly string[], label: (t: TFunction<'peripherals'>, value: string) => string) => ({
     enumValues: [...values], enumLabels: Object.fromEntries(values.map((value) => [value, label(t, value)])),

@@ -18,7 +18,7 @@ import { LoadErrorState, NoMatchState, loadErrorFromThrown, readBody, type LoadE
 import AllowPeripheral, { type BlockedPeripheral } from "./AllowPeripheral";
 import { EVENT_COLUMNS, peripheralEventColumns } from "./peripheralEventColumns";
 import {
-  EVENT_LEGACY_KEYS, MOST_DAYS, MOST_VENDOR, eventFilterFields, eventFilterParams, eventFilterSupports, eventTypeLabel, mayBeAllowed, nameOf, periodOf,
+  EVENT_LEGACY_KEYS, MOST_DAYS, MOST_VENDOR, peripheralEventFilterFields, eventFilterParams, eventFilterSupports, eventTypeLabel, mayBeAllowed, nameOf, periodOf,
   type EventFilterParams, type PeripheralEvent,
 } from "./peripheralEvents";
 import { PERIPHERAL_TABS, useMayChangePolicy, viewOf } from "./peripheralView";
@@ -50,7 +50,7 @@ export default function PeripheralActivityLog() {
   const supports = useMemo(() => eventFilterSupports(t("peripheralActivityLog.filterNotHere")), [t]);
   const filterState = useListFilterHash({ knownTabs: PERIPHERAL_TABS, legacyKeys: EVENT_LEGACY_KEYS, supports });
   const [, setParams] = useHashParams(PERIPHERAL_TABS);
-  const fields = useMemo(() => eventFilterFields(t, filterState.filter), [t, filterState.filter]);
+  const fields = useMemo(() => peripheralEventFilterFields(t, filterState.filter), [t, filterState.filter]);
   const chosen = eventFilterParams(filterState.held ? null : filterState.filter);
   const { problem } = periodOf(chosen);
 

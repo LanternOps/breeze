@@ -23,6 +23,10 @@ import { vaultFilterFields } from '../backup/vaultRows';
 import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { networkCheckFilterFields } from '../monitors/networkCheckFilter';
+import { peripheralEventFilterFields } from '../peripherals/peripheralEvents';
+import { peripheralPolicyFilterFields } from '../peripherals/peripheralPolicyFilter';
+import { snmpTemplateFilterFields } from '../snmp/SNMPTemplateList';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
 import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
@@ -91,6 +95,10 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  networkCheckFilterFields: { factory: networkCheckFilterFields as Factory, ns: 'common' },
+  peripheralEventFilterFields: { factory: (t) => peripheralEventFilterFields(t, null), ns: 'peripherals' },
+  peripheralPolicyFilterFields: { factory: peripheralPolicyFilterFields, ns: 'peripherals' },
+  snmpTemplateFilterFields: { factory: snmpTemplateFilterFields, ns: 'common' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
   policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
