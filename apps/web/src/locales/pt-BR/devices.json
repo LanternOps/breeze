@@ -763,7 +763,6 @@
     "impact": "Impacto",
     "enabled": "Ativado",
     "disabled": "Desativado",
-    "text": "—",
     "bootHistory": "Histórico de inicialização",
     "timestamp": "Data e hora",
     "totalTime": "Tempo total",

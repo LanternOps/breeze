@@ -1485,6 +1485,7 @@
         "ipAddress": "IP",
         "result": "Ergebnis"
       },
+      "newestFirst": "Neueste zuerst",
       "expanded": {
         "fullDetails": "Vollständige Details",
         "session": "Sitzung",

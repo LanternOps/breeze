@@ -1,3 +1,4 @@
+import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
 import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   Boxes,
@@ -622,6 +623,96 @@ export default function DeviceEffectiveConfigTab({
   // collapse into the "Not enforced — using Breeze Defaults" strip, and the
   // dedicated /configuration-policies/defaults page covers them in full.
   const assignedChain = inheritanceChain.filter((e) => e.level !== "default");
+  const chainColumns: HistoryColumn<(typeof assignedChain)[number]>[] = [
+    {
+      id: "priority",
+      label: t("deviceEffectiveConfigTab.priority"),
+      cell: (entry) => <span className="text-muted-foreground">{entry.priority}</span>,
+    },
+    {
+      id: "level",
+      label: t("deviceEffectiveConfigTab.level"),
+      cell: (entry) => (
+        <>
+          <span className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium capitalize">
+            {configTargetLevelLabel(entry.level)}
+          </span>
+          <SourceName source={entry} known={sourceNames} wrap={(name) => <div className="mt-1">{name}</div>} />
+        </>
+      ),
+    },
+    {
+      id: "policy",
+      label: t("deviceEffectiveConfigTab.policy2"),
+      card: "title",
+      cell: (entry) => policyName(entry.policyId, entry.policyName, entry.level),
+    },
+    {
+      id: "features",
+      label: t("deviceEffectiveConfigTab.features"),
+      cell: (entry) => {
+        const losses = lostClauses(entry, features as Partial<Record<FeatureType, ResolvedFeature>>);
+        return (
+          <>
+            <div className="flex flex-wrap gap-1 max-sm:justify-end">
+              {entry.featureTypes.map((ft) => {
+                const label = EFFECTIVE_FEATURE_META[ft]?.label ?? ft;
+                if (chainEntryContributes(entry, ft, features)) {
+                  return (
+                    <span
+                      key={ft}
+                      data-testid="chain-feature-contributed"
+                      className="inline-flex items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-foreground"
+                    >
+                      {label}
+                    </span>
+                  );
+                }
+                // A closer policy won this feature: keep the chip so
+                // the row still shows what the policy links, but grey
+                // it out and name the winner.
+                return (
+                  <span
+                    key={ft}
+                    data-testid="chain-feature-overridden"
+                    title={t("deviceEffectiveConfigTab.featureOverriddenBy", {
+                      policy: features[ft]?.sourcePolicyName ?? "",
+                    })}
+                    className="inline-flex items-center rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground/70 line-through"
+                  >
+                    {label}
+                  </span>
+                );
+              })}
+            </div>
+            {/* Why this row lost, visible: the chips' title is a
+                tooltip that touch and keyboard users never see. */}
+            {losses.length > 0 && (
+              <p
+                data-testid="chain-row-lost-reason"
+                className="mt-1.5 text-xs text-muted-foreground"
+              >
+                {losses.map((loss, index) => (
+                  <Fragment key={`${loss.winnerPolicyId}-${loss.reason}-${index}`}>
+                    {index > 0 && " "}
+                    <Trans
+                      t={t}
+                      i18nKey="deviceEffectiveConfigTab.lostClause"
+                      values={{
+                        features: loss.featureTypes.map((ft) => EFFECTIVE_FEATURE_META[ft]?.label ?? ft).join(", "),
+                        reason: t(/* i18n-dynamic */ `deviceEffectiveConfigTab.lostReasons.${loss.reason}`),
+                      }}
+                      components={{ policy: <Slot node={policyName(loss.winnerPolicyId, loss.winnerPolicyName, entry.level)} /> }}
+                    />
+                  </Fragment>
+                ))}
+              </p>
+            )}
+          </>
+        );
+      },
+    },
+  ];
   const configuredTypes = ALL_FEATURE_TYPES.filter((ft) => features[ft]);
   // Split enforced (a real assigned policy wins) from baseline fall-through.
   // Remote access and privileged access apply a value by default as well, so
@@ -809,7 +900,7 @@ export default function DeviceEffectiveConfigTab({
       {/* Precedence — real assigned policies only (the synthetic
           "Breeze Defaults" node is excluded; see assignedChain above). */}
       {assignedChain.length > 0 && (
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
           <h4 className="font-semibold mb-3">
             {t("deviceEffectiveConfigTab.inheritanceChain")}
           </h4>
@@ -819,106 +910,15 @@ export default function DeviceEffectiveConfigTab({
           >
             {t("deviceEffectiveConfigTab.precedenceLegend")}
           </p>
-          <div className="overflow-x-auto rounded-md border">
-            <table className="min-w-full divide-y">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">
-                    {t("deviceEffectiveConfigTab.priority")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("deviceEffectiveConfigTab.level")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("deviceEffectiveConfigTab.policy2")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("deviceEffectiveConfigTab.features")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {assignedChain.map((entry) => {
-                  const losses = lostClauses(entry, features as Partial<Record<FeatureType, ResolvedFeature>>);
-                  return (
-                  <tr
-                    key={`${entry.policyId}-${entry.level}-${entry.targetId}`}
-                    className="text-sm"
-                  >
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {entry.priority}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium capitalize">
-                        {configTargetLevelLabel(entry.level)}
-                      </span>
-                      <SourceName source={entry} known={sourceNames} wrap={(name) => <div className="mt-1">{name}</div>} />
-                    </td>
-                    <td className="px-4 py-3">
-                      {policyName(entry.policyId, entry.policyName, entry.level)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {entry.featureTypes.map((ft) => {
-                          const label = EFFECTIVE_FEATURE_META[ft]?.label ?? ft;
-                          if (chainEntryContributes(entry, ft, features)) {
-                            return (
-                              <span
-                                key={ft}
-                                data-testid="chain-feature-contributed"
-                                className="inline-flex items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-foreground"
-                              >
-                                {label}
-                              </span>
-                            );
-                          }
-                          // A closer policy won this feature: keep the chip so
-                          // the row still shows what the policy links, but grey
-                          // it out and name the winner.
-                          return (
-                            <span
-                              key={ft}
-                              data-testid="chain-feature-overridden"
-                              title={t("deviceEffectiveConfigTab.featureOverriddenBy", {
-                                policy: features[ft]?.sourcePolicyName ?? "",
-                              })}
-                              className="inline-flex items-center rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground/70 line-through"
-                            >
-                              {label}
-                            </span>
-                          );
-                        })}
-                      </div>
-                      {/* Why this row lost, visible: the chips' title is a
-                          tooltip that touch and keyboard users never see. */}
-                      {losses.length > 0 && (
-                        <p
-                          data-testid="chain-row-lost-reason"
-                          className="mt-1.5 text-xs text-muted-foreground"
-                        >
-                          {losses.map((loss, index) => (
-                            <Fragment key={`${loss.winnerPolicyId}-${loss.reason}-${index}`}>
-                              {index > 0 && " "}
-                              <Trans
-                                t={t}
-                                i18nKey="deviceEffectiveConfigTab.lostClause"
-                                values={{
-                                  features: loss.featureTypes.map((ft) => EFFECTIVE_FEATURE_META[ft]?.label ?? ft).join(", "),
-                                  reason: t(/* i18n-dynamic */ `deviceEffectiveConfigTab.lostReasons.${loss.reason}`),
-                                }}
-                                components={{ policy: <Slot node={policyName(loss.winnerPolicyId, loss.winnerPolicyName, entry.level)} /> }}
-                              />
-                            </Fragment>
-                          ))}
-                        </p>
-                      )}
-                    </td>
-                  </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <HistoryTable
+            label={t("deviceEffectiveConfigTab.inheritanceChain")}
+            columns={chainColumns}
+            rows={assignedChain}
+            getRowId={(entry) => `${entry.policyId}-${entry.level}-${entry.targetId}`}
+            total={assignedChain.length}
+            className="rounded-md sm:border"
+            testId="effective-config-chain"
+          />
         </div>
       )}
     </div>

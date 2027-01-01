@@ -1485,6 +1485,7 @@
         "ipAddress": "IP",
         "result": "Sonuç"
       },
+      "newestFirst": "Önce en yeni",
       "expanded": {
         "fullDetails": "Tüm Ayrıntılar",
         "session": "Oturum",
