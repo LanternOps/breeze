@@ -92,7 +92,8 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
         orgName={orgName}
         submitting={siteCrud.siteSubmitting}
         onSubmit={siteCrud.submit}
-        onClose={siteCrud.close}
+        // The list stays usable while a save runs: closing now would let its answer close the next dialog.
+        onClose={siteCrud.siteSubmitting ? () => {} : siteCrud.close}
         onConfirmDelete={siteCrud.confirmDelete}
         getSiteFormDefaults={siteCrud.getSiteFormDefaults}
       />

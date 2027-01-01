@@ -278,6 +278,21 @@ describe('OrgSitesTab', () => {
       await waitFor(() => expect(add).toHaveFocus());
     });
 
+    it('the form stays until its save has ended, so a late answer closes no other one', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await user.click(screen.getByRole('button', { name: /add site/i }));
+      await user.type(await screen.findByLabelText(/site name/i), 'New Branch');
+      await user.click(screen.getByRole('button', { name: /create site/i }));
+      await waitFor(() => expect(api.reads()).toBe(2));
+      await user.click(screen.getByRole('button', { name: /cancel/i }));
+      expect(screen.getByLabelText(/site name/i)).toHaveValue('New Branch');
+      api.answer(jsonResponse({ data: SITES }));
+      await waitFor(() => expect(screen.queryByLabelText(/site name/i)).toBeNull());
+    });
+
     it('never shows the sites of one organization under another', async () => {
       const api = serve();
       const { rerender } = render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);

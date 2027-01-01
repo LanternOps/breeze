@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import ContactsCard from './ContactsCard';
@@ -134,6 +134,30 @@ describe('ContactsCard with the keyboard', () => {
     await press(user, 'contact-form-submit');
     await waitFor(() => expect(screen.queryByTestId('org-contacts-row-c-alan')).toBeNull());
     await waitFor(() => expect(at('org-contacts-row-c-ada').contains(document.activeElement)).toBe(true));
+  });
+
+  it('the next form is open for work while the list is still read after a save', async () => {
+    const user = await show();
+    await openEdit(user);
+    const serve = fetchMock.getMockImplementation()!;
+    let read!: () => void;
+    const held = new Promise<void>((resolve) => { read = resolve; });
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!init?.method && url.includes('/contacts?')) await held;
+      return serve(url, init);
+    });
+    await press(user, 'contact-form-submit');
+    await waitFor(() => expect(screen.queryByTestId('contact-form')).toBeNull());
+    await openEdit(user);
+    expect(at('contact-form-submit')).not.toHaveAttribute('aria-disabled', 'true');
+    // The first save ends now: it must not release or close the second form.
+    let answer!: (res: Response) => void;
+    onChange = () => new Promise<Response>((resolve) => { answer = resolve; });
+    await press(user, 'contact-form-submit');
+    await act(async () => { read(); });
+    expect(at('contact-form-submit')).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => { answer(json({ data: {} })); });
+    await waitFor(() => expect(screen.queryByTestId('contact-form')).toBeNull());
   });
 
   it('Confirm keeps the focus while it is sent, and hands it to its row when it goes', async () => {

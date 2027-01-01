@@ -469,6 +469,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       setEditing(null);
       setDraft(EMPTY_DRAFT);
       setGrantPortal(false);
+      // Saved: what is read after it must not hold the next form.
+      setSaving(false);
       notifyContactsChanged();
       if (wantsPortal && saved?.data?.id && saved.data.email) {
         // The contact exists either way; an invite failure toasts on its own
@@ -492,9 +494,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       // A refused save leaves the form open with the operator's input intact.
       // Never rethrow: `save` is called through `void save()`, so a throw here
       // becomes an unhandled rejection rather than anything the user can see.
-      handleActionError(err, t('contactsCard.errors.update'));
-    } finally {
       setSaving(false);
+      handleActionError(err, t('contactsCard.errors.update'));
     }
   }
 
