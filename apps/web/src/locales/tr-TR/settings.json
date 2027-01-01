@@ -1525,6 +1525,7 @@
         "loading": "Kuruluşlar yükleniyor…",
         "error": "Kuruluşlar yüklenemedi.",
         "empty": "Bu listede kuruluş yok.",
+        "notSearched": "Kuruluşlarda arama yapılamadı.",
         "noMatch": "Bu listede aramayla eşleşen kuruluş yok.",
         "shown_one": "{{total}} kuruluştan {{shown}} tanesi",
         "shown_other": "{{total}} kuruluştan {{shown}} tanesi",

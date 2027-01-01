@@ -276,6 +276,29 @@ describe("the list of Pax8 subscriptions", () => {
     expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
   });
 
+  it("says nothing of what is left out while the answer to another search is on its way, and after it failed", async () => {
+    unmappedSubscriptions = [subscription("cloud x", { orgId: null }), subscription("mail z", { orgId: null })];
+    await open();
+    await rowOf("Product a");
+    expect(screen.getByTestId("pax8-subscriptions-left-out")).toHaveTextContent("2 subscriptions");
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    let late: (value: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      (url.includes("search=cloud") ? new Promise<Response>((resolve) => { late = resolve; }) : answer(url, init)));
+    fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "cloud" } });
+    // The number of the former search would stand beside the new one, and the button would open other rows than it says.
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    await waitFor(() => expect(subscriptionReads().at(-1)).toContain("search=cloud"));
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    await act(async () => { late(await json({ error: "down" }, 500)); });
+    const retry = await screen.findByTestId("pax8-subscriptions-state-retry");
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    fireEvent.click(retry);
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    await act(async () => { late(await answer("/pax8/subscriptions?page=1&limit=50&search=cloud")); });
+    expect(await screen.findByTestId("pax8-subscriptions-left-out")).toHaveTextContent("1 subscription");
+  });
+
   it("opens with the unmapped subscriptions that the address asks for", async () => {
     unmappedSubscriptions = [subscription("x", { orgId: null })];
     await open("#pax8");

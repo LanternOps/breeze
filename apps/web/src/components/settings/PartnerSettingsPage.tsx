@@ -245,7 +245,7 @@ export default function PartnerSettingsPage() {
     // Enter on a form that cannot save: take the user to what blocks it.
     if (s.kind === 'invalid') open(s.tab, s.fieldId);
   }, []);
-  const { inheritanceUi, tabState, drill, setDrill, sidePanel } = usePartnerInheritanceUi({
+  const { inheritanceUi, tabState, drill, setDrill, setDrillSearch, sidePanel } = usePartnerInheritanceUi({
     partnerId: currentPartnerId, partner, activeTab, state, baseline: me.baseline,
   });
 
@@ -509,11 +509,11 @@ export default function PartnerSettingsPage() {
         </div>
 
         {sidePanel && (
-          <InheritanceSidePanel state={tabState} selection={drill} onSelect={setDrill} onClear={() => setDrill(null)} />
+          <InheritanceSidePanel state={tabState} selection={drill} onSelect={setDrill} onSearch={setDrillSearch} onClear={() => setDrill(null)} />
         )}
       </div>
 
-      {!sidePanel && <InheritanceDrawer selection={drill} onClose={() => setDrill(null)} />}
+      {!sidePanel && <InheritanceDrawer selection={drill} onSearch={setDrillSearch} onClose={() => setDrill(null)} />}
     </div>
     </PartnerInheritanceContext.Provider>
     </PartnerSettingsSaveContext.Provider>
