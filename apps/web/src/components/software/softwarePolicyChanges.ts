@@ -12,6 +12,10 @@ export interface SoftwarePolicyRules {
       minVersion?: string;
       maxVersion?: string;
     }>;
+    /** What an allowlist denies, whatever else it says. */
+    denied?: Array<{ autoRemove?: boolean; minVersion?: string; maxVersion?: string }>;
+    /** What a blocklist holds as approved. It changes nothing. */
+    approved?: unknown[];
     /** Programs a user may, or may not, run as administrator. */
     executable?: unknown[];
     allowUnknown?: boolean;
@@ -24,8 +28,8 @@ export interface SoftwarePolicyRules {
 }
 
 export interface SoftwarePolicyChanges {
-  /** What the policy uninstalls by itself; null for nothing. */
-  uninstalls: "listed" | "notListed" | "marked" | null;
+  /** What the policy uninstalls by itself; null for nothing. The last three are of an allowlist with denied titles. */
+  uninstalls: "listed" | "notListed" | "marked" | "notListedAndDenied" | "denied" | "deniedMarked" | null;
   /** Whether it installs missing software by itself. */
   installs: boolean;
   /** Hours between the check that finds something and the change. */
@@ -36,10 +40,23 @@ export interface SoftwarePolicyChanges {
   administratorRequests: "approves" | "denies" | null;
 }
 
+const limits = (rules: ReadonlyArray<{ minVersion?: string; maxVersion?: string }>) =>
+  rules.some((rule) => rule.minVersion || rule.maxVersion);
+
+/** What an enforcing allowlist uninstalls. */
+function allowlistUninstalls(policy: SoftwarePolicyRules): SoftwarePolicyChanges["uninstalls"] {
+  const denied = policy.rules?.denied ?? [];
+  if (policy.remediationOptions?.autoUninstall !== true) {
+    return denied.some((rule) => rule.autoRemove === true) ? "deniedMarked" : null;
+  }
+  if (policy.rules?.allowUnknown) return denied.length > 0 ? "denied" : null;
+  return denied.length > 0 ? "notListedAndDenied" : "notListed";
+}
+
 /**
  * What a software policy changes by itself while it is active, as the server's
- * compliance check reads it. An allowlist that allows unknown software finds
- * nothing to uninstall, and only a rule that is linked to a package and does
+ * compliance check reads it. An allowlist that allows unknown software
+ * uninstalls only what it denies, and only a rule that is linked to a package and does
  * more than permit its software can install it. Requests to run a program as
  * administrator are answered whether the policy enforces or not.
  */
@@ -57,15 +74,21 @@ export function softwarePolicyChanges(policy: SoftwarePolicyRules): SoftwarePoli
     uninstalls: null,
     installs: false,
     afterHours,
-    limitsVersions: software.some((rule) => rule.minVersion || rule.maxVersion),
+    limitsVersions: limits(software),
     administratorRequests: !policy.rules?.executable?.length ? null : allows ? "approves" : blocks ? "denies" : null,
   };
   if (!policy.enforceMode) return nothing;
   if (allows) {
+    const uninstalls = allowlistUninstalls(policy);
+    const installs = options?.autoInstall === true && software.some((rule) => rule.catalogId && !rule.permittedOnly);
+    // An allow rule decides an install, and what counts as not listed; a denied title only its own removal.
+    const deniedOnly = (uninstalls === "denied" || uninstalls === "deniedMarked") && !installs;
+    const deciding = (policy.rules?.denied ?? []).filter((rule) => uninstalls !== "deniedMarked" || rule.autoRemove === true);
     return {
       ...nothing,
-      uninstalls: options?.autoUninstall === true && !policy.rules?.allowUnknown ? "notListed" : null,
-      installs: options?.autoInstall === true && software.some((rule) => rule.catalogId && !rule.permittedOnly),
+      uninstalls,
+      installs,
+      limitsVersions: (!deniedOnly && limits(software)) || (uninstalls !== null && limits(deciding)),
     };
   }
   if (!blocks) return nothing;

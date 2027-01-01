@@ -10,6 +10,8 @@ import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { showToast } from "../shared/Toast";
 import RemediateConfirmDialog from "./RemediateConfirmDialog";
 import PolicyForm, { type PolicyFormValues } from "./PolicyForm";
+import { answerLacksTitles, refusedRow, rulesToRows, rulesToSave, type RuleRefusal } from "./policyRuleRows";
+import { listRefusalMessage } from "./titles/listQuestions";
 import { useJwtClaims } from "@/lib/authScope";
 import { usePolicyCatalog, type PolicyOwner } from "./usePolicyCatalog";
 import { forgetRunningCoverage, PolicyCoverageVersionContext } from "./policyCoverageReads";
@@ -62,22 +64,6 @@ type ComplianceDashboardProps = {
     mode?: string;
   } | null;
 };
-/** The software rules of the form as a request holds them under a mode. */
-function softwareRulesToSend(software: PolicyFormValues["software"], mode: Policy["mode"]) {
-  return software.map((s) => ({
-    name: s.name,
-    vendor: s.vendor || undefined,
-    minVersion: s.minVersion || undefined,
-    maxVersion: s.maxVersion || undefined,
-    reason: s.reason || undefined,
-    catalogId: s.catalogId || undefined,
-    // Only meaningful (and only accepted) on an allowlist policy.
-    permittedOnly: mode === "allowlist" && s.permittedOnly ? true : undefined,
-    literalName: s.literalName ? true : undefined,
-    // Blocklist only; the server refuses it on allowlist and audit.
-    autoRemove: mode === "blocklist" && s.autoRemove ? true : undefined,
-  }));
-}
 function parsePolicyMode(
   value: string | null | undefined,
 ): Policy["mode"] | null {
@@ -492,12 +478,15 @@ export default function ComplianceDashboard({
 
   // The refusal the open form shows at Auto-uninstall.
   const [autoUninstallError, setAutoUninstallError] = useState<string | null>(null);
+  // The refusal the open form shows at one of its rows.
+  const [ruleRefusal, setRuleRefusal] = useState<RuleRefusal | null>(null);
   // A save that waits for a yes: `latest` is what somebody else stored after the form opened.
   const [changedMeanwhile, setChangedMeanwhile] = useState<{ values: PolicyFormValues; latest: Policy } | null>(null);
   /** `seen`: the version of the policy that the person knows they replace. */
   const handleFormSubmit = async (values: PolicyFormValues, seen: Policy | null = selectedPolicy) => {
     setSubmitting(true);
     setAutoUninstallError(null);
+    setRuleRefusal(null);
     const shown = newestPress.current;
     const isEdit = modalMode === "edit" && selectedPolicy;
     let stored: Policy | null = null;
@@ -530,33 +519,19 @@ export default function ComplianceDashboard({
       selectedPolicy.remediationOptions?.gracePeriod == null &&
       values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
     // An edit sends only what the person changed: the server keeps a list that
-    // the request leaves out, as it is stored (#15440). The software rules and
-    // the mode go together, because the mode says what the rules mean, and
-    // `allowUnknown` goes with them, because the server reads it as off when it
-    // is missing beside new rules.
-    const before = isEdit ? policyToFormDefaults(selectedPolicy) : null;
-    const modeChanged = before?.mode !== values.mode;
-    const software = softwareRulesToSend(values.software, values.mode);
-    const softwareEdited =
-      modeChanged ||
-      JSON.stringify(software) !== JSON.stringify(softwareRulesToSend(before?.software ?? [], values.mode));
-    const allowUnknownEdited =
-      values.mode === "allowlist" && (softwareEdited || values.allowUnknown !== before?.allowUnknown);
+    // the request leaves out, as it is stored (#15440).
+    const before = isEdit ? { mode: selectedPolicy.mode, ...policyToFormDefaults(selectedPolicy) } : null;
+    const { mode, rules } = rulesToSave(before, values);
     const body = {
       name: values.name,
       // The server keeps the stored text when this is left out, so an edit
       // sends an emptied field too.
       description: isEdit ? values.description : values.description || undefined,
-      mode: softwareEdited ? values.mode : undefined,
+      mode,
       // Ownership is immutable after create — only send the intent on create.
       // The server derives the partner from the caller's own token (#2126).
       ownerScope: modalMode === "create" ? values.ownerScope : undefined,
-      rules: softwareEdited || allowUnknownEdited
-        ? {
-            software: softwareEdited ? software : undefined,
-            allowUnknown: allowUnknownEdited ? values.allowUnknown : undefined,
-          }
-        : undefined,
+      rules,
       enforceMode: values.enforceMode,
       // The API replaces the stored object with this one, so the options the
       // editor does not show (cooldownMinutes) go back as they were (#14840).
@@ -581,8 +556,16 @@ export default function ComplianceDashboard({
       ? `/software-policies/${selectedPolicy.id}`
       : "/software-policies";
     const method = isEdit ? "PATCH" : "POST";
+    const refusalOrg = isEdit ? selectedPolicy.orgId ?? null : values.ownerScope === "partner" ? null : headerOrgId;
+    const savedMessage = i18n.t(
+      /* i18n-dynamic */ isEdit
+        ? "policies:software.complianceDashboard.policyUpdated"
+        : "policies:software.complianceDashboard.policyCreated",
+    );
+    // What an older server stored without the approved or denied titles it was sent.
+    let storedWithout: Policy | null = null;
     try {
-      await runAction({
+      const answer = await runAction<{ data?: Policy | null } | null>({
         request: () =>
           fetchWithAuth(url, { method, body: JSON.stringify(body) }),
         errorFallback: i18n.t(
@@ -590,13 +573,14 @@ export default function ComplianceDashboard({
             ? "policies:software.complianceDashboard.failedToUpdatePolicy"
             : "policies:software.complianceDashboard.failedToCreatePolicy",
         ),
-        friendly: armInstallFriendly,
-        successMessage: i18n.t(
-          /* i18n-dynamic */ isEdit
-            ? "policies:software.complianceDashboard.policyUpdated"
-            : "policies:software.complianceDashboard.policyCreated",
-        ),
+        friendly: (code, _message, refused) => armInstallFriendly(code) ?? listRefusalMessage(code, refused, refusalOrg),
       });
+      if (answer?.data && answerLacksTitles(rules, answer.data.rules)) storedWithout = answer.data;
+      showToast(
+        storedWithout
+          ? { type: "warning", message: i18n.t("policies:software.oppositeRules.savedWithout") }
+          : { type: "success", message: savedMessage },
+      );
     } catch (err) {
       // runAction already toasted an ActionError (including the friendly
       // arming-refusal copy above) — never a silent no-op. Anything else
@@ -609,6 +593,9 @@ export default function ComplianceDashboard({
         ) });
       } else if (err.code === "SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY" && shown === newestPress.current) {
         setAutoUninstallError(err.message);
+      } else if (shown === newestPress.current) {
+        const row = refusedRow(err.code, err.body, before, values);
+        if (row) setRuleRefusal({ ...row, message: err.message });
       }
       setSubmitting(false);
       return;
@@ -616,7 +603,11 @@ export default function ComplianceDashboard({
     setSubmitting(false);
     // The lists can lack the policy: its name in the violations comes from here.
     if (isEdit && readById.has(selectedPolicy.id)) remember(selectedPolicy.id, { ...selectedPolicy, name: values.name });
-    if (shown === newestPress.current) closeModal();
+    if (shown === newestPress.current) {
+      // The titles that were not stored stay in the form for another try.
+      if (isEdit && storedWithout) setSelectedPolicy(storedWithout);
+      else closeModal();
+    }
     // refresh() surfaces its own failures via setError()'s banner and does not
     // rethrow, so this catch is belt-and-braces rather than the operative error
     // path — it exists only so that if refresh() ever starts throwing, the save
@@ -783,6 +774,7 @@ export default function ComplianceDashboard({
     setModalMode("closed");
     setSelectedPolicy(null);
     setAutoUninstallError(null);
+    setRuleRefusal(null);
     setChangedMeanwhile(null);
     setChosenScope(undefined);
   };
@@ -804,7 +796,10 @@ export default function ComplianceDashboard({
           : headerOrgId ? { orgId: headerOrgId } : "partner"
         : null;
   // A form that only shows a policy needs the names of the linked packages, and nothing when there are none.
-  const needsCatalog = !formReadOnly || Boolean(selectedPolicy?.rules?.software?.some((rule) => rule.catalogId));
+  const needsCatalog = !formReadOnly || Boolean(
+    [selectedPolicy?.rules?.software, selectedPolicy?.rules?.approved, selectedPolicy?.rules?.denied]
+      .some((rules) => rules?.some((rule) => rule.catalogId)),
+  );
   const catalog = usePolicyCatalog(
     needsCatalog ? formOwner : null,
     isPartnerScope ? currentOrgId ?? organizations[0]?.id ?? null : null,
@@ -820,30 +815,14 @@ export default function ComplianceDashboard({
     name: policy.name,
     description: policy.description ?? "",
     mode: policy.mode,
-    software: policy.rules?.software?.map((s) => ({
-      name: s.name,
-      vendor: s.vendor ?? "",
-      minVersion: s.minVersion ?? "",
-      maxVersion: s.maxVersion ?? "",
-      reason: s.reason ?? "",
-      catalogId: s.catalogId ?? "",
-      ...(s.permittedOnly ? { permittedOnly: true } : {}),
-      ...(s.literalName ? { literalName: true } : {}),
-      ...(s.autoRemove ? { autoRemove: true } : {}),
-    })) ??
-      // One blank row to fill in, unless approved or denied titles stand alone.
-      (policy.rules?.approved?.length || policy.rules?.denied?.length
+    software: policy.rules?.software
+      ? rulesToRows(policy.rules.software)
+      : // One blank row to fill in, unless approved or denied titles stand alone.
+        policy.rules?.approved?.length || policy.rules?.denied?.length
         ? []
-        : [
-            {
-              name: "",
-              vendor: "",
-              minVersion: "",
-              maxVersion: "",
-              reason: "",
-              catalogId: "",
-            },
-          ]),
+        : [{ name: "", vendor: "", minVersion: "", maxVersion: "", reason: "", catalogId: "" }],
+    approved: rulesToRows(policy.rules?.approved),
+    denied: rulesToRows(policy.rules?.denied),
     allowUnknown: policy.rules?.allowUnknown ?? false,
     enforceMode: policy.enforceMode,
     autoUninstall: policy.remediationOptions?.autoUninstall ?? false,
@@ -1227,9 +1206,7 @@ export default function ComplianceDashboard({
                     ? selectedPolicy?.rules?.executable?.length
                     : undefined
                 }
-                keptRules={
-                  modalMode === "edit" ? selectedPolicy?.rules : undefined
-                }
+                ruleRefusal={ruleRefusal}
                 autoUninstallError={autoUninstallError}
                 catalogItems={catalog.items}
                 catalogTruncated={catalog.truncated}

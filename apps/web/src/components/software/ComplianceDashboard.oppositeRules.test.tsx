@@ -1,0 +1,267 @@
+/**
+ * What the policy editor sends of the approved and denied titles, and what it
+ * does with the server's answer.
+ */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { showToast, orgState } = vi.hoisted(() => ({
+  showToast: vi.fn(),
+  orgState: { currentOrgId: "org-1", allOrgs: false, organizations: [{ id: "org-1", name: "Acme" }] },
+}));
+vi.mock("../../stores/auth", () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: "devices", action: "*" }] } };
+    return sel ? sel(state) : state;
+  },
+}));
+vi.mock("../shared/Toast", () => ({ showToast }));
+vi.mock("@/lib/authScope", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/authScope")>("@/lib/authScope");
+  return { ...actual, getJwtClaims: () => ({ scope: "organization", partnerId: "p-1", orgId: "org-1" }) };
+});
+vi.mock("../../stores/orgStore", () => ({
+  useOrgStore: Object.assign((sel?: (s: typeof orgState) => unknown) => (sel ? sel(orgState) : orgState), { getState: () => orgState }),
+}));
+
+import ComplianceDashboard from "./ComplianceDashboard";
+import { fetchWithAuth } from "../../stores/auth";
+import { findPolicy } from "./policyListTestkit";
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const json = (payload: unknown, status = 200): Response =>
+  ({ ok: status < 400, status, statusText: "", json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+
+const SINCE = "2026-12-01T08:00:00.000Z";
+const CATALOG = "0b1f8a52-6f0a-4c1e-9d0e-1f2a3b4c5d6e";
+type Rule = Record<string, unknown> & { name: string };
+/** 300 rules with every field that the form does not show, or shows elsewhere. */
+const many = (prefix: string): Rule[] =>
+  Array.from({ length: 300 }, (_, i) => ({
+    name: `${prefix} ${i}`,
+    ...(i % 2 ? { vendor: `Vendor ${i}`, catalogId: CATALOG } : { literalName: true }),
+    ...(i % 3 ? { reason: `Reason ${i}`, minVersion: "1.0" } : {}),
+    note: { from: "a later version", i },
+    since: SINCE,
+  }));
+const sendable = (rules: Rule[]) => rules.map(({ since: _since, ...rule }) => rule);
+
+const base = {
+  id: "pol-1", name: "Standard tools", description: "Kept", orgId: "org-1", isActive: true, enforceMode: false,
+  remediationOptions: null, updatedAt: "2026-12-01T08:00:00.000Z",
+};
+const policy = (mode: string, rules: Record<string, unknown>) => ({ ...base, mode, rules });
+type Stored = ReturnType<typeof policy>;
+
+let answer: (body: Record<string, unknown>) => Response;
+async function openEditor(stored: Stored) {
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method === "PATCH" || init?.method === "POST")
+      return Promise.resolve(answer(JSON.parse(init.body as string)));
+    if (url === "/software-policies/pol-1") return Promise.resolve(json({ data: stored }));
+    if (url.startsWith("/software-policies/compliance/overview"))
+      return Promise.resolve(json({ total: 0, compliant: 0, violations: 0, unknown: 0 }));
+    if (url.startsWith("/software-policies?")) return Promise.resolve(json({ data: [stored] }));
+    return Promise.resolve(json({ data: [] }));
+  });
+  render(<ComplianceDashboard />);
+  fireEvent.click(await findPolicy("Standard tools"));
+  await screen.findByText("Edit Software Policy");
+}
+const sentBodies = () =>
+  fetchMock.mock.calls
+    .filter((c) => ["PATCH", "POST"].includes((c[1] as RequestInit | undefined)?.method ?? ""))
+    .map((c) => JSON.parse((c[1] as RequestInit).body as string) as { mode?: string; rules?: Record<string, Rule[]> });
+const save = () => fireEvent.click(screen.getByText("Update Policy", { selector: 'button[type="submit"]' }));
+async function saved() {
+  const before = sentBodies().length;
+  save();
+  await waitFor(() => expect(sentBodies()).toHaveLength(before + 1));
+  return sentBodies().at(-1)!;
+}
+const row = (list: string, index: number) => screen.getByTestId(`policy-${list}-row-${index}`);
+const field = (list: string, index: number, placeholder: string) => within(row(list, index)).getByPlaceholderText(placeholder);
+const type = (element: HTMLElement, value: string) => fireEvent.change(element, { target: { value } });
+const setMode = (mode: string) => type(screen.getByLabelText("Mode"), mode);
+function add(list: string, name: string) {
+  fireEvent.click(screen.getByTestId(`policy-${list}-add`));
+  type(document.activeElement as HTMLElement, name);
+}
+
+describe("ComplianceDashboard: approved and denied titles", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    answer = (body) => json({ data: { ...base, ...body } });
+  });
+
+  it.each([["blocklist", "approved"], ["allowlist", "denied"]])(
+    "nothing is lost: one of 300 rows edited, the others go back as they were read (%s)",
+    async (mode, list) => {
+      const stored = many("Title");
+      await openEditor(policy(mode, { software: many("Rule"), [list]: stored, executable: [{ name: "setup.exe" }] }));
+      type(field(list, 3, "Reason"), "New reason");
+      const body = await saved();
+      expect(body.mode).toBe(mode);
+      // The unedited software list is not sent.
+      expect(Object.keys(body.rules!)).toEqual([list]);
+      const expected = sendable(stored);
+      expected[3]!.reason = "New reason";
+      expect(body.rules![list]).toEqual(expected);
+      expect(JSON.stringify(body)).not.toContain('"since"');
+    },
+  );
+
+  it("the software rows keep what the form does not show, and the other list is not sent", async () => {
+    const software = many("Rule");
+    await openEditor(policy("blocklist", { software, approved: many("Title") }));
+    type(screen.getAllByPlaceholderText("Reason")[0]!, "New reason");
+    const body = await saved();
+    expect(Object.keys(body.rules!)).toEqual(["software"]);
+    const expected = sendable(software);
+    expected[0]!.reason = "New reason";
+    expect(body.rules!.software).toEqual(expected);
+  });
+
+  it("an unedited array is not sent, also after an edit that is taken back", async () => {
+    await openEditor(policy("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Torrent*", since: SINCE, autoRemove: true }] }));
+    add("denied", "Games");
+    fireEvent.click(screen.getByTestId("policy-denied-remove-1"));
+    type(field("denied", 0, "Reason"), "x");
+    type(field("denied", 0, "Reason"), "");
+    type(screen.getByLabelText("Policy Name"), "Renamed");
+    const body = await saved();
+    expect(body).not.toHaveProperty("rules");
+    expect(body).not.toHaveProperty("mode");
+  });
+
+  it("the last entry taken out sends an empty list", async () => {
+    await openEditor(policy("blocklist", { software: [{ name: "Torrent" }], approved: [{ name: "Slack" }] }));
+    fireEvent.click(screen.getByTestId("policy-approved-remove-0"));
+    expect((await saved()).rules).toEqual({ approved: [] });
+  });
+
+  it("an empty field of the stored rule is left out, not sent as null", async () => {
+    await openEditor(policy("allowlist", { software: [], denied: [{ name: "Torrent", vendor: null, catalogId: null }, { name: "B" }] }));
+    type(field("denied", 1, "Reason"), "x");
+    expect((await saved()).rules!.denied).toEqual([{ name: "Torrent" }, { name: "B", reason: "x" }]);
+  });
+
+  it('"Uninstall when found" on a denial is sent', async () => {
+    await openEditor(policy("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Torrent" }] }));
+    fireEvent.click(screen.getByTestId("policy-denied-auto-remove-0"));
+    expect((await saved()).rules).toEqual({ denied: [{ name: "Torrent", autoRemove: true }] });
+  });
+
+  describe("a change of mode asks for every list in one save", () => {
+    const confirm = async () => {
+      save();
+      fireEvent.click(await screen.findByTestId("policy-mode-drops-confirm"));
+      await waitFor(() => expect(sentBodies()).toHaveLength(1));
+      return sentBodies()[0]!;
+    };
+
+    it("from blocklist to allowlist, with a first denial", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom", since: SINCE, autoRemove: true }], approved: [{ name: "Slack" }] }));
+      setMode("allowlist");
+      add("denied", "Torrent");
+      const body = await confirm();
+      expect(body.mode).toBe("allowlist");
+      expect(body.rules).toEqual({ software: [{ name: "Zoom" }], allowUnknown: false, approved: [], denied: [{ name: "Torrent" }] });
+    });
+
+    it("from allowlist to audit", async () => {
+      await openEditor(policy("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Torrent" }] }));
+      setMode("audit");
+      expect((await confirm()).rules).toEqual({ software: [{ name: "Zoom" }], denied: [] });
+    });
+
+    it("without such a list only the software rules go", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }], approved: [] }));
+      setMode("audit");
+      expect((await saved()).rules).toEqual({ software: [{ name: "Zoom" }] });
+    });
+
+    it("a list that an older server left behind comes back under its own mode", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }], denied: [{ name: "Torrent" }] }));
+      setMode("allowlist");
+      expect((await saved()).rules).toEqual({ software: [{ name: "Zoom" }], allowUnknown: false, denied: [{ name: "Torrent" }] });
+    });
+  });
+
+  describe("the server's refusals stand at the row", () => {
+    const REQUIRED = {
+      code: "SOFTWARE_TITLE_REQUIRED",
+      error: 'The rule "Torrent*" denies software that the rule "Torrent Pro" requires. Remove or narrow one of the two.',
+    };
+    const NOT_READY = { code: "SOFTWARE_LIST_ANSWERS_NOT_READY", error: "raw" };
+    const stored = policy("allowlist", { software: [{ name: "Torrent Pro" }], denied: [{ name: "Games" }, { name: "Old" }] });
+
+    it.each([
+      ["required and denied", REQUIRED, /^The rule "Torrent\*" denies software that the rule "Torrent Pro" requires/],
+      ["not ready", NOT_READY, /^Nothing was saved\. Some servers are still being updated\./],
+      ["not storable", { code: "SOFTWARE_ANSWER_NOT_STORABLE", error: "raw" }, /^This version cannot store this answer yet/],
+    ])("%s: at the new row, with the focus, and everything typed stays", async (_name, refusal, text) => {
+      answer = () => json(refusal, 409);
+      await openEditor(stored);
+      type(screen.getByLabelText("Policy Name"), "Renamed");
+      add("denied", "Torrent*");
+      await saved();
+      await waitFor(() => expect(field("denied", 2, "Software name *")).toHaveFocus());
+      expect(field("denied", 2, "Software name *")).toHaveAccessibleDescription(text);
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: expect.stringMatching(text) }));
+      expect(screen.getByLabelText("Policy Name")).toHaveValue("Renamed");
+      expect(field("denied", 2, "Software name *")).toHaveValue("Torrent*");
+
+      // The next save answers it.
+      answer = (body) => json({ data: { ...base, ...body } });
+      save();
+      await waitFor(() => expect(screen.queryByText("Edit Software Policy")).not.toBeInTheDocument());
+    });
+
+    it("an allow rule that now requires a stored denial: at that denial", async () => {
+      answer = () => json({ ...REQUIRED, error: REQUIRED.error.replace("Torrent*", "Old") }, 409);
+      await openEditor(stored);
+      type(screen.getAllByPlaceholderText("Software name *")[0]!, "Old");
+      await saved();
+      await waitFor(() => expect(field("denied", 1, "Software name *")).toHaveFocus());
+    });
+
+    it("a rule that the page cannot find is said in the message alone", async () => {
+      answer = () => json({ ...REQUIRED, error: "Something else." }, 409);
+      await openEditor(stored);
+      type(screen.getAllByPlaceholderText("Software name *")[0]!, "Old");
+      await saved();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: "Something else." })));
+      expect(screen.queryByText("Something else.")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a server that drops the list", () => {
+    it("is said, and the form stays with what was typed", async () => {
+      answer = () => json({ data: { ...base, mode: "blocklist", rules: { software: [{ name: "Zoom" }], allowUnknown: false } } });
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }] }));
+      add("approved", "Slack");
+      await saved();
+      await waitFor(() =>
+        expect(showToast).toHaveBeenCalledWith({ type: "warning", message: expect.stringMatching(/without its approved or denied titles/) }),
+      );
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(field("approved", 0, "Software name *")).toHaveValue("Slack");
+    });
+  });
+
+  it("a new policy sends the titles of its mode", async () => {
+    await openEditor(policy("blocklist", { software: [{ name: "Zoom" }] }));
+    fireEvent.click(screen.getByText("Cancel", { selector: "button" }));
+    fireEvent.click(screen.getByText("Create Policy", { selector: "button" }));
+    type(await screen.findByLabelText("Policy Name"), "New");
+    type(screen.getAllByPlaceholderText("Software name *")[0]!, "Zoom");
+    add("approved", "Slack");
+    fireEvent.click(screen.getByText("Create Policy", { selector: 'button[type="submit"]' }));
+    await waitFor(() => expect(sentBodies()).toHaveLength(1));
+    expect(sentBodies()[0]).toMatchObject({ mode: "blocklist", rules: { software: [{ name: "Zoom" }], approved: [{ name: "Slack" }] } });
+    expect(sentBodies()[0]!.rules).not.toHaveProperty("denied");
+  });
+});

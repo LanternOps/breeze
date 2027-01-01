@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, type Resolver } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
+import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useRead } from "../shared/states";
 import { readPolicyCoverage } from "./policyCoverageReads";
+import { PolicyOppositeRules } from "./PolicyOppositeRules";
+import { PolicyRuleRow, useRuleRowFocus } from "./PolicyRuleRow";
+import { OPPOSITE_RULE_LISTS, oppositeListOf, type OppositeRuleList, type PolicyRuleValues, type RuleRefusal } from "./policyRuleRows";
 const softwareRuleSchema = z.object({
   name: z.string().min(1, "Software name is required").max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
-  // Blocklist only: uninstall the title wherever this list finds it (keep removing).
+  // A rule that denies: uninstall the title wherever this list finds it (keep removing).
   autoRemove: z.boolean().optional(),
   minVersion: z.string().max(100).optional().or(z.literal("")),
   maxVersion: z.string().max(100).optional().or(z.literal("")),
@@ -26,7 +31,15 @@ const softwareRuleSchema = z.object({
   // Hidden pass-through (no UI): a name taken from inventory is matched
   // literally. Kept in the schema so a load and save does not strip it.
   literalName: z.boolean().optional(),
+  // The rule as it was read: a save sends back what the form does not show.
+  stored: z.record(z.string(), z.unknown()).optional(),
 });
+// A blank name would be dropped by the server, so the row is not left unsaid.
+const oppositeRuleSchema = softwareRuleSchema.extend({
+  name: z.string().regex(/\S/, "Software name is required").max(500),
+});
+// A list that is not on screen is not sent as it is, so nothing in it stops a save.
+const listNotShown = z.array(z.custom<z.infer<typeof softwareRuleSchema>>()).optional();
 const policyFormSchema = z.object({
   name: z.string().min(1, "Policy name is required").max(200),
   description: z.string().max(4000).optional().or(z.literal("")),
@@ -39,6 +52,10 @@ const policyFormSchema = z.object({
   software: z
     .array(softwareRuleSchema)
     .min(1, "At least one software rule is required"),
+  // The opposite answers beside the software rules: `approved` belongs to a
+  // blocklist, `denied` to an allowlist.
+  approved: listNotShown,
+  denied: listNotShown,
   allowUnknown: z.boolean().optional(),
   enforceMode: z.boolean(),
   autoUninstall: z.boolean().optional(),
@@ -48,11 +65,13 @@ const policyFormSchema = z.object({
   autoInstall: z.boolean().optional(),
   gracePeriod: z.coerce.number().int().min(0).max(2160).optional(),
 });
-// Executable rules, and approved or denied titles, stay when the form is saved,
-// so a policy that has them needs no software rule.
-const keptRulesPolicyFormSchema = policyFormSchema.extend({
-  software: z.array(softwareRuleSchema),
-});
+// Executable rules, and the approved or denied titles of the mode, are rules
+// too, so a policy that has them needs no software rule.
+const schemaFor = (needsSoftwareRule: boolean, shown: OppositeRuleList | null) =>
+  policyFormSchema.extend({
+    ...(needsSoftwareRule ? {} : { software: z.array(softwareRuleSchema) }),
+    ...(shown ? { [shown]: z.array(oppositeRuleSchema).optional() } : {}),
+  });
 export type PolicyFormValues = z.infer<typeof policyFormSchema>;
 export type CatalogOption = { id: string; name: string; vendor?: string };
 type DryRunState =
@@ -75,10 +94,9 @@ type PolicyFormProps = {
   /** How many executable rules the stored policy has. The form shows the number
    *  only; it does not edit the rules or send them. */
   executableRuleCount?: number;
-  /** The stored rules of the policy. The form counts `approved` and `denied`,
-   *  the opposite answers beside the software rules; it does not edit or send
-   *  them. While there are any, the server refuses a change of mode. */
-  keptRules?: { approved?: unknown[]; denied?: unknown[] };
+  /** A refusal of the last save that belongs to a row: it is shown there, and
+   *  the row gets the focus. */
+  ruleRefusal?: RuleRefusal | null;
   /** Why the API refused automatic uninstall in the last save, shown at the option. */
   autoUninstallError?: string | null;
   /** The name of the organization that owns the policy; null for one of all
@@ -112,6 +130,7 @@ type PolicyFormProps = {
    *  only: the server re-checks. */
   canArmRemoval?: boolean;
 };
+const namedRows = (rows: PolicyRuleValues[] | undefined) => (rows ?? []).filter((row) => row?.name?.trim()).length;
 export default function PolicyForm({
   onSubmit,
   onCancel,
@@ -121,7 +140,7 @@ export default function PolicyForm({
   showOwnerScope = false,
   policyId,
   executableRuleCount = 0,
-  keptRules,
+  ruleRefusal = null,
   autoUninstallError = null,
   catalogItems = [],
   catalogUnavailable = false,
@@ -136,22 +155,17 @@ export default function PolicyForm({
   onDirtyChange,
 }: PolicyFormProps) {
   useTranslation("policies");
-  const approvedCount = keptRules?.approved?.length ?? 0;
-  const deniedCount = keptRules?.denied?.length ?? 0;
-  const modeFixed = approvedCount + deniedCount > 0;
-  const needsSoftwareRule = executableRuleCount === 0 && !modeFixed;
-  const {
-    register,
-    handleSubmit,
-    control,
-    watch,
-    getValues,
-    setValue,
-    formState: { errors, isSubmitting, isDirty },
-  } = useForm<PolicyFormValues>({
-    resolver: zodResolver(
-      needsSoftwareRule ? policyFormSchema : keptRulesPolicyFormSchema,
-    ) as never,
+  const needsSoftwareRule = ({ mode, approved, denied }: Pick<PolicyFormValues, "mode" | "approved" | "denied">) => {
+    if (executableRuleCount > 0) return false;
+    // While the mode is the stored one, a list that it cannot hold stays too.
+    const unchanged = policyId !== undefined && mode === defaultValues?.mode;
+    const lists = { approved, denied };
+    return !OPPOSITE_RULE_LISTS.some((list) => (unchanged || oppositeListOf(mode) === list) && (lists[list]?.length ?? 0) > 0);
+  };
+  const form = useForm<PolicyFormValues>({
+    // Judged on the values of that moment: what the policy needs follows its mode and lists.
+    resolver: (values, context, options) =>
+      (zodResolver(schemaFor(needsSoftwareRule(values), oppositeListOf(values.mode))) as never as Resolver<PolicyFormValues>)(values, context, options),
     defaultValues: {
       name: "",
       description: "",
@@ -171,15 +185,53 @@ export default function PolicyForm({
       autoUninstall: false,
       autoInstall: false,
       gracePeriod: SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS,
+      approved: [],
+      denied: [],
       ...defaultValues,
     },
   });
+  const {
+    register,
+    handleSubmit,
+    control,
+    watch,
+    getValues,
+    setValue,
+    setError,
+    formState: { errors, isSubmitting, isDirty },
+  } = form;
   const { fields, append, remove } = useFieldArray({
     control,
     name: "software",
   });
+  const { container: softwareRows, focusRule } = useRuleRowFocus<HTMLDivElement>();
   const [permittedCleared, setPermittedCleared] = useState(false);
   const watchMode = watch("mode");
+  const modeChanged = policyId !== undefined && watchMode !== defaultValues?.mode;
+  const oppositeList = oppositeListOf(watchMode);
+  const softwareRuleNeeded = needsSoftwareRule({ mode: watchMode, approved: watch("approved"), denied: watch("denied") });
+  const counts = { approved: namedRows(watch("approved")), denied: namedRows(watch("denied")) };
+  // Of a list that the mode cannot hold: an older server can have left one
+  // behind, which stays. Under a mode chosen here it goes with the save.
+  const otherLists = OPPOSITE_RULE_LISTS.filter((list) => list !== oppositeList && counts[list] > 0);
+  const keptLists = policyId !== undefined && !modeChanged ? otherLists : [];
+  const droppedLists = keptLists.length > 0 ? [] : otherLists;
+  const droppedLines = droppedLists.map((list) =>
+    i18n.t(
+      /* i18n-dynamic */ list === "approved" ? "policies:software.oppositeRules.dropsApproved" : "policies:software.oppositeRules.dropsDenied",
+      { count: counts[list], formatted: formatNumber(counts[list]) },
+    ),
+  );
+  /** A save that waits for a yes, because the new mode cannot hold some titles. */
+  const [dropping, setDropping] = useState<PolicyFormValues | null>(null);
+  // A server's refusal, or the first invalid row: brought into view with the focus.
+  const [revealed, setRevealed] = useState<{ list: OppositeRuleList; index: number } | null>(null);
+  useEffect(() => {
+    if (!ruleRefusal) return;
+    const { list, index, message } = ruleRefusal;
+    setError(`${list}.${index}.name`, { type: "server", message });
+    setRevealed({ list, index });
+  }, [ruleRefusal, setError]);
   const watchEnforceMode = watch("enforceMode");
   const watchAutoInstall = watch("autoInstall");
   const watchAutoUninstall = watch("autoUninstall");
@@ -191,7 +243,7 @@ export default function PolicyForm({
   const autoUninstallNeedsPermission =
     !canArmRemoval &&
     (watchMode === "blocklist" ||
-      (watchMode === "allowlist" && (!watchAllowUnknown || deniedCount > 0)));
+      (watchMode === "allowlist" && (!watchAllowUnknown || (watch("denied")?.length ?? 0) > 0)));
   const showAutoUninstallError = !!autoUninstallError && !!watchAutoUninstall;
   const watchSoftware = watch("software");
   const catalogOptions = (linked?: string) => [
@@ -262,11 +314,23 @@ export default function PolicyForm({
   // preview counts only missing software, so it cannot answer for them.
   const reach = useRead(policyId && watchEnforceMode ? policyId : null, readPolicyCoverage);
   const isLoading = loading ?? isSubmitting;
+  const strict = watchMode === "allowlist" && !watchAllowUnknown;
   return (
+    <>
     <form
-      onSubmit={handleSubmit(async (values) => {
-        await onSubmit?.(values);
-      })}
+      onSubmit={handleSubmit(
+        async (values) => {
+          if (droppedLists.length > 0) setDropping(values);
+          else await onSubmit?.(values);
+        },
+        (invalid) => {
+          // The first field that is wrong gets the focus; a row can be on another page.
+          if (!oppositeList || invalid.name || invalid.software) return;
+          const index = Array.from(invalid[oppositeList] ?? []).findIndex(Boolean);
+          if (index >= 0) setRevealed({ list: oppositeList, index });
+        },
+      )}
+      className="space-y-4"
     >
       <fieldset disabled={readOnly} className="min-w-0 space-y-4">
       {!showOwnerScope && ownerName !== undefined && (
@@ -336,7 +400,7 @@ export default function PolicyForm({
           </label>
           <select
             id="policy-mode"
-            aria-describedby={modeFixed ? "policy-mode-fixed-note" : undefined}
+            aria-describedby={droppedLists.length > 0 ? "policy-mode-drops-note" : undefined}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register("mode", {
               onChange: (event: { target: { value: string } }) => {
@@ -357,23 +421,23 @@ export default function PolicyForm({
               },
             })}
           >
-            <option value="blocklist" disabled={modeFixed && defaultValues?.mode !== "blocklist"}>
+            <option value="blocklist">
               {i18n.t("policies:software.policyForm.blocklist")}
             </option>
-            <option value="allowlist" disabled={modeFixed && defaultValues?.mode !== "allowlist"}>
+            <option value="allowlist">
               {i18n.t("policies:software.policyForm.allowlist")}
             </option>
-            <option value="audit" disabled={modeFixed && defaultValues?.mode !== "audit"}>
+            <option value="audit">
               {i18n.t("policies:software.policyForm.auditOnly")}
             </option>
           </select>
-          {modeFixed && (
+          {droppedLists.length > 0 && (
             <p
-              id="policy-mode-fixed-note"
-              className="text-xs text-muted-foreground"
-              data-testid="policy-mode-fixed-note"
+              id="policy-mode-drops-note"
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
+              data-testid="policy-mode-drops-note"
             >
-              {i18n.t("policies:software.policyForm.modeFixedByAnswers")}
+              {[...droppedLines, i18n.t("policies:software.oppositeRules.dropsHelp")].join(" ")}
             </p>
           )}
         </div>
@@ -394,7 +458,7 @@ export default function PolicyForm({
       </div>
 
       {/* Software Rules */}
-      <div className="space-y-2">
+      <div ref={softwareRows} className="space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">
             {i18n.t("policies:software.policyForm.softwareRules")}
@@ -410,6 +474,7 @@ export default function PolicyForm({
           </h3>
           <button
             type="button"
+            data-rule-add=""
             onClick={() =>
               append({
                 name: "",
@@ -436,119 +501,23 @@ export default function PolicyForm({
         {fields.length > 0 ? (
           <div className="space-y-2">
             {fields.map((field, index) => (
-              <div
+              <PolicyRuleRow
                 key={field.id}
-                className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2"
-              >
-                <div className="flex-1 grid gap-2 sm:grid-cols-2 md:grid-cols-6">
-                  <input
-                    placeholder={i18n.t("policies:software.policyForm.name")}
-                    className="h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    {...register(`software.${index}.name`)}
-                  />
-                  <input
-                    placeholder={i18n.t("policies:software.policyForm.vendor")}
-                    className="h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    {...register(`software.${index}.vendor`)}
-                  />
-                  <input
-                    placeholder={i18n.t("policies:software.policyForm.minVer")}
-                    className="h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    {...register(`software.${index}.minVersion`)}
-                  />
-                  <input
-                    placeholder={i18n.t("policies:software.policyForm.maxVer")}
-                    className="h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    {...register(`software.${index}.maxVersion`)}
-                  />
-                  <input
-                    placeholder={i18n.t("policies:software.policyForm.reason")}
-                    className="h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    {...register(`software.${index}.reason`)}
-                  />
-                  <select
-                    className="h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                    title={i18n.t("policies:software.policyForm.catalogLink")}
-                    data-testid={`software-rule-catalog-${index}`}
-                    {...register(`software.${index}.catalogId`)}
-                  >
-                    <option value="">
-                      {i18n.t("policies:software.policyForm.catalogLinkNone")}
-                    </option>
-                    {/* A link stays in sight without its package in the list. One keyed array: when the
-                        list arrives, the browser keeps the chosen option instead of falling back to None. */}
-                    {catalogOptions(watchSoftware[index]?.catalogId).map((item) => (
-                      <option key={item.id} value={item.id}>{item.label}</option>
-                    ))}
-                  </select>
-                  {watchMode === "blocklist" && (
-                    <div className="sm:col-span-2 md:col-span-6">
-                      <label className="flex items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 rounded border-border"
-                          data-testid={`policy-rule-auto-remove-${index}`}
-                          disabled={
-                            !canArmRemoval && !watchSoftware[index]?.autoRemove
-                          }
-                          aria-describedby={
-                            !canArmRemoval
-                              ? `policy-rule-auto-remove-reason-${index}`
-                              : undefined
-                          }
-                          {...register(`software.${index}.autoRemove`)}
-                        />
-                        <span>
-                          {i18n.t("policies:software.policyForm.autoRemove")}
-                          <span className="ml-1 text-muted-foreground">
-                            {i18n.t(
-                              "policies:software.policyForm.autoRemoveHelp",
-                            )}
-                          </span>
-                        </span>
-                      </label>
-                      {/* Shown on an armed rule too: editing its name, vendor
-                          or versions re-arms it, which also needs execute. */}
-                      {!canArmRemoval && (
-                        <p
-                          id={`policy-rule-auto-remove-reason-${index}`}
-                          data-testid={`policy-rule-auto-remove-reason-${index}`}
-                          className="text-xs text-muted-foreground"
-                        >
-                          {i18n.t("errors:ARM_REMOVE_EXECUTE_DENIED")}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {watchMode === "allowlist" && (
-                    <label className="flex items-center gap-2 text-xs sm:col-span-2 md:col-span-6">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 rounded border-border"
-                        data-testid={`policy-rule-permitted-${index}`}
-                        {...register(`software.${index}.permittedOnly`)}
-                      />
-                      <span>
-                        {i18n.t("policies:software.policyForm.permittedOnly")}
-                        <span className="ml-1 text-muted-foreground">
-                          {i18n.t(
-                            "policies:software.policyForm.permittedOnlyHelp",
-                          )}
-                        </span>
-                      </span>
-                    </label>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => remove(index)}
-                  disabled={fields.length <= 1 && needsSoftwareRule}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive disabled:opacity-30"
-                  title={i18n.t("policies:software.policyForm.removeRule")}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                form={form}
+                list="software"
+                index={index}
+                mode={watchMode}
+                modeChanged={modeChanged}
+                rule={watchSoftware[index] ?? field}
+                canArmRemoval={canArmRemoval}
+                catalogOptions={catalogOptions}
+                removeLabel={i18n.t("policies:software.policyForm.removeRule")}
+                removeDisabled={fields.length <= 1 && softwareRuleNeeded}
+                onRemove={() => {
+                  remove(index);
+                  focusRule({ afterRemoved: index });
+                }}
+              />
             ))}
             {errors.software &&
               !errors.software.root &&
@@ -595,26 +564,14 @@ export default function PolicyForm({
           </p>
         )}
 
-        {approvedCount > 0 && (
-          <p
-            className="text-xs text-muted-foreground"
-            data-testid="policy-approved-rules-note"
-          >
-            {i18n.t("policies:software.policyForm.approvedRulesKept", {
-              count: approvedCount,
-            })}
+        {keptLists.map((list) => (
+          <p key={list} className="text-xs text-muted-foreground" data-testid={`policy-${list}-rules-note`}>
+            {i18n.t(
+              /* i18n-dynamic */ list === "approved" ? "policies:software.policyForm.approvedRulesKept" : "policies:software.policyForm.deniedRulesKept",
+              { count: counts[list] },
+            )}
           </p>
-        )}
-        {deniedCount > 0 && (
-          <p
-            className="text-xs text-muted-foreground"
-            data-testid="policy-denied-rules-note"
-          >
-            {i18n.t("policies:software.policyForm.deniedRulesKept", {
-              count: deniedCount,
-            })}
-          </p>
-        )}
+        ))}
 
         {catalogLoading && (
           <p className="text-xs text-muted-foreground" role="status" data-testid="software-catalog-loading">
@@ -636,12 +593,31 @@ export default function PolicyForm({
             {i18n.t("policies:software.policyForm.catalogUnavailable")}
           </p>
         )}
+      </div>
+      </fieldset>
 
-        {watchMode === "allowlist" && (
-          <label className="flex items-center gap-2 px-1">
+      {oppositeList && (
+        <PolicyOppositeRules
+          key={oppositeList}
+          form={form}
+          list={oppositeList}
+          mode={watchMode}
+          modeChanged={modeChanged}
+          canArmRemoval={canArmRemoval}
+          catalogOptions={catalogOptions}
+          readOnly={readOnly}
+          reveal={revealed}
+        />
+      )}
+
+      <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+      {watchMode === "allowlist" && (
+        <div className="space-y-1 px-1">
+          <label className="flex items-center gap-2">
             <input
               type="checkbox"
               className="h-4 w-4 rounded border-border"
+              aria-describedby={strict ? "policy-strict-note" : undefined}
               {...register("allowUnknown")}
             />
             <span className="text-sm">
@@ -650,8 +626,13 @@ export default function PolicyForm({
               )}
             </span>
           </label>
-        )}
-      </div>
+          {strict && (
+            <p id="policy-strict-note" data-testid="policy-strict-note" className="text-xs text-muted-foreground">
+              {i18n.t("policies:software.oppositeRules.strictNote")}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Policy Settings */}
       <div className="rounded-md border bg-muted/20 p-3 space-y-3">
@@ -856,5 +837,23 @@ export default function PolicyForm({
         </button>}
       </div>
     </form>
+    {/* Outside of the form: a press in the dialog is no press in the form. */}
+    {dropping && (
+      <ConfirmDialog
+        open
+        onClose={() => setDropping(null)}
+        onConfirm={() => {
+          setDropping(null);
+          void onSubmit?.(dropping);
+        }}
+        title={i18n.t("policies:software.oppositeRules.dropsTitle")}
+        message={[...droppedLines, i18n.t("policies:software.oppositeRules.dropsHelp")].join(" ")}
+        confirmLabel={i18n.t("policies:software.oppositeRules.dropsConfirm")}
+        confirmTestId="policy-mode-drops-confirm"
+        dialogTestId="policy-mode-drops-dialog"
+        startOnCancel
+      />
+    )}
+    </>
   );
 }

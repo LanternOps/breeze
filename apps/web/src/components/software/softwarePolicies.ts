@@ -1,6 +1,20 @@
 import { fetchWithAuth } from "../../stores/auth";
 import { readBody } from "../shared/states";
 
+export type SoftwarePolicyRule = {
+  name: string;
+  vendor?: string;
+  minVersion?: string;
+  maxVersion?: string;
+  reason?: string;
+  catalogId?: string;
+  permittedOnly?: boolean;
+  literalName?: boolean;
+  autoRemove?: boolean;
+  /** When a denial started. Set by the server, never sent. */
+  since?: string;
+};
+
 export type SoftwarePolicy = {
   id: string;
   name: string;
@@ -14,24 +28,14 @@ export type SoftwarePolicy = {
   managedByLinkId?: string | null;
   mode: "allowlist" | "blocklist" | "audit";
   rules?: {
-    software: Array<{
-      name: string;
-      vendor?: string;
-      minVersion?: string;
-      maxVersion?: string;
-      reason?: string;
-      catalogId?: string;
-      permittedOnly?: boolean;
-      literalName?: boolean;
-      autoRemove?: boolean;
-    }>;
+    software: SoftwarePolicyRule[];
     allowUnknown?: boolean;
     // Programs whose administrator requests the policy answers. The editor shows
     // their number; a save does not send them.
     executable?: unknown[];
-    // The opposite answers beside `software`; the same holds for them.
-    approved?: unknown[];
-    denied?: unknown[];
+    // The opposite answers beside `software`: on a blocklist, and on an allowlist.
+    approved?: SoftwarePolicyRule[];
+    denied?: SoftwarePolicyRule[];
   };
   isActive: boolean;
   enforceMode: boolean;
