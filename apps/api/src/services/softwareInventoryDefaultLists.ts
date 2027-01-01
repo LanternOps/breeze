@@ -657,12 +657,23 @@ export async function listForKeepRemoving(orgId: string, lists: DefaultListRow[]
   return lists.find((list) => list.mode !== 'allowlist') ?? null;
 }
 
+/** True when the list is enforced and every denial of its own for each title has the flag, so that "keep removing" has nothing to write on it. */
+export function keepsRemovingAlready(row: Pick<DefaultListRow, 'rules' | 'enforceMode'> & { mode?: string }, titles: readonly SoftwareTitleKey[]): boolean {
+  const denials = readRuleList(row.rules, row.mode === 'allowlist' ? 'denied' : 'software');
+  return row.enforceMode === true && titles.every((title) => {
+    const own = denials.filter((rule) => ruleMatchesTitle(rule, title));
+    return own.length > 0 && own.every((rule) => rule.autoRemove === true);
+  });
+}
+
 /** What an Approve or a Deny would do with the lists as they are now. Takes no lock, so the write judges it again. */
 export interface DefaultListPreview {
   /** A Deny that goes to `denied` of an allowlist: no list comes into force with it. */
   onAllowlist: boolean;
   /** It adds entries to `approved` or `denied`. */
   fills: boolean;
+  /** A Deny that goes to `denied` of an allowlist: "keep removing" would have to set a flag there, or turn enforcement on. */
+  arms?: boolean;
 }
 
 export async function previewDefaultListChange(params: {
@@ -681,7 +692,11 @@ export async function previewDefaultListChange(params: {
   if ('refused' in placement) return { onAllowlist: false, fills: false };
   const facts = { managed: params.managed, catalogIds: await readCatalogIds(db, orgId, rows, titles) };
   const plan = planDefaultListChange({ action, rows, titles, facts, denial: denialPlan(placement, true) });
-  return { onAllowlist: placement.list === 'allowlist', fills: fillsListAnswers(rows, plan) };
+  return {
+    onAllowlist: placement.list === 'allowlist',
+    fills: fillsListAnswers(rows, plan),
+    ...(placement.list === 'allowlist' ? { arms: !keepsRemovingAlready(placement.row, titles) } : {}),
+  };
 }
 
 const denialPlan = (placement: Exclude<DenialPlacement, { refused: unknown }>, fill: boolean): DenialPlan => (placement.list === 'allowlist'

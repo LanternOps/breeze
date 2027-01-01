@@ -495,18 +495,23 @@ type DefaultListWriteParams = Omit<InventoryListWriteParams, 'softwareName' | 'v
  * (`notReady`), and only the second is read here.
  */
 async function firstCheck(
-  params: Pick<DefaultListWriteParams, 'orgId' | 'action' | 'titles' | 'notReady'>, managed?: ManagedTitles,
+  params: Pick<DefaultListWriteParams, 'orgId' | 'action' | 'titles' | 'notReady' | 'denial'>, managed?: ManagedTitles,
 ): Promise<{ notReady: ListAnswersNotReady | null; onAllowlist: boolean }> {
   const { orgId, action, titles } = params;
   if (action === 'clear') return { notReady: null, onAllowlist: false };
-  const { fills, onAllowlist } = await previewDefaultListChange({ orgId, action, titles, managed });
+  const { fills, onAllowlist, arms } = await previewDefaultListChange({ orgId, action, titles, managed });
   if (params.notReady !== undefined) return { notReady: params.notReady, onAllowlist };
-  return { notReady: fills ? await listAnswersNotReady() : null, onAllowlist };
+  return { notReady: fills || (params.denial === 'keep_removing' && arms) ? await listAnswersNotReady() : null, onAllowlist };
 }
 
-/** firstCheck for "keep removing", which takes the organization's lock before it writes the Deny. */
+/**
+ * firstCheck for "keep removing", which takes the organization's lock before it
+ * writes the Deny. Also asked when `denied` holds the title already and gets only
+ * the flag, or the list only enforcement: an older server enforces the list and
+ * does not read `denied`.
+ */
 export async function checkKeepRemovingListAnswers(orgId: string, titles: SoftwareTitleKey[]): Promise<ListAnswersNotReady | null> {
-  return (await firstCheck({ orgId, action: 'deny', titles })).notReady;
+  return (await firstCheck({ orgId, action: 'deny', titles, denial: 'keep_removing' })).notReady;
 }
 
 const DENY_LIST = {

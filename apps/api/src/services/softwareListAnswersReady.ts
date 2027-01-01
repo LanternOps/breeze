@@ -4,7 +4,9 @@
  * A server of a version before `software_list_answers` drops the two arrays when
  * it saves a policy, and does not read `denied`. So nothing is added to them
  * while one of those still runs (serverFeatures.ts). Taking an entry out, and
- * a write that leaves the arrays alone, need no check.
+ * a write that leaves the arrays alone, need no check. "Keep removing" on a title
+ * that `denied` holds already does (softwareKeepRemoving.ts): that server would
+ * enforce the list without reading the denial.
  *
  * Each writer asks twice: before it takes a lock, and again inside its
  * transaction before the first write, because a server of the older version can

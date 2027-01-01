@@ -34,6 +34,7 @@ import {
 } from './softwareInventoryDefaultLists';
 import { readListTakeover, type ListTakeover } from './softwareListTakeover';
 import { readRuleList } from './softwarePolicyRuleLists';
+import { evaluateRuleArming } from './softwarePolicyService';
 
 /** The two 409s that a person answers. No text of their own in the web app's table of error codes: the page has a dialog for each. */
 export const SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED = 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED';
@@ -452,6 +453,20 @@ export interface DenialFacts {
   deniedOn?: string;
   /** "Keep removing" on `deniedOn`: enforcement is off there and would be turned on. */
   turnsEnforcementOn?: true;
+  /**
+   * The second default list, which gets a plain denial that it does not hold yet. `uninstalls`: it is enforced and its
+   * automatic uninstall is on, so it removes the title from the devices that it decides, without the flag.
+   */
+  alsoDeniedOn?: { name: string; uninstalls?: true };
+}
+
+/** `alsoDeniedOn` of a Deny whose own list has the mode `mode`. Only active default lists are written. */
+function alsoDenied(rows: readonly DefaultListRow[], mode: 'allowlist' | 'blocklist', title: SoftwareTitleKey): Pick<DenialFacts, 'alsoDeniedOn'> {
+  const gets = rows.filter((row) => row.isActive && row.mode !== mode && row.name === (row.mode === 'allowlist' ? DEFAULT_ALLOWLIST_NAME : DEFAULT_BLOCKLIST_NAME)
+    && !readRuleList(row.rules, row.mode === 'allowlist' ? 'denied' : 'software').some((rule) => coversEveryVersion(rule, title)));
+  if (gets.length === 0) return {};
+  const uninstalls = gets.some((row) => evaluateRuleArming(row, { name: title.name }, row.mode === 'allowlist' ? 'denied' : 'software').armed);
+  return { alsoDeniedOn: { name: gets[0]!.name, ...(uninstalls ? { uninstalls: true as const } : {}) } };
 }
 
 /** The facts of both questions as they stand now. Only reads, takes no lock and stores nothing: for an approval card. */
@@ -464,8 +479,10 @@ export async function readDenialFacts(orgId: string, action: DenialAction, title
     const vendors = await askOtherVendors(orgId, action, lists, creates, [title], flagged);
     return vendors && { titles: vendors.titles, titleCount: vendors.titleCount };
   };
+  let also: Pick<DenialFacts, 'alsoDeniedOn'> = {};
   if (allowlists.length > 0) {
     const placement = await placeDenial(orgId, rows);
+    if ('list' in placement) also = alsoDenied(rows, placement.list, title);
     if ('list' in placement && placement.list === 'allowlist') {
       const { row } = placement;
       return {
@@ -473,6 +490,7 @@ export async function readDenialFacts(orgId: string, action: DenialAction, title
         otherVendors: await vendorsOn([...allowlists, ...(list?.isActive ? [list] : [])], false, row.id),
         deniedOn: row.name,
         ...(action === 'keep_removing' && !row.enforceMode ? { turnsEnforcementOn: true as const } : {}),
+        ...also,
       };
     }
   }
@@ -482,5 +500,5 @@ export async function readDenialFacts(orgId: string, action: DenialAction, title
   const judged = await denialPutsListInForce(orgId, list?.id ?? null) && !(await tooManySingleDevices(orgId))
     ? await takeoverOf(orgId, action, list, [title])
     : { ask: false as const };
-  return { takeover: judged.ask ? judged.facts : null, otherVendors: vendors };
+  return { takeover: judged.ask ? judged.facts : null, otherVendors: vendors, ...also };
 }

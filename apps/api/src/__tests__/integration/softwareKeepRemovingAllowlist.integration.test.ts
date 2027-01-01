@@ -58,6 +58,7 @@ import { processRemediateDevice, processRemediateDeviceInstall } from '../../job
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { registerSoftwareInventoryTools } from '../../services/aiToolsSoftwareInventory';
+import { buildApprovalCardDetail } from '../../services/approvalCardDetail';
 import { describeSoftwareRemovalImpact } from '../../services/actionIntents/softwareRemovalImpact';
 import { readDenialFacts } from '../../services/softwareInventoryDenial';
 import { KeepRemovingHeldError, keepRemovingTitles, undoneWhenHeld } from '../../services/softwareKeepRemoving';
@@ -366,6 +367,71 @@ describe('who may, and when', () => {
     expect((await row(allow)).enforceMode).toBe(false);
   });
 
+  describe('a title that the Default Allowlist denies already', () => {
+    const DENIED = { ...OPEN, denied: [APP] };
+    const FLAGGED = { ...OPEN, denied: [{ ...APP, autoRemove: true }] };
+    const states = [
+      ['gets the flag and enforcement', DENIED, false], ['gets the flag', DENIED, true], ['gets enforcement', FLAGGED, false],
+    ] as const;
+    it.each(states)('%s: refused while an older server runs, at either check, and nothing is stored', async (_name, rules, enforceMode) => {
+      const id = await device();
+      await list('Allowlist', rules, atSite(), { enforceMode });
+      for (const act of [() => keep(), () => post('/remove', { ...APP, deviceIds: [id], keepRemoving: true })]) {
+        for (const [answers, asked] of [[[OLD], 1], [[READY, OLD], 2]] as const) {
+          say(...answers);
+          expect(await storesNothing(act)).toEqual({
+            status: 409, body: { error: 'Some servers are still being updated. Try again in a few minutes.', code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' },
+          });
+          expect(servers.asked).toBe(asked);
+        }
+      }
+      expect(checks.policies).toEqual([]);
+      say(READY);
+      expect((await keep()).status).toBe(200);
+      expect(servers.asked).toBe(2);
+    });
+
+    it('with an active blocklist beside it that would get the denial: nothing of that is stored either', async () => {
+      await device();
+      await list('Allowlist', DENIED, atSite());
+      await list('Blocklist', {}, atOrg());
+      for (const answers of [[OLD], [READY, OLD]]) {
+        say(...answers);
+        expect(await storesNothing(() => keep())).toMatchObject({ status: 409, body: { code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } });
+      }
+    });
+
+    it('with the flag on a list that is enforced: nothing is written, and no server is asked', async () => {
+      await device();
+      const allow = await list('Allowlist', FLAGGED, atSite(), { enforceMode: true });
+      say(OLD);
+      const before = await row(allow);
+      expect(await keep()).toMatchObject({ status: 200, body: { enforcementTurnedOn: false, titles: [{ outcome: 'unchanged' }] } });
+      expect(servers.asked).toBe(0);
+      expect(await row(allow)).toEqual(before);
+    });
+
+    it('the second check is the last step before the write: a server that starts late is seen with both lists locked', async () => {
+      await device();
+      const allow = await list('Allowlist', DENIED, atSite());
+      let locked: unknown;
+      say(READY, async () => {
+        locked = await getTestDb().execute(sql`SELECT id FROM software_policies WHERE id = ${allow}::uuid FOR KEY SHARE SKIP LOCKED`);
+        return OLD;
+      });
+      expect(await storesNothing(() => keep())).toMatchObject({ status: 409, body: { code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } });
+      expect(locked).toHaveLength(0);
+    });
+  });
+
+  it('a flag on the Default Blocklist asks no server', async () => {
+    await device();
+    const block = await list('Blocklist', { software: [APP] }, atOrg());
+    say(OLD);
+    expect(await keep()).toMatchObject({ status: 200, body: { policyId: block } });
+    expect(servers.asked).toBe(0);
+  });
+
   it('not ready on the blocklist path: kept as today, and denied stays as it is', async () => {
     await device();
     const [allow, block] = [await list('Allowlist', OPEN), await list('Blocklist', {}, atOrg())];
@@ -405,6 +471,9 @@ describe('judged again after the write: when it differs, nothing is stored', () 
   it.each([
     ['the list would remove another title', `NEW.rules := jsonb_set(NEW.rules, '{denied}', (NEW.rules -> 'denied') || '[{"name": "Miner", "autoRemove": true}]');`],
     ['the list would install', `NEW.rules := jsonb_set(NEW.rules, '{software}', '[{"name": "Required", "catalogId": "c1"}]'); NEW.remediation_options := '{"autoInstall": true}';`],
+    ['the list is not enforced', 'NEW.enforce_mode := false;'],
+    ['the title does not carry the flag', 'NEW.rules := OLD.rules;'],
+    ['the title is not denied', "NEW.rules := jsonb_set(NEW.rules, '{denied}', '[]');"],
     ['the list does not decide the device any more', 'DELETE FROM config_policy_assignments;'],
   ].flatMap(([name, body]) => [[name, 'off', body], [name, 'on', body]] as Array<[string, string, string]>))('%s, with enforcement %s before', async (_name, enforcement, body) => {
     const id = await device();
@@ -435,6 +504,13 @@ describe('judged again after the write: when it differs, nothing is stored', () 
       await tx.execute(sql`SELECT id FROM devices WHERE id = ${id}::uuid FOR KEY SHARE NOWAIT`);
     }).finally(() => stopWaiting.abort());
     await job;
+  });
+
+  it.each([['is not enforced', 'NEW.enforce_mode := false;'], ['does not carry the flag', 'NEW.rules := OLD.rules;']])('the written Default Blocklist %s', async (_name, body) => {
+    await device();
+    await list('Blocklist', { software: [APP] }, atOrg());
+    await whenEnforced(body, async () => { expect(await storesNothing(() => keep())).toMatchObject(CHANGED); });
+    expect((await keep()).status).toBe(200);
   });
 
   it('a configuration policy that an edit holds is not waited for', async () => {
@@ -635,6 +711,48 @@ describe('what reads the flag', () => {
     expect(await card()).not.toContain('Default Blocklist');
     await setList(allow, { enforceMode: true });
     expect(await card()).not.toContain('Enforcement is turned on');
+  });
+
+  describe('the approval names the second list that gets a denial', () => {
+    const inputs = {
+      keep_removing: { action: 'remove', softwareName: APP.name, vendor: APP.vendor, deviceIds: ['d1'], keepRemoving: true },
+      deny: { action: 'deny', softwareName: APP.name, vendor: APP.vendor },
+    };
+    const read = (action: keyof typeof inputs) => runOutsideDbContext(() => withSystemDbAccessContext(() => readDenialFacts(orgId, action, APP)));
+    const text = async (action: keyof typeof inputs) => buildApprovalCardDetail('manage_software_inventory', inputs[action].action, inputs[action], { orgName: 'Org', denial: await read(action) })!;
+    const UNINSTALLS = { enforceMode: true, remediationOptions: AUTO };
+    const worlds: Array<[string, string, Kind, () => Promise<unknown>]> = [
+      ['the blocklist decides', 'Default Allowlist', 'Allowlist', () => list('Blocklist', {}, atOrg())],
+      ['the allowlist decides', 'Default Blocklist', 'Blocklist', () => list('Allowlist', OPEN, atSite())],
+    ];
+    it.each(worlds.flatMap((world) => (['keep_removing', 'deny'] as const).map((action) => [...world, action] as const)))('%s, %s is the second (%#)', async (_name, second, kind, makeFirst, action) => {
+      await device();
+      await makeFirst();
+      const other = await list(kind, kind === 'Allowlist' ? OPEN : {});
+      expect(await storesNothing(() => text(action))).toContain(`The application is also denied on the ${second}.`);
+      // Each half of "uninstalls by itself" alone is not enough.
+      for (const half of [{ enforceMode: true, remediationOptions: null }, { enforceMode: false, remediationOptions: AUTO }]) {
+        await setList(other, half);
+        expect(await text(action)).toContain(`The application is also denied on the ${second}.`);
+      }
+      await setList(other, UNINSTALLS);
+      expect(await text(action)).toContain(`The application is also denied on the ${second}, which is enforced with automatic uninstall on, so it is uninstalled from the devices that list decides as well.`);
+      // Denied there already, or the list is switched off: nothing changes there.
+      const held = { software: [], ...OPEN, [kind === 'Allowlist' ? 'denied' : 'software']: [APP] };
+      await setList(other, { rules: held as never });
+      expect(await text(action)).not.toContain('is also denied');
+      await setList(other, { rules: { software: [] }, isActive: false });
+      expect(await read(action)).not.toHaveProperty('alsoDeniedOn');
+    });
+
+    it('what the card says is what the write does', async () => {
+      await device();
+      const [allow, block] = [await list('Allowlist', OPEN, atSite()), await list('Blocklist', {}, atOrg())];
+      expect(await read('keep_removing')).toMatchObject({ deniedOn: 'Default Allowlist', alsoDeniedOn: { name: 'Default Blocklist' } });
+      expect((await keep()).status).toBe(200);
+      expect([await listed(allow, 'denied'), await listed(block, 'software')]).toEqual([['Toolbar (kept removed)'], ['Toolbar']]);
+      expect(await read('keep_removing')).not.toHaveProperty('alsoDeniedOn');
+    });
   });
 
   it('the assistant turns it off on the allowlist, and names a rule there that still removes the title', async () => {

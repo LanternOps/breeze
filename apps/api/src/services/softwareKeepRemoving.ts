@@ -46,6 +46,7 @@ import { captureException } from './sentry';
 import {
   DEFAULT_ALLOWLIST_NAME,
   defaultListsByMode,
+  keepsRemovingAlready,
   listForKeepRemoving,
   ruleMatchesTitle,
   takeDefaultListsLock,
@@ -53,7 +54,7 @@ import {
   type DefaultListTx,
 } from './softwareInventoryDefaultLists';
 import { assertWrittenAsJudged, DenialStateChangedError, startWaitsWithoutWaiting } from './softwareInventoryDenial';
-import type { ListAnswersNotReady } from './softwareListAnswersReady';
+import { listAnswersNotReadyUnderLock, type ListAnswersNotReady } from './softwareListAnswersReady';
 import { checkKeepRemovingListAnswers, writeInventoryDefaultLists } from './softwareInventoryPolicy';
 import { evaluateRuleArming, evaluateSoftwarePolicyArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticUninstallsOfPolicies } from './softwarePolicyUninstallCancel';
@@ -450,6 +451,14 @@ class PolicyChangedDuringWriteError extends Error {
   }
 }
 
+/** Thrown inside the keep-removing savepoint when an older server runs as the flag is about to be stored in `denied`. */
+class ListAnswersNotReadyError extends Error {
+  constructor(readonly refusal: ListAnswersNotReady) {
+    super(refusal.body.error);
+    this.name = 'ListAnswersNotReadyError';
+  }
+}
+
 type DeniedOutcome = Extract<Awaited<ReturnType<typeof writeInventoryDefaultLists>>, { target: unknown }>;
 interface ArmedOutcome {
   policy: { id: string; name: string };
@@ -518,6 +527,9 @@ async function denyAndArm(
     }
     let generation = row.approvalGeneration;
     if (plan.changed.length > 0 || enforcementTurnedOn) {
+      // Also for a title that `denied` holds already. Nothing that can wait may stand between this answer and the write.
+      const older = mode === 'allowlist' ? await listAnswersNotReadyUnderLock() : null;
+      if (older) throw new ListAnswersNotReadyError(older);
       const [updated] = await tx
         .update(softwarePolicies)
         .set({
@@ -531,11 +543,14 @@ async function denyAndArm(
         .returning({
           approvalGeneration: softwarePolicies.approvalGeneration,
           rules: softwarePolicies.rules,
+          enforceMode: softwarePolicies.enforceMode,
           remediationOptions: softwarePolicies.remediationOptions,
         });
       if (!updated) throw new PolicyChangedDuringWriteError();
       generation = updated.approvalGeneration;
-      // On the written row: the list does by itself what it did before, and removes these titles.
+      // On the written row: the list is enforced and the titles' own denials have the flag.
+      if (!keepsRemovingAlready({ ...updated, mode }, titles)) throw new PolicyChangedDuringWriteError();
+      // And it does by itself what it did before.
       if (mode === 'allowlist' && judged) {
         const before = judged.enforceMode ? startedByEnforcement(judged, titles) : NOTHING_STARTED;
         if (!sameStarts(startedByEnforcement(updated, titles), before)) throw new PolicyChangedDuringWriteError();
@@ -630,6 +645,10 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
     };
   }
 
+  // The first answer of the servers stands for the flag too, where the Deny itself adds nothing to `denied`.
+  const { before } = prechecked;
+  if (notReady && before?.mode === 'allowlist' && !keepsRemovingAlready(before, titles)) return { ok: false, ...notReady };
+
   // The Deny write and the flag write commit together or not at all: both run
   // in one savepoint, and a flag write that finds the list changed under it
   // throws inside it, so the catch below (outside the savepoint) undoes both.
@@ -639,7 +658,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   try {
     step = await withDbTransaction(() => denyAndArm({ ...params, audit: (event) => { events.push(event); } }, titles, notReady, prechecked.before));
   } catch (error) {
-    if (error instanceof KeepRemovingHeldError) return { ok: false, ...error.refusal };
+    if (error instanceof KeepRemovingHeldError || error instanceof ListAnswersNotReadyError) return { ok: false, ...error.refusal };
     if (error instanceof PolicyChangedDuringWriteError || error instanceof DenialStateChangedError) {
       return { ok: false, status: 409, body: { error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE } };
     }

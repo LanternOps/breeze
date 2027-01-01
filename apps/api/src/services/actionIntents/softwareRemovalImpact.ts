@@ -47,7 +47,12 @@ function denialSentences(input: Record<string, unknown>, denial: DenialForApprov
   if (!denial) return '';
   if (denial === 'unreadable') return ' What this changes for other policies and devices could not be read: check the software policies before you approve.';
   const out: string[] = [];
-  const { takeover, otherVendors } = denial;
+  const { takeover, otherVendors, alsoDeniedOn } = denial;
+  if (alsoDeniedOn) {
+    out.push(`The application is also denied on the ${alsoDeniedOn.name}${alsoDeniedOn.uninstalls
+      ? ', which is enforced with automatic uninstall on, so it is uninstalled from the devices that list decides as well'
+      : ''}.`);
+  }
   if (takeover) {
     const { displaced, gainedDeviceCount: gained, removing } = takeover;
     if (gained > 0) {
@@ -79,7 +84,8 @@ function denialSentences(input: Record<string, unknown>, denial: DenialForApprov
 export function describeDenyImpact(input: Record<string, unknown>, orgName: string | null | undefined, denial?: DenialForApproval): string {
   const where = denial && denial !== 'unreadable' && denial.deniedOn
     ? 'it goes on the Default Allowlist as denied, because that list decides the devices'
-    : 'it is added to the Default Blocklist, and to the Default Allowlist as denied if the organization uses one';
+    // With a second list its own sentence below says so.
+    : `it is added to the Default Blocklist${denial && denial !== 'unreadable' && denial.alsoDeniedOn ? '' : ', and to the Default Allowlist as denied if the organization uses one'}`;
   return `Denies ${titleInWords(input)} in ${quoted(orgName) ?? 'this organization'}: ${where}. Every rule of its own`
     + ` that allows or requires it leaves the default lists.${denialSentences(input, denial)}`;
 }

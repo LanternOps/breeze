@@ -113,6 +113,20 @@ describe('the approval card names the policies, the devices and the rules that w
     expect(card(remove, { takeover: null, otherVendors: null, deniedOn: 'Default Allowlist' })).not.toContain('Enforcement is turned on');
   });
 
+  it('the second list that gets a denial is named in one sentence, for Keep removing and for a deny', () => {
+    const on = (name: string, uninstalls?: true): DenialForApproval => ({ takeover: null, otherVendors: null, alsoDeniedOn: { name, ...(uninstalls ? { uninstalls } : {}) } });
+    for (const input of [remove, deny]) {
+      expect(card(input, on('Default Allowlist'))!.endsWith(' The application is also denied on the Default Allowlist.')).toBe(true);
+      expect(card(input, on('Default Allowlist', true))!.endsWith(' The application is also denied on the Default Allowlist, which is enforced with automatic uninstall on, so it is uninstalled from the devices that list decides as well.')).toBe(true);
+      const denial = on('Default Allowlist', true);
+      expect(card(input, denial)).toBe(buildImpactSummary('manage_software_inventory', input, checkGuardrails('manage_software_inventory', input), { orgName: 'Acme Dental', denial }));
+    }
+    // The deny names that list once.
+    expect(card(deny, on('Default Allowlist'))!.match(/Default Allowlist/g)).toHaveLength(1);
+    expect(card(deny, on('Default Allowlist'))).toContain('it is added to the Default Blocklist. Every rule');
+    expect(card(deny, { ...on('Default Blocklist') as object, deniedOn: 'Default Allowlist' } as DenialForApproval)).toMatch(/Default Allowlist as denied.*also denied on the Default Blocklist\.$/);
+  });
+
   it('a call that does not carry the codes says what is saved while the changes stand, and what when they are gone', () => {
     for (const given of [undefined, { takeover: 'a' }, { otherVendors: 'b' }]) {
       expect(card({ ...deny, confirm: given })).toBe(`${DENY}${FACTS} As long as these changes stand, nothing is saved and the assistant has to ask for them in an approval of its own.`
