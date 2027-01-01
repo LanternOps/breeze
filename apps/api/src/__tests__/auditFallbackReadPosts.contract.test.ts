@@ -30,6 +30,7 @@ const READS: Record<string, string> = {
   'scriptsGroupTarget.ts /preview': '/scripts/group-target/preview',
   'security/sweeps.ts /sweeps/preview': '/security/sweeps/preview',
   'snmp.ts /oids/validate': '/snmp/oids/validate',
+  'software.ts /deployments/window-preview': '/software/deployments/window-preview',
   'softwareDeploymentRequests.ts /preview': '/software/deployment-requests/preview',
   'softwareInventoryBulk.ts /query/targets': '/software-inventory/query/targets',
   'softwareInventoryRemoval.ts /remove/preview': '/software-inventory/remove/preview',
