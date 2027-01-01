@@ -180,7 +180,11 @@
       },
       "errors": {
         "approve": "Impossibile approvare il dispositivo",
-        "deny": "Impossibile negare il dispositivo"
+        "deny": "Impossibile negare il dispositivo",
+        "noLongerQuarantined": "Questo dispositivo non è più in quarantena, quindi non è stato modificato nulla. Forse qualcuno ha già deciso."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificato mTLS scaduto"
       },
       "empty": {
         "title": "Nessun dispositivo in quarantena",

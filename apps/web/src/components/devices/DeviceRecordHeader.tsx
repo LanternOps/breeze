@@ -9,6 +9,7 @@ import { STATUS_PILL, type StatusPillRole } from "../billing/shared/statusPillRo
 import MacOSPermissionsBanner from "./MacOSPermissionsBanner";
 import PossibleReplacementBanner from "./PossibleReplacementBanner";
 import CancelRestartButton from "./CancelRestartButton";
+import QuarantineNotice from "./QuarantineNotice";
 import RebootScheduledBadge from "./RebootScheduledBadge";
 import ReinstalledBadge from "./ReinstalledBadge";
 import UninstallStateBadge from "./UninstallStateBadge";
@@ -46,6 +47,8 @@ export interface DeviceHeaderOptions {
   /** The record is in another organization than the one the user works in (#9027). */
   scopeMismatch: boolean;
   onSwitchToDeviceOrg?: () => void;
+  /** Reads the device again, after a decision on its quarantine. */
+  onDeviceChanged?: () => void;
   /** The one-line identity strip (`DeviceHeaderFacts`). */
   identityStrip: ReactNode;
   /** `DeviceActions`, which draws its own buttons and menu. */
@@ -55,7 +58,7 @@ export interface DeviceHeaderOptions {
 /** The device as the shared record header shows it. */
 export function useDeviceHeader(
   device: Device,
-  { scopeMismatch, onSwitchToDeviceOrg, identityStrip, actions }: DeviceHeaderOptions,
+  { scopeMismatch, onSwitchToDeviceOrg, onDeviceChanged, identityStrip, actions }: DeviceHeaderOptions,
 ): RecordHeaderSpec<Device> {
   const { t } = useTranslation("devices");
   const name = deviceName(device);
@@ -185,6 +188,8 @@ export function useDeviceHeader(
       <div className="min-w-0 basis-full empty:hidden">{identityStrip}</div>,
     ],
     banners: [
+      // Always in the list: it keeps the focus when its own content goes, and the others keep their place.
+      <QuarantineNotice device={device} onDecided={onDeviceChanged} />,
       ...(device.os === "macos" ? [<MacOSPermissionsBanner deviceId={device.id} osType={device.os} />] : []),
       // Collision enrollment review (#2764).
       ...(device.possibleReplacementOfDeviceId

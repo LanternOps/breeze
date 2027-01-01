@@ -180,7 +180,11 @@
       },
       "errors": {
         "approve": "Cihaz onaylanamadı",
-        "deny": "Cihaz reddedilemedi"
+        "deny": "Cihaz reddedilemedi",
+        "noLongerQuarantined": "Bu cihaz artık karantinada değil, bu yüzden hiçbir şey değiştirilmedi. Biri zaten karar vermiş olabilir."
+      },
+      "reasons": {
+        "mtlsCertExpired": "mTLS sertifikasının süresi doldu"
       },
       "empty": {
         "title": "Karantinaya alınmış cihaz yok",

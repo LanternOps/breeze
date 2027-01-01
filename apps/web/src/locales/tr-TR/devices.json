@@ -6211,6 +6211,17 @@
     "removalPending": "Bu cihaz zaten çıkarılıyor. Durdurmak için \"Geri al\" seçeneğini kullanın.",
     "maintenanceUntil": "{{date}} tarihine kadar bakımda.",
     "maintenanceReason": "Neden: {{reason}}",
+    "quarantine": {
+      "title": "Bu cihaz karantinada bekliyor",
+      "reason": "Neden: {{reason}}",
+      "since": "Başlangıç: {{date}}",
+      "meaning": "Breeze bağlantısını reddediyor; biri karar verene kadar cihaz veri göndermez ve komut almaz.",
+      "choice": "Yeniden bağlanması ve sertifikasını yenilemesi için onaylayın veya yönetimden kaldırmak için reddedin.",
+      "whoDecides": "Cihazları düzenleme izni olan biri burada onaylayabilir veya reddedebilir.",
+      "approved": "Onaylandı. Sayfa cihazı hâlâ karantinada gösteriyorsa sayfayı yeniden yükleyin.",
+      "denied": "Reddedildi. Sayfa cihazı hâlâ karantinada gösteriyorsa sayfayı yeniden yükleyin.",
+      "gone": "Bu cihaz bu arada değişti, bu yüzden hiçbir şey yapılmadı. Durumunu görmek için sayfayı yeniden yükleyin."
+    },
     "toasts": {
       "commandSent": "{{action}}: komut {{hostname}} cihazına gönderildi",
       "homebrewFailed": "{{hostname}} için Homebrew kurulumu kuyruğa alınamadı",

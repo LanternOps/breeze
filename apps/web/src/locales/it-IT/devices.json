@@ -6211,6 +6211,17 @@
     "removalPending": "La rimozione di questo dispositivo è già in corso. Usa \"Annulla\" per interromperla.",
     "maintenanceUntil": "In manutenzione fino al {{date}}.",
     "maintenanceReason": "Motivo: {{reason}}",
+    "quarantine": {
+      "title": "Questo dispositivo è in attesa in quarantena",
+      "reason": "Motivo: {{reason}}",
+      "since": "Dal {{date}}",
+      "meaning": "Breeze rifiuta la sua connessione: non invia dati e non riceve comandi finché qualcuno non decide.",
+      "choice": "Approvalo per consentirgli di riconnettersi e rinnovare il certificato, oppure negalo per rimuoverlo dalla gestione.",
+      "whoDecides": "Chi è autorizzato a modificare i dispositivi può approvarlo o negarlo qui.",
+      "approved": "Approvato. Ricarica la pagina se il dispositivo risulta ancora in quarantena.",
+      "denied": "Negato. Ricarica la pagina se il dispositivo risulta ancora in quarantena.",
+      "gone": "Nel frattempo questo dispositivo è cambiato, quindi non è stato fatto nulla. Ricarica la pagina per vederne lo stato."
+    },
     "toasts": {
       "commandSent": "{{action}}: comando inviato a {{hostname}}",
       "homebrewFailed": "Impossibile mettere in coda l’installazione di Homebrew per {{hostname}}",

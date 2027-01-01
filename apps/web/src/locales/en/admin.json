@@ -180,7 +180,11 @@
       },
       "errors": {
         "approve": "Failed to approve device",
-        "deny": "Failed to deny device"
+        "deny": "Failed to deny device",
+        "noLongerQuarantined": "This device is no longer in quarantine, so nothing was changed. Someone may already have decided."
+      },
+      "reasons": {
+        "mtlsCertExpired": "mTLS certificate expired"
       },
       "empty": {
         "title": "No quarantined devices",
