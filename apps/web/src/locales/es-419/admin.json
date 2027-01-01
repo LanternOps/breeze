@@ -1612,9 +1612,12 @@
     "title": "Avisos de parches",
     "description": "Versiones que fallan en dispositivos de varios socios. Los candidatos aparecen aquí para revisión.",
     "note": "Los candidatos se calculan para revisión y no se aplican hasta que se activan. Un aviso activo se muestra a todo socio que tenga el paquete en su flota hasta que venza o se retire.",
-    "loading": "Cargando avisos de parches",
+    "object": "avisos",
+    "search": "Buscar avisos por paquete o versión",
     "loadFailed": "No se pudieron cargar los avisos de parches.",
-    "refreshFailed": "No se pudo actualizar la lista. Se muestra el último resultado.",
+    "sortNotHere": "Los recuentos se calculan para las filas de esta página, así que la lista no se puede ordenar por ellos.",
+    "filterNotHere": "Esta lista solo se puede limitar a un estado a la vez.",
+    "busy": "Espera a que termine el cambio en curso.",
     "unauthorized": "Los avisos de parches solo están disponibles para administradores de la plataforma.",
     "empty": "Aún no hay avisos.",
     "columns": {
@@ -1624,8 +1627,7 @@
       "state": "Estado",
       "partners": "Socios",
       "devices": "Dispositivos",
-      "expires": "Vence",
-      "actions": "Acciones"
+      "expires": "Vence"
     },
     "severity": {
       "removes_app": "Elimina la aplicación",

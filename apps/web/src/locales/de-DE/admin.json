@@ -1612,9 +1612,12 @@
     "title": "Patch-Hinweise",
     "description": "Versionen, die auf Geräten mehrerer Partner fehlschlagen. Kandidaten erscheinen hier zur Prüfung.",
     "note": "Kandidaten werden zur Prüfung berechnet und erst nach der Aktivierung durchgesetzt. Ein aktiver Hinweis wird jedem Partner angezeigt, der das Paket in seinem Bestand hat, bis er abläuft oder zurückgezogen wird.",
-    "loading": "Patch-Hinweise werden geladen",
+    "object": "Hinweise",
+    "search": "Hinweise nach Paket oder Version suchen",
     "loadFailed": "Die Patch-Hinweise konnten nicht geladen werden.",
-    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Das letzte Ergebnis wird angezeigt.",
+    "sortNotHere": "Die Anzahlen werden nur für die Zeilen dieser Seite ermittelt, daher lässt sich die Liste nicht danach sortieren.",
+    "filterNotHere": "Diese Liste lässt sich nur auf einen Status zugleich eingrenzen.",
+    "busy": "Warten Sie, bis die laufende Änderung abgeschlossen ist.",
     "unauthorized": "Patch-Hinweise sind nur für Plattformadministratoren verfügbar.",
     "empty": "Noch keine Hinweise.",
     "columns": {
@@ -1624,8 +1627,7 @@
       "state": "Status",
       "partners": "Partner",
       "devices": "Geräte",
-      "expires": "Läuft ab",
-      "actions": "Aktionen"
+      "expires": "Läuft ab"
     },
     "severity": {
       "removes_app": "Entfernt die App",

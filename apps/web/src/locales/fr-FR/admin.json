@@ -1612,9 +1612,12 @@
     "title": "Avis de correctifs",
     "description": "Versions qui échouent sur les appareils de plusieurs partenaires. Les candidats apparaissent ici pour examen.",
     "note": "Les candidats sont calculés pour examen et ne sont pas appliqués tant qu'ils ne sont pas activés. Un avis actif s'affiche chez tout partenaire ayant ce paquet dans son parc, jusqu'à son expiration ou son retrait.",
-    "loading": "Chargement des avis de correctifs",
+    "object": "avis",
+    "search": "Rechercher des avis par paquet ou version",
     "loadFailed": "Impossible de charger les avis de correctifs.",
-    "refreshFailed": "La liste n'a pas pu être actualisée. Dernier résultat affiché.",
+    "sortNotHere": "Les nombres sont calculés pour les lignes de cette page ; la liste ne peut donc pas être triée selon eux.",
+    "filterNotHere": "Cette liste ne peut être limitée qu’à un état à la fois.",
+    "busy": "Attendez la fin de la modification en cours.",
     "unauthorized": "Les avis de correctifs sont réservés aux administrateurs de la plateforme.",
     "empty": "Aucun avis pour le moment.",
     "columns": {
@@ -1624,8 +1627,7 @@
       "state": "État",
       "partners": "Partenaires",
       "devices": "Appareils",
-      "expires": "Expire",
-      "actions": "Actions"
+      "expires": "Expire"
     },
     "severity": {
       "removes_app": "Supprime l'application",

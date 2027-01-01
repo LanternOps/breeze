@@ -1612,9 +1612,12 @@
     "title": "Patch advisories",
     "description": "Versions that fail on devices across several partners. Candidates appear here for review.",
     "note": "Candidates are computed for review and are not enforced until activated. An active advisory shows to every partner that has the package in its fleet until it expires or is withdrawn.",
-    "loading": "Loading patch advisories",
+    "object": "advisories",
+    "search": "Search advisories by package or version",
     "loadFailed": "Patch advisories could not be loaded.",
-    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "sortNotHere": "The counts are worked out for the rows of this page, so the list cannot be sorted by them.",
+    "filterNotHere": "This list can be narrowed to one state at a time.",
+    "busy": "Wait until the running change is done.",
     "unauthorized": "Patch advisories are available to platform admins only.",
     "empty": "No advisories yet.",
     "columns": {
@@ -1624,8 +1627,7 @@
       "state": "State",
       "partners": "Partners",
       "devices": "Devices",
-      "expires": "Expires",
-      "actions": "Actions"
+      "expires": "Expires"
     },
     "severity": {
       "removes_app": "Removes the app",

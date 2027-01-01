@@ -1612,9 +1612,12 @@
     "title": "Yama bildirimleri",
     "description": "Birden çok iş ortağının cihazlarında başarısız olan sürümler. Adaylar incelenmek üzere burada görünür.",
     "note": "Adaylar inceleme için hesaplanır ve etkinleştirilene kadar uygulanmaz. Etkin bir bildirim, süresi dolana veya geri çekilene kadar paketi filosunda bulunan her iş ortağına gösterilir.",
-    "loading": "Yama bildirimleri yükleniyor",
+    "object": "bildirimler",
+    "search": "Bildirimleri pakete veya sürüme göre ara",
     "loadFailed": "Yama bildirimleri yüklenemedi.",
-    "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
+    "sortNotHere": "Sayılar yalnızca bu sayfadaki satırlar için hesaplanır, bu yüzden liste bunlara göre sıralanamaz.",
+    "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre daraltılabilir.",
+    "busy": "Süren değişikliğin bitmesini bekleyin.",
     "unauthorized": "Yama bildirimleri yalnızca platform yöneticilerine açıktır.",
     "empty": "Henüz bildirim yok.",
     "columns": {
@@ -1624,8 +1627,7 @@
       "state": "Durum",
       "partners": "İş ortakları",
       "devices": "Cihazlar",
-      "expires": "Bitiş",
-      "actions": "Eylemler"
+      "expires": "Bitiş"
     },
     "severity": {
       "removes_app": "Uygulamayı kaldırır",

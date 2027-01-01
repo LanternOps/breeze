@@ -284,6 +284,61 @@ describe('/admin/patch-advisories (#14135)', () => {
     expect((await admin.get('/admin/patch-advisories?state=bogus')).status).toBe(400);
   });
 
+  runDb('pages, order, search and total: every advisory once, and nobody else reads more than before', async () => {
+    const { partnerA, orgA, shared } = await seed();
+    // One moment for all of them: only the id tells their places apart.
+    const at = new Date(Date.now() - DAY);
+    const prefix = `Paged${randomUUID().slice(0, 6)}.`;
+    await getTestDb().insert(patchAdvisories).values(Array.from({ length: 7 }, (_, i) => ({
+      origin: 'instance' as const, source: 'winget' as const, packageId: `${prefix}App${i % 2}`, version: `1.${i + 5}.0`,
+      severity: 'removes_app' as const, state: 'candidate' as const, firstFlaggedAt: at, expiresAt: new Date(Date.now() + 30 * DAY),
+    })));
+    const admin = await caller({ partnerId: partnerA.id, platformAdmin: true });
+    type Body = { data: Array<{ id: string; packageId: string; version: string; state: string }>; pagination?: { total: number; limit: number; offset: number } };
+    const read = async (query: string) => {
+      const res = await admin.get(`/admin/patch-advisories${query}`);
+      if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+      return (await res.json()) as Body;
+    };
+
+    const whole = await read('');
+    expect(whole.pagination).toBeUndefined();
+    expect(whole.data).toHaveLength(13);
+
+    const walk = async (query: string) => {
+      const seen: string[] = [];
+      for (let offset = 0; offset < 13; offset += 3) {
+        const page = await read(`?limit=3&offset=${offset}${query}`);
+        expect(page.pagination).toEqual({ total: 13, limit: 3, offset });
+        seen.push(...page.data.map((row) => row.id));
+      }
+      return seen;
+    };
+    // Without an order the pages are the list of before, cut in pieces.
+    expect(await walk('')).toEqual(whole.data.map((row) => row.id));
+    for (const sort of ['package', 'version', 'severity', 'state', 'expires']) {
+      for (const order of ['asc', 'desc']) expect(new Set(await walk(`&sort=${sort}&order=${order}`)).size).toBe(13);
+    }
+
+    // Case does not matter, the total is of what was found, and a version is ordered by its numbers.
+    const found = await read(`?limit=3&search=${prefix.toUpperCase()}&sort=version&order=asc`);
+    expect(found.pagination!.total).toBe(7);
+    expect(found.data.map((row) => row.version)).toEqual(['1.5.0', '1.6.0', '1.7.0']);
+    expect((await read(`?limit=3&offset=4&search=${prefix}&sort=version`)).data.map((row) => row.version)).toEqual(['1.9.0', '1.10.0', '1.11.0']);
+    expect((await read(`?search=${prefix}&state=active`)).pagination!.total).toBe(0);
+    expect((await read('?search=%25')).pagination!.total).toBe(0);
+    expect((await read(`?search=${shared.packageId}&limit=1`)).pagination!.total).toBe(5);
+
+    const page = '/admin/patch-advisories?limit=3&offset=0&sort=package&search=a';
+    for (const c of [
+      await caller({ partnerId: partnerA.id }),
+      await caller({ partnerId: partnerA.id, orgAccess: 'selected', orgIds: [orgA.id] }),
+      await caller({ partnerId: partnerA.id, orgId: orgA.id }),
+    ]) expect((await c.get(page)).status).toBe(403);
+    expect((await app.request(`/api/v1${page}`)).status).toBe(401);
+    expect((await (await caller({ partnerId: partnerA.id, platformAdmin: true, mfa: false })).get(page)).status).toBe(200);
+  });
+
   runDb('activate a candidate and withdraw an active advisory, each audited', async () => {
     const { partnerA, ids, shared } = await seed();
     const admin = await caller({ partnerId: partnerA.id, platformAdmin: true });

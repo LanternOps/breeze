@@ -1612,9 +1612,12 @@
     "title": "Avisos de patches",
     "description": "Versões que falham em dispositivos de vários parceiros. Os candidatos aparecem aqui para revisão.",
     "note": "Os candidatos são calculados para revisão e não são aplicados até serem ativados. Um aviso ativo aparece para todo parceiro que tem o pacote na sua frota até expirar ou ser retirado.",
-    "loading": "Carregando avisos de patches",
+    "object": "avisos",
+    "search": "Buscar avisos por pacote ou versão",
     "loadFailed": "Não foi possível carregar os avisos de patches.",
-    "refreshFailed": "Não foi possível atualizar a lista. Mostrando o último resultado.",
+    "sortNotHere": "As contagens são calculadas para as linhas desta página, por isso a lista não pode ser ordenada por elas.",
+    "filterNotHere": "Esta lista só pode ser limitada a um estado por vez.",
+    "busy": "Aguarde o término da alteração em andamento.",
     "unauthorized": "Os avisos de patches estão disponíveis apenas para administradores da plataforma.",
     "empty": "Ainda não há avisos.",
     "columns": {
@@ -1624,8 +1627,7 @@
       "state": "Estado",
       "partners": "Parceiros",
       "devices": "Dispositivos",
-      "expires": "Expira",
-      "actions": "Ações"
+      "expires": "Expira"
     },
     "severity": {
       "removes_app": "Remove o aplicativo",
