@@ -309,7 +309,7 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
         priority: 'high',
         title,
         message,
-        link: '/patches',
+        link: '/patches#held-versions',
         metadata: {
           event: 'patch.version_held',
           partnerId,

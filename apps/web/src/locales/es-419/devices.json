@@ -2473,7 +2473,17 @@
       "decisionDeferredUntil": "Diferido hasta {{date}}",
       "decisionDeferredUntilTitle": "Alguien difirió este parche. Ninguna ejecución programada lo instala antes del {{date}}; después vuelven a contar las reglas del anillo de actualización.",
       "decisionDeferredNoDate": "Diferido hasta que alguien decida",
-      "decisionDeferredNoDateTitle": "Alguien difirió este parche sin fecha, así que las ejecuciones programadas lo omiten hasta que se apruebe o se rechace."
+      "decisionDeferredNoDateTitle": "Alguien difirió este parche sin fecha, así que las ejecuciones programadas lo omiten hasta que se apruebe o se rechace.",
+      "advisory": "Aviso de Breeze",
+      "advisoryUntil": "Aviso de Breeze hasta {{date}}",
+      "excludedAdvisoryTitle": "Breeze desaconseja esta versión, por lo que las instalaciones programadas la omiten hasta que el aviso venza o la versión se libere.",
+      "heldWhy": {
+        "removesApp": "Eliminó la aplicación en dispositivos",
+        "failsToInstall": "Falló la instalación en dispositivos",
+        "manual": "Retenida manualmente",
+        "advisoryRemovesApp": "Se informó que elimina la aplicación",
+        "advisoryFailsToInstall": "Se informó que falla al instalarse"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual.",
     "heldInstall": {
@@ -2486,8 +2496,11 @@
       "why": {
         "removesApp": "eliminó la aplicación en dispositivos",
         "failsToInstall": "falló su instalación en dispositivos",
-        "manual": "se retuvo manualmente"
-      }
+        "manual": "se retuvo manualmente",
+        "advisoryRemovesApp": "un aviso de Breeze informa que elimina la aplicación",
+        "advisoryFailsToInstall": "un aviso de Breeze informa que falla al instalarse"
+      },
+      "leftOut": "Estas se omiten porque el agente de este dispositivo es demasiado antiguo para comprobar sus versiones retenidas. Actualice el agente para instalarlas:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2909,6 +2922,11 @@
       "noReason": "El dispositivo no informó un motivo.",
       "running": "Desinstalando…",
       "succeeded": "Desinstalado"
+    },
+    "heldUpdate": {
+      "title": "¿Actualizar un paquete con una versión retenida?",
+      "confirm": "Actualizar de todos modos",
+      "question": "La actualización instala la versión que ofrece el gestor de paquetes, que puede ser una retenida. ¿Actualizar de todos modos en este dispositivo?"
     }
   },
   "deviceUserIdleStat": {

@@ -451,6 +451,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} facturas en borrador",
       "blockingDrafts_one": "{{count}} factura en borrador",
+      "blockingDraftsMore_one": "y {{count}} más",
+      "blockingDraftsMore_other": "y {{count}} más",
       "columns": {
         "contract": "Contrato",
         "organization": "Organización",

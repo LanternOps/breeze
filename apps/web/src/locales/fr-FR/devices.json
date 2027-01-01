@@ -2473,7 +2473,17 @@
       "decisionDeferredUntil": "Reporté jusqu'au {{date}}",
       "decisionDeferredUntilTitle": "Quelqu'un a reporté ce correctif. Aucune exécution planifiée ne l'installe avant le {{date}} ; ensuite, les règles de l'anneau de mise à jour s'appliquent de nouveau.",
       "decisionDeferredNoDate": "Reporté jusqu'à ce que quelqu'un décide",
-      "decisionDeferredNoDateTitle": "Quelqu'un a reporté ce correctif sans date : les exécutions planifiées l'ignorent jusqu'à ce qu'il soit approuvé ou refusé."
+      "decisionDeferredNoDateTitle": "Quelqu'un a reporté ce correctif sans date : les exécutions planifiées l'ignorent jusqu'à ce qu'il soit approuvé ou refusé.",
+      "advisory": "Avis Breeze",
+      "advisoryUntil": "Avis Breeze jusqu'au {{date}}",
+      "excludedAdvisoryTitle": "Breeze déconseille cette version : les installations planifiées l'ignorent jusqu'à l'expiration de l'avis ou à la levée de la suspension.",
+      "heldWhy": {
+        "removesApp": "A supprimé l'application sur des appareils",
+        "failsToInstall": "Échec de l'installation sur des appareils",
+        "manual": "Suspendue manuellement",
+        "advisoryRemovesApp": "Signalée comme supprimant l'application",
+        "advisoryFailsToInstall": "Signalée comme échouant à l'installation"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} est géré par l'anneau de mise à jour {{ring}} et s'installe lors de la prochaine exécution planifiée des correctifs. L'installer maintenant nécessite une approbation manuelle.",
     "heldInstall": {
@@ -2486,8 +2496,11 @@
       "why": {
         "removesApp": "elle a supprimé l'application sur des appareils",
         "failsToInstall": "son installation a échoué sur des appareils",
-        "manual": "elle a été suspendue manuellement"
-      }
+        "manual": "elle a été suspendue manuellement",
+        "advisoryRemovesApp": "un avis Breeze signale qu'elle supprime l'application",
+        "advisoryFailsToInstall": "un avis Breeze signale que son installation échoue"
+      },
+      "leftOut": "Les éléments suivants sont exclus, car l'agent de cet appareil est trop ancien pour vérifier leurs versions suspendues. Mettez l'agent à jour pour les installer :"
     }
   },
   "devicePerformanceGraphs": {
@@ -2909,6 +2922,11 @@
       "noReason": "L'appareil n'a signalé aucun motif.",
       "running": "Désinstallation en cours…",
       "succeeded": "Désinstallé"
+    },
+    "heldUpdate": {
+      "title": "Mettre à jour un paquet dont une version est suspendue ?",
+      "confirm": "Mettre à jour quand même",
+      "question": "La mise à jour installe la version proposée par le gestionnaire de paquets, qui peut être une version suspendue. Mettre à jour quand même sur cet appareil ?"
     }
   },
   "deviceUserIdleStat": {
