@@ -88,11 +88,15 @@ The Outlook add-in has a second face. When the person signed in is one of *your*
 
 On an open received message, the pane shows, top to bottom:
 
-- **Context card** -- the customer organization resolved from the sender (by email domain, or an exact contact match), with a one-line summary of sites, devices, and open tickets. If nothing matched, an organization search box lets the technician pick one. If several contacts share the address, it asks which one -- nothing is guessed.
-- **Ticket list** -- the ticket already linked to this email thread if there is one, plus recent open tickets for that organization, flagged when the ticket's requester is this sender.
+- **Context card** -- the customer organization resolved from the sender (by email domain, or an exact contact match), with a one-line summary of sites, devices, and open tickets. **Change** beside the name opens the organization search when the match is wrong; if nothing matched, the search is open from the start. If several contacts share the address, it asks which one and marks the choice. If there is exactly one, it is chosen and named. The contact becomes the requester of a new ticket.
+- **Ticket list** -- the ticket this email is on and the ticket matched to its thread, then the sections **Open** and **Recent** for that organization. A ticket whose requester is this sender says **From this sender**, and the chosen ticket is marked. Tickets are looked up only for the organization Breeze matched. For one picked by hand the pane says that its tickets were not looked up, so check in Breeze before creating a new one.
 - **Link email to ticket** -- attach the message to a ticket as either a **public comment** (the customer's own words, visible to them) or an **internal note**.
-- **Create ticket from this email** -- subject and description are prefilled from the email immediately and then improved by an AI draft. Choose whether the requester is the raw sender, an existing portal contact, or a new contact.
-- **Time tracking** -- start or stop the technician's timer against the selected ticket, or log time manually with a description and an optional billable flag.
+- **Create ticket from this email** -- subject and description are prefilled from the email immediately. An AI summary is then placed above the email's text, never in its place, and never over something the technician has typed. The requester is the chosen contact, only the address, or a new contact. A contact without a portal login cannot be the requester directly; the form says so.
+- **Time tracking** -- start or stop the technician's timer against the selected ticket, or log time manually with a description and, if needed, **Billable** or **Not billable** in place of the default.
+
+The result of each step stays at the top of the pane, for example "Ticket T-1042 created." or "30 minutes logged on T-1042, billable.", and the ticket stays chosen for the next step. When no answer arrives from Breeze, the pane says that the outcome is not known. Look at the ticket list before trying again.
+
+A half-written ticket or time entry is kept for its email while the pane is open. Go to another message and back, and it is there again, marked **Draft restored**. Closing the pane discards it; nothing is stored on the computer.
 
 ### Setting it up
 
@@ -117,6 +121,7 @@ Manage the links at **Settings → Outlook Add-in Bindings**. The list shows eac
 - **One ticket per email message.** Linking the same message again returns the ticket it already created; a message attached to a different ticket reports the conflict rather than duplicating.
 - **A closed ticket cannot be appended to.** The pane offers a linked follow-up instead, which must stay in the same organization.
 - **The technician's own permissions still apply.** No ticket-write access means no create or link; no time-entry access hides the time widget; organization and site restrictions are unchanged.
+- **Very long emails are cut.** A ticket description holds 100,000 characters and a linked comment slightly less. The form says so beforehand, and the text in the ticket says where the email was cut.
 - **The AI draft is optional.** It needs the partner's AI for Office entitlement, and it is skipped when a data-protection policy blocks the email content or the model is unavailable -- the form then falls back to a plain prefill from the subject and body. Ticket creation never waits on AI, and the AI never chooses the organization, contact, or ticket for you.
 - **Future replies only auto-attach if you have a connected ticket mailbox.** Linking from a technician's personal mailbox will not thread later replies, and the pane says so rather than letting you assume otherwise.
 - Compose mode and shared mailboxes are not supported yet, and older Outlook builds fall back to subject-and-sender matching with a banner.
