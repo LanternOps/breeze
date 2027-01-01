@@ -1,7 +1,7 @@
 import { cancelledCommandError } from './commandCancelMessage';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { findVariableTokens, isSoftwareFileType, variableToken } from '@breeze/shared';
-import { db, withDbTransactionIfHeld } from '../db';
+import { assertInTransaction, db, withDbTransaction, withDbTransactionIfHeld } from '../db';
 import {
   deploymentResults,
   devices,
@@ -27,11 +27,15 @@ import { loadTenantVariableScope, resolveForOrg } from './tenantVariableResoluti
 import { getPresignedUrl, isS3Configured, isS3NotFound } from './s3Storage';
 import { deliveryTtlMs } from './commandOfflinePolicy';
 import { dispatchDeviceCommand } from './dispatchDeviceCommand';
+import { TrustDeniedError } from './partnerTrust.commands';
 import { TenantInactiveCommandRefusedError } from './tenantWorkEligibility';
+import { ParkedDeviceCommandRefusedError } from './unassignedPool/deliveryEligibility';
 import {
   buildRestorePointRequest,
   discardRestorePointRequest,
   linkRestorePointCommand,
+  recordRestorePointRequest,
+  resolveRestorePointRequest,
   restorePointPayloadField,
 } from './restorePointRequest';
 import {
@@ -207,6 +211,18 @@ function installRefusalCode(err: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Whether Breeze refused the install, by a rule that gives the same answer at
+ * the next try. The last three are thrown by the command queue, which asks the
+ * rules of the seam again. Anything else is an error: nobody decided anything.
+ */
+function isInstallRefusal(err: unknown): boolean {
+  return err instanceof SoftwareInstallDispatchRefusedError
+    || err instanceof TenantInactiveCommandRefusedError
+    || err instanceof ParkedDeviceCommandRefusedError
+    || err instanceof TrustDeniedError;
+}
+
 export async function dispatchSoftwareInstallToDevice(
   deploymentId: string,
   device: { id: string; agentId: string },
@@ -288,16 +304,28 @@ async function dispatchSoftwareInstallWithRestorePoint(
   payload: AgentCommand['payload'] & { softwareName?: unknown },
   createdBy: string | null | undefined,
   retryCount: number,
-  options: { deferDelivery?: boolean; deliverBy?: Date },
+  options: { deferDelivery?: boolean; deliverBy?: Date; inCallersTransaction?: boolean },
 ): Promise<SoftwareInstallDispatchOutcome> {
-  const restorePoint = await buildRestorePointRequest({
+  const { inCallersTransaction, ...dispatchOptions } = options;
+  const request = {
     deviceId: device.id,
     orgId,
     osType: device.osType,
-    trigger: 'software_install',
+    trigger: 'software_install' as const,
     label: `install ${typeof payload.softwareName === 'string' ? payload.softwareName : 'software'}`,
     softwareDeploymentId: deploymentId,
-  });
+  };
+  if (inCallersTransaction) {
+    // The ledger row is written beside the command, so one rollback undoes both,
+    // and no second connection waits for a lock that this transaction holds.
+    const block = await resolveRestorePointRequest(request);
+    const queued = await dispatchSoftwareInstallToDevice(
+      deploymentId, device, { ...payload, ...restorePointPayloadField(block) }, createdBy, retryCount, dispatchOptions,
+    );
+    await recordRestorePointRequest(block, { ...request, deviceCommandId: queued.deviceCommandId });
+    return queued;
+  }
+  const restorePoint = await buildRestorePointRequest(request);
   let dispatch: SoftwareInstallDispatchOutcome;
   try {
     dispatch = await dispatchSoftwareInstallToDevice(
@@ -306,7 +334,7 @@ async function dispatchSoftwareInstallWithRestorePoint(
       { ...payload, ...restorePointPayloadField(restorePoint) },
       createdBy,
       retryCount,
-      options,
+      dispatchOptions,
     );
   } catch (err) {
     // Only a refusal means nothing was sent. Any other throw can come after the
@@ -415,6 +443,18 @@ export interface BuildAndDispatchSoftwareInstallsInput {
    * length. With it a device that it leaves out fails (`deadlineOf`).
    */
   deliverByForDevice?: Record<string, Date>;
+  /**
+   * What an error at one device does, one that is not a refusal. `fail`, when
+   * absent: its row is failed with the message. `return_to_caller`: each device
+   * runs in a savepoint; the error undoes its command, its restore point and
+   * every change of its row, the next device goes on, and the caller finds it in
+   * `deviceFailures`. A refusal is written in both.
+   *
+   * `return_to_caller` needs a transaction that the caller holds, and
+   * `deferDelivery`: a push cannot be undone. Failures before the devices are
+   * written only for the devices of the call.
+   */
+  onDeviceError?: 'fail' | 'return_to_caller';
   /** Exact rows created/claimed for this fan-out, keyed by device id. */
   deploymentResultIdsByDevice?: ReadonlyMap<string, string>;
   /** #7187 — see `CreateSoftwareDeploymentInput.deferDelivery`. */
@@ -425,7 +465,10 @@ export interface SoftwareInstallFanoutResult {
   status: 'pending' | 'failed';
   message?: string;
   dispatchedDeviceIds: string[];
+  /** With `return_to_caller` a device that came back with an error has no entry here: its row did not change. */
   deviceResults: SoftwareInstallFanoutDeviceResult[];
+  /** Only with `onDeviceError: 'return_to_caller'`: every device of the call that got no command, in the order of the call. */
+  deviceFailures?: SoftwareInstallDeviceFailure[];
   /**
    * #7187 — present only for a `deferDelivery` fan-out that queued at least one
    * command for a live agent. Pushes those commands (their `deviceResults`
@@ -434,6 +477,48 @@ export interface SoftwareInstallFanoutResult {
    * rejects: a command that fails to push stays queued for the heartbeat.
    */
   deliver?: () => Promise<SoftwareInstallDeliveryReport>;
+}
+
+export interface SoftwareInstallDeviceFailure {
+  deviceId: string;
+  /** `refusal`: the row has ended with the reason. `error`: nothing was written for the device. */
+  kind: 'refusal' | 'error';
+}
+
+/**
+ * Runs the work of one device. With `return_to_caller` in a savepoint of its
+ * own: an error is logged and noted in `erroredDeviceIds`, and the answer is
+ * null. Call it for one device after the other (`withDbTransaction`).
+ */
+async function runForDevice(
+  input: BuildAndDispatchSoftwareInstallsInput,
+  deviceId: string,
+  erroredDeviceIds: Set<string>,
+  work: () => Promise<SoftwareInstallDispatchOutcome | null>,
+): Promise<SoftwareInstallDispatchOutcome | null> {
+  if (input.onDeviceError !== 'return_to_caller') return work();
+  try {
+    return await withDbTransaction(work);
+  } catch (err) {
+    console.error(`[software-deploy] device ${deviceId} in deployment ${input.deploymentId} goes back to the caller:`, err);
+    erroredDeviceIds.add(deviceId);
+    return null;
+  }
+}
+
+/** A device that got no command either came back with an error or was refused: every path that skips one writes its reason. */
+function deviceFailures(
+  input: BuildAndDispatchSoftwareInstallsInput,
+  fanoutDeviceIds: string[],
+  dispatchedDeviceIds: string[] = [],
+  erroredDeviceIds: ReadonlySet<string> = new Set(),
+): Pick<SoftwareInstallFanoutResult, 'deviceFailures'> {
+  if (input.onDeviceError !== 'return_to_caller') return {};
+  const dispatched = new Set(dispatchedDeviceIds);
+  return {
+    deviceFailures: [...new Set(fanoutDeviceIds)].filter((deviceId) => !dispatched.has(deviceId))
+      .map((deviceId) => ({ deviceId, kind: erroredDeviceIds.has(deviceId) ? 'error' : 'refusal' })),
+  };
 }
 
 /** Never the standard length for a device that `deliverByForDevice` leaves out: that install could start days after its window. */
@@ -590,6 +675,7 @@ async function dispatchManagerInstalls(
   const { deploymentId, orgId, catalogItem, options, createdBy, markDispatched, deviceRetryCounts } = input;
   const versionMode = input.versionMode ?? 'latest';
   const forceReinstall = options?.forceReinstall === true;
+  const returnErrors = input.onDeviceError === 'return_to_caller';
 
   const targetDevices = await db
     .select({
@@ -623,7 +709,9 @@ async function dispatchManagerInstalls(
     }
   }
   let osMismatchCount = 0;
-  for (const device of targetDevices) {
+  const erroredDeviceIds = new Set<string>();
+  /** Queues the install of one device, or writes why it gets none and answers null. */
+  const startDevice = async (device: (typeof targetDevices)[number]): Promise<SoftwareInstallDispatchOutcome | null> => {
     if (device.osType !== installMethod.platform) {
       await db
         .update(deploymentResults)
@@ -647,7 +735,7 @@ async function dispatchManagerInstalls(
         `${NO_INSTALL_METHOD_FOR_OS} (${device.osType})`,
       );
       if (result) deviceResults.push(result);
-      continue;
+      return null;
     }
 
     const retryCount = deviceRetryCounts?.[device.id] ?? 0;
@@ -673,8 +761,10 @@ async function dispatchManagerInstalls(
       dispatch = await dispatchSoftwareInstallWithRestorePoint(deploymentId, orgId, device, payload, createdBy, retryCount, {
         deferDelivery: input.deferDelivery,
         ...deadlineOf(input, device.id),
+        inCallersTransaction: returnErrors,
       });
     } catch (err) {
+      if (returnErrors && !isInstallRefusal(err)) throw err;
       const errorMessage = err instanceof Error ? err.message : 'Failed to dispatch software install';
       console.error(`[software-deploy] dispatch failed for device ${device.id} in deployment ${deploymentId}:`, err);
       await db
@@ -688,8 +778,14 @@ async function dispatchManagerInstalls(
         );
       const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage, installRefusalCode(err));
       if (failedResult) deviceResults.push(failedResult);
-      continue;
+      return null;
     }
+    return dispatch;
+  };
+  for (const device of targetDevices) {
+    // Noted only once the device's savepoint is released: until then it can be undone.
+    const dispatch = await runForDevice(input, device.id, erroredDeviceIds, () => startDevice(device));
+    if (!dispatch) continue;
     dispatchedDeviceIds.push(device.id);
     if (dispatch.deliver) pendingDeliveries.push({ deviceId: device.id, deliver: dispatch.deliver });
     const result = fanoutDeviceResult(
@@ -701,7 +797,8 @@ async function dispatchManagerInstalls(
     if (result) deviceResults.push(result);
   }
 
-  if (dispatchedDeviceIds.length === 0 && (osMismatchCount > 0 || missingDeviceCount > 0)) {
+  const failures = deviceFailures(input, fanoutDeviceIds, dispatchedDeviceIds, erroredDeviceIds);
+  if (dispatchedDeviceIds.length === 0 && erroredDeviceIds.size === 0 && (osMismatchCount > 0 || missingDeviceCount > 0)) {
     return {
       status: 'failed',
       message:
@@ -710,9 +807,10 @@ async function dispatchManagerInstalls(
           : 'No target device is still available',
       dispatchedDeviceIds: [],
       deviceResults,
+      ...failures,
     };
   }
-  return { status: 'pending', dispatchedDeviceIds, deviceResults, ...deferredFanoutDelivery(pendingDeliveries) };
+  return { status: 'pending', dispatchedDeviceIds, deviceResults, ...failures, ...deferredFanoutDelivery(pendingDeliveries) };
 }
 
 export async function buildAndDispatchSoftwareInstalls(
@@ -720,19 +818,27 @@ export async function buildAndDispatchSoftwareInstalls(
 ): Promise<SoftwareInstallFanoutResult> {
   const { deploymentId, orgId, versionRecord, installMethod, catalogItem, deviceIds, options, createdBy, markDispatched, scopeToDeviceIds, deviceRetryCounts } = input;
 
-  // WHERE clause for the deployment-wide failure pre-writes below. Scoped to
-  // the retried subset when scopeToDeviceIds is set (retry path); otherwise
-  // the whole deployment, byte-for-byte the pre-existing behavior.
-  const failurePreWriteScope = scopeToDeviceIds
-    ? and(
-        eq(deploymentResults.deploymentId, deploymentId),
-        inArray(deploymentResults.deviceId, scopeToDeviceIds),
-      )
-    : eq(deploymentResults.deploymentId, deploymentId);
+  const returnErrors = input.onDeviceError === 'return_to_caller';
+  if (returnErrors) {
+    assertInTransaction("onDeviceError: 'return_to_caller'");
+    if (!input.deferDelivery) throw new Error("onDeviceError: 'return_to_caller' needs deferDelivery: a push cannot be undone");
+  }
 
   // Device ids the dispatch loop targets: intersection with the scope when set.
   const scopeSet = scopeToDeviceIds ? new Set(scopeToDeviceIds) : null;
   const fanoutDeviceIds = scopeSet ? deviceIds.filter((id) => scopeSet.has(id)) : deviceIds;
+
+  // WHERE clause for the deployment-wide failure pre-writes below. Scoped to
+  // the retried subset when scopeToDeviceIds is set (retry path); otherwise
+  // the whole deployment, byte-for-byte the pre-existing behavior. A caller that
+  // gets devices back is told about exactly the rows that are written here.
+  const failureDeviceIds = returnErrors ? fanoutDeviceIds : scopeToDeviceIds;
+  const failurePreWriteScope = failureDeviceIds
+    ? and(
+        eq(deploymentResults.deploymentId, deploymentId),
+        inArray(deploymentResults.deviceId, failureDeviceIds),
+      )
+    : eq(deploymentResults.deploymentId, deploymentId);
 
   // Package-manager deploys take a completely different (and much shorter)
   // path: no installer to presign, no checksum, no destination policy to
@@ -796,6 +902,7 @@ export async function buildAndDispatchSoftwareInstalls(
           const result = fanoutDeviceResult(input, deviceId, 'failed', null, resolved.error);
           return result ? [result] : [];
         }),
+        ...deviceFailures(input, fanoutDeviceIds),
       };
     }
     resolvedInstaller = resolved;
@@ -831,6 +938,7 @@ export async function buildAndDispatchSoftwareInstalls(
         );
         return result ? [result] : [];
       }),
+      ...deviceFailures(input, fanoutDeviceIds),
     };
   }
 
@@ -979,7 +1087,11 @@ export async function buildAndDispatchSoftwareInstalls(
     if (!pending) {
       pending = getEffectiveSoftwareDownloadPolicy(orgId, siteId ?? undefined).then((policy) => ({
         approvedPrivateOrigins: [...policy.approvedPrivateOrigins],
-      }));
+      }), (err: unknown) => {
+        // A failed read is not the answer for the next device of this site.
+        policyBySite.delete(key);
+        throw err;
+      });
       policyBySite.set(key, pending);
     }
     return pending;
@@ -1039,6 +1151,8 @@ export async function buildAndDispatchSoftwareInstalls(
           ),
         ));
     } catch (err) {
+      // The caller must not take a row that was not written for one that has ended.
+      if (returnErrors) throw err;
       console.error(
         `[software-deploy] could not record a gate failure for device ${deviceId} in deployment ${deploymentId}:`,
         err,
@@ -1048,7 +1162,9 @@ export async function buildAndDispatchSoftwareInstalls(
     const result = fanoutDeviceResult(input, deviceId, 'failed', null, errorMessage);
     if (result) deviceResults.push(result);
   };
-  for (const device of targetDevices) {
+  const erroredDeviceIds = new Set<string>();
+  /** Queues the install of one device, or writes why it gets none and answers null. */
+  const startDevice = async (device: (typeof targetDevices)[number]): Promise<SoftwareInstallDispatchOutcome | null> => {
     // #6958 agent gate at ENQUEUE: a version with enabled scripts, or a zip,
     // fails an agent too old to run them, and NO command is created. (The
     // same check repeats at claim, commandDelivery.ts, because the reported
@@ -1056,7 +1172,7 @@ export async function buildAndDispatchSoftwareInstalls(
     if (needsScriptAgent && !agentSupportsInstallScripts(device.agentVersion)) {
       await failDevice(device.id, agentUpdateRequiredInstallMessage());
       agentVersionFailureCount++;
-      continue;
+      return null;
     }
     // A script runs in the language of the version's one OS; a device on any
     // other OS would get the wrong interpreter, so it is failed, not sent.
@@ -1068,7 +1184,7 @@ export async function buildAndDispatchSoftwareInstalls(
           : `Install scripts on this version target ${scriptOs}; this device runs ${device.osType ?? 'an unknown OS'}`,
       );
       scriptOsFailureCount++;
-      continue;
+      return null;
     }
 
     // Resolve `{{...}}` variables against this device's org/site/device context.
@@ -1102,7 +1218,7 @@ export async function buildAndDispatchSoftwareInstalls(
         countVariableFailure(secretMessage);
         const result = fanoutDeviceResult(input, device.id, 'failed', null, secretMessage);
         if (result) deviceResults.push(result);
-        continue;
+        return null;
       }
       const ctx: InstallerVariableContext = {
         org: { id: orgId, name: orgName },
@@ -1132,7 +1248,7 @@ export async function buildAndDispatchSoftwareInstalls(
         countVariableFailure(unresolvedMessage);
         const result = fanoutDeviceResult(input, device.id, 'failed', null, unresolvedMessage);
         if (result) deviceResults.push(result);
-        continue;
+        return null;
       }
       // Substituting a non-null template yields a non-null string; the ?? keeps
       // the type as string (finalDownloadUrl is non-null past the guard above).
@@ -1164,7 +1280,7 @@ export async function buildAndDispatchSoftwareInstalls(
         // never fall through to a script with no interpreter.
         await failDevice(device.id, `Install scripts cannot run on ${device.osType ?? 'an unknown OS'}`);
         scriptOsFailureCount++;
-        continue;
+        return null;
       }
       const unresolved = [
         ...(pre && !pre.ok ? pre.unresolved : []),
@@ -1174,7 +1290,7 @@ export async function buildAndDispatchSoftwareInstalls(
         const unresolvedMessage = `Could not resolve installer variable(s): ${[...new Set(unresolved)].join(', ')}`;
         await failDevice(device.id, unresolvedMessage);
         countVariableFailure(unresolvedMessage);
-        continue;
+        return null;
       }
       preScriptPayload = pre && pre.ok ? pre.payload : null;
       postScriptPayload = post && post.ok ? post.payload : null;
@@ -1205,7 +1321,7 @@ export async function buildAndDispatchSoftwareInstalls(
       policyDenialReasons.add(decision.reason);
       const result = fanoutDeviceResult(input, device.id, 'failed', null, decision.reason);
       if (result) deviceResults.push(result);
-      continue;
+      return null;
     }
 
     // Attempt number for THIS dispatch — 0 unless the caller (the retry
@@ -1283,8 +1399,10 @@ export async function buildAndDispatchSoftwareInstalls(
       dispatch = await dispatchSoftwareInstallWithRestorePoint(deploymentId, orgId, device, payload, createdBy, retryCount, {
         deferDelivery: input.deferDelivery,
         ...deadlineOf(input, device.id),
+        inCallersTransaction: returnErrors,
       });
     } catch (err) {
+      if (returnErrors && !isInstallRefusal(err)) throw err;
       const errorMessage = err instanceof Error ? err.message : 'Failed to dispatch software install';
       console.error(`[software-deploy] dispatch failed for device ${device.id} in deployment ${deploymentId}:`, err);
       await db
@@ -1299,8 +1417,14 @@ export async function buildAndDispatchSoftwareInstalls(
       const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage, installRefusalCode(err));
       if (failedResult) deviceResults.push(failedResult);
       dispatchFailureCount++;
-      continue;
+      return null;
     }
+    return dispatch;
+  };
+  for (const device of targetDevices) {
+    // Noted only once the device's savepoint is released: until then it can be undone.
+    const dispatch = await runForDevice(input, device.id, erroredDeviceIds, () => startDevice(device));
+    if (!dispatch) continue;
     dispatchedDeviceIds.push(device.id);
     if (dispatch.deliver) pendingDeliveries.push({ deviceId: device.id, deliver: dispatch.deliver });
     const result = fanoutDeviceResult(
@@ -1316,8 +1440,9 @@ export async function buildAndDispatchSoftwareInstalls(
   // was denied by the destination policy, report failure — mirrors the
   // EDR/no-installer paths rather than reporting a false 'pending' success to
   // the caller.
+  const failures = deviceFailures(input, fanoutDeviceIds, dispatchedDeviceIds, erroredDeviceIds);
   if (
-    dispatchedDeviceIds.length === 0 &&
+    dispatchedDeviceIds.length === 0 && erroredDeviceIds.size === 0 &&
     (variableFailureCount > 0 || agentVersionFailureCount > 0 || scriptOsFailureCount > 0 ||
       policyDenialCount > 0 || missingDeviceCount > 0)
   ) {
@@ -1343,9 +1468,10 @@ export async function buildAndDispatchSoftwareInstalls(
             : 'No target device is still available',
       dispatchedDeviceIds: [],
       deviceResults,
+      ...failures,
     };
   }
-  return { status: 'pending', dispatchedDeviceIds, deviceResults, ...deferredFanoutDelivery(pendingDeliveries) };
+  return { status: 'pending', dispatchedDeviceIds, deviceResults, ...failures, ...deferredFanoutDelivery(pendingDeliveries) };
 }
 
 export async function createSoftwareDeployment(
