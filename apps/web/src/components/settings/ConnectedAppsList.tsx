@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { UserLink } from '../remote/UserLink';
 import { ListPager } from '../shared/list/ListPager';
 import { SortableTh } from '../shared/SortableTh';
 import { showToast } from '../shared/Toast';
@@ -10,7 +11,14 @@ import { useSortedPages } from './useSortedPages';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { resolvedFormattingLocale } from '@/lib/i18n/format';
 import type { McpPartnerClientToolListMode } from '@breeze/shared';
+
+interface AuthorizedPerson {
+  id: string;
+  name: string;
+  email: string;
+}
 
 interface ConnectedApp {
   client_id: string;
@@ -19,6 +27,59 @@ interface ConnectedApp {
   last_used_at: string | null;
   /** #12429: summary of this partner's active connections; null/absent = none to report. */
   mcp_tool_list_mode?: McpPartnerClientToolListMode;
+  /** The people with a living connection, by name; the server names 50 at most. Absent from an older server. */
+  authorized_by?: AuthorizedPerson[];
+  /** How many they are; not cut. */
+  authorized_by_count?: number;
+}
+
+/** The people of an app; null when the server did not say. */
+function peopleOf(app: ConnectedApp): { labels: { id: string; label: string }[]; count: number } | null {
+  if (!Array.isArray(app.authorized_by) || typeof app.authorized_by_count !== 'number') return null;
+  const people = app.authorized_by;
+  return {
+    count: app.authorized_by_count,
+    labels: people.map(({ id, name, email }) => ({
+      id,
+      // Two people of one name are told apart by their address.
+      label: !name ? email : people.some((other) => other.id !== id && other.name === name) ? `${name} (${email})` : name,
+    })),
+  };
+}
+
+/** How many people a cell names before "+N", and a question before it gives their number. */
+const NAMED_IN_CELL = 2;
+const NAMED_IN_QUESTION = 5;
+
+function AuthorizedBy({ app }: { app: ConnectedApp }) {
+  const { t } = useTranslation('settings');
+  const [open, setOpen] = useState(false);
+  const people = peopleOf(app);
+  if (!people) return null;
+  if (people.count === 0) return <span className="text-muted-foreground">{t('connectedAppsList.nobody')}</span>;
+  const shown = open ? people.labels : people.labels.slice(0, NAMED_IN_CELL);
+  const more = people.count - Math.min(people.labels.length, NAMED_IN_CELL);
+  const unnamed = people.count - people.labels.length;
+  return (
+    <div className="min-w-32 max-w-56">
+      <ul>
+        {shown.map(({ id, label }) => <li key={id} className="flex min-w-0"><UserLink id={id} name={label} /></li>)}
+      </ul>
+      {open && unnamed > 0 && <p className="text-muted-foreground">{t('connectedAppsList.peopleNotNamed', { count: unnamed })}</p>}
+      {more > 0 && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? undefined : t('connectedAppsList.showMorePeople', { count: more })}
+          onClick={() => setOpen(!open)}
+          data-testid={`connected-app-people-${app.client_id}`}
+          className="inline-flex min-h-6 items-center rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {open ? t('connectedAppsList.showFewerPeople') : `+${more}`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 type Status =
@@ -44,6 +105,7 @@ export default function ConnectedAppsList() {
     testId: 'connected-apps',
     valueOf: {
       app: (app) => app.client_name,
+      people: (app) => peopleOf(app)?.count,
       registered: (app) => Date.parse(app.created_at),
       used: (app) => app.last_used_at && Date.parse(app.last_used_at),
     },
@@ -92,14 +154,22 @@ export default function ConnectedAppsList() {
     if (!app) return;
     setRevoking(app.client_id);
     try {
-      await runAction({
+      await runAction<number | null>({
         request: () =>
           fetchWithAuth(`/settings/connected-apps/${encodeURIComponent(app.client_id)}`, {
             method: 'DELETE',
           }),
         errorFallback: t('connectedAppsList.revokeFailedGeneric'),
-        successMessage: t('connectedAppsList.revokeSuccess', { name: app.client_name }),
-        parseSuccess: () => null,
+        successMessage: (count) =>
+          count === null
+            ? t('connectedAppsList.revokeSuccess', { name: app.client_name })
+            : count === 0
+              ? t('connectedAppsList.revokeSuccessNobody', { name: app.client_name })
+              : t('connectedAppsList.revokeSuccessPeople', { name: app.client_name, count }),
+        parseSuccess: (body) => {
+          const count = (body as { affected_people?: unknown } | null)?.affected_people;
+          return typeof count === 'number' ? count : null;
+        },
       });
       setRevokeTarget(null);
       setStatus((current) =>
@@ -128,6 +198,20 @@ export default function ConnectedAppsList() {
       case 'mixed': return t('connectedAppsList.toolListMixed');
       default: return null;
     }
+  };
+
+  /** Who loses what: by name while they are few and all named, else by number. */
+  const revokeQuestion = (app: ConnectedApp): string => {
+    const name = app.client_name;
+    const people = peopleOf(app);
+    if (!people) return t('connectedAppsList.revokeConfirm', { name });
+    if (people.count === 0) return t('connectedAppsList.revokeConfirmNobody', { name });
+    if (people.count > NAMED_IN_QUESTION || people.labels.length < people.count) {
+      return t('connectedAppsList.revokeConfirmCount', { name, count: people.count });
+    }
+    const names = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' })
+      .format(people.labels.map(({ label }) => label));
+    return t('connectedAppsList.revokeConfirmPeople', { name, people: names, count: people.count });
   };
 
   if (status.kind === 'loading') {
@@ -169,6 +253,8 @@ export default function ConnectedAppsList() {
     );
   }
 
+  const namesPeople = status.apps.some((app) => peopleOf(app) !== null);
+
   return (
     <>
     {status.error && <div className="mb-4">{failure(status.error)}</div>}
@@ -178,6 +264,7 @@ export default function ConnectedAppsList() {
         <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
           <tr>
             <SortableTh {...list.column('app', t('connectedAppsList.app'))} className="px-4 py-2.5" />
+            {namesPeople && <SortableTh {...list.column('people', t('connectedAppsList.authorizedBy'))} className="px-4 py-2.5" />}
             <SortableTh {...list.column('registered', t('connectedAppsList.registered'))} className="px-4 py-2.5" />
             <SortableTh {...list.column('used', t('connectedAppsList.lastUsed'))} className="px-4 py-2.5" />
             <th className="sticky right-0 bg-muted px-4 py-2.5 text-right font-medium">
@@ -204,6 +291,7 @@ export default function ConnectedAppsList() {
                     </span>
                   )}
                 </td>
+                {namesPeople && <td className="px-4 py-3"><AuthorizedBy app={app} /></td>}
                 <td className="px-4 py-3 text-muted-foreground">{formatDateTime(app.created_at)}</td>
                 <td className="px-4 py-3 text-muted-foreground">{app.last_used_at ? formatDateTime(app.last_used_at) : t('connectedAppsList.never')}</td>
                 <td className="sticky right-0 bg-card px-4 py-3 text-right">
@@ -229,7 +317,7 @@ export default function ConnectedAppsList() {
       onClose={() => setRevokeTarget(null)}
       onConfirm={confirmRevoke}
       title={t('connectedAppsList.revokeTitle')}
-      message={t('connectedAppsList.revokeConfirm', { name: revokeTarget?.client_name })}
+      message={revokeTarget && revokeQuestion(revokeTarget)}
       confirmLabel={t('connectedAppsList.revoke')}
       variant="destructive"
       isLoading={revoking !== null}
