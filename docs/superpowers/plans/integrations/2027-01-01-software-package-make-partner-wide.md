@@ -12,21 +12,18 @@ confirmation, and is blocked when a partner-wide package has the same name.
 
 Out of scope: partner-wide back to one organization.
 
-## Open question (needs an answer before code)
+## Decision: organization-scope users
 
-**The original organization's own users would lose the package.** Organization-scope
-sessions do not list custom partner-wide packages (`nullOrgCatalogBranches` in
-`services/softwareCatalogOps.ts`), and the `software_versions` read policies give
-them no access to those versions. Today they see it because their org owns it.
-Their deployment rows keep their `org_id`, but retry reads the version in the
-request context and would likely answer not found.
+**The original organization's own users lose the package, and the confirmation
+says so.** Organization-scope sessions do not list custom partner-wide packages
+(`nullOrgCatalogBranches` in `services/softwareCatalogOps.ts`), and the
+`software_versions` read policies give them no access to those versions. A
+converted package therefore behaves like one created partner-wide. Their
+deployment rows keep their `org_id`, but retry reads the version in the request
+context and would likely answer not found.
 
-- A. Accept it and say so in the confirmation (smallest; same as packages created
-  partner-wide).
-- B. First let organization sessions read their partner's custom packages (an RLS
-  and list change, larger than this feature).
-
-Proposed: A.
+Letting organization sessions read their partner's custom packages is an RLS and
+list change larger than this feature, so it is not part of it.
 
 ## API
 
@@ -84,13 +81,13 @@ organization-scope user.
 A **Make partner-wide** button beside Edit in the package details, shown only for
 organization-owned custom packages to users who can manage partner-wide items. The
 confirmation says all organizations will be able to use it, that it cannot be
-undone from the dashboard, and (option A) that the organization's own users will
+undone from the dashboard, and that the organization's own users will
 no longer see it. Send it through `runAction`.
 
 ## Tests
 
 - Route: each refusal in the table, the permission gates, the audit entry.
 - Integration (real RLS): the owner changes; another organization of the partner can
-  deploy; another partner sees nothing; an organization-scope session behaves as
-  decided above; old deployments still list and dispatch.
+  deploy; another partner sees nothing; an organization-scope session no longer lists
+  the package; old deployments still list and dispatch.
 - Web: button visibility and confirmation.
