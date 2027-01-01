@@ -118,6 +118,21 @@ describe('a step of a DR run is sent once', () => {
     expect(await run(id)).toMatchObject({ status: 'running' });
   });
 
+  // The page shows a stopped run by its stored results: a device that was sent its restore was under way.
+  dbCase('stores every device it sent as running, so a run stopped right after it does not read as never begun', async () => {
+    const { id, groups } = await seedRun({}, 2);
+    await turn(id);
+    await getTestDb().update(drExecutions).set({ status: 'aborted', completedAt: new Date() }).where(eq(drExecutions.id, id));
+    await withSystemDbAccessContext(async () => cancelWaitingDrWork(await run(id), randomUUID()));
+    await turn(id);
+    const { groupResults } = (await run(id)).results as { groupResults: Array<{ groupId: string; status: string; devices: Array<{ id: string; status: string }> }> };
+    expect(groupResults.map(({ groupId, status, devices: list }) => ({ groupId, status, devices: list.map((device) => device.status) }))).toEqual([
+      { groupId: groups[0]!.id, status: 'running', devices: ['running', 'running'] },
+      { groupId: groups[1]!.id, status: 'pending', devices: ['pending', 'pending'] },
+    ]);
+    expect(await perDevice(id)).toEqual([1, 1]);
+  });
+
   dbCase('a worker that dies before its transaction ends leaves nothing, and the next turn sends once', async () => {
     const { id } = await seedRun();
     await expect(withSystemDbAccessContext(async () => {

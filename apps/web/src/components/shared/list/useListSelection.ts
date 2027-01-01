@@ -24,6 +24,17 @@ export interface UseListSelectionArgs<Row> {
   presentIds?: ReadonlySet<string>;
 }
 
+/** Rows an action was carried out on, to be unticked. */
+export interface SettledRows<Q> {
+  rowIds: readonly string[];
+  /**
+   * The "all matching" selection the action ran on, by the query object its
+   * targets carried. `whole`: nothing of it was refused, so it is cleared;
+   * otherwise only `rowIds` leave it. Any other selection made since stays.
+   */
+  matching?: { query: Q; whole: boolean };
+}
+
 export type PageSelectionState = 'none' | 'some' | 'all';
 
 export interface ListSelectionApi<Row, Q> {
@@ -40,6 +51,8 @@ export interface ListSelectionApi<Row, Q> {
    * "all matching" selection is left as it is.
    */
   untickRows(rows: readonly Row[]): void;
+  /** Unticks what an action was carried out on, on whatever page it is; every other tick stays. */
+  settle(done: SettledRows<Q>): void;
   /** `query` is the effective server query at the moment the user chose it. */
   selectAllMatching(query: Q, total: number): void;
   clear(): void;
@@ -212,6 +225,23 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     [commit, getRowId],
   );
 
+  const settle = useCallback(
+    ({ rowIds, matching }: SettledRows<Q>) => {
+      const current = stateRef.current;
+      if (current.mode === 'matching') {
+        if (current.query !== matching?.query) return;
+        commit(matching.whole ? emptyIds() : { ...current, excluded: new Set([...current.excluded, ...rowIds]) });
+        return;
+      }
+      if (!rowIds.some((id) => current.rows.has(id))) return;
+      const next = new Map(current.rows);
+      for (const id of rowIds) next.delete(id);
+      if (anchorRef.current !== null && !next.has(anchorRef.current)) anchorRef.current = null;
+      commit({ mode: 'ids', rows: next });
+    },
+    [commit],
+  );
+
   const selectAllMatching = useCallback(
     (query: Q, total: number) => {
       anchorRef.current = null;
@@ -253,6 +283,7 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     pageState,
     togglePage,
     untickRows,
+    settle,
     selectAllMatching,
     clear,
     tickedRows,

@@ -196,9 +196,10 @@ export interface DeviceListViewProps {
     /**
      * The filter "Open in Devices" carries when the preset's own field exists only
      * with a projection the Devices page does not read (a catalog equivalent).
-     * Null when the catalog has no equivalent: the list then offers no link.
+     * Null when the catalog has no equivalent: the list then offers no link. A
+     * function decides by the user's own filter, which the link carries as well.
      */
-    openInDevicesFilter?: FilterConditionGroup | null;
+    openInDevicesFilter?: FilterConditionGroup | null | ((userFilter: FilterConditionGroup | null) => FilterConditionGroup | null);
     /** Set by a page that can drop the filter: its chip then has a remove button. */
     onRemove?(): void;
   };
@@ -414,6 +415,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function seedLegacyPreferences(userId: string | undefined, listId: string): void {
   if (!userId || !LEGACY_LIST_IDS.has(listId) || typeof window === 'undefined') return;
+  // The account may hold newer ones: not before it was read (`seedWhenRead`).
+  if (useAuthStore.getState().preferencesUnread) return;
   const lists = (useAuthStore.getState().user?.preferences as { lists?: unknown } | undefined)?.lists;
   if (isRecord(lists) && lists[listId] !== undefined) return;
   const key = listPreferencesStorageKey(userId, listId);
@@ -524,11 +527,18 @@ export function DeviceListView(props: DeviceListViewProps) {
     seedLegacyPreferences(useAuthStore.getState().user?.id, listId);
     setReady(true);
     if (!legacyList) return undefined;
+    // An account read later: the store tells this before it renders the list with the answer.
+    const seedWhenRead = useAuthStore.subscribe((s, before) => {
+      if (before.preferencesUnread && !s.preferencesUnread) seedLegacyPreferences(s.user?.id, listId);
+    });
     // An old link can also be followed while the list is open. In the capture
     // phase, so the keys are the new ones when the list's own listener reads them.
     const adopt = () => adoptLegacyDeviceHash({ prefix: hashPrefix });
     window.addEventListener('hashchange', adopt, true);
-    return () => window.removeEventListener('hashchange', adopt, true);
+    return () => {
+      seedWhenRead();
+      window.removeEventListener('hashchange', adopt, true);
+    };
   }, [legacyList, listId, hashPrefix]);
 
   // The class the list shows, read from the URL the list writes.
@@ -787,6 +797,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     skipBitLockerSuspend: boolean;
   } | null>(null);
   const matchingSeq = useRef(0);
+  /** What is selected now, as the list last drew it. */
+  const selectionNow = useRef<ListToolbarApi['selection'] | null>(null);
   // A group decision is asked about the group on screen: it goes when the list moves to another.
   useEffect(() => setPendingMatching((prev) => (prev?.decision ? null : prev)), [review.selectionKey]);
   // Another organization, or other projection arguments: an answer still on its
@@ -832,6 +844,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (seq !== matchingSeq.current) return;
     const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
     if (decision === 'outdated' || listSet !== listSetSeq.current) return;
+    // Rows ticked or unticked meanwhile: these ids are of another selection, so it is resolved again.
+    const now = selectionNow.current;
+    if (now?.mode !== 'matching') return;
+    if ([...now.excluded].sort().join() !== [...excluded].sort().join()) {
+      await resolveMatchingRef.current(action, query, now.excluded);
+      return;
+    }
     let bitLockerBoxVisible = false;
     if (decision === null && isRestartAction(action.id)) {
       const osById = new Map<string, string | null>();
@@ -1133,12 +1152,18 @@ export function DeviceListView(props: DeviceListViewProps) {
   const devicesHref = (api: ListToolbarApi): string | null => {
     // While held, the link would open the preset without the user's filter.
     if (api.held || preset?.openInDevicesFilter === null || (ownFacts ? !facts.ownNamed : !preset)) return null;
-    const own = preset ? (preset.openInDevicesFilter ?? preset.filter) : null;
+    const named = preset?.openInDevicesFilter;
+    const own = typeof named === 'function' ? named(api.filter) : named ?? preset?.filter ?? null;
+    if (preset && own === null) return null;
     if (!facts.devicesPageTakes(own) || !facts.devicesPageTakes(api.filter)) return null;
     return openInDevicesHref(own, api.filter, api.search, includeDecommissioned, facts.ownNamed, fixedGroupIds ?? api.groupIds);
   };
 
-  const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
+  const toolbar = (api: ListToolbarApi) => {
+    selectionNow.current = api.selection;
+    return staticRows ? toolbarEnd : filterToolbar(api);
+  };
+  const filterToolbar = (api: ListToolbarApi) => (
     <>
       {onSelectionChange && <SelectionReport selection={api.selection} onChange={onSelectionChange} />}
       {showClassSegment && classCounts && !api.held && (

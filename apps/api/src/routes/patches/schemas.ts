@@ -75,6 +75,8 @@ export const catalogViewQueryShape = {
       return z.NEVER;
     }
   }).pipe(withFilterBounds(patchFilterGroupSchema)).optional(),
+  /** Only the patches that a device in the caller's scope still needs (#15179): those with an `outstandingDeviceCount`. */
+  needed: z.literal('true').optional(),
   sortBy: z.enum(PATCH_SORT_KEYS).optional(),
   sortDir: z.enum(['asc', 'desc']).optional(),
   /**

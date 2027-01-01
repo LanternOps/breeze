@@ -204,6 +204,27 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
   });
 
+  it.each([
+    ['none saved', { lists: {} }, 25],
+    ['newer ones', { lists: { devices: { v: 1, columns: [], pageSize: 100 } } }, 100],
+  ])('settings of the old list wait until the account was read: %s', async (_name, preferences, pageSize) => {
+    window.localStorage.setItem('breeze.devices.pageSize', '25');
+    useAuthStore.setState({ preferencesUnread: true });
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))); // the account does not answer yet
+    renderView({ context: { scope: 'all' } });
+    await act(async () => {});
+    expect(queries).toHaveLength(0);
+    expect(window.localStorage.getItem('breeze.list.u1.devices')).toBeNull();
+    await act(async () => {
+      useAuthStore.getState().updateUser({ preferences } as never);
+      useAuthStore.setState({ preferencesUnread: false });
+    });
+    vi.unstubAllGlobals();
+    expect(await findRow('host-1')).toBeInTheDocument();
+    expect(queries.map((q) => q.pageSize ?? (q as { limit?: number }).limit)).toEqual([pageSize]);
+  });
+
   it('tells the page when the list is a permission denial (#14049)', async () => {
     serve(() => ({ rows: [], total: 0 }));
     fetchMock.mockImplementation(async (url: string) =>

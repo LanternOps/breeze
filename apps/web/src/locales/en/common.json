@@ -711,23 +711,23 @@
     "reason": "Reason (optional)",
     "revoke": "Revoke",
     "revoked": "Revoked",
-    "revoking": "Revoking…",
+    "never": "Never",
     "errors": {
-      "network": "Network error. Please try again.",
-      "revokeNetwork": "Network error during revoke"
+      "revoke": "The access could not be revoked. Please try again."
     },
     "approval": {
       "title": "Test the approval flow",
-      "description": "Send a sandbox approval push to your own Breeze Mobile devices. Tapping the push will take over your phone with the approval screen for 60 seconds. Approving or denying does not run any real action — it's purely for testing.",
+      "description": "Send a test approval to your own Breeze Mobile phones. Tapping the notification opens the approval screen. Approving or denying does not run any real action: it's purely for testing.",
       "sendTitle": "Send a test approval to your phone",
-      "sendDescription": "We'll deliver a push within a few seconds. The approval expires automatically after 60 seconds if you don't act on it.",
+      "sendDescription": "We hand a notification to the push service. The approval expires on its own after a short time if you don't act on it.",
       "sending": "Sending…",
       "send": "Send test approval to my phone",
-      "sent": "Sent. Check your phone within a few seconds.",
-      "delivered": "Push delivered to {{sent}} of {{count}} registered devices. The approval expires in 60 seconds.",
-      "delivered_one": "Push delivered to {{sent}} of {{count}} registered device. The approval expires in 60 seconds.",
-      "delivered_other": "Push delivered to {{sent}} of {{count}} registered devices. The approval expires in 60 seconds.",
-      "noDevices": "We don't see a registered Breeze Mobile device on your account. Sign in to the app at least once, then try again.",
+      "sent": "Handed to the push service. Check your phone.",
+      "accepted": "The push service accepted {{sent}} of {{count}} notifications to your phones. The approval expires at {{time}}.",
+      "accepted_one": "The push service accepted the notification to your phone. The approval expires at {{time}}.",
+      "accepted_other": "The push service accepted {{sent}} of {{count}} notifications to your phones. The approval expires at {{time}}.",
+      "noDevices": "We found no phone that can receive notifications: no phone is signed in to Breeze Mobile, or notifications are switched off. The test approval is waiting: open the app before {{time}} to see it.",
+      "notPushed": "No push notification could be sent to your phones. Open the Breeze Mobile app before {{time}} to see the test approval.",
       "tip": "Tip: this page is safe to share with App Store reviewers. They can sign in with the provided test account, click the button, and verify the approval takeover end-to-end.",
       "errors": {
         "send": "We could not send a test approval. Please try again."
@@ -746,14 +746,17 @@
       "submitting": "Submitting…",
       "submit": "Request account deletion",
       "received": "Deletion request received",
+      "approved": "Deletion request approved",
+      "approvedDescription": "An administrator approved your request. It can no longer be cancelled, and your account is being deleted.",
       "processedByPrefix": "We've notified an administrator on your organization. Your account will be processed by",
       "reference": "Reference",
       "submitted": "Submitted",
       "processesBy": "Processes by",
       "cancelling": "Cancelling…",
       "cancelRequest": "Cancel deletion request",
+      "cancelled": "Your deletion request was cancelled.",
       "errors": {
-        "load": "Unable to load your account status. Please refresh.",
+        "load": "Unable to load your account status.",
         "submit": "We could not submit your request. Please try again.",
         "cancel": "We could not cancel your request. Please try again."
       }
@@ -763,12 +766,15 @@
       "description": "Phones and tablets you've paired with the Breeze mobile app. These devices can approve high-risk MCP requests on your behalf. Revoke any device you no longer use.",
       "empty": "No paired devices",
       "emptyDescription": "Install the Breeze mobile app and sign in to pair a device. Approvals will then surface on your phone.",
+      "loadFailed": "Your trusted devices could not be loaded",
       "thisDevice": "This device",
+      "unknownDevice": "Unknown device",
       "blocked": "Blocked",
       "platform": "Platform",
+      "appVersion": "app {{version}}",
       "lastActive": "Last active",
       "revokeElsewhere": "Revoke from another device",
-      "revokedToast": "Device revoked.",
+      "revokedToast": "{{device}} revoked.",
       "revokeTitle": "Revoke {{device}}?",
       "revokeDescription": "The device's push tokens are wiped immediately and any in-flight approvals will fail. To use the app again you'll need to re-pair from a sign-in.",
       "onlyDeviceTitle": "This is your only trusted device.",
@@ -781,6 +787,7 @@
       "description": "AI clients (Claude.ai, ChatGPT, Cursor, …) you've authorized to act on your behalf. Revoke access at any time — tokens stop working within 10 minutes.",
       "empty": "No connected apps",
       "emptyDescription": "When you authorize a Claude.ai chat, ChatGPT, Cursor, or any other MCP client, it will appear here so you can revoke it later.",
+      "loadFailed": "Your connected apps could not be loaded",
       "authorized": "Authorized",
       "lastUsed": "Last used",
       "lastDecision": "Last decision",
@@ -2619,6 +2626,7 @@
         },
         "errors": {
           "loadFailed": "Failed to load finding",
+          "runsFailed": "The latest remediation runs could not be read.",
           "lifecycleFailed": "Failed to update finding"
         },
         "resolutionReasons": {
@@ -2629,6 +2637,20 @@
           "log_correlation": "Log correlation",
           "device_reliability": "Device reliability"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Devices",
+        "metric": "Metric",
+        "pattern": "Pattern",
+        "highestScore": "Highest score",
+        "occurrences": "Occurrences",
+        "belowScore": "Listed below a score of",
+        "sampleOccurrences_one": "{{formatted}} occurrence",
+        "sampleOccurrences_other": "{{formatted}} occurrences",
+        "sampleScore": "score {{score}}",
+        "sampleObserved": "{{observed}} (usual {{usual}})",
+        "examples": "{{shown}} of {{total}} devices as examples",
+        "showRaw": "Show the raw evidence"
       },
       "FixPicker": {
         "title": "Remediate finding",
@@ -2685,6 +2707,7 @@
         "counts": "{{succeeded}} succeeded, {{failed}} failed, {{skipped}} skipped of {{targets}} targeted",
         "polling": "Refreshing while the run is active…",
         "targetsEmpty": "No devices on this run are visible to you.",
+        "wholeResult": "Show the whole result",
         "targetStatuses": {
           "pending": "Pending",
           "queued": "Queued",
@@ -3581,7 +3604,8 @@
       "locked": "This filter is part of the list and cannot be removed."
     },
     "preferences": {
-      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser.",
+      "accountUnread": "Your saved list settings could not be read. This change only applies until you leave the page."
     },
     "actionFailed": "The action could not be completed.",
     "bulkResult": {

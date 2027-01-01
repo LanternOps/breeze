@@ -1,3 +1,21 @@
 {
-  "lookedAt": "Fontes"
+  "lookedAt": "Fontes",
+  "breezeScans": "Verificações do Breeze",
+  "stale": "O Breeze leu {{source}} pela última vez em {{when}}. Podem faltar ameaças mais recentes.",
+  "neverRead": "O Breeze ainda não leu {{source}}. As ameaças dessa fonte podem faltar.",
+  "disconnected": "{{source}} está desconectado.",
+  "hidden_one": "{{formatted}} descoberta mais antiga não é exibida.",
+  "hidden_other": "{{formatted}} descobertas mais antigas não são exibidas.",
+  "show_one": "Mostrar.",
+  "show_other": "Mostrar.",
+  "siteLimited": "As ameaças sem dispositivo não são exibidas para você, porque você vê apenas alguns sites.",
+  "none": "Nenhuma ameaça aberta",
+  "noneShown": "Nenhuma ameaça aberta para mostrar",
+  "lookedAtList": "Fontes: {{sources}}.",
+  "partial": "O Breeze recebe apenas parte das ameaças de {{source}}.",
+  "connectionUnknown": "Você não pode ver se {{source}} está conectado.",
+  "syncUnknown": "Você não pode ver se o Breeze leu tudo de {{source}}.",
+  "notKnown": "Não se sabe quais fontes esta lista consultou, então podem faltar ameaças.",
+  "onlyBreeze": "Nenhuma outra fonte está conectada.",
+  "openIntegrations": "Abrir Integrações"
 }

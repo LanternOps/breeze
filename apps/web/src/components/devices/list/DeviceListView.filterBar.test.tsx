@@ -99,6 +99,50 @@ describe('a filter from a link', () => {
   });
 });
 
+describe('a number field chosen in the bar (#13119)', () => {
+  const choose = async () => {
+    open('');
+    await screen.findAllByText('host-1');
+    const asked = queries.length;
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId('filter-add-field-metrics.diskPercent'));
+    return asked;
+  };
+  const box = () => screen.getByTestId('value-number-input');
+  const apply = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply' }));
+
+  it.each([14, 0])('asks nothing until the number is typed, then once with %d', async (value) => {
+    const asked = await choose();
+    expect(box()).toHaveFocus();
+    expect(screen.getAllByText('host-1').length).toBeGreaterThan(0);
+    expect(hashFilter()).toBeNull();
+    fireEvent.change(box(), { target: { value: String(value) } });
+    await act(async () => {});
+    expect(queries).toHaveLength(asked);
+    apply();
+    const filter = and({ field: 'metrics.diskPercent', operator: 'equals', value });
+    await waitFor(() => expect(queries).toHaveLength(asked + 1));
+    expect(queries.at(-1)!.filter).toEqual(filter);
+    expect(hashFilter()).toEqual(filter);
+  });
+
+  it('Escape leaves the list as it was', async () => {
+    const asked = await choose();
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(screen.queryByTestId('filter-chip-metrics.diskPercent')).toBeNull();
+    await act(async () => {});
+    expect(queries).toHaveLength(asked);
+    expect(hashFilter()).toBeNull();
+  });
+
+  it('a link with 0 loads the list with 0', async () => {
+    const filter = and({ field: 'metrics.diskPercent', operator: 'lessThanOrEquals', value: 0 });
+    open(`#filters=${encodeListFilter(filter)}`);
+    await screen.findAllByText('host-1');
+    expect(queries[0]!.filter).toEqual(filter);
+  });
+});
+
 describe('a link with two conditions without a value', () => {
   const OS = { field: 'osVersion', operator: 'contains', value: '' } as const;
   const WEB = { ...BLANK, value: 'web' };

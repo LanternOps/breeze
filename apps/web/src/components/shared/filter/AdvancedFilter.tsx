@@ -8,6 +8,7 @@ import { defaultFilterValue } from '../../filters/defaultFilterValue';
 import { operatorLabel } from '../../filters/OperatorSelector';
 import { readDamagedFilter, type DamagedPart } from '../list/listFilterCodec';
 import { conditionIsReady } from './conditionIsReady';
+import { enterInValue } from '../../filters/enterKey';
 import { fieldsAt, type FieldLookup } from './fieldLookup';
 import { isGroup, refusals, rowRefusals } from './filterGroup';
 import type { ConditionEditorSlot, FilterSupports } from './types';
@@ -99,7 +100,8 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
   };
 
   return (
-    <div className="space-y-2" data-testid={testId}>
+    // A value applies as it is typed; Enter only must not submit a form around the filter.
+    <div className="space-y-2" data-testid={testId} onKeyDown={enterInValue}>
       {damaged && <DamagedNotice parts={damaged.parts} lookup={lookup} />}
       <ConditionGroup
         value={rows}

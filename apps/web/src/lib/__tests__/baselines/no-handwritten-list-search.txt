@@ -1,7 +1,6 @@
 components/admin/ThirdPartyCatalog.tsx
 components/ai-risk/RejectionDenialLog.tsx
 components/automations/AutomationList.tsx
-components/backup/MssqlDashboard.tsx
 components/backup/RecoveryBootstrapTab.tsx
 components/backup/SnapshotBrowser.tsx
 components/billing/InvoicesPage.tsx
@@ -9,7 +8,6 @@ components/billing/quotes/QuotesPage.tsx
 components/contracts/ContractsList.tsx
 components/devices/DeviceIpHistoryTab.tsx
 components/devices/DeviceNetworkConnections.tsx
-components/devices/DeviceSoftwareInventory.tsx
 components/integrations/AccountingMappingWorkbench.tsx
 components/integrations/HuntressIntegration.tsx
 components/integrations/Pax8Integration.tsx

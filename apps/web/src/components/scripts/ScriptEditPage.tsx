@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { History, Copy, Play, Trash2 } from 'lucide-react';
 import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './ScriptForm';
@@ -26,7 +26,7 @@ import { cloneScript } from '@/lib/api/scripts';
 import { usePermissions } from '@/lib/permissions';
 import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
-import { draftPrompt, takeScriptDraft } from '@/lib/scriptDraftHandoff';
+import { draftPrompt, takeScriptDraft, type ScriptDraftHandoff } from '@/lib/scriptDraftHandoff';
 import { useScriptAiStore } from '@/stores/scriptAiStore';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -90,13 +90,21 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
 
   const isNew = !scriptId;
-  // Read-once hand-off from a research draft request; new scripts only.
-  const [draft] = useState(() => (!scriptId ? takeScriptDraft() : null));
-  useEffect(() => {
-    if (!draft) return;
+  // Read-once hand-off from a research draft request; new scripts only. Only the
+  // browser has it, so the first render is the server's, without it: React keeps
+  // the server's classes while hydrating. It is taken after that render was
+  // committed, so a render React repeats or gives up cannot lose it, and the
+  // form shows it before the next paint.
+  const [draft, setDraft] = useState<ScriptDraftHandoff | null>(null);
+  useLayoutEffect(() => {
+    if (openedId) return;
+    const taken = takeScriptDraft();
+    // Nothing is no news: in development React runs this a second time.
+    if (!taken) return;
+    setDraft(taken);
     useScriptAiStore.getState().openPanel();
-    useScriptAiStore.getState().setDraftInput(draftPrompt(draft));
-  }, [draft]);
+    useScriptAiStore.getState().setDraftInput(draftPrompt(taken));
+  }, [openedId]);
   const jwt = useJwtClaims();
   const jwtScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
 
@@ -440,6 +448,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       {!isNew && scriptId && <ScriptProvenancePanel scriptId={scriptId} saves={saves} />}
 
       <ScriptForm
+        // The form takes its defaults when it mounts: a draft gets a form of its own.
+        key={draft ? 'draft' : 'form'}
         onSubmit={handleSubmit}
         onSaved={() => void navigateTo('/scripts')}
         onSavedWithMore={goOnWithCreated}

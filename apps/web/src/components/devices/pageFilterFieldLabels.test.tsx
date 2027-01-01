@@ -16,17 +16,29 @@ import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { hypervVmFilterFields } from '../backup/hypervVmFilter';
+import { instanceFilterFields } from '../backup/mssqlInstances';
+import { vaultFilterFields } from '../backup/vaultRows';
+import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
+import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
+import { adminAuditFilterFields } from '../security/AdminAuditPage';
+import { recommendationFilterFields } from '../security/recommendationFilter';
 import { ruleSetFilterFields } from '../security/detectionRules/ruleSetFilter';
 import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
+import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
+import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
+import { patchOperationFilterFields } from '../patches/patchHistory';
+import { patchJobResultFilterFields } from '../patches/patchJobResults';
+import { patchJobFilterFields } from '../patches/PatchJobsList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
 import { factFamilyLabel } from './facts';
 import { factFilterFields } from './facts/factRequest';
@@ -65,19 +77,39 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
+  instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
+  vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
+  policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
+  adminAuditFilterFields: { factory: adminAuditFilterFields, ns: 'security' },
+  recommendationFilterFields: { factory: recommendationFilterFields, ns: 'security' },
   securityFactFilterFields: { factory: securityFactFilterFields, ns: 'factsSecurity' },
   ruleSetFilterFields: { factory: ruleSetFilterFields, ns: 'security' },
   edrFilterFields: { factory: edrFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
+  findingFilterFields: { factory: findingFilterFields as Factory, ns: 'threatFilters' },
+  networkAssetFilterFields: {
+    factory: (t) => networkAssetFilterFields(t, {
+      organizations: [{ id: 'o1', name: 'Acme' }],
+      sites: [{ id: 's1', name: 'Lab', orgName: 'Acme' }],
+      profiles: [{ id: 'p1', name: 'Weekly scan', count: 2 }],
+      networks: [{ cidr: '192.0.2.0/24', orgName: 'Acme' }],
+    }, null),
+    ns: 'networkAssets',
+  },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
+  patchJobFilterFields: { factory: patchJobFilterFields, ns: 'patches' },
+  patchJobResultFilterFields: { factory: patchJobResultFilterFields, ns: 'patches' },
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
+  patchOperationFilterFields: { factory: patchOperationFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
@@ -89,14 +121,14 @@ const FIELD_HOOKS: Record<string, unknown> = { useDeviceFilterFields };
 
 /**
  * What a `<FilterBar>` in this source is given that cannot be checked here: its
- * fields must be a name, set from a listed factory (`useMemo(() => xFilterFields(t), …)`)
- * or a listed hook.
+ * fields must be a name, set from a listed factory (`useMemo(() => xFilterFields(t), …)`,
+ * which may take more than `t`) or a listed hook.
  */
 function uncheckedBarFields(source: string): string[] {
   return [...source.matchAll(/<FilterBar(?=\s)/g)].flatMap((m) => {
     const name = /\sfields=\{([^}]*)\}/.exec(source.slice(m.index))?.[1]!.trim() ?? 'no fields';
     if (!/^\w+$/.test(name)) return [name];
-    const set = new RegExp(`const ${name}(?::[^=]+)? = (?:useMemo(?:<[^(]*>)?\\(\\s*\\(\\)\\s*=>\\s*(\\w+)\\(t\\)|(\\w+)\\(\\))`).exec(source);
+    const set = new RegExp(`const ${name}(?::[^=]+)? = (?:useMemo(?:<[^(]*>)?\\(\\s*\\(\\)\\s*=>\\s*(\\w+)\\(t[,)]|(\\w+)\\(\\))`).exec(source);
     const known = set && ((set[1] && set[1] in FACTORIES) || (set[2] && set[2] in FIELD_HOOKS));
     return known ? [] : [name];
   });
@@ -206,6 +238,7 @@ describe('every page builds its filter fields from a listed factory', () => {
     ['inline fields', '<FilterBar state={s} fields={[{ key: "x", label: "x" }]} testId="b" />'],
     ['a list made on the page', 'const fields = [{ key: "x", label: "x" }];\n<FilterBar state={s}\n  fields={fields} />'],
     ['a factory that is not listed', 'const fields = useMemo(() => unlistedFilterFields(t), [t]);\n<FilterBar fields={fields} />'],
+    ['a factory that is not listed, with choices', 'const fields = useMemo(() => unlistedFilterFields(t, choices), [t]);\n<FilterBar fields={fields} />'],
     ['a hook that is not listed', 'const fields = useTicketFilterFields();\n<FilterBar fields={fields} />'],
   ])('refuses a bar with %s', (_case, source) => {
     expect(uncheckedBarFields(source)).toHaveLength(1);
@@ -213,6 +246,7 @@ describe('every page builds its filter fields from a listed factory', () => {
 
   it('takes a bar with a listed factory or hook', () => {
     expect(uncheckedBarFields('const fields = useMemo(() => patchFilterFields(t), [t]);\n<FilterBar state={s} fields={fields} />')).toEqual([]);
+    expect(uncheckedBarFields('const fields = useMemo(() => networkAssetFilterFields(t, choices, filter), [t]);\n<FilterBar state={s} fields={fields} />')).toEqual([]);
     expect(uncheckedBarFields('const fields = useDeviceFilterFields();\n<FilterBar state={s} fields={fields} />')).toEqual([]);
   });
 
@@ -293,6 +327,11 @@ describe('the Not reported filter reads as labels on every security page', () =>
   it('the security facts have the reported field, by its label', () => {
     const field = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
     expect(field).toMatchObject({ type: 'boolean', label: 'Security report' });
+  });
+
+  it.each(['adminAuditFilterFields'])('%s ends with the reported field, by its label', (name) => {
+    const field = build(FACTORIES[name]!).fields.at(-1)!;
+    expect(field).toMatchObject({ key: NOT_REPORTED_CONDITION.field, type: 'boolean', label: 'Security report received' });
   });
 
   it('the Not reported chip reads as the field\'s label and a yes/no value', () => {

@@ -35,7 +35,7 @@ let failing: string | null;
 let second: Promise<void> | null;
 let actions: Record<string, unknown>[];
 /** Without the reads of single rows (`limit=1`), by which a walk checks itself. */
-const reads = (path: string) => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith(`${path}?`) && u.endsWith('&limit=100'));
+const reads = (path: string) => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith(`${path}?`) && u.includes('&limit=100'));
 
 beforeEach(() => {
   rows = { '/scripts': many('script', 130), '/software/catalog': many('package', 130) };
@@ -86,8 +86,8 @@ describe('AutomationEditPage script and software choices', () => {
     await waitFor(() => expect(pickedEntity(script())).toBe('script 120'));
     await waitFor(() => expect(chosen('Software')).toBe('package 120'));
     expect(entityChoices(script())).toContain('script 130');
-    for (const path of ['/scripts', '/software/catalog']) {
-      expect(reads(path)).toEqual([`${path}?page=1&limit=100`, `${path}?page=2&limit=100`]);
+    for (const [path, query] of [['/scripts', '&includeContent=false'], ['/software/catalog', '']] as const) {
+      expect(reads(path)).toEqual([`${path}?page=1&limit=100${query}`, `${path}?page=2&limit=100${query}`]);
     }
     for (const [url, init] of fetchMock.mock.calls) {
       if (/^\/(scripts|software)/.test(String(url))) expect(init).toHaveProperty('orgIdOverride', undefined);

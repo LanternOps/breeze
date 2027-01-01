@@ -17,6 +17,7 @@ import {
   listEmailInboundQueue, convertEmailInbound, dismissEmailInbound,
   listCustomerEmailDomains, createCustomerEmailDomain, updateCustomerEmailDomain, deleteCustomerEmailDomain,
 } from '../services/ticketConfigService';
+import { TicketServiceError } from '../services/ticketService';
 import { requireCustomerDomainGovernance as adminMiddleware } from '../middleware/customerDomainGovernance';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -43,7 +44,9 @@ const requirePartnerGlobalAccess = async (c: Context, next: Next) => {
 };
 
 function handleServiceError(c: { json: (b: unknown, s: number) => Response }, err: unknown): Response {
-  if (err instanceof TicketConfigServiceError) {
+  // TicketServiceError: createTicket's refusals, e.g. converting an email while
+  // the service desk is off.
+  if (err instanceof TicketConfigServiceError || err instanceof TicketServiceError) {
     return c.json({ error: err.message, code: err.code }, err.status);
   }
   throw err;

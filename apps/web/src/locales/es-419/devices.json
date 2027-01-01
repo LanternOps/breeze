@@ -897,6 +897,8 @@
     "refresh": "Actualizar",
     "howThisDeviceFaresAcrossEvery": "Cómo le va a este dispositivo en cada regla de cumplimiento de la Política de configuración que se le asigna.",
     "check": "Comprobar",
+    "policy": "Política",
+    "policyNotNamed": "No se pudo indicar aquí la política de esta comprobación.",
     "status": "Estado",
     "remediation": "Remediación",
     "lastChecked": "Última comprobación",
@@ -962,7 +964,7 @@
     "scriptExecutionHistory": "Historial de ejecución de scripts",
     "management": "Gestión",
     "agentSettingsAndDeviceManagement": "Configuración de agentes y administración de dispositivos",
-    "config": "Configuración",
+    "config": "Políticas aplicadas",
     "resolvedConfigurationFromAllAssignedPolicies": "Configuración resuelta de todas las políticas asignadas.",
     "security": "Seguridad",
     "playbooks": "Playbooks",
@@ -1109,6 +1111,7 @@
         "enableProxy": "Proxy de red",
         "clipboardHostToViewer": "Portapapeles desde el dispositivo",
         "clipboardViewerToHost": "Portapapeles hacia el dispositivo",
+        "blankWallpaper": "Oscurecer el fondo de pantalla",
         "sessionPromptMode": "Aviso de sesión",
         "consentUnavailableBehavior": "Cuando nadie responde",
         "requireSignedReleaseToken": "Se requiere token de liberación firmado",
@@ -1533,6 +1536,12 @@
     "reportUsageMore": "y {{count}} más",
     "reportUsageNextRun": "Aún puede eliminarlo. Cada uno fallará en su próxima ejecución hasta que se elija otro grupo.",
     "reportUsageUnavailable": "No se pudo comprobar qué informes usan este grupo.",
+    "policiesUsingGroup": "Políticas asignadas a este grupo ({{count}}):",
+    "automationsUsingGroup": "Automatizaciones que usan este grupo ({{count}}):",
+    "groupRulesUsingGroup": "Otros grupos con una regla que usa este grupo ({{count}}):",
+    "usagePolicyRemoved": "Al eliminar el grupo, se quita de estas políticas.",
+    "usageKeepsGroup": "Las automatizaciones y las reglas de grupo seguirán apuntando al grupo eliminado hasta que las cambie.",
+    "usageUnavailable": "No se pudo comprobar qué políticas, automatizaciones y grupos usan este grupo.",
     "failedToRunScriptOnGroups": "No se pudo ejecutar el script en grupos",
     "bulkScriptNoDevices": "Los grupos seleccionados no tienen dispositivos en los que pueda ejecutar un script.",
     "bulkScriptTooManyDevices": "Los grupos seleccionados contienen {{count}} dispositivos; un script puede ejecutarse en un máximo de {{max}} a la vez. Seleccione menos grupos.",
@@ -2294,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Publicado el {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluido",
+      "excluded_other": "{{count}} excluidos",
+      "excludedHidden_one": "{{count}} excluido (oculto)",
+      "excludedHidden_other": "{{count}} excluidos (ocultos)",
       "compliant": "{{percent}}% compatible",
       "description": "Actualizaciones pendientes vs instaladas",
       "installed": "{{count}} instalado",
@@ -2314,6 +2327,7 @@
       "message_other": "¿Poner en cola la instalación de {{count}} parches en este dispositivo? Es posible que sea necesario reiniciar."
     },
     "controls": {
+      "hideExcluded": "Ocultar excluidos",
       "description": "Exploraciones e instalaciones en cola para este dispositivo",
       "installOsPatches": "Aplicar parches OS pendientes ({{count}})",
       "installThirdPartyPatches": "Aplicar parches de terceros ({{count}})",
@@ -3187,6 +3201,7 @@
       "bulkWakeAllBlockedByPolicy": "No se envió ningún wake: {{count}} bloqueados por la política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} no se pudieron verificar, inténtalo de nuevo",
       "bulkWakeAllLookupFailed": "No se envió ningún wake: {{count}} no se pudieron verificar, inténtalo de nuevo",
+      "scriptDeliveryUnknownOne": "La conexión se interrumpió mientras se enviaba el script a {{hostname}}. No se sabe si se ejecuta ahí y no se vuelve a enviar",
       "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará si el dispositivo se reconecta antes de que caduque la ejecución",
       "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página.",
       "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
@@ -4020,6 +4035,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Una comprobación de red puede generar una alerta cuando el activo deja de responder.",
       "emptyTitle": "No hay alertas de umbral SNMP configuradas",
       "emptyDescription": "Los valores consultados de este activo todavía no generarán ninguna alerta."
     },
@@ -4402,6 +4418,8 @@
     "addTitle": "Agregar activo manual",
     "editTitle": "Editar activo manual",
     "cancel": "Cancelar",
+    "viewTitle": "Activo manual",
+    "close": "Cerrar",
     "create": "Crear",
     "save": "Guardar",
     "unlink": "Desvincular",

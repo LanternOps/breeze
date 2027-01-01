@@ -206,6 +206,14 @@ export const ERROR_CODES = {
   // A software policy rule carries a key that only another mode reads (permittedOnly
   // outside an allowlist); the answer is 400 and nothing was saved.
   SOFTWARE_RULE_KEY_MODE_MISMATCH: 'SOFTWARE_RULE_KEY_MODE_MISMATCH',
+  // A software policy write would put an entry into `approved` or `denied`, which
+  // this version reads and keeps but does not fill; nothing was saved. 409.
+  SOFTWARE_ANSWER_NOT_STORABLE: 'SOFTWARE_ANSWER_NOT_STORABLE',
+  // The policy would deny and require one title; the message names both rules. 409.
+  SOFTWARE_TITLE_REQUIRED: 'SOFTWARE_TITLE_REQUIRED',
+  // A software policy changes its mode, and a stored rule list is missing from
+  // the request; 400 and nothing was saved.
+  SOFTWARE_LIST_REQUIRED_FOR_MODE: 'SOFTWARE_LIST_REQUIRED_FOR_MODE',
   // The software policy changed after the write's checks read it (its
   // approval generation moved), so nothing was saved; reload and retry. 409.
   SOFTWARE_POLICY_CHANGED: 'SOFTWARE_POLICY_CHANGED',

@@ -108,7 +108,9 @@ describe('a link to a patch outside the loaded list (/patches F6)', () => {
     open('patches/patch-9');
     const missing = await screen.findByTestId('patch-details-not-found');
     expect(missing).toHaveTextContent('This patch was not found');
+    expect(missing).toHaveTextContent('not in your catalog');
     expect(within(missing).queryByRole('button')).toBeNull();
+    expect(within(missing).getByRole('link')).toHaveAttribute('href', '/patches#patches');
   });
 
   it.each([...FAULTS, ['an answer without the patch', ok({})] as [string, Answer]])('%s is said, with Retry', async (_name, fault) => {

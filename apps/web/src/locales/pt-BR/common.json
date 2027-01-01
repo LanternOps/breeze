@@ -711,23 +711,23 @@
     "reason": "Motivo (opcional)",
     "revoke": "Revogar",
     "revoked": "Revogado",
-    "revoking": "Revogando…",
+    "never": "Nunca",
     "errors": {
-      "network": "Erro de rede. Tente novamente.",
-      "revokeNetwork": "Erro de rede durante a revogação"
+      "revoke": "Não foi possível revogar o acesso. Tente novamente."
     },
     "approval": {
       "title": "Testar o fluxo de aprovação",
-      "description": "Envie uma notificação de aprovação de teste para seus próprios dispositivos Breeze Mobile. Ao tocar na notificação, a tela de aprovação ficará ativa por 60 segundos. Aprovar ou negar não executa nenhuma ação real — é apenas um teste.",
+      "description": "Envie uma aprovação de teste para seus próprios telefones com o Breeze Mobile. Ao tocar na notificação, a tela de aprovação é aberta. Aprovar ou negar não executa nenhuma ação real: é apenas um teste.",
       "sendTitle": "Enviar uma aprovação de teste ao seu telefone",
-      "sendDescription": "Enviaremos uma notificação em alguns segundos. A aprovação expira automaticamente após 60 segundos se você não responder.",
+      "sendDescription": "Entregamos uma notificação ao serviço de push. Se você não responder, a aprovação expira automaticamente após um curto período.",
       "sending": "Enviando…",
       "send": "Enviar aprovação de teste ao meu telefone",
-      "sent": "Enviado. Verifique seu telefone em alguns segundos.",
-      "delivered": "Notificação entregue a {{sent}} de {{count}} dispositivos registrados. A aprovação expira em 60 segundos.",
-      "delivered_one": "Notificação entregue a {{sent}} de {{count}} dispositivo registrado. A aprovação expira em 60 segundos.",
-      "delivered_other": "Notificação entregue a {{sent}} de {{count}} dispositivos registrados. A aprovação expira em 60 segundos.",
-      "noDevices": "Não encontramos um dispositivo Breeze Mobile registrado em sua conta. Entre no aplicativo pelo menos uma vez e tente novamente.",
+      "sent": "Entregue ao serviço de push. Verifique seu telefone.",
+      "accepted": "O serviço de push aceitou {{sent}} de {{count}} notificações para seus telefones. A aprovação expira às {{time}}.",
+      "accepted_one": "O serviço de push aceitou a notificação para seu telefone. A aprovação expira às {{time}}.",
+      "accepted_other": "O serviço de push aceitou {{sent}} de {{count}} notificações para seus telefones. A aprovação expira às {{time}}.",
+      "noDevices": "Não encontramos nenhum telefone que possa receber notificações: nenhum está conectado ao Breeze Mobile ou as notificações estão desativadas. A aprovação de teste está aguardando: abra o aplicativo antes das {{time}} para vê-la.",
+      "notPushed": "Não foi possível enviar nenhuma notificação aos seus telefones. Abra o aplicativo Breeze Mobile antes das {{time}} para ver a aprovação de teste.",
       "tip": "Dica: esta página pode ser compartilhada com os revisores da App Store. Eles podem entrar com a conta de teste fornecida, clicar no botão e verificar o fluxo de aprovação completo.",
       "errors": {
         "send": "Não foi possível enviar uma aprovação de teste. Tente novamente."
@@ -746,14 +746,17 @@
       "submitting": "Enviando…",
       "submit": "Solicitar exclusão da conta",
       "received": "Solicitação de exclusão recebida",
+      "approved": "Solicitação de exclusão aprovada",
+      "approvedDescription": "Um administrador aprovou sua solicitação. Ela não pode mais ser cancelada e sua conta está sendo excluída.",
       "processedByPrefix": "Notificamos um administrador da sua organização. Sua conta será processada até",
       "reference": "Referência",
       "submitted": "Enviada",
       "processesBy": "Processar até",
       "cancelling": "Cancelando…",
       "cancelRequest": "Cancelar solicitação de exclusão",
+      "cancelled": "Sua solicitação de exclusão foi cancelada.",
       "errors": {
-        "load": "Não foi possível carregar o status da sua conta. Atualize a página.",
+        "load": "Não foi possível carregar o status da sua conta.",
         "submit": "Não foi possível enviar sua solicitação. Tente novamente.",
         "cancel": "Não foi possível cancelar sua solicitação. Tente novamente."
       }
@@ -763,12 +766,15 @@
       "description": "Telefones e tablets pareados com o aplicativo Breeze Mobile. Esses dispositivos podem aprovar solicitações MCP de alto risco em seu nome. Revogue os dispositivos que não usa mais.",
       "empty": "Nenhum dispositivo pareado",
       "emptyDescription": "Instale o aplicativo Breeze Mobile e entre para parear um dispositivo. As aprovações aparecerão no seu telefone.",
+      "loadFailed": "Não foi possível carregar seus dispositivos confiáveis",
       "thisDevice": "Este dispositivo",
+      "unknownDevice": "Dispositivo desconhecido",
       "blocked": "Bloqueado",
       "platform": "Plataforma",
+      "appVersion": "versão do app {{version}}",
       "lastActive": "Última atividade",
       "revokeElsewhere": "Revogue em outro dispositivo",
-      "revokedToast": "Dispositivo revogado.",
+      "revokedToast": "{{device}}: acesso revogado.",
       "revokeTitle": "Revogar {{device}}?",
       "revokeDescription": "Os tokens de notificação do dispositivo serão apagados imediatamente e aprovações em andamento falharão. Para usar o aplicativo novamente, será necessário pareá-lo em um novo login.",
       "onlyDeviceTitle": "Este é seu único dispositivo confiável.",
@@ -781,6 +787,7 @@
       "description": "Clientes de IA (Claude.ai, ChatGPT, Cursor, …) que você autorizou a agir em seu nome. Revogue o acesso a qualquer momento — os tokens param de funcionar em até 10 minutos.",
       "empty": "Nenhum aplicativo conectado",
       "emptyDescription": "Ao autorizar uma conversa no Claude.ai, ChatGPT, Cursor ou outro cliente MCP, ele aparecerá aqui para que você possa revogá-lo depois.",
+      "loadFailed": "Não foi possível carregar seus aplicativos conectados",
       "authorized": "Autorizado",
       "lastUsed": "Usado pela última vez",
       "lastDecision": "Última decisão",
@@ -2619,6 +2626,7 @@
         },
         "errors": {
           "loadFailed": "Falha ao carregar a descoberta",
+          "runsFailed": "Não foi possível ler as execuções de correção mais recentes.",
           "lifecycleFailed": "Falha ao atualizar a descoberta"
         },
         "resolutionReasons": {
@@ -2629,6 +2637,20 @@
           "log_correlation": "Correlação de logs",
           "device_reliability": "Confiabilidade do dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivos",
+        "metric": "Métrica",
+        "pattern": "Padrão",
+        "highestScore": "Maior pontuação",
+        "occurrences": "Ocorrências",
+        "belowScore": "Listados abaixo da pontuação",
+        "sampleOccurrences_one": "{{formatted}} ocorrência",
+        "sampleOccurrences_other": "{{formatted}} ocorrências",
+        "sampleScore": "pontuação {{score}}",
+        "sampleObserved": "{{observed}} (normal: {{usual}})",
+        "examples": "{{shown}} de {{total}} dispositivos como exemplo",
+        "showRaw": "Mostrar as evidências brutas"
       },
       "FixPicker": {
         "title": "Remediar constatação",
@@ -2685,6 +2707,7 @@
         "counts": "{{succeeded}} com sucesso, {{failed}} com falha, {{skipped}} ignorados de {{targets}} alvos",
         "polling": "Atualizando enquanto a execução está ativa…",
         "targetsEmpty": "Nenhum dispositivo desta execução está visível para você.",
+        "wholeResult": "Mostrar o resultado completo",
         "targetStatuses": {
           "pending": "Pendente",
           "queued": "Na fila",
@@ -3581,7 +3604,8 @@
       "locked": "Este filtro faz parte da lista e não pode ser removido."
     },
     "preferences": {
-      "saveFailed": "Não foi possível salvar as configurações da sua lista. Elas ficam salvas neste navegador."
+      "saveFailed": "Não foi possível salvar as configurações da sua lista. Elas ficam salvas neste navegador.",
+      "accountUnread": "Não foi possível ler as configurações salvas da sua lista. Esta alteração vale somente até você sair da página."
     },
     "actionFailed": "Não foi possível concluir a ação.",
     "bulkResult": {

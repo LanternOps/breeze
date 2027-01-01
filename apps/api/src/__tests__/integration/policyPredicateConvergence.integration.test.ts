@@ -1588,10 +1588,10 @@ describe('converge procedure', () => {
     expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
   });
 
-  describe('the listed organizations, device custom field value, device patch and network asset tables', () => {
+  describe('the listed organizations, device custom field value, device patch, network asset, alert, ticket and device vulnerability tables', () => {
     const REAL_NAMES = [
-      'device_custom_field_values', 'device_patches', 'discovered_assets', 'discovery_jobs', 'discovery_profiles',
-      'network_monitors', 'organizations', 'sites', 'snmp_devices',
+      'alerts', 'device_custom_field_values', 'device_patches', 'device_vulnerabilities', 'discovered_assets',
+      'discovery_jobs', 'discovery_profiles', 'network_monitors', 'organizations', 'sites', 'snmp_devices', 'tickets',
     ];
     const REAL = REAL_NAMES.map((n) => `public.${n}`);
     // Four policies on each table call the helper, on network_monitors one.
@@ -1610,11 +1610,12 @@ describe('converge procedure', () => {
         ];
       }
       const e = form(tbl === 'public.organizations' ? 'id' : 'org_id');
+      const prefix = tbl === 'public.device_vulnerabilities' ? 'device_vulnerabilities' : 'breeze_org_isolation';
       return [
-        { tbl, name: 'breeze_org_isolation_delete', qual: e, with_check: null },
-        { tbl, name: 'breeze_org_isolation_insert', qual: null, with_check: e },
-        { tbl, name: 'breeze_org_isolation_select', qual: e, with_check: null },
-        { tbl, name: 'breeze_org_isolation_update', qual: e, with_check: e },
+        { tbl, name: `${prefix}_delete`, qual: e, with_check: null },
+        { tbl, name: `${prefix}_insert`, qual: null, with_check: e },
+        { tbl, name: `${prefix}_select`, qual: e, with_check: null },
+        { tbl, name: `${prefix}_update`, qual: e, with_check: e },
       ];
     });
     let startedConverted: boolean;
