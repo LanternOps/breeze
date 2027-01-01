@@ -7604,7 +7604,9 @@
       "preflight": "Falló la validación de Pax8.",
       "submit": "No se pudo enviar el pedido de Pax8.",
       "reconcile": "No se pudo conciliar el pedido de Pax8.",
-      "submitNotKnown": "No se sabe si Pax8 recibió este pedido. Revisa este pedido y los pedidos en Pax8 antes de volver a enviarlo."
+      "submitNotKnown": "No se sabe si Pax8 recibió este pedido. Revisa este pedido y los pedidos en Pax8 antes de volver a enviarlo.",
+      "orderChanged": "Este pedido cambió desde que lo abriste. Revísalo de nuevo antes de enviarlo. No se pidió nada.",
+      "notOrdered": "No se pudo volver a leer el pedido. No se pidió nada. Inténtalo de nuevo."
     },
     "submitQuestion": {
       "title": "¿Hacer este pedido en Pax8?",
@@ -7614,7 +7616,8 @@
       "quantity": "Cantidad: {{quantity}}",
       "checked": "Pax8 revisó las suscripciones nuevas y no encontró errores.",
       "notChecked": "Pax8 solo revisa las suscripciones nuevas antes de un pedido. Los cambios de cantidad y las cancelaciones no se revisaron.",
-      "noPrice": "Esta página no conoce el precio. Lo ves en Pax8."
+      "noPrice": "Esta página no sabe cuánto cuesta el pedido completo. Lo ves en Pax8.",
+      "namesMissing": "Una suscripción cuyo nombre no se conoce aparece con su ID de Pax8."
     }
   },
   "orgTicketSettingsEditor": {

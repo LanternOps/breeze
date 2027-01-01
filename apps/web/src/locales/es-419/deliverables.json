@@ -93,16 +93,15 @@
     "checklistTemplateAllOrgs": "Todas las orgs",
     "checklistTemplateManage": "Administrar plantillas de lista de verificación",
     "ownerNone": "Sin responsable",
-    "ownerHelp": "El ticket de cada ocurrencia se asigna a esta persona.",
+    "ownerHelp": "El ticket de cada ocurrencia se asigna a esta persona si tiene acceso a esta organización.",
     "ownersFailed": "No se pudo cargar la lista de personas. El responsable no cambia.",
-    "ownersForbidden": "Tu rol no puede ver la lista de personas. El responsable no cambia.",
     "ticketCategoryNone": "Sin categoría",
     "ticketCategoryHelp": "El ticket de cada ocurrencia recibe esta categoría.",
     "ticketCategoriesFailed": "No se pudieron cargar las categorías de tickets. La categoría no cambia.",
-    "ticketCategoriesForbidden": "Tu rol no puede ver las categorías de tickets. La categoría no cambia.",
     "choicesLoading": "Cargando…",
     "choiceInactive": "{{name}} (sin uso)",
-    "choiceUnlisted": "Selección actual (nombre desconocido)"
+    "choiceUnlisted": "Selección actual (nombre desconocido)",
+    "ownerUnusable": "{{name}} (no puede iniciar sesión)"
   },
   "drawer": {
     "title": "Ocurrencias",

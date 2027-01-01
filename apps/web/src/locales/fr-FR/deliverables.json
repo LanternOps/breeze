@@ -93,16 +93,15 @@
     "checklistTemplateAllOrgs": "Toutes les orgs",
     "checklistTemplateManage": "Gérer les modèles de liste de contrôle",
     "ownerNone": "Aucun responsable",
-    "ownerHelp": "Le ticket de chaque occurrence est assigné à cette personne.",
+    "ownerHelp": "Le ticket de chaque occurrence est assigné à cette personne si elle a accès à cette organisation.",
     "ownersFailed": "Impossible de charger la liste des personnes. Le responsable ne change pas.",
-    "ownersForbidden": "Votre rôle ne permet pas de voir la liste des personnes. Le responsable ne change pas.",
     "ticketCategoryNone": "Aucune catégorie",
     "ticketCategoryHelp": "Le ticket de chaque occurrence reçoit cette catégorie.",
     "ticketCategoriesFailed": "Impossible de charger les catégories de tickets. La catégorie ne change pas.",
-    "ticketCategoriesForbidden": "Votre rôle ne permet pas de voir les catégories de tickets. La catégorie ne change pas.",
     "choicesLoading": "Chargement…",
     "choiceInactive": "{{name}} (désactivé)",
-    "choiceUnlisted": "Choix actuel (nom inconnu)"
+    "choiceUnlisted": "Choix actuel (nom inconnu)",
+    "ownerUnusable": "{{name}} (ne peut pas se connecter)"
   },
   "drawer": {
     "title": "Occurrences",

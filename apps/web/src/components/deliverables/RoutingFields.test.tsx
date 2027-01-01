@@ -11,10 +11,12 @@ const PEOPLE = [
   { id: 'u-1', name: 'Alex Tech', email: 'alex@example.com', status: 'active' },
   { id: 'u-2', name: '', email: 'sam@example.com', status: 'active' },
   { id: 'u-3', name: 'Kim Left', email: 'kim@example.com', status: 'disabled' },
+  { id: 'u-4', name: 'Pat Invited', email: 'pat@example.com', status: 'invited' },
 ];
 const CATEGORIES = [
   { id: 'c-1', name: 'Maintenance', isActive: true },
   { id: 'c-2', name: 'Old category', isActive: false },
+  { id: 'c-3', name: 'Hardware', parentId: 'c-1', isActive: true },
 ];
 
 const stored = (more: Partial<Deliverable> = {}): Deliverable => ({
@@ -59,7 +61,7 @@ describe('who and what the ticket of an occurrence gets', () => {
     await waitFor(() => expect(owner()).toBeEnabled());
     await waitFor(() => expect(category()).toBeEnabled());
     expect(words(owner())).toEqual(['No owner', 'Alex Tech', 'sam@example.com']);
-    expect(words(category())).toEqual(['No category', 'Maintenance']);
+    expect(words(category())).toEqual(['No category', 'Maintenance', 'Maintenance / Hardware']);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Monthly report' } });
     fireEvent.change(owner(), { target: { value: 'u-1' } });
     fireEvent.change(category(), { target: { value: 'c-1' } });
@@ -68,7 +70,7 @@ describe('who and what the ticket of an occurrence gets', () => {
 
   it('keeps what is saved, also a person who left and a category that is off, and sends neither when unchanged', async () => {
     const { sent } = open(stored({ ownerUserId: 'u-3', ticketCategoryId: 'c-2' }));
-    await waitFor(() => expect(owner()).toHaveDisplayValue('Kim Left (inactive)'));
+    await waitFor(() => expect(owner()).toHaveDisplayValue('Kim Left (cannot sign in)'));
     await waitFor(() => expect(category()).toHaveDisplayValue('Old category (inactive)'));
     const body = await sent();
     expect(body).not.toHaveProperty('ownerUserId');
@@ -95,11 +97,11 @@ describe('who and what the ticket of an occurrence gets', () => {
     const { sent } = open(stored({ ownerUserId: 'u-1', ticketCategoryId: 'c-1' }), {
       users: () => answer({ error: 'Forbidden' }, 403), categories: () => answer({ error: 'Forbidden' }, 403),
     });
-    await waitFor(() => expect(owner()).toHaveAccessibleDescription(/Your role may not see the list of people/));
-    await waitFor(() => expect(category()).toHaveAccessibleDescription(/Your role may not see the ticket categories/));
+    expect(await screen.findByTestId('deliverable-form-owner-error')).toHaveTextContent(/The owner stays as it is.*permission/);
+    expect(await screen.findByTestId('deliverable-form-ticket-category-error')).toHaveTextContent(/The category stays as it is.*permission/);
     expect(owner()).toBeDisabled();
     expect(owner()).toHaveDisplayValue('Current choice (name not known)');
-    expect(screen.queryByTestId('deliverable-form-owner-retry')).toBeNull();
+    expect(screen.queryByTestId('deliverable-form-owner-error-retry')).toBeNull();
     const body = await sent();
     expect(body).not.toHaveProperty('ownerUserId');
     expect(body).not.toHaveProperty('ticketCategoryId');
@@ -108,7 +110,7 @@ describe('who and what the ticket of an occurrence gets', () => {
   it('reads a list again after a failure', async () => {
     let fail = true;
     open(undefined, { users: () => (fail ? answer({ error: 'x' }, 500) : answer({ data: PEOPLE })) });
-    const retry = await screen.findByTestId('deliverable-form-owner-retry');
+    const retry = await screen.findByTestId('deliverable-form-owner-error-retry');
     fail = false;
     fireEvent.click(retry);
     await waitFor(() => expect(owner()).toBeEnabled());

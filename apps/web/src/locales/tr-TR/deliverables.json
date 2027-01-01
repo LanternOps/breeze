@@ -93,16 +93,15 @@
     "checklistTemplateAllOrgs": "Tüm kuruluşlar",
     "checklistTemplateManage": "Kontrol listesi şablonlarını yönet",
     "ownerNone": "Sorumlu yok",
-    "ownerHelp": "Her oluşumun bileti bu kişiye atanır.",
+    "ownerHelp": "Her oluşumun bileti, bu kuruluşa erişimi varsa bu kişiye atanır.",
     "ownersFailed": "Kişi listesi yüklenemedi. Sorumlu olduğu gibi kalır.",
-    "ownersForbidden": "Rolünüz kişi listesini göremez. Sorumlu olduğu gibi kalır.",
     "ticketCategoryNone": "Kategori yok",
     "ticketCategoryHelp": "Her oluşumun bileti bu kategoriyi alır.",
     "ticketCategoriesFailed": "Bilet kategorileri yüklenemedi. Kategori olduğu gibi kalır.",
-    "ticketCategoriesForbidden": "Rolünüz bilet kategorilerini göremez. Kategori olduğu gibi kalır.",
     "choicesLoading": "Yükleniyor…",
     "choiceInactive": "{{name}} (etkin değil)",
-    "choiceUnlisted": "Geçerli seçim (ad bilinmiyor)"
+    "choiceUnlisted": "Geçerli seçim (ad bilinmiyor)",
+    "ownerUnusable": "{{name}} (oturum açamaz)"
   },
   "drawer": {
     "title": "Oluşumlar",

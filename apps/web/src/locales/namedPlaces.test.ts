@@ -25,6 +25,14 @@ describe.each(LANGUAGES)('places named in a text: %s', (language) => {
     expect(hint).toContain(place);
     expect(hint).toMatch(/<templatesLink>.+<\/templatesLink>/);
   });
+
+  it('names the section of the ticket where an approval is asked for, in the text and on the button', () => {
+    const section = text(language, 'tickets', 'ticketFocus.details.approvals');
+    const message = text(language, 'tickets', 'ticketApproval.errors.approvalRequired');
+    // Inside a sentence some languages write it small.
+    expect(message.toLocaleLowerCase(language)).toContain(section.toLocaleLowerCase(language));
+    expect(text(language, 'tickets', 'ticketApproval.timer.openApprovals')).toContain(section);
+  });
 });
 
 describe('what a text says will happen', () => {

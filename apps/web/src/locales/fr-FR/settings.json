@@ -7604,7 +7604,9 @@
       "preflight": "La prévalidation Pax8 a échoué.",
       "submit": "Impossible d’envoyer la commande Pax8.",
       "reconcile": "Impossible de rapprocher la commande Pax8.",
-      "submitNotKnown": "On ne sait pas si Pax8 a reçu cette commande. Consultez cette commande et les commandes dans Pax8 avant de l’envoyer à nouveau."
+      "submitNotKnown": "On ne sait pas si Pax8 a reçu cette commande. Consultez cette commande et les commandes dans Pax8 avant de l’envoyer à nouveau.",
+      "orderChanged": "Cette commande a changé depuis que vous l’avez ouverte. Consultez-la à nouveau avant de l’envoyer. Rien n’a été commandé.",
+      "notOrdered": "Impossible de relire la commande. Rien n’a été commandé. Réessayez."
     },
     "submitQuestion": {
       "title": "Passer cette commande auprès de Pax8 ?",
@@ -7614,7 +7616,8 @@
       "quantity": "Quantité : {{quantity}}",
       "checked": "Pax8 a vérifié les nouveaux abonnements et n’a trouvé aucune erreur.",
       "notChecked": "Pax8 ne vérifie que les nouveaux abonnements avant une commande. Les quantités modifiées et les résiliations n’ont pas été vérifiées.",
-      "noPrice": "Cette page ne connaît pas le prix. Vous le voyez dans Pax8."
+      "noPrice": "Cette page ne connaît pas le coût total de la commande. Vous le voyez dans Pax8.",
+      "namesMissing": "Un abonnement dont le nom n’est pas connu figure avec son identifiant Pax8."
     }
   },
   "orgTicketSettingsEditor": {

@@ -93,16 +93,15 @@
     "checklistTemplateAllOrgs": "Alle Orgs",
     "checklistTemplateManage": "Checklisten-Vorlagen verwalten",
     "ownerNone": "Niemand verantwortlich",
-    "ownerHelp": "Das Ticket jedes Vorkommens wird dieser Person zugewiesen.",
+    "ownerHelp": "Das Ticket jedes Vorkommens wird dieser Person zugewiesen, wenn sie Zugriff auf diese Organisation hat.",
     "ownersFailed": "Die Liste der Personen konnte nicht geladen werden. Die verantwortliche Person bleibt, wie sie ist.",
-    "ownersForbidden": "Ihre Rolle darf die Liste der Personen nicht sehen. Die verantwortliche Person bleibt, wie sie ist.",
     "ticketCategoryNone": "Keine Kategorie",
     "ticketCategoryHelp": "Das Ticket jedes Vorkommens bekommt diese Kategorie.",
     "ticketCategoriesFailed": "Die Ticket-Kategorien konnten nicht geladen werden. Die Kategorie bleibt, wie sie ist.",
-    "ticketCategoriesForbidden": "Ihre Rolle darf die Ticket-Kategorien nicht sehen. Die Kategorie bleibt, wie sie ist.",
     "choicesLoading": "Wird geladen…",
     "choiceInactive": "{{name}} (inaktiv)",
-    "choiceUnlisted": "Aktuelle Auswahl (Name nicht bekannt)"
+    "choiceUnlisted": "Aktuelle Auswahl (Name nicht bekannt)",
+    "ownerUnusable": "{{name}} (kann sich nicht anmelden)"
   },
   "drawer": {
     "title": "Vorkommen",

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError, ActionError } from '../../lib/runAction';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
@@ -205,8 +206,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     if (!section) return;
     section.open = true;
     const heading = section.querySelector('summary');
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView?.({ block: 'start' });
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    scrollWithinNearest(heading, { block: 'start' });
   };
 
   // Assigned during render so it is already current when the ticketId prop

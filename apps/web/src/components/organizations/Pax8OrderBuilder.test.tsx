@@ -13,7 +13,7 @@ import {
 } from './pax8OrderUi';
 import Pax8OrderBuilder from './Pax8OrderBuilder';
 import type { Pax8OrderBundle } from '../../lib/api/pax8Orders';
-import { addPax8OrderLine, getProductDependencies, getProvisionDetails, listPax8Products, preflightPax8Order, submitPax8Order } from '../../lib/api/pax8Orders';
+import { addPax8OrderLine, getPax8Order, getProductDependencies, getProvisionDetails, listPax8Products, listPax8Subscriptions, preflightPax8Order, submitPax8Order } from '../../lib/api/pax8Orders';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
@@ -31,6 +31,8 @@ vi.mock('../../lib/api/pax8Orders', async (importOriginal) => {
     getProductDependencies: vi.fn(),
     listPax8Products: vi.fn(),
     addPax8OrderLine: vi.fn(),
+    getPax8Order: vi.fn(),
+    listPax8Subscriptions: vi.fn(),
   };
 });
 
@@ -336,12 +338,14 @@ describe('the question before an order is placed', () => {
     const [first, second, third] = bundle.lines;
     return { ...bundle, lines: [
       { ...first!, quantity: '12.00' },
-      { ...second!, action: 'change_quantity', pax8ProductId: 'prod-2', billingTerm: null, targetSubscriptionId: 'sub-2', quantity: '5.00' },
+      // As the server stores a change: the subscription, and no product.
+      { ...second!, action: 'change_quantity', pax8ProductId: null, billingTerm: null, targetSubscriptionId: 'sub-2', quantity: '5.00' },
       { ...third!, action: 'cancel', pax8ProductId: null, billingTerm: null, targetSubscriptionId: 'sub-3', quantity: null },
     ] as Pax8OrderBundle['lines'] };
   };
   const show = (bundle = orderBundle(), onReload = vi.fn().mockResolvedValue(undefined)) => {
-    const view = render(<Pax8OrderBuilder bundle={bundle} products={[product, { ...product, pax8ProductId: 'prod-2', catalogName: 'Backup seats' }]} onReload={onReload} onBack={vi.fn()} />);
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: bundle }));
+    const view = render(<Pax8OrderBuilder bundle={bundle} products={[product]} onReload={onReload} onBack={vi.fn()} />);
     return { ...view, onReload };
   };
   const ask = async () => {
@@ -352,6 +356,12 @@ describe('the question before an order is placed', () => {
   beforeEach(() => {
     vi.mocked(preflightPax8Order).mockImplementation(async () => answer(checked));
     vi.mocked(submitPax8Order).mockImplementation(async () => answer({ status: 'completed', lines: [] }));
+    vi.mocked(listPax8Subscriptions).mockImplementation(async (_orgId, { page }) => answer({
+      data: page === 1
+        ? [{ id: 's-2', pax8SubscriptionId: 'sub-2', productName: 'Backup seats', unitCost: '3.50', currencyCode: 'USD' }]
+        : [{ id: 's-3', pax8SubscriptionId: 'sub-3', productName: 'Mail archive', unitCost: null, currencyCode: null }],
+      pagination: { page, limit: 100, total: 101 },
+    }));
     useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Example Dental' }] as never });
   });
   afterEach(() => useOrgStore.setState({ organizations: [] }));
@@ -365,11 +375,11 @@ describe('the question before an order is placed', () => {
     const rows = within(screen.getByTestId('pax8-submit-lines')).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(/Microsoft 365.*New subscription.*Monthly.*12/),
-      expect.stringMatching(/Backup seats.*5/),
-      expect.stringMatching(/sub-3/),
+      expect.stringMatching(/Backup seats.*Change quantity.*5.*\$3\.50/),
+      expect.stringMatching(/Mail archive.*Cancel subscription$/),
     ]);
-    // The page has no price, and says so instead of leaving it out.
-    expect(dialog).toHaveTextContent('This page does not know the price.');
+    // No total is known, and the question says so instead of leaving it out.
+    expect(dialog).toHaveTextContent('This page does not know what the whole order costs.');
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(submitPax8Order).not.toHaveBeenCalled();
@@ -396,6 +406,8 @@ describe('the question before an order is placed', () => {
     await ask();
     const confirm = screen.getByTestId('pax8-submit-confirm');
     fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(submitPax8Order).toHaveBeenCalled());
     fireEvent.click(confirm);
     await act(async () => { done(answer({ status: 'completed', lines: [] })); });
     await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
@@ -427,13 +439,79 @@ describe('the question before an order is placed', () => {
     expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
   });
 
-  it('says why the server refused, and reads the order again', async () => {
-    vi.mocked(submitPax8Order).mockImplementation(async () => answer({ error: 'Order is already being submitted', code: 'ORDER_NOT_CLAIMABLE' }, 409));
+  // The server also answers 409 after Pax8 took the order, when it could not write that down.
+  it('does not call a conflict failed: it says what the server said and where to look', async () => {
+    vi.mocked(submitPax8Order).mockImplementation(async () => answer({ error: 'The order result could not be recorded.' }, 409));
     const { onReload } = show();
     await ask();
     fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
     await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/^The order result could not be recorded\. It is not known whether Pax8 took this order/) });
+  });
+
+  it('keeps the reasons on the page when the server refuses the order itself', async () => {
+    vi.mocked(submitPax8Order).mockImplementation(async () => answer({ error: 'Map this organization to a Pax8 company before ordering.' }, 422));
+    const { onReload } = show();
+    await ask();
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    expect(await screen.findByTestId('pax8-order-errors')).toHaveTextContent('Map this organization to a Pax8 company');
+    expect(onReload).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
+  });
+
+  const withCancellation = () => {
+    const bundle = orderBundle({ submitStates: ['pending', 'pending'] });
+    return { ...bundle, lines: [bundle.lines[0]!, { ...bundle.lines[1]!, action: 'cancel', pax8ProductId: null, targetSubscriptionId: 'sub-3' }] };
+  };
+
+  it('asks nothing about an order that somebody else changed meanwhile, and reads it again', async () => {
+    const { onReload } = show();
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: withCancellation() }));
+    await userEvent.click(screen.getByTestId('pax8-submit'));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/order has changed since/) });
+    expect(screen.queryByTestId('pax8-submit-dialog')).toBeNull();
+  });
+
+  it('places nothing when the order changed while the question stood open', async () => {
+    const { onReload } = show();
+    await ask();
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: withCancellation() }));
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(submitPax8Order).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/order has changed since/) });
+  });
+
+  it('places nothing when the order cannot be read before it is placed', async () => {
+    show();
+    await ask();
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ error: 'x' }, 500));
+    fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/Nothing was ordered/) })));
+    expect(submitPax8Order).not.toHaveBeenCalled();
+    expect(screen.getByTestId('pax8-submit-dialog')).toBeInTheDocument();
+  });
+
+  it('says so when it has only the ID of a subscription', async () => {
+    vi.mocked(listPax8Subscriptions).mockImplementation(async () => answer({ error: 'x' }, 500));
+    show(mixed());
+    expect(await ask()).toHaveTextContent('A subscription whose name is not known is listed with its Pax8 ID.');
+    expect(screen.getByTestId('pax8-submit-lines')).toHaveTextContent('sub-3');
+  });
+
+  it('keeps the button focusable while it checks, so that the focus returns to it', async () => {
+    let done: (res: Response) => void = () => {};
+    vi.mocked(preflightPax8Order).mockImplementation(() => new Promise((resolve) => { done = resolve; }));
+    show();
+    const button = screen.getByTestId('pax8-submit');
+    await userEvent.click(button);
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => { done(answer(checked)); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(button).toHaveFocus());
   });
 
   it('closes the question when the order was read again meanwhile: what was checked is not what would be sent', async () => {

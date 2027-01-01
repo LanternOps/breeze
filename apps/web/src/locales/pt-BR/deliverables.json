@@ -93,16 +93,15 @@
     "checklistTemplateAllOrgs": "Todas as orgs",
     "checklistTemplateManage": "Gerenciar modelos de checklist",
     "ownerNone": "Sem responsável",
-    "ownerHelp": "O chamado de cada ocorrência é atribuído a esta pessoa.",
+    "ownerHelp": "O chamado de cada ocorrência é atribuído a esta pessoa, se ela tiver acesso a esta organização.",
     "ownersFailed": "Não foi possível carregar a lista de pessoas. O responsável não muda.",
-    "ownersForbidden": "Sua função não pode ver a lista de pessoas. O responsável não muda.",
     "ticketCategoryNone": "Sem categoria",
     "ticketCategoryHelp": "O chamado de cada ocorrência recebe esta categoria.",
     "ticketCategoriesFailed": "Não foi possível carregar as categorias de chamados. A categoria não muda.",
-    "ticketCategoriesForbidden": "Sua função não pode ver as categorias de chamados. A categoria não muda.",
     "choicesLoading": "Carregando…",
     "choiceInactive": "{{name}} (sem uso)",
-    "choiceUnlisted": "Escolha atual (nome desconhecido)"
+    "choiceUnlisted": "Escolha atual (nome desconhecido)",
+    "ownerUnusable": "{{name}} (não pode entrar)"
   },
   "drawer": {
     "title": "Ocorrências",

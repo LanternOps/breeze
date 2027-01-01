@@ -972,7 +972,7 @@
       "entryNotResolvable": "Diese Zeit kann erst abgeschrieben werden, nachdem die Freigabeanfrage abgelehnt wurde, abgelaufen ist oder storniert wurde.",
       "approvalRequestPending": "Für dieses Ticket wartet eine Freigabeanfrage auf den Kunden, daher kann es nicht verschoben werden. Stornieren oder klären Sie zuerst die Anfrage.",
       "sourceAwaitingApproval": "Ein Teil der Zeit auf dieser Rechnung wartet auf die Freigabe des Kunden. Lassen Sie sie freigeben oder schreiben Sie sie ab, bevor Sie die Rechnung ausstellen.",
-      "approvalRequired": "Für abrechenbare Zeit auf diesem Ticket ist zuerst die Freigabe des Kunden nötig. Fordern Sie die Freigabe im Bereich „Freigaben“ des Tickets an."
+      "approvalRequired": "Für abrechenbare Zeit auf diesem Ticket ist zuerst die Freigabe des Kunden nötig. Fordern Sie die Freigabe im Bereich „Genehmigungen“ des Tickets an."
     },
     "budget": {
       "title": "Budget und Freigabe",

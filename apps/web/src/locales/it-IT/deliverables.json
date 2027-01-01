@@ -93,16 +93,15 @@
     "checklistTemplateAllOrgs": "Tutte le org",
     "checklistTemplateManage": "Gestisci i modelli di checklist",
     "ownerNone": "Nessun responsabile",
-    "ownerHelp": "Il ticket di ogni occorrenza viene assegnato a questa persona.",
+    "ownerHelp": "Il ticket di ogni occorrenza viene assegnato a questa persona, se ha accesso a questa organizzazione.",
     "ownersFailed": "Impossibile caricare l’elenco delle persone. Il responsabile non cambia.",
-    "ownersForbidden": "Il tuo ruolo non può vedere l’elenco delle persone. Il responsabile non cambia.",
     "ticketCategoryNone": "Nessuna categoria",
     "ticketCategoryHelp": "Il ticket di ogni occorrenza riceve questa categoria.",
     "ticketCategoriesFailed": "Impossibile caricare le categorie dei ticket. La categoria non cambia.",
-    "ticketCategoriesForbidden": "Il tuo ruolo non può vedere le categorie dei ticket. La categoria non cambia.",
     "choicesLoading": "Caricamento…",
     "choiceInactive": "{{name}} (non attivo)",
-    "choiceUnlisted": "Scelta attuale (nome sconosciuto)"
+    "choiceUnlisted": "Scelta attuale (nome sconosciuto)",
+    "ownerUnusable": "{{name}} (non può accedere)"
   },
   "drawer": {
     "title": "Occorrenze",

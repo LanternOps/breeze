@@ -7665,7 +7665,9 @@
       "preflight": "Pax8 preflight failed.",
       "submit": "The Pax8 order could not be submitted.",
       "reconcile": "The Pax8 order could not be reconciled.",
-      "submitNotKnown": "It is not known whether Pax8 took this order. Look at this order and at the orders in Pax8 before you submit it again."
+      "submitNotKnown": "It is not known whether Pax8 took this order. Look at this order and at the orders in Pax8 before you submit it again.",
+      "orderChanged": "This order has changed since you opened it. Nothing was ordered. Look at it again before you submit it.",
+      "notOrdered": "The order could not be read again. Nothing was ordered. Try again."
     },
     "submitQuestion": {
       "title": "Place this order with Pax8?",
@@ -7675,7 +7677,8 @@
       "quantity": "Quantity: {{quantity}}",
       "checked": "Pax8 checked the new subscriptions and found no errors.",
       "notChecked": "Pax8 checks only new subscriptions before an order. Changed quantities and cancellations were not checked.",
-      "noPrice": "This page does not know the price. You see it in Pax8."
+      "noPrice": "This page does not know what the whole order costs. You see it in Pax8.",
+      "namesMissing": "A subscription whose name is not known is listed with its Pax8 ID."
     }
   },
   "orgTicketSettingsEditor": {

@@ -7,11 +7,14 @@ import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '../../lib/navigation';
 import {
   addPax8OrderLine,
+  getPax8Order,
   getProductDependencies,
   getProvisionDetails,
+  listPax8Subscriptions,
   preflightPax8Order,
   reconcilePax8Order,
   readData,
+  readListPage,
   removePax8OrderLine,
   submitPax8Order,
   updatePax8OrderLine,
@@ -20,6 +23,7 @@ import {
   type Pax8ProductDependencies,
   type Pax8ProductOption,
   type Pax8ProvisionField,
+  type Pax8Subscription,
   type ProvisioningValue,
 } from '../../lib/api/pax8Orders';
 import Pax8ProductPicker from './Pax8ProductPicker';
@@ -36,7 +40,9 @@ import {
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { watchOutcome } from '@/lib/billingWrite';
+import { formatMoney } from '../billing/shared/format';
 import { useOrgStore } from '@/stores/orgStore';
+import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 
@@ -48,6 +54,35 @@ function lineLabel(line: Pax8OrderLine, products: Pax8ProductOption[], fallback:
   const product = products.find((candidate) => candidate.pax8ProductId === line.pax8ProductId);
   return product?.catalogName || line.pax8ProductId || line.targetSubscriptionId || fallback;
 }
+
+/** A change or a cancellation names only the subscription; its product and its cost stand in the list of those. */
+type TargetSubscription = Pax8Subscription & { unitCost?: string | null; currencyCode?: string | null };
+const SUBSCRIPTIONS_PER_READ = 100;
+
+/** The subscriptions that the order changes. What cannot be read is left out: the question then shows the ID. */
+async function readTargets({ order, lines }: Pax8OrderBundle): Promise<Map<string, TargetSubscription>> {
+  const wanted = new Set(lines.flatMap((line) => (line.action === 'new_subscription' ? [] : line.targetSubscriptionId ?? [])));
+  const found = new Map<string, TargetSubscription>();
+  try {
+    for (let page = 1; found.size < wanted.size; page += 1) {
+      const read = await listPax8Subscriptions(order.orgId, { page, limit: SUBSCRIPTIONS_PER_READ })
+        .then((response) => readListPage<TargetSubscription>(response, 'Pax8 subscriptions: the answer holds no list'));
+      for (const row of read.rows) if (wanted.has(row.pax8SubscriptionId)) found.set(row.pax8SubscriptionId, row);
+      if (read.rows.length === 0 || page * SUBSCRIPTIONS_PER_READ >= read.total) break;
+    }
+  } catch { /* As above. */ }
+  return found;
+}
+
+/** What an order would do at Pax8, to compare the one on the page with the one on the server. */
+const whatItOrders = ({ order, lines }: Pax8OrderBundle): string => JSON.stringify([
+  order.status,
+  order.pax8CompanyId,
+  lines.map((line) => [
+    line.id, line.action, line.submitState, line.pax8ProductId, line.targetSubscriptionId,
+    line.billingTerm, line.commitmentTermId, line.quantity, line.provisioningDetails,
+  ]),
+]);
 
 function statusClasses(status: string): string {
   if (status === 'succeeded' || status === 'completed') return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
@@ -95,9 +130,9 @@ export default function Pax8OrderBuilder({
   const [metadataVersion, setMetadataVersion] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [preflightErrors, setPreflightErrors] = useState<PreflightErrors>({ byLine: new Map(), order: [] });
-  // The question before the order is placed. It holds the order that was checked:
-  // when that was read again meanwhile, the question is about something else and closes.
-  const [asked, setAsked] = useState<{ bundle: Pax8OrderBundle; sentToPax8: boolean } | null>(null);
+  // The question before the order is placed. It is about the order on the page:
+  // when that was read again meanwhile, it closes.
+  const [asked, setAsked] = useState<{ bundle: Pax8OrderBundle; sentToPax8: boolean; targets: Map<string, TargetSubscription> } | null>(null);
   const question = asked?.bundle === bundle ? asked : null;
   // A ref, because a second click can come before `busy` is drawn.
   const placing = useRef(false);
@@ -220,6 +255,20 @@ export default function Pax8OrderBuilder({
     if (result) setPreflightErrors({ byLine: new Map(), order: [] });
   };
 
+  /**
+   * The server orders what it holds, and the draft of an organization is shared:
+   * somebody else can have added to it since this page read it. True when what
+   * the page shows is what would be ordered; else the page reads it again.
+   */
+  const isStillThisOrder = async (): Promise<boolean> => {
+    const now = await getPax8Order(order.id).then((response) => readData<Pax8OrderBundle>(response, t('pax8.errors.loadOrder')));
+    if (whatItOrders(now) === whatItOrders(bundle)) return true;
+    showToast({ type: 'warning', message: t('pax8.errors.orderChanged') });
+    setAsked(null);
+    await onReload();
+    return false;
+  };
+
   /** Has Pax8 check the order, which places nothing, and then asks. */
   const checkAndAsk = async () => {
     if (placing.current) return;
@@ -232,12 +281,14 @@ export default function Pax8OrderBuilder({
         errorFallback: t('pax8.errors.preflight'),
         onUnauthorized,
       });
-      setAsked({ bundle, sentToPax8: check.sentToPax8 === true });
+      const targets = await readTargets(bundle);
+      if (await isStillThisOrder()) setAsked({ bundle, sentToPax8: check.sentToPax8 === true, targets });
     } catch (error) {
       if (error instanceof ActionError && error.status === 422) {
         setPreflightErrors(extractPax8PreflightErrors(error.body));
       }
-      handleActionError(error, t('pax8.errors.preflight'));
+      // Anything else than a refused check is the order that could not be read again.
+      handleActionError(error, error instanceof ActionError ? t('pax8.errors.preflight') : t('pax8.errors.notOrdered'));
     } finally {
       placing.current = false;
       setBusy(null);
@@ -248,12 +299,23 @@ export default function Pax8OrderBuilder({
     if (placing.current) return;
     placing.current = true;
     setBusy('submit');
+    const settle = () => {
+      placing.current = false;
+      setBusy(null);
+    };
+    try {
+      if (!await isStillThisOrder()) return settle();
+    } catch {
+      // The question stays: a second try places the order.
+      showToast({ type: 'error', message: t('pax8.errors.notOrdered') });
+      return settle();
+    }
     const outcome = watchOutcome();
-    let signedOut = false;
+    let readAgain = true;
     try {
       await runAction<{ status: string }>({
         request: () => submitPax8Order(order.id),
-        suppressErrorToast: outcome.suppressErrorToast,
+        suppressErrorToast: (status, code, body) => outcome.suppressErrorToast(status, code, body) || status === 409,
         successMessage: (response) => response.status === 'completed'
           ? t('pax8.toasts.submitted')
           : t('pax8.toasts.submitNeedsAttention'),
@@ -261,20 +323,26 @@ export default function Pax8OrderBuilder({
         onUnauthorized,
       });
     } catch (error) {
-      signedOut = error instanceof ActionError && error.status === 401;
-      if (error instanceof ActionError && error.status === 422) {
+      const status = error instanceof ActionError ? error.status : null;
+      if (error instanceof ActionError && status === 422) {
         setPreflightErrors(extractPax8PreflightErrors(error.body));
       }
-      // Without an answer the order can be placed: it must not read as failed.
-      if (!outcome.saidNotKnown(t('pax8.errors.submitNotKnown'))) handleActionError(error, t('pax8.errors.submit'));
+      // Nothing was sent. Reading the order again would take the reasons off the page.
+      readAgain = status !== 401 && status !== 422;
+      if (error instanceof ActionError && status === 409) {
+        // Somebody else is ordering it, or Pax8 took it and that could not be written down.
+        showToast({ type: 'warning', message: `${error.message} ${t('pax8.errors.submitNotKnown')}` });
+      } else if (!outcome.saidNotKnown(t('pax8.errors.submitNotKnown'))) {
+        // Without an answer the order can be placed, which must not read as failed; this one was refused.
+        handleActionError(error, t('pax8.errors.submit'));
+      }
     }
     setAsked(null);
     try {
       // After a refusal too: the order can have moved on in the meantime.
-      if (!signedOut) await onReload();
+      if (readAgain) await onReload();
     } finally {
-      placing.current = false;
-      setBusy(null);
+      settle();
     }
   };
 
@@ -398,7 +466,7 @@ export default function Pax8OrderBuilder({
       {preflightErrors.order.length > 0 && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="pax8-order-errors">{preflightErrors.order.map((message) => <p key={message}>{message}</p>)}</div>}
 
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
-        {canReconcile ? <button type="button" data-testid="pax8-reconcile" onClick={() => void reconcile()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-md bg-amber-800 px-4 py-2 text-sm font-medium text-white hover:bg-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"><RefreshCw className="h-4 w-4" />{t('pax8.order.reconcile')}</button> : canSubmit && <button type="button" data-testid="pax8-submit" onClick={() => void checkAndAsk()} disabled={busy !== null || lines.length === 0} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{busy === 'submit' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{t('pax8.order.reviewSubmit')}</button>}
+        {canReconcile ? <button type="button" data-testid="pax8-reconcile" onClick={() => void reconcile()} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-md bg-amber-800 px-4 py-2 text-sm font-medium text-white hover:bg-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"><RefreshCw className="h-4 w-4" />{t('pax8.order.reconcile')}</button> : canSubmit && <button type="button" data-testid="pax8-submit" onClick={() => void checkAndAsk()} disabled={(busy !== null && busy !== 'submit') || lines.length === 0} aria-disabled={busy === 'submit' || undefined} className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50 aria-disabled:opacity-50">{busy === 'submit' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{t('pax8.order.reviewSubmit')}</button>}
         {order.status === 'completed' && <span className="inline-flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4" />{t('pax8.order.completed')}</span>}
       </div>
 
@@ -419,17 +487,25 @@ export default function Pax8OrderBuilder({
         startOnCancel
       >
         <ul className="mt-3 divide-y rounded-md border text-sm" data-testid="pax8-submit-lines">
-          {lines.map((line) => (
-            <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
-              <span className="min-w-0 break-words font-medium">{lineLabel(line, products, t('pax8.order.unknownItem'))}</span>{' '}
-              <span className="text-xs text-muted-foreground">
-                {t(/* i18n-dynamic */ PAX8_ORDER_ACTION_I18N_KEYS[line.action])}
-                {line.action === 'new_subscription' && line.billingTerm && ` · ${t(/* i18n-dynamic */ PAX8_BILLING_TERM_I18N_KEYS[line.billingTerm])}`}
-                {line.action !== 'cancel' && ` · ${t('pax8.submitQuestion.quantity', { quantity: displayQuantity(line.quantity) })}`}
-              </span>
-            </li>
-          ))}
+          {lines.map((line) => {
+            const target = line.targetSubscriptionId ? question?.targets.get(line.targetSubscriptionId) : undefined;
+            return (
+              <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
+                <span className="min-w-0 break-words font-medium">{target?.productName || lineLabel(line, products, t('pax8.order.unknownItem'))}</span>{' '}
+                <span className="text-xs text-muted-foreground">
+                  {t(/* i18n-dynamic */ PAX8_ORDER_ACTION_I18N_KEYS[line.action])}
+                  {line.action === 'new_subscription' && line.billingTerm && ` · ${t(/* i18n-dynamic */ PAX8_BILLING_TERM_I18N_KEYS[line.billingTerm])}`}
+                  {line.action !== 'cancel' && ` · ${t('pax8.submitQuestion.quantity', { quantity: displayQuantity(line.quantity) })}`}
+                  {line.action !== 'cancel' && target?.unitCost && target.currencyCode
+                    && ` · ${t('integrations:pax8Integration.unitCost')}: ${formatMoney(target.unitCost, target.currencyCode)}`}
+                </span>
+              </li>
+            );
+          })}
         </ul>
+        {lines.some((line) => line.targetSubscriptionId && !question?.targets.get(line.targetSubscriptionId)?.productName) && (
+          <p className="mt-2 text-sm text-muted-foreground">{t('pax8.submitQuestion.namesMissing')}</p>
+        )}
         <p className="mt-3 text-sm" data-testid="pax8-submit-check">
           {question?.sentToPax8 && t('pax8.submitQuestion.checked')}{' '}
           {lines.some((line) => line.action !== 'new_subscription') && t('pax8.submitQuestion.notChecked')}

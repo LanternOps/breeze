@@ -93,16 +93,15 @@
     "checklistTemplateAllOrgs": "All orgs",
     "checklistTemplateManage": "Manage checklist templates",
     "ownerNone": "No owner",
-    "ownerHelp": "The ticket of each occurrence is assigned to this person.",
+    "ownerHelp": "The ticket of each occurrence is assigned to this person, if they have access to this organization.",
     "ownersFailed": "The list of people could not be loaded. The owner stays as it is.",
-    "ownersForbidden": "Your role may not see the list of people. The owner stays as it is.",
     "ticketCategoryNone": "No category",
     "ticketCategoryHelp": "The ticket of each occurrence gets this category.",
     "ticketCategoriesFailed": "The ticket categories could not be loaded. The category stays as it is.",
-    "ticketCategoriesForbidden": "Your role may not see the ticket categories. The category stays as it is.",
     "choicesLoading": "Loading…",
     "choiceInactive": "{{name}} (inactive)",
-    "choiceUnlisted": "Current choice (name not known)"
+    "choiceUnlisted": "Current choice (name not known)",
+    "ownerUnusable": "{{name}} (cannot sign in)"
   },
   "drawer": {
     "title": "Occurrences",
