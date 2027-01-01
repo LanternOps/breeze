@@ -84,6 +84,8 @@ export type TicketServiceErrorCode =
   | 'STAFF_REPLIED'
   | 'STATUS_NOT_FOUND'
   | 'STATUS_INACTIVE'
+  // A status that the ticket has already, for a caller that asked to be told.
+  | 'UNCHANGED'
   | 'INVALID_INPUT'
   // W08 #3902: one or more attachmentIds were not pending, not this user's,
   // or not on this ticket. The comment transaction is rolled back.
