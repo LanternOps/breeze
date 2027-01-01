@@ -60,11 +60,11 @@ import {
   softwarePolicyLinkInEffect,
 } from '../routes/configurationPolicies/executableRulesGate';
 import {
-  AUTOMATIC_UNINSTALL_REACH_MESSAGE, linkBringsAutomaticUninstall, linkChangeBringsAutomaticUninstall, policyBringsAutomaticUninstall,
-} from '../routes/configurationPolicies/automaticUninstallGate';
-import { policyEffectivelyLinksAutomaticUninstall } from './configPolicyAutomaticUninstall';
+  AUTOMATIC_SOFTWARE_CHANGE_REFUSALS, linkSoftwareChange, newLinkSoftwareChange, policySoftwareChange,
+} from '../routes/configurationPolicies/automaticSoftwareChangeGate';
+import { policyEffectiveSoftwareChange, type AutomaticSoftwareChange } from './configPolicyAutomaticSoftwareChange';
 import { LockedLinkWriteRefusal } from './configPolicySoftwarePolicyLink';
-import { aiCallerRemovalRefusal } from './softwarePolicyAuthorization';
+import { aiCallerDevicesExecuteRefusal } from './softwarePolicyAuthorization';
 import { policyEffectivelyLinksExecutableRules } from './configPolicyExecutableRules';
 import { policyCarriesPamLink } from '../routes/configurationPolicies/pamLinkGate';
 import { PAM_LINK_MANAGE_POLICY_MESSAGE, PamLinkWriteError } from './configPolicyPamLink';
@@ -441,13 +441,13 @@ async function executableRulesToolRefusal(auth: AuthContext, brings: boolean): P
 }
 
 /**
- * The same doors for a software policy that uninstalls software by itself: the
- * person behind the session needs devices.execute and MFA, the same rule as the
- * routes (automaticUninstallGate.ts). An autonomous run is refused.
+ * The same doors for a software policy that uninstalls or installs software by
+ * itself: the person behind the session needs devices.execute and MFA, the same
+ * rule as the routes (automaticSoftwareChangeGate.ts). An autonomous run is refused.
  */
-async function automaticUninstallToolRefusal(auth: AuthContext, brings: boolean): Promise<string | null> {
-  if (!brings) return null;
-  const refusal = await aiCallerRemovalRefusal(auth, AUTOMATIC_UNINSTALL_REACH_MESSAGE);
+async function automaticSoftwareChangeToolRefusal(auth: AuthContext, change: AutomaticSoftwareChange | null): Promise<string | null> {
+  if (!change) return null;
+  const refusal = await aiCallerDevicesExecuteRefusal(auth, AUTOMATIC_SOFTWARE_CHANGE_REFUSALS[change]);
   return refusal ? JSON.stringify(refusal) : null;
 }
 
@@ -502,8 +502,8 @@ async function activationRefusal(policyId: string, auth: AuthContext): Promise<s
   }
   const executableRefusal = await executableRulesToolRefusal(auth, await policyBringsExecutableRules(current));
   if (executableRefusal) return executableRefusal;
-  const uninstallRefusal = await automaticUninstallToolRefusal(auth, await policyBringsAutomaticUninstall(current));
-  if (uninstallRefusal) return uninstallRefusal;
+  const softwareChangeRefusal = await automaticSoftwareChangeToolRefusal(auth, await policySoftwareChange(current));
+  if (softwareChangeRefusal) return softwareChangeRefusal;
   return pamLinkToolRefusal(auth, policyCarriesPamLink(current));
 }
 
@@ -618,7 +618,7 @@ export const POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: Readonly<Record<ConfigFea
   pam: `inlineSettings {uacInterceptionEnabled: boolean} — Windows UAC elevation prompt capture (default false / opt-in: capture is OFF when no policy assigns this feature). PAM rules/approvals are managed separately in the /pam console, not via config policies.`,
   vulnerability: `inlineSettings {enabled: boolean} — per-device CVE correlation / vulnerability scanning (default false / opt-in: devices with no policy are NOT scanned). Findings appear in the /vulnerabilities console; correlation runs daily.`,
   device_lifecycle: `inlineSettings {purgeRemovedAfterDays: number|null} — permanently delete removed devices N days after removal (1..3650); null/absent = keep forever. Purge is IRREVERSIBLE: it destroys the device record and all of its history. A daily job applies it; devices whose agent uninstall is still queued are skipped until it completes. Closest level wins, so an org-level link with null opts that org out of a partner-wide window.`,
-  remote_access: `{ webrtcDesktop: true, vncRelay: false, remoteTools: true, clipboardHostToViewer: true, clipboardViewerToHost: true, enableProxy: false, defaultAllowedPorts: [80,443], autoEnableProxy: false, maxConcurrentTunnels: 5, idleTimeoutMinutes: 30, maxSessionDurationHours: 8 (whole hours, 1..12 — remote desktop sessions are hard-capped at 12h and "unlimited"/0 is rejected), sessionPromptMode?: "off"|"notify"|"consent", consentUnavailableBehavior?: "proceed"|"block", notifyOnSessionEnd?: true, showActiveIndicator?: true, technicianIdentityLevel?: "name_email"|"name"|"generic", allowUserEndSession?: true (the person at the device may end the session from the on-screen indicator, after a confirmation; default true) } — all fields optional; updates MERGE over the currently stored settings, so send only the fields to change. Unknown keys are stripped, never applied — use exactly these key names.`,
+  remote_access: `{ webrtcDesktop: true, vncRelay: false, remoteTools: true, clipboardHostToViewer: true, clipboardViewerToHost: true, blankWallpaper: true (black out the wallpaper during remote desktop sessions; false leaves it as it is), enableProxy: false, defaultAllowedPorts: [80,443], autoEnableProxy: false, maxConcurrentTunnels: 5, idleTimeoutMinutes: 30, maxSessionDurationHours: 8 (whole hours, 1..12 — remote desktop sessions are hard-capped at 12h and "unlimited"/0 is rejected), sessionPromptMode?: "off"|"notify"|"consent", consentUnavailableBehavior?: "proceed"|"block", notifyOnSessionEnd?: true, showActiveIndicator?: true, technicianIdentityLevel?: "name_email"|"name"|"generic", allowUserEndSession?: true (the person at the device may end the session from the on-screen indicator, after a confirmation; default true) } — all fields optional; updates MERGE over the currently stored settings, so send only the fields to change. Unknown keys are stripped, never applied — use exactly these key names.`,
   onedrive_helper: `{ silentAccountConfig?, filesOnDemand?, kfmSilentOptIn?, kfmFolders? (Desktop/Documents/Pictures), kfmBlockOptOut?, tenantAssociationId?, restartOnChange?, libraries?: [{ libraryId, displayName, targetingMode (everyone|graph_group|local_ad_group), groupId?, groupName?, siteUrl? }] }`,
   software_policy: `Link-only: featurePolicyId → existing software policy UUID; no inlineSettings.`,
   peripheral_control: `Link-only: featurePolicyId → existing peripheral policy UUID; no inlineSettings.`,
@@ -1049,9 +1049,9 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       // elevation requests on every device the assignment reaches.
       const executableRefusal = await executableRulesToolRefusal(auth, await policyEffectivelyLinksExecutableRules(policy.id));
       if (executableRefusal) return executableRefusal;
-      // One that uninstalls software by itself does so on every device there.
-      const uninstallRefusal = await automaticUninstallToolRefusal(auth, await policyEffectivelyLinksAutomaticUninstall(policy.id));
-      if (uninstallRefusal) return uninstallRefusal;
+      // One that uninstalls or installs software by itself does so on every device there.
+      const softwareChangeRefusal = await automaticSoftwareChangeToolRefusal(auth, await policyEffectiveSoftwareChange(policy.id));
+      if (softwareChangeRefusal) return softwareChangeRefusal;
 
       // A pam link in effect (own, else inherited; an unresolvable parent
       // reads as carrying one) decides elevation capture on every device the
@@ -1807,10 +1807,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
             (input.featurePolicyId as string | undefined) ?? null, softwarePolicyLinkInEffect(policy),
           ));
           if (refusal) return refusal;
-          const uninstallRefusal = await automaticUninstallToolRefusal(auth, await linkChangeBringsAutomaticUninstall(
+          const softwareChangeRefusal = await automaticSoftwareChangeToolRefusal(auth, await newLinkSoftwareChange(
             (input.featurePolicyId as string | undefined) ?? null, softwarePolicyLinkInEffect(policy),
           ));
-          if (uninstallRefusal) return uninstallRefusal;
+          if (softwareChangeRefusal) return softwareChangeRefusal;
         }
 
         // addFeatureLink returns null (instead of throwing) on a duplicate —
@@ -1916,15 +1916,15 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
             input.featurePolicyId as string | null, stored?.featurePolicyId ?? null,
           ));
           if (refusal) return refusal;
-          const uninstallRefusal = await automaticUninstallToolRefusal(auth, await linkChangeBringsAutomaticUninstall(
+          const softwareChangeRefusal = await automaticSoftwareChangeToolRefusal(auth, await newLinkSoftwareChange(
             input.featurePolicyId as string | null, stored?.featurePolicyId ?? null,
           ));
-          if (uninstallRefusal) return uninstallRefusal;
+          if (softwareChangeRefusal) return softwareChangeRefusal;
           // As in the PATCH route: keeping the reference is exempt only while
           // the row still names it when the write locks it (below).
           if (input.featurePolicyId === (stored?.featurePolicyId ?? null)) {
             lockedSoftwarePolicyRefusal = await executableRulesToolRefusal(auth, await linkBringsExecutableRules(input.featurePolicyId as string | null))
-              ?? await automaticUninstallToolRefusal(auth, await linkBringsAutomaticUninstall(input.featurePolicyId as string | null));
+              ?? await automaticSoftwareChangeToolRefusal(auth, await linkSoftwareChange(input.featurePolicyId as string | null));
           }
         }
 
@@ -2062,10 +2062,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
             inheritedSoftwarePolicyLink(policy), stored.featurePolicyId ?? null,
           ));
           if (refusal) return refusal;
-          const uninstallRefusal = await automaticUninstallToolRefusal(auth, await linkChangeBringsAutomaticUninstall(
+          const softwareChangeRefusal = await automaticSoftwareChangeToolRefusal(auth, await newLinkSoftwareChange(
             inheritedSoftwarePolicyLink(policy), stored.featurePolicyId ?? null,
           ));
-          if (uninstallRefusal) return uninstallRefusal;
+          if (softwareChangeRefusal) return softwareChangeRefusal;
         }
         if (removing?.featureType === 'warranty' && overrideDeleteStartsHpCmslCollection(policy)) {
           return JSON.stringify({

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -34,9 +34,9 @@ describe('PeripheralActivityLog names (#9621)', () => {
       json: vi.fn().mockResolvedValue({ data: [event], pagination: { total: 1, limit: 20, offset: 0 } }),
     } as unknown as Response);
     render(<PeripheralActivityLog />);
-    const link = await screen.findByRole('link', { name: 'Front Desk PC' });
+    const [link] = await screen.findAllByRole('link', { name: 'Front Desk PC' });
     expect(link).toHaveAttribute('href', `/devices/${event.deviceId}`);
-    expect(screen.getByText('Block USB Storage')).toBeInTheDocument();
+    expect(screen.getAllByText('Block USB Storage').length).toBeGreaterThan(0);
     expect(screen.queryByText(/44444444/)).toBeNull();
   });
 
@@ -46,8 +46,8 @@ describe('PeripheralActivityLog names (#9621)', () => {
       json: vi.fn().mockResolvedValue({ data: [{ ...event, peripheralType: 'bluetooth' }], pagination: { total: 1, limit: 20, offset: 0 } }),
     } as unknown as Response);
     render(<PeripheralActivityLog />);
-    await screen.findByText('Front Desk PC');
-    expect(screen.getByText('Bluetooth', { selector: 'td' })).toBeInTheDocument();
+    await screen.findAllByText('Front Desk PC');
+    expect(screen.getAllByText('Bluetooth').length).toBeGreaterThan(0);
     expect(screen.queryByText('bluetooth')).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe('PeripheralActivityLog names (#9621)', () => {
       json: vi.fn().mockResolvedValue({ data: [{ ...event, peripheralType: 'smartcard' }], pagination: { total: 1, limit: 20, offset: 0 } }),
     } as unknown as Response);
     render(<PeripheralActivityLog />);
-    expect(await screen.findByText('smartcard')).toBeInTheDocument();
+    expect((await screen.findAllByText('smartcard')).length).toBeGreaterThan(0);
   });
 
   it('falls back to the id prefix when the name is unknown', async () => {
@@ -66,13 +66,15 @@ describe('PeripheralActivityLog names (#9621)', () => {
       json: vi.fn().mockResolvedValue({ data: [{ ...event, deviceName: null, policyName: null }], pagination: { total: 1, limit: 20, offset: 0 } }),
     } as unknown as Response);
     render(<PeripheralActivityLog />);
-    expect(await screen.findByText('44444444...')).toBeInTheDocument();
+    expect((await screen.findAllByText('44444444...')).length).toBeGreaterThan(0);
   });
 });
 
-describe('PeripheralActivityLog event-filter select accessible name (#7156)', () => {
-  it('gives the event-type filter select a real accessible name', async () => {
+describe('PeripheralActivityLog filters (#7156)', () => {
+  it('names the event type, the peripheral type and the time it can be narrowed by', async () => {
     render(<PeripheralActivityLog />);
-    expect(await screen.findByRole('combobox', { name: 'Event type' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('peripheral-activity-filter-add'));
+    const fields = within(await screen.findByTestId('peripheral-activity-filter-fields'));
+    for (const name of ['Event type', 'Peripheral type', 'Occurred at']) expect(fields.getByRole('button', { name })).toBeInTheDocument();
   });
 });

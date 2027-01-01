@@ -10,7 +10,8 @@
  *    steps. Faults: a command is answered too late (the caller gets an error,
  *    the command stays queued and runs), is discarded, or is executed a second
  *    time after a reconnect; all keys are lost; the epoch call at accept fails;
- *    an open gives up waiting for the answer to its lease write.
+ *    an open gives up waiting for the answer to its lease write, or a close for
+ *    the answer to its confirming release.
  *  - Postgres, as one device row. An online write has four steps (its
  *    transaction opens, the UPDATE is sent, it commits, its answer arrives). Faults: a statement
  *    fails, or commits and is reported as failed.
@@ -128,6 +129,8 @@ interface SimSocket {
   finished: boolean;
   /** Ends the open's wait for the first lease answer. */
   stopWaiting: (() => void) | null;
+  /** Ends the close's wait for the answer to its confirming release. */
+  stopReleaseWait: (() => void) | null;
 }
 
 const token = (k: number) => `tok-${k}`;
@@ -147,7 +150,7 @@ class World {
   /** An online UPDATE outlived a later socket's whole life on another process: the documented slow write. */
   slowWrite = false;
   /**
-   * A close wrote offline after its confirming release got no answer: the
+   * A close wrote offline after its confirming release got no answer in time: the
    * documented Redis-blind close. Without an answer the close writes offline
    * as it did before presence leases, so a newer socket's earlier online write
    * can be overwritten; its lease is unchanged, so no repair is owed, and the
@@ -193,7 +196,7 @@ class World {
     const identity: AgentPresenceIdentity = { connectionToken: token(k), acceptedAt: acceptTime(k), epoch };
     const s: SimSocket = {
       identity, process: options.processes[k]!, phase: 'accepted', closing: false, superseded: false,
-      evicted: false, pongs: 0, heard: [], finished: false, stopWaiting: null, presence: undefined as never,
+      evicted: false, pongs: 0, heard: [], finished: false, stopWaiting: null, stopReleaseWait: null, presence: undefined as never,
     };
     const hear = (what: string) => { s.heard.push(what); };
     const effects: AgentSocketPresenceEffects = {
@@ -215,7 +218,17 @@ class World {
         s.stopWaiting = () => { s.stopWaiting = null; hear('waited'); resolve(); };
       })),
       writeLease: () => this.send<AgentPresenceWrite>(k, 'write').then((a) => { s.stopWaiting = null; hear(`w:${a.result}:${'since' in a ? `#${a.since}` : ''}`); return a; }),
-      releaseLease: () => this.send<AgentPresenceReleaseResult>(k, 'release').then((a) => { hear(`r:${a}`); return a; }),
+      releaseLease: () => {
+        const confirming = s.heard.some((h) => h.startsWith('read:'));
+        return this.send<AgentPresenceReleaseResult>(k, 'release').then((a) => {
+          if (confirming) s.stopReleaseWait = null;
+          hear(`r:${a}`);
+          return a;
+        });
+      },
+      releaseWait: () => new Promise<void>((resolve) => {
+        s.stopReleaseWait = () => { s.stopReleaseWait = null; hear('gave up'); resolve(); };
+      }),
     };
     s.presence = createAgentSocketPresence('agent', `process-${s.process}`, identity, effects);
     this.sockets.push(s);
@@ -313,7 +326,7 @@ class World {
       }
       const heard = this.sockets[d.socket]!.heard;
       const read = heard.findIndex((h) => h.startsWith('read:'));
-      if (read >= 0 && heard.slice(read).includes('r:error')) this.blindClose = true;
+      if (read >= 0 && heard.slice(read).some((h) => h === 'r:error' || h === 'gave up')) this.blindClose = true;
       this.row = { status: 'offline', version: this.row.version + 1, by: null };
       return undefined;
     }
@@ -341,6 +354,7 @@ class World {
         if (options.evict && !s.closing) out.push(`evict ${k}`);
       }
       if (mayFault && s.stopWaiting) out.push(`!waited ${k}`);
+      if (mayFault && s.stopReleaseWait) out.push(`!gaveup ${k}`);
     });
     this.queues.forEach((q, p) => {
       if (q.some((c) => !c.executed)) out.push(`execute ${p}`);
@@ -378,6 +392,7 @@ class World {
       case '!discard': return this.fail(this.queues[x]!.splice(Number(b), 1)[0]!);
       case '!reconnect': this.queues[x]!.forEach((c) => { c.executed = false; }); return;
       case '!waited': return this.sockets[x]!.stopWaiting!();
+      case '!gaveup': return this.sockets[x]!.stopReleaseWait!();
       case '!flush': this.redis = { lease: null, counter: 0 }; return;
       case 'db': {
         const d = this.db[x]!;
@@ -416,7 +431,7 @@ class World {
     const names = new Map<string, number>();
     const raw = JSON.stringify([
       this.redis.lease && { ...this.redis.lease, since: `#${this.redis.lease.since}` }, this.redis.counter, this.row, this.installed, this.faults, this.derivedLate, this.slowWrite, this.blindClose,
-      this.sockets.map((s, k) => [s.phase, s.closing, s.superseded, s.evicted, s.pongs, s.identity.epoch, s.stopWaiting !== null, this.idle(k) ? 'finished' : s.heard]),
+      this.sockets.map((s, k) => [s.phase, s.closing, s.superseded, s.evicted, s.pongs, s.identity.epoch, s.stopWaiting !== null, s.stopReleaseWait !== null, this.idle(k) ? 'finished' : s.heard]),
       this.queues.map((q) => q.map((c) => [c.socket, c.kind, c.epoch, c.epoch === null ? c.acceptsAtSend : 0, c.executed, c.settled,
         c.executed && c.kind === 'write' ? { ...(c.answer as object), since: `#${(c.answer as { since: number }).since}` } : c.answer ?? null])),
       this.db.map((d) => [d.socket, d.kind, d.stage, d.write, d.observed]),

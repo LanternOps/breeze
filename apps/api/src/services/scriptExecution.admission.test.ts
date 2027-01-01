@@ -18,16 +18,8 @@ vi.mock('../db', () => ({
   },
 }));
 
-vi.mock('./featureConfigResolver', () => ({
-  checkDeviceMaintenanceWindow: vi.fn().mockResolvedValue({
-    active: false,
-    suppressScripts: false,
-    suppressAlerts: false,
-    suppressPatching: false,
-    suppressAutomations: false,
-    rebootIfPending: false,
-    windowEndsAt: null,
-  }),
+vi.mock('./maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 
 // #15416: the reads dispatch needs before the creation phase. Covered in
@@ -50,7 +42,7 @@ vi.mock('./tenantVariableResolution', () => ({
 }));
 
 import { db } from '../db';
-import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { loadBuiltinNameContext } from './sourcedParameterNames';
 import { executeScriptOnDevices } from './scriptExecution';
@@ -134,15 +126,7 @@ describe('executeScriptOnDevices admission contract', () => {
     vi.clearAllMocks();
     vi.mocked(db.insert).mockReturnValue(insertReturning([{ id: 'batch-default' }]) as never);
     vi.mocked(db.update).mockReturnValue(updateChain() as never);
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue({
-      active: false,
-      suppressScripts: false,
-      suppressAlerts: false,
-      suppressPatching: false,
-      suppressAutomations: false,
-      rebootIfPending: false,
-      windowEndsAt: null,
-    });
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map());
     vi.mocked(dispatchScriptToDevice).mockImplementation(async ({ device: target }) => dispatched(target.id));
   });
 
@@ -207,15 +191,15 @@ describe('executeScriptOnDevices admission contract', () => {
         device('maintenance'),
         device('ok'),
       ]) as never);
-    vi.mocked(checkDeviceMaintenanceWindow).mockImplementation(async (id: string) => ({
-      active: id === 'maintenance',
-      suppressScripts: id === 'maintenance',
+    vi.mocked(checkDeviceMaintenanceWindows).mockResolvedValue(new Map([['maintenance', {
+      active: true,
+      suppressScripts: true,
       suppressAlerts: false,
       suppressPatching: false,
       suppressAutomations: false,
       rebootIfPending: false,
       windowEndsAt: null,
-    }));
+    }]]));
 
     const result = await executeScriptOnDevices({
       scriptId: 'script-1',
@@ -712,6 +696,15 @@ describe('executeScriptOnDevices beforeDispatch', () => {
     expect(observed.builtinNames.get('A')).toBe(names);
     expect(dispatchInput.builtinNames).toBe(names);
     expect(loadBuiltinNameContext).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the maintenance windows once for the run', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelect([script()]) as never)
+      .mockReturnValueOnce(deviceSelect([device('A'), device('B'), device('C')]) as never);
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['A', 'B', 'C'], auth, permissions });
+    expect(result.ok).toBe(true);
+    expect(vi.mocked(checkDeviceMaintenanceWindows).mock.calls).toEqual([[['A', 'B', 'C'], expect.any(Date)]]);
   });
 
   it('leaves the name lookup to dispatch when no check is given (other callers unchanged)', async () => {

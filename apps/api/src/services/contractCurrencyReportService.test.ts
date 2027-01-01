@@ -20,9 +20,11 @@ const h = vi.hoisted(() => ({
     brokenLineageInvoiceIds: [] as string[],
   })),
   rows: [] as Record<string, unknown>[],
+  invoiceRows: [] as Record<string, unknown>[],
+  invoiceReads: vi.fn(),
   transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({})),
 }));
-const { inspectContractCurrencyEligibility, rows, transaction } = h;
+const { inspectContractCurrencyEligibility, rows, invoiceRows, invoiceReads, transaction } = h;
 
 vi.mock('../db', () => ({
   db: {
@@ -32,6 +34,10 @@ vi.mock('../db', () => ({
           where: () => ({
             orderBy: () => ({ limit: () => Promise.resolve(h.rows) }),
           }),
+        }),
+        // The drafts behind the numbers: the only read without a join.
+        where: () => ({
+          orderBy: () => { h.invoiceReads(); return Promise.resolve(h.invoiceRows); },
         }),
       }),
     }),
@@ -57,6 +63,8 @@ function row(id: string, status: string, orgId = 'org-A') {
 
 beforeEach(() => {
   rows.length = 0;
+  invoiceRows.length = 0;
+  invoiceReads.mockClear();
   inspectContractCurrencyEligibility.mockClear();
   transaction.mockClear();
 });
@@ -112,5 +120,57 @@ describe('listContractCurrencyMismatches — eligibility is computed only where 
     const second = (inspectContractCurrencyEligibility.mock.calls[0] as unknown[])[2] as { orphanScanCache?: Map<string, string[]> };
 
     expect(second.orphanScanCache).not.toBe(first.orphanScanCache);
+  });
+});
+
+describe('listContractCurrencyMismatches — the drafts behind the number', () => {
+  const draft = (id: string) => ({
+    id, invoiceNumber: null, issueDate: null, createdAt: new Date('2026-07-01T06:00:00Z'), total: '500.00', currencyCode: 'USD',
+  });
+  const blockedBy = (ids: string[]) => inspectContractCurrencyEligibility.mockResolvedValueOnce({
+    eligible: false, draftInvoiceIds: ids, orphanedBillingPeriodIds: [], orphanedContractSourceLineIds: [], brokenLineageInvoiceIds: [],
+  });
+  const many = Array.from({ length: 12 }, (_, i) => `inv-${i + 1}`);
+
+  it('names at most ten of them for a reader of invoices, and still counts all', async () => {
+    rows.push(row('c1', 'active'));
+    blockedBy(many);
+    invoiceRows.push(...many.map(draft));
+
+    const res = await listContractCurrencyMismatches({}, actor, { canReadInvoices: true });
+
+    expect(res.items[0]!.draftMonetaryInvoiceCount).toBe(12);
+    expect(res.items[0]!.blockingDraftInvoices).toEqual(many.slice(0, 10).map((id) => ({ ...draft(id), createdAt: '2026-07-01T06:00:00.000Z' })));
+  });
+
+  it('gives each contract its own drafts, with one read for the page', async () => {
+    rows.push(row('c1', 'active'), row('c2', 'active'), row('c3', 'active'));
+    blockedBy(['inv-1', 'inv-3']);
+    blockedBy(['inv-2', 'inv-3']);
+    invoiceRows.push(draft('inv-3'), draft('inv-2'), draft('inv-1'));
+
+    const res = await listContractCurrencyMismatches({}, actor, { canReadInvoices: true });
+
+    expect(res.items.map((i) => i.blockingDraftInvoices!.map((d) => d.id))).toEqual([['inv-3', 'inv-1'], ['inv-3', 'inv-2'], []]);
+    expect(invoiceReads).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['who may not read invoices', { canReadInvoices: false }], ['whose permission is not known', undefined]])(
+    'reads and names none for a caller %s: only the number', async (_who, reader) => {
+      rows.push(row('c1', 'active'));
+      blockedBy(['inv-1']);
+      invoiceRows.push(draft('inv-1'));
+
+      const res = await listContractCurrencyMismatches({}, actor, reader);
+
+      expect(res.items[0]!.draftMonetaryInvoiceCount).toBe(1);
+      expect(res.items[0]).not.toHaveProperty('blockingDraftInvoices');
+      expect(invoiceReads).not.toHaveBeenCalled();
+    });
+
+  it('reads no invoices when nothing blocks', async () => {
+    rows.push(row('c1', 'active'), row('c2', 'cancelled'));
+    await listContractCurrencyMismatches({}, actor, { canReadInvoices: true });
+    expect(invoiceReads).not.toHaveBeenCalled();
   });
 });

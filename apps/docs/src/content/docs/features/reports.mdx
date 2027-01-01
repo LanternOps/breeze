@@ -140,7 +140,7 @@ For recurring reports, the **Schedule and delivery** panel in the report builder
 |-------|------------------|-----------|--------|
 | `schedule.time` | Run time | All recurring cadences | 24-hour `HH:MM`, e.g. `09:00` |
 | `schedule.day` | Day of week | `weekly` | Weekday name, e.g. `monday` |
-| `schedule.date` | Day of month | `monthly` | Day of month, `1`-`31` |
+| `schedule.date` | Day of month | `monthly` | Day of month, `1`-`31`. In a shorter month the report runs on the last day, so `31` (**Last day of the month**) always runs on the last day |
 | `emailRecipients` | Email distribution list | Any recurring cadence | Array of up to 50 email addresses |
 
 See [Scheduling](#scheduling) below for how these are evaluated and what recipients receive.
@@ -272,6 +272,8 @@ Add addresses to the **Email distribution list** (or `config.emailRecipients`) t
 - **CSV and Excel-format** reports attach the data as a CSV file.
 - The email leads with a one-line trend summary when a prior run exists to compare against, for example "Posture score 79 -- up from 74 last run."
 
+The contacts and addresses you choose in the form are saved together with the report, when you save it.
+
 The reports list also shows the next scheduled run time (e.g. "Next: Mon, Jul 6, 9:00 AM") and a recipient count badge on recurring reports.
 
 Each scheduled email sends report data out of Breeze, so adding recipients -- email addresses or organization contacts -- needs the `reports:export` permission and an MFA-verified session, on top of `reports:write`. Converting an address on the email list into a contact needs the same, and only accepts an address that is already on the list.
@@ -289,7 +291,7 @@ A scheduled report is sent to each contact at the contact's current email addres
 
 ### Scheduled Auto-Evidence
 
-You can also attach one of the report types above to a [service deliverable](/features/contracts/#service-deliverables) as its evidence source. Set this up once, partner-wide, on a deliverable template item, and every organization the template applies to gets a period-correct evidence artifact generated automatically -- no technician has to remember to run and attach a report each period. Each generated artifact is reviewed before it's shown to the customer, and only becomes visible in the portal once its deliverable occurrence is marked **Delivered**.
+You can also attach one of the report types above to a [service deliverable](/features/contracts/#service-deliverables) as its evidence source. Set this up once, partner-wide, on a deliverable template item, and every organization the template applies to gets a period-correct evidence artifact generated automatically -- no technician has to remember to run and attach a report each period. For a single deliverable, pick the report type in the deliverable's own form instead. Each generated artifact is reviewed before it's shown to the customer, and only becomes visible in the portal once its deliverable occurrence is marked **Delivered**.
 
 ---
 
@@ -398,7 +400,7 @@ Below the table is the list of **breaches**: every first response or resolution 
 
 **Creating and delivering it.** Choose the **SLA performance** template card (it appears to users with the `tickets:read` permission), pick the period (default: last full month) and whether to include subjects, and set the schedule and recipients as for any template report. It can be emailed on a schedule to organization contacts or to extra email addresses, and downloaded as PDF, CSV or Excel. The Excel download has a second sheet listing the breaches. It is available for one organization at a time. The report reflects ticket state when it was generated: a ticket reopened later is measured again in a later report.
 
-**As service-plan evidence.** A [service deliverable](/features/contracts/#service-deliverables) can produce this report for you each period. Pick **Service evidence — SLA performance** as the deliverable's evidence report, or **SLA performance** as a template item's evidence source. Each occurrence then generates the report for that occurrence's own period on its due day. Because the period ends on the due day, the report counts what was decided up to the moment it ran and says so; anything decided later that day is in neither this report nor the next. Evidence reports always leave ticket subjects off, and that setting can't be changed, because a delivered report is visible to every portal user of the organization while a portal user can otherwise read only their own tickets.
+**As service-plan evidence.** A [service deliverable](/features/contracts/#service-deliverables) can produce this report for you each period. Pick **SLA performance** as the deliverable's evidence report or as a template item's evidence source. Each occurrence then generates the report for that occurrence's own period on its due day. Because the period ends on the due day, the report counts what was decided up to the moment it ran and says so; anything decided later that day is in neither this report nor the next. Evidence reports always leave ticket subjects off, and that setting can't be changed, because a delivered report is visible to every portal user of the organization while a portal user can otherwise read only their own tickets.
 
 **What the customer sees.** With the organization's portal **Reports** section on, the customer sees the report under Reports, with PDF and CSV downloads, once you deliver the occurrence, and not before. Customers can't generate this report themselves. Delivering is the point of release: every portal user of that organization can then read it, whether or not the tickets are their own. Reports you create from the template card and email stay out of the portal. A report series can't include this type; use a service-plan template to cover several organizations.
 
@@ -610,7 +612,11 @@ On the **All organizations** view, each multi-org report is one row. Its last-ru
 - **Exclude** / **Include** stops or restarts that organization's copy. An excluded copy is archived with its run history, and including it again restores the same copy.
 - **Detach** turns that organization's copy into a standalone report you can edit freely. It keeps its run history and stops following the multi-org report. While that standalone copy exists, the organization stays out of the multi-org report, even if you include it again, so it never receives two copies.
 
-**Pause** (on the row, or at the top of the expanded list) stops every organization's copy from running until you **Resume** it. A paused report is marked **Paused** in the list.
+**Pause** (in the row's menu, or at the top of the expanded list) stops every organization's copy from running until you **Resume** it. A paused report is marked **Paused** in the list.
+
+Search the list by the name of a report or its organization, narrow it by **Type** and **Schedule**, and sort it by a column. **Type** and **Schedule** look at every report. The search, the sorting and the chips look only at the reports loaded so far; the line below the list says so when there are more.
+
+**Generate now**, **Edit** and **Delete** are in each row's menu. An action that is not available stays in the menu with the reason, for example on a report that customers see in the customer portal.
 
 The **All · Multi-org · Single-org · Combined** chips filter the list. With one organization selected in the switcher, its copy appears as an ordinary row with a **Multi-org** badge that links to the multi-org report.
 

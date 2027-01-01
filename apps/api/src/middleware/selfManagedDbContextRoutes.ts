@@ -43,6 +43,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // DB context (#1105), so the handler reads in short caller-scoped contexts
   // and sends outside them.
   { method: 'POST', pattern: /^\/api\/v1\/monitors\/[0-9a-f-]{36}\/test\/?$/i },
+  // Asset "Check now" (#14322): the pending stamp must COMMIT before the wait of
+  // up to 8 s, or the agent's result, written by another transaction, finds no
+  // row to answer. The handler stamps in a short caller-scoped context.
+  { method: 'POST', pattern: /^\/api\/v1\/discovery\/assets\/[0-9a-f-]{36}\/probe\/?$/i },
   // #14253 — with a shared upload directory these take a Redis lock BEFORE any
   // transaction opens and release it only AFTER the write has committed, so a
   // second process never reads a stale bytesReceived (routes/softwareUploads.ts).
@@ -91,6 +95,9 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'PATCH', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/test\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
+  // Saving the connection commits before it queues the first sync: the worker
+  // takes a connection it does not see as active for a disconnected one.
+  { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
   // Catalog image import downloads a caller-supplied URL between a short
   // ownership read and a short image write.
@@ -165,6 +172,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // connection — so without this the admin sweep reproduces the #1105 / #2417
   // double-hold that D30 closed for the tenant-facing routes.
   { method: 'POST', pattern: /^\/api\/v1\/admin\/monitor-conversion\/partners\/[^/]+\/(preview|convert)\/?$/ },
+  // Tenant export: takes tens of seconds for a large org. Every read already runs
+  // in its own system context, so the request's transaction only pinned a second
+  // connection, idle, for the whole build.
+  { method: 'GET', pattern: /^\/api\/v1\/admin\/tenant-export\/[^/]+\/?$/ },
 
   // Only the entry points that open their OWN isolated transaction. /ledger and
   // /pending are ordinary reads and must keep the request's context.
@@ -505,6 +516,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // only its rows) and its pushes go out after that block commits. Preview and
   // the reads keep the ambient transaction.
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
+  // Fleet finding remediation: the run and its targets commit in a short
+  // withAuthDbAccessContext block, and its dispatch and poll jobs are queued
+  // after it. The worker reads the run on its own connection.
+  { method: 'POST', pattern: /^\/api\/v1\/fleet\/findings\/[^/]+\/remediate\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction
@@ -523,6 +538,9 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transaction one pooled connection would sit idle-in-transaction for the
   // whole batch (#1105). The handler reads nothing outside those transactions.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
+  // #14784 row cancel: the device is told to stop only after the cancel has
+  // committed, and the answer says whether that reached it.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/[^/]+\/cancel\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered

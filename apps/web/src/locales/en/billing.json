@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Missing contract id",
         "notFound": "Contract not found.",
-        "loadContract": "Failed to load contract",
-        "unavailable": "Contract unavailable."
+        "loadContract": "Failed to load contract"
       },
+      "object": "contract",
       "backToContracts": "← Contracts",
       "backToContractsText": "Back to contracts",
       "newContract": "New contract",
@@ -354,13 +354,10 @@
       "newContract": "New contract",
       "accessDenied": "You don't have permission to view contracts.",
       "errors": {
-        "loadOrganizations": "Failed to load organizations.",
-        "loadContracts": "Failed to load contracts"
+        "loadOrganizations": "Failed to load organizations."
       },
       "filters": {
-        "allStatuses": "All statuses",
-        "searchPlaceholder": "Search name or org",
-        "searchAria": "Search contracts"
+        "searchPlaceholder": "Search name or org"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Est. monthly recurring",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} active contract",
         "activeContractCount_other": "{{count}} active contracts"
       },
-      "actions": {
-        "tryAgain": "Try again",
-        "clearFilters": "Clear filters"
-      },
       "empty": {
-        "noMatches": "No contracts match these filters.",
         "title": "No contracts yet",
         "description": "Contracts bill an organization on a repeating cadence and auto-generate the invoices for you.",
         "createFirst": "Create your first contract"
       },
       "table": {
-        "selectAllAria": "Select all contracts",
         "startDate": "Start date",
         "cadence": "Cadence",
         "nextBill": "Next bill",
-        "estimatedPerPeriod": "Est. / period",
-        "selectContractAria": "Select contract {{name}}"
+        "estimatedPerPeriod": "Est. / period"
       },
       "bulk": {
         "deleteDrafts": "Delete drafts",
@@ -445,12 +435,15 @@
       "loading": "Loading…",
       "loadError": "Could not load the currency mismatch report.",
       "loadMore": "Load more",
+      "shownSoFar": "Contracts shown so far: {{shown}}. There are more.",
       "emptyTitle": "No currency mismatches",
       "emptyBody": "Every contract is stamped in its organization's billing currency.",
       "eligible": "Ready to restamp",
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} draft invoices",
       "blockingDrafts_one": "{{count}} draft invoice",
+      "blockingDraftsMore_one": "and {{count}} more",
+      "blockingDraftsMore_other": "and {{count}} more",
       "columns": {
         "contract": "Contract",
         "organization": "Organization",
@@ -506,12 +499,13 @@
       "description": "Your MSA and standard terms. Add one to a quote and the customer signs it with the proposal; the signed copy is filed against the contract that quote creates.",
       "newTemplate": "New agreement template",
       "includeArchived": "Show archived",
+      "object": "agreement templates",
+      "search": "Search templates by name, description or owner",
       "allOrgs": "All orgs",
       "ownerOrg": "Organization",
       "noVersions": "No versions yet",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archive",
-      "loadError": "Failed to load agreement templates",
       "createError": "Failed to create the template",
       "created": "Template created",
       "archiveError": "Failed to archive the template",
@@ -555,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Signed agreements",
-      "description": "Signed agreements not yet linked to a contract. Link each one so it shows on the contract it governs.",
-      "empty": {
-        "title": "No unlinked signed agreements",
-        "description": "Signed agreements appear here until they're linked to a contract."
-      },
-      "loadError": "Could not load signed agreements.",
       "columns": {
         "template": "Template",
         "signer": "Signer",
@@ -740,6 +727,8 @@
       "title": "Signed agreements",
       "description": "Every agreement your customers have signed. Link one to a contract so it shows on the contract it governs.",
       "unlinkedOnly": "Unlinked only",
+      "object": "signed agreements",
+      "search": "Search by template, organization, quote or contract",
       "empty": {
         "title": "No signed agreements yet",
         "description": "An agreement is signed when a customer accepts a quote that carries one."
@@ -863,6 +852,8 @@
         "expires": "Expires",
         "status": "Status"
       },
+      "object": "agreement requests",
+      "search": "Search requests by template, label or organization",
       "status": {
         "draft": "Draft",
         "sent": "Awaiting signature",
@@ -882,7 +873,6 @@
           "description": "Requests that were declined, voided or ran past their expiry show up here."
         }
       },
-      "loadError": "Couldn’t load agreement requests.",
       "recipientsMore": "+{{count}} more",
       "notSent": "Not sent",
       "declinedReason": "Declined: {{reason}}",
@@ -1434,6 +1424,7 @@
         "title": "Unassigned lines"
       },
       "unsavedField": {
+        "line": "Line {{line}}: {{field}}",
         "lines": "Line items"
       },
       "callout": {
@@ -1565,6 +1556,8 @@
       "currencyUnknown": "Your Stripe account's settlement currency hasn't been cached, so it couldn't be checked against this {{documentCurrency}} quote. Refresh your Stripe account details under Settings → Integrations to enable the mismatch check.",
       "acceptOnBehalf": {
         "button": "Accept on behalf",
+        "savingHint": "Saving changes… Accept on behalf unlocks when everything is saved.",
+        "unsavedHint": "“{{field}}” has an unsaved change — Accept on behalf unlocks once it saves.",
         "emptyDraftTitle": "Add at least one item before accepting.",
         "emptySentTitle": "This quote has no items. Use Revise quote to issue a version with items.",
         "errorQuoteEmpty": "This quote has no items. Close this dialog and add an item, or use Revise quote if it was already sent.",
@@ -1913,21 +1906,15 @@
       "duplicateAria": "Duplicate quote {{quote}}",
       "duplicateError": "Could not duplicate the quote.",
       "empty": {
-        "clearFilters": "Clear filters",
         "description": "Draft a proposal with headings, rich text, and a pricing table, then send it for acceptance.",
-        "filtered": "No quotes match these filters.",
         "title": "No quotes yet"
       },
       "errors": {
         "loadOrganizations": "Failed to load organizations.",
-        "loadQuotes": "Failed to load quotes",
         "loadSites": "Failed to load sites."
       },
       "filters": {
-        "allStatuses": "All statuses",
-        "searchAria": "Search quotes",
-        "searchPlaceholder": "Search number or org",
-        "statusAria": "Filter by status"
+        "searchPlaceholder": "Search number or org"
       },
       "newQuote": "New quote",
       "stats": {
@@ -1942,12 +1929,9 @@
         "draftQuote": "Draft quote",
         "firstPeriodSuffix": "first period",
         "number": "Number",
-        "selectAll": "Select all quotes",
-        "selectQuote": "Select quote {{quote}}",
         "total": "Total"
       },
-      "title": "Quotes",
-      "tryAgain": "Try again"
+      "title": "Quotes"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Feed price currency unknown — enter a {{currency}} price",
@@ -1983,18 +1967,17 @@
       "backLabel": "Quotes",
       "backToQuotes": "Back to quotes",
       "draftTitle": "Draft quote",
+      "unsavedConfirm": "This quote has an edit that is not saved. Leave this page and discard it?",
       "errors": {
         "loadFailed": "Failed to load quote",
-        "missingId": "Missing quote id",
-        "notFound": "Quote not found.",
-        "unavailable": "Quote unavailable."
+        "missingId": "Missing quote id"
       },
+      "object": "quote",
       "tabs": {
         "editor": "Editor",
         "preview": "Preview",
         "detail": "Details"
       },
-      "loading": "Loading quote…",
       "revisionBanner": "This is a revision of {{number}}. Sending it will replace the original and disable the link the customer already has.",
       "stale": {
         "done": "Your change went through, but this quote could not be read again. What you see here may be old.",
@@ -2026,6 +2009,16 @@
       "noResults": "No matching organizations.",
       "capNote": "Showing the first {{count}} matches — keep typing to narrow."
     },
+    "listFilter": {
+      "statusAndDates": "This list takes one status, and one first and one last issue date.",
+      "oneStatus": "This list can only be filtered by one status at a time."
+    },
+    "listObject": {
+      "invoices": "invoices",
+      "quotes": "quotes",
+      "contracts": "contracts"
+    },
+    "askedRecords": "Selected records",
     "listFooter": {
       "shown": "Showing {{shown}} of {{total}}",
       "shownOnly": "Showing {{shown}}",
@@ -2152,6 +2145,7 @@
     },
     "linesScrollAria": "Invoice lines — scroll sideways for more columns",
     "unsavedField": {
+      "line": "Line {{line}}: {{field}}",
       "lines": "Line items"
     },
     "lineDetail": {
@@ -2260,7 +2254,22 @@
     "unsavedHint": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
     "unsavedTitle": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
     "staleHint": "On hold until this invoice can be read again: it may already have been issued or sent, or it may have changed.",
-    "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again."
+    "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again.",
+    "timeChanges": {
+      "title": "Time entries changed since this draft was created",
+      "intro": "These lines bill other hours than the timesheet shows now. The timesheet was corrected, or the quantity was edited here. Tick the lines that take the hours of the timesheet.",
+      "line": "Line",
+      "onInvoice": "On the invoice",
+      "onTimesheet": "On the timesheet",
+      "hours": "{{hours}} h ({{amount}})",
+      "takeOver": "Use the timesheet hours",
+      "keep": "Keep the invoice hours",
+      "takenOver_one": "{{count}} line now bills the hours of the timesheet",
+      "takenOver": "{{count}} lines now bill the hours of the timesheet",
+      "error": "Could not take the hours over",
+      "changedAgain": "A time entry changed again. These are the hours now.",
+      "notChecked": "Could not check whether time entries changed since this draft was created."
+    }
   },
   "invoiceDetail": {
     "currency": {
@@ -2486,12 +2495,12 @@
     "backLabel": "Invoices",
     "backToInvoices": "Back to invoices",
     "draftTitle": "Draft invoice",
+    "unsavedConfirm": "This invoice has an edit that is not saved. Leave this page and discard it?",
     "errors": {
       "loadFailed": "Failed to load invoice",
-      "missingId": "Missing invoice id",
-      "notFound": "Invoice not found.",
-      "unavailable": "Invoice unavailable."
+      "missingId": "Missing invoice id"
     },
+    "object": "invoice",
     "tabs": {
       "editor": "Editor",
       "preview": "Preview",
@@ -2573,21 +2582,14 @@
     },
     "empty": {
       "description": "Assemble unbilled time and parts into a draft, or start a blank invoice.",
-      "filtered": "No invoices match these filters.",
       "title": "No invoices yet"
     },
     "errors": {
-      "loadInvoices": "Failed to load invoices",
       "loadOrganizations": "Failed to load organizations.",
       "loadSites": "Failed to load sites."
     },
     "filters": {
-      "allStatuses": "All statuses",
-      "issuedFrom": "Issued from",
-      "issuedTo": "Issued to",
-      "searchAria": "Search invoices",
-      "searchPlaceholder": "Search number or org",
-      "statusAria": "Filter by status"
+      "searchPlaceholder": "Search number or org"
     },
     "newInvoice": "New invoice",
     "stats": {
@@ -2605,12 +2607,9 @@
       "due": "Due",
       "issued": "Issued",
       "number": "Number",
-      "selectAll": "Select all invoices",
-      "selectInvoice": "Select invoice {{invoice}}",
       "total": "Total"
     },
     "title": "Invoices",
-    "tryAgain": "Try again",
     "exportBillables": "Export billables",
     "exportBillablesDialogTitle": "Export billables"
   },
@@ -2782,9 +2781,6 @@
     "readOnlyNoPartnerWideNotice": "Billing settings apply to all organizations, so changing them requires full partner org access. You have view-only access."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Back to {{label}}"
-    },
     "sortableTh": {
       "ascending": "Ascending",
       "descending": "Descending",

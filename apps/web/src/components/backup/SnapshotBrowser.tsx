@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { cn, marginLeftPxClass } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
@@ -127,10 +128,15 @@ async function isIndexQueryTimeout(response: Response): Promise<boolean> {
   return body?.code === 'index_query_timeout';
 }
 
-function browseUrl(snapshotId: string, dir: string, cursor?: string | null): string {
+/** The most entries the server lists at once, and how many such pages are read to count one folder. */
+const COUNT_PAGE_SIZE = 1000;
+const MAX_COUNT_READS = 20;
+
+function browseUrl(snapshotId: string, dir: string, cursor?: string | null, limit?: number): string {
   const params: string[] = [];
   if (dir !== ROOT_DIR) params.push(`dir=${encodeURIComponent(dir)}`);
   if (cursor) params.push(`cursor=${encodeURIComponent(cursor)}`);
+  if (limit) params.push(`limit=${limit}`);
   return `/backup/snapshots/${snapshotId}/browse${params.length ? `?${params.join('&')}` : ''}`;
 }
 
@@ -518,6 +524,13 @@ export default function SnapshotBrowser() {
     [dirs, selectedFolder]
   );
   const folderCounts = useRef(new Map<string, number>());
+  /**
+   * The large folder that the question is about, what is asked for it, and how many files that would cover:
+   * null when they could not be counted.
+   */
+  const [largeFolder, setLargeFolder] = useState<{
+    snapshotId: string; path: string; name: string; files: number | null; from: 'tree' | 'search'; to: 'select' | 'restore';
+  } | null>(null);
   // Selecting a folder stores its tree path; the API expands it to the indexed
   // files beneath it when the restore is created (#9628).
   const toggleFolder = (item: SnapshotTreeItem) => {
@@ -528,14 +541,78 @@ export default function SnapshotBrowser() {
     if (state === 'checked' && !selectedFiles.has(item.path)) return;
     if (state !== 'checked' && count > 0) {
       const total = selectedFolderFileTotal(selectedFiles, folderCounts.current, count);
-      if (
-        total > LARGE_FOLDER_SELECTION_THRESHOLD &&
-        !window.confirm(t('snapshotBrowser.confirmLargeFolderSelection', { count: total }))
-      ) {
+      if (total > LARGE_FOLDER_SELECTION_THRESHOLD) {
+        setLargeFolder({ snapshotId: selectedSnapshotId, path: item.path, name: item.name, files: total, from: 'tree', to: 'select' });
         return;
       }
     }
     toggleFile(item.path);
+  };
+  // The question holds only while its folder is on screen: once another folder or
+  // another backup is open it goes, and does not come back with that folder.
+  const askedFolder = largeFolder
+    && largeFolder.snapshotId === selectedSnapshotId
+    && (largeFolder.from === 'tree' ? visibleFolders : searchHits).some((folder) => folder.path === largeFolder.path) ? largeFolder : null;
+  const questionGone = largeFolder !== null && askedFolder === null;
+  useEffect(() => {
+    if (questionGone) setLargeFolder(null);
+  }, [questionGone]);
+
+  // A folder in the search result can hold files (one with its own mode or owner is recorded, #11235), and the
+  // result does not say how many: the listing of its parent does.
+  const countFolder = async (path: string): Promise<number | null> => {
+    for (const dir of Object.values(dirs)) {
+      const known = dir?.items.find((item) => item.type === 'directory' && item.path === path)?.fileCount;
+      if (known !== undefined) return known;
+    }
+    const parent = path.slice(0, path.lastIndexOf('/')) || ROOT_DIR;
+    let cursor: string | null = null;
+    for (let reads = 0; reads < MAX_COUNT_READS; reads += 1) {
+      const response = await fetchWithAuth(browseUrl(selectedSnapshotId, parent, cursor, COUNT_PAGE_SIZE));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      const items = Array.isArray(payload?.data) ? payload.data as SnapshotTreeItem[] : [];
+      const found = items.find((item) => item.type === 'directory' && item.path === path);
+      if (found) return found.fileCount ?? null;
+      cursor = typeof payload?.nextCursor === 'string' ? payload.nextCursor : null;
+      // Folders come before files: behind the first file there is none.
+      if (!cursor || items.some((item) => item.type === 'file')) return null;
+    }
+    return null;
+  };
+  const [countingFolder, setCountingFolder] = useState<string | null>(null);
+  // Only the newest press counts, and only while its result is on screen.
+  const newestCount = useRef(0);
+  useEffect(() => () => {
+    newestCount.current += 1;
+    setCountingFolder(null);
+  }, [selectedSnapshotId, searchQuery]);
+  const selectedNow = useRef(selectedFiles);
+  selectedNow.current = selectedFiles;
+  const finishFolder = (path: string, to: 'select' | 'restore') => {
+    if (to === 'select') setSelectedFiles((prev) => new Set(prev).add(path));
+    else window.location.hash = buildRestoreHash(restoreLinkSnapshotId, [path]);
+  };
+  const takeFoundFolder = async (hit: SearchHit, to: 'select' | 'restore') => {
+    if (to === 'select' && selectedFiles.has(hit.path)) {
+      toggleFile(hit.path);
+      return;
+    }
+    const mine = ++newestCount.current;
+    setCountingFolder(hit.path);
+    let count: number | null = null;
+    try {
+      count = await countFolder(hit.path);
+    } catch (err) {
+      console.error('Failed to count the files of a folder', err);
+    }
+    if (mine !== newestCount.current) return;
+    setCountingFolder(null);
+    if (count !== null) folderCounts.current.set(hit.path, count);
+    const files = count === null || to === 'restore' ? count : selectedFolderFileTotal(selectedNow.current, folderCounts.current, count);
+    // An empty folder adds nothing to restore, as in the tree.
+    if (count === 0 || (files !== null && files <= LARGE_FOLDER_SELECTION_THRESHOLD)) finishFolder(hit.path, to);
+    else setLargeFolder({ snapshotId: selectedSnapshotId, path: hit.path, name: hit.name, files, from: 'search', to });
   };
   const rootLoaded = dirs[ROOT_DIR] !== undefined && !dirs[ROOT_DIR]!.loading;
   const rootEmpty = rootLoaded && dirs[ROOT_DIR]!.items.length === 0;
@@ -664,6 +741,26 @@ export default function SnapshotBrowser() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={askedFolder !== null}
+        onClose={() => setLargeFolder(null)}
+        onConfirm={() => {
+          if (askedFolder) finishFolder(askedFolder.path, askedFolder.to);
+          setLargeFolder(null);
+        }}
+        variant="warning"
+        title={askedFolder?.to === 'restore'
+          ? t('snapshotBrowser.largeFolderRestoreTitle', { name: askedFolder.name })
+          : t('snapshotBrowser.largeFolderTitle', { name: askedFolder?.name ?? '' })}
+        message={askedFolder?.files === null
+          ? t('snapshotBrowser.largeFolderUncounted')
+          : askedFolder?.to === 'restore'
+            ? t('snapshotBrowser.largeFolderRestoreMessage', { files: formatNumber(askedFolder.files) })
+            : t('snapshotBrowser.confirmLargeFolderSelection', { files: formatNumber(askedFolder?.files ?? 0) })}
+        confirmLabel={askedFolder?.to === 'restore' ? t('snapshotBrowser.searchRestoreFolder') : t('snapshotBrowser.largeFolderConfirm')}
+        confirmTestId="snapshot-large-folder-confirm"
+        dialogTestId="snapshot-large-folder-dialog"
+      />
       <div>
         <h2 className="text-lg font-semibold text-foreground">{t('snapshotBrowser.snapshots')}</h2>
         <p className="text-sm text-muted-foreground">
@@ -1033,7 +1130,8 @@ export default function SnapshotBrowser() {
                         <input
                           type="checkbox"
                           checked={selectedFiles.has(hit.path)}
-                          onChange={() => toggleFile(hit.path)}
+                          disabled={countingFolder === hit.path}
+                          onChange={() => (hit.type === 'directory' ? void takeFoundFolder(hit, 'select') : toggleFile(hit.path))}
                           aria-label={`Select ${hit.name}`}
                           className="h-4 w-4"
                         />
@@ -1048,13 +1146,26 @@ export default function SnapshotBrowser() {
                         {typeof hit.sizeBytes === 'number' && (
                           <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(hit.sizeBytes, '-')}</span>
                         )}
-                        <HashLink
-                          hash={buildRestoreHash(restoreLinkSnapshotId, [hit.path])}
-                          data-testid="snapshot-search-restore-link"
-                          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-                        >
-                          {t('snapshotBrowser.searchRestoreFile')}
-                        </HashLink>
+                        {hit.type === 'directory' ? (
+                          // No link: opened in a new tab, it would pass the question about many files.
+                          <button
+                            type="button"
+                            data-testid="snapshot-search-restore-folder"
+                            disabled={countingFolder === hit.path}
+                            onClick={() => void takeFoundFolder(hit, 'restore')}
+                            className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+                          >
+                            {t('snapshotBrowser.searchRestoreFolder')}
+                          </button>
+                        ) : (
+                          <HashLink
+                            hash={buildRestoreHash(restoreLinkSnapshotId, [hit.path])}
+                            data-testid="snapshot-search-restore-link"
+                            className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                          >
+                            {t('snapshotBrowser.searchRestoreFile')}
+                          </HashLink>
+                        )}
                       </li>
                     ))}
                   </ul>

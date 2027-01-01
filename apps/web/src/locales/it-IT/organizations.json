@@ -322,10 +322,12 @@
         "saved": "Impostazioni di accesso salvate.",
         "saveFailed": "Impossibile salvare le impostazioni di accesso.",
         "requestsHeading": "Richieste",
-        "filterLabel": "Mostra",
-        "filterAll": "Tutte le richieste",
+        "object": "richieste di accesso",
+        "search": "Cerca per nome, indirizzo email, azienda o scopo",
+        "oneStatus": "Questo elenco accetta un solo stato alla volta.",
+        "purposeMore": "Mostra tutto",
+        "purposeLess": "Mostra meno",
         "empty": "Nessuna richiesta per ora.",
-        "loadFailed": "Impossibile caricare le richieste.",
         "ndaAccepted": "Termini di riservatezza accettati",
         "downloads": "Scaricamenti: {{count}}",
         "expired": "Scaduto",
@@ -342,8 +344,7 @@
           "company": "Azienda",
           "purpose": "Motivo",
           "requested": "Richiesta il",
-          "expires": "Scade il",
-          "actions": "Azioni"
+          "expires": "Scade il"
         },
         "approve": "Approva",
         "approved": "Richiesta approvata. Il richiedente ha ricevuto un link di download via e-mail.",
@@ -855,10 +856,13 @@
       "success": "{{name}} ripristinata — stato: {{status}}.",
       "recreateRequiredNote": "Prima che sia di nuovo pienamente utilizzabile: {{items}}",
       "suspendedNote": "Era sospesa prima dell'archiviazione, quindi è stata ripristinata come sospesa — risolvi questo aspetto prima che riprenda l'accesso normale.",
+      "erasureWithdrawnNote": "Un'eliminazione definitiva di questa organizzazione era confermata e non era ancora iniziata. È stata ritirata e non è stato eliminato nulla. Se è ancora desiderata, deve essere richiesta di nuovo.",
       "errors": {
         "restore": "Impossibile ripristinare l'organizzazione",
         "mfaRequired": "Il ripristino delle organizzazioni richiede l'autenticazione a più fattori. Abilita l'MFA nelle impostazioni di sicurezza del tuo profilo, quindi riprova.",
-        "purging": "Questa organizzazione è già in fase di eliminazione definitiva e non può più essere ripristinata."
+        "purging": "Questa organizzazione è già in fase di eliminazione definitiva e non può più essere ripristinata.",
+        "erasureBegun": "{{name}} non può essere ripristinata: la sua eliminazione definitiva è iniziata e parte dei suoi dati potrebbe essere già eliminata.",
+        "partlyErased": "{{name}} non può essere ripristinata: la sua eliminazione definitiva è stata interrotta e parte dei suoi dati potrebbe essere già eliminata."
       }
     },
     "add": {

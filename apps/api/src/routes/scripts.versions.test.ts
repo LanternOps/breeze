@@ -30,8 +30,8 @@ vi.mock('../db', () => {
   };
 });
 
-vi.mock('../db/schema', () => ({
-  scripts: { id: 'scripts.id', orgId: 'scripts.orgId', deletedAt: 'scripts.deletedAt', isSystem: 'scripts.isSystem' },
+vi.mock('../db/schema', async () => ({
+  scripts: (await vi.importActual<typeof import('../db/schema/scripts')>('../db/schema/scripts')).scripts,
   scriptVersions: { id: 'sv.id', scriptId: 'sv.scriptId', version: 'sv.version' },
   scriptProposalReviews: { id: 'spr.id' },
   scriptExecutions: {},
@@ -259,6 +259,34 @@ describe('GET /scripts — origin and reviewedAtHead projection', () => {
     const rendered = new PgDialect().sqlToQuery(projection.reviewedAtHead).sql.replace(/\s+/g, ' ');
     expect(rendered).toContain('sv.script_id = "scripts"."id"');
     expect(rendered).toContain('sv.version = "scripts"."version"');
+  });
+
+  it.each([
+    ['', true],
+    ['&includeContent=true', true],
+    ['&includeContent=no', true],
+    ['&includeContent=false', false],
+  ])('selects the parameters, and with "%s" content: %s', async (param, selected) => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([]) }),
+            }),
+          }),
+        }),
+      } as any);
+
+    const res = await app.request(`/scripts?limit=10&page=1${param}`, { headers: { Authorization: 'Bearer valid-token' } });
+
+    expect(res.status).toBe(200);
+    const projection = vi.mocked(db.select).mock.calls[1]![0];
+    expect(projection).toHaveProperty('parameters');
+    expect('content' in projection!).toBe(selected);
   });
 
   it('passes through origin and reviewedAtHead when the query already projects them', async () => {

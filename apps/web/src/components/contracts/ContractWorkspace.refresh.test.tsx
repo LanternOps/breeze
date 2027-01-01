@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ContractWorkspace from './ContractWorkspace';
@@ -119,6 +119,13 @@ describe('ContractWorkspace background refresh (#9305)', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/\S/) })));
     expect(screen.getByTestId('mock-contract-editor')).toHaveTextContent('A');
     expect(screen.queryByTestId('contract-workspace-error')).toBeNull();
+    // The page says it too, until a read succeeds.
+    expect(screen.getByTestId('contract-workspace-refresh-failed')).toBeInTheDocument();
+    vi.mocked(getContract).mockResolvedValueOnce(okRes('B'));
+    await act(async () => { fireEvent.click(screen.getByTestId('contract-workspace-refresh-retry')); });
+    await waitFor(() => expect(screen.getByTestId('mock-contract-editor')).toHaveTextContent('B'));
+    expect(screen.queryByTestId('contract-workspace-refresh-failed')).toBeNull();
+    expect(state.mounts).toBe(1);
   });
 
   it('still shows the error state when the first load fails', async () => {

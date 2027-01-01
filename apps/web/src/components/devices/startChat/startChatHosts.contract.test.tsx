@@ -18,7 +18,7 @@ vi.mock('@/lib/permissions', async importOriginal => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r + ':' + a !== state.denied }),
 }));
 vi.mock('@/lib/assistRecipients', () => ({ getAssistRecipients: vi.fn() }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => state.phone }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => state.phone }));
 vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => false }));
 vi.mock('@/stores/auth', async importOriginal => ({
   ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn(),

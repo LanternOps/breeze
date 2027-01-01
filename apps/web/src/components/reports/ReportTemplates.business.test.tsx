@@ -28,8 +28,8 @@ vi.mock('@/lib/authScope', () => ({
 let grantedPermissions = new Set<string>(['tickets:read', 'time_entries:read', 'invoices:read']);
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
-    permissions: undefined,
-    can: (resource: string, action: string) => grantedPermissions.has(`${resource}:${action}`),
+    permissions: [],
+    can: (resource: string, action: string) => resource === 'reports' || grantedPermissions.has(`${resource}:${action}`),
   }),
 }));
 
@@ -52,6 +52,7 @@ function postBody() {
 
 describe('ReportTemplates — Business group (#3198 W03)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     claimsState = { status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } };
     grantedPermissions = new Set(['tickets:read', 'time_entries:read', 'invoices:read']);
@@ -358,7 +359,7 @@ describe('ReportTemplates — Business group (#3198 W03)', () => {
     expect(postBody()).toMatchObject({ type: 'security_compliance_posture', orgId: 'org-1' });
   });
 
-  it('files a renamed saved business report under Business by its type', async () => {
+  it('shows a saved business report among the saved reports, to those who may see its type', async () => {
     fetchWithAuth.mockImplementation((url: string) => {
       if (url === '/reports/templates') {
         return Promise.resolve({
@@ -373,12 +374,8 @@ describe('ReportTemplates — Business group (#3198 W03)', () => {
     });
     render(<ReportTemplates />);
 
-    const business = await screen.findByTestId('report-template-group-business');
-    await waitFor(() =>
-      expect(within(business).getByTestId('report-template-card-saved-ar-1')).toBeInTheDocument(),
-    );
-    const general = screen.getByTestId('report-template-group-general');
-    expect(within(general).queryByTestId('report-template-card-saved-ar-1')).toBeNull();
+    const savedSection = await screen.findByTestId('report-template-group-saved');
+    expect(within(savedSection).getByTestId('report-template-card-saved-ar-1')).toBeInTheDocument();
   });
 
   it('derives the Default range tile of a saved business report from its stored period / asOf', async () => {

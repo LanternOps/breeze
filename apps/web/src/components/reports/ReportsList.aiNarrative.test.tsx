@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 // ReportsList reads the focused org and the JWT scope for the all-organizations hint.
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
@@ -67,6 +67,8 @@ const narrativeSummary = {
   },
 };
 
+const openMenu = async () => userEvent.click(await screen.findByTestId(/^report-actions-/));
+
 type Handler = (url: string) => Promise<unknown> | undefined;
 
 /** Mount with the saved-reports + recent-runs responses; per-test cases add the rest. */
@@ -93,34 +95,37 @@ describe('ReportsList — system-managed AI narrative rows', () => {
 
   it('renders the AI narrative type label', async () => {
     mountWith([narrativeReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
-    expect(await screen.findByText('Weekly AI Operations Narrative')).toBeInTheDocument();
+    expect(await screen.findByText('Weekly AI Operations Narrative', { selector: 'td *, td' })).toBeInTheDocument();
   });
 
-  it('offers only "Open latest" — no Generate now, Edit or Delete', async () => {
+  it('opens the latest result, and says why it cannot be generated, edited or deleted', async () => {
     mountWith([narrativeReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
-    expect(await screen.findByRole('button', { name: 'Open latest' })).toBeInTheDocument();
-    expect(screen.queryByTitle('Generate now')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Edit')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Delete')).not.toBeInTheDocument();
+    await openMenu();
+    expect(screen.getByRole('menuitem', { name: /^Open latest/ })).not.toHaveAttribute('aria-disabled');
+    for (const name of [/^Generate now/, /^Edit/, /^Delete/]) {
+      const item = screen.getByRole('menuitem', { name });
+      expect(item).toHaveAttribute('aria-disabled', 'true');
+      expect(item).toHaveTextContent('AI');
+    }
   });
 
   it('keeps Generate/Edit/Delete on ordinary rows', async () => {
     mountWith([ordinaryReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
-    expect(await screen.findByTitle('Generate now')).toBeInTheDocument();
-    expect(screen.getByTitle('Edit')).toBeInTheDocument();
-    expect(screen.getByTitle('Delete')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Open latest' })).not.toBeInTheDocument();
+    await openMenu();
+    for (const name of [/^Generate now/, /^Edit/, /^Delete/]) {
+      expect(screen.getByRole('menuitem', { name })).not.toHaveAttribute('aria-disabled');
+    }
   });
 
   it('shows "Managed by AI schedule" where other rows show the next occurrence', async () => {
     mountWith([narrativeReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     expect(await screen.findByText('Managed by AI schedule')).toBeInTheDocument();
     expect(screen.queryByText(/^Next: .+/)).not.toBeInTheDocument();
@@ -149,8 +154,9 @@ describe('ReportsList — system-managed AI narrative rows', () => {
       return undefined;
     });
 
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Open latest' }));
+    render(<ReportsList />);
+    await openMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Open latest/ }));
 
     await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(1));
     expect(exportReport).toHaveBeenCalledWith(
@@ -172,8 +178,9 @@ describe('ReportsList — system-managed AI narrative rows', () => {
         : undefined,
     );
 
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Open latest' }));
+    render(<ReportsList />);
+    await openMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Open latest/ }));
 
     expect(
       await screen.findByText('No completed run to open yet'),

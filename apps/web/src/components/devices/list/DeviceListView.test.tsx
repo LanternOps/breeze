@@ -204,6 +204,27 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
   });
 
+  it.each([
+    ['none saved', { lists: {} }, 25],
+    ['newer ones', { lists: { devices: { v: 1, columns: [], pageSize: 100 } } }, 100],
+  ])('settings of the old list wait until the account was read: %s', async (_name, preferences, pageSize) => {
+    window.localStorage.setItem('breeze.devices.pageSize', '25');
+    useAuthStore.setState({ preferencesUnread: true });
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))); // the account does not answer yet
+    renderView({ context: { scope: 'all' } });
+    await act(async () => {});
+    expect(queries).toHaveLength(0);
+    expect(window.localStorage.getItem('breeze.list.u1.devices')).toBeNull();
+    await act(async () => {
+      useAuthStore.getState().updateUser({ preferences } as never);
+      useAuthStore.setState({ preferencesUnread: false });
+    });
+    vi.unstubAllGlobals();
+    expect(await findRow('host-1')).toBeInTheDocument();
+    expect(queries.map((q) => q.pageSize ?? (q as { limit?: number }).limit)).toEqual([pageSize]);
+  });
+
   it('tells the page when the list is a permission denial (#14049)', async () => {
     serve(() => ({ rows: [], total: 0 }));
     fetchMock.mockImplementation(async (url: string) =>
@@ -318,15 +339,11 @@ describe('DeviceListView: the shared list with the device preset', () => {
 
   it('a filter in the link that cannot be read holds the list: no request, no export, no "Open in Devices", no class counts', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
-    fetchMock.mockImplementationOnce(async () =>
-      json({
-        data: [summary(1)],
-        pagination: { page: 1, pageSize: 50, total: 1 },
-        appliedSort: null,
-        evaluatedAt: new Date(0).toISOString(),
-        classCounts: { agent: 1, network: 0, manual: 2 },
-      }),
-    );
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const res = await answer(url, init);
+      return url === '/devices/query' ? json({ ...((await res.json()) as object), classCounts: { agent: 1, network: 0, manual: 2 } }) : res;
+    });
     window.history.replaceState(null, '', '/elsewhere');
     renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
     await findRow('host-1');
@@ -625,5 +642,38 @@ describe('DeviceListView: defaultColumns', () => {
     await findRow('host-1');
     expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
     expect(screen.getByTestId(`${LIST}-table-sort-status`)).toBeInTheDocument();
+  });
+});
+
+describe('DeviceListView: ticks that come back (#15675)', () => {
+  const store = (value: unknown) => ({ read: vi.fn(() => value), ref: { current: null as (() => unknown) | null }, onRestored: vi.fn(), onChanged: vi.fn() });
+  const pageOf = (q: DeviceListQuery) => ({ rows: q.page === 1 ? [summary(1), summary(2)] : [summary(3)], total: 3 });
+  const tick = (n: number) => fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(n)}`));
+
+  it('an action takes restored rows that no page showed, and the page is told of them first', async () => {
+    window.history.replaceState(null, '', '/devices#size=10');
+    serve(pageOf);
+    const first = store(null);
+    const view = renderView({ handlers: { 'run-script': vi.fn() }, selectionStore: first });
+    await findRow('host-1');
+    tick(2);
+    const kept = JSON.parse(JSON.stringify(first.ref.current!())) as { rows: Array<{ row: DeviceSummary }> };
+    // As a tick on another page is kept.
+    kept.rows.push({ ...kept.rows[0]!, row: summary(3) });
+    view.unmount();
+
+    const runScript = vi.fn();
+    const onRowsLoaded = vi.fn();
+    const again = store(kept);
+    // Device 2 has another name by now: the row of the server wins.
+    serve(() => ({ rows: [summary(1), summary(2, { hostname: 'renamed-2' })], total: 3 }));
+    renderView({ handlers: { 'run-script': runScript }, selectionStore: again, onRowsLoaded });
+    await findRow('renamed-2');
+    await waitFor(() => expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected'));
+    expect(onRowsLoaded.mock.calls.map(([rows]) => rows.map((r: DeviceRow) => r.hostname))).toEqual([['host-1', 'renamed-2'], ['host-3']]);
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-run-script`));
+    await waitFor(() => expect(runScript).toHaveBeenCalledTimes(1));
+    expect(runScript.mock.calls[0]![0].map((r: DeviceRow) => r.hostname)).toEqual(['renamed-2', 'host-3']);
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

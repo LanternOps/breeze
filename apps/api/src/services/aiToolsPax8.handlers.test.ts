@@ -64,8 +64,17 @@ describe('W15 Pax8 tools', () => {
     expect((await run('manage_pax8_subscriptions', { action: 'sync' }, auth({ allowedDeviceIds: [ID] }))).code).toBe('ACCESS_DENIED');
     expect(h.sync).not.toHaveBeenCalled(); expect(h.rows).toHaveLength(1);
   });
-  it('companies reports a missing or inactive integration', async () => {
-    expect((await run('get_pax8_status', { view: 'companies' })).code).toBe('NOT_FOUND');
+  it.each([
+    ['get_pax8_status', { view: 'companies' }],
+    ['manage_pax8_subscriptions', { action: 'list' }],
+    ['manage_pax8_subscriptions', { action: 'drift' }],
+    ['manage_pax8_subscriptions', { action: 'sync' }],
+    ['manage_pax8_subscriptions', { action: 'link', subscriptionSnapshotId: ID, contractLineId: ID }],
+    ['search_pax8_products', { action: 'dependencies', productId: 'example-product' }],
+  ])('%s %o says that Pax8 is not connected after a disconnect', async (tool, input) => {
+    const out = await run(tool, input);
+    expect(out).toMatchObject({ code: 'PAX8_NOT_CONFIGURED', error: expect.stringContaining('Pax8 is not connected') });
+    for (const service of [h.sync, h.link, h.client, h.drift]) expect(service).not.toHaveBeenCalled();
   });
   it.each([
     [new Pax8CatalogError('Pax8 is not connected', 400, 'PAX8_NOT_CONFIGURED'), 'PAX8_NOT_CONFIGURED'],
@@ -81,7 +90,7 @@ describe('W15 Pax8 tools', () => {
   it.each(['Pax8 integration not found', 'Pax8 integration is inactive', 'Pax8 integration credentials could not be decrypted', 'Malformed encrypted secret'])('reports client configuration failures: %s', async message => {
     h.rows.push([{ id: ID }]); h.client.mockRejectedValueOnce(new Error(message));
     const out = await run('search_pax8_products', { action: 'dependencies', productId: 'example-product' });
-    expect(out.code).toBe('PAX8_NOT_CONFIGURED'); expect(out.error).toContain('not configured');
+    expect(out.code).toBe('PAX8_NOT_CONFIGURED'); expect(out.error).toContain('not connected');
   });
   it('reports a credential decryption failure in the pricing path as not configured', async () => {
     h.pricing.mockRejectedValueOnce(new Error('Malformed encrypted secret'));
@@ -139,7 +148,10 @@ describe('W15 Pax8 tools', () => {
     expect(h.unlink).not.toHaveBeenCalled();
   });
   it('foreign integration never invokes drift or sync', async () => {
-    for (const action of ['drift','sync']) expect((await run('manage_pax8_subscriptions', { action, integrationId: ID })).code).toBe('NOT_FOUND');
+    for (const action of ['drift','sync']) {
+      h.rows = [[], [{ id: ORG }]];
+      expect((await run('manage_pax8_subscriptions', { action, integrationId: ID })).code).toBe('NOT_FOUND');
+    }
     expect(h.drift).not.toHaveBeenCalled(); expect(h.sync).not.toHaveBeenCalled();
   });
   it('action enums exclude human-only surfaces', () => {

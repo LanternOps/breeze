@@ -4,10 +4,10 @@
  * /audit-baselines/compliance, GET /audit-baselines/devices/:deviceId and
  * POST /audit-baselines/apply-requests.
  *
- * The apply-request `decision` (an approval by a second person) and `/apply`
+ * The apply-request `decision` (an approval by a signed-in person) and `/apply`
  * (which queues `apply_audit_policy_baseline` on devices) are human-only and
  * ABSENT from this tool. Creating an apply request writes one pending row and
- * changes no device; a different person approves it in the web app.
+ * changes no device; a person approves it in the web app.
  *
  *  - reads are t1; `compliance` is computed over the devices the caller can
  *    see (site and exact-device axes; REST is org-wide) from the latest result
@@ -75,7 +75,7 @@ export function registerAuditBaselineTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'manage_audit_baselines',
       description:
-        'OS audit-policy baselines. Actions: list, create (name, osType, profile), compliance, device_results (deviceId), request_apply (baselineId, Windows deviceIds). A request only waits for a different person to approve it, and applying is done in the web app.',
+        'OS audit-policy baselines. Actions: list, create (name, osType, profile), compliance, device_results (deviceId), request_apply (baselineId, Windows deviceIds). A request only waits for a person to approve it, and applying is done in the web app.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -258,7 +258,7 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
   }
 
   if (action === 'request_apply') {
-    // request_apply: one pending approval row; a different person approves it, and applying is done in the web app.
+    // request_apply: one pending approval row; a person approves it, and applying is done in the web app.
     const missing = requireFields(input, ['baselineId', 'deviceIds'], action);
     if (missing) return missing;
     const deviceIds = Array.isArray(input.deviceIds) ? [...new Set(input.deviceIds.filter((id): id is string => typeof id === 'string'))].sort() : [];
@@ -300,7 +300,7 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
       expiresAt: approval.expiresAt.toISOString(),
       eligibleDeviceIds,
       skipped,
-      note: 'Pending. A different person must approve it in the Breeze web app, and applying it is also done there.',
+      note: 'Pending. A person must approve it in the Breeze web app, and applying it is also done there.',
     });
   }
   return jsonError(`Unknown action: ${String(action)}`);

@@ -35,6 +35,7 @@ vi.mock('bullmq', () => ({
 }));
 
 vi.mock('../db', () => ({
+  withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(),
     update: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../services/redis', () => ({
+  getRedis: vi.fn(() => null),
   getRedisConnection: vi.fn(() => ({})),
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
   isBullMQAvailable: vi.fn(() => true),
@@ -272,6 +274,11 @@ describe('sweep pump wiring (#6263 W05)', () => {
   });
 });
 
+vi.mock('../services/scheduleLookback', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/scheduleLookback')>()),
+  policyFeatureChangedAt: vi.fn(async () => new Date('2026-09-01T00:00:00.000Z')),
+}));
+
 describe('schedule-policies repeatable tick evaluates cron on the wall clock (#10031)', () => {
   // BullMQ hands every repeat of a repeatable job the data it was registered
   // with, so `scanAt` is boot time forever. Due-ness must follow the clock.
@@ -320,12 +327,31 @@ describe('schedule-policies repeatable tick evaluates cron on the wall clock (#1
 
     vi.setSystemTime(new Date('2026-09-18T02:00:30.000Z'));
     await expect(tick()).resolves.toEqual({ scheduledPolicies: 1, scansQueued: 1 });
-    expect(vi.mocked(isCronDue).mock.calls[1]![2]).toEqual(new Date('2026-09-18T02:00:30.000Z'));
+    expect(vi.mocked(isCronDue).mock.calls.map((call) => call[2])).toContainEqual(new Date('2026-09-18T02:00:30.000Z'));
     await runCommittedWork();
     expect(addBulkMock).toHaveBeenCalledWith([
       expect.objectContaining({
         data: expect.objectContaining({ origin: 'policy_scheduler', occurrenceIso: '2026-09-18T02:00:00.000Z' }),
       }),
+    ]);
+  });
+
+  it('a tick after ten minutes without one schedules what was due in them, under its own time', async () => {
+    const { createSecurityScanWorker } = await import('./securityScanJobs');
+    const processor = (createSecurityScanWorker() as unknown as {
+      __processor: (job: unknown, token?: string) => Promise<unknown>;
+    }).__processor;
+    vi.mocked(db.insert).mockReturnValue({ values: vi.fn().mockReturnValue(chain([{ id: SCAN }])) } as any);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chain([{ id: 'd1', orgId: 'org-1' }])) // device rows
+      .mockReturnValueOnce(chain([{ count: 0 }])) // getOrgQueuedScans
+      .mockReturnValueOnce(chain([])); // busy query
+    vi.setSystemTime(new Date('2026-09-18T02:10:30.000Z'));
+    await expect(processor({ name: 'schedule-policies', data: REGISTERED, id: 'repeat:1' }, 'tok'))
+      .resolves.toEqual({ scheduledPolicies: 1, scansQueued: 1 });
+    await runCommittedWork();
+    expect(addBulkMock).toHaveBeenCalledWith([
+      expect.objectContaining({ data: expect.objectContaining({ occurrenceIso: '2026-09-18T02:00:00.000Z' }) }),
     ]);
   });
 });

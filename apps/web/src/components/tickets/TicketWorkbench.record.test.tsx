@@ -552,3 +552,70 @@ it('a file the server refuses late, and a reply sent late, name their ticket', a
   await act(async () => answer(json({ error: 'Too large' }, 413)));
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/^Ticket T-7: /) })));
 });
+
+describe('what is typed in the resolve and pending forms', () => {
+  const BOXES = [['resolved', 'ticket-workbench-resolve-note'], ['pending', 'ticket-workbench-pending-reason']] as const;
+  const pick = (status: string) => fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: status } });
+  const type = (box: string, value: string) => fireEvent.change(screen.getByTestId(box), { target: { value } });
+  const cancel = (box: string) => fireEvent.click(within(screen.getByTestId(box).parentElement!).getByRole('button', { name: 'Cancel' }));
+
+  it.each(BOXES)('%s: a key does not render the comments again', async (status, box) => {
+    let rowRenders = 0;
+    const comment = {
+      id: 'c-1', userId: 'u-1', portalUserId: null, authorName: 'Tech', authorType: 'internal', commentType: 'comment',
+      get content() { rowRenders += 1; return 'Looked at it'; },
+      isPublic: true, oldValue: null, newValue: null, createdAt: '2026-06-01T11:00:00.000Z', attachments: [],
+    };
+    api((url, init) => (reads(url, init) ? json({ data: makeTicket({ comments: [comment as never] }) }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByText('Looked at it');
+    pick(status);
+    await act(async () => {});
+    expect(rowRenders).toBeGreaterThan(0);
+    rowRenders = 0;
+    type(box, 'D');
+    type(box, 'Do');
+    expect(screen.getByTestId(box)).toHaveValue('Do');
+    expect(rowRenders).toBe(0);
+  });
+
+  it('Cancel keeps the note and drops the reason', async () => {
+    api((url, init) => (reads(url, init) ? json({ data: makeTicket() }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-status');
+    for (const [status, box] of BOXES) { pick(status); type(box, 'Half'); cancel(box); pick(status); }
+    expect(screen.getByTestId('ticket-workbench-resolve-note')).toHaveValue('Half');
+    expect(screen.getByTestId('ticket-workbench-pending-reason')).toHaveValue('');
+  });
+
+  it.each(BOXES)('%s: another ticket starts empty', async (status, box) => {
+    api((url, init) => (reads(url, init) ? json({ data: makeTicket({ id: url.split('/')[2]!, subject: url }) }) : undefined));
+    const { rerender } = render(<TicketWorkbench ticketId="tk-a" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-status');
+    pick(status);
+    type(box, 'For A');
+    rerender(<TicketWorkbench ticketId="tk-b" assignees={[]} />);
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('/tickets/tk-b'));
+    expect(screen.queryByTestId(box)).toBeNull();
+    pick(status);
+    expect(screen.getByTestId(box)).toHaveValue('');
+  });
+
+  it.each(BOXES)('%s: a save that fails, and a reload that takes the ticket away, keep it', async (status, box) => {
+    let refused = false;
+    api((url, init) => (reads(url, init) ? (refused ? json({}, 403) : json({ data: makeTicket() })) : init?.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : undefined));
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" assignees={[]} refreshToken={0} />);
+    await screen.findByTestId('ticket-workbench-status');
+    pick(status);
+    type(box, 'Half');
+    fireEvent.click(screen.getByTestId(status === 'resolved' ? 'ticket-workbench-resolve-submit' : 'ticket-workbench-pending-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByTestId(box)).toHaveValue('Half');
+    refused = true;
+    rerender(<TicketWorkbench ticketId="tk-1" assignees={[]} refreshToken={1} />);
+    await screen.findByTestId('ticket-workbench-forbidden');
+    refused = false;
+    rerender(<TicketWorkbench ticketId="tk-1" assignees={[]} refreshToken={2} />);
+    expect(await screen.findByTestId(box)).toHaveValue('Half');
+  });
+});

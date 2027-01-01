@@ -28,8 +28,14 @@ vi.mock('../services/ringApprovedPatches', () => ({ loadRingApprovedPatchIds: vi
 // The ring patch list narrows to catalog rows the caller's own devices
 // reported; the device scope itself is covered by its own tests.
 vi.mock('../services/patchOutstandingDevices', () => ({
+  outstandingDeviceRow: vi.fn(() => ({})),
   resolveOutstandingDeviceScope: vi.fn(() => []),
   loadOutstandingDeviceCounts: vi.fn(async () => new Map()),
+}));
+
+vi.mock('./updateRingLinkedPolicies', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./updateRingLinkedPolicies')>()),
+  getRingIdsUsedByPolicies: vi.fn(async () => new Set()),
 }));
 
 vi.mock('../db', () => ({

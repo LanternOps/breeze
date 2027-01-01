@@ -575,10 +575,11 @@ describe.skipIf(!RUN)('partner snapshot sees org-level rows (#7602 W04)', () => 
     // Partner B's org override must not be counted.
     await seedOrgOverride(w.orgB, w.pB, 'extension_content', w.offB);
 
-    const snap = await asPartner(w.pA, [w.orgA, orgA2], () => buildPartnerModelsSnapshot(w.pA, breezeToolProfileCatalog()));
+    const snap = await asPartner(w.pA, [w.orgA, orgA2], () => buildPartnerModelsSnapshot(w.pA, breezeToolProfileCatalog(), () => true));
     const ext = snap.defaults.find((d) => d.surface === 'extension_content')!;
     expect(ext.partner?.defaultOfferingId).toBe(w.offA);
     expect(ext.orgOverrideCount).toBe(2);
+    expect(ext.orgOverrides?.map((o) => o.id).sort()).toEqual([w.orgA, orgA2].sort());
     const off2 = snap.offerings.find((o) => o.id === w.offA2)!;
     expect(off2.defaultFor).toEqual([{ surface: 'extension_content', level: 'org', orgId: w.orgA }]);
     const off1 = snap.offerings.find((o) => o.id === w.offA)!;
@@ -594,12 +595,13 @@ function buildApp(): Hono {
   return app;
 }
 
-/** A partner admin (orgAccess 'all', wildcard role) with an MFA-satisfied token. */
-async function partnerAdmin(partnerId: string) {
+/** A partner admin (wildcard role) with an MFA-satisfied token: every organization, or only `selected`. */
+async function partnerAdmin(partnerId: string, selected?: string[]) {
   const user = await createUser({ partnerId, orgId: null, email: `w04-${randomUUID()}@example.com` });
   const role = await createRole({ scope: 'partner', partnerId });
   await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
-  await assignUserToPartner(user.id, partnerId, role.id, 'all');
+  await assignUserToPartner(user.id, partnerId, role.id, selected ? 'selected' : 'all');
+  if (selected) await fixtureSql`UPDATE partner_users SET org_ids = ${selected} WHERE user_id = ${user.id} AND partner_id = ${partnerId}`;
   return client(await createAccessToken({
     sub: user.id, email: user.email, roleId: role.id, orgId: null, partnerId, scope: 'partner',
     mfa: true, aep: 1, mep: 1, sid: randomUUID(),
@@ -629,6 +631,52 @@ function client(token: string) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }));
 }
+
+describe.skipIf(!RUN)('GET /ai/models names the organizations with their own default', () => {
+  interface Defaults { defaults: Array<{ surface: string; role: string; orgOverrideCount: number; orgOverrides: Array<{ id: string; name: string }> }> }
+
+  it('a person with every organization gets the names, sorted; another partner’s organization is never named', async () => {
+    const w = await seedWorld();
+    const orgA2 = (await createOrganization({ partnerId: w.pA })).id;
+    await fixtureSql`UPDATE organizations SET name = 'Northwind' WHERE id = ${w.orgA}`;
+    await fixtureSql`UPDATE organizations SET name = 'Contoso' WHERE id = ${orgA2}`;
+    await fixtureSql`UPDATE organizations SET name = 'Elsewhere' WHERE id = ${w.orgB}`;
+    await seedOrgOverride(w.orgA, w.pA, 'extension_content', w.offA2);
+    await seedOrgOverride(orgA2, w.pA, 'extension_content', null, [w.offA]);
+    await seedOrgOverride(w.orgB, w.pB, 'extension_content', w.offB);
+
+    const res = await (await partnerAdmin(w.pA))('GET', '/api/v1/ai/models');
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const ext = (JSON.parse(text) as Defaults).defaults.find((d) => d.surface === 'extension_content')!;
+    expect(ext.orgOverrides).toEqual([{ id: orgA2, name: 'Contoso' }, { id: w.orgA, name: 'Northwind' }]);
+    expect(ext.orgOverrideCount).toBe(2);
+    expect(text).not.toContain('Elsewhere');
+  });
+
+  it('a person with some of the partner’s organizations does not get this snapshot, nor a name from it', async () => {
+    const w = await seedWorld();
+    const orgA2 = (await createOrganization({ partnerId: w.pA })).id;
+    await fixtureSql`UPDATE organizations SET name = 'Contoso' WHERE id = ${orgA2}`;
+    await seedOrgOverride(orgA2, w.pA, 'extension_content', w.offA);
+    const res = await (await partnerAdmin(w.pA, [w.orgA]))('GET', '/api/v1/ai/models');
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('Contoso');
+  });
+
+  it('the read model names only what the database context and the caller’s access both allow', async () => {
+    const w = await seedWorld();
+    const orgA2 = (await createOrganization({ partnerId: w.pA })).id;
+    await seedOrgOverride(w.orgA, w.pA, 'extension_content', w.offA);
+    await seedOrgOverride(orgA2, w.pA, 'extension_content', w.offA);
+    const named = async (orgs: string[], can: (id: string) => boolean) => {
+      const snap = await asPartner(w.pA, orgs, () => buildPartnerModelsSnapshot(w.pA, breezeToolProfileCatalog(), can));
+      return snap.defaults.find((d) => d.surface === 'extension_content')!.orgOverrides!.map((o) => o.id);
+    };
+    expect(await named([w.orgA], () => true)).toEqual([w.orgA]);
+    expect(await named([w.orgA, orgA2], (id) => id === orgA2)).toEqual([orgA2]);
+  });
+});
 
 describe.skipIf(!RUN)('/ai/models routes refuse another partner’s ids (#7602 W04)', () => {
   it('PATCH /connections/:id with partner B’s connection id → 404, nothing written', async () => {
@@ -750,7 +798,7 @@ describe.skipIf(!RUN)('a W03 soft-disconnected connection (#7602 W04 × #7601)',
 
   it('the snapshot lists neither the connection nor its offerings (platform offerings still listed)', async () => {
     const w = await seedDisconnected();
-    const snap = await asPartner(w.pA, [w.orgA], () => buildPartnerModelsSnapshot(w.pA, breezeToolProfileCatalog()));
+    const snap = await asPartner(w.pA, [w.orgA], () => buildPartnerModelsSnapshot(w.pA, breezeToolProfileCatalog(), () => true));
     expect(snap.connections.map((c) => c.id)).not.toContain(w.conn);
     expect(snap.offerings.filter((o) => o.id === w.offConn || o.connectionId === w.conn)).toEqual([]);
     expect(snap.offerings.map((o) => o.id)).toEqual(expect.arrayContaining([w.offA, w.offA2]));

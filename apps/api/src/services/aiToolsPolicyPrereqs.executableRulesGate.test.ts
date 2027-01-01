@@ -48,7 +48,7 @@ vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: vi.fn(async () => []),
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
-vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock, cleanupSoftwarePolicyElevations: vi.fn(async () => 0) }));
+vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock, cleanupSoftwarePolicyElevations: vi.fn(async () => 0), markPolicyOutOfForce: vi.fn(async () => undefined) }));
 vi.mock('./permissions', () => ({
   PERMISSIONS: {
     PAM_MANAGE_POLICY: { resource: 'pam', action: 'manage_policy' },
@@ -164,7 +164,7 @@ describe('manage_software_policies update — executable-rules check', () => {
     mockUpdate();
     const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, isActive: true }, makeOrgAuth()));
     expect(out.error).toBe(EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE);
-    expect(lockSpy).toHaveBeenCalledWith('update');
+    expect(lockSpy).toHaveBeenCalledWith('no key update');
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -208,7 +208,7 @@ describe('manage_software_policies update — the gate and the write judge one l
       action: 'update', policyId: POLICY_ID, rules: { software: [{ name: '7-Zip' }] },
     }, makeOrgAuth()));
     expect(out.error).toBeUndefined();
-    expect(locks).toEqual(['update']);
+    expect(locks).toEqual(['no key update']);
   });
 });
 
@@ -231,7 +231,7 @@ describe('manage_software_policies update: rules the call leaves out', () => {
 
   it('keeps allowUnknown when only the software list is given', async () => {
     const { written } = await update(stored(), { rules: { software: [{ name: 'Fabrikam' }] } });
-    expect(written!.rules).toEqual({ software: [{ name: 'Fabrikam' }], allowUnknown: true });
+    expect(written!.rules).toEqual({ software: [{ name: 'Fabrikam', since: expect.any(String) }], allowUnknown: true });
   });
 
   it('changes nothing in the rules when none is named', async () => {

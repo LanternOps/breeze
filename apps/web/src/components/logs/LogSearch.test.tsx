@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -253,8 +254,8 @@ describe('LogSearch result device', () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse({ results: [row], total: 1 }));
     render(<LogSearch />);
 
-    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
-    expect(screen.getByText('Site One')).toBeInTheDocument();
+    expect(await tableScreen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(tableScreen.getByText('Site One')).toBeInTheDocument();
   });
 
   it('shows the display name when the device has one, as the device list does (#14316)', async () => {
@@ -264,15 +265,15 @@ describe('LogSearch result device', () => {
     }));
     render(<LogSearch />);
 
-    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(await tableScreen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.queryByRole('link', { name: 'host-1' })).toBeNull();
-    expect(screen.getByText('host-1')).toHaveAttribute('title', 'host-1');
+    expect(tableScreen.getByText('host-1')).toHaveAttribute('title', 'host-1');
   });
 
   it('names the link with the device id when the result has no device details', async () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse({ results: [{ ...row, device: null }], total: 1 }));
     render(<LogSearch />);
 
-    expect(await screen.findByRole('link', { name: 'dev-1' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(await tableScreen.findByRole('link', { name: 'dev-1' })).toHaveAttribute('href', '/devices/dev-1');
   });
 });

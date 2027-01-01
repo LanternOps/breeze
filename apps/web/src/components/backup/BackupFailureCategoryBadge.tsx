@@ -25,23 +25,35 @@ const CATEGORY_TONE: Record<DisplayCategory, string> = {
   unknown: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
 };
 
+// Causes whose own name replaces the category's on the badge, and in which
+// category. #13804: a run ended by the agent's own update is a cancel, but
+// "Cancelled" reads as if someone stopped it. A lost shadow copy stops the whole
+// run, but "Files could not be read" reads as if single files were locked.
+const CAUSES_WITH_LABEL: Partial<Record<BackupFailureCause, DisplayCategory>> = {
+  agent_restarted: 'cancelled',
+  shadow_copy_lost: 'source_access',
+};
+
 /** The muted "what this means and where to read more" lines under a category. */
 export function BackupFailureCategoryHint({
   category,
   cause,
+  hint,
   className,
 }: {
   category: DisplayCategory;
   /** #11768: the finer cause, when the API knows one; its hint replaces the category's. */
   cause?: BackupFailureCause | null;
+  /** Replaces both, for a finding that is not one cause. */
+  hint?: string;
   className?: string;
 }) {
   const { t } = useTranslation('backup');
   return (
     <p className={cn('text-xs text-muted-foreground', className)}>
-      {cause
+      {hint ?? (cause
         ? t(/* i18n-dynamic */ `failureCause.${cause}.hint`)
-        : t(/* i18n-dynamic */ `failureCategory.${category}.hint`)}{' '}
+        : t(/* i18n-dynamic */ `failureCategory.${category}.hint`))}{' '}
       <a href={TROUBLESHOOTING_URL} target="_blank" rel="noopener noreferrer" className="underline">
         {t('failureCategory.troubleshootingLink')}
       </a>
@@ -70,10 +82,8 @@ export default function BackupFailureCategoryBadge({
   const hint = cause && !isSkipped
     ? t(/* i18n-dynamic */ `failureCause.${cause}.hint`)
     : t(/* i18n-dynamic */ `failureCategory.${display}.hint`);
-  // #13804: a run ended by the agent's own update or restart is a cancel with
-  // its own wording; the plain "Cancelled" reads as if someone stopped it.
-  const label = display === 'cancelled' && cause === 'agent_restarted'
-    ? t('failureCause.agent_restarted.label')
+  const label = cause && CAUSES_WITH_LABEL[cause] === display
+    ? t(/* i18n-dynamic */ `failureCause.${cause}.label`)
     : t(/* i18n-dynamic */ `failureCategory.${display}.label`);
 
   const badge = (
