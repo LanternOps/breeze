@@ -254,6 +254,20 @@
       "message": "Bunu görüntüleme izniniz yok.",
       "contactAdmin": "Erişiminizin olması gerektiğini düşünüyorsanız yöneticinizle iletişime geçin."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Yeniden bağlanılıyor",
+      "reconnecting": "Oturumunuzu yenilemek için sunucuya ulaşılamadı. Oturumunuz hâlâ açık; birazdan tekrar deneyin.",
+      "connectionTitle": "Bağlantı hatası",
+      "connection": "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.",
+      "sessionTitle": "Oturumun süresi doldu",
+      "session": "Oturumunuzun süresi doldu. Lütfen yeniden oturum açın.",
+      "waitTitle": "Lütfen bekleyin",
+      "wait": "Şu anda çok fazla istek var. Lütfen birazdan tekrar deneyin.",
+      "serverTitle": "Sunucu hatası",
+      "server": "Bizim tarafımızda bir sorun oluştu. İlgileniyoruz.",
+      "otherTitle": "Yüklenemedi",
+      "other": "Veriler yüklenemedi. Sayfayı yenileyin."
+    },
     "help": "Yardım",
     "more": "Daha Fazla",
     "mcp": {

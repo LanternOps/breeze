@@ -254,6 +254,20 @@
       "message": "Non hai il permesso per visualizzarlo.",
       "contactAdmin": "Se ritieni di dover avere accesso, contatta il tuo amministratore."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Riconnessione in corso",
+      "reconnecting": "Impossibile raggiungere il server per rinnovare la sessione. L'accesso è ancora attivo; riprova tra un momento.",
+      "connectionTitle": "Errore di connessione",
+      "connection": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+      "sessionTitle": "Sessione scaduta",
+      "session": "La sessione è scaduta. Effettua di nuovo l'accesso.",
+      "waitTitle": "Attendi",
+      "wait": "Troppe richieste in questo momento. Riprova tra un momento.",
+      "serverTitle": "Errore del server",
+      "server": "Si è verificato un problema da parte nostra. Ce ne stiamo occupando.",
+      "otherTitle": "Caricamento non riuscito",
+      "other": "Impossibile caricare i dati. Aggiorna la pagina."
+    },
     "help": "Assistenza",
     "more": "Altro",
     "mcp": {
