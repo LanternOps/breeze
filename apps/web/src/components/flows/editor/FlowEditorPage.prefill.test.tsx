@@ -242,10 +242,17 @@ describe('the editor opened from a run dialog', () => {
   });
 
   it('the link at the top leads back to the page the person came from', async () => {
-    put();
+    const key = put();
     await open();
-    expect(screen.getByTestId('flow-editor-back')).toHaveAttribute('href', '/devices#search=pc');
+    // With the key of the entry: the list ticks the devices again, as after the browser's Back.
+    expect(screen.getByTestId('flow-editor-back')).toHaveAttribute('href', `/devices#search=pc&from=@${key}`);
     expect(screen.getByTestId('flow-editor-back')).toHaveTextContent('Back to the page you came from');
+  });
+
+  it('the link to a page that keeps no ticks has no key', async () => {
+    put({ from: `/devices/${device(1)}#scripts` });
+    await open();
+    expect(screen.getByTestId('flow-editor-back')).toHaveAttribute('href', `/devices/${device(1)}#scripts`);
   });
 
   it('without automations:write there is no Save, and the notice does not speak of it', async () => {

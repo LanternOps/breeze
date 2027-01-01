@@ -55,62 +55,8 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Approuver sélectionné ({{count}})",
-      "approving": "Approuvant...",
-      "clearAll": "Tout effacer",
-      "clearSelection": "Effacer la sélection",
-      "deselectAllVisible": "Désélectionner tout visible",
-      "dismissSelected": "Ignorer les éléments sélectionnés ({{count}})",
-      "dismissing": "Rejetons...",
-      "selectAllVisible": "Sélectionner tout visible",
-      "selectAllVisibleAssets": "Sélectionner tous les actifs visibles",
-      "selectAsset": "Sélectionner l’actif {{asset}}",
       "viewDetails": "Voir les détails"
-    },
-    "columns": {
-      "approval": "Approbation",
-      "host": "Animateur",
-      "lastSeen": "Dernière apparition"
-    },
-    "description": "Examinez les actifs détectés dans votre environnement.",
-    "search": "Rechercher un nom, une adresse IP ou MAC",
-    "empty": "Aucun bien découvert pour l’instant.",
-    "emptyFiltered": "Aucun élément ne correspond aux filtres actuels.",
-    "errors": {
-      "approve": "Impossible d’approuver l’actif",
-      "bulkApprove": "Impossible d’approuver certains actifs",
-      "bulkApproveUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été approuvés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
-      "bulkDismiss": "Impossible de licencier certains actifs",
-      "bulkDismissUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été ignorés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
-      "dismiss": "Impossible de licencier l’actif",
-      "fetch": "Impossible de récupérer les actifs découverts",
-      "generic": "Une erreur s’est produite"
-    },
-    "filters": {
-      "profile": "Profil",
-      "subnet": "Sous-réseau",
-      "noAddress": "Sans adresse",
-      "otherSubnets": "Autres sous-réseaux"
-    },
-    "loading": "Chargement des ressources découvertes...",
-    "monitored": "Surveillé",
-    "neverSeen": "Aucune détection enregistrée",
-    "tooManySelected": "Vous pouvez modifier au maximum {{limit}} actifs à la fois. {{count}} sont sélectionnés.",
-    "toasts": {
-      "approved": "{{count}} actifs approuvés",
-      "approved_one": "{{count}} actif approuvé",
-      "approved_other": "{{count}} actifs approuvés",
-      "approvedSome": "{{changed}} actifs approuvés sur {{total}}. Les autres n’ont pas été modifiés.",
-      "approvedUncounted": "Les actifs sélectionnés ont été approuvés",
-      "dismissed": "{{count}} actifs ignorés",
-      "dismissed_one": "{{count}} actif ignoré",
-      "dismissed_other": "{{count}} actifs ignorés",
-      "dismissedSome": "{{changed}} actifs ignorés sur {{total}}. Les autres n’ont pas été modifiés.",
-      "dismissedUncounted": "Les actifs sélectionnés ont été ignorés"
-    },
-    "title": "Actifs découverts",
-    "tryAgain": "Réessayer",
-    "agentInstalled": "Agent"
+    }
   },
   "discoveryJobList": {
     "actions": {

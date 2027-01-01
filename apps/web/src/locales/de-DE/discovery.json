@@ -55,62 +55,8 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Ausgewählte genehmigen ({{count}})",
-      "approving": "Genehmigen...",
-      "clearAll": "Auswahl aufheben",
-      "clearSelection": "Auswahl aufheben",
-      "deselectAllVisible": "Deaktivieren Sie alle sichtbaren Elemente",
-      "dismissSelected": "Ausgewählte verwerfen ({{count}})",
-      "dismissing": "Wird verworfen...",
-      "selectAllVisible": "Wählen Sie alle sichtbaren aus",
-      "selectAllVisibleAssets": "Wählen Sie alle sichtbaren Assets aus",
-      "selectAsset": "Asset {{asset}} auswählen",
       "viewDetails": "Details anzeigen"
-    },
-    "columns": {
-      "approval": "Zustimmung",
-      "host": "Host",
-      "lastSeen": "Zuletzt gesehen"
-    },
-    "description": "Überprüfen Sie die in Ihrer Umgebung erkannten Assets.",
-    "search": "Name, IP- oder MAC-Adresse suchen",
-    "empty": "Noch keine Assets entdeckt.",
-    "emptyFiltered": "Keine Assets entsprechen den aktuellen Filtern.",
-    "errors": {
-      "approve": "Das Asset konnte nicht genehmigt werden",
-      "bulkApprove": "Die ausgewählten Assets konnten nicht genehmigt werden",
-      "bulkApproveUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets genehmigt wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
-      "bulkDismiss": "Ausgewählte Assets konnten nicht verworfen werden",
-      "bulkDismissUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets verworfen wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
-      "dismiss": "Asset konnte nicht verworfen werden",
-      "fetch": "Die erkannten Assets konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten"
-    },
-    "filters": {
-      "profile": "Profil",
-      "subnet": "Subnetz",
-      "noAddress": "Keine Adresse",
-      "otherSubnets": "Andere Subnetze"
-    },
-    "loading": "Entdeckte Assets werden geladen...",
-    "monitored": "Überwacht",
-    "neverSeen": "Keine Sichtung aufgezeichnet",
-    "tooManySelected": "Es können höchstens {{limit}} Assets auf einmal geändert werden. {{count}} sind ausgewählt.",
-    "toasts": {
-      "approved": "{{count}} Assets genehmigt",
-      "approved_one": "{{count}} Asset genehmigt",
-      "approved_other": "{{count}} Assets genehmigt",
-      "approvedSome": "{{changed}} von {{total}} Assets genehmigt. Die anderen wurden nicht geändert.",
-      "approvedUncounted": "Die ausgewählten Assets wurden genehmigt",
-      "dismissed": "{{count}} Assets verworfen",
-      "dismissed_one": "{{count}} Asset verworfen",
-      "dismissed_other": "{{count}} Assets verworfen",
-      "dismissedSome": "{{changed}} von {{total}} Assets verworfen. Die anderen wurden nicht geändert.",
-      "dismissedUncounted": "Die ausgewählten Assets wurden verworfen"
-    },
-    "title": "Entdeckte Assets",
-    "tryAgain": "Versuchen Sie es erneut",
-    "agentInstalled": "Agent"
+    }
   },
   "discoveryJobList": {
     "actions": {

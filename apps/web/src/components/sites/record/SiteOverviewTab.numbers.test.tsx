@@ -36,6 +36,7 @@ const site = { id: SITE_ID, orgId: ORG_ID, name: 'Main Office', timezone: 'UTC',
 
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
 const refused = (status: number) => ({ ok: false, status, json: async () => ({ error: 'no' }) });
+const monitored = (configured: number) => ok({ data: { total: 40, monitoring: { configured, active: configured, paused: 0, attention: 0 } } });
 const paged = (total: number) => ok({ data: [], pagination: { total } });
 
 /** The answer of each list the strip counts, by its path. */
@@ -53,7 +54,7 @@ beforeEach(() => {
   granted.add('devices:read').add('tickets:read');
   answers = {
     '/tickets': paged(6),
-    '/monitoring/assets': ok({ data: [{}, {}, {}] }),
+    '/network/assets/summary': monitored(3),
     '/monitoring/printers': ok({ printers: [{}, {}], truncated: false, summary: {} }),
     '/network/baselines': paged(5),
     '/network/changes': paged(8),
@@ -75,7 +76,7 @@ describe('SiteOverviewTab: a number on each list the strip links', () => {
   it('counts the rows its link opens: this site, in its organization, one row read of a paged list', async () => {
     render(<SiteOverviewTab site={site} />);
     await waitFor(() => expect(number('software')).toBe('120'));
-    const paths = ['/tickets', '/monitoring/assets', '/monitoring/printers', '/network/baselines', '/network/changes', '/software-inventory'];
+    const paths = ['/tickets', '/network/assets/summary', '/monitoring/printers', '/network/baselines', '/network/changes', '/software-inventory'];
     for (const path of paths) expect(askedFor(path)?.get('siteId'), path).toBe(SITE_ID);
     for (const path of ['/tickets', '/network/baselines', '/network/changes', '/software-inventory']) {
       expect(askedFor(path)?.get('limit'), path).toBe('1');
@@ -106,7 +107,7 @@ describe('SiteOverviewTab: a number on each list the strip links', () => {
   it('says none in words, not as a zero', async () => {
     answers = {
       '/tickets': paged(0),
-      '/monitoring/assets': ok({ data: [] }),
+      '/network/assets/summary': monitored(0),
       '/monitoring/printers': ok({ printers: [], truncated: false }),
       '/network/baselines': paged(0),
       '/network/changes': paged(0),
@@ -166,6 +167,19 @@ describe('SiteOverviewTab: a number on each list the strip links', () => {
       expect(screen.queryByTestId(`record-jump-off-${id}-retry`), id).toBeNull();
       expect(screen.getByTestId(`record-jump-off-${id}`)).toHaveAttribute('href');
     }
+  });
+
+  it.each([
+    ['a server without the read', refused(404)],
+    ['an answer without the number', ok({ data: { total: 4 } })],
+    ['an empty answer', ok({ data: null })],
+  ])('monitored assets, %s: a link without a number, never none', async (_what, answer) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answers['/network/assets/summary'] = answer;
+    render(<SiteOverviewTab site={site} />);
+    await waitFor(() => expect(number('software')).toBe('120'));
+    expect(number('networkMonitoring')).toBeNull();
+    expect(screen.getByTestId('record-jump-off-networkMonitoring')).toHaveAttribute('href');
   });
 
   it('leaves out the number of printers when the answer is cut off', async () => {

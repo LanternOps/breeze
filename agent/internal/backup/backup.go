@@ -209,6 +209,7 @@ type BaseAttestation struct {
 // server can't record snapshot id / size (total_size stays null).
 type BackupJob struct {
 	seedStopReason string
+	LastPhase      string      `json:"-"` // as in "Backup phase started", for the helper's log
 	SeedResult     *SeedResult `json:"-"`
 	*SeedDecline
 	ID          string    `json:"id"`
@@ -642,7 +643,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
 		phases.inventoryAfterWait = cfg.Block.SliceKind != "reconcile"
 	}
-	defer phases.finish()
+	defer func() { job.LastPhase = phases.finish() }()
 	if progressFn != nil {
 		progressFn = phases.progress
 	}
