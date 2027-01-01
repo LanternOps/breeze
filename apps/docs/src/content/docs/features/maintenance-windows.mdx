@@ -10,7 +10,7 @@ Maintenance windows in a configuration policy let you define scheduled time peri
 The system supports two sources for maintenance settings. **Configuration Policies** are the primary mechanism, resolved through the multi-tenant hierarchy (partner, organization, site, device group, device). **Standalone maintenance windows** are the legacy approach that targets devices by explicit ID lists, site IDs, or group IDs.
 
 <Aside type="caution">
-**Only a configuration policy maintenance window suppresses anything.** A standalone window does not stop alerts, patching, automations, or scripts, whatever its suppress options are set to. It still serves as the schedule of software deployments. See [What standalone windows do](#what-standalone-windows-do) and [Move to a policy window](#move-to-a-policy-window).
+**Only a configuration policy maintenance window suppresses anything.** A standalone window does not stop alerts, patching, automations, or scripts, whatever its suppress options are set to. It still serves as the schedule of older software deployments. See [What standalone windows do](#what-standalone-windows-do) and [Move to a policy window](#move-to-a-policy-window).
 </Aside>
 
 All maintenance window operations are audit-logged, and every create, update, cancel, and delete action records the actor, resource, and change details.
@@ -136,6 +136,8 @@ The `config_policy_maintenance_settings` table stores:
 
 The table also has `notifyBeforeMinutes`, `notifyOnStart` and `notifyOnEnd`. Breeze sends no notification when a maintenance window is about to open, opens or closes, so the policy form does not offer them. Values stored earlier are kept; a `notifyBeforeMinutes` above 1440 becomes 1440 the next time the policy form is saved.
 
+A software deployment can use these windows too: with **In each device's maintenance window**, each device installs when its own window opens, also in a window that suppresses patching. See [Installing in maintenance windows](/features/software-inventory/#installing-in-maintenance-windows).
+
 ### Via Standalone API (Legacy)
 
 <Aside type="caution">
@@ -146,7 +148,7 @@ The standalone maintenance window routes (`POST /maintenance/windows`, `PATCH /m
 
 A standalone window does **not** suppress alerts, patching, automations, or scripts. These parts of Breeze still read it:
 
-- **Software deployments.** A [software deployment](/features/software-inventory/#scheduling-and-maintenance-windows) with a maintenance schedule starts its installs while its window is open. It takes only a `scheduled` window of its own organization, not a partner-wide one, and uses the window's stored `startTime` and `endTime`, not its later occurrences.
+- **Older software deployments.** New deployments use the [windows of configuration policies](/features/software-inventory/#installing-in-maintenance-windows) and do not look at standalone windows. A [software deployment](/features/software-inventory/#scheduling-and-maintenance-windows) with the deprecated schedule type `maintenance` starts its installs while its window is open. It takes only a `scheduled` window of its own organization, not a partner-wide one, and uses the window's stored `startTime` and `endTime`, not its later occurrences.
 - **AI agents that respect maintenance windows.** Such an agent starts no run on a device while a `scheduled` standalone window that names the device, its site, or one of its groups is open. A window with `targetType: "all"` and no IDs does not hold it. A window of the device's configuration policy holds the agent too; see [AI Agents](#ai-agents).
 - **The AI patch agent's reboot plans.** When a device has no policy maintenance window in the next 30 days, the agent can plan its reboot in the next standalone window that covers it.
 - **The device status.** `GET /maintenance/device/:deviceId/status` reports an open standalone window, with every suppression flag `false`.

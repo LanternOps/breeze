@@ -5,7 +5,7 @@ description: Deploy software to your devices, check the result on each device, a
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Use a **software deployment** to install a package on many devices at once. You choose a package version and the target devices, and Breeze installs it immediately, at a set time, or in the next maintenance window. Breeze records the result for each device.
+Use a **software deployment** to install a package on many devices at once. You choose a package version and the target devices, and Breeze installs it immediately, at a set time, or in each device's own maintenance window. Breeze records the result for each device.
 
 You create software deployments with the [software deployment wizard](#software-deployment-wizard-ui). The **Deployments** tab of **Fleet → Software** lists them and shows their progress.
 
@@ -37,13 +37,15 @@ The only screen that creates deployments is the software deployment wizard. It c
 
 4. **Select Targets.** With **Target by: Device list**, search or filter the devices of the organization, select them, and click **Add to deployment**. Added devices stay under **Selected targets** while you search for more, and you can remove each one there. The list leaves out quarantined and removed devices. Choose **Advanced** to deploy to groups, a dynamic filter, or all devices.
 
-5. **Configure.** Choose **Deploy immediately**, **Schedule for later** (with a date and time), or **Next maintenance window**. Select **Reinstall even if already present** to bypass the skip-if-present check for packages that have detection rules.
+5. **Configure.** Choose **Deploy immediately**, **Schedule for later** (with a date and time), or **In each device's maintenance window**. Select **Reinstall even if already present** to bypass the skip-if-present check for packages that have detection rules.
 
 6. **Review** the deployment and click **Create Deployment**. **View deployment** opens its progress. If you close the wizard before that, Breeze asks before it discards the deployment.
 
 </Steps>
 
 Deployments created this way appear on the **Deployments** tab of the same page. Click a number above the list to show the deployments it counts.
+
+With **In each device's maintenance window**, each device installs when the window of its configuration policy opens, for up to 35 days. The deployment's page shows which devices still wait, when their windows open, and which have no window. See [Installing in maintenance windows](/features/software-inventory/#installing-in-maintenance-windows).
 
 ---
 

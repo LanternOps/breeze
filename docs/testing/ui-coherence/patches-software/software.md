@@ -29,7 +29,7 @@ The marks are for the shell and its tabs together. Paths are under `apps/web/src
 | Tab | Where it differs |
 |---|---|
 | Catalog (opens first) | Cards, not a table. Holds the package dialog, the version manager, the add dialog and the deployment wizard: F1 to F6, F9 to F12, F15, F17, F19 and F21 to F25. |
-| Deployments | A hand-written table; the open deployment and the open fleet request are in the URL. Its filters and counts cover one page only: F7, F8, F13 to F16, F18 to F20 and F26 to F28. |
+| Deployments | A hand-written table; the open deployment and the open fleet request are in the URL. Its filters and counts cover one page only: F7, F8, F13 to F16, F18 to F20 and F26 to F28. Deployments in maintenance windows (#15463, in code): what is **to start** is counted apart from what is **on its way** (rule 4); **To start** opens its devices, the number on its way does not (rule 5); a device without a window links to Configuration Policies (rules 2 and 9); the filter on the results is not in the address (rule 12). |
 
 ## Shared faults
 

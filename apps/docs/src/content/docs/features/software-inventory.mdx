@@ -263,12 +263,33 @@ The database-level `deployment_status` enum includes additional states used by t
 
 ### Scheduling and Maintenance Windows
 
-Deployments support two scheduling modes:
+Deployments support three scheduling modes:
 
 - **Immediate**: When no `scheduleAt` field is provided, the deployment enters `pending` status and begins execution as soon as targeted devices check in.
 - **Scheduled**: When `scheduleAt` is set to an ISO 8601 datetime string, the deployment enters `queued` status and waits until the scheduled time.
+- **In maintenance windows**: With `scheduleType: "policy_window"`, each device starts in the maintenance window of its own [configuration policy](/features/maintenance-windows/#via-configuration-policy-recommended). See [Installing in maintenance windows](#installing-in-maintenance-windows).
 
-The database schema also supports associating a deployment with a **maintenance window** via the `maintenanceWindowId` field on the `softwareDeployments` table. This ties the deployment to an existing [standalone maintenance window](/features/maintenance-windows/#what-standalone-windows-do) so that commands are only dispatched during the approved time range. Until its installs are sent, the deployment shows as **Waiting for the maintenance window**, in the list and on its own page. A maintenance deployment needs a window that is scheduled and has not ended; any other window is refused with 400.
+**Deprecated:** `scheduleType: "maintenance"` with a `maintenanceWindowId`. The API still accepts it, and the console no longer offers it. It ties the whole deployment to one existing [standalone maintenance window](/features/maintenance-windows/#what-standalone-windows-do) so that commands are only dispatched during the approved time range. Until its installs are sent, the deployment shows as **Waiting for the maintenance window**, in the list and on its own page. A maintenance deployment needs a window that is scheduled and has not ended; any other window is refused with 400.
+
+### Installing in maintenance windows
+
+Choose **In each device's maintenance window** in the deploy wizard to install on each device while its own window is open. The windows are the ones you set in Configuration Policies. Devices of one deployment can have different windows, and each device follows its own.
+
+- **When an install starts.** The install is handed over to the device while the window is open. If a window is open when you create the deployment, and at least 15 minutes of it are left, the device starts within a few minutes. An install that has started runs to its end, also when the window closes meanwhile.
+- **A missed window.** A device that is offline for the whole window, or not ready in time, waits for its next window. Its line then says **The install could not begin in the last window**.
+- **35 days.** A device waits for at most 35 days from the creation of the deployment, or from a retry. Then it ends as failed, and the software was not installed.
+- **No window.** A device without a maintenance window does not start. It shows **No maintenance window** with the date its wait ends. Give it a window in Configuration Policies, and it starts in that window. A device whose next window opens after the 35 days shows **Window opens too late**.
+- **Windows that suppress patching.** The deployment installs in them anyway. The suppress options of a window do not hold a software deployment.
+- **The version "latest".** With a package manager and the version **latest**, each device gets the newest version on the day of its install. That version can differ from device to device. Choose an exact version to install the same one everywhere.
+- **The person who started it.** If that person is no longer active or loses the permission to deploy, each device that still waits is cancelled when its window opens, and its line says why.
+
+The **Deployments** list shows how many devices are still to start, for example **Starts in maintenance windows · 12 of 15 to start**. On the deployment's page, **To start** counts the devices that wait, and **On its way** counts installs that are queued for a device or already with it. Click **To start** to see only the devices that wait. Each one shows when its window opens, in the time zone of the window, and in your own time when that differs.
+
+The page is read again every 5 seconds while an install is on its way, and once a minute while devices only wait.
+
+**Cancelling.** Devices that wait are cancelled and do not install. An install that is already with its device cannot be called back. That device shows **Cancelled too late** until the outcome is known, and then the real result.
+
+**Retrying.** **Retry failed** is available as soon as a device has failed. The failed devices go back to waiting for their windows, with a new 35 days. If a device never answered, its installer may have run already and may run again. One retry takes up to 1,000 devices.
 
 ### Deployment Schema Fields
 
@@ -281,9 +302,9 @@ The database schema also supports associating a deployment with a **maintenance 
 | `deploymentType` | string | The action type (install, uninstall, update). Max 20 characters. |
 | `targetType` | string | How targets are specified (e.g., device list, group, filter). Max 50 characters. |
 | `targetIds` | JSON | Array of target identifiers based on `targetType`. |
-| `scheduleType` | string | When the deployment runs: `immediate`, `scheduled` or `maintenance`. |
+| `scheduleType` | string | When the deployment runs: `immediate`, `scheduled` or `policy_window`. `maintenance` is deprecated. |
 | `scheduledAt` | timestamp | When the deployment should execute (for scheduled deployments). |
-| `maintenanceWindowId` | UUID | Optional reference to a maintenance window. It must be a window of the deployment's own organization; any other id is refused with 400. For a maintenance deployment the window must also be scheduled and must not have ended. |
+| `maintenanceWindowId` | UUID | Deprecated. Reference to a standalone maintenance window, for `maintenance` only; with `policy_window` it is refused with 400. It must be a window of the deployment's own organization; any other id is refused with 400. For a maintenance deployment the window must also be scheduled and must not have ended. |
 | `options` | JSON | Additional deployment options. |
 | `createdBy` | UUID | The user who created the deployment. |
 | `createdAt` | timestamp | When the deployment was created. |
@@ -360,6 +381,8 @@ Cancelling ends the devices that are still pending, and only those:
 - An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`. An install whose sending fails is not sent again.
 
 The confirmation in the console says how many devices are still pending. When none is, there is nothing left to cancel.
+
+For a deployment in maintenance windows, the result of an install that was already sent is recorded. See [Installing in maintenance windows](#installing-in-maintenance-windows).
 
 The operation is audit-logged with the `software.deployment.cancel` action.
 
@@ -736,7 +759,7 @@ Cancelling holds back the installs that have not been sent to a device. An insta
 The inventory record remains until the agent performs its next scan and confirms the software is no longer present. The `pendingUninstall` flag will be set to `true` while the removal is in progress. If the flag persists after the deployment shows `completed`, the agent may not have performed a fresh scan yet.
 
 **Deployment result stuck in "pending" status.**
-The device has not yet checked in to receive the deployment command. Verify the device is online and the agent is running. For scheduled deployments, confirm the `scheduledAt` time has passed.
+The device has not yet checked in to receive the deployment command. Verify the device is online and the agent is running. For scheduled deployments, confirm the `scheduledAt` time has passed. In a deployment in maintenance windows, a device that waits for its window is pending too: its line on the deployment's page says when the window opens, or that the device has none.
 
 **Version checksum validation fails during deployment.**
 Ensure the `sha256` value provided when creating the version matches the actual SHA-256 hash of the installer file at the `downloadUrl`. The hash must be exactly 64 hexadecimal characters. Re-download the file and compute the hash with `sha256sum` (Linux/macOS) or `Get-FileHash` (Windows PowerShell) to verify.
