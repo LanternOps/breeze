@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NavViewer } from '../../lib/navVisibility';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: { count?: number }) => (key === 'dashboard.vuln.totalOpen' ? `${key}:${o?.count}` : key), i18n: { language: 'en' } }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: { count?: number }) => (/^dashboard\.(vuln\.totalOpen|security\.(openT|t)hreatsCount)$/.test(key) ? `${key}:${o?.count}` : key), i18n: { language: 'en' } }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const viewerRef = vi.hoisted(() => ({ current: null as unknown as NavViewer }));
@@ -21,8 +21,8 @@ import SecurityPostureCard from './SecurityPostureCard';
 import KpiStrip from './KpiStrip';
 import { encodeAlertsHash, parseAlertsHash } from '../alerts/alertsHash';
 import { parseVulnHash } from '../vulnerabilities/vulnHash';
-import { THREATS_PAGE_LINK } from '../security/threatsHash';
-import { parseListHash } from '../shared/list/useListHashState';
+import { findingsHref } from '../security/threats/findingLinks';
+import { filterOf } from '../security/threats/findingFilters';
 import { DASHBOARD_METRICS } from './dashboardLinks';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsSummary, DeviceStats, SecurityOverview, VulnerabilityStats } from './types';
@@ -159,11 +159,25 @@ describe('vulnerabilities card', () => {
 });
 
 describe('security posture card', () => {
-  it('"N active threats" links to the active threats list', () => {
-    render(<SecurityPostureCard security={loaded(security)} />);
-    const href = hrefOf('dashboard-security-threats-link')!;
-    expect(href).toBe('/security/vulnerabilities#status=active');
-    expect(parseListHash(href.slice(href.indexOf('#')), THREATS_PAGE_LINK).filter?.conditions).toEqual([{ field: 'status', operator: 'equals', value: 'active' }]);
+  const threats = () => screen.getByTestId('dashboard-security-threats-link');
+
+  it('counts the open threats of all sources and opens the threat list as it starts', () => {
+    render(<SecurityPostureCard security={loaded({ ...security, openFindings: 7 })} />);
+    expect(threats()).toHaveTextContent('dashboard.security.openThreatsCount:7');
+    expect(threats()).toHaveAttribute('href', '/security/threats');
+  });
+
+  it.each([['without the number', undefined], ['with null for it', null]])("%s it shows Breeze's own threats, and opens those", (_name, openFindings) => {
+    render(<SecurityPostureCard security={loaded({ ...security, openFindings })} />);
+    expect(threats()).toHaveTextContent('dashboard.security.threatsCount:4');
+    expect(threats()).toHaveAttribute('href', findingsHref(filterOf({ source: ['breeze'] })));
+  });
+
+  it('0 is a number, not a missing one', () => {
+    render(<SecurityPostureCard security={loaded({ ...security, openFindings: 0 })} />);
+    expect(threats()).toHaveTextContent('dashboard.security.openThreatsCount:0');
+    expect(threats()).toHaveAttribute('href', '/security/threats');
+    expect(threats().parentElement).not.toHaveClass('text-destructive');
   });
 
   it('plain text without devices:read (R4)', () => {

@@ -12,27 +12,32 @@
 //   vulns    : the list query string the page sends == the predicate behind
 //              /vulnerabilities/stats; findings-grain tiles are "affected"
 //              links (rows are CVEs), the KEV CVE count is a count link.
-//   threats  : /security/threats?status=active == dashboard activeThreats.
+//   threats  : the card's number == the rows and the total of the threat list that
+//              its link opens, for a server with `openFindings` and one without.
 // Each case repeats under a site-allowlisted session (RF1) and with no org
 // selected (RF2).
 import '@/lib/i18n';
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from '../../alerts/AlertsPage';
 import VulnerabilityFleetPage from '../../vulnerabilities/VulnerabilityFleetPage';
-import ThreatsPage from '../../security/VulnerabilitiesPage';
-import { fetchWithAuth } from '../../../stores/auth';
+import ThreatsPage from '../../security/threats/ThreatsPage';
+import { exampleAnswer } from '../../security/threats/threatsTestKit';
+import SecurityPostureCard from '../SecurityPostureCard';
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { DASHBOARD_METRICS, metricHref, type MetricKey } from '../dashboardLinks';
 import { ORG_A, ORG_B, SITE_A, SITE_B, hashOf, type Session } from './parityFixtures';
 import {
   ALERTS_PARITY,
   THREATS_PARITY,
   VULNS_PARITY,
+  activeThreatsFor,
   alertListFor,
   alertSummaryFor,
-  threatListFor,
+  findingsFor,
+  openFindingsFor,
   vulnListFor,
   vulnStatsFor,
   type VulnQuery,
@@ -49,7 +54,7 @@ vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
   applyOrgSwitch: vi.fn(() => Promise.resolve()),
 }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('@/lib/permissions', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/permissions')>()), usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 const orgStoreState = vi.hoisted(() => ({
   currentOrgId: null as string | null,
@@ -112,17 +117,9 @@ function installFakeServer() {
     }
     if (path === '/vulnerabilities') return json({ items: [], hasMore: false });
     if (path === '/vulnerabilities/software') return json({ items: [], hasMore: false });
-    if (path === '/security/dashboard') {
-      return json({ data: { activeThreats: threatListFor(s).filter((t) => t.status === 'active').length } });
-    }
-    if (path === '/security/threats') {
-      const q = queryOf(url);
-      const rows = threatListFor(s).filter((t) => !q.status || t.status === q.status);
-      return json({
-        data: rows.map((t) => ({ id: t.id, status: t.status })),
-        pagination: { page: 1, limit: 50, total: rows.length, totalPages: 1 },
-        summary: { total: rows.length, active: rows.length, quarantined: 0, critical: 0 },
-      });
+    if (path === '/security/findings') {
+      const rows = findingsFor(s, queryOf(url));
+      return json(exampleAnswer(rows));
     }
     return json({ data: [] });
   }) as never);
@@ -164,6 +161,8 @@ const hrefFor = (key: string, data = {}): string => {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+  // The card links only for a person who can open the page.
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }] } as never, preferencesUnread: false });
   installFakeServer();
 });
 afterEach(() => {
@@ -262,31 +261,37 @@ describe('vulnerabilities destination: link ⇒ list query equals the stats pred
   });
 });
 
-describe('threats destination: link ⇒ ?status=active rows equal activeThreats', () => {
+describe('threats destination: the number on the card is the rows and the total of the list it opens', () => {
   for (const sc of SCENARIOS) {
     describe(sc.name, () => {
-      for (const [key, expectation] of Object.entries(THREATS_PARITY)) {
-        it(key, async () => {
+      for (const { name, answer, tileCount } of THREATS_PARITY['security.threats']!) {
+        it(name, async () => {
           applyScenario(sc);
-          const href = hrefFor(key);
-          expect(href.startsWith('/security/vulnerabilities#')).toBe(true);
-          history.replaceState(null, '', `/security/vulnerabilities${hashOf(href)}`);
+          const security = { totalDevices: 5, atRiskDevices: 0, unprotectedDevices: 0, securityScore: 90, trend: [], ...answer(session()) };
+          const card = render(<SecurityPostureCard security={{ data: security, error: null, isLoading: false, isFetching: false, unavailable: false, staleScope: false }} />);
+          const link = screen.getByTestId('dashboard-security-threats-link');
+          const shown = Number(/\d+/.exec(link.textContent!)![0]);
+          const href = link.getAttribute('href')!;
+          card.unmount();
+          expect(shown).toBe(tileCount(session()));
+          expect(shown).toBeGreaterThan(0);
+
+          expect(href).not.toMatch(/orgId/i); // R3
+          expect(href.split('#')[0]).toBe('/security/threats');
+          history.replaceState(null, '', href);
           render(<ThreatsPage />);
-
-          await waitFor(() => expect(calls.some((u) => u.startsWith('/security/threats?'))).toBe(true));
-          const listUrl = calls.filter((u) => u.startsWith('/security/threats?')).pop()!;
-          expect(queryOf(listUrl).status).toBe(expectation.status);
-
-          const tile = await tileSource('/security/dashboard');
-          expect(orgParam(listUrl)).toBe(orgParam(tile.url));
-          expect(orgParam(listUrl)).toBe(sc.orgId);
-
-          const rows = threatListFor(session()).filter((t) => t.status === queryOf(listUrl).status);
-          expect(rows.length).toBe(tile.payload.data.activeThreats);
-          expect(rows.length).toBe(expectation.tileCount(session()));
-          expect(rows.length).toBeGreaterThan(0);
+          const table = within(await screen.findByTestId('findings-table'));
+          await waitFor(() => expect(table.getAllByText(/^threat-t\d+$/)).toHaveLength(shown));
+          expect(screen.getByTestId('findings-pager-range')).toHaveTextContent(new RegExp(`of ${shown}\\b`));
+          const lists = calls.filter((u) => u.startsWith('/security/findings?'));
+          expect(lists).toHaveLength(1);
+          expect(orgParam(lists[0]!)).toBe(sc.orgId);
         });
       }
     });
   }
+
+  it('the two numbers differ in every scope, so a link to the wrong list is seen', () => {
+    for (const { orgId, allowedSiteIds } of SCENARIOS) expect(openFindingsFor({ orgId, allowedSiteIds })).toBeGreaterThan(activeThreatsFor({ orgId, allowedSiteIds }));
+  });
 });

@@ -15,6 +15,8 @@ import { PATCHES_TABS, PATCH_LIST_HASH_PREFIX, parsePatchesHash } from '../patch
 import { patchListFilterSupports } from '../patches/patchListFilterQuery';
 import type { DeviceStats } from './types';
 import { deviceGroupDevicesHref } from '../devices/list/devicesHref';
+import { filterOf } from '../security/threats/findingFilters';
+import { findingsHref } from '../security/threats/findingLinks';
 
 const stats: DeviceStats = {
   total: 10,
@@ -220,7 +222,7 @@ describe('each metric is gated by its own destination', () => {
     if (def.kind === 'exempt') continue;
     it(key, () => {
       const href = metricHref(key, { devices: stats, groupId: GROUP_ID, os: OS, week: WEEK })!;
-      // A sub-page (`/security/vulnerabilities`) is gated by its Sidebar section
+      // A sub-page (`/security/threats`) is gated by its Sidebar section
       // root (`/security`): resolve to the longest registered gate prefix.
       const pathname = new URL(href, 'http://x').pathname;
       const path = ((Object.keys(DESTINATION_GATES) as Array<keyof typeof DESTINATION_GATES>)
@@ -323,5 +325,15 @@ describe('analytics links', () => {
     expect(visibleMetricHref('analytics.osVersion', alertsOnly, { os: OS })).toBeNull();
     expect(visibleMetricHref('kpi.high', alertsOnly)).toBe(metricHref('kpi.high'));
     expect(visibleMetricHref('analytics.osVersion', viewer(), { os: OS })).toBe(metricHref('analytics.osVersion', { os: OS }));
+  });
+});
+
+describe('the threat number', () => {
+  it.each([[12, '/security/threats'], [0, '/security/threats']])('%d open threats of all sources: the list as it opens', (openFindings, href) => {
+    expect(metricHref('security.threats', { openFindings })).toBe(href);
+  });
+
+  it.each([[null], [undefined]])('%s: the list of what Breeze itself found', (openFindings) => {
+    expect(metricHref('security.threats', { openFindings })).toBe(findingsHref(filterOf({ source: ['breeze'] })));
   });
 });

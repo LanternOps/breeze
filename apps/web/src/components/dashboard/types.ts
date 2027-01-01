@@ -85,7 +85,10 @@ export interface SecurityOverview {
   totalDevices: number;
   atRiskDevices: number;
   unprotectedDevices: number;
+  /** The open threats that Breeze's own scans found. */
   activeThreats: number;
+  /** Open and in-progress threats of all sources. A server before it leaves it out; null: not counted for this caller. */
+  openFindings?: number | null;
   /** Null when no device was measured. */
   securityScore: number | null;
   trend: Array<{ timestamp: string; score: number }>;

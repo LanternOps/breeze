@@ -87,7 +87,7 @@ const INVENTORY: Row[] = [
   { testId: 'dashboard-vuln-kev-link', href: /\/vulnerabilities#cves&status=open&kev=1$/, required: false },
   { testId: 'dashboard-vuln-patch-ready-link', href: /\/vulnerabilities#cves&status=open&patchAvailable=1$/, required: false },
   { testId: 'dashboard-vuln-title-link', href: /\/vulnerabilities/, required: false },
-  { testId: 'dashboard-security-threats-link', href: /\/security\/vulnerabilities#status=active$/, required: false },
+  { testId: 'dashboard-security-threats-link', href: /\/security\/threats$/, required: false },
   { testId: 'dashboard-security-score-link', href: /\/security\/score$/, required: false },
   { testId: 'dashboard-security-trend-link', href: /\/security\/trends$/, required: false },
   { testId: 'dashboard-security-title-link', href: /\/security$/, required: false },

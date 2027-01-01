@@ -5,7 +5,10 @@
 //   GET /alerts/summary          openBySeverity counts active and acknowledged alerts
 //   GET /vulnerabilities/stats   counts findings (criticalOpen, patchReady) and
 //                                distinct open KEV CVEs
-//   GET /security/dashboard      activeThreats = status 'active' threat rows
+//   GET /security/dashboard      openFindings = open and in-progress threats of all
+//                                sources; activeThreats = the open ones of Breeze
+import type { FindingKind, FindingRow, FindingState } from '@breeze/shared';
+import { exampleRow } from '../../security/threats/threatsTestKit';
 import { ORG_A, ORG_B, SITE_A, SITE_B, SITE_C, type Session } from './parityFixtures';
 
 const inScope = (x: { orgId: string; siteId: string }, s: Session): boolean =>
@@ -178,24 +181,50 @@ export const VULNS_PARITY: Record<string, VulnParityExpectation> = {
 // ---- threats --------------------------------------------------------------
 export interface FixtureThreat {
   id: string;
-  status: 'active' | 'quarantined' | 'removed';
+  kind: FindingKind;
+  state: FindingState;
   orgId: string;
   siteId: string;
 }
 
+const threat = (id: string, kind: FindingKind, state: FindingState, orgId = ORG_A, siteId = SITE_A): FixtureThreat => ({ id, kind, state, orgId, siteId });
+
 export const FIXTURE_THREATS: FixtureThreat[] = [
-  { id: 't01', status: 'active', orgId: ORG_A, siteId: SITE_A },
-  { id: 't02', status: 'active', orgId: ORG_A, siteId: SITE_B },
-  { id: 't03', status: 'quarantined', orgId: ORG_A, siteId: SITE_A },
-  { id: 't04', status: 'removed', orgId: ORG_A, siteId: SITE_A },
-  { id: 't05', status: 'active', orgId: ORG_B, siteId: SITE_C },
+  threat('t01', 'breeze', 'open'),
+  threat('t02', 'breeze', 'open', ORG_A, SITE_B),
+  threat('t03', 'breeze', 'contained'),
+  threat('t04', 'breeze', 'closed'),
+  threat('t05', 'breeze', 'open', ORG_B, SITE_C),
+  threat('t06', 's1', 'open'),
+  threat('t07', 's1', 'in_progress', ORG_A, SITE_B),
+  threat('t08', 's1', 'contained'),
+  threat('t09', 'huntress', 'in_progress'),
+  threat('t10', 'edr', 'open', ORG_B, SITE_C),
+  threat('t11', 'huntress', 'closed', ORG_B, SITE_C),
 ];
 
-/** GET /security/threats (every status; the page filters by ?status). */
-export const threatListFor = (s: Session): FixtureThreat[] => FIXTURE_THREATS.filter((t) => inScope(t, s));
-/** GET /security/dashboard activeThreats. */
-export const activeThreatsFor = (s: Session): number => threatListFor(s).filter((t) => t.status === 'active').length;
+/** GET /security/findings, by the two parameters that the links rest on. */
+export const findingsFor = (s: Session, q: { state?: string; source?: string }): FindingRow[] =>
+  FIXTURE_THREATS.filter((t) => inScope(t, s))
+    .map((t) => exampleRow(t.kind, { id: t.id, title: `threat-${t.id}`, state: t.state, orgId: t.orgId }))
+    .filter((row) => (!q.state || q.state.split(',').includes(row.state)) && (!q.source || q.source.split(',').includes(row.source)));
 
-export const THREATS_PARITY: Record<string, { status: string; tileCount: (s: Session) => number }> = {
-  'security.threats': { status: 'active', tileCount: activeThreatsFor },
+/** GET /security/dashboard: `openFindings`, and what a server before it answers. */
+export const openFindingsFor = (s: Session): number => findingsFor(s, { state: 'open,in_progress' }).length;
+export const activeThreatsFor = (s: Session): number => findingsFor(s, { state: 'open', source: 'breeze' }).length;
+
+export interface ThreatsParityCase {
+  name: string;
+  /** What the dashboard's read answers. */
+  answer: (s: Session) => { activeThreats: number; openFindings?: number | null };
+  /** The number that the card shows for it. */
+  tileCount: (s: Session) => number;
+}
+
+export const THREATS_PARITY: Record<string, ThreatsParityCase[]> = {
+  'security.threats': [
+    { name: 'the open threats of all sources', answer: (s) => ({ activeThreats: activeThreatsFor(s), openFindings: openFindingsFor(s) }), tileCount: openFindingsFor },
+    { name: 'a server without that number', answer: (s) => ({ activeThreats: activeThreatsFor(s) }), tileCount: activeThreatsFor },
+    { name: 'a caller who gets null for it', answer: (s) => ({ activeThreats: activeThreatsFor(s), openFindings: null }), tileCount: activeThreatsFor },
+  ],
 };

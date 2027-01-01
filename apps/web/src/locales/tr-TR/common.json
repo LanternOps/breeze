@@ -464,6 +464,9 @@
       "atRiskCount": "{{count}} cihazlar risk altında",
       "atRiskCount_one": "{{count}} cihaz risk altında",
       "atRiskCount_other": "{{count}} cihazlar risk altında",
+      "openThreatsCount": "{{count}} açık tehdit",
+      "openThreatsCount_one": "{{count}} açık tehdit",
+      "openThreatsCount_other": "{{count}} açık tehdit",
       "threatsCount": "{{count}} aktif tehditler",
       "threatsCount_one": "{{count}} aktif tehdit",
       "threatsCount_other": "{{count}} aktif tehditler"

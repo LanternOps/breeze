@@ -74,7 +74,10 @@ export default function SecurityPostureCard({
     );
   }
 
-  const { securityScore } = data;
+  const { securityScore, openFindings } = data;
+  // The number and its link go together (`security.threats`).
+  const allSources = typeof openFindings === 'number';
+  const threats = allSources ? openFindings : data.activeThreats;
   const band = securityScore === null ? null : scoreBand(securityScore);
 
   return (
@@ -127,9 +130,9 @@ export default function SecurityPostureCard({
             </DashboardMetric>
           </span>
         )}
-        <span className={cn(data.activeThreats > 0 && 'font-medium text-destructive')}>
-          <DashboardMetric metric="security.threats">
-            {t('dashboard.security.threatsCount', { count: data.activeThreats })}
+        <span className={cn(threats > 0 && 'font-medium text-destructive')}>
+          <DashboardMetric metric="security.threats" data={{ openFindings }}>
+            {allSources ? t('dashboard.security.openThreatsCount', { count: threats }) : t('dashboard.security.threatsCount', { count: threats })}
           </DashboardMetric>
         </span>
       </div>

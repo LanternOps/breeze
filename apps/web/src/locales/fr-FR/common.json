@@ -464,6 +464,9 @@
       "atRiskCount": "{{count}} appareils à risque",
       "atRiskCount_one": "{{count}} appareil à risque",
       "atRiskCount_other": "{{count}} appareils à risque",
+      "openThreatsCount": "{{count}} menaces ouvertes",
+      "openThreatsCount_one": "{{count}} menace ouverte",
+      "openThreatsCount_other": "{{count}} menaces ouvertes",
       "threatsCount": "{{count}} menaces actives",
       "threatsCount_one": "{{count}} menace active",
       "threatsCount_other": "{{count}} menaces actives"
