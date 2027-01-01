@@ -462,7 +462,7 @@
       "duplicate_of_group": "Duplicato",
       "needs_human": "Richiede revisione umana"
     },
-    "confidence": "{{pct}}% di confidenza",
+    "confidence": "{{pct}}% di affidabilità",
     "feedbackUp": "Questo verdetto è stato utile",
     "feedbackDown": "Questo verdetto non è stato utile",
     "feedbackThanks": "Grazie per il tuo feedback",

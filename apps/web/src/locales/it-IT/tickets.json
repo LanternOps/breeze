@@ -791,7 +791,7 @@
       "checking": "Controllo dei segnali del ticket...",
       "priority": "Priorità: {{priority}}",
       "category": "Categoria: {{category}}",
-      "confidence": "{{percent}}% di confidenza",
+      "confidence": "{{percent}}% di affidabilità",
       "notRight": "Non corretto",
       "applying": "Applicazione...",
       "suggestedCategory": "Categoria suggerita",

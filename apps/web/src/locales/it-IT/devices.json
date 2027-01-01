@@ -1885,7 +1885,7 @@
       "ai": "IA",
       "manual": "Manuale"
     },
-    "functionConfidence": "{{pct}}% di confidenza",
+    "functionConfidence": "{{pct}}% di affidabilità",
     "functionEvidence": "Perché il progettista lo pensa",
     "functionEvidenceUnavailable": "Impossibile caricare i dettagli della valutazione.",
     "functionCustom": "Personalizzato…",

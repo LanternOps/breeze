@@ -3750,7 +3750,7 @@
           "categoryIdLabel": "ID categoria",
           "priority": "Priorità"
         },
-        "confidence": "{{value}}% di confidenza",
+        "confidence": "{{value}}% di affidabilità",
         "device": "Dispositivo corrispondente: {{value}}",
         "draftReplyTitle": "Bozza di risposta",
         "draftResolutionTitle": "Bozza della nota di risoluzione",
@@ -3773,7 +3773,7 @@
           },
           "reason": {
             "noFieldsProposed": "Non è stato proposto alcun campo.",
-            "belowConfidenceFloor": "La confidenza era inferiore alla soglia per una scrittura automatica.",
+            "belowConfidenceFloor": "L’affidabilità era inferiore alla soglia per una scrittura automatica.",
             "humanSet": "Questo campo è già stato impostato da una persona.",
             "noDeviceProposed": "Non è stato proposto alcun dispositivo.",
             "deviceAlreadyLinked": "Il ticket ha già un dispositivo collegato.",

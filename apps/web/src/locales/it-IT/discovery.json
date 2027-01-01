@@ -645,7 +645,7 @@
     "allDevices": "Tutti i dispositivi ({{count}})",
     "canvasAriaEmpty": "Mappa della topologia di rete: nessun dispositivo rilevato.",
     "canvasAriaWithDevices": "Mappa della topologia di rete: {{count}} dispositiv{{suffix}}. Usa l'elenco sottostante per esaminare ciascun dispositivo con la tastiera.",
-    "confidence": "Attendibilità: {{confidence}}",
+    "confidence": "Affidabilità: {{confidence}}",
     "connectHint": "Tocca un altro nodo per collegarlo",
     "connection": "Connessione",
     "edgeMethods": {

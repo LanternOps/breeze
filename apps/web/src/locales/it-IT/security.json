@@ -1808,7 +1808,7 @@
       "type": "Tipo",
       "pattern": "Pattern",
       "risk": "Rischio",
-      "confidence": "Confidenza",
+      "confidence": "Affidabilità",
       "status": "Stato",
       "device": "Dispositivo",
       "lastSeen": "Ultimo rilevamento"
