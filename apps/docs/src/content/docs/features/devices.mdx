@@ -536,7 +536,7 @@ Windows devices have a **System Restore** tab (`#system-restore`), under **More*
 
 **Function** (v0.113.0+) records what a device is *for*, as distinct from the billable **Device Role**. The built-in functions are Domain controller, File server, Print server, Hypervisor, Database server, Line-of-business workstation, Finance workstation, Executive workstation, Shared workstation, Conference room, Kiosk, Core switch, Edge firewall, Backup target and Unknown; **Custom…** lets you enter your own short label.
 
-A function is either assessed by the [Fleet designer](/features/ai-agents/#fleet-designer) AI agent — badged **AI**, with a confidence percentage and a **Why the designer thinks so** explanation — or set by a technician with **Change function**, badged **Manual**. A manual assessment supersedes the AI one and the designer never overwrites it; **Clear** removes the assessment and the field reads **Not assessed**. Changing or clearing a function needs `devices:write` and a session signed in with MFA.
+A function is either assessed by the [Fleet designer](/features/ai-agents/#fleet-designer) AI agent — badged **AI**, with a confidence percentage and a **Why the designer thinks so** explanation — or set by a technician with **Change function**, badged **Manual**. A manual assessment supersedes the AI one and the designer never overwrites it; **Clear** removes the assessment and the field reads **Not assessed**. Changing or clearing a function needs `devices:write` and a fresh MFA check.
 
 Function is also available as the **Device Function** field in the device filters and in dynamic group rules.
 
