@@ -3732,6 +3732,7 @@
     "notApplied": "{{field}}: henüz değer yok",
     "unknownField": "Bilinmeyen alan: {{field}}",
     "noValue": "Bu koşulun değeri yok",
+    "implied": "Liste bu filtreyle başlar.",
     "refused": "Burada kullanılamaz:",
     "announce": {
       "added": "Filtre eklendi: {{filter}}",
