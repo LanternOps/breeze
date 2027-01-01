@@ -114,3 +114,14 @@ it('an agreement that was just recorded is not hidden by the search or the page 
   expect(window.location.hash).not.toContain('q=');
   expect(window.location.hash).toContain('sort=template.asc');
 });
+
+it.each([
+  ['/agreements/templates', () => <TemplatesPage />, 'Template'],
+  ['/agreements/signed', () => <SignedAgreementsPage />, 'Signed'],
+  ['/agreements/signed#status=pending', () => <SignedAgreementsPage />, 'Waiting'],
+])('%s is searched, and offers no filter that has nothing to choose', async (address, page, word) => {
+  at(address);
+  render(page());
+  expect(await shown(word)).not.toHaveLength(0);
+  expect(screen.queryByRole('button', { name: /add filter/i })).toBeNull();
+});

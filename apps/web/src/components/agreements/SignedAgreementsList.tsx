@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText } from 'lucide-react';
-import { QUOTE_ACCEPT_ON_BEHALF_METHODS, type FilterFieldDefinition } from '@breeze/shared';
+import { QUOTE_ACCEPT_ON_BEHALF_METHODS } from '@breeze/shared';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { useWholeList } from '@/hooks/useWholeList';
@@ -17,14 +17,13 @@ import { formatDate } from '../billing/invoiceTypes';
 import { OrgName } from '../scripts/ScriptScope';
 import { Dialog } from '../shared/Dialog';
 import { EntityLink } from '../shared/EntityLink';
-import { FilterBar } from '../shared/filter';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromStatus, MissingValue } from '../shared/states';
 import { showToast } from '../shared/Toast';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 const COLUMNS = ['template', 'organization', 'signer', 'signedAt', 'quote', 'contract'];
-const NO_FIELDS: FilterFieldDefinition[] = [];
 /** A list inside another page leaves its address alone until the person changes something. */
 export const EMBEDDED_PAGE_SIZES = [50] as const;
 
@@ -167,8 +166,8 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
         id: 'template', label: t('contracts.documentsTab.columns.template'), locked: true, card: 'title',
         sortKey: 'template', exportValue: templateLabel,
         cell: (doc) => (
-          <div data-testid="contract-document-row" data-document-id={doc.id}>
-            <EntityLink kind="agreementTemplate" id={doc.templateId} name={templateLabel(doc)} />
+          <div className="min-w-44 max-w-80" data-testid="contract-document-row" data-document-id={doc.id}>
+            <EntityLink kind="agreementTemplate" id={doc.templateId} name={templateLabel(doc)} className="[&>span]:whitespace-normal [&>span]:break-words" />
             <div className="text-xs text-muted-foreground" data-testid="signed-agreement-subtitle">{subtitle(doc)}</div>
           </div>
         ),
@@ -292,13 +291,9 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <FilterBar
-            state={bar}
-            fields={NO_FIELDS}
-            advanced={false}
-            search={{ scope: t('agreements.signedPage.search'), wait: false }}
-            testId="contract-documents-filter"
-          />
+          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
+            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t('agreements.signedPage.search')} wait={false} testId="contract-documents-filter-search" />
+          </div>
         )}
         states={{
           empty: (

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { FilterFieldDefinition } from "@breeze/shared";
 import {
   Building2,
   CheckCircle2,
@@ -15,7 +14,7 @@ import { useWholeList } from "@/hooks/useWholeList";
 import { OrgName } from "../scripts/ScriptScope";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { CHIP_TONE } from "../shared/chipTones";
-import { FilterBar } from "../shared/filter";
+import { SearchBox } from "../shared/filter/SearchBox";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
 import { EmptyState, MissingValue, readBody } from "../shared/states";
 import { showToast } from "../shared/Toast";
@@ -78,7 +77,6 @@ const STATUS_CHIP: Record<OrgStatus, { tone: string; icon: LucideIcon; testId: s
 };
 
 const COLUMNS = ["organization", "status", "aiEnabled", "entraTenant", "cost", "messages"];
-const NO_FIELDS: FilterFieldDefinition[] = [];
 
 export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const { t } = useTranslation("ai");
@@ -152,7 +150,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       {
         id: "entraTenant", label: t("orgsTab.columns.entraTenant"), sortKey: "entraTenant", exportValue: (row) => row.entraTenantId,
         cell: (row) => (row.entraTenantId
-          ? <span className="break-all font-mono text-xs text-muted-foreground">{row.entraTenantId}</span>
+          ? <span className="block min-w-40 break-all font-mono text-xs text-muted-foreground">{row.entraTenantId}</span>
           : <MissingValue reason="notApplicable" />),
       },
       {
@@ -249,13 +247,9 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <FilterBar
-            state={bar}
-            fields={NO_FIELDS}
-            advanced={false}
-            search={{ scope: t("orgsTab.search"), wait: false }}
-            testId="ai-office-orgs-filter"
-          />
+          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
+            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t("orgsTab.search")} wait={false} testId="ai-office-orgs-filter-search" />
+          </div>
         )}
         states={{
           empty: (

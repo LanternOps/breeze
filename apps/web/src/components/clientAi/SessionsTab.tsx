@@ -363,7 +363,7 @@ export default function SessionsTab() {
     },
     {
       id: "user", label: t("common:labels.user"),
-      cell: (s) => (s.userEmail ? <span className="break-all">{s.userEmail}</span> : <MissingValue reason="unknown" />),
+      cell: (s) => (s.userEmail ? <span className="block min-w-40 break-all">{s.userEmail}</span> : <MissingValue reason="unknown" />),
     },
     {
       // A title is words of the conversation: it is shown, and stands in no address and no title attribute.

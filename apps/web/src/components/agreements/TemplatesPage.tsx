@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FilterFieldDefinition } from '@breeze/shared';
 import { FileText, Plus } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
@@ -31,7 +30,7 @@ import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { CHIP_TONE } from '../shared/chipTones';
 import { ENTITY_LINK_CLASS, entityHref } from '../shared/EntityLink';
 import { EmptyState, loadErrorFromStatus } from '../shared/states';
-import { FilterBar } from '../shared/filter';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -42,7 +41,6 @@ interface Organization {
 }
 
 const COLUMNS = ['name', 'owner', 'status', 'latestVersion'];
-const NO_FIELDS: FilterFieldDefinition[] = [];
 const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
 
 /** The agreement-template library at /agreements/templates (spec §6).
@@ -330,13 +328,9 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         actions={actions}
         toolbar={(bar) => (
           <>
-            <FilterBar
-              state={bar}
-              fields={NO_FIELDS}
-              advanced={false}
-              search={{ scope: t('contracts.templatesTab.search'), wait: false }}
-              testId="contract-templates-filter"
-            />
+            <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
+              <SearchBox value={bar.search} onChange={bar.setSearch} scope={t('contracts.templatesTab.search')} wait={false} testId="contract-templates-filter-search" />
+            </div>
             <label className="flex min-h-[24px] items-center gap-1.5 text-sm text-muted-foreground">
               <input
                 type="checkbox"
