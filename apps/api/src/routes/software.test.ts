@@ -1018,6 +1018,27 @@ describe('software routes', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
+    // #13702. What the delete itself does: softwareVersionDelete.integration.test.ts.
+    it('refuses a version DELETE on a partner-wide, a Breeze-pinned and a foreign package before anything is read further', async () => {
+      const removeVersion = () => app.request(`/software/catalog/${CAT_ID}/versions/${VER_ID}`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer token' },
+      });
+      const cases = [
+        [{ partnerOrgAccess: 'selected' as const }, partnerRow, 403],
+        [{ partnerOrgAccess: 'all' as const }, { ...partnerRow, builtinPackageKey: 'controld_windows' }, 403],
+        [{ partnerOrgAccess: 'all' as const }, foreignOrgRow, 404],
+      ] as const;
+      for (const [auth, row, status] of cases) {
+        setAuth(auth);
+        vi.mocked(db.select).mockClear();
+        selectOnce([row]);
+        expect((await removeVersion()).status).toBe(status);
+        expect(db.select).toHaveBeenCalledTimes(1);
+      }
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
     it('404s a version PATCH against an org row outside the caller orgs', async () => {
       // Default org-scope auth (org-123) fetches a visible row owned by another
       // org — must 404, not edit.

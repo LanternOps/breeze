@@ -411,16 +411,16 @@ Everything below is on the **Breeze Assist** tab of a [configuration policy](/fe
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Deploy Breeze Assist to devices** | On for a new policy | Installs and runs Assist. Requests and per-person sign-in need an Assist that the agent installed itself. See [Enabling / Disabling Helper Chat](#enabling--disabling-helper-chat). |
+| **Deploy Breeze Assist to devices** | On for a new policy | Installs and runs Assist. Off is a decision too: it turns Assist off, and removes the one Breeze installed, on every device this policy decides for, even where a broader policy deploys it. Requests and per-person sign-in need an Assist that the agent installed itself. See [Enabling / Disabling Helper Chat](#enabling--disabling-helper-chat). |
 | **Assistant** | On | Breeze AI in the **Assistant** tab. Turned off, Assist keeps Home, **This computer**, requests and the contact card. The tab is also hidden when AI is not set up or is turned off for the partner or organization. When the organization's AI allowance is used up, the tab stays and says the assistant is not available right now, with **Send a request**. |
 | **Tab that opens first** | Home | **Home**, **Assistant**, **Requests** or **This computer**. When that tab is not available on a device, Assist opens on Home. |
 | **Requests in Assist** | On | **Send a request** in the tray menu and on Home, and the **Requests** tab, where [requests are available](#what-requests-need). When requests are not available, **Send a request** opens the Assistant tab. |
-| **Endpoint messaging** | Off | Lets technicians [send a one-way message or start a request](/features/endpoint-messaging/). **Start chat** also needs **Requests in Assist**. |
+| **Endpoint messaging** | Off | Lets technicians [send a one-way message or start a request](/features/endpoint-messaging/). **Start chat** also needs **Requests in Assist**. With **Deploy** off, **Start chat** does not work and a message shows at most as a system notification. |
 | **This computer tab** | On | The **This computer** tab and its tray menu item. |
 | **Open Breeze Portal** and **Custom Portal URL** | On, your customer portal | The portal item in the tray menu. Without a **Custom Portal URL** it opens your customer portal: `PUBLIC_PORTAL_URL`, or else the app address followed by the portal path (`/portal` by default). When that address is not `https`, it opens the server address instead (v0.132.1; before, it always opened the server address). |
 | **Custom links** | None | Up to 8 links in the tray menu. See [Window and Tray Behavior](#window-and-tray-behavior). |
 | **First-run notice** | Off | One notification the first time Assist starts for each person. |
-| **Assist branding** | Inherited | **Display name**, **Welcome title**, **Welcome message**, **Support label** (replaces "Send a request" in the tray menu), **Portal label** and the colours. |
+| **Assist branding** | Inherited | Inherits field by field; every other setting here comes from the one policy that decides for the device. A policy made only for branding therefore needs **Deploy** set as you want it on its devices. **Display name**, **Welcome title**, **Welcome message**, **Support label** (replaces "Send a request" in the tray menu), **Portal label** and the colours. |
 
 The partner-level settings that Assist shows are edited under **Settings → Partner**: the company name, logo and colour (**Branding**), the [tray icon](#tray-icon) (**Branding**) and the [support contact](#the-contact-card) (**Company**).
 

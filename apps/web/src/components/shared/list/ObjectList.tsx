@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lock } from 'lucide-react';
-import type { FilterConditionGroup, ListPageSize } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup, ListPageSize } from '@breeze/shared';
 import { useOrgScope } from '../../../hooks/useOrgScope';
 import { formatNumber } from '../../../lib/i18n/format';
 import { useAuthStore } from '../../../stores/auth';
@@ -15,6 +15,7 @@ import { ListTable, resolveColumns } from './ListTable';
 import { SelectPageBox, SelectRowBox } from './SelectBoxes';
 import { StateRegion } from '../states/StateRegion';
 import type { LegacyFilterKeys } from '../filter/legacyFilterKeys';
+import { ownConditions } from '../filter/filterGroup';
 import type { SetListFilter } from '../filter/types';
 import type { ListFilterHashState } from '../filter/useListFilterHash';
 import type { LegacySortKeys } from './legacySortKeys';
@@ -35,7 +36,7 @@ import { parseListHash, type ListHashOptions } from './useListHashState';
 import { useListData, type ListData } from './useListData';
 import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
-import { useListSelection } from './useListSelection';
+import { useListSelection, type SettledRows } from './useListSelection';
 import { useListState } from './useListState';
 import { useRovingRows } from './useRovingRows';
 import { chooserItemsForVisit, useVisitColumns } from './visitColumns';
@@ -120,6 +121,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   /** A locked preset filter, shown as a chip the user cannot remove. */
   presetChip?: { label: string };
   states?: ListStateOverrides;
+  /** The `impliedConditions` of the list's filter bar: with nothing else set, an empty list is not one that a filter emptied. */
+  impliedConditions?: readonly FilterCondition[];
   requiresOrg?: boolean;
   /** Keys the list's links used before `filters`, each turned into conditions before the first request. */
   legacyFilterKeys?: LegacyFilterKeys;
@@ -156,6 +159,12 @@ export interface ObjectListProps<Row, Q = unknown> {
    * page, ticks and scroll stay, and a failed read leaves the rows as they are.
    */
   refreshToken?: number;
+  /**
+   * The rows an action of the page was carried out on: each new object unticks
+   * them, on whatever page they are, and leaves every other tick. For an action
+   * whose answer can come after other rows were ticked, or refuse some rows.
+   */
+  settledRows?: SettledRows<Q> | null;
   /**
    * The page's own narrowing of the list, kept outside its filter (a review
    * state). A change goes back to page one and clears the selection.
@@ -284,12 +293,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     toolbar,
     presetChip,
     states,
+    impliedConditions,
     requiresOrg = false,
     legacyFilterKeys,
     legacySortKeys,
     filterState,
     narrowKey = '',
     refreshToken = 0,
+    settledRows,
     selectionKey = '',
     onMatchingPreflight,
     renderBody,
@@ -476,7 +487,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   }, [pageRows, arrangeRows]);
 
   const userFiltered =
-    (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
+    ownConditions(hash.filter, impliedConditions).length > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
   const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey, hash.unreadableFilter ?? null, held]);
   // Rows of an earlier filter stay on screen until the new ones arrive; nothing may be chosen among them.
   const rowsCurrent = data.current;
@@ -499,7 +510,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return pageRows.filter((row) => !layoutById.has(getRowIdRef.current(row)));
   }, [pageRows, layoutById]);
   const leftOutKey = leftOut.map((row) => getRowIdRef.current(row)).join('\u0000');
-  const untickRows = selection.untickRows;
+  const { untickRows, settle } = selection;
+  useEffect(() => {
+    if (settledRows) settle(settledRows);
+  }, [settledRows, settle]);
   useIsomorphicLayoutEffect(() => {
     if (leftOut.length > 0) untickRows(leftOut);
     // `leftOutKey` stands in for the rows: a new array of the same rows changes nothing.

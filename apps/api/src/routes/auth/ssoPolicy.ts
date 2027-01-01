@@ -20,6 +20,23 @@ export class SsoPasswordAuthRequiredError extends Error {
   }
 }
 
+/**
+ * Whether the partner's own users can sign in only through SSO. Read with the
+ * caller's own database access, so for a partner-scoped request only.
+ */
+export async function partnerRequiresSso(partnerId: string): Promise<boolean> {
+  const [provider] = await db
+    .select({ id: ssoProviders.id })
+    .from(ssoProviders)
+    .where(and(
+      eq(ssoProviders.partnerId, partnerId),
+      eq(ssoProviders.status, 'active'),
+      eq(ssoProviders.enforceSSO, true)
+    ))
+    .limit(1);
+  return Boolean(provider);
+}
+
 export async function isPasswordAuthDisabledBySso(
   context: Pick<UserTokenContext, 'scope' | 'orgId' | 'partnerId'>
 ): Promise<boolean> {

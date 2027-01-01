@@ -32,7 +32,8 @@ import { isDateOnly, parseDateOnly } from '@/lib/dateOnly';
 import { formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal } from '@/lib/api/heldVersions';
+import { agentTooOldItems, confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal, type HeldInstallRefusalItem } from '@/lib/api/heldVersions';
+import HeldVersionDialog from './HeldVersionDialog';
 import type { PatchInstallFailure } from '../patches/PatchList';
 import { readInstallFailure } from '../patches/patchHelpers';
 import {
@@ -66,8 +67,8 @@ type PatchItem = {
   requiresReboot?: boolean;
   isDownloaded?: boolean;
   approvalStatus?: string;
-  // #7625: the ring-aware verdict the scheduled patch job would reach. Display
-  // only — the per-row Install action still keys off approvalStatus (manual).
+  // #7625: the ring-aware verdict the scheduled patch job would reach. Install
+  // takes a patch it auto-approves as well as one approved by hand.
   effectiveApproval?: DevicePatchEffectiveApproval | null;
   scope?: 'machine' | 'user' | null;
   // #4223 deployment axis: the latest install attempt on this device failed.
@@ -370,7 +371,8 @@ function isPatchApprovedForInstall(patch: PatchItem): boolean {
   // The API sends approvalStatus for current device-patch payloads. Older or
   // test-only payloads without the field are treated as installable to preserve
   // existing behavior.
-  return patch.approvalStatus == null || patch.approvalStatus === 'approved';
+  // A patch the device's update ring approves now needs no approval by hand (#15180).
+  return patch.approvalStatus == null || patch.approvalStatus === 'approved' || patch.effectiveApproval?.state === 'auto_approved';
 }
 
 const APPROVAL_BADGE_CLASS = {
@@ -380,7 +382,20 @@ const APPROVAL_BADGE_CLASS = {
   muted: 'bg-muted text-muted-foreground border-border',
 } as const;
 
-type ApprovalBadge = { label: string; className: string; title?: string };
+/** `detail` is a line shown under the badge. */
+type ApprovalBadge = { label: string; className: string; title?: string; detail?: string };
+
+/** Why a version is held, for the line under the badge. */
+function heldDetail(hold: NonNullable<DevicePatchEffectiveApproval['hold']>, t: TFunction): string {
+  if (hold.origin === 'advisory') {
+    return hold.reasonCode === 'removes_app'
+      ? t('devicePatchStatusTab.approval.heldWhy.advisoryRemovesApp')
+      : t('devicePatchStatusTab.approval.heldWhy.advisoryFailsToInstall');
+  }
+  if (hold.reasonCode === 'removes_app') return t('devicePatchStatusTab.approval.heldWhy.removesApp');
+  if (hold.reasonCode === 'fails_to_install') return t('devicePatchStatusTab.approval.heldWhy.failsToInstall');
+  return t('devicePatchStatusTab.approval.heldWhy.manual');
+}
 
 // #7625: badge for the ring-aware verdict. Null when the API sent none (older
 // payloads, or the evaluation failed) so the caller falls back to the
@@ -433,12 +448,26 @@ function getEffectiveApprovalBadge(
       }
       // A version held for the partner (#14134): name it, with the date the hold ends when it has one.
       if (effective.reason === 'held_version') {
+        const date = effective.holdUntil ? formatDate(effective.holdUntil, timezone, t('recordWords.notReported')) : null;
+        const detail = effective.hold ? heldDetail(effective.hold, t) : undefined;
+        // An advisory's date is its own expiry, not the end of a hold somebody set (#14627).
+        if (effective.hold?.origin === 'advisory') {
+          return {
+            label: date
+              ? t('devicePatchStatusTab.approval.advisoryUntil', { date })
+              : t('devicePatchStatusTab.approval.advisory'),
+            className: APPROVAL_BADGE_CLASS.muted,
+            title: t('devicePatchStatusTab.approval.excludedAdvisoryTitle'),
+            detail,
+          };
+        }
         return {
-          label: effective.holdUntil
-            ? t('devicePatchStatusTab.approval.heldUntil', { date: formatDate(effective.holdUntil, timezone, t('recordWords.notReported')) })
+          label: date
+            ? t('devicePatchStatusTab.approval.heldUntil', { date })
             : t('devicePatchStatusTab.approval.held'),
           className: APPROVAL_BADGE_CLASS.muted,
           title: t('devicePatchStatusTab.approval.excludedHeldVersionTitle'),
+          detail,
         };
       }
       const title = effective.reason === 'blocked_by_source'
@@ -499,7 +528,7 @@ function getApprovalBadge(patch: PatchItem, t: TFunction): ApprovalBadge {
 function PatchApprovalCell({ patch, timezone, ringName }: { patch: PatchItem; timezone?: string; ringName: string | null }) {
   const { t } = useTranslation('devices');
   const approvalBadge = getEffectiveApprovalBadge(patch, ringName, t, timezone) ?? getApprovalBadge(patch, t);
-  const approvalEl = (
+  const badgeEl = (
     <span
       data-testid={`device-patch-${patch.id}-approval`}
       title={approvalBadge.title}
@@ -508,6 +537,12 @@ function PatchApprovalCell({ patch, timezone, ringName }: { patch: PatchItem; ti
       {approvalBadge.label}
     </span>
   );
+  const approvalEl = approvalBadge.detail ? (
+    <div className="flex max-w-xs flex-col gap-1">
+      {badgeEl}
+      <span className="text-xs text-muted-foreground" data-testid={`device-patch-${patch.id}-approval-detail`}>{approvalBadge.detail}</span>
+    </div>
+  ) : badgeEl;
   const isPendingApproval = patch.effectiveApproval
     ? patch.effectiveApproval.state === 'needs_approval'
     : (patch.approvalStatus ?? 'approved').toLowerCase() === 'pending';
@@ -656,6 +691,9 @@ function isNativePatchForOs(patch: PatchItem, osType: OSType) {
   if (osType === 'linux') return isLinuxPatch(patch);
   return isApplePatch(patch);
 }
+
+/** Repeats a refused install with the confirmed versions, without the patches no confirmation lets through. */
+type HeldResend = (confirmHeld: Array<{ patchId: string; version: string }>, leaveOut: string[]) => void;
 
 /** The 409 bodies the held-version confirm flow answers itself (so runAction does not toast them). */
 function isHeldInstallRefusal(status: number, _code: string | undefined, body?: unknown): boolean {
@@ -939,7 +977,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const [controlNotice, setControlNotice] = useState<{ kind: 'success' | 'error' | 'info'; message: string; testId?: string } | null>(null);
   // #14134: an install the server refused because a version of the package is held. Confirming
   // repeats the same request with `confirmHeld`; the refusal names exactly what to confirm.
-  const [heldPrompt, setHeldPrompt] = useState<{ refusal: HeldInstallRefusal; resend: (confirmHeld: Array<{ patchId: string; version: string }>) => void } | null>(null);
+  const [heldPrompt, setHeldPrompt] = useState<{ refusal: HeldInstallRefusal; resend: HeldResend } | null>(null);
 
   // The device's assigned patch policy (if any), for the "Managed by policy"
   // deep link (#4671) — resolved separately from `/devices/:id/patches`
@@ -1201,10 +1239,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const installTitleFor = (patch: PatchItem, patchName: string, isApproved: boolean): string => {
     if (isUserScopedPatch(patch)) return t('devicePatchStatusTab.installPatchUserScopeTitle', { name: patchName });
     if (isApproved) return t('devicePatchStatusTab.installPatchTitle', { name: patchName });
-    // The ring handles it on schedule; installing it NOW still needs a manual
-    // approval (the install endpoint's gate is manual-only).
-    const state = patch.effectiveApproval?.state;
-    if (state === 'auto_approved' || (state === 'deferred' && patch.effectiveApproval?.reason !== 'deferred_by_decision')) {
+    // The ring approves it when its deferral window ends; installing it before
+    // that needs a manual approval.
+    if (patch.effectiveApproval?.state === 'deferred' && patch.effectiveApproval.reason !== 'deferred_by_decision') {
       return t('devicePatchStatusTab.installPatchRingManagedTitle', {
         name: patchName,
         ring: approvalRingName ?? t('devicePatchStatusTab.approval.unnamedRing'),
@@ -1390,7 +1427,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   // check holds shows a notice with no override. Returns true when it handled the error.
   const handleHeldRefusal = useCallback((
     err: unknown,
-    resend: (confirmHeld: Array<{ patchId: string; version: string }>) => void,
+    resend: HeldResend,
   ): boolean => {
     if (!(err instanceof ActionError) || err.status !== 409) return false;
     const refusal = parseHeldInstallRefusal(err.body);
@@ -1406,11 +1443,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
       setControlNotice({ kind: 'error', message: err.message });
       return true;
     }
-    const confirmableIds = new Set(confirmable.map((c) => `${c.patchId}|${c.version}`));
-    setHeldPrompt({
-      refusal: { ...refusal, held: refusal.held.filter((h) => confirmableIds.has(`${h.patchId}|${h.version}`)) },
-      resend,
-    });
+    setHeldPrompt({ refusal, resend });
     return true;
   }, [t]);
 
@@ -1461,7 +1494,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     } catch (err) {
       // runAction already toasted; the 409 "pending approval" detail in the JSON
       // body can't ride the toast, so add it to the inline notice when present.
-      if (handleHeldRefusal(err, (confirm) => void queuePatchInstall(action, patchIds, label, confirm))) return;
+      if (handleHeldRefusal(err, (confirm, leaveOut) => void queuePatchInstall(action, patchIds.filter((id) => !leaveOut.includes(id)), label, confirm))) return;
       let message = err instanceof ActionError ? err.message : err instanceof Error ? err.message : t('devicePatchStatusTab.notices.queueFailed', { label: label.toLowerCase() });
       if (err instanceof ActionError && err.status === 409 && !/pending approval/i.test(message)) {
         message += t('devicePatchStatusTab.notices.pendingApprovalSuffix');
@@ -1528,6 +1561,12 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
       });
     }
   }, [deviceId, pendingNative, pendingOther, startInstallPolling, handleHeldRefusal]);
+
+  // What the dialog asks about: exactly the items confirming lets through.
+  const confirmableKeys = new Set((heldPrompt ? confirmHeldFor(heldPrompt.refusal) : []).map((c) => `${c.patchId}|${c.version}`));
+  const heldPromptItems = (heldPrompt?.refusal.held ?? []).filter((h) => confirmableKeys.has(`${h.patchId}|${h.version}`));
+  const patchTitle = (item: HeldInstallRefusalItem) =>
+    [...pendingNative, ...pendingOther].find((p) => p.id === item.patchId)?.title ?? item.packageId;
 
   if (loading) {
     return (
@@ -2268,41 +2307,19 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
       />
       {/* #14134: the server refused an install because a version is held. Confirming repeats it with
           `confirmHeld`, which names exactly the versions the refusal listed. */}
-      <ConfirmDialog
+      <HeldVersionDialog
         open={heldPrompt !== null}
         onClose={() => setHeldPrompt(null)}
         onConfirm={() => {
           const prompt = heldPrompt;
           setHeldPrompt(null);
-          if (prompt) prompt.resend(confirmHeldFor(prompt.refusal));
+          if (prompt) prompt.resend(confirmHeldFor(prompt.refusal), agentTooOldItems(prompt.refusal).map((h) => h.patchId));
         }}
         title={t('devicePatchStatusTab.heldInstall.title')}
-        variant="warning"
         confirmLabel={t('devicePatchStatusTab.heldInstall.confirm')}
-        confirmTestId="held-install-confirm"
-        dialogTestId="held-install-dialog"
-        message={
-          heldPrompt ? (
-            <>
-              <ul className="space-y-1">
-                {heldPrompt.refusal.held.map((h) => {
-                  const name = [...pendingNative, ...pendingOther].find((p) => p.id === h.patchId)?.title ?? h.packageId;
-                  const why = h.reasonCode === 'removes_app'
-                    ? t('devicePatchStatusTab.heldInstall.why.removesApp')
-                    : h.reasonCode === 'fails_to_install'
-                      ? t('devicePatchStatusTab.heldInstall.why.failsToInstall')
-                      : t('devicePatchStatusTab.heldInstall.why.manual');
-                  return (
-                    <li key={`${h.patchId}-${h.version}`}>
-                      {t('devicePatchStatusTab.heldInstall.item', { name, version: h.version ?? '', why })}
-                    </li>
-                  );
-                })}
-              </ul>
-              <p className="mt-2">{t('devicePatchStatusTab.heldInstall.question', { count: heldPrompt.refusal.held.length })}</p>
-            </>
-          ) : ''
-        }
+        question={t('devicePatchStatusTab.heldInstall.question', { count: heldPromptItems.length })}
+        held={heldPromptItems.map((h) => ({ ...h, name: patchTitle(h) }))}
+        leftOut={heldPrompt ? agentTooOldItems(heldPrompt.refusal).map(patchTitle) : []}
       />
     </div>
   );

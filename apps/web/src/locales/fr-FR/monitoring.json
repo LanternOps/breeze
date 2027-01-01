@@ -837,6 +837,7 @@
           "sync_disabled": "La synchronisation de l’heure est désactivée",
           "sync_stale": "Aucune synchronisation réussie récemment",
           "correction_refused": "La correction de l’heure a été refusée",
+          "clock_offset": "L’horloge de l’appareil est inexacte",
           "timezone_mismatch": "Le fuseau horaire diffère de celui attendu",
           "policy_not_applied": "La stratégie horaire n’a pas été appliquée",
           "policy_conflict_gpo": "Une stratégie de groupe contrôle les paramètres horaires"

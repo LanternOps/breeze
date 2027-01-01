@@ -19,9 +19,10 @@ import { showToast } from '../../shared/Toast';
 import { parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { closeDrawerHash, inventorySiteHash, readSiteHash, SOFTWARE_APP_DEVICES_HASH_PREFIX, writeDrawerHash } from '../softwareDeviceList';
 import { competitorList, firstNames, reachNote, type SoftwarePolicyCompetitor } from '../softwarePolicyCompetitors';
+import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, softwarePolicyDisplayName } from '../softwarePolicyName';
 import type { SoftwareTitleKey } from './types';
 
-type DefaultListName = 'Default Allowlist' | 'Default Blocklist';
+type DefaultListName = typeof DEFAULT_ALLOWLIST | typeof DEFAULT_BLOCKLIST;
 
 export interface DefaultListWriteNotes {
   /** The policies the default list now takes precedence over. */
@@ -34,7 +35,7 @@ export interface DefaultListWriteNotes {
 function overridesNote(policy: DefaultListName, result: DefaultListWriteNotes | null | undefined): string | null {
   const overrides = result?.overrides ?? [];
   return overrides.length > 0
-    ? i18n.t('policies:software.softwareInventory.nowOverridesPolicies', { policy, names: competitorList(overrides) })
+    ? i18n.t('policies:software.softwareInventory.nowOverridesPolicies', { policy: softwarePolicyDisplayName(policy), names: competitorList(overrides) })
     : null;
 }
 
@@ -42,7 +43,7 @@ function overridesNote(policy: DefaultListName, result: DefaultListWriteNotes | 
 function notLinkedNote(policy: DefaultListName, result: DefaultListWriteNotes | null | undefined): string | null {
   const link = result?.defaultConfigPolicyLink;
   return link && link.linked === false
-    ? i18n.t('policies:software.softwareInventory.defaultListNotLinked', { policy, reason: link.error ?? '' })
+    ? i18n.t('policies:software.softwareInventory.defaultListNotLinked', { policy: softwarePolicyDisplayName(policy), reason: link.error ?? '' })
     : null;
 }
 
@@ -119,7 +120,8 @@ function deniedNote(name: string | null, { count, rules }: { count: number; rule
     : i18n.t('policies:software.softwareInventory.approved.deniedMany', { count, formatted: formatNumber(count), rules });
 }
 
-function switchedOffNote(name: string | null, { name: list, answer, titleCount }: SoftwareTitleSwitchedOffList): string {
+function switchedOffNote(name: string | null, { name: stored, answer, titleCount }: SoftwareTitleSwitchedOffList): string {
+  const list = softwarePolicyDisplayName(stored);
   if (name !== null) {
     return answer === 'denied'
       ? i18n.t('policies:software.softwareInventory.approved.offDenied', { list, name })
@@ -156,8 +158,8 @@ function approveNotes(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer
   const also = answer.alsoAllows ?? [];
   const switchedOffLists = answer.switchedOffLists ?? [];
   const { reach } = answer;
-  const notLinked = notLinkedNote('Default Allowlist', answer);
-  const overrides = overridesNote('Default Allowlist', answer);
+  const notLinked = notLinkedNote(DEFAULT_ALLOWLIST, answer);
+  const overrides = overridesNote(DEFAULT_ALLOWLIST, answer);
 
   const act: string[] = [];
   if (removing.count > 0) act.push(deniedNote(one, removing, true));

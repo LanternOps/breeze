@@ -31,6 +31,7 @@ describe('ScheduleButton', () => {
     ['script_other_owner', 'This script belongs to another organization than the chosen devices or groups.'],
     ['devices_unavailable', 'Some devices belong to another organization or are no longer available. Choose the devices again.'],
     ['elevated', 'A schedule cannot run a script elevated. Choose another identity.'],
+    ['identity', "You can no longer choose the identity. Take the script's own."],
   ])('a disabled button is described by its reason, in sight: %s', (block, text) => {
     const { button, onPress } = draw({ block });
     expect(button).toBeDisabled();

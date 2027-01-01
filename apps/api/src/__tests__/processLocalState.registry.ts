@@ -789,6 +789,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/routes/agents/heartbeat.ts#identitySyncNoSigningKeyWarned': LOG_DEDUPE,
   'apps/api/src/routes/agents/heartbeat.ts#warnedEditionRecoveryWithheldDevices': LOG_DEDUPE,
   'apps/api/src/routes/agents/heartbeat.ts#warnedEditionWithheldDevices': LOG_DEDUPE,
+  'apps/api/src/routes/agents/heartbeat.ts#withheldUpgradeReasonByOrg': { kind: 'per-process-ok', reason: 'log dedupe: one entry per withheld org; one line per change of the org\'s upgrade gate, so at most N lines per change with N processes' },
   'apps/api/src/routes/agents/heartbeatTestHarness.ts#afterExit': TEST_SEAM,
   'apps/api/src/routes/agents/heartbeatTestHarness.ts#callOrder': TEST_SEAM,
   'apps/api/src/routes/agents/heartbeatTestHarness.ts#orgDbContexts': TEST_SEAM,

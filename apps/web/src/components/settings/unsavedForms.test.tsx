@@ -20,7 +20,7 @@ function Page() {
     <UnsavedFormsContext.Provider value={register}>
       <p data-testid="tab">{tab}</p>
       <button type="button" onClick={() => leaveView(() => { window.location.hash = '#two'; })}>Show two</button>
-      {tab === 'one' && <><Card name="First" /><Card name="Second" /></>}
+      {tab === 'one' ? <><Card name="First" /><Card name="Second" /></> : <Card name="Third" />}
       {leaveViewDialog}
     </UnsavedFormsContext.Provider>
   );
@@ -97,6 +97,43 @@ describe('useUnsavedForms', () => {
         vi.restoreAllMocks();
         delete (window as { __breezeSamePageHistory?: unknown }).__breezeSamePageHistory;
       }
+    });
+
+    describe('Back', () => {
+      /** The page's first entry shows tab one without a hash, as after a load; tab two is on top of it. */
+      const openTwo = async () => {
+        window.history.pushState({ index: 1 }, '', window.location.pathname);
+        render(<Page />);
+        fireEvent.click(screen.getByRole('button', { name: 'Show two' }));
+        await waitFor(() => expect(screen.getByTestId('tab')).toHaveTextContent('two'));
+        type('Third', 'a');
+      };
+      const cancel = async () => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+        await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+      };
+
+      it('asks again each time after Cancel, and the page stays (#15860)', async () => {
+        await openTwo();
+        const entries = window.history.length;
+        for (let step = 0; step < 3; step += 1) {
+          act(() => { window.history.back(); });
+          expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+          expect(window.location.hash).toBe('#two');
+          await cancel();
+          expect(screen.getByLabelText('Third')).toHaveValue('a');
+        }
+        expect(window.history.length).toBe(entries);
+      });
+
+      it('confirmed, it is where Back leads, without an empty hash or a second question', async () => {
+        await openTwo();
+        act(() => { window.history.back(); });
+        fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+        await waitFor(() => expect(screen.getByTestId('tab')).toHaveTextContent('one'));
+        expect(window.location.href).not.toContain('#');
+        expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+      });
     });
 
     it('gives the entry that Back came to the state the router needs, before it rewrites the address', async () => {

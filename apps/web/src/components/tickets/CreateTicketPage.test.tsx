@@ -24,6 +24,8 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
+const applyOrgSwitch = vi.fn();
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: (...args: unknown[]) => applyOrgSwitch(...args) }));
 
 // Mock authScope so each test can control getJwtClaims behaviour.
 import type { JwtClaims } from '../../lib/authScope';
@@ -482,6 +484,26 @@ describe('CreateTicketPage', () => {
     render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org A' });
     await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a'));
+  });
+
+  // #13748: the queue lists the header's organization, so a ticket of another one could not open there.
+  it.each([
+    ['another organization than the header shows', 'org-a', 'org-b', true],
+    ['the organization of the header', 'org-a', 'org-a', false],
+    ['any organization while the header shows all', null, 'org-b', false],
+  ])('a ticket for %s opens in the queue', async (_name, header, chosen, switches) => {
+    mockUseOrgScope.mockReturnValue(header
+      ? { ready: true, status: 'resolved', scope: 'org', orgId: header, org: null, error: null }
+      : { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null });
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await pickOrg(chosen);
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+
+    await waitFor(() => expect(applyOrgSwitch.mock.calls.length + navigateTo.mock.calls.length).toBe(1));
+    if (switches) expect(applyOrgSwitch).toHaveBeenCalledWith('org-b', 'Switched to Org B', '/tickets#T-2026-0009');
+    else expect(navigateTo).toHaveBeenCalledWith('/tickets#T-2026-0009');
   });
 
   it.each(['org-b', ''])('preserves a manual organization choice of "%s" when header scope loads later', async (choice) => {

@@ -6,6 +6,7 @@
 import type { SoftwareListReach } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
+import { softwarePolicyDisplayName } from "./softwarePolicyName";
 
 export const SOFTWARE_POLICY_WOULD_NOT_APPLY = "SOFTWARE_POLICY_WOULD_NOT_APPLY";
 
@@ -28,7 +29,7 @@ export type SoftwarePolicyCoverage = {
 /** `"Default Allowlist"`, `partner-wide "MSP Blocklist"`, or "another software policy". */
 export function competitorLabel(c: SoftwarePolicyCompetitor): string {
   if (!c.name) return i18n.t("policies:software.policyCoverage.anotherPolicy");
-  const quoted = `"${c.name}"`;
+  const quoted = `"${softwarePolicyDisplayName(c.name)}"`;
   return c.partnerWide
     ? i18n.t("policies:software.policyCoverage.partnerWide", { name: quoted })
     : quoted;
@@ -83,13 +84,13 @@ export function wouldNotApplyMessage(body: unknown): string | undefined {
   const primary = list[0]!;
   if (sameMode === true && primary.name) {
     return i18n.t("policies:software.softwareInventory.policyWouldNotApplySameMode", {
-      policy: policyName,
+      policy: softwarePolicyDisplayName(policyName),
       winners: competitorList(list),
-      winner: `"${primary.name}"`,
+      winner: `"${softwarePolicyDisplayName(primary.name)}"`,
     });
   }
   return i18n.t("policies:software.softwareInventory.policyWouldNotApply", {
-    policy: policyName,
+    policy: softwarePolicyDisplayName(policyName),
     winners: competitorList(list),
     configPolicy: primary.configPolicyName
       ? `"${primary.configPolicyName}"`

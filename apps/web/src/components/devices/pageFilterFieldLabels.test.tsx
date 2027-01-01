@@ -22,6 +22,8 @@ import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
+import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
@@ -79,6 +81,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
+  policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },

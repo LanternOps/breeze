@@ -175,9 +175,10 @@ export interface DeviceListViewProps {
     /**
      * The filter "Open in Devices" carries when the preset's own field exists only
      * with a projection the Devices page does not read (a catalog equivalent).
-     * Null when the catalog has no equivalent: the list then offers no link.
+     * Null when the catalog has no equivalent: the list then offers no link. A
+     * function decides by the user's own filter, which the link carries as well.
      */
-    openInDevicesFilter?: FilterConditionGroup | null;
+    openInDevicesFilter?: FilterConditionGroup | null | ((userFilter: FilterConditionGroup | null) => FilterConditionGroup | null);
     /** Set by a page that can drop the filter: its chip then has a remove button. */
     onRemove?(): void;
   };
@@ -1066,6 +1067,13 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     !agentOnly && classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
+  /** What "Open in Devices" opens on, beside the user's own filter; null: there is no link. */
+  const devicesFilterFor = (own: FilterConditionGroup | null): FilterConditionGroup | null => {
+    if (!preset || preset.openInDevicesFilter === null) return null;
+    const { openInDevicesFilter = preset.filter } = preset;
+    return typeof openInDevicesFilter === 'function' ? openInDevicesFilter(own) : openInDevicesFilter;
+  };
+
   // What narrows the list beside the person's filter, as part of the rule Save as
   // group makes. Groups the list is fixed to, or that the address names, narrow it
   // outside every filter, so such a list has no rule.
@@ -1120,9 +1128,9 @@ export function DeviceListView(props: DeviceListViewProps) {
         />
       </div>
       {/* While held, the link would open the preset without the user's filter. */}
-      {preset && preset.openInDevicesFilter !== null && !api.held && (
+      {!api.held && devicesFilterFor(api.filter) && (
         <a
-          href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search, includeDecommissioned)}
+          href={openInDevicesHref(devicesFilterFor(api.filter)!, api.filter, api.search, includeDecommissioned)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"
           data-testid={`${testId}-open-in-devices`}
         >

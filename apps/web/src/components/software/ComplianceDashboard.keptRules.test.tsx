@@ -7,7 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: "devices", action: "*" }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/authScope", async () => {
@@ -21,6 +24,7 @@ vi.mock("../../stores/orgStore", () => {
 
 import ComplianceDashboard from "./ComplianceDashboard";
 import { fetchWithAuth } from "../../stores/auth";
+import { findPolicy } from "./policyListTestkit";
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown): Response =>
@@ -69,8 +73,7 @@ async function openEditor(policy: Stored) {
     return Promise.resolve(json({ data: [] }));
   });
   render(<ComplianceDashboard />);
-  await screen.findByText("Standard tools");
-  fireEvent.click(screen.getByTitle("Edit"));
+  fireEvent.click(await findPolicy("Standard tools"));
   await screen.findByText("Edit Software Policy");
 }
 

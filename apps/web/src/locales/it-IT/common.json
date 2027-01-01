@@ -844,7 +844,7 @@
         "noneOnline": "nessuno online",
         "openCount": "{{count}} aperti",
         "criticalCount": "{{count}} critici",
-        "noCritical": "nessuno",
+        "noCritical": "nessuno critico",
         "hint": "Clicca un nome per cambiare · clicca una pagina per cambiare e aprirla"
       }
     },
@@ -3732,6 +3732,7 @@
     "notApplied": "{{field}}: ancora nessun valore",
     "unknownField": "Campo sconosciuto: {{field}}",
     "noValue": "Questa condizione non ha un valore",
+    "implied": "L'elenco si apre con questo filtro.",
     "refused": "Non disponibile qui:",
     "announce": {
       "added": "Filtro aggiunto: {{filter}}",

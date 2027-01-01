@@ -44,6 +44,7 @@ const BINDING_CORPUS: Row[] = [
   ['failed', 'publish failed: manifest_over_server_cap', 'configuration'],
   ['failed', 'storage session: manifest_over_server_cap: update the Breeze server', 'configuration'],
   ['failed', 'backup helper exited: manifest_over_server_cap', 'configuration'],
+  ['failed', 'manifest_over_format_limit: this selection has too many files for one backup. The list of its files is larger than the limit of 16 GB. Split the selected folders into two or more backups', 'configuration'],
   ['failed', 'failed to upload file to s3 with multipart upload: AccessDenied: Access Denied', 'storage'],
   ['failed', 'base_retired: late result rejected — the base snapshot was retired before this result arrived', 'storage'],
   ['failed', 'backup helper exited unexpectedly', 'agent'],

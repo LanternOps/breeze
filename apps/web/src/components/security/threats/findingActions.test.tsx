@@ -555,6 +555,77 @@ describe('not twice', () => {
     drawer.unmount();
   });
 
+  describe('an action that then failed on the device', () => {
+    const at = (minute: number) => `2026-12-02T10:0${minute}:00.000Z`;
+    const failedAt = (minute: number, action: 'quarantine' | 'kill' = 'quarantine') => ({ lastActionFailure: { action, at: at(minute) } });
+    const free = (row: FindingRow) => { expect(verdict('quarantine', row)).toBe(true); expect(hook.pendingOf(row.key)).toBeNull(); };
+    const held = (row: FindingRow) => { expect(verdict('quarantine', row)).not.toBe(true); expect(hook.pendingOf(row.key)).toBe('quarantine'); };
+    /** Sends for the row as `before` says, reads it again as `after` says, and answers what was read. */
+    const sendThenRead = async (before: Partial<FindingRow>, after: Partial<FindingRow>) => {
+      show([s1(1, before)]);
+      await sendOne('quarantine', s1(1, before));
+      const now = s1(1, after);
+      act(() => readAgain([now]));
+      return now;
+    };
+
+    it('is offered again without a reload, and can be sent again', async () => {
+      const row = await sendThenRead({ lastActionFailure: null }, failedAt(1));
+      free(row);
+      await sendOne('quarantine', row);
+      expect(send).toHaveBeenCalledTimes(2);
+      // The failure of the first one says nothing of the second.
+      held(row);
+      act(() => readAgain([s1(1, failedAt(2))]));
+      free(s1(1, failedAt(2)));
+    });
+
+    it('a request without a clear answer is freed as well', async () => {
+      send.mockResolvedValue({ sent: [], notSent: [], refused: [{ key: s1(1).key, reason: 'No answer came', mayHaveHappened: true }] });
+      free(await sendThenRead({ lastActionFailure: null }, failedAt(1)));
+    });
+
+    it.each<[string, Partial<FindingRow>, Partial<FindingRow>]>([
+      ['the failure that was there when it was sent', failedAt(2), failedAt(2)],
+      ['a failure before that one', failedAt(2), failedAt(1)],
+      ['a failure of another action', { lastActionFailure: null }, failedAt(1, 'kill')],
+      ['no failure', { lastActionFailure: null }, { lastActionFailure: null }],
+      ['a server that does not say', {}, {}],
+      ['a server that did not say when it was sent: the failure can be older', {}, failedAt(1)],
+      ['a time that is none', { lastActionFailure: null }, { lastActionFailure: { action: 'quarantine', at: 'soon' } }],
+    ])('stays held with %s', async (_name, before, after) => {
+      held(await sendThenRead(before, after));
+    });
+
+    it("the web's own clock has no say", async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-01T00:00:00Z') });
+      try {
+        free(await sendThenRead({ lastActionFailure: null }, failedAt(1)));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stays free when a later failure of another action takes its place, also with an old reading elsewhere', async () => {
+      const row = s1(1, { lastActionFailure: null });
+      const drawer = render(<Probe row={row} />);
+      free(await sendThenRead({ lastActionFailure: null }, failedAt(1)));
+      act(() => readAgain([s1(1, failedAt(2, 'kill'))]));
+      free(s1(1, failedAt(2, 'kill')));
+      drawer.unmount();
+    });
+
+    it('a failure that another place had read already does not free it', async () => {
+      const row = s1(1, { lastActionFailure: null });
+      show([row]);
+      const drawer = render(<Probe row={s1(1, failedAt(1))} />);
+      await sendOne('quarantine', row);
+      act(() => readAgain([s1(1, failedAt(1))]));
+      held(s1(1, failedAt(1)));
+      drawer.unmount();
+    });
+  });
+
   it('two open questions about one finding send once', async () => {
     const row = breeze(1);
     show([row]);

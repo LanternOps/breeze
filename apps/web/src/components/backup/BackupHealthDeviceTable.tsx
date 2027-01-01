@@ -1,5 +1,5 @@
 // apps/web/src/components/backup/BackupHealthDeviceTable.tsx
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isFirstBackupInProgress, isOverdueBackup, verifiedBootableState, type BackupHealth, type BackupHealthRow } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +15,8 @@ import { ObjectList, type ListColumn } from '../shared/list';
 import { parseListHash } from '../shared/list/useListHashState';
 import { ErrorState } from '../shared/states/ErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
-import { HEALTH_HASH_PREFIX } from './backupHealthAddress';
+import { isSaas, linkedDevice, useBackupHealthActions } from './backupHealthActions';
+import { HEALTH_HASH_PREFIX, useHealthAddress } from './backupHealthAddress';
 import { formatBytes } from './backupDashboardHelpers';
 import { HEALTH_DOT_CLASS, HISTORY_CELL_CLASS } from './backupHealthBuckets';
 import '../../lib/i18n';
@@ -84,9 +85,6 @@ function BackupStatusLabel({ row }: { row: BackupHealthRow }) {
 
 type T = TFunction<'backup'>;
 
-const isSaas = (row: BackupHealthRow) => row.accountType === 'm365' || row.accountType === 'gws';
-/** The Breeze device whose pages the row opens; a cloud account is none. */
-const linkedDevice = (row: BackupHealthRow) => (isSaas(row) ? null : row.deviceId);
 const dataSourcesText = (row: BackupHealthRow, t: T) => row.dataSources
   .map((source) => t(/* i18n-dynamic */ `backupHealth.dataSource.${source}`, { defaultValue: source }))
   .join(', ');
@@ -311,30 +309,45 @@ function useAppliedOrder(complete: boolean, loading: boolean, narrowKey: string 
 /**
  * One row for each backup, not for each device: a device that Breeze and a
  * provider both back up has two, and a provider reports machines and cloud
- * accounts that are no Breeze device. So it is not a `DeviceListView`. Nothing
- * runs on several of these rows, so none can be ticked.
+ * accounts that are no Breeze device. So it is not a `DeviceListView`. Rows can
+ * be ticked by whoever may start a backup; the other rows say why none starts.
  */
-export default function BackupHealthDeviceTable({ rows, complete = true, loading = false, failed = false, onRetry, narrowKey }: {
+export default function BackupHealthDeviceTable({ rows, complete = true, serverOrder = false, loading = false, failed = false, onRetry, narrowKey, onStarted }: {
   /** Every row that is loaded; the list sorts and pages these. */
   rows: BackupHealthRow[];
   /** False while the server has more rows: an order of a part would put the wrong row first, so none is offered. */
   complete?: boolean;
+  /** The server sorts: the rows stand in the order that the address names, whatever part of them is loaded. */
+  serverOrder?: boolean;
   loading?: boolean;
   /** The read failed and there is no row to show. */
   failed?: boolean;
   onRetry?: () => void;
   /** What the rows are narrowed to: a change starts at the first page. */
   narrowKey?: string;
+  /** A backup of a row started, or may have. */
+  onStarted?: () => void;
 }) {
   const { t } = useTranslation('backup');
   const columns = useMemo(() => {
     const all = columnsOf(t);
+    // Without a value to sort by the list keeps the order of the rows, which is the server's.
+    if (serverOrder) return all.map((column) => ({ ...column, exportValue: undefined }));
     return complete ? all : all.map((column) => (
       column.sortKey ? { ...column, sortKey: undefined, sortDisabledReason: t('backupHealth.sortNeedsAll') } : column
     ));
-  }, [t, complete]);
-  const orderedBy = useAppliedOrder(complete, loading, narrowKey);
+  }, [t, complete, serverOrder]);
+  const appliedOrder = useAppliedOrder(complete, loading, narrowKey);
+  // Only where the browser sorts do the rows change places by themselves.
+  const orderedBy = serverOrder ? null : appliedOrder;
   const defaultColumns = useMemo(() => columns.map((column) => column.id), [columns]);
+  const nameOf = useCallback((row: BackupHealthRow) => rowName(row, t), [t]);
+  const { page, order } = useHealthAddress();
+  const { actions, selectable, selectionKey, extra } = useBackupHealthActions({
+    rows, nameOf, // Another order brings other rows, where the server sorts: a tick would be on a row that is out of sight.
+    viewKey: `${narrowKey ?? ''}:${page}:${serverOrder ? order : ''}`,
+    onStarted,
+  });
 
   return (
     <>
@@ -345,6 +358,7 @@ export default function BackupHealthDeviceTable({ rows, complete = true, loading
           </span>
         )}
       </p>
+      {extra}
       <ObjectList<BackupHealthRow>
         listId="backup-health"
         hashPrefix={HEALTH_HASH_PREFIX}
@@ -354,9 +368,12 @@ export default function BackupHealthDeviceTable({ rows, complete = true, loading
         defaultColumns={defaultColumns}
         source={{ kind: 'static', rows, loading, error: failed ? { kind: 'network', message: '' } : null, onRetry }}
         getRowId={getRowId}
-        getRowLabel={(row) => rowName(row, t)}
-        rowSelection={false}
-        sortAllowed={() => complete}
+        getRowLabel={nameOf}
+        rowSelection={selectable}
+        allMatching={false}
+        selectionKey={selectionKey}
+        actions={actions}
+        sortAllowed={() => complete || serverOrder}
         narrowKey={narrowKey}
         states={{
           empty: <EmptyState title={t('backupHealth.empty')} testId="backup-health-empty" />,

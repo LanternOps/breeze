@@ -180,6 +180,10 @@
         "label": "Zeitkorrektur wurde abgelehnt",
         "hint": "Die Uhr weicht zu stark ab, als dass Windows sie selbst korrigieren könnte; synchronisieren Sie erneut oder korrigieren Sie sie manuell."
       },
+      "clock_offset": {
+        "label": "Die Geräteuhr geht falsch",
+        "hint": "Die Uhr weicht um {offset} vom Breeze-Server ab (+ geht vor, - geht nach). Prüfen Sie Datum und Uhrzeit auf {device} und synchronisieren Sie erneut."
+      },
       "timezone_mismatch": {
         "label": "Zeitzone weicht von der erwarteten Zeitzone ab",
         "hint": "Die Zeitzone ist {actual}, erwartet wird {expected} (aus {site or policy})."
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Sie sehen ein Gerät von {{org}}",
       "switch": "Zu {{org}} wechseln"
+    },
+    "cancelRestart": {
+      "action": "Neustart abbrechen",
+      "keep": "Beibehalten",
+      "title": "Geplanten Neustart abbrechen?",
+      "message": "Der Neustart von {{device}} um {{time}} findet nicht statt. Updates, die einen Neustart brauchen, warten weiter darauf, und Breeze kann später einen neuen planen, zum Beispiel nach dem nächsten Patch-Lauf.",
+      "sent": "{{device}} wurde angewiesen, den Neustart abzubrechen. Die Anzeige verschwindet mit der nächsten Meldung des Geräts.",
+      "offline": "Das Gerät ist nicht online, daher kann der Neustart jetzt nicht abgebrochen werden.",
+      "error": "Der Neustart konnte nicht abgebrochen werden"
     }
   },
   "deviceEdrPanel": {
@@ -2460,7 +2473,17 @@
       "decisionDeferredUntil": "Zurückgestellt bis {{date}}",
       "decisionDeferredUntilTitle": "Jemand hat diesen Patch zurückgestellt. Vor dem {{date}} installiert ihn kein geplanter Lauf; danach gelten wieder die Regeln des Updaterings.",
       "decisionDeferredNoDate": "Zurückgestellt, bis jemand entscheidet",
-      "decisionDeferredNoDateTitle": "Jemand hat diesen Patch ohne Datum zurückgestellt; geplante Läufe überspringen ihn, bis er freigegeben oder abgelehnt wird."
+      "decisionDeferredNoDateTitle": "Jemand hat diesen Patch ohne Datum zurückgestellt; geplante Läufe überspringen ihn, bis er freigegeben oder abgelehnt wird.",
+      "advisory": "Breeze-Hinweis",
+      "advisoryUntil": "Breeze-Hinweis bis {{date}}",
+      "excludedAdvisoryTitle": "Breeze rät von dieser Version ab, daher überspringen geplante Installationen sie, bis der Hinweis abläuft oder die Version freigegeben wird.",
+      "heldWhy": {
+        "removesApp": "Hat die App auf Geräten entfernt",
+        "failsToInstall": "Installation auf Geräten fehlgeschlagen",
+        "manual": "Manuell gesperrt",
+        "advisoryRemovesApp": "Entfernt laut Meldung die App",
+        "advisoryFailsToInstall": "Installation schlägt laut Meldung fehl"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} wird vom Update-Ring {{ring}} verwaltet und mit dem nächsten geplanten Patch-Lauf installiert. Für eine sofortige Installation ist eine manuelle Genehmigung erforderlich.",
     "heldInstall": {
@@ -2473,8 +2496,11 @@
       "why": {
         "removesApp": "sie hat die App auf Geräten entfernt",
         "failsToInstall": "die Installation ist auf Geräten fehlgeschlagen",
-        "manual": "sie wurde manuell gesperrt"
-      }
+        "manual": "sie wurde manuell gesperrt",
+        "advisoryRemovesApp": "laut einem Breeze-Hinweis entfernt sie die App",
+        "advisoryFailsToInstall": "laut einem Breeze-Hinweis schlägt ihre Installation fehl"
+      },
+      "leftOut": "Diese werden ausgelassen, weil der Agent dieses Geräts zu alt ist, um gesperrte Versionen dafür zu prüfen. Aktualisieren Sie den Agent, um sie zu installieren:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2896,6 +2922,11 @@
       "noReason": "Das Gerät hat keinen Grund gemeldet.",
       "running": "Wird deinstalliert…",
       "succeeded": "Deinstalliert"
+    },
+    "heldUpdate": {
+      "title": "Paket mit gesperrter Version aktualisieren?",
+      "confirm": "Trotzdem aktualisieren",
+      "question": "Das Update installiert die Version, die der Paketmanager anbietet. Das kann eine gesperrte sein. Auf diesem Gerät trotzdem aktualisieren?"
     }
   },
   "deviceUserIdleStat": {

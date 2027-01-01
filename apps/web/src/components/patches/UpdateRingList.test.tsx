@@ -191,3 +191,15 @@ describe('UpdateRingList columns', () => {
     }
   });
 });
+
+describe('UpdateRingList: a ring that no policy uses (#15182)', () => {
+  it('says that it installs nothing and links to the policies; not when that is unknown', () => {
+    const { rerender } = render(<UpdateRingList rings={[makeRing({ usedByPolicy: false })]} />);
+    expect(screen.getByTestId('ring-without-policy')).toHaveTextContent('No policy uses this ring, so it does not install anything.');
+    expect(screen.getByRole('link', { name: 'Choose a policy' })).toHaveAttribute('href', '/configuration-policies');
+    for (const usedByPolicy of [true, undefined]) {
+      rerender(<UpdateRingList rings={[makeRing({ usedByPolicy, deviceCount: 0 })]} />);
+      expect(screen.queryByTestId('ring-without-policy')).toBeNull();
+    }
+  });
+});
