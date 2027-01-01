@@ -627,10 +627,13 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, lose, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
 
   const { run: runWithStepUp } = unattestedStepUp;
+  // One that runs, or has no answer yet: no second one is sent, and the button keeps the focus.
+  const waitsForStart = restoring || unanswered !== null;
   const handleRestore = useCallback(() => {
+    if (waitsForStart) return;
     // Every other failure was surfaced by submitRestore itself.
     void runWithStepUp(submitRestore).catch(() => undefined);
-  }, [runWithStepUp, submitRestore]);
+  }, [runWithStepUp, submitRestore, waitsForStart]);
 
   if (loading) {
     return (
@@ -1021,8 +1024,10 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || unanswered !== null || !canSubmit || missing !== null || waitingForEstimate}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                disabled={!waitsForStart && (!canSubmit || missing !== null || waitingForEstimate)}
+                aria-disabled={waitsForStart || undefined}
+                aria-busy={restoring || undefined}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {restoring ? (
                   <>
