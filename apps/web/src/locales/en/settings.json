@@ -1956,7 +1956,7 @@
     "addressViaMailbox": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 mailbox below — that path needs no inbound domain.",
     "triageOrganization": "Default triage organization",
     "unknownSenders": "Unknown senders",
-    "unknownDescription": "What to do with mail whose sender isn't a portal user, a mapped customer domain, or a reply to an existing ticket.",
+    "unknownDescription": "What to do with mail whose sender isn't a portal user, a mapped customer domain, a contact of exactly one organization, or a reply to an existing ticket.",
     "quarantine": "Quarantine for review",
     "default": "default",
     "quarantineDescription": "Held in the Tickets → Review queue for manual convert or dismiss.",

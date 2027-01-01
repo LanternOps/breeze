@@ -1956,7 +1956,7 @@
     "addressViaMailbox": "Es ist keine native Eingangsadresse konfiguriert, E-Mails treffen aber weiterhin über Ihr unten verbundenes Microsoft 365-Postfach ein – dieser Weg benötigt keine Eingangsdomäne.",
     "triageOrganization": "Standard-Triage-Organisation",
     "unknownSenders": "Unbekannte Absender",
-    "unknownDescription": "Was tun mit E-Mails, deren Absender kein Portalbenutzer, keine zugeordnete Kundendomäne oder eine Antwort auf ein vorhandenes Ticket ist?",
+    "unknownDescription": "Was tun mit E-Mails, deren Absender kein Portalbenutzer, keine zugeordnete Kundendomäne, kein Kontakt genau einer Organisation oder keine Antwort auf ein vorhandenes Ticket ist?",
     "quarantine": "Zur Überprüfung in Quarantäne stellen",
     "default": "Standard",
     "quarantineDescription": "Wird zur manuellen Konvertierung oder Ablehnung unter Tickets → Prüfwarteschlange angezeigt.",
