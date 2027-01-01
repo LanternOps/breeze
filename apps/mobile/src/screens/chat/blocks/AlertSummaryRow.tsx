@@ -4,7 +4,8 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { useApprovalTheme, spacing, type } from '../../../theme';
 import { haptic } from '../../../lib/motion';
-import { FleetBar } from '../../../components/FleetBar';
+import { FleetBar, type FleetSegments } from '../../../components/FleetBar';
+import { countIssues } from '../../systems/issueRule';
 import { AlertCard, type AlertLike } from './AlertCard';
 
 interface Props {
@@ -12,41 +13,35 @@ interface Props {
   total: number;
 }
 
-interface Aggregate {
-  total: number;
-  critical: number;
-  warning: number;
-  info: number;
+/**
+ * The card's line and bar, counted by the rule of Systems and of the pill in
+ * Home's header (systems/issueRule.ts): high is a warning, low and info are
+ * no issues.
+ */
+export function alertCardState(
+  alerts: AlertLike[],
+  totalReported: number,
+): { copy: string; segments: FleetSegments } {
+  const shown = alerts.length;
+  const total = Math.max(totalReported, shown);
+  const { critical, warning, total: issues } = countIssues(alerts);
+  const parts = [
+    shown < total ? `${shown} of ${total} alerts shown` : `${total} alerts`,
+    critical > 0 ? `${critical} critical` : null,
+    warning > 0 ? `${warning} warning` : null,
+  ].filter((part) => part !== null);
+  return {
+    copy: `${parts.join(' · ')}.`,
+    // The rest is green so that a quiet inbox still shows presence.
+    segments: { healthy: shown - issues, warning, critical },
+  };
 }
 
-function aggregate(alerts: AlertLike[], totalReported: number): Aggregate {
-  let critical = 0;
-  let warning = 0;
-  let info = 0;
-  for (const a of alerts) {
-    const sev = (a.severity ?? '').toLowerCase();
-    if (sev === 'critical' || sev === 'high') critical++;
-    else if (sev === 'medium' || sev === 'low') warning++;
-    else info++;
-  }
-  return { total: totalReported, critical, warning, info };
-}
-
-// Summary row for >2 alerts. Reuses FleetBar with severity buckets
-// remapped: critical → critical (red), warning → warning (amber), info →
-// healthy (green) so a quiet inbox still shows presence. Tap expands the
-// top 5 inline as AlertCards.
+// Summary row for >2 alerts. Tap expands the top 5 inline as AlertCards.
 export function AlertSummaryRow({ alerts, total }: Props) {
   const theme = useApprovalTheme('dark');
   const [expanded, setExpanded] = useState(false);
-  const agg = aggregate(alerts, total);
-
-  const summary =
-    agg.critical > 0
-      ? `${agg.total} alerts · ${agg.critical} critical`
-      : agg.warning > 0
-        ? `${agg.total} alerts · ${agg.warning} warning`
-        : `${agg.total} alerts.`;
+  const { copy, segments } = alertCardState(alerts, total);
 
   return (
     <View style={{ marginTop: spacing[4] }}>
@@ -55,24 +50,15 @@ export function AlertSummaryRow({ alerts, total }: Props) {
           haptic.tap();
           setExpanded((v) => !v);
         }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
         style={{ paddingHorizontal: spacing[6] }}
       >
-        <FleetBar
-          segments={{
-            healthy: agg.info,
-            warning: agg.warning,
-            critical: agg.critical,
-          }}
-        />
+        <FleetBar segments={segments} />
         <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: spacing[2] }}>
-          <Text style={[type.body, { color: theme.textHi, flex: 1 }]}>{summary}</Text>
+          <Text style={[type.body, { color: theme.textHi, flex: 1 }]}>{copy}</Text>
           <Text style={[type.meta, { color: theme.textLo }]}>{expanded ? 'Hide' : 'Show'}</Text>
         </View>
-        {alerts.length < agg.total ? (
-          <Text style={[type.meta, { color: theme.textLo, marginTop: spacing[1] }]}>
-            Showing {alerts.length} of {agg.total}.
-          </Text>
-        ) : null}
       </Pressable>
 
       {expanded ? (

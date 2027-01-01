@@ -4,7 +4,8 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { useApprovalTheme, spacing, type } from '../../../theme';
 import { haptic } from '../../../lib/motion';
-import { FleetBar } from '../../../components/FleetBar';
+import { FleetBar, type FleetSegments } from '../../../components/FleetBar';
+import { deriveFleetBarSegments } from '../../../components/fleetBarSegments';
 import type { DeviceLike } from './DeviceCard';
 import { DeviceCard } from './DeviceCard';
 
@@ -13,28 +14,43 @@ interface Props {
   total: number;
 }
 
-interface Aggregate {
-  total: number;
-  healthy: number;
-  issues: number;
-  offline: number;
-}
-
-function aggregate(devices: DeviceLike[], totalReported: number): Aggregate {
-  let healthy = 0;
-  let issues = 0;
+/**
+ * The card's line and bar. They speak for the devices the tool returned; when
+ * that is a part of the fleet the line says so, and never calls all of it healthy.
+ * A device is not an "issue" (systems/issueRule.ts: issues are alerts), so its
+ * state is named as it is.
+ */
+export function fleetCardState(
+  devices: Pick<DeviceLike, 'status'>[],
+  totalReported: number,
+): { copy: string; segments: FleetSegments } {
+  const shown = devices.length;
+  const total = Math.max(totalReported, shown);
   let offline = 0;
+  let maintenance = 0;
+  let other = 0;
   for (const d of devices) {
     const s = (d.status ?? '').toLowerCase();
-    if (s === 'online' || s === 'healthy' || s === 'active') healthy++;
-    else if (s === 'offline' || s === 'decommissioned') offline++;
-    else if (s) issues++;
+    if (s === 'offline') offline++;
+    else if (s === 'maintenance') maintenance++;
+    else if (s !== 'online' && s !== 'healthy' && s !== 'active') other++;
   }
-  // The aggregate is computed from the returned slice, but `total` is the
-  // server's full count. If `total > devices.length`, the bar still reflects
-  // the slice's proportions, which is the best we can do without another
-  // round-trip. Honest: we label the count as "showing N of T" inline below.
-  return { total: totalReported, healthy, issues, offline };
+  const head = shown < total ? `${shown} of ${total} devices shown` : `${total} devices`;
+  const states = [
+    offline > 0 ? `${offline} offline` : null,
+    maintenance > 0 ? `${maintenance} in maintenance` : null,
+    other > 0 ? `${other} in another state` : null,
+  ].filter((part) => part !== null);
+  let copy: string;
+  if (states.length > 0) copy = `${[head, ...states].join(' · ')}.`;
+  else copy = shown < total ? `${head} · all ${shown} online.` : `${head}, all healthy.`;
+  return {
+    copy,
+    // The mapping of Home and Systems: a device that is offline is amber there.
+    segments: deriveFleetBarSegments({
+      total: shown, offline, maintenance: maintenance + other, criticalAlerts: 0, warningAlerts: 0,
+    }),
+  };
 }
 
 // A single horizontal proportion bar (no gaps, no rounding) above one
@@ -43,12 +59,7 @@ function aggregate(devices: DeviceLike[], totalReported: number): Aggregate {
 export function FleetStatusRow({ devices, total }: Props) {
   const theme = useApprovalTheme('dark');
   const [expanded, setExpanded] = useState(false);
-  const agg = aggregate(devices, total);
-
-  const summary =
-    agg.issues === 0 && agg.offline === 0
-      ? `${agg.total} devices, all healthy.`
-      : `${agg.total} devices · ${agg.issues} issues · ${agg.offline} offline.`;
+  const { copy, segments } = fleetCardState(devices, total);
 
   return (
     <View style={{ marginTop: spacing[4] }}>
@@ -57,24 +68,15 @@ export function FleetStatusRow({ devices, total }: Props) {
           haptic.tap();
           setExpanded((v) => !v);
         }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
         style={{ paddingHorizontal: spacing[6] }}
       >
-        <FleetBar
-          segments={{
-            healthy: agg.healthy,
-            warning: agg.issues,
-            critical: agg.offline,
-          }}
-        />
+        <FleetBar segments={segments} />
         <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: spacing[2] }}>
-          <Text style={[type.body, { color: theme.textHi, flex: 1 }]}>{summary}</Text>
+          <Text style={[type.body, { color: theme.textHi, flex: 1 }]}>{copy}</Text>
           <Text style={[type.meta, { color: theme.textLo }]}>{expanded ? 'Hide' : 'Show'}</Text>
         </View>
-        {devices.length < agg.total ? (
-          <Text style={[type.meta, { color: theme.textLo, marginTop: spacing[1] }]}>
-            Showing {devices.length} of {agg.total}.
-          </Text>
-        ) : null}
       </Pressable>
 
       {expanded ? (

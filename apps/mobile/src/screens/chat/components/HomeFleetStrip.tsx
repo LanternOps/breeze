@@ -1,31 +1,34 @@
-import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { AppState, type AppStateStatus, Pressable, Text, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 
 import { useApprovalTheme, radii, spacing, type } from '../../../theme';
 import { haptic } from '../../../lib/motion';
-import { reportInternalError } from '../../../lib/errorReporting';
+import { safeReportInternalError } from '../../../lib/errorReporting';
+import { selectAlerts, useAppSelector } from '../../../store';
 import { FleetBar } from '../../../components/FleetBar';
 import { getMobileSummary, type MobileSummary } from '../../../services/systems';
 import { getFleetFindingCounts } from '../../../services/api';
 import type { MainTabParamList } from '../../../navigation/MainNavigator';
+import { countIssues } from '../../systems/issueRule';
 import { deriveStripFleetSegments, formatFleetStripCopy } from './homeFleetStripCopy';
 
 /**
  * Compact online/offline/issues strip shown above the cold-open chips on a
- * new conversation (#5141, decision 3 of #5117). Reuses the same two fetches
- * the Systems tab hero is built from — `/mobile/summary` and
- * `/fleet/findings/counts` — so both surfaces count issues the same way
- * (#5364); no new endpoint. The parent (HomeScreen) only mounts this while
- * the conversation is empty, so it disappears the instant the first message
- * lands; no visibility prop needed here.
+ * new conversation (#5141, decision 3 of #5117). Devices come from
+ * `/mobile/summary`, findings from `/fleet/findings/counts`, and alerts from
+ * the store: the list HomeScreen refreshes for the pill in the header, so the
+ * pill and the strip never disagree. The parent only mounts this while the
+ * conversation is empty, so it disappears the instant the first message lands.
  *
- * Fails soft: a skeleton covers the fetch, and a summary rejection hides the
- * strip entirely rather than showing a red banner above the composer — Home
- * is not the place to surface a Systems-tab data error. A findings rejection
- * does NOT hide it: findings are additive, so the strip degrades to the
- * alerts-only count it showed before #5364 rather than vanishing. Silent to
+ * Read again each time Home gets the focus or the app comes back to the front,
+ * as the pill is. Only the newest read may write.
+ *
+ * Fails soft: a skeleton covers the first fetch, and a summary rejection hides
+ * the strip until a later read succeeds, rather than showing a red banner
+ * above the composer or an old number. A findings rejection does NOT hide it:
+ * findings are additive, so the strip keeps the last count it had. Silent to
  * the user is not silent to us: either rejection is reported to Sentry even
  * when the strip has already unmounted.
  */
@@ -36,63 +39,48 @@ export function HomeFleetStrip() {
   const [findingsCount, setFindingsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const alerts = useAppSelector(selectAlerts);
+  const alertsRead = useAppSelector((s) => s.alerts.lastFetched !== null);
+  const issues = useMemo(() => (alertsRead ? countIssues(alerts) : null), [alerts, alertsRead]);
+  const runRef = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
+  const read = useCallback(async () => {
+    const run = ++runRef.current;
     // allSettled, not Promise.all: the two fetches fail independently and
-    // only the summary is load-bearing. Mirrors useSystemsData.ts, which
-    // sums the same two terms for the Systems hero (#5364).
-    Promise.allSettled([getMobileSummary(), getFleetFindingCounts()]).then(
-      ([summaryResult, findingsResult]) => {
-        // Only the state writes are gated on `cancelled` — the reporting
-        // below is not. The strip unmounts the instant the first message
-        // lands, which is an ordinary and fast user action, so gating Sentry
-        // on it would mean a real outage on either endpoint produces zero
-        // signal for every user who types before the fetches settle.
-        if (!cancelled) {
-          if (findingsResult.status === 'fulfilled') {
-            setFindingsCount(findingsResult.value.total);
-          }
-          if (summaryResult.status === 'fulfilled') {
-            setSummary(summaryResult.value);
-          } else {
-            setFailed(true);
-          }
-          // Settled before any reporting below, which can itself throw: a
-          // Sentry hiccup must not strand the strip on its skeleton forever.
-          setLoading(false);
-        }
-
-        if (findingsResult.status === 'rejected') {
-          // Findings are additive, so losing them costs accuracy, not the
-          // strip: it falls back to alerts-only and keeps rendering.
-          // `/fleet/findings/counts` 404s against an older API, which must
-          // stay a silent degrade (#5177) — the breadcrumb is for us, not
-          // for the user.
-          try {
-            reportInternalError(findingsResult.reason, 'home-fleet-strip-findings');
-          } catch {
-            // Best-effort telemetry for the non-fatal path. Swallowed so it
-            // cannot cancel the summary report below, which is the more
-            // important of the two when both endpoints fail together — that
-            // one explains why the strip vanished. Same reason
-            // useSystemsData.ts guards its reporting loop.
-          }
-        }
-        if (summaryResult.status === 'rejected') {
-          // Hidden from the user by design (never a red banner on Home), but
-          // still worth a Sentry breadcrumb — otherwise the strip going quiet
-          // for every user (expired token, endpoint regression) has zero
-          // signal anywhere. Mirrors useSystemsData.ts's handling of the same
-          // getMobileSummary() call.
-          reportInternalError(summaryResult.reason, 'home-fleet-strip');
-        }
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
+    // only the summary is load-bearing. Mirrors useSystemsData.ts.
+    const [summaryResult, findingsResult] = await Promise.allSettled([getMobileSummary(), getFleetFindingCounts()]);
+    // Only the state writes are gated on being the newest read, the reporting
+    // below is not. The strip unmounts the instant the first message lands,
+    // which is an ordinary and fast user action, so gating Sentry on it would
+    // mean a real outage produces zero signal for every user who types first.
+    if (run === runRef.current) {
+      if (findingsResult.status === 'fulfilled') setFindingsCount(findingsResult.value.total);
+      if (summaryResult.status === 'fulfilled') setSummary(summaryResult.value);
+      setFailed(summaryResult.status === 'rejected');
+      setLoading(false);
+    }
+    // `/fleet/findings/counts` 404s against an older API, which must stay a
+    // silent degrade (#5177): the breadcrumb is for us, not for the user.
+    // `safeReportInternalError` never throws, so one report cannot cancel the other.
+    if (findingsResult.status === 'rejected') safeReportInternalError(findingsResult.reason, 'home-fleet-strip-findings');
+    if (summaryResult.status === 'rejected') safeReportInternalError(summaryResult.reason, 'home-fleet-strip');
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void read();
+      let previous: AppStateStatus = AppState.currentState ?? 'active';
+      const sub = AppState.addEventListener('change', (next) => {
+        const wasBackground = previous === 'background';
+        previous = next;
+        if (wasBackground && next === 'active') void read();
+      });
+      return () => {
+        sub.remove();
+        runRef.current += 1;
+      };
+    }, [read]),
+  );
 
   if (failed) return null;
 
@@ -117,6 +105,8 @@ export function HomeFleetStrip() {
           haptic.tap();
           navigation.navigate('SystemsTab');
         }}
+        accessibilityRole="button"
+        accessibilityHint="Opens Systems"
         style={({ pressed }) => ({
           backgroundColor: theme.bg2,
           borderRadius: radii.lg,
@@ -125,9 +115,9 @@ export function HomeFleetStrip() {
           borderColor: pressed ? theme.brand : 'transparent',
         })}
       >
-        <FleetBar segments={deriveStripFleetSegments(summary)} />
+        <FleetBar segments={deriveStripFleetSegments(summary, issues)} />
         <Text style={[type.bodyMd, { color: theme.textHi, marginTop: spacing[3] }]}>
-          {formatFleetStripCopy(summary, findingsCount)}
+          {formatFleetStripCopy(summary, issues, findingsCount)}
         </Text>
       </Pressable>
     </View>
