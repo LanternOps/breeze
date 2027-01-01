@@ -182,14 +182,14 @@ describe('OrgPortalUsersEditor', () => {
       return ok({ data: removed ? others : [person('a'), ...others] });
     });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    fireEvent.click((await screen.findAllByLabelText('Select the request from r1@acme.example'))[0]!);
+    fireEvent.click((await screen.findAllByLabelText('Select r1@acme.example'))[0]!);
     await press('delete', 'a');
     fireEvent.click(screen.getByTestId('portal-user-delete-confirm'));
 
     const notice = await screen.findByTestId('portal-users-refresh-error');
     expect(notice).toHaveAttribute('role', 'alert');
     expect(screen.getByTestId('portal-users-table-row-a')).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Select the request from r1@acme.example')[0]!).toBeChecked();
+    expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
     for (const id of ['portal-users-bulk-invite', 'portal-user-disable-a', 'portal-user-delete-a', 'portal-user-delete-b',
       'portal-user-resend-b', 'portal-user-enable-c', 'portal-user-identity-restore-i1', 'portal-user-identity-remove-i1']) {
       expect(screen.queryByTestId(id), id).toBeNull();
@@ -205,7 +205,7 @@ describe('OrgPortalUsersEditor', () => {
     await waitFor(() => expect(screen.queryByTestId('portal-users-table-row-a')).toBeNull());
     expect(screen.queryByTestId('portal-users-refresh-error')).toBeNull();
     expect(rowAction('delete', 'b')!).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Select the request from r1@acme.example')[0]!).toBeChecked();
+    expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
     warn.mockRestore();
   });
 
@@ -281,14 +281,14 @@ describe('OrgPortalUsersEditor', () => {
       ? ok({ data: {} })
       : ok({ data: Array.from({ length: 60 }, (_, i) => person(`p${String(i).padStart(2, '0')}`, i === 55 ? { status: 'disabled', effectiveStatus: 'disabled' } : {})) })));
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    fireEvent.click((await screen.findAllByLabelText('Select the request from r1@acme.example'))[0]!);
+    fireEvent.click((await screen.findAllByLabelText('Select r1@acme.example'))[0]!);
     fireEvent.click(screen.getByTestId('portal-users-pager-next'));
     expect(shownUsers()).toHaveLength(10);
     await press('enable', 'p55');
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'User reactivated' })));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
     expect(screen.getByTestId('portal-users-table-row-p55')).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Select the request from r1@acme.example')[0]!).toBeChecked();
+    expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
   });
 
   it('offers no change without organizations:write, and still lists the people', async () => {

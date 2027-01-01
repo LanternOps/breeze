@@ -9853,7 +9853,6 @@
       "addin_user": "AI for Office add-in"
     },
     "selectAll": "Select all requests",
-    "selectOne": "Select the request from {{email}}",
     "selectedElsewhere": "Selected on other pages: {{count}}",
     "failedElsewhere": "Not decided, on other pages: {{people}}",
     "accountExists": "Already has an account — Deny to dismiss",
@@ -9861,9 +9860,7 @@
     "domainUnverifiedReason": "Approve is unavailable: invite this person directly if they should have access.",
     "actions": {
       "approve": "Approve",
-      "deny": "Deny",
-      "approveSelected": "Approve selected ({{count}})",
-      "denySelected": "Deny selected ({{count}})"
+      "deny": "Deny"
     },
     "results": {
       "accountExists": "Already has an account",

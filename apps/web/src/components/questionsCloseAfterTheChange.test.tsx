@@ -379,11 +379,11 @@ const CASES: Case[] = [
     reads: { [`${PORTAL}/portal-access-requests`]: { data: [request('ada'), request('bo')], hasMore: false } },
     reread: `${PORTAL}/portal-access-requests`,
     change: ['POST', `${PORTAL}/portal-access-requests/ada/deny`],
-    ask: async () => click(within(await screen.findByTestId('portal-access-request-row-ada')).getByRole('button', { name: /deny/i })),
+    ask: async () => click(within(await screen.findByTestId('portal-access-requests-list-table-row-ada')).getByRole('button', { name: /deny/i })),
     confirm: /deny/i,
     gone: () => {
-      noId('portal-access-request-row-ada')();
-      expect(within(screen.getByTestId('portal-access-request-row-bo')).getByRole('button', { name: /deny/i })).toBeEnabled();
+      noId('portal-access-requests-list-table-row-ada')();
+      expect(within(screen.getByTestId('portal-access-requests-list-table-row-bo')).getByRole('button', { name: /deny/i })).toBeEnabled();
     },
     cannotRead: () => screen.findByTestId('portal-access-requests-refresh-error'),
     closesOnPress: true,
