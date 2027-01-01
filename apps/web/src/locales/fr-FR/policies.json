@@ -1551,7 +1551,7 @@
         "storedInvalid": "Les paramètres enregistrés de cette politique ne sont pas valides : les mises à jour du fabricant sont donc désactivées sur les appareils concernés. Vérifiez les paramètres ci-dessous et enregistrez pour les corriger.",
         "gatesError": "Impossible de charger les catégories de mise à jour disponibles : l’enregistrement est donc désactivé.",
         "stillGated": "Aucune catégorie de mise à jour n’est encore disponible ; cette politique n’installe donc rien pour l’instant. Les catégories s’ouvrent ici à mesure que chaque fabricant termine la validation.",
-        "armingNotice": "Breeze exécute l’outil signé du fabricant et n’héberge jamais de fichiers du fabricant. Un appareil qui n’a pas communiqué avec Breeze après une mise à jour du BIOS déclenche une alerte."
+        "armingNotice": "Breeze exécute l’outil signé du fabricant et n’héberge jamais de fichiers du fabricant. Un appareil qui n’a pas repris contact après une mise à jour du BIOS déclenche une alerte."
       },
       "securityAgentsTab": {
         "title": "Agents de sécurité",

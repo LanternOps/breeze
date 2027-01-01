@@ -58,7 +58,7 @@
     "triggered": "Déclenchée",
     "acknowledged": "Acquittée",
     "unknownUser": "Utilisateur inconnu",
-    "resolved": "Résolu",
+    "resolved": "Résolue",
     "contextData": "Données contextuelles",
     "failedToFetchAlert": "Impossible de récupérer l’alerte",
     "object": "alerte",
@@ -76,9 +76,9 @@
     "status": {
       "active": "Active",
       "acknowledged": "Acquittée",
-      "resolved": "Résolu",
-      "suppressed": "Masqué",
-      "dismissed": "Ignoré"
+      "resolved": "Résolue",
+      "suppressed": "Masquée",
+      "dismissed": "Ignorée"
     },
     "createPsaTicket": "Créer un ticket PSA",
     "psaTicketRequested": "Ticket PSA demandé",
@@ -113,7 +113,7 @@
     "acknowledged": "Acquittée",
     "by": "par",
     "unknownUser": "Utilisateur inconnu",
-    "resolved": "Résolu",
+    "resolved": "Résolue",
     "contextData": "Données contextuelles",
     "notificationsSent": "Notifications envoyées",
     "loadingHistory": "Chargement de l’historique des notifications…",
@@ -139,9 +139,9 @@
     "status": {
       "active": "Active",
       "acknowledged": "Acquittée",
-      "resolved": "Résolu",
-      "suppressed": "Masqué",
-      "dismissed": "Ignoré"
+      "resolved": "Résolue",
+      "suppressed": "Masquée",
+      "dismissed": "Ignorée"
     },
     "notificationStatus": {
       "sent": "Envoyé",
@@ -241,9 +241,9 @@
     "statusLabel": {
       "active": "Active",
       "acknowledged": "Acquittée",
-      "resolved": "Résolu",
-      "suppressed": "Masqué",
-      "dismissed": "Ignoré"
+      "resolved": "Résolue",
+      "suppressed": "Masquée",
+      "dismissed": "Ignorée"
     },
     "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée ; filtrez par statut pour la voir."
   },
