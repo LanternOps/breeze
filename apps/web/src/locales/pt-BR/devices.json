@@ -442,7 +442,7 @@
     "lockUnavailable": "Não é possível bloquear: {{reasons}}",
     "errors": {
       "command": "Falha ao enviar o comando ao dispositivo",
-      "wake": "Falha ao enviar o comando para ligar o dispositivo",
+      "wake": "Falha ao enviar o comando de ativação (Wake)",
       "bulkCommand": "Falha ao enviar o comando aos dispositivos",
       "script": "Falha ao executar o script",
       "remove": "Falha ao remover o dispositivo",
