@@ -2329,7 +2329,12 @@
           "templateDeleted": "Vorlage „{{name}}“ gelöscht"
         },
         "builtIn": "Eingebaut",
-        "loading": "SNMP-Vorlagen werden geladen...",
+        "custom": "Benutzerdefiniert",
+        "source": "Herkunft",
+        "builtInNote": "Integrierte Vorlagen können nicht geändert oder gelöscht werden. Öffnen Sie eine, um zu sehen, was sie ausliest.",
+        "object": "SNMP-Vorlagen",
+        "searchPlaceholder": "Nach Name, Anbieter oder Gerätetyp suchen",
+        "filterNotHere": "Diese Liste lässt sich nur nach jeweils einer Herkunft filtern.",
         "title": "SNMP Vorlagen",
         "templatesAvailable": "{{count}} Vorlagen verfügbar",
         "addTemplate": "Vorlage hinzufügen",

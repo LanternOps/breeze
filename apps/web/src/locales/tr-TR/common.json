@@ -2329,7 +2329,12 @@
           "templateDeleted": "\"{{name}}\" şablonu silindi"
         },
         "builtIn": "Dahili",
-        "loading": "SNMP şablonları yükleniyor...",
+        "custom": "Özel",
+        "source": "Kaynak",
+        "builtInNote": "Yerleşik şablonlar değiştirilemez ve silinemez. Ne okuduğunu görmek için birini açın.",
+        "object": "SNMP şablonları",
+        "searchPlaceholder": "Ad, satıcı veya cihaz türüne göre arayın",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir kaynağa göre filtrelenebilir.",
         "title": "SNMP Şablonlar",
         "templatesAvailable": "{{count}} şablonları mevcut",
         "addTemplate": "Şablon ekle",

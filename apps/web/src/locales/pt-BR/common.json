@@ -2329,7 +2329,12 @@
           "templateDeleted": "Modelo \"{{name}}\" excluído"
         },
         "builtIn": "Integrado",
-        "loading": "Carregando modelos SNMP...",
+        "custom": "Personalizado",
+        "source": "Origem",
+        "builtInNote": "Os modelos integrados não podem ser alterados nem excluídos. Abra um para ver o que ele lê.",
+        "object": "modelos SNMP",
+        "searchPlaceholder": "Pesquisar por nome, fabricante ou tipo de dispositivo",
+        "filterNotHere": "Esta lista só pode ser filtrada por uma origem de cada vez.",
         "title": "Modelos SNMP",
         "templatesAvailable": "{{count}} modelos disponíveis",
         "addTemplate": "Adicionar modelo",

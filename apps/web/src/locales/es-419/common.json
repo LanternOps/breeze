@@ -2329,7 +2329,12 @@
           "templateDeleted": "Plantilla \"{{name}}\" eliminada"
         },
         "builtIn": "Incorporado",
-        "loading": "Cargando plantillas SNMP...",
+        "custom": "Personalizada",
+        "source": "Origen",
+        "builtInNote": "Las plantillas integradas no se pueden modificar ni eliminar. Abra una para ver qué lee.",
+        "object": "plantillas SNMP",
+        "searchPlaceholder": "Buscar por nombre, proveedor o tipo de dispositivo",
+        "filterNotHere": "Esta lista solo se puede filtrar por un origen a la vez.",
         "title": "Plantillas SNMP",
         "templatesAvailable": "Plantillas {{count}} disponibles",
         "addTemplate": "Agregar plantilla",

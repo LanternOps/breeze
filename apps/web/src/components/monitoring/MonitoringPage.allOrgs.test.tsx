@@ -10,6 +10,7 @@ import { encodeListFilter } from '../shared/list';
 import { asset, DEPOT, HQ, ofB, ORG, ORG_B, signIn, startServer, type SentRequest } from './allOrgsTestServer';
 import { MONITORING_TABS } from './monitoringHash';
 import MonitoringPage from './MonitoringPage';
+import ToastContainer from '../shared/Toast';
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigate }));
@@ -54,7 +55,7 @@ afterEach(() => {
 
 const open = (address = '/monitoring#assets') => {
   window.history.replaceState(null, '', address);
-  return render(<MonitoringPage />);
+  return render(<><MonitoringPage /><ToastContainer /></>);
 };
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
 const press = (testId: string) => fireEvent.click(screen.getByTestId(testId));
@@ -90,6 +91,13 @@ const go = async (step: () => void) => {
     await moved;
   });
   await settle();
+};
+
+/** The row of the template 'Edge Custom', and the Delete in its menu. */
+const customTemplate = () => within(within(screen.getByTestId('snmp-templates-table')).getByText('Edge Custom').closest('tr')!);
+const templateDelete = async () => {
+  fireEvent.click(customTemplate().getByTestId(/^snmp-templates-menu-/));
+  return screen.findByTestId(/^snmp-templates-action-delete-/);
 };
 
 describe('the first load', () => {
@@ -275,15 +283,15 @@ describe('a switch from the header or the prompt, which draws the page anew', ()
   it('a template deleted before the switch reads nothing after it', async () => {
     signIn(ORG);
     open('/monitoring#templates');
-    const row = within((await within(await screen.findByTestId('responsive-table-desktop')).findByText('Edge Custom')).closest('tr')!);
-    await waitFor(() => expect(row.getByRole('button', { name: 'Delete' })).toBeEnabled());
+    await screen.findAllByText('Edge Custom');
+    await waitFor(() => expect(customTemplate().getByText('0')).toBeInTheDocument());
     let release = () => {};
     const real = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') await new Promise<void>((resolve) => { release = resolve; });
       return real(input, init);
     }));
-    fireEvent.click(row.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await templateDelete());
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Template' }));
     await choose(null);
     const before = server.sent.length;
@@ -352,25 +360,22 @@ describe('Add network asset', () => {
 });
 
 describe('Templates', () => {
-  const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
-  const customRow = () => within(desktop().getByText('Edge Custom').closest('tr')!);
-
   it('the use is unknown and says what to do; Delete stays disabled with its reason', async () => {
     open('/monitoring#templates');
     await showsTab('templates');
-    expect(customRow().getByText('Unknown')).toBeInTheDocument();
-    expect(customRow().getByText(/Choose an organization to see it/)).toBeInTheDocument();
-    const del = customRow().getByRole('button', { name: 'Delete' });
-    expect(del).toBeDisabled();
-    expect(del).toHaveAccessibleDescription('Choose an organization to see who uses this template before you delete it');
+    expect(customTemplate().getByText('Unknown')).toBeInTheDocument();
+    expect(customTemplate().getByText(/Choose an organization to see it/)).toBeInTheDocument();
+    const del = await templateDelete();
+    expect(del).toHaveAttribute('aria-disabled', 'true');
+    expect(del).toHaveTextContent('Choose an organization to see who uses this template before you delete it');
     expect(screen.queryByTestId('snmp-templates-usage-error')).toBeNull();
   });
 
   it('opens a template without an organization', async () => {
     open('/monitoring#templates');
     await showsTab('templates');
-    fireEvent.click(customRow().getByRole('button', { name: 'Edit' }));
-    await waitFor(() => expect(screen.getByRole('textbox', { name: /name/i })).toHaveValue('Edge Custom'));
+    fireEvent.click(customTemplate().getByTestId(/^snmp-templates-inline-open-/));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^name/i })).toHaveValue('Edge Custom'));
     await settle();
     expect(screen.queryByTestId('org-required-state')).toBeNull();
     asksForNoOrganization();
@@ -381,9 +386,9 @@ describe('Templates', () => {
     open('/monitoring#templates');
     await showsTab('templates');
     await choose(ORG_B);
-    await waitFor(() => expect(customRow().getByText('0')).toBeInTheDocument());
+    await waitFor(() => expect(customTemplate().getByText('0')).toBeInTheDocument());
     expect(server.urls(/dashboard/)).toEqual([`/snmp/dashboard?orgId=${ORG_B}`]);
-    fireEvent.click(customRow().getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await templateDelete());
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Template' }));
     expect(await screen.findByText(/"Edge Custom" was not deleted: SNMP devices still use it/)).toBeInTheDocument();
   });

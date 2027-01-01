@@ -2329,7 +2329,12 @@
           "templateDeleted": "Template \"{{name}}\" deleted"
         },
         "builtIn": "Built-in",
-        "loading": "Loading SNMP templates...",
+        "custom": "Custom",
+        "source": "Origin",
+        "builtInNote": "Built-in templates cannot be changed or deleted. Open one to see what it reads.",
+        "object": "SNMP templates",
+        "searchPlaceholder": "Search by name, vendor or device type",
+        "filterNotHere": "This list can only be filtered by one origin at a time.",
         "title": "SNMP Templates",
         "templatesAvailable": "{{count}} templates available",
         "addTemplate": "Add template",
