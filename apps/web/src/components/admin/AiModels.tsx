@@ -15,6 +15,7 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { Drawer } from '../shared/Drawer';
@@ -206,11 +207,14 @@ export default function AiModels() {
     setDraft(draftFrom(model));
   };
 
-  const closeEditor = () => {
-    if (saving) return;
-    setEditing(null);
-    setDraft(null);
-  };
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: editing !== null && draft !== null && JSON.stringify(draft) !== JSON.stringify(draftFrom(editing)),
+    busy: saving,
+    onClose: () => {
+      setEditing(null);
+      setDraft(null);
+    },
+  });
 
   const updateDraft = (patch: Partial<Draft>) => {
     setConfirmingPrices(false);
@@ -406,7 +410,7 @@ export default function AiModels() {
 
       <Drawer
         open={editing !== null}
-        onClose={closeEditor}
+        onClose={requestClose}
         title={editing ? t('admin.aiModels.drawer.title', { name: editing.displayName }) : ''}
         width="max-w-lg"
         dataTestId="ai-models-drawer"
@@ -602,7 +606,7 @@ export default function AiModels() {
             )}
 
             <div className="flex justify-end gap-2 border-t pt-4">
-              <button type="button" data-testid="ai-models-cancel" onClick={closeEditor} disabled={saving} className="rounded border px-3 py-1.5">
+              <button type="button" data-testid="ai-models-cancel" onClick={requestClose} disabled={saving} className="rounded border px-3 py-1.5">
                 {t('admin.aiModels.drawer.cancel')}
               </button>
               <button
@@ -619,6 +623,7 @@ export default function AiModels() {
           </div>
         )}
       </Drawer>
+      {discardDialog}
     </div>
   );
 }

@@ -344,3 +344,41 @@ describe('PatchAdvisoriesAdmin', () => {
     });
   });
 });
+
+describe('Withdraw advisory, with something typed', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    window.history.replaceState(null, '', '/admin/patch-advisories');
+    useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
+    api.list.mockResolvedValue(page([adv({ id: 'a2', state: 'active' })]));
+  });
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('patch-advisory-withdraw-reason'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    render(<PatchAdvisoriesAdmin />);
+    await press('a2', 'withdraw');
+    await screen.findByTestId('patch-advisory-withdraw-reason');
+    fireEvent.change(screen.getByTestId('patch-advisory-withdraw-reason'), { target: { value: 'superseded' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('patch-advisory-withdraw-reason')).toHaveValue('superseded');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('patch-advisory-withdraw-reason')).toBeNull());
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    render(<PatchAdvisoriesAdmin />);
+    await press('a2', 'withdraw');
+    await screen.findByTestId('patch-advisory-withdraw-reason');
+    close();
+    await waitFor(() => expect(screen.queryByTestId('patch-advisory-withdraw-reason')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+});
