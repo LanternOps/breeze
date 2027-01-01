@@ -1,9 +1,13 @@
+import type { RunningTimer } from '../services/timeEntries';
+import type { QueuedWrite } from '../services/timeEntryQueue';
+import { planReconciliation } from '../services/timerReconcile';
+
 /**
- * The two rules that decide when the timer bar is on screen and when it
+ * The rules that decide when the timer bar is on screen and when it
  * replays the offline backlog.
  *
  * Pure module (no React, no React Native) because the app has no component
- * test runtime: both rules had a defect that only a test could pin, and both
+ * test runtime: each rule had a defect that only a test could pin, and the
  * defects were silent.
  */
 
@@ -25,29 +29,6 @@ export function isTimerBarVisible(input: {
   pendingCount: number;
 }): boolean {
   return input.hasRunningTimer || input.pendingCount > 0;
-}
-
-/**
- * When to drain.
- *
- * `useNetworkConnected` seeds `true` (it treats "unknown" as connected), so an
- * app relaunched on strong WiFi never sees a false -> true edge: a backlog
- * queued in a previous launch would sit behind its badge until connectivity
- * happened to drop and return. Hence the explicit cold-start pass — gated on a
- * non-empty queue so an ordinary launch spends no round trip.
- *
- * After that, only a false -> true transition: replaying on every render (or on
- * a true -> true report) would race `drain`'s own serialisation for no gain.
- */
-export function shouldReplayNow(input: {
-  coldStart: boolean;
-  previousConnected: boolean;
-  connected: boolean;
-  pendingCount: number;
-}): boolean {
-  if (!input.connected) return false;
-  if (input.coldStart) return input.pendingCount > 0;
-  return !input.previousConnected;
 }
 
 /**
@@ -90,8 +71,114 @@ export const WEDGED_ATTEMPTS = 3;
  * outcome for many users. Surfacing it is the whole point — the writes are
  * still there, and dropping them to unwedge the queue would destroy real work.
  */
-export function isQueueWedged(input: { remaining: number; headAttempts: number }): boolean {
+export function isQueueWedged(input: {
+  remaining: number;
+  headAttempts: number;
+  /**
+   * What the server said to the last send; null when it said nothing. The
+   * message blames the role, and since the queue is tried again by itself a bad
+   * network uses up the attempts within a minute.
+   */
+  lastStatus?: number | null;
+}): boolean {
+  if (input.lastStatus !== undefined && input.lastStatus !== 401 && input.lastStatus !== 403) {
+    return false;
+  }
   return input.remaining > 0 && input.headAttempts >= WEDGED_ATTEMPTS;
+}
+
+const SEND_RETRY_DELAYS_MS = [0, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
+
+/** The pause before a send: none for the first, then longer each time, up to five minutes. */
+export function sendRetryDelayMs(attempt: number): number {
+  return SEND_RETRY_DELAYS_MS[Math.min(attempt, SEND_RETRY_DELAYS_MS.length - 1)];
+}
+
+export interface BacklogRetry {
+  /** Tell it how much is waiting and whether the phone counts as connected. */
+  sync(next: { pending: number; connected: boolean }): void;
+  /** The app is in front again; timers do not run behind the lock. */
+  resume(): void;
+  /** The person's own tap. Ignores the pauses, and `connected`, which can be wrong. */
+  sendNow(): Promise<void>;
+  dispose(): void;
+}
+
+/**
+ * Sends what waits on the phone until nothing does.
+ *
+ * Going from offline to online used to be the only trigger. A stop that was
+ * stored while the phone counted as connected therefore had none, and the
+ * timer kept running on the server.
+ */
+export function createBacklogRetry(send: () => Promise<void>): BacklogRetry {
+  let pending = 0;
+  let connected = false;
+  let attempt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let running: Promise<void> | null = null;
+  /** Something changed during a send, so the next one must not wait. */
+  let startOver = false;
+  let disposed = false;
+
+  const disarm = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  const arm = () => {
+    disarm();
+    if (disposed || running !== null || !connected || pending === 0) return;
+    timer = setTimeout(() => void run(), sendRetryDelayMs(attempt));
+  };
+  const reset = () => {
+    attempt = 0;
+    startOver = true;
+  };
+  function run(): Promise<void> {
+    if (running !== null) return running;
+    disarm();
+    startOver = false;
+    running = send()
+      .catch(() => undefined)
+      .then(() => {
+        running = null;
+        attempt = startOver ? 0 : attempt + 1;
+        arm();
+      });
+    return running;
+  }
+
+  return {
+    sync(next) {
+      const fresh = next.pending > pending || (next.connected && !connected);
+      const changed = fresh || next.pending !== pending || next.connected !== connected;
+      pending = next.pending;
+      connected = next.connected;
+      if (fresh || pending === 0) reset();
+      if (changed) arm();
+    },
+    resume() {
+      reset();
+      arm();
+    },
+    sendNow: run,
+    dispose() {
+      disposed = true;
+      disarm();
+    },
+  };
+}
+
+/**
+ * The person has stopped this timer and only the server does not know yet.
+ * Adopting it again would put it back in the bar as running, and a second stop
+ * would record a later end.
+ */
+export function isStopWaiting(queue: readonly QueuedWrite[], server: RunningTimer): boolean {
+  return (
+    queue.some((write) => write.kind === 'closeEntry' && write.payload.id === server.id) ||
+    planReconciliation({ localTimer: null, queue, server }).substitute !== null
+  );
 }
 
 /**

@@ -1,11 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import {
+  createBacklogRetry,
+  isStopWaiting,
+  sendRetryDelayMs,
   isQueueWedged,
   isRunningTimerLong,
   isTimerBarVisible,
   LONG_RUNNING_TIMER_WARNING_SECONDS,
-  shouldReplayNow,
   shouldShowWaitingToSync,
   WAITING_TO_SYNC_GRACE_MS,
   WEDGED_ATTEMPTS,
@@ -26,50 +28,6 @@ describe('isTimerBarVisible', () => {
   it('is visible for a running timer and for an unsent backlog', () => {
     expect(isTimerBarVisible({ hasRunningTimer: true, pendingCount: 0 })).toBe(true);
     expect(isTimerBarVisible({ hasRunningTimer: false, pendingCount: 2 })).toBe(true);
-  });
-});
-
-describe('shouldReplayNow', () => {
-  it('drains a backlog left by a previous launch when the app starts online', () => {
-    // useNetworkConnected seeds `true`, so an app relaunched at the office on
-    // strong WiFi never sees a false->true edge. Without a cold-start drain the
-    // "2" badge sits there until connectivity happens to drop and return.
-    expect(
-      shouldReplayNow({ coldStart: true, previousConnected: true, connected: true, pendingCount: 2 })
-    ).toBe(true);
-  });
-
-  it('does not drain an empty queue on cold start', () => {
-    expect(
-      shouldReplayNow({ coldStart: true, previousConnected: true, connected: true, pendingCount: 0 })
-    ).toBe(false);
-  });
-
-  it('does not drain on cold start while offline', () => {
-    expect(
-      shouldReplayNow({ coldStart: true, previousConnected: true, connected: false, pendingCount: 2 })
-    ).toBe(false);
-  });
-
-  it('drains on a false -> true reconnection regardless of the known depth', () => {
-    // The depth cached in the store can be stale (a storage read failed), and a
-    // reconnect is the one moment worth spending a drain on.
-    expect(
-      shouldReplayNow({ coldStart: false, previousConnected: false, connected: true, pendingCount: 0 })
-    ).toBe(true);
-  });
-
-  it('does not re-drain on a true -> true report', () => {
-    // Replaying on every render would race drain's own serialisation for no gain.
-    expect(
-      shouldReplayNow({ coldStart: false, previousConnected: true, connected: true, pendingCount: 3 })
-    ).toBe(false);
-  });
-
-  it('does not drain on losing the connection', () => {
-    expect(
-      shouldReplayNow({ coldStart: false, previousConnected: true, connected: false, pendingCount: 3 })
-    ).toBe(false);
   });
 });
 
@@ -111,6 +69,14 @@ describe('isQueueWedged', () => {
     expect(isQueueWedged({ remaining: 1, headAttempts: 50 })).toBe(true);
   });
 
+  it('blames the role only when the server refused, not when the network is bad', () => {
+    const stuck = { remaining: 1, headAttempts: 50 };
+    expect(isQueueWedged({ ...stuck, lastStatus: null })).toBe(false);
+    expect(isQueueWedged({ ...stuck, lastStatus: 503 })).toBe(false);
+    expect(isQueueWedged({ ...stuck, lastStatus: 403 })).toBe(true);
+    expect(isQueueWedged({ ...stuck, lastStatus: 401 })).toBe(true);
+  });
+
   it('is false once the queue has drained, however many attempts it took', () => {
     expect(isQueueWedged({ remaining: 0, headAttempts: 99 })).toBe(false);
   });
@@ -131,5 +97,123 @@ describe('isRunningTimerLong', () => {
 
   it('stays true well past the threshold — issue #5115 saw a 12h31m entry', () => {
     expect(isRunningTimerLong(12 * 3600 + 31 * 60)).toBe(true);
+  });
+});
+
+describe('createBacklogRetry', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const online = { pending: 1, connected: true };
+  const setup = (send = vi.fn(async () => undefined as void)) => ({ send, retry: createBacklogRetry(send) });
+
+  it('sends a stop that was stored while the phone counts as connected', async () => {
+    const { send, retry } = setup();
+    retry.sync({ pending: 0, connected: true });
+    retry.sync(online);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again with growing pauses while it is still waiting', async () => {
+    const { send, retry } = setup();
+    retry.sync(online);
+    await vi.advanceTimersByTimeAsync(0);
+    let calls = 1;
+    for (const attempt of [1, 2, 3, 4]) {
+      await vi.advanceTimersByTimeAsync(sendRetryDelayMs(attempt) - 1);
+      expect(send).toHaveBeenCalledTimes(calls);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(++calls);
+    }
+    expect(sendRetryDelayMs(2)).toBeGreaterThan(sendRetryDelayMs(1));
+    expect(sendRetryDelayMs(500)).toBe(sendRetryDelayMs(6));
+  });
+
+  it('stops once nothing is waiting', async () => {
+    const { send, retry } = setup();
+    retry.sync(online);
+    await vi.advanceTimersByTimeAsync(0);
+    retry.sync({ pending: 0, connected: true });
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits without a connection and sends at once when it is back', async () => {
+    const { send, retry } = setup();
+    retry.sync({ pending: 1, connected: false });
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(send).not.toHaveBeenCalled();
+    retry.sync(online);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a second stop at once, without the pause of the first', async () => {
+    const { send, retry } = setup();
+    retry.sync(online);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(sendRetryDelayMs(1));
+    retry.sync({ pending: 2, connected: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it('runs one send at a time, and sends what was stored during it next', async () => {
+    let finish!: () => void;
+    const send = vi.fn(() => new Promise<void>((r) => { finish = r; }));
+    const retry = createBacklogRetry(send);
+    retry.sync(online);
+    await vi.advanceTimersByTimeAsync(0);
+    void retry.sendNow();
+    void retry.sendNow();
+    retry.sync({ pending: 2, connected: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('"Send now" does not wait, and works when the phone wrongly says offline', async () => {
+    const { send, retry } = setup();
+    retry.sync({ pending: 1, connected: false });
+    await retry.sendNow();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends at once when the app comes back, and survives a send that throws', async () => {
+    const { send, retry } = setup(vi.fn().mockRejectedValue(new Error('down')));
+    retry.sync(online);
+    await vi.advanceTimersByTimeAsync(0);
+    retry.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('does nothing after the bar is gone', async () => {
+    const { send, retry } = setup();
+    retry.sync(online);
+    retry.dispose();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('isStopWaiting', () => {
+  const server = { id: 'e1', localId: null, ticketId: 'k1', startedAt: '2026-08-30T09:00:00.000Z', description: null };
+  const write = (over: object) => ({ id: 'w', queuedAt: '', attempts: 1, ...over }) as never;
+
+  it('recognises a timer that the person has stopped and the server still runs', () => {
+    expect(isStopWaiting([write({ kind: 'closeEntry', payload: { id: 'e1' } })], server)).toBe(true);
+    expect(isStopWaiting([write({ kind: 'closeEntry', payload: { id: 'other' } })], server)).toBe(false);
+    expect(isStopWaiting([], server)).toBe(false);
+  });
+
+  it('recognises it also when the start never got an answer', () => {
+    const create = (unconfirmedStart?: true) => write({
+      kind: 'create',
+      payload: { ticketId: 'k1', startedAt: '2026-08-30T09:00:05.000Z', endedAt: '2026-08-30T10:00:00.000Z', unconfirmedStart },
+    });
+    expect(isStopWaiting([create(true)], server)).toBe(true);
+    expect(isStopWaiting([create()], server)).toBe(false);
   });
 });

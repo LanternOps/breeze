@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { palette, radii, spacing, type } from '../theme';
 import { useAppDispatch, useAppSelector } from '../store';
@@ -17,6 +17,7 @@ import {
   getTimesheet,
   stopTimer,
   updateTimeEntry,
+  type RunningTimer,
 } from '../services/timeEntries';
 import {
   drain,
@@ -45,18 +46,23 @@ import {
 } from '../services/timerReconcile';
 import { weekStartFor } from '../screens/time/timesheetWeek';
 import { classifyTimeEntryDenial, isAccountLevelDenial } from '../services/timeEntryAccess';
+import { selectSigningOut } from '../store/ticketsSlice';
+import { reportInternalError } from '../lib/errorReporting';
+import { clearTicketDrafts } from '../screens/tickets/ticketDrafts';
 import { stopRunningTimer } from '../screens/tickets/timerActions';
 import {
   stopComposerTicketId,
   stopOutcomeEffects,
 } from '../screens/tickets/timerOutcomeEffects';
 import {
+  createBacklogRetry,
   isQueueWedged,
   isRunningTimerLong,
+  isStopWaiting,
   isTimerBarVisible,
-  shouldReplayNow,
   shouldShowWaitingToSync,
   WAITING_TO_SYNC_GRACE_MS,
+  type BacklogRetry,
 } from './timerBarLogic';
 import { useNetworkConnected } from '../lib/useNetworkConnected';
 import { formatElapsed, formatMinutes } from '../lib/timeFormat';
@@ -64,12 +70,19 @@ import { ticketRef } from '../screens/tickets/ticketCopy';
 import { navigateToTicket } from '../navigation/navigationRef';
 import { useToast } from './toast/ToastHost';
 
+/** What the server answered; null when it did not. */
+function errorStatus(error: unknown): number | null {
+  const { status, statusCode } = (error ?? {}) as { status?: unknown; statusCode?: unknown };
+  const value = status ?? statusCode;
+  return typeof value === 'number' ? value : null;
+}
+
 /**
  * Persistent running-timer affordance, mounted above the tab bar.
  *
  * It is also the app's single queue-replay owner: it is the one component
- * alive for the whole signed-in session, so subscribing here means a
- * reconnection replays the backlog no matter which tab the technician is on.
+ * alive for the whole signed-in session, so the backlog is sent no matter which
+ * tab the technician is on. When it is sent is `createBacklogRetry`'s decision.
  */
 export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } = {}) {
   const dispatch = useAppDispatch();
@@ -88,6 +101,7 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
 
   const [now, setNow] = useState(() => new Date());
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const { show: showToast } = useToast();
   /**
    * The head write keeps failing on a status the queue (correctly) retains —
@@ -110,16 +124,20 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
 
   const mounted = useRef(true);
   const stopInFlight = useRef(false);
-  const wasConnected = useRef(connected);
-  // Read by the cold-start effect, which must not re-run on every reconnection.
-  const connectedRef = useRef(connected);
+  const runningRef = useRef(running);
+  useEffect(() => {
+    runningRef.current = running;
+  }, [running]);
   /**
-   * No drain may run before the queue's owner has been established. Otherwise a
-   * reconnection landing first would replay the PREVIOUS technician's unsent
-   * writes under this session's bearer token — the leak that keeping the queue
-   * across an involuntary session loss would otherwise open.
+   * Settles when the cold start below is through; every replay waits for it.
+   *
+   * No drain may run before the queue's owner has been established. Otherwise
+   * it would send the PREVIOUS technician's unsent writes under this session's
+   * bearer token. And no drain may run beside the cold start's own question:
+   * an answer from before the stored stop was sent would show the stopped
+   * timer as running once the stop has left the queue.
    */
-  const ownerReady = useRef(false);
+  const coldStart = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -224,14 +242,36 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
     return plan;
   }, [dispatch]);
 
-  const replay = useCallback(async () => {
+  /**
+   * Show what the server says is running, except a timer the person has already
+   * stopped here and whose stop is still waiting on this phone.
+   */
+  const adoptServerTimer = useCallback(
+    async (timer: RunningTimer): Promise<void> => {
+      // An unreadable queue may hold that stop, so it changes nothing.
+      const queue = await readQueue().catch(() => null);
+      if (queue === null || isStopWaiting(queue, timer)) return;
+      if (mounted.current) dispatch(runningTimerAdopted(timer));
+    },
+    [dispatch]
+  );
+
+  /** True when nothing is left waiting. */
+  const replay = useCallback(async (): Promise<boolean> => {
+    let gate: Promise<void> | null = null;
+    // Again when another account's cold start has replaced the one waited for.
+    while (coldStart.current !== null && gate !== coldStart.current) {
+      gate = coldStart.current;
+      await gate;
+    }
+    if (gate === null || !mounted.current) return false;
     let queue: QueuedWrite[];
     try {
       queue = await readQueue();
     } catch {
-      // QueueStorageError: the queue is intact and untouched, so the next
-      // reconnect tries again rather than draining a view we could not read.
-      return;
+      // QueueStorageError: the queue is intact and untouched, so a later try
+      // sends it rather than draining a view we could not read.
+      return false;
     }
     const plan = await reconcile(queue);
 
@@ -256,14 +296,22 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
       },
     });
 
+    let lastStatus: number | null = null;
     try {
-      const result = await drain(send);
-      if (!mounted.current) return;
+      const result = await drain(async (write) => {
+        try {
+          await send(write);
+        } catch (error) {
+          lastStatus = errorStatus(error);
+          throw error;
+        }
+      });
+      if (!mounted.current) return result.remaining === 0;
       dispatch(pendingWritesChanged(result.remaining));
       dispatch(needsAttentionChanged(result.needsAttentionTotal));
       // A retained failure that has burned several attempts is not "offline":
       // nothing behind it can move until somebody acts.
-      setWedged(isQueueWedged(result));
+      setWedged(isQueueWedged({ ...result, lastStatus }));
       if (result.needsAttention.length > 0) {
         showToast({
           kind: 'error',
@@ -280,8 +328,11 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
       // A reconciled or externally started entry can be running without the
       // store knowing, so the server stays the authority on what is live.
       try {
+        const before = runningRef.current;
         const timer = await getRunningTimer();
-        if (mounted.current && timer !== null) dispatch(runningTimerAdopted(timer));
+        // Somebody started or stopped a timer meanwhile; this answer is older.
+        if (runningRef.current !== before) return result.remaining === 0;
+        if (timer !== null) await adoptServerTimer(timer);
         else if (mounted.current && timer === null) {
           const stillLocal = await readLocalTimer().catch(() => null);
           // Do NOT clear a device-only timer just because the server has none:
@@ -291,45 +342,79 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
       } catch {
         // Leave the local view alone rather than clearing a real timer.
       }
+      return result.remaining === 0;
     } catch {
       await refreshQueueDepth();
       await refreshNeedsAttention();
+      return false;
     }
-  }, [dispatch, reconcile, refreshQueueDepth, refreshNeedsAttention]);
+  }, [adoptServerTimer, dispatch, reconcile, refreshQueueDepth, refreshNeedsAttention, showToast]);
+
+  const replayRef = useRef(replay);
+  const allSent = useRef(false);
+  /** Null only before the first effect; created there so that it can be disposed. */
+  const backlog = useRef<BacklogRetry | null>(null);
 
   useEffect(() => {
-    const previous = wasConnected.current;
-    wasConnected.current = connected;
-    connectedRef.current = connected;
-    if (
-      ownerReady.current &&
-      shouldReplayNow({ coldStart: false, previousConnected: previous, connected, pendingCount })
-    ) {
-      void replay();
+    replayRef.current = replay;
+  }, [replay]);
+
+  useEffect(() => {
+    const retry = createBacklogRetry(async () => {
+      if (mounted.current) setSending(true);
+      try {
+        allSent.current = await replayRef.current();
+      } finally {
+        if (mounted.current) setSending(false);
+      }
+    });
+    backlog.current = retry;
+    // Timers stand still behind the lock screen.
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') retry.resume();
+    });
+    return () => {
+      subscription.remove();
+      retry.dispose();
+      backlog.current = null;
+    };
+  }, []);
+
+  const onSendNow = useCallback(async () => {
+    allSent.current = false;
+    await backlog.current?.sendNow();
+    if (mounted.current && !allSent.current) {
+      showToast({ kind: 'error', text: 'Could not be sent. It will be tried again.' });
     }
-  }, [connected, pendingCount, replay]);
+  }, [showToast]);
+
+  useEffect(() => {
+    backlog.current?.sync({ pending: pendingCount, connected });
+  }, [connected, pendingCount]);
+
+  const signingOut = useAppSelector(selectSigningOut);
+  useEffect(() => {
+    // The bar is there for the whole signed-in session, so it also takes the
+    // typed ticket texts off the phone when the account leaves on purpose.
+    if (signingOut) void clearTicketDrafts().catch((error) => reportInternalError(error, 'ticket-drafts-sign-out'));
+  }, [signingOut]);
 
   // Cold start: the authority on "is a timer running" is the server, not this
   // process. A timer started from the web dashboard, or before a reinstall,
   // must appear here rather than being invisible until the next start 409s.
   //
-  // It is also the only chance a backlog from a PREVIOUS launch gets to drain:
-  // `useNetworkConnected` seeds `true`, so an app relaunched at the office on
-  // strong WiFi never sees the false -> true edge the effect above waits for,
-  // and the unsent entries would sit behind their badge indefinitely. Declared
-  // after that effect so `connectedRef` already holds this render's value.
+  // Reading the depth here is also what sends a backlog from a PREVIOUS launch:
+  // the effect above sees it and starts the retry.
   useEffect(() => {
     let cancelled = false;
-    ownerReady.current = false;
-    void (async () => {
+    coldStart.current = (async () => {
       // Claim the queue for THIS account before anything can replay it. An
       // unowned queue is adopted; one left by a different technician is parked
       // and cleared. This — not the sign-out hook — is what makes a
       // cross-account replay impossible, because it runs on every path into a
       // session, including a re-login after a token expiry.
       if (userId !== null) await reconcileQueueOwner(userId).catch(() => null);
-      ownerReady.current = true;
-      const depth = await refreshQueueDepth();
+      await refreshQueueDepth();
       await refreshNeedsAttention();
       // A device-only timer survives a relaunch, and nothing on the server can
       // reveal it — without this the bar would be blank until the next tap.
@@ -351,8 +436,9 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
         const timer = await getRunningTimer();
         // A null answer must not clear a device-only timer: the server is not
         // supposed to know about one yet.
-        if (!cancelled && mounted.current && (timer !== null || localTimer === null)) {
-          dispatch(runningTimerAdopted(timer));
+        if (!cancelled && mounted.current) {
+          if (timer !== null) await adoptServerTimer(timer);
+          else if (localTimer === null) dispatch(runningTimerAdopted(null));
         }
       } catch (error) {
         const denied = classifyTimeEntryDenial(error);
@@ -365,23 +451,11 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
         }
         // Any other failure is transient; the bar simply stays hidden.
       }
-      if (
-        !cancelled &&
-        mounted.current &&
-        shouldReplayNow({
-          coldStart: true,
-          previousConnected: wasConnected.current,
-          connected: connectedRef.current,
-          pendingCount: depth ?? 0,
-        })
-      ) {
-        await replay();
-      }
-    })();
+    })().catch((error) => reportInternalError(error, 'timer-bar-cold-start'));
     return () => {
       cancelled = true;
     };
-  }, [dispatch, refreshQueueDepth, refreshNeedsAttention, replay, userId]);
+  }, [adoptServerTimer, dispatch, refreshQueueDepth, refreshNeedsAttention, userId]);
 
   const onStop = useCallback(async () => {
     if (stopInFlight.current) return;
@@ -458,6 +532,27 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
       'Ticket')
     : 'No ticket';
 
+  // A line of its own, also while another timer runs: next to the clock there
+  // is no room for it with large system text.
+  const waitingLine = waitingToSyncVisible ? (
+    <View style={styles.bar}>
+      <Text style={styles.waiting}>
+        {pendingCount === 1 ? '1 time entry waiting to sync' : `${pendingCount} time entries waiting to sync`}
+      </Text>
+      {/* Stays usable while the phone counts as offline, which can be wrong. */}
+      <Pressable
+        onPress={() => void onSendNow()}
+        disabled={sending}
+        accessibilityRole="button"
+        accessibilityLabel={sending ? 'Sending waiting time entries' : 'Send now. Sends the waiting time entries.'}
+        accessibilityState={{ disabled: sending, busy: sending }}
+        style={[styles.sendNow, sending && styles.stopDisabled]}
+      >
+        <Text style={styles.sendNowText}>{sending ? 'Sending…' : 'Send now'}</Text>
+      </Pressable>
+    </View>
+  ) : null;
+
   const bar = (
     <View style={styles.bar} accessibilityRole="summary">
       <View style={styles.left}>
@@ -475,12 +570,10 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
               </Text>
             ) : null}
           </>
-        ) : waitingToSyncVisible ? (
-          <Text style={styles.ticket}>Time entries waiting to sync</Text>
         ) : null}
       </View>
 
-      {pendingCount > 0 ? (
+      {pendingCount > 0 && !waitingToSyncVisible ? (
         <View style={styles.badge} accessibilityLabel={`${pendingCount} unsent time entries`}>
           <Text style={styles.badgeText}>{pendingCount}</Text>
         </View>
@@ -538,7 +631,8 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
   return (
     <View>
       {notices}
-      {bar}
+      {waitingLine}
+      {running !== null || !waitingToSyncVisible ? bar : null}
     </View>
   );
 }
@@ -557,6 +651,15 @@ const styles = StyleSheet.create({
   left: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing['2'] },
   clock: { ...type.monoMd, color: palette.dark.textHi },
   ticket: { ...type.meta, color: palette.dark.textMd, flexShrink: 1 },
+  waiting: { ...type.meta, color: palette.dark.textMd, flex: 1 },
+  sendNow: {
+    paddingHorizontal: spacing['3'],
+    paddingVertical: spacing['2'],
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: palette.dark.border,
+  },
+  sendNowText: { ...type.meta, color: palette.dark.textHi },
   badge: {
     minWidth: 22,
     paddingHorizontal: spacing['2'],

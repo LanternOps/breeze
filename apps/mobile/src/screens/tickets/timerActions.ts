@@ -1,5 +1,6 @@
 import type { RunningTimer, TimeEntry } from '../../services/timeEntries';
 import type { LocalTimer } from '../../services/localTimer';
+import { matchesServerTimer } from '../../services/timerReconcile';
 import type { NeedsAttentionRow } from '../../services/timeEntryQueue';
 import { closeLocalSpan, type SpanStop } from '../../services/timeSpan';
 import {
@@ -465,4 +466,92 @@ async function closeServerTimer(
       message: getMessage(error, 'Could not stop the timer.'),
     };
   }
+}
+
+/** What the one timer button of a ticket says and does. */
+export function timerButton(
+  running: Pick<RunningTimer, 'ticketId'> | null,
+  ticketId: string
+): { action: 'start' | 'stop' | 'switch'; label: string; accessibilityLabel: string } {
+  if (running === null) {
+    return { action: 'start', label: 'Start timer', accessibilityLabel: 'Start timer on this ticket' };
+  }
+  if (running.ticketId === ticketId) {
+    return { action: 'stop', label: 'Stop timer', accessibilityLabel: 'Stop timer' };
+  }
+  return {
+    action: 'switch',
+    label: 'Start timer here',
+    accessibilityLabel: 'Start timer here. Stops the timer that is running.',
+  };
+}
+
+export interface SwitchOutcome {
+  /** Null when the server stopped the other timer, or nothing was touched. */
+  stop: StopOutcome | null;
+  /** Null when nothing was started, because the other timer could not be kept. */
+  start: StartOutcome | null;
+}
+
+/**
+ * Start here while a timer runs somewhere else.
+ *
+ * The server stops the old timer in the same transaction that starts the new
+ * one, so with a connection one start is all it takes, and a refused start
+ * leaves the old timer running. Everything else is about not losing the old
+ * timer's time: the phone keeps ONE local record, which the start overwrites.
+ */
+export async function switchTimerToTicket(
+  ticketId: string,
+  running: RunningTimer,
+  deps: StartDeps & StopDeps & { getRunningTimer: () => Promise<RunningTimer | null> },
+  options: { workTypeId?: string | null; isBillable?: false } = {}
+): Promise<SwitchOutcome> {
+  let serverEntryId = running.id;
+
+  if (serverEntryId === null && deps.isConnected()) {
+    const local = await deps.readLocalTimer().catch(() => null);
+    if (local !== null && local.serverEntryId === null && !local.startConfirmed) {
+      // Its start may have reached the server. Starting here would then stop
+      // that entry there, and the stored one would be the same work again.
+      let server: RunningTimer | null;
+      try {
+        server = await deps.getRunningTimer();
+      } catch {
+        return {
+          stop: null,
+          start: {
+            ok: false,
+            reason: 'unknown',
+            message: 'The running timer could not be checked. Check the connection and try again.',
+          },
+        };
+      }
+      const candidate = { ticketId: local.ticketId, startedAtMs: Date.parse(local.startedAtWall) };
+      if (server !== null && matchesServerTimer(candidate, server)) serverEntryId = server.id;
+    }
+  }
+
+  if (serverEntryId !== null && deps.isConnected()) {
+    const tapped = deps.stamp();
+    const start = await startForTicket(ticketId, deps, options);
+    if (start.ok !== 'local') return { stop: null, start };
+    // No answer, so nobody knows whether the old timer was stopped. Record its
+    // end; the same end twice changes nothing. Not through `stopRunningTimer`:
+    // that clears the local record, which is the new timer's by now.
+    try {
+      await deps.enqueue({
+        kind: 'closeEntry',
+        payload: { id: serverEntryId, endedAt: new Date(tapped.wallMs).toISOString() },
+      });
+      return { stop: { ok: 'queued' }, start };
+    } catch {
+      return { stop: { ok: false, reason: 'unknown', message: SAVE_FAILED_STOP }, start };
+    }
+  }
+
+  const stop = await stopRunningTimer({ running }, deps);
+  const gone =
+    stop.ok !== false || stop.reason === 'not-running' || stop.reason === 'unusable-clock';
+  return { stop, start: gone ? await startForTicket(ticketId, deps, options) : null };
 }
