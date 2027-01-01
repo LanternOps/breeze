@@ -7,6 +7,7 @@ const h = vi.hoisted(() => {
   let updateReturning: unknown[] = [{ id: 'row' }];
   let deviceRows: unknown[] = [{ orgId: 'org-1', osType: 'windows' }];
   const db = {
+    execute: vi.fn(async () => [{ prior_ms: 0 }]),
     update: vi.fn((table: unknown) => ({
       set: vi.fn((set: Record<string, unknown>) => ({
         where: vi.fn((where: unknown) => {
@@ -148,6 +149,18 @@ describe('supersedeStaleRestorePoint', () => {
 });
 
 describe('refreshRestorePointForDelivery', () => {
+  it('bounds the wait for a lock in each of its own transactions, before it writes there', async () => {
+    policyOn();
+    await refreshRestorePointForDelivery({ scriptId: 's', restorePoint: block() }, ctx);
+    const bounds = h.db.execute.mock.calls as unknown as Array<[unknown]>;
+    expect(bounds.map(([statement]) => sqlText(statement))).toEqual([
+      expect.stringContaining('lock_timeout'), expect.stringContaining('lock_timeout'),
+    ]);
+    const at = h.db.execute.mock.invocationCallOrder;
+    expect(at[0]).toBeLessThan(h.db.update.mock.invocationCallOrder[0]!);
+    expect(at[1]).toBeLessThan(h.db.insert.mock.invocationCallOrder[0]!);
+  });
+
   it('returns the payload untouched, with no DB work, when the block is fresh (transport redelivery)', async () => {
     const payload = { scriptId: 's', restorePoint: block({ validUntil: '2026-10-13T00:00:00Z' }) };
     const out = await refreshRestorePointForDelivery(payload, ctx);
@@ -233,6 +246,8 @@ describe('refreshRestorePointForDelivery', () => {
     policyOn();
     h.setUpdateReturning([]);
     await expect(refreshRestorePointForDelivery({ scriptId: 's', restorePoint: block() }, ctx)).rejects.toThrow(/claim/i);
+    // Supersede, build and discard: each on its own transaction, each bounded.
+    expect(h.db.execute).toHaveBeenCalledTimes(3);
     expect(h.deletes).toHaveLength(1);
   });
 

@@ -23,6 +23,8 @@
  * same devices). So: advisory → partners (restore only) → devices → intent.
  * That admission is the one capacity check: a refusal cancels the intent
  * with `device_limit_reached`, like every other revalidation failure.
+ * After the last refusal: the pending software deployment rows of both devices,
+ * by id in one statement, before any command.
  *
  * Revalidation (any failure → 409 with its code and the intent CANCELLED with
  * that reason, committed): staged and unexpired; ./revalidation.ts (partner,
@@ -88,6 +90,7 @@ import { publishEvent } from '../eventBus';
 import { admitPartnerDeviceCapacity, PartnerDeviceCapacityError } from '../partnerDeviceCapacity';
 import { getRedis } from '../redis';
 import { captureException } from '../sentry';
+import { lockPendingRowsOfDevices } from '../softwareDeploymentDeviceExit';
 import { lockPartnerHoldingArea } from '../unassignedPool/holdingAreaLock';
 import { type ParkProvenance, readParkProvenance } from '../unassignedPool/holdingAreaAccess';
 import { writeReattachAudit } from './audit';
@@ -315,6 +318,11 @@ async function confirmUnderLocks(
   // The admission taken under the partner row lock, before the device rows:
   // the count cannot move until commit, so this is the only capacity check.
   if (restoring && admission !== 'allowed') return cancel('device_limit_reached');
+
+  // The software deployment rows of both devices, by id and before any command
+  // (softwareInstallRowLock.ts): the boundary goes on to the commands of the
+  // target, and only then does the decommission come to the source.
+  await lockPendingRowsOfDevices(tx, [target.id, source.id]);
 
   // ── Effects ───────────────────────────────────────────────────────────
   // (1) The boundary FIRST: it advances the incarnation and invalidates the

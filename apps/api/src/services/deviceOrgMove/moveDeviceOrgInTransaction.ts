@@ -29,6 +29,7 @@ import {
 } from '../../routes/devices/core';
 import { terminalPayloadErasureSet } from '../sensitiveCommandPayload';
 import { propagateCancelledDeviceCommands } from '../commandCancelPropagation';
+import { endWaitingRowsOfDevice } from '../softwareDeploymentDeviceExit';
 import { consumeStepUpGrant, type StepUpGrantBinding } from '../mfaStepUpGrant';
 import { lockActorAssurance } from '../stepUpActorAssurance';
 import { dissolveLinkGroupIfBelowMinimum } from '../deviceLinkGroups';
@@ -632,6 +633,13 @@ export async function moveDeviceOrgInTransaction(
         RETURNING a.id AS "assignmentId", a.config_policy_id AS "policyId", p.name AS "policyName"`,
   )) as unknown as RemovedConfigPolicyAssignment[];
 
+  // The device's software deployment rows, locked by id after the device and
+  // before any command (services/softwareInstallRowLock.ts): the flip below can
+  // already cancel commands through a trigger. A row that waits for its
+  // maintenance window has no command and ends here; a queued install ends with
+  // its command further down.
+  await endWaitingRowsOfDevice(tx, { deviceId, reason: 'moved_org' });
+
   // Flip the device row first so any concurrent agent heartbeat
   // after this point resolves the new org_id.
   const [row] = await tx
@@ -700,7 +708,7 @@ export async function moveDeviceOrgInTransaction(
     );
 
   const moveCancelledAt = new Date();
-  await tx
+  const cancelledIds = new Set((await tx
     .update(deviceCommands)
     .set({
       status: 'cancelled',
@@ -714,14 +722,17 @@ export async function moveDeviceOrgInTransaction(
         eq(deviceCommands.status, 'pending'),
         ne(deviceCommands.type, 'self_uninstall'),
       ),
-    );
+    )
+    .returning({ id: deviceCommands.id })).map((row) => row.id));
 
   // Terminalise the OWNING records too, in this same transaction. Without
   // this a cancelled command leaves its script_executions /
   // deployment_results row `pending` forever: the command reaper only
   // scans `pending`/`sent` commands, so nothing would ever revisit it.
+  // Only what the UPDATE changed: a command that a claim took after the read is
+  // with the agent, and its owning record waits for the answer.
   await propagateCancelledDeviceCommands(
-    cancelledForMove.map((row) => ({
+    cancelledForMove.filter((row) => cancelledIds.has(row.id)).map((row) => ({
       id: row.id,
       type: row.type,
       payload: row.payload as Record<string, unknown> | null,

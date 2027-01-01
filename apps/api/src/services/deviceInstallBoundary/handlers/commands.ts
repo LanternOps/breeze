@@ -36,6 +36,7 @@ import { propagateCancelledDeviceCommands } from '../../commandCancelPropagation
 import { endInstallsOfOldAgent, lockPolicyWindowRowsOfDevice } from '../../softwareDeploymentWaiting';
 import { SUPERSEDED_BY_REATTACH_REASON } from '../../commandIncarnation';
 import { terminalPayloadErasureSet } from '../../sensitiveCommandPayload';
+import { lockPendingRowsOfDevice } from '../../softwareDeploymentDeviceExit';
 import type { BoundaryHandler } from '../types';
 
 const OPEN_COMMAND_STATUSES = ['pending', 'sent'] as const;
@@ -47,6 +48,8 @@ export const commandsHandler: BoundaryHandler = {
   tables: ['device_commands', 'script_executions', 'patch_job_results', 'deployment_results', 'automation_action_results'],
   async run(ctx) {
     await lockWorkstationVerifications(db, ctx.orgId, ctx.deviceId);
+    // Result rows of software installs before their commands (softwareInstallRowLock.ts).
+    await lockPendingRowsOfDevice(db, ctx.deviceId);
 
     const earlierIncarnation = and(
       eq(deviceCommands.deviceId, ctx.deviceId),

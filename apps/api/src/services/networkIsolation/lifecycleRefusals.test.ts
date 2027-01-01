@@ -5,6 +5,9 @@ import type { SQL } from 'drizzle-orm';
 
 vi.mock('../../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluationAfterCommit: vi.fn() }));
 vi.mock('../commandCancelPropagation', () => ({ propagateCancelledDeviceCommands: vi.fn() }));
+vi.mock('../softwareDeploymentDeviceExit', () => ({
+  endWaitingRowsOfDevice: vi.fn(async () => 0), lockRowsOfDevice: vi.fn(async () => []),
+}));
 vi.mock('../deviceUninstallDrain', () => ({ queueDeviceUninstall: vi.fn() }));
 vi.mock('../sentry', () => ({ captureMessage: vi.fn() }));
 vi.mock('../fixMemory/store', () => ({ deleteDeviceFixOutcomes: vi.fn(async () => ({ deleted: 0, identitiesMarked: 0 })) }));
@@ -116,7 +119,7 @@ describe('network isolation lifecycle refusals', () => {
       for (const operation of ['decommission', 'delete']) {
         const { tx } = transaction([{ isolationId, deviceId, state }]);
         const result = operation === 'delete'
-          ? deleteDeviceCascade(tx, deviceId)
+          ? deleteDeviceCascade(tx as never, deviceId)
           : decommissionDeviceInTransaction(tx as never, { deviceId, queueUninstall: false, actorUserId: null });
         await expect(result).rejects.toMatchObject({ code: 'isolation_unresolved' });
         expect(tx.update).not.toHaveBeenCalled();
@@ -132,7 +135,7 @@ describe('network isolation lifecycle refusals', () => {
     })).resolves.toMatchObject({ uninstallQueued: false });
     expect(decommission.tx.update).toHaveBeenCalled();
     const deletion = transaction([]);
-    await expect(deleteDeviceCascade(deletion.tx, deviceId)).resolves.toEqual({ detachedTopologyAlerts: 0 });
+    await expect(deleteDeviceCascade(deletion.tx as never, deviceId)).resolves.toEqual({ detachedTopologyAlerts: 0 });
     expect(deletion.tx.delete).toHaveBeenCalled();
   });
 

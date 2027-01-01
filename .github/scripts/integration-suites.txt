@@ -520,6 +520,10 @@ suite software sources apps/api/src/routes/agents/commands.ts
 suite software sources apps/api/src/services/agentCommandRelay.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceActionCommandRevalidation.ts
+# softwareDeploymentDeviceExit.integration.test.ts runs the paths of a device through these three
+suite software sources apps/api/src/services/deviceReattach/*
+suite software sources apps/api/src/services/deviceDecommission.ts
+suite software sources apps/api/src/services/deviceInstallBoundary/*
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
 # softwareDeploymentWaiting.integration.test.ts runs the commands step of a new agent install

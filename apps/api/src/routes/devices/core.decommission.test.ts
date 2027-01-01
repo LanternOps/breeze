@@ -144,6 +144,8 @@ vi.mock('../agents/enrollment', () => ({
 // commands and must terminalise their OWNING records (script_executions /
 // deployment_results) in that SAME transaction. Mocked at the seam so the
 // route's wiring — including which executor it hands over — is assertable.
+// The row locks are proven on real Postgres, in softwareDeploymentDeviceExit.integration.test.ts.
+vi.mock('../../services/softwareDeploymentDeviceExit', () => ({ endWaitingRowsOfDevice: vi.fn(async () => 0), lockRowsOfDevice: vi.fn(async () => []) }));
 vi.mock('../../services/commandCancelPropagation', () => ({
   propagateCancelledDeviceCommands: vi.fn(),
 }));
@@ -204,6 +206,8 @@ const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
  * write-ordering assertions are unaffected; the propagation test sets it.
  */
 let pendingCommandRows: Array<{ id: string; type: string; payload: unknown }> = [];
+/** What the cancel UPDATE changed; null: every row that was read. */
+let changedCommandIds: Array<{ id: string }> | null = null;
 
 const ONLINE_DEVICE = {
   id: DEVICE_ID,
@@ -221,6 +225,7 @@ describe('DELETE /devices/:id (decommission) — remote-session teardown wiring'
   beforeEach(() => {
     vi.clearAllMocks();
     pendingCommandRows = [];
+    changedCommandIds = null;
     app = new Hono();
     app.route('/devices', coreRoutes);
   });
@@ -263,7 +268,17 @@ describe('DELETE /devices/:id (decommission) — remote-session teardown wiring'
     const txSelect = vi.fn().mockReturnValue({
       from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(pendingCommandRows) }),
     });
-    const tx = { execute: vi.fn().mockResolvedValue([]), update: vi.fn().mockReturnValue({ set }), select: txSelect };
+    // The cancel UPDATE of the commands changes every row that was read, unless a test says otherwise.
+    const commandIds = changedCommandIds ?? pendingCommandRows.map(({ id }) => ({ id }));
+    const setOnCommands = (values: unknown) => {
+      const { where: whereOf } = set(values) as { where: (condition: unknown) => unknown };
+      return { where: (condition: unknown) => { whereOf(condition); return { returning: async () => commandIds }; } };
+    };
+    const tx = {
+      execute: vi.fn().mockResolvedValue([]),
+      update: vi.fn((table: unknown) => ({ set: table === deviceCommands ? setOnCommands : set })),
+      select: txSelect,
+    };
     vi.mocked(db.transaction).mockImplementation(async (cb: any) => cb(tx));
 
     return { set, updWhere, tx, txSelect };
@@ -441,6 +456,20 @@ describe('DELETE /devices/:id (decommission) — remote-session teardown wiring'
     // #5128 review round 2 — a cancelled command is TERMINAL, so the command
     // reaper (pending/sent only) never revisits it. Without propagation the
     // owning script_executions / deployment_results row sits `pending` forever.
+    it('leaves the owning record of a command that the UPDATE did not change', async () => {
+      pendingCommandRows = [
+        { id: 'cmd-claimed', type: 'software_install', payload: { deploymentId: 'dep-1' } },
+        { id: 'cmd-queued', type: 'software_install', payload: { deploymentId: 'dep-2' } },
+      ];
+      changedCommandIds = [{ id: 'cmd-queued' }];
+      rigDecommission(ONLINE_DEVICE);
+      const res = await app.request(`/devices/${DEVICE_ID}`, { method: 'DELETE', headers: { Authorization: 'Bearer t' } });
+      expect(res.status).toBe(200);
+      expect(vi.mocked(propagateCancelledDeviceCommands).mock.calls[0]![0]).toEqual([
+        { id: 'cmd-queued', type: 'software_install', payload: { deploymentId: 'dep-2' } },
+      ]);
+    });
+
     it('terminalises the OWNING records of the cancelled rows, on the SAME transaction', async () => {
       pendingCommandRows = [
         { id: 'cmd-script', type: 'script', payload: { executionId: 'exec-1' } },
@@ -791,6 +820,7 @@ describe('POST /devices/:id/restore — uninstall release wiring', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     pendingCommandRows = [];
+    changedCommandIds = null;
     app = new Hono();
     app.route('/devices', coreRoutes);
   });

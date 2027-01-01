@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import type { db } from '../db';
 // The wrapper, NOT raw `@sentry/node`: it carries the init guard and scrubEvent.
 import { captureMessage } from './sentry';
 import { tightenLockTimeout, lockTimeoutWasChanged } from '../db/lockTimeout';
@@ -13,6 +14,7 @@ import { extractRowCount } from '../db/rowCount';
 import { resolveAlertsForRemovedComponents } from './hardwareHealth/retire';
 import { detachOriginDeviceTopologyAlerts } from './siteOwnedAlerts';
 import { lockLinkedDiscoveredAssets } from './deviceAssetLockOrder';
+import { lockRowsOfDevice } from './softwareDeploymentDeviceExit';
 import { deleteDeviceFixOutcomes } from './fixMemory/store';
 import {
   DEVICE_DETACH_DEVICE_ID_TABLES,
@@ -79,7 +81,7 @@ const DEVICE_LOCK_TIMEOUT_MS = 3000;
  * entire point of this function — and (c) allow a half-finished cascade to
  * persist. Both callers pass a transaction; keep it that way.
  */
-export interface DeviceDeletionTx {
+export interface DeviceDeletionTx extends Pick<typeof db, 'select'> {
   execute(query: unknown): Promise<unknown>;
   delete(table: typeof devices): { where(condition: unknown): Promise<unknown> };
 }
@@ -233,6 +235,10 @@ export async function deleteDeviceCascade(
   }
 
   await assertNoUnresolvedIsolation(tx, { deviceId }, 'delete', { lockDevices: false });
+
+  // The device's software deployment rows by id, before any command: the
+  // cascade below deletes the commands first (softwareInstallRowLock.ts).
+  await lockRowsOfDevice(tx, deviceId);
 
   // Keep the device's backup storage objects (#7982), exactly as org erasure
   // keeps an erased org's (#7980). The cascade below deletes the device's
