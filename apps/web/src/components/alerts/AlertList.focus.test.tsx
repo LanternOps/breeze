@@ -57,6 +57,18 @@ describe('AlertList: the place after Acknowledge', () => {
     expect(screen.getByRole('menuitem', { name: /^Suppress/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('an open menu of the row closes when the alert changes, and its button has the focus', async () => {
+    const { user, answer } = setup(acknowledged);
+    ack('CPU high').focus();
+    await user.keyboard('{Enter}');
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menuitem', { name: /^Resolve/ })).toHaveFocus();
+    await answer();
+    await waitFor(() => expect(screen.getByTestId('alert-menu-1')).toHaveFocus());
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('puts the focus on the row that changed', async () => {
     const { user, answer } = setup(acknowledged);
     ack('CPU high').focus();

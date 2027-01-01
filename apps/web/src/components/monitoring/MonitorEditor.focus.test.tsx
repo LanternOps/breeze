@@ -121,6 +121,17 @@ describe('MonitorEditor: the result of a test', () => {
 });
 
 describe('MonitorEditor: while the monitor is read', () => {
+  it('Retry of a list inside the form does not take the person to the top of the page', async () => {
+    const route = request.getMockImplementation()!;
+    request.mockImplementation((url, init) => (url.startsWith('/scripts') ? Promise.resolve(json({}, 500)) : route(url, init)));
+    read = async () => json({ data: { ...MONITOR, responses: [{ type: 'run_script', scriptId: 's1' }] } });
+    const user = await open();
+    (await screen.findByTestId('monitor-editor-scripts-retry')).focus();
+    await user.keyboard('{Enter}');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
+  });
+
   it('says so to a screen reader', async () => {
     read = held;
     render(<MonitorEditor monitorId="m1" />);

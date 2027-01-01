@@ -57,7 +57,7 @@ import { useListLoad, type ListLoadResult } from './useListLoad';
 import ListLoadNotice from './ListLoadNotice';
 import { ListFetchError } from '@/lib/fetchAllPages';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
-import { StateRegion } from '../shared/states/StateRegion';
+import { borrow, StateRegion } from '../shared/states/StateRegion';
 import { LoadingState } from '../shared/states/LoadingState';
 import { ErrorState } from '../shared/states/ErrorState';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
@@ -316,13 +316,7 @@ export async function attachAfterCreate(
   return `/configuration-policies/${policyId}#monitors`;
 }
 
-/** The region holds the focus while Retry, the loading state and the form take turns. */
-export default function MonitorEditor(props: MonitorEditorProps) {
-  const { t } = useTranslation('monitoring');
-  return <StateRegion label={t('editor.titleEdit')}><MonitorPage {...props} /></StateRegion>;
-}
-
-function MonitorPage({ monitorId }: MonitorEditorProps) {
+export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const { t } = useTranslation(['monitoring', 'common']);
   const { t: tScripts } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -436,6 +430,16 @@ function MonitorPage({ monitorId }: MonitorEditorProps) {
   const [switching, setSwitching] = useState(false);
   const [askedOff, setAskedOff] = useState<AskedMonitor | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+  // The region that held the focus after Retry goes when the form comes.
+  const retriedRead = useRef(false);
+  useEffect(() => {
+    if (!hasRead || !retriedRead.current) return;
+    retriedRead.current = false;
+    const heading = pageRef.current?.querySelector('h1');
+    if (!heading || document.activeElement !== document.body) return;
+    borrow(heading, { tabindex: '-1' });
+    heading.focus();
+  }, [hasRead]);
   const holdSwitchFocus = useSwitchFocus(pageRef, 'monitor-editor', [enabled, null, switching]);
 
   const watchKind = watch('kind');
@@ -983,8 +987,6 @@ function MonitorPage({ monitorId }: MonitorEditorProps) {
       ? t('monitoring:editor.pickers.unknownPolicy', { id: watchEscalationPolicyId })
       : undefined);
 
-  if (loading) return <LoadingState layout="record" label={t('monitoring:editor.titleEdit')} testId="monitor-editor-loading" />;
-
   if (!hasRead) {
     return (
       <div className="space-y-6">
@@ -994,18 +996,22 @@ function MonitorPage({ monitorId }: MonitorEditorProps) {
             { label: t('monitoring:editor.titleEdit') },
           ]}
         />
-        {loadFailure === 'noAccess' ? (
+        <StateRegion label={t('monitoring:editor.titleEdit')}>
+        {loading ? (
+          <LoadingState layout="record" label={t('monitoring:editor.titleEdit')} testId="monitor-editor-loading" />
+        ) : loadFailure === 'noAccess' ? (
           <AccessDenied testId="monitor-editor-no-access" message={t('monitoring:editor.load.noAccess')} />
         ) : loadFailure === 'notFound' ? (
           <ErrorState title={t('monitoring:editor.load.notFound')} testId="monitor-editor-not-found" />
         ) : (
           <ErrorState
             title={t('monitoring:editor.errors.load')}
-            onRetry={() => void fetchMonitor()}
+            onRetry={() => { retriedRead.current = true; void fetchMonitor(); }}
             testId="monitor-editor-load-failed"
             retryTestId="monitor-editor-load-retry"
           />
         )}
+        </StateRegion>
       </div>
     );
   }

@@ -221,6 +221,7 @@ export default function NotificationChannelForm({
     handleSubmit,
     control,
     watch,
+    clearErrors,
     formState: { errors, isSubmitting, isDirty, submitCount }
   } = useForm<NotificationChannelFormValues>({
     resolver: zodResolver(notificationChannelSchema),
@@ -303,19 +304,30 @@ export default function NotificationChannelForm({
   const emails = (watch('emailRecipients') ?? []).map((entry) => entry.value);
   const phones = (watch('smsPhoneNumbers') ?? []).map((entry) => entry.value);
   const headerKeys = (watch('webhookHeaders') ?? []).map((entry) => entry.key);
-  // react-hook-form files an error on the array itself under `.root`, not `.message`,
-  // and keeps it until the next Save: it is shown while a row is still wrong.
-  const wrongEmails = wrongRows(emails, errors.emailRecipients?.root, isValidEmail);
-  const wrongPhones = wrongRows(phones, errors.smsPhoneNumbers?.root, (value) => E164_PHONE_REGEX.test(value));
-  const emailFault = wrongEmails.includes(true) ? errors.emailRecipients?.root : undefined;
-  const phoneFault = wrongPhones.includes(true) ? errors.smsPhoneNumbers?.root : undefined;
+  // react-hook-form files an error on the array itself under `.root`, not `.message`.
+  const emailFault = errors.emailRecipients?.root;
+  const phoneFault = errors.smsPhoneNumbers?.root;
+  const wrongEmails = wrongRows(emails, emailFault, isValidEmail);
+  const wrongPhones = wrongRows(phones, phoneFault, (value) => E164_PHONE_REGEX.test(value));
+  // It would keep that error until the next Save, also once every row is right.
+  const emailsRight = emailFault !== undefined && !wrongEmails.includes(true);
+  const phonesRight = phoneFault !== undefined && !wrongPhones.includes(true);
+  useEffect(() => {
+    if (emailsRight) clearErrors('emailRecipients');
+    if (phonesRight) clearErrors('smsPhoneNumbers');
+  }, [emailsRight, phonesRight, clearErrors]);
 
-  const addHeaderRef = useRef<HTMLButtonElement>(null);
-  /** Removes a row after the focus went to the row that takes its place, or to the one before. */
+  // Only the rows of one type are drawn at a time.
+  const addRowRef = useRef<HTMLButtonElement>(null);
+  /**
+   * Removes a row after the focus went to the row that takes its place, or to the one before.
+   * After a press by mouse or touch it goes to the Add button: a field would open the on-screen keyboard.
+   */
   const removeRow = (event: MouseEvent<HTMLButtonElement>, remove: () => void) => {
+    const pressed = event.detail > 0;
     const row = event.currentTarget.parentElement;
-    const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector('input') ?? addHeaderRef.current;
-    next?.focus();
+    const field = pressed ? null : (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector('input');
+    (field ?? addRowRef.current)?.focus({ preventScroll: pressed });
     remove();
   };
 
@@ -422,6 +434,7 @@ export default function NotificationChannelForm({
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold">{t('notificationChannelForm.emailConfiguration')}</h3>
             <button
+              ref={addRowRef}
               type="button"
               onClick={() => appendEmail({ value: '' })}
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
@@ -702,7 +715,7 @@ export default function NotificationChannelForm({
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium">{t('notificationChannelForm.headers')}</label>
                 <button
-                  ref={addHeaderRef}
+                  ref={addRowRef}
                   type="button"
                   onClick={() => appendHeader({ key: '', value: '' })}
                   className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
@@ -814,6 +827,7 @@ export default function NotificationChannelForm({
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold">{t('notificationChannelForm.smsConfiguration')}</h3>
             <button
+              ref={addRowRef}
               type="button"
               onClick={() => appendSms({ value: '' })}
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"

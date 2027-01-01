@@ -546,6 +546,8 @@ export default function AlertList({
                           />
                         ) : null}
                         <ActionMenu
+                          // An open menu closes when the alert changes: the entry with the focus may not be in it any more.
+                          key={alert.status}
                           label={t('common:list.row.menuLabel', { name: alert.title })}
                           items={menuItems(alert).map((item) => ({ ...item, disabled: actionsBlocked || isSubmitting }))}
                           testId={`alert-menu-${alert.id}`}

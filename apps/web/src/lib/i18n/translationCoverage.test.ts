@@ -1154,7 +1154,7 @@ const namespaceDuplicateBaselines = {
     // +2 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" are
     // identical cognates in it-IT.
     'aiOperator.json': 2,
-    'alerts.json': 58, // +1: notificationChannelList.testNamed "Test: {{name}}" is the same Italian word
+    'alerts.json': 57,
     // +1: approvals charCount "{{count}}/{{max}}" is two interpolations and a
     // slash — no wording to translate. +3: operatorPlan groupM365/groupGoogle are
     // vendor proper nouns ("Microsoft 365", "Google Workspace") and targetLine is a

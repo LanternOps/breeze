@@ -36,6 +36,9 @@ describe('NotificationChannelForm: an error is heard, and the focus goes to the 
     await user.keyboard('ops@example.com');
     await waitFor(() => expect(field('Recipient 1')).not.toHaveAttribute('aria-invalid'));
     await waitFor(() => expect(screen.queryByText(/email recipient|valid email/i)).toBeNull());
+    // It does not come back in the middle of a word: the next Save says it.
+    await user.keyboard(' x');
+    expect(screen.queryByText(/email recipient|valid email/i)).toBeNull();
   });
 
   it('of several addresses only the wrong one', async () => {
@@ -92,8 +95,9 @@ describe('NotificationChannelForm: the bins', () => {
     await user.keyboard('{Enter}');
     expect(field('Recipient 1')).toHaveValue('b@example.com');
     expect(field('Recipient 1')).toHaveFocus();
+    // A press by mouse or touch opens no on-screen keyboard.
     await user.click(screen.getByRole('button', { name: 'Remove: Recipient 2' }));
-    expect(field('Recipient 1')).toHaveFocus();
+    expect(screen.getByRole('button', { name: /add recipient/i })).toHaveFocus();
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
   });
 
