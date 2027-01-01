@@ -69,7 +69,7 @@ export default function ContactResponsibilitiesCard({ orgId, siteId, deviceId, a
               <p className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `scope.${responsibility.level}`)}</p>
               <ul className="mt-2 space-y-1">
                 {responsibility.contacts.map((contact) => (
-                  <li key={contact.contactId} className="text-sm">
+                  <li key={contact.contactId} className="text-sm [overflow-wrap:anywhere]">
                     {/* Nameless contacts read as their email or phone, never "— · 703…". */}
                     <span>{contactDisplayName(contact) ?? '—'}</span>
                     {contact.isPrimary && (
