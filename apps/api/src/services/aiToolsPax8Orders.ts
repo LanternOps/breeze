@@ -7,7 +7,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { PAX8_DRAFT_ACTIONS, pax8ExpectedLineSchema, pax8SubmitAssertionsSchema, pax8AddLineSchema, pax8UpdateLineSchema, pax8ToolSchemas } from './aiToolSchemasPax8';
-import { pax8Clip, pax8DbContext, pax8Error, pax8InputSchema, pax8Page, pax8Partner } from './aiToolsPax8';
+import { pax8Clip, pax8DbContext, pax8Error, pax8InputSchema, pax8Integration, pax8NotConnected, pax8Page, pax8Partner } from './aiToolsPax8';
 import { addOrderLine, getOrderWithLines, getOrCreateDraftOrder, listPax8Orders, removeOrderLine, updateOrderLine, type Pax8OrderLineRow, type Pax8OrderRow } from './pax8OrderService';
 import { previewPax8Order } from './pax8OrderPreview';
 import { preflightOrder, submitOrder, reconcileOrder, type Pax8SubmitRefusalCode, type SubmitResult } from './pax8OrderSubmit';
@@ -68,6 +68,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
         if (action === 'create_draft') {
           if (typeof input.orgId !== 'string') return jsonError('orgId is required', 'VALIDATION_ERROR');
           if (!auth.canAccessOrg(input.orgId)) return jsonError('Access to organization denied', 'FORBIDDEN');
+          if (!await withDbAccessContext(ctx, () => pax8Integration(partnerId))) return pax8NotConnected();
           const order = await getOrCreateDraftOrder({ partnerId, orgId: input.orgId, actorUserId: await verifiedUserIdOrNull(auth) });
           audit(auth, partnerId, order.orgId, 'pax8.order.create', order.id);
           return bounded({ data: presentOrder(order) });
@@ -168,6 +169,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
         if (action === 'add_line') {
           const parsed = pax8AddLineSchema.safeParse(input.line);
           if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? 'Invalid line', 'VALIDATION_ERROR');
+          if (!await withDbAccessContext(ctx, () => pax8Integration(partnerId))) return pax8NotConnected();
           const line = await runOutsideDbContext(() => addOrderLine({ partnerId, orderId, ...parsed.data }));
           audit(auth, partnerId, bundle.order.orgId, 'pax8.order.line.create', orderId, { lineId: line.id, lineAction: line.action });
           return bounded({ data: presentLine(line) });

@@ -163,6 +163,15 @@ function mockIntegrationClient(): void {
   });
 }
 
+/** The read that says whether Pax8 is connected. */
+function connectionRead(rows: unknown[]) {
+  const chain: Record<string, unknown> = {};
+  chain.from = vi.fn(() => chain);
+  chain.where = vi.fn(() => chain);
+  chain.limit = vi.fn(async () => rows);
+  return chain;
+}
+
 function request(path: string, init?: RequestInit) {
   const app = new Hono();
   app.route('/pax8', pax8OrderRoutes);
@@ -177,6 +186,8 @@ beforeEach(() => {
   state.scope = 'partner';
   state.partnerId = PARTNER_A;
   state.accessibleOrgIds = [ORG_A];
+  mocks.dbSelect.mockReset();
+  mocks.dbSelect.mockImplementation(() => connectionRead([{ id: INTEGRATION_ID }]));
   mocks.listPax8Orders.mockResolvedValue([baseOrder]);
   mocks.listPax8OrdersPage.mockResolvedValue({ rows: [baseOrder], total: 120 });
   mocks.listPax8ProductsPage.mockResolvedValue({ rows: [{ pax8ProductId: 'prod-1' }], total: 230 });
@@ -303,6 +314,58 @@ describe('Pax8 order route security and tenancy', () => {
     expect(mocks.getOrCreateDraftOrder).not.toHaveBeenCalled();
     expect(mocks.submitOrder).not.toHaveBeenCalled();
     expect(mocks.writeRouteAudit).not.toHaveBeenCalled();
+  });
+});
+
+describe('Pax8 orders while Pax8 is disconnected', () => {
+  const NOT_CONNECTED = { error: 'Pax8 is not connected. Connect it under Integrations first.', code: 'PAX8_NOT_CONNECTED' };
+  const json = (body: unknown): RequestInit => ({
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  beforeEach(() => { mocks.dbSelect.mockImplementation(() => connectionRead([])); });
+
+  it.each([
+    ['a new order', '/orders', json({ orgId: ORG_A }), mocks.getOrCreateDraftOrder],
+    ['a new line', `/orders/${ORDER_ID}/lines`, json({ action: 'cancel', targetSubscriptionId: 'sub-1' }), mocks.addOrderLine],
+  ])('refuses %s with a sentence, and raises no alert', async (_name, path, init, service) => {
+    const res = await request(path, init);
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual(NOT_CONNECTED);
+    expect(service).not.toHaveBeenCalled();
+    expect(mocks.captureException).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['preflight', mocks.preflightOrder, new Error('Pax8 integration is inactive')],
+    ['reconcile', mocks.reconcileOrder, new Error('Pax8 integration is inactive')],
+    ['submit', mocks.submitOrder, Object.assign(new Pax8OrderError('The Pax8 integration is unavailable.', 409), { code: 'INTEGRATION_UNAVAILABLE' })],
+  ])('%s says that Pax8 is not connected, and raises no alert', async (action, service, error) => {
+    service.mockRejectedValueOnce(error);
+    const res = await request(`/orders/${ORDER_ID}/${action}`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual(NOT_CONNECTED);
+    expect(mocks.captureException).not.toHaveBeenCalled();
+    expect(mocks.writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      result: 'failure', details: expect.objectContaining({ status: 409, errorClass: 'Pax8OrderError' }),
+    }));
+  });
+
+  it.each([
+    ['quantity differences', `/drift?integrationId=${INTEGRATION_ID}`],
+    ['provisioning fields', '/products/prod-1/provision-details'],
+    ['product dependencies', '/products/prod-1/dependencies'],
+  ])('%s: not connected, and Pax8 is not asked', async (_name, path) => {
+    const res = await request(path);
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toEqual(NOT_CONNECTED);
+    expect(mocks.createPax8ClientForIntegration).not.toHaveBeenCalled();
+    expect(mocks.detectPax8Drift).not.toHaveBeenCalled();
+  });
+
+  it('still shows the orders and their history', async () => {
+    expect((await request('/orders')).status).toBe(200);
+    expect((await request(`/orders/${ORDER_ID}`)).status).toBe(200);
   });
 });
 
