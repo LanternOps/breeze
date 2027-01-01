@@ -85,7 +85,6 @@
     "psaTicketExists": "This alert already has a PSA ticket: {{number}}.",
     "psaTicketNotRequested": "No new PSA ticket was requested. The earlier request for this alert has the state: {{state}}.",
     "failedToCreatePsaTicket": "Failed to request PSA ticket",
-    "psaTicketOnlyOpen": "A PSA ticket can only be created for an active or acknowledged alert.",
     "lifecycleLine": {
       "text": "{{rearm}} · cooldown {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Re-arms on new evidence",
@@ -233,6 +232,7 @@
     "resolveAlert": "Resolve: {{title}}",
     "suppressAlert": "Suppress: {{title}}",
     "createTicketFor": "Create ticket: {{title}}",
+    "createPsaTicketFor": "Create PSA ticket: {{title}}",
     "dismissAlert": "Dismiss: {{title}}",
     "severityLabel": {
       "critical": "Critical",

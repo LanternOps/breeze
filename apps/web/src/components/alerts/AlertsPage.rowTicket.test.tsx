@@ -106,7 +106,7 @@ describe('AlertsPage: create a ticket from the row', () => {
     render(<AlertsPage />);
     await openMenu(1);
     expect(screen.getByRole('menuitem', { name: 'Dismiss' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Create ticket' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /ticket/i })).toBeNull();
   });
 });
 
@@ -126,7 +126,7 @@ describe('AlertsPage: tickets kept in the PSA', () => {
     psa = () => json({ result: 'exists', data: { createState, externalTicketNumber } });
     render(<AlertsPage />);
     await openMenu(2);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create PSA ticket' }));
     await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith({ type, message }));
     expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1);
   });
@@ -134,20 +134,45 @@ describe('AlertsPage: tickets kept in the PSA', () => {
   it('the row requests the PSA ticket of that alert, as its own page does, and says so', async () => {
     render(<AlertsPage />);
     await openMenu(2);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create PSA ticket' }));
     await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'PSA ticket requested' })));
     expect(posts().map(([url]) => url)).toEqual([`/alerts/${make(2).id}/psa-ticket`]);
     // The form is the one for a ticket in Breeze.
     expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
   });
 
-  it('for an alert that is no longer open it says why there is no ticket, and sends nothing', async () => {
-    rows = [make(1, { status: 'resolved' })];
+  it('the row has the one entry with the words of the alert\'s own page, and no ticket in Breeze', async () => {
     render(<AlertsPage />);
     await openMenu(1);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
-    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ message: 'A PSA ticket can only be created for an active or acknowledged alert.' })));
-    expect(posts()).toHaveLength(0);
+    expect(screen.getAllByRole('menuitem', { name: /ticket/i }).map((item) => item.textContent)).toEqual(['Create PSA ticket']);
+  });
+
+  it.each([['active', true], ['acknowledged', true], ['suppressed', false], ['resolved', false], ['dismissed', false]])(
+    'the row of an alert that is %s: offered = %s', async (status, offered) => {
+      rows = [make(1, { status })];
+      render(<AlertsPage />);
+      const row = await rowEl(1);
+      const trigger = within(row).queryByTestId(`alert-menu-${make(1).id}`);
+      if (trigger) fireEvent.click(trigger);
+      expect(screen.queryByRole('menuitem', { name: 'Create PSA ticket' }) !== null).toBe(offered);
+      expect(screen.queryByRole('menuitem', { name: 'Create ticket' })).toBeNull();
+    });
+
+  it('the row cannot send it twice while it is being sent', async () => {
+    let finish!: (r: Response) => void;
+    const answers = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (String(input).endsWith('/psa-ticket')
+      ? new Promise<Response>((resolve) => { finish = resolve; }) : answers(input, init)));
+    render(<AlertsPage />);
+    await openMenu(1);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create PSA ticket' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await openMenu(1);
+    const entry = screen.getByRole('menuitem', { name: 'Create PSA ticket' });
+    expect(entry).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(entry);
+    expect(posts()).toHaveLength(1);
+    await act(async () => finish(json({ result: 'admitted' }, 202)));
   });
 
   it('the panel of an alert requests it too', async () => {

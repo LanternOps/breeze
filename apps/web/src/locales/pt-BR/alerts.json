@@ -85,7 +85,6 @@
     "psaTicketExists": "Este alerta já tem um ticket PSA: {{number}}.",
     "psaTicketNotRequested": "Nenhum novo ticket PSA foi solicitado. Estado da solicitação anterior deste alerta: {{state}}.",
     "failedToCreatePsaTicket": "Não foi possível solicitar o ticket PSA",
-    "psaTicketOnlyOpen": "Um ticket PSA só pode ser criado para um alerta ativo ou reconhecido.",
     "lifecycleLine": {
       "text": "{{rearm}} · resfriamento {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Rearma com novas evidências",
@@ -233,6 +232,7 @@
     "resolveAlert": "Resolver: {{title}}",
     "suppressAlert": "Suprimir: {{title}}",
     "createTicketFor": "Criar chamado: {{title}}",
+    "createPsaTicketFor": "Criar ticket PSA: {{title}}",
     "dismissAlert": "Dispensar: {{title}}",
     "severityLabel": {
       "critical": "Crítico",

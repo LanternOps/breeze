@@ -85,7 +85,6 @@
     "psaTicketExists": "Questo avviso ha già un ticket PSA: {{number}}.",
     "psaTicketNotRequested": "Non è stato richiesto un nuovo ticket PSA. Stato della richiesta precedente per questo avviso: {{state}}.",
     "failedToCreatePsaTicket": "Impossibile richiedere il ticket PSA",
-    "psaTicketOnlyOpen": "Un ticket PSA può essere creato solo per un avviso attivo o confermato.",
     "lifecycleLine": {
       "text": "{{rearm}} · raffreddamento {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Si riattiva con nuove evidenze",
@@ -233,6 +232,7 @@
     "resolveAlert": "Risolvi: {{title}}",
     "suppressAlert": "Sopprimi: {{title}}",
     "createTicketFor": "Crea ticket: {{title}}",
+    "createPsaTicketFor": "Crea ticket PSA: {{title}}",
     "dismissAlert": "Ignora: {{title}}",
     "severityLabel": {
       "critical": "Critica",

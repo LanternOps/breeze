@@ -85,7 +85,6 @@
     "psaTicketExists": "Bu uyarının zaten bir PSA bileti var: {{number}}.",
     "psaTicketNotRequested": "Yeni bir PSA bileti istenmedi. Bu uyarı için önceki isteğin durumu: {{state}}.",
     "failedToCreatePsaTicket": "PSA bileti istenemedi",
-    "psaTicketOnlyOpen": "PSA bileti yalnızca etkin veya onaylanmış bir uyarı için oluşturulabilir.",
     "lifecycleLine": {
       "text": "{{rearm}} · bekleme süresi {{minutes}} dk ({{source}})",
       "rearmNewEvidence": "Yeni kanıtla yeniden devreye girer",
@@ -233,6 +232,7 @@
     "resolveAlert": "Çöz: {{title}}",
     "suppressAlert": "Bastır: {{title}}",
     "createTicketFor": "Bilet oluştur: {{title}}",
+    "createPsaTicketFor": "PSA bileti oluştur: {{title}}",
     "dismissAlert": "Kapat: {{title}}",
     "severityLabel": {
       "critical": "Kritik",

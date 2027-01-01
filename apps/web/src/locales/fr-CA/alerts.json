@@ -85,7 +85,6 @@
     "psaTicketExists": "Cette alerte a déjà un billet PSA : {{number}}.",
     "psaTicketNotRequested": "Aucun nouveau billet PSA n’a été demandé. État de la demande précédente pour cette alerte : {{state}}.",
     "failedToCreatePsaTicket": "Impossible de demander le billet PSA",
-    "psaTicketOnlyOpen": "Un billet PSA ne peut être créé que pour une alerte active ou acquittée.",
     "lifecycleLine": {
       "text": "{{rearm}} · temps de récupération {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Se réarme sur de nouvelles preuves",
@@ -233,6 +232,7 @@
     "resolveAlert": "Résoudre : {{title}}",
     "suppressAlert": "Masquer : {{title}}",
     "createTicketFor": "Créer un ticket : {{title}}",
+    "createPsaTicketFor": "Créer un billet PSA : {{title}}",
     "dismissAlert": "Ignorer : {{title}}",
     "severityLabel": {
       "critical": "Critique",
