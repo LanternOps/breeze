@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -7,11 +7,17 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { palette, radii, spacing, type } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
 import {
+  fetchMoreTickets,
   fetchTickets,
+  selectHasMoreTickets,
+  selectLoadingMoreTickets,
+  selectMoreTicketsFailed,
   selectTicketListParams,
   selectTickets,
   selectTicketsError,
+  selectTicketsLoaded,
   selectTicketsLoading,
+  selectTicketTotal,
   setAssignee,
   setQueue,
   setReplies,
@@ -24,6 +30,7 @@ import { requestArrivalCheck } from '../time/arrivalTrigger';
 import {
   emptyStateCopy,
   emptyStateKind,
+  listFooterCopy,
   hasUnreadReplies,
   replyFilterLabels,
   isBreached,
@@ -92,6 +99,14 @@ export function TicketsScreen() {
   const tickets = useAppSelector(selectTickets);
   const loading = useAppSelector(selectTicketsLoading);
   const error = useAppSelector(selectTicketsError);
+  const loaded = useAppSelector(selectTicketsLoaded);
+  const footer = listFooterCopy({
+    shown: tickets.length,
+    total: useAppSelector(selectTicketTotal),
+    hasMore: useAppSelector(selectHasMoreTickets),
+    loadingMore: useAppSelector(selectLoadingMoreTickets),
+    moreFailed: useAppSelector(selectMoreTicketsFailed),
+  });
   const params = useAppSelector(selectTicketListParams);
   const { statusGroup: queue, assignee, replies } = params;
 
@@ -113,14 +128,15 @@ export function TicketsScreen() {
     // bypasses the arrival check's read debounce.
     requestArrivalCheck(true);
     try {
-      await load();
+      await dispatch(fetchTickets({ ...params, page: 1 }));
     } finally {
       setRefreshing(false);
     }
-  }, [load]);
+  }, [dispatch, params]);
+  const loadMore = () => void dispatch(fetchMoreTickets());
 
   const empty = emptyStateCopy(queue, assignee, replies);
-  const emptyKind = emptyStateKind(loading, error);
+  const emptyKind = emptyStateKind({ loaded, loading, error });
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + spacing['3'] }]}>
@@ -160,7 +176,16 @@ export function TicketsScreen() {
         ))}
       </View>
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {/* With rows on the screen they are still the right ones, only older. With
+          none, the failure stands in the place of the list below. */}
+      {error && tickets.length > 0 ? (
+        <View style={styles.stale} accessibilityLiveRegion="polite">
+          <Text style={styles.error}>This list could not be refreshed. {error}</Text>
+          <Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}>
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <FlatList
         data={tickets}
@@ -182,18 +207,41 @@ export function TicketsScreen() {
             tintColor={palette.dark.textLo}
           />
         }
+        // A failed page waits for the button: trying again by itself at every
+        // scroll would hide the message and ask a struggling server again.
+        onEndReached={footer?.action === 'Load more' ? loadMore : undefined}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={
+          footer === null ? undefined : (
+            <View style={styles.footer}>
+              <Text style={styles.metaDim} accessibilityLiveRegion="polite">
+                {footer.count}
+                {footer.note ? `. ${footer.note}` : ''}
+              </Text>
+              {footer.action ? (
+                <Pressable onPress={loadMore} accessibilityRole="button" style={styles.retry}>
+                  <Text style={styles.retryText}>{footer.action}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          )
+        }
         ListEmptyComponent={
           // Gated on `error` as well as `loading`. A rejected fetch leaves
           // `tickets` empty, so gating on `loading` alone rendered the error
           // line and, directly beneath it, "The open queue is clear" — two
           // contradictory statements in one viewport, the reassuring one of
           // which is wrong. A tech skimming past the error acts on it.
-          emptyKind === 'none' ? undefined : emptyKind === 'error' ? (
-            <View style={styles.empty}>
+          emptyKind === 'reading' ? (
+            <View style={styles.empty} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={palette.dark.textLo} />
+              <Text style={styles.emptyBody}>Loading tickets…</Text>
+            </View>
+          ) : emptyKind === 'error' ? (
+            <View style={styles.empty} accessibilityLiveRegion="assertive">
               <Text style={styles.emptyTitle}>Couldn&apos;t load tickets</Text>
-              <Text style={styles.emptyBody}>
-                The queue could not be reached, so this list is not a picture of what is open.
-              </Text>
+              <Text style={styles.emptyBody}>{error}</Text>
+              <Text style={styles.emptyBody}>This list does not show what is in the queue.</Text>
               <Pressable onPress={() => void load()} accessibilityRole="button" style={styles.retry}>
                 <Text style={styles.retryText}>Try again</Text>
               </Pressable>
@@ -277,12 +325,15 @@ const styles = StyleSheet.create({
   },
   meta: { ...type.meta, color: palette.dark.textMd, flexShrink: 1 },
   metaDim: { ...type.meta, color: palette.dark.textLo },
-  error: {
-    ...type.meta,
-    color: palette.deny.base,
+  stale: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing['3'],
     paddingHorizontal: spacing['4'],
     paddingBottom: spacing['2'],
   },
+  error: { ...type.meta, color: palette.deny.base, flex: 1 },
+  footer: { alignItems: 'center', paddingVertical: spacing['3'] },
   empty: { alignItems: 'center', paddingHorizontal: spacing['6'] },
   emptyTitle: { ...type.bodyMd, color: palette.dark.textHi },
   emptyBody: { ...type.meta, color: palette.dark.textLo, marginTop: spacing['1'], textAlign: 'center' },

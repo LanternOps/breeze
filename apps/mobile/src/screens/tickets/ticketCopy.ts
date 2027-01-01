@@ -137,20 +137,39 @@ export function emptyStateCopy(
 }
 
 /**
- * Which empty state the list should show, if any.
+ * What stands in the place of an empty list.
  *
  * `error` is part of the decision, not just decoration. A rejected fetch leaves
  * `tickets` empty, so a list gated on `loading` alone rendered the error line
  * and the reassuring "The open queue is clear." copy together, in one viewport.
- * The empty-state copy above describes a queue we successfully read; it must
- * never narrate a queue we failed to reach.
+ * `loaded` is too: after a tap on a filter the rows are gone before the request
+ * has even begun, and that moment is "reading", not "none".
  */
-export function emptyStateKind(
-  loading: boolean,
-  error: string | null
-): 'none' | 'error' | 'empty' {
-  if (loading) return 'none';
-  return error ? 'error' : 'empty';
+export function emptyStateKind(state: {
+  loaded: boolean;
+  loading: boolean;
+  error: string | null;
+}): 'reading' | 'error' | 'empty' {
+  if (state.loading) return 'reading';
+  if (state.error) return 'error';
+  return state.loaded ? 'empty' : 'reading';
+}
+
+/** The end of a list that the server has more of; null when it is whole. */
+export function listFooterCopy(list: {
+  shown: number;
+  total: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  moreFailed: boolean;
+}): { count: string; note: string | null; action: 'Load more' | 'Try again' | null } | null {
+  if (!list.hasMore || list.shown === 0) return null;
+  const count = `${list.shown} of ${list.total} tickets`;
+  if (list.loadingMore) return { count, note: 'Loading more…', action: null };
+  if (list.moreFailed) {
+    return { count, note: 'The next tickets could not be loaded.', action: 'Try again' };
+  }
+  return { count, note: null, action: 'Load more' };
 }
 
 /**

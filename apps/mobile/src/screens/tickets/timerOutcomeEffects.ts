@@ -1,7 +1,7 @@
 import type { RunningTimer } from '../../services/timeEntries';
 import { isAccountLevelDenial, type TimeEntryDenial } from '../../services/timeEntryAccess';
 
-import type { StartOutcome, StopOutcome } from './timerActions';
+import type { StartOutcome, StopOutcome, SwitchOutcome } from './timerActions';
 
 /**
  * What a screen must do with a timer outcome.
@@ -37,7 +37,7 @@ export interface TimerEffects {
   offerNonBillable: boolean;
 }
 
-const QUEUED_TOAST = 'Saved offline — it will sync when you reconnect.';
+const QUEUED_TOAST = 'Saved on this phone. It is sent as soon as there is a connection.';
 const LOCAL_START_TOAST = 'Timer started — it will sync when you reconnect.';
 
 function base(): TimerEffects {
@@ -163,6 +163,26 @@ export function stopOutcomeEffects(outcome: StopOutcome): TimerEffects {
 
   // The server is authoritative: nothing was running, so neither is the bar.
   return failure(outcome, { clearRunning: outcome.reason === 'not-running' });
+}
+
+/** Both halves of "Start timer here", as one set of effects. */
+export function switchOutcomeEffects(outcome: SwitchOutcome): TimerEffects {
+  const stop = outcome.stop === null ? null : stopOutcomeEffects(outcome.stop);
+  const start = outcome.start === null ? null : startOutcomeEffects(outcome.start);
+  // A problem with the old timer is about recorded work, so it is said first.
+  const first = stop?.notice ? stop : (start ?? stop ?? base());
+  const notices = [stop?.notice, start?.notice].filter((text): text is string => Boolean(text));
+  return {
+    clearRunning: stop?.clearRunning ?? false,
+    startRunning: start?.startRunning ?? outcome.matched ?? null,
+    accountDenial: start?.accountDenial ?? stop?.accountDenial ?? null,
+    refreshQueueDepth: Boolean(stop?.refreshQueueDepth || start?.refreshQueueDepth),
+    refreshNeedsAttention: Boolean(stop?.refreshNeedsAttention || start?.refreshNeedsAttention),
+    reload: false,
+    toast: first.toast,
+    notice: notices.length > 0 ? notices.join(' ') : null,
+    offerNonBillable: start?.offerNonBillable ?? false,
+  };
 }
 
 /**

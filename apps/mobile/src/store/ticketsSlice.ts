@@ -2,8 +2,10 @@ import { createSelector, createSlice, createAsyncThunk, type PayloadAction } fro
 
 import {
   getTickets,
+  readFailureText,
   type ListTicketsParams,
   type TicketAssigneeFilter,
+  type TicketPage,
   type TicketSummary,
   type TicketReplyFilter,
 } from '../services/tickets';
@@ -25,6 +27,18 @@ interface TicketsState {
    * order, and a filter check alone cannot tell them apart.
    */
   currentRequestId: string | null;
+  /**
+   * The rows answer the filters now selected. False from the tap on a filter
+   * until its first answer: an empty list then means "reading", not "none".
+   */
+  loaded: boolean;
+  /** The next page to ask for, or null when the server has no more rows. */
+  nextPage: number | null;
+  loadingMore: boolean;
+  moreFailed: boolean;
+  moreRequestId: string | null;
+  /** The person chose to sign out: what they typed on this phone has to go. */
+  signingOut: boolean;
 }
 
 const initialState: TicketsState = {
@@ -37,21 +51,77 @@ const initialState: TicketsState = {
   assignee: 'me',
   lastFetched: null,
   currentRequestId: null,
+  loaded: false,
+  nextPage: null,
+  loadingMore: false,
+  moreFailed: false,
+  moreRequestId: null,
+  signingOut: false,
 };
 
+const inTickets = (getState: () => unknown): TicketsState =>
+  (getState() as { tickets: TicketsState }).tickets;
+
+/** A short page is the last one, whatever the total says: the list may have moved. */
+function pageAfter(answer: TicketPage): number | null {
+  const whole = answer.tickets.length < answer.limit || answer.page * answer.limit >= answer.total;
+  return whole ? null : answer.page + 1;
+}
+
+/** Rows can move between two pages, so a ticket may arrive twice. */
+function appendNew(rows: TicketSummary[], more: readonly TicketSummary[]): TicketSummary[] {
+  const known = new Set(rows.map((t) => t.id));
+  return [...rows, ...more.filter((t) => !known.has(t.id))];
+}
+
+/**
+ * Reads the list again. Without `page` it reads as many pages as are on the
+ * screen, so coming back from a ticket does not throw the person back to the
+ * first 50. `page: 1` (pull to refresh) starts over.
+ */
 export const fetchTickets = createAsyncThunk(
   'tickets/fetchTickets',
-  async (params: ListTicketsParams, { rejectWithValue }) => {
+  async (params: ListTicketsParams, { rejectWithValue, getState }) => {
     try {
-      const page = await getTickets(params);
+      const now = inTickets(getState);
+      let page = await getTickets(params);
+      const rows = now.loaded && matchesCurrentFilters(now, params) ? now.tickets.length : 0;
+      const depth = params.page === undefined ? Math.ceil(rows / page.limit) : 1;
+      let nextPage = pageAfter(page);
+      while (nextPage !== null && nextPage <= depth) {
+        const further = await getTickets({ ...params, page: nextPage });
+        nextPage = pageAfter(further);
+        page = { ...further, tickets: appendNew(page.tickets, further.tickets) };
+      }
       // Echo the filters back so the reducer can drop a response that lost the
       // race: switching queue/assignee fires a new request while the previous
       // one is in flight, and the slower one must not overwrite the newer.
-      return { page, params };
+      return { page, params, nextPage };
     } catch (error: unknown) {
-      const apiError = error as { message?: string };
-      return rejectWithValue(apiError.message || 'Failed to load tickets');
+      return rejectWithValue(readFailureText(error, 'Failed to load tickets'));
     }
+  }
+);
+
+/** The next page of the list now on the screen. Does nothing when there is none. */
+export const fetchMoreTickets = createAsyncThunk(
+  'tickets/fetchMoreTickets',
+  async (_: void, { getState }) => {
+    const state = inTickets(getState);
+    const answer = await getTickets({
+      statusGroup: state.queue,
+      assignee: state.assignee,
+      ...(state.replies ? { replies: state.replies } : {}),
+      page: state.nextPage ?? 1,
+    });
+    return { answer, nextPage: pageAfter(answer) };
+  },
+  {
+    condition: (_, { getState }) => {
+      const state = inTickets(getState);
+      // A list being read again brings its own page numbers.
+      return state.nextPage !== null && !state.loadingMore && !state.isLoading;
+    },
   }
 );
 
@@ -61,6 +131,18 @@ function matchesCurrentFilters(state: TicketsState, params: ListTicketsParams): 
   const forAssignee = params.assignee ?? state.assignee;
   return forQueue === state.queue && forAssignee === state.assignee
     && (params.replies ?? null) === state.replies;
+}
+
+/** Rows of another filter are wrong rows: they go with the tap, not with the answer. */
+function forgetRows(state: TicketsState): void {
+  state.tickets = [];
+  state.total = 0;
+  state.error = null;
+  state.loaded = false;
+  state.nextPage = null;
+  state.loadingMore = false;
+  state.moreFailed = false;
+  state.moreRequestId = null;
 }
 
 /** True when this action belongs to the newest in-flight fetch. */
@@ -73,13 +155,19 @@ const ticketsSlice = createSlice({
   initialState,
   reducers: {
     setQueue: (state, action: PayloadAction<TicketQueueFilter>) => {
+      if (state.queue === action.payload) return;
       state.queue = action.payload;
+      forgetRows(state);
     },
     setAssignee: (state, action: PayloadAction<TicketAssigneeFilter>) => {
+      if (state.assignee === action.payload) return;
       state.assignee = action.payload;
+      forgetRows(state);
     },
     setReplies: (state, action: PayloadAction<TicketReplyFilter | null>) => {
+      if (state.replies === action.payload) return;
       state.replies = action.payload;
+      forgetRows(state);
     },
     markRepliesRead: (state, action: PayloadAction<string>) => {
       const ticket = state.tickets.find(t => t.id === action.payload);
@@ -148,6 +236,10 @@ const ticketsSlice = createSlice({
         state.currentRequestId = action.meta.requestId;
         state.isLoading = true;
         state.error = null;
+        // This read replaces the list, so a page on its way has nothing to join.
+        state.loadingMore = false;
+        state.moreFailed = false;
+        state.moreRequestId = null;
       })
       .addCase(fetchTickets.fulfilled, (state, action) => {
         // An older request must not touch anything.
@@ -165,6 +257,8 @@ const ticketsSlice = createSlice({
         }
         state.tickets = action.payload.page.tickets;
         state.total = action.payload.page.total;
+        state.nextPage = action.payload.nextPage ?? null;
+        state.loaded = true;
         state.lastFetched = new Date().toISOString();
         state.error = null;
       })
@@ -174,7 +268,35 @@ const ticketsSlice = createSlice({
         if (!isCurrentRequest(state, action.meta.requestId)) return;
         state.isLoading = false;
         state.error = action.payload as string;
-      });
+      })
+      .addCase(fetchMoreTickets.pending, (state, action) => {
+        state.moreRequestId = action.meta.requestId;
+        state.loadingMore = true;
+        state.moreFailed = false;
+      })
+      .addCase(fetchMoreTickets.fulfilled, (state, action) => {
+        if (state.moreRequestId !== action.meta.requestId) return;
+        state.moreRequestId = null;
+        state.loadingMore = false;
+        state.tickets = appendNew(state.tickets, action.payload.answer.tickets);
+        state.total = action.payload.answer.total;
+        state.nextPage = action.payload.nextPage;
+      })
+      .addCase(fetchMoreTickets.rejected, (state, action) => {
+        if (state.moreRequestId !== action.meta.requestId) return;
+        state.moreRequestId = null;
+        state.loadingMore = false;
+        state.moreFailed = true;
+      })
+      // By its string, as in ./resettable: importing the auth slice would close
+      // an import cycle. Every end of a sign-out resets this slice anyway.
+      .addMatcher(
+        (action): action is { type: string; meta: { arg?: { deliberate?: boolean } } } =>
+          action.type === 'auth/logout/pending',
+        (state, action) => {
+          state.signingOut = action.meta.arg?.deliberate === true;
+        }
+      );
   },
 });
 
@@ -194,4 +316,9 @@ export const selectTicketListParams = createSelector(
   [selectTicketQueue, selectTicketAssignee, (state: { tickets: TicketsState }) => state.tickets.replies],
   (statusGroup, assignee, replies) => ({ statusGroup, assignee, ...(replies ? { replies } : {}) })
 );
+export const selectTicketsLoaded = (state: { tickets: TicketsState }) => state.tickets.loaded;
+export const selectHasMoreTickets = (state: { tickets: TicketsState }) => state.tickets.nextPage !== null;
+export const selectLoadingMoreTickets = (state: { tickets: TicketsState }) => state.tickets.loadingMore;
+export const selectMoreTicketsFailed = (state: { tickets: TicketsState }) => state.tickets.moreFailed;
+export const selectSigningOut = (state: { tickets: TicketsState }) => state.tickets.signingOut;
 export const selectTicketTotal = (state: { tickets: TicketsState }) => state.tickets.total;

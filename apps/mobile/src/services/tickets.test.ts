@@ -13,6 +13,7 @@ import {
   getTicket,
   getTickets,
   markTicketRepliesRead,
+  readFailureText,
   statusRequiresResolutionNote,
   SYSTEM_COMMENT_TYPES,
   TICKET_STATUS_TRANSITIONS,
@@ -46,6 +47,11 @@ describe('buildTicketListQuery', () => {
     // The API treats any non-me/non-unassigned value as a user id, so sending
     // the literal "all" would filter to a nonexistent assignee and return [].
     expect(q.has('assignee')).toBe(false);
+  });
+
+  it('asks for closed tickets newest first, as the web does, and leaves the open order to the server', () => {
+    expect(new URLSearchParams(buildTicketListQuery({ statusGroup: 'closed' })).get('sort')).toBe('newest');
+    expect(new URLSearchParams(buildTicketListQuery({ statusGroup: 'open' })).has('sort')).toBe(false);
   });
 
   it('sends assignee=me only for the mine filter', () => {
@@ -226,5 +232,14 @@ describe('createTicket', () => {
       body: JSON.stringify({ orgId: 'o1', subject: 'x', priority: 'normal' }),
     });
     expect(created).toMatchObject({ id: 'new-1', internalNumber: 'T-2026-0004' });
+  });
+});
+
+describe('readFailureText', () => {
+  it("shows the server's sentence, and never a technical one when none came", () => {
+    expect(readFailureText(Object.assign(new Error('Ticket not found'), { statusCode: 404 }), 'x')).toBe('Ticket not found');
+    expect(readFailureText(new Error('Request timed out after 15000ms'), 'x')).toBe(
+      'No answer from the server. Check the connection.'
+    );
   });
 });

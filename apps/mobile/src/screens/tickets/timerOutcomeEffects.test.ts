@@ -7,6 +7,7 @@ import {
   startOutcomeEffects,
   stopComposerTicketId,
   stopOutcomeEffects,
+  switchOutcomeEffects,
 } from './timerOutcomeEffects';
 import type { TimeEntry } from '../../services/timeEntries';
 import type { LocalTimer } from '../../services/localTimer';
@@ -35,7 +36,7 @@ describe('stopOutcomeEffects', () => {
     expect(effects.refreshQueueDepth).toBe(true);
     expect(effects.toast).toEqual({
       kind: 'success',
-      text: 'Saved offline — it will sync when you reconnect.',
+      text: 'Saved on this phone. It is sent as soon as there is a connection.',
     });
   });
 
@@ -230,5 +231,44 @@ describe('stopComposerTicketId (#5366)', () => {
   it('opens nothing for general time, which has no ticket', () => {
     expect(stopComposerTicketId({ ok: 'queued' }, { ...running, ticketId: null })).toBeNull();
     expect(stopComposerTicketId({ ok: true, entry: { ...entry, ticketId: null } }, null)).toBeNull();
+  });
+});
+
+describe('switchOutcomeEffects', () => {
+  const started = { ok: true, entry: { id: 'e9', ticketId: 'k1', startedAt: 's', description: null } } as never;
+
+  it('adopts the new timer when the server stopped the old one', () => {
+    const fx = switchOutcomeEffects({ stop: null, start: started });
+    expect(fx.startRunning).toMatchObject({ id: 'e9' });
+    expect(fx).toMatchObject({ clearRunning: false, refreshQueueDepth: false, toast: { kind: 'success' } });
+  });
+
+  it('keeps the server entry that was found when the new start is refused', () => {
+    const fx = switchOutcomeEffects({
+      stop: null,
+      start: { ok: false, reason: 'approval-required', message: 'x' },
+      matched: { id: 'B', localId: null, ticketId: 'k2', startedAt: 's', description: null },
+    });
+    expect(fx).toMatchObject({ startRunning: { id: 'B' }, offerNonBillable: true });
+  });
+
+  it('counts the stored stop and still adopts the new timer', () => {
+    const fx = switchOutcomeEffects({ stop: { ok: 'queued' }, start: started });
+    expect(fx).toMatchObject({ clearRunning: true, refreshQueueDepth: true, notice: null, toast: { kind: 'success' } });
+    expect(fx.startRunning).not.toBeNull();
+  });
+
+  it('says what went wrong with the old timer, also when the new one started', () => {
+    const fx = switchOutcomeEffects({
+      stop: { ok: false, reason: 'unusable-clock', message: 'clock moved' },
+      start: started,
+    });
+    expect(fx).toMatchObject({ refreshNeedsAttention: true, notice: 'clock moved', toast: { kind: 'error', text: 'clock moved' } });
+    expect(fx.startRunning).not.toBeNull();
+  });
+
+  it('keeps the running timer when nothing was started', () => {
+    const fx = switchOutcomeEffects({ stop: { ok: false, reason: 'unknown', message: 'full' }, start: null });
+    expect(fx).toMatchObject({ clearRunning: false, startRunning: null, notice: 'full', toast: { kind: 'error' } });
   });
 });

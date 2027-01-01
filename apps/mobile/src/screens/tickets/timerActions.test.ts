@@ -5,7 +5,14 @@ import { describe, it, expect, vi, type Mock } from 'vitest';
 vi.mock('../../services/api', () => ({ coreRequest: vi.fn() }));
 vi.mock('@sentry/react-native', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
-import { startForSite, startForTicket, stopRunningTimer, type Stamp } from './timerActions';
+import {
+  startForSite,
+  startForTicket,
+  stopRunningTimer,
+  switchTimerToTicket,
+  timerButton,
+  type Stamp,
+} from './timerActions';
 import { TimeEntryError, type RunningTimer } from '../../services/timeEntries';
 import type { LocalTimer } from '../../services/localTimer';
 
@@ -513,5 +520,130 @@ describe('stopRunningTimer — a timer the server owns', () => {
     });
     await stopRunningTimer({ running: null }, deps);
     expect(deps.enqueue.mock.calls[0][0]).toMatchObject({ kind: 'closeEntry', payload: { id: 'E2' } });
+  });
+});
+
+describe('timerButton', () => {
+  const on = (ticketId: string | null) => ({ ticketId });
+  it('starts, stops this ticket, and on another ticket says that it starts here', () => {
+    expect(timerButton(null, 'k1')).toMatchObject({ action: 'start', label: 'Start timer' });
+    expect(timerButton(on('k1'), 'k1')).toMatchObject({ action: 'stop', label: 'Stop timer' });
+    expect(timerButton(on('k2'), 'k1')).toMatchObject({ action: 'switch', label: 'Start timer here' });
+    expect(timerButton(on(null), 'k1')).toMatchObject({ action: 'switch', label: 'Start timer here' });
+  });
+});
+
+describe('switchTimerToTicket', () => {
+  const other: RunningTimer = { ...serverRunning, id: 'B', ticketId: 'k2' };
+  const local: RunningTimer = { ...other, id: null, localId: 'l1' };
+  const deps = (over: Record<string, unknown> = {}) => ({
+    ...stopDeps(),
+    ...startDeps(),
+    getRunningTimer: vi.fn().mockResolvedValue(null),
+    stamp: stampAt(STOP_MS),
+    ...over,
+  });
+
+  it('starts here and leaves the stop of the other timer to the server', async () => {
+    const d = deps();
+    const out = await switchTimerToTicket('k1', other, d, { workTypeId: 'w1' });
+    expect(out.start).toMatchObject({ ok: true });
+    expect(out.stop).toBeNull();
+    expect(d.startTimer).toHaveBeenCalledExactlyOnceWith({ ticketId: 'k1', workTypeId: 'w1' });
+    expect(d.stopTimer).not.toHaveBeenCalled();
+    expect(d.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('leaves the other timer alone when the server refuses the start', async () => {
+    const d = deps({ startTimer: vi.fn().mockRejectedValue(new TimeEntryError('no', 'APPROVAL_REQUIRED', 409)) });
+    const out = await switchTimerToTicket('k1', other, d);
+    expect(out).toMatchObject({ stop: null, start: { ok: false, reason: 'approval-required' } });
+    expect(d.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('records the end of the other timer when the start gets no answer', async () => {
+    const d = deps({ startTimer: vi.fn().mockRejectedValue(new TypeError('Network request failed')) });
+    const out = await switchTimerToTicket('k1', other, d);
+    expect(out).toMatchObject({ stop: { ok: 'queued' }, start: { ok: 'local' } });
+    expect(d.enqueue).toHaveBeenCalledExactlyOnceWith({
+      kind: 'closeEntry',
+      payload: { id: 'B', endedAt: '2026-08-30T09:40:00.000Z' },
+    });
+    // The local record is the NEW timer's by now.
+    expect(d.clearLocalTimer).not.toHaveBeenCalled();
+  });
+
+  it('treats a proxy that gave up waiting as no answer, not as a refusal', async () => {
+    const d = deps({ startTimer: vi.fn().mockRejectedValue(new TimeEntryError('gateway', undefined as never, 504)) });
+    const out = await switchTimerToTicket('k1', other, d);
+    expect(out).toMatchObject({ stop: { ok: 'queued' }, start: { ok: 'local' } });
+  });
+
+  it('offline: stores the stop of the other timer, then starts on the phone', async () => {
+    const order: string[] = [];
+    const d = deps({
+      isConnected: () => false,
+      enqueue: vi.fn(async () => { order.push('stop stored'); }),
+      writeLocalTimer: vi.fn(async () => { order.push('start stored'); }),
+    });
+    const out = await switchTimerToTicket('k1', other, d);
+    expect(out).toMatchObject({ stop: { ok: 'queued' }, start: { ok: 'local' } });
+    expect(order[0]).toBe('stop stored');
+    expect(d.startTimer).not.toHaveBeenCalled();
+  });
+
+  it('does not lose the time of a timer that exists only on this phone', async () => {
+    const d = deps({ readLocalTimer: vi.fn().mockResolvedValue(localTimer({ ticketId: 'k2' })) });
+    const out = await switchTimerToTicket('k1', local, d);
+    expect(out).toMatchObject({ stop: { ok: 'queued' }, start: { ok: true } });
+    expect(d.enqueue.mock.calls[0][0]).toMatchObject({
+      kind: 'create',
+      payload: { ticketId: 'k2', startedAt: '2026-08-30T09:00:00.000Z', endedAt: '2026-08-30T09:40:00.000Z' },
+    });
+  });
+
+  it('starts nothing when the other timer could not be stored', async () => {
+    const d = deps({
+      readLocalTimer: vi.fn().mockResolvedValue(localTimer({ ticketId: 'k2' })),
+      enqueue: vi.fn().mockRejectedValue(new Error('storage')),
+    });
+    const out = await switchTimerToTicket('k1', local, d);
+    expect(out).toMatchObject({ stop: { ok: false, reason: 'unknown' }, start: null });
+    expect(d.startTimer).not.toHaveBeenCalled();
+  });
+
+  describe('when the start of the other timer never got an answer', () => {
+    const unconfirmed = () => vi.fn().mockResolvedValue(localTimer({ ticketId: 'k2', startConfirmed: false }));
+
+    it('asks the server first, so that the work is not billed twice', async () => {
+      const d = deps({ readLocalTimer: unconfirmed(), getRunningTimer: vi.fn().mockResolvedValue(other) });
+      const out = await switchTimerToTicket('k1', local, d);
+      expect(out).toMatchObject({ stop: null, start: { ok: true } });
+      expect(d.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('hands over the server entry it found, also when the new start is refused', async () => {
+      const d = deps({
+        readLocalTimer: unconfirmed(),
+        getRunningTimer: vi.fn().mockResolvedValue(other),
+        startTimer: vi.fn().mockRejectedValue(new TimeEntryError('no', 'APPROVAL_REQUIRED', 409)),
+      });
+      const out = await switchTimerToTicket('k1', local, d);
+      expect(out).toMatchObject({ start: { ok: false }, matched: { id: 'B' } });
+    });
+
+    it('stores the time when the server does not have it', async () => {
+      const d = deps({ readLocalTimer: unconfirmed() });
+      const out = await switchTimerToTicket('k1', local, d);
+      expect(out).toMatchObject({ stop: { ok: 'queued' }, start: { ok: true } });
+    });
+
+    it('changes nothing when the server cannot be asked', async () => {
+      const d = deps({ readLocalTimer: unconfirmed(), getRunningTimer: vi.fn().mockRejectedValue(new Error('down')) });
+      const out = await switchTimerToTicket('k1', local, d);
+      expect(out).toMatchObject({ stop: null, start: { ok: false } });
+      expect(d.startTimer).not.toHaveBeenCalled();
+      expect(d.enqueue).not.toHaveBeenCalled();
+    });
   });
 });
