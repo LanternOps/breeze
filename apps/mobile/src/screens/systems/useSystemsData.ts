@@ -24,7 +24,7 @@ import {
   type SystemsSlices,
 } from './mergeSystemsResults';
 import { alertsChangedRevision } from './alertsRefreshSignal';
-import { isIssue } from './issueRule';
+import { isIssue, issueTier } from './issueRule';
 import { findingsChangedRevision, shouldRefreshOnFocus } from './findingsRefreshSignal';
 import { nameAlerts } from './nameAlerts';
 import {
@@ -401,7 +401,7 @@ export function useSystemsData() {
 
   // ACTIVE ISSUES leaves these out, so an empty section has to say so.
   const lowerAlertsOpen = useMemo(
-    () => filteredActiveAlerts.some((a) => !a.acknowledged && !ISSUE_SEVERITIES.has(a.severity)),
+    () => filteredActiveAlerts.some((a) => !a.acknowledged && issueTier(a.severity) === null),
     [filteredActiveAlerts],
   );
 
