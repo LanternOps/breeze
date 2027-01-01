@@ -449,6 +449,24 @@ describe('the ticks and the question belong to the list on screen', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus());
   });
 
+  it('a read that answers while the findings are dismissed changes nothing in the question', async () => {
+    let answer!: (r: Response) => void;
+    answers.f1 = () => new Promise((r) => { answer = r; });
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    ask();
+    confirm();
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    server = server.filter((f) => f.id === 'f3');
+    fireEvent.click(screen.getByTestId('findings-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('finding-row-f2')).toBeNull());
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
+    expect(showToast).not.toHaveBeenCalled();
+    await act(async () => { answer(json(full({ id: 'f1', title: 'Finding 1', status: 'dismissed' }))); });
+    expect(await toast()).toEqual([[expect.objectContaining({ type: 'success', message: '2 findings dismissed' })]]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('a filter that is held leaves nothing to act on', async () => {
     render(<FindingsFeed />);
     await tick('f1');

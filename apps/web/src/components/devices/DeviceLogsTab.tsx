@@ -129,13 +129,21 @@ const PAGE_SIZE = 50;
 const LEVELS = Object.keys(levelConfig) as LogLevel[];
 const CATEGORIES = Object.keys(categoryConfig) as LogCategory[];
 
+/** What the clock of a zone shows at a moment, as the UTC moment with the same digits. */
+function wallTime(at: number, timeZone: string): number {
+  const { y, m, d, hh, mm } = wallClockIn(new Date(at), timeZone);
+  // Not `Date.UTC`, which takes the years 0 to 99 for 1900 to 1999 while one is typed.
+  const wall = new Date(0);
+  wall.setUTCFullYear(y, m - 1, d);
+  return wall.setUTCHours(hh, mm);
+}
+
 /** The `YYYY-MM-DDTHH:mm` a datetime-local input shows for a moment: the clock of the zone the rows are written in. */
 function isoToZoneInput(iso: string, timeZone: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "";
-  const { y, m, d, hh, mm } = wallClockIn(at, timeZone);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${String(y).padStart(4, "0")}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}`;
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return "";
+  const wall = new Date(wallTime(at, timeZone));
+  return `${String(wall.getUTCFullYear()).padStart(4, "0")}-${wall.toISOString().slice(-19, -8)}`;
 }
 
 /** Keeps the year at four digits while it is typed. */
@@ -152,10 +160,11 @@ function zoneInputToIso(value: string, timeZone: string): string {
   const wall = Date.parse(`${value}Z`);
   if (Number.isNaN(wall)) return "";
   // With the clock as it stands a day before or a day after: they differ only around a clock change.
-  const withClockOf = (at: number) => new Date(wall - (Date.parse(`${isoToZoneInput(new Date(at).toISOString(), timeZone)}Z`) - at)).toISOString();
+  const withClockOf = (at: number) => wall - (wallTime(at, timeZone) - at);
   const before = withClockOf(wall - DAY_MS);
   const after = withClockOf(wall + DAY_MS);
-  return [before, after].find((iso) => isoToZoneInput(iso, timeZone) === value) ?? before;
+  const moment = [before, after].find((at) => wallTime(at, timeZone) === wall) ?? before;
+  return new Date(moment).toISOString();
 }
 
 const ZONE_NOTE_ID = "device-logs-time-zone-note";

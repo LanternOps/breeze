@@ -147,6 +147,13 @@ describe('DeviceLogsTab', () => {
       }
     });
 
+    it.each([['ahead of UTC', KATHMANDU], ['behind UTC', NEW_YORK]])('takes the last day that the field allows, in a zone %s', async (_name, timezone) => {
+      render(<DeviceLogsTab deviceId="device-1" timezone={timezone} />);
+      type('End Date', '9999-12-31T23:59');
+      await waitFor(() => expect(lastParams().has('endDate')).toBe(true));
+      expect(field('End Date')).toHaveValue('9999-12-31T23:59');
+    });
+
     it('says which zone that is, also to a screen reader', () => {
       render(<DeviceLogsTab deviceId="device-1" timezone={KATHMANDU} />);
       const text = 'Times are in the time zone of the device: Asia/Kathmandu';
