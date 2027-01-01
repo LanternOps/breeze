@@ -27,6 +27,7 @@ export function UseAnotherAccount({ busy, onClick }: { busy?: boolean; onClick?:
 }
 
 export function SignInScreen({
+  documentNoun,
   expired = false,
   busy = false,
   failure,
@@ -34,6 +35,8 @@ export function SignInScreen({
   onUseAnotherAccount,
   extra,
 }: {
+  /** What is open: "workbook", "document", "presentation", "email". */
+  documentNoun: string;
   /** The session ended in an open pane; the screen lies over it. */
   expired?: boolean;
   /** A try is under way. The buttons keep the focus, so they are not `disabled`. */
@@ -52,7 +55,7 @@ export function SignInScreen({
       <p className="text-sm text-gray-500">
         {expired
           ? 'Your session has ended. Sign in to go on where you were. Nothing in this pane is lost.'
-          : 'Sign in with your work account to use the AI assistant for this workbook.'}
+          : `Sign in with your work account to use the AI assistant for this ${documentNoun}.`}
       </p>
       <SignInFailure failure={failure} />
       <button

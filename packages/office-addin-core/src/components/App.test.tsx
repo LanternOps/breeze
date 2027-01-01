@@ -58,6 +58,14 @@ describe('App (core, host-parameterized)', () => {
     await waitFor(() => expect(screen.getByTestId('signin-button')).toBeTruthy());
   });
 
+  it.each([
+    ['email', fakeHost({ documentNoun: 'email' })],
+    ['document', fakeHost()],
+  ])('the sign-in screen speaks of this %s', async (noun, host) => {
+    render(<App host={host} clientHost="outlook" />);
+    await waitFor(() => expect(screen.getByText(new RegExp(`AI assistant for this ${noun}\\.`))).toBeTruthy());
+  });
+
   // Item-changed rebinding (mail) is intentionally NOT an App-level concern: the
   // ChatController reads context + name FRESH at send time (covered in
   // chatController.test.ts) and the Outlook adapter's switchItem re-read is

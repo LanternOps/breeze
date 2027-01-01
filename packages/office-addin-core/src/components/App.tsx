@@ -285,6 +285,7 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
       case 'signin':
         return (
           <SignInScreen
+            documentNoun={host.documentNoun ?? 'document'}
             expired={over}
             busy={shown.busy}
             failure={shown.failure}
