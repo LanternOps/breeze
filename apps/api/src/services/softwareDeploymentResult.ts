@@ -4,6 +4,10 @@ import { deploymentResults } from '../db/schema';
 import { stripAnsi } from '@breeze/shared';
 import { redactSecretsFromOutput } from './secretRedaction';
 import { applyAutomationActionTerminal } from './automationActionResults';
+import type { InstallRowLock } from './softwareInstallRowLock';
+import {
+  closeQueuedCommandOfRow, effectOfAnswer, policyWindowRowOf, returnRowToWaiting, type LockedInstallRow,
+} from './softwareDeploymentWaiting';
 import { installerSecretsFromPayload, scrubInstallerSecrets, type InstallerSecrets } from './installerSecretScrub';
 
 export interface SoftwareInstallResultInput {
@@ -79,8 +83,8 @@ function storedInstallText(text: string, installerSecrets?: InstallerSecrets | n
   return installerSecrets ? scrubInstallerSecrets(redacted, installerSecrets) : redacted;
 }
 
-export async function applySoftwareInstallResult(input: SoftwareInstallResultInput): Promise<string | null> {
-  const attemptNumber = input.attemptNumber ?? 0;
+/** What an answer leaves on the row it ends. */
+function storedOutcome(input: SoftwareInstallResultInput) {
   const drStatus =
     input.status === 'completed'
       ? input.exitCode && input.exitCode !== 0
@@ -104,18 +108,25 @@ export async function applySoftwareInstallResult(input: SoftwareInstallResultInp
         ? storedInstallText(input.stderr, input.installerSecrets)
         : null;
 
+  return {
+    status: drStatus,
+    startedAt,
+    completedAt,
+    exitCode: input.exitCode ?? null,
+    // Defense-in-depth: redact PEM private-key blocks from persisted
+    // software-install output/errors (mirrors buildStoredCommandResult).
+    output: storedOutput,
+    errorMessage: storedError,
+  } as const;
+}
+
+export async function applySoftwareInstallResult(input: SoftwareInstallResultInput): Promise<string | null> {
+  const attemptNumber = input.attemptNumber ?? 0;
+  const outcome = storedOutcome(input);
+
   const query = db
     .update(deploymentResults)
-    .set({
-      status: drStatus,
-      startedAt,
-      completedAt,
-      exitCode: input.exitCode ?? null,
-      // Defense-in-depth: redact PEM private-key blocks from persisted
-      // software-install output/errors (mirrors buildStoredCommandResult).
-      output: storedOutput,
-      errorMessage: storedError,
-    })
+    .set(outcome)
     .where(
       and(
         eq(deploymentResults.deploymentId, input.deploymentId),
@@ -150,12 +161,49 @@ export async function applySoftwareInstallResult(input: SoftwareInstallResultInp
   await applyAutomationActionTerminal({
     source: 'deployment_result',
     deploymentResultId: effectiveId,
-    terminalStatus: drStatus === 'completed' ? 'succeeded' : 'failed',
-    output: storedOutput,
-    error: storedError,
-    completedAt,
+    terminalStatus: outcome.status === 'completed' ? 'succeeded' : 'failed',
+    output: outcome.output,
+    error: outcome.errorMessage,
+    completedAt: outcome.completedAt,
   });
   return effectiveId;
+}
+
+/**
+ * The same for the row of a `policy_window` deployment, where
+ * {@link effectOfAnswer} decides if the answer counts. The caller's transaction
+ * holds the row and has closed the answered command. Calls no settling of
+ * automation actions: an automation never creates such a deployment.
+ */
+async function applyPolicyWindowAnswer(
+  row: LockedInstallRow,
+  commandId: string,
+  input: SoftwareInstallResultInput,
+  errorCode: string | null | undefined,
+): Promise<void> {
+  const outcome = storedOutcome(input);
+  const answer = outcome.status === 'completed' ? 'success'
+    : input.status === 'failed' && errorCode === 'window_passed' ? 'window_passed' : 'failure';
+  const attempt = input.attemptNumber ?? 0;
+  const effect = effectOfAnswer(row, { id: commandId, attempt }, answer);
+  if (effect === 'none') {
+    console.warn(
+      `[SoftwareDeploymentResult] The ${answer} of command ${commandId} (attempt ${attempt}) stays on the command: ` +
+      `deployment result ${row.id} is ${row.status} at attempt ${row.retryCount}.`,
+    );
+    return;
+  }
+  if (effect === 'return') {
+    await returnRowToWaiting(db, { row, commandId, now: outcome.completedAt });
+    return;
+  }
+  await db
+    .update(deploymentResults)
+    .set({ ...outcome, windowNextCheckAt: null })
+    .where(eq(deploymentResults.id, row.id));
+  if (effect === 'complete') {
+    await closeQueuedCommandOfRow(db, { row, answeredCommandId: commandId, now: outcome.completedAt });
+  }
 }
 
 /**
@@ -173,7 +221,7 @@ export async function applySoftwareInstallResult(input: SoftwareInstallResultInp
  * no-op, so calling this from both paths is safe.
  */
 export async function reconcileSoftwareInstallResult(
-  command: { type: string; payload: unknown },
+  command: { id: string; type: string; payload: unknown },
   deviceId: string,
   normalized: {
     status: 'completed' | 'failed' | 'timeout';
@@ -183,7 +231,11 @@ export async function reconcileSoftwareInstallResult(
     error?: string | null;
     startedAt?: string | null;
     durationMs?: number | null;
+    /** The agent's typed reason for a failure. */
+    errorCode?: string | null;
   },
+  /** What the caller's transaction locked before it closed the command. */
+  installRow: InstallRowLock | undefined,
 ): Promise<void> {
   if (command.type !== 'software_install') return;
   const payload =
@@ -192,7 +244,7 @@ export async function reconcileSoftwareInstallResult(
       : {};
   if (typeof payload.deploymentId !== 'string') return;
 
-  await applySoftwareInstallResult({
+  const input: SoftwareInstallResultInput = {
     deploymentId: payload.deploymentId,
     deviceId,
     status: normalized.status,
@@ -204,5 +256,8 @@ export async function reconcileSoftwareInstallResult(
     durationMs: normalized.durationMs,
     attemptNumber: typeof payload.retryCount === 'number' ? payload.retryCount : 0,
     installerSecrets: installerSecretsFromPayload(payload),
-  });
+  };
+  const row = policyWindowRowOf(installRow);
+  if (row) await applyPolicyWindowAnswer(row, command.id, input, normalized.errorCode);
+  else await applySoftwareInstallResult(input);
 }

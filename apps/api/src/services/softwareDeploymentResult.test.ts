@@ -65,9 +65,10 @@ describe('reconcileSoftwareInstallResult installer secrecy (#8170)', () => {
   const leak = `fork/exec C:\\Temp\\${FILE_NAME}: fetched from ${URL_}`;
   const scrubbed = 'fork/exec C:\\Temp\\[installer]: fetched from [installer]';
   const reconcile = (payload: Record<string, unknown>, result: Record<string, unknown>) => reconcileSoftwareInstallResult(
-    { type: 'software_install', payload: { deploymentId: DEPLOYMENT_ID, retryCount: 0, fileName: FILE_NAME, downloadUrl: URL_, ...payload } },
+    { id: 'command-1', type: 'software_install', payload: { deploymentId: DEPLOYMENT_ID, retryCount: 0, fileName: FILE_NAME, downloadUrl: URL_, ...payload } },
     DEVICE_ID,
     { status: 'failed', exitCode: 1, ...result },
+    undefined,
   );
 
   beforeEach(() => {

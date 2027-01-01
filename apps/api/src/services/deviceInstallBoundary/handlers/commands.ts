@@ -19,6 +19,9 @@
  *    that waited behind the device lock) enqueued for the NEW install is
  *    fresh work and is left alone (§4.2).
  *
+ * A `policy_window` deployment keeps its waiting devices, and a queued install
+ * of one waits again (`endInstallsOfOldAgent`).
+ *
  * The device's caller verifications are locked first and revoked later, by the
  * grants handler, for a consistent lock order (`lockWorkstationVerifications`).
  *
@@ -30,6 +33,7 @@ import { db } from '../../../db';
 import { deviceCommands } from '../../../db/schema';
 import { lockWorkstationVerifications } from '../../callerVerification/deviceMove';
 import { propagateCancelledDeviceCommands } from '../../commandCancelPropagation';
+import { endInstallsOfOldAgent, lockPolicyWindowRowsOfDevice } from '../../softwareDeploymentWaiting';
 import { SUPERSEDED_BY_REATTACH_REASON } from '../../commandIncarnation';
 import { terminalPayloadErasureSet } from '../../sensitiveCommandPayload';
 import type { BoundaryHandler } from '../types';
@@ -50,11 +54,17 @@ export const commandsHandler: BoundaryHandler = {
       sql`COALESCE(${deviceCommands.deviceIncarnation}, 1) < ${ctx.newIncarnation}`,
     );
 
+    // Before any command (softwareInstallRowLock.ts).
+    const windowRows = await lockPolicyWindowRowsOfDevice(db, ctx.deviceId);
+
     // Read id/type/payload BEFORE the erasing UPDATE: the propagation keys on
     // `payload.executionId` / `payload.runId`, which the erasure strips. The
     // rows are locked here so the UPDATE below cancels exactly this set.
     const open = await db
-      .select({ id: deviceCommands.id, type: deviceCommands.type, payload: deviceCommands.payload })
+      .select({
+        id: deviceCommands.id, type: deviceCommands.type, payload: deviceCommands.payload,
+        status: deviceCommands.status, result: deviceCommands.result,
+      })
       .from(deviceCommands)
       .where(earlierIncarnation)
       .for('update');
@@ -76,6 +86,8 @@ export const commandsHandler: BoundaryHandler = {
       .returning({ id: deviceCommands.id });
 
     const cancelledIds = new Set(cancelled.map((row) => row.id));
+    // First: what this ends or sends back is then no longer the cancelled command's.
+    await endInstallsOfOldAgent(db, { rows: windowRows, commands: open.filter((row) => cancelledIds.has(row.id)), now: ctx.at });
     await propagateCancelledDeviceCommands(
       open
         .filter((row) => cancelledIds.has(row.id))

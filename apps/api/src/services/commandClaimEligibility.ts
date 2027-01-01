@@ -35,6 +35,7 @@ import type { UserPermissions } from './permissions';
 import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
 import { threatRestoreDeliveryCancel, THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON } from './threatActions';
 import { deploymentIdOfInstall, lockInstallRowsOfCommands } from './softwareInstallRowLock';
+import { closedAfterSending, policyWindowRowOf } from './softwareDeploymentWaiting';
 import {
   AUTHORIZATION_REVOKED_REASON,
   loadSubjectAuthorities,
@@ -870,20 +871,30 @@ export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId
  * without waiting, before it writes anything. An install whose row is busy moves
  * from `cancelled` to `held` and stays `pending`, untouched. The locks last
  * until the claim's transaction ends, so the cancel below never waits either.
+ *
+ * Returns the installs of `policy_window` deployments that were sent once and
+ * given back: the device may have them, so they are not closed as cancelled.
  */
 async function holdInstallsWithBusyRow(
   tx: Tx,
   rows: readonly ClaimCandidate[],
   cancelled: ClaimCancellation[],
   held: ClaimPartition['held'],
-): Promise<void> {
+): Promise<ReadonlySet<string>> {
   const refused = new Set(cancelled.map(({ id }) => id));
   const installs = rows.filter((row) => refused.has(row.id) && deploymentIdOfInstall(row) !== null);
-  if (installs.length === 0) return;
+  if (installs.length === 0) return new Set();
   const locks = await lockInstallRowsOfCommands(tx, installs.map(({ id }) => id), { skipLocked: true });
   const isBusy = ({ id }: { id: string }) => locks.get(id)?.kind === 'busy';
   held.push(...cancelled.filter(isBusy).map(({ id }) => ({ id, reason: 'install_row_busy' as const })));
   cancelled.splice(0, cancelled.length, ...cancelled.filter((c) => !isBusy(c)));
+  const inWindows = installs.filter(({ id }) => policyWindowRowOf(locks.get(id)) !== null).map(({ id }) => id);
+  if (inWindows.length === 0) return new Set();
+  const sentOnce = await tx
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(inArray(deviceCommands.id, inWindows), sql`${deviceCommands.result}->'sentOnce' = 'true'::jsonb`));
+  return new Set(sentOnce.map(({ id }) => id));
 }
 
 /**
@@ -1296,7 +1307,7 @@ export async function partitionClaimable(
   }
 
   // Before the order rule, which must know what really ends here.
-  await holdInstallsWithBusyRow(tx, rows, cancelled, held);
+  const sentOnce = await holdInstallsWithBusyRow(tx, rows, cancelled, held);
 
   // Before the barrier: a command that waits does not go out, so it must not
   // keep a restart waiting.
@@ -1356,18 +1367,18 @@ export async function partitionClaimable(
           .set({ payload: c.narrowedPayload })
           .where(and(eq(deviceCommands.id, c.id), eq(deviceCommands.status, 'pending')));
       }
+      const cancelResult = {
+        status: 'cancelled',
+        reason: c.reason,
+        cancelledBy: 'claim_eligibility',
+        ...(c.detail ? { detail: c.detail } : {}),
+        ...(c.error ? { error: c.error } : {}),
+      };
       const [updated] = await tx
         .update(deviceCommands)
         .set({
-          status: 'cancelled',
+          ...(sentOnce.has(c.id) ? closedAfterSending(cancelResult) : { status: 'cancelled', result: cancelResult }),
           completedAt,
-          result: {
-            status: 'cancelled',
-            reason: c.reason,
-            cancelledBy: 'claim_eligibility',
-            ...(c.detail ? { detail: c.detail } : {}),
-            ...(c.error ? { error: c.error } : {}),
-          },
           ...terminalPayloadErasureSet(),
         })
         // CAS on `pending`: a row that was claimed between the SELECT and here

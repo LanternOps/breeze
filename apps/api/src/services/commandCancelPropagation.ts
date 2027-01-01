@@ -7,6 +7,9 @@ import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { CommandTypes } from './commandTypes';
 import { deploymentIdOfInstall, lockInstallRowsOfCommands } from './softwareInstallRowLock';
+import {
+  closedAfterSending, isPolicyWindowInstall, policyWindowRowOf, rowOfCommandCondition, wasSentOnce,
+} from './softwareDeploymentWaiting';
 import { captureException } from './sentry';
 import { PG_UUID_REGEX } from '../utils/uuid';
 // Type-only: this module stays a leaf at runtime (see the header comment).
@@ -129,6 +132,10 @@ export async function propagateCancelledDeviceCommands(
  * that must end every command and does not sweep again calls this a second time
  * after its commit: the install is read first then, and its row waited for.
  *
+ * An install of a `policy_window` deployment that was sent once and given back is
+ * closed as a server timeout, so that a late answer still counts. It is returned
+ * like the others, and its result row reads as cancelled.
+ *
  * Failure semantics (`isolateFailures`):
  *  - `false` (default inside a caller transaction): a hook failure propagates
  *    and rolls the cancel back, atomic with the caller (single user cancel,
@@ -176,7 +183,7 @@ export async function cancelDeviceCommands(params: {
   // the payload, `returning()` reflects post-update values, and the hooks key on
   // `payload.executionId` / `batchId` / `runId`.
   const before = await executor
-    .select({ id: deviceCommands.id, type: deviceCommands.type, payload: deviceCommands.payload })
+    .select({ id: deviceCommands.id, type: deviceCommands.type, payload: deviceCommands.payload, result: deviceCommands.result })
     .from(deviceCommands)
     .where(params.where)
     .for('update');
@@ -191,16 +198,19 @@ export async function cancelDeviceCommands(params: {
   const beforeById = new Map(before.filter(({ id }) => !busyIds.includes(id)).map((row) => [row.id, row]));
   if (beforeById.size === 0) return [];
 
-  const flipped = await executor
+  const flip = (ids: string[], end: { status: 'cancelled' | 'failed'; result: Record<string, unknown> }) => executor
     .update(deviceCommands)
-    .set({
-      status: 'cancelled',
-      completedAt,
-      result: params.result,
-      ...terminalPayloadErasureSet(),
-    })
-    .where(and(params.where, inArray(deviceCommands.id, [...beforeById.keys()]))!)
+    .set({ ...end, completedAt, ...terminalPayloadErasureSet() })
+    .where(and(params.where, inArray(deviceCommands.id, ids))!)
     .returning({ id: deviceCommands.id, type: deviceCommands.type });
+  const sentOnce = [...beforeById.values()]
+    .filter((row) => wasSentOnce(row.result) && policyWindowRowOf(lateLocks.get(row.id) ?? rowLocks.get(row.id)) !== null)
+    .map(({ id }) => id);
+  const others = [...beforeById.keys()].filter((id) => !sentOnce.includes(id));
+  const flipped = [
+    ...(others.length > 0 ? await flip(others, { status: 'cancelled', result: params.result }) : []),
+    ...(sentOnce.length > 0 ? await flip(sentOnce, closedAfterSending(params.result)) : []),
+  ];
 
   const subjects: DeviceCommandCancelSubject[] = flipped.map((row) => {
     const payload = beforeById.get(row.id)?.payload;
@@ -531,12 +541,11 @@ export async function propagateCancelledDeviceCommand(params: {
   await executor
     .update(deploymentResults)
     .set({ status: 'cancelled', errorMessage, completedAt })
-    .where(
-      and(
-        eq(deploymentResults.deviceCommandId, commandId),
-        eq(deploymentResults.status, 'pending'),
-      ),
-    );
+    .where(rowOfCommandCondition({ id: commandId, type, payload }));
+
+  // An automation never creates a `policy_window` deployment, and nothing may
+  // settle on a second connection beside the start of one.
+  if (await isPolicyWindowInstall(executor, { id: commandId, type, payload })) return;
 
   // An automation action that dispatched this command is waiting on it too, and
   // like the batch counters it is only ever advanced by a terminal event. It

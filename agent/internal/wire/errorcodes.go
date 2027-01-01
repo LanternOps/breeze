@@ -125,6 +125,11 @@ const (
 	// (#11813). Rides only verification results; the API persists it as the
 	// verification's reasonCode.
 	ErrCodeVerificationQueueExpired CommandErrorCode = "verification_queue_expired"
+
+	// ErrCodeWindowPassed: a software_install began nothing, because its
+	// maintenance window was over before the first change on the device. The
+	// server lets the device wait for its next window. Not emitted yet.
+	ErrCodeWindowPassed CommandErrorCode = "window_passed"
 )
 
 // AllCommandErrorCodes lists every code above. It is what the cross-language
@@ -160,4 +165,5 @@ var AllCommandErrorCodes = []CommandErrorCode{
 	ErrCodeNetworkMismatch,
 	ErrCodeNetworkChanged,
 	ErrCodeVerificationQueueExpired,
+	ErrCodeWindowPassed,
 }

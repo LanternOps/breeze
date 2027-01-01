@@ -798,6 +798,10 @@ export const AGENT_COMMAND_ERROR_CODES = [
   // the verification lane past a useful run's budget (#11813). Persisted as
   // the verification's reasonCode (routes/backup/verificationScheduled.ts).
   'verification_queue_expired',
+  // A software_install began nothing: its maintenance window was over before
+  // the first change on the device. The device waits for its next window
+  // (services/softwareDeploymentResult.ts). No agent sends it yet.
+  'window_passed',
 ] as const;
 
 export type AgentCommandErrorCode = (typeof AGENT_COMMAND_ERROR_CODES)[number];

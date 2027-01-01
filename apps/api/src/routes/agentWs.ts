@@ -134,7 +134,8 @@ import { resolvePendingAgentCommand } from '../services/agentCommandAwait';
 import {
   reconcileSoftwareInstallResult,
 } from '../services/softwareDeploymentResult';
-import { deploymentIdOfInstall, lockInstallRowOfCommand } from '../services/softwareInstallRowLock';
+import { deploymentIdOfInstall, lockInstallRowOfCommand, type InstallRowLock } from '../services/softwareInstallRowLock';
+import { policyWindowRowOf } from '../services/softwareDeploymentWaiting';
 import { retryOnTransientLockError } from '../utils/pgErrors';
 import { PG_UUID_REGEX, UUID_REGEX } from '../utils/uuid';
 import { BoundedTtlMap } from '../utils/boundedTtlMap';
@@ -3048,11 +3049,12 @@ async function processCommandResult(
     let finalized: 'stale' | 'queue_ack' | 'recorded';
     // #12502: queue work the handler owes once the finalize transaction commits.
     let afterCommit: CommandResultAfterCommit | undefined;
+    let installRow: InstallRowLock | undefined;
     try {
       const finalize = (): Promise<typeof finalized> => runWithAgentOrgDbAccess('agentWs.commandResult.finalize', orgId, partnerId, async () => {
         // An install's result row before its command, as every path takes them
         // (softwareInstallRowLock.ts).
-        if (deploymentIdOfInstall(finalizedCommand) !== null) await lockInstallRowOfCommand(db, result.commandId);
+        if (deploymentIdOfInstall(finalizedCommand) !== null) installRow = await lockInstallRowOfCommand(db, result.commandId);
         await lockDeviceForAuditApplyResult(finalizedCommand, normalizedResult.status);
         const updatedCommands = await dbWriteExpectingRows(
           'device_commands.ws_result_terminal_cas',
@@ -3134,7 +3136,7 @@ async function processCommandResult(
         // a result reaching both transports — or resubmitted after a
         // rolled-back attempt — is applied once.
         if (finalizedCommand.type === 'software_install') {
-          await reconcileSoftwareInstallResult(finalizedCommand, resolvedDeviceId!, normalizedResult);
+          await reconcileSoftwareInstallResult(finalizedCommand, resolvedDeviceId!, normalizedResult, installRow);
         }
 
         // #14640 W1: a policy uninstall's result settles its compliance row on
@@ -3248,7 +3250,8 @@ async function processCommandResult(
 
     // Derived from the authoritative command state, so it runs only AFTER that
     // state committed. It opens its own system context (automation ledger).
-    await applyCommandAutomationTerminal({
+    // Never for a `policy_window` deployment: no automation creates one.
+    if (!policyWindowRowOf(installRow)) await applyCommandAutomationTerminal({
       commandId: result.commandId,
       result: normalizedResult,
       output: stdout ?? null,

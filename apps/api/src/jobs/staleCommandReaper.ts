@@ -61,7 +61,8 @@ import { lockExpiredMessage } from '../services/deviceLock';
 
 import { resolveBackupBaseLeaseMs } from '../services/backupGcKnobs';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
-import { lockInstallRowOfCommand } from '../services/softwareInstallRowLock';
+import { deploymentIdOfInstall, lockInstallRowOfCommand, type InstallRowLock } from '../services/softwareInstallRowLock';
+import { attemptOf, policyWindowRowOf, returnRowToWaiting, rowOfCommandCondition } from '../services/softwareDeploymentWaiting';
 import {
   batchIdFromPayload,
   finalizeScriptExecutionTerminal,
@@ -311,16 +312,21 @@ export async function propagateTimedOutDeviceCommand(params: {
     }
   }
 
-  // Software deployment results, keyed on the owning command row.
-  await db
-    .update(deploymentResults)
-    .set({ status: 'failed', errorMessage: errorMsg, completedAt })
-    .where(
-      and(
-        eq(deploymentResults.deviceCommandId, commandId),
-        eq(deploymentResults.status, 'pending'),
-      ),
-    );
+  // Software deployment results, keyed on the owning command row. An install that
+  // nobody took goes back to waiting for its next window, in a `policy_window`
+  // deployment. The callers hold the row already, so this lock waits for nobody.
+  const owned = { id: commandId, type: params.commandType ?? CommandTypes.SOFTWARE_INSTALL, payload };
+  const windowRow = (params.endKind === 'deferred' || params.endKind === 'never_handed_over') && deploymentIdOfInstall(owned) !== null
+    ? policyWindowRowOf(await lockInstallRowOfCommand(db, commandId))
+    : null;
+  if (windowRow && windowRow.retryCount === attemptOf(payload)) {
+    await returnRowToWaiting(db, { row: windowRow, commandId, now: completedAt });
+  } else {
+    await db
+      .update(deploymentResults)
+      .set({ status: 'failed', errorMessage: errorMsg, completedAt })
+      .where(rowOfCommandCondition(owned));
+  }
 
   await db
     .update(restoreJobs)
@@ -569,25 +575,26 @@ export async function reapStaleSoftwareInstallCommands(): Promise<number> {
 const INSTALL_LEFT = new Error('install left for the next run');
 
 /**
- * Row, then command, without waiting. False: one of them is held by another
+ * Row, then command, without waiting. Null: one of them is held by another
  * transaction, or the command is no longer as it was read. The savepoint is then
  * undone, which gives the row back: the run goes on and can wait for an
  * automation run, and must not hold the row of an install it leaves.
  */
-async function lockInstallForReap(commandId: string, asObserved: SQL | undefined): Promise<boolean> {
+async function lockInstallForReap(commandId: string, asObserved: SQL | undefined): Promise<InstallRowLock | null> {
   try {
-    await withDbTransaction(async () => {
-      if ((await lockInstallRowOfCommand(db, commandId, { skipLocked: true })).kind === 'busy') throw INSTALL_LEFT;
+    return await withDbTransaction(async () => {
+      const lock = await lockInstallRowOfCommand(db, commandId, { skipLocked: true });
+      if (lock.kind === 'busy') throw INSTALL_LEFT;
       const locked = await db
         .select({ id: deviceCommands.id })
         .from(deviceCommands)
         .where(asObserved)
         .for('update', { skipLocked: true });
       if (locked.length === 0) throw INSTALL_LEFT;
+      return lock;
     });
-    return true;
   } catch (err) {
-    if (err === INSTALL_LEFT) return false;
+    if (err === INSTALL_LEFT) return null;
     throw err;
   }
 }
@@ -879,7 +886,9 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
             sql`${deviceCommands.result} IS NOT DISTINCT FROM ${cmd.pendingResultText ?? null}::jsonb`,
           );
 
-    if (which === 'installs' && !(await lockInstallForReap(cmd.id, observedGuard))) continue;
+    const installRow = which === 'installs' ? await lockInstallForReap(cmd.id, observedGuard) : undefined;
+    if (installRow === null) continue;
+    const inPolicyWindow = policyWindowRowOf(installRow) !== null;
 
     const updated = await db
       .update(deviceCommands)
@@ -895,7 +904,8 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
     if (updated.length === 0) continue;
 
     reaped++;
-    await applyAutomationActionTerminal({
+    // An automation never creates a `policy_window` deployment.
+    if (!inPolicyWindow) await applyAutomationActionTerminal({
       source: 'reaper',
       commandId: updated[0]!.id,
       terminalStatus: 'timed_out',
@@ -910,7 +920,7 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
     }
 
     try {
-      await propagateTimedOutDeviceCommand({
+      const propagate = () => propagateTimedOutDeviceCommand({
         commandId: cmd.id,
         payload: (cmd.payload as Record<string, unknown> | null) ?? null,
         errorMsg,
@@ -921,6 +931,8 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
         commandType: cmd.type,
         deviceId: cmd.deviceId,
       });
+      // A savepoint: a return that fails undoes itself only, and the run goes on.
+      await (inPolicyWindow ? withDbTransaction(propagate) : propagate());
     } catch (error) {
       console.error(`[StaleCommandReaper] Failed to propagate stale command ${cmd.id}:`, error);
       captureException(error instanceof Error ? error : new Error(String(error)));

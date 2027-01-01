@@ -222,6 +222,9 @@ const AGENT_ERROR_CODE_KIND: Record<AgentCommandErrorCode, AgentRefusalKind> = {
   // Rides only backup verification results (#11813), never a file-browser
   // command; a refusal if one ever did.
   verification_queue_expired: ERROR_CODES.AGENT_COMMAND_REJECTED,
+  // Rides only software_install results, never a file-browser command; a
+  // refusal if one ever did.
+  window_passed: ERROR_CODES.AGENT_COMMAND_REJECTED,
 };
 
 function failureForKind(kind: AgentRefusalKind, raw: string): CommandFailure {

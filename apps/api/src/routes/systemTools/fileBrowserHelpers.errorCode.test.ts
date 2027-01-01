@@ -9,11 +9,11 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
   // there is no legacy answer to stay in parity with. They are pinned below.
   // The backup verification code (#11813) likewise rides only verification
   // results, and the network guard codes (#12369) only guarded network
-  // commands; they are pinned with them.
-  type IsolationCode = Extract<AgentCommandErrorCode, `isolation_${string}` | `network_${string}`> | 'verification_queue_expired';
+  // commands; they are pinned with them. So is window_passed (software_install).
+  type IsolationCode = Extract<AgentCommandErrorCode, `isolation_${string}` | `network_${string}`> | 'verification_queue_expired' | 'window_passed';
   type FileOpCode = Exclude<AgentCommandErrorCode, IsolationCode>;
   const isIsolationCode = (code: AgentCommandErrorCode): code is IsolationCode =>
-    code.startsWith('isolation_') || code.startsWith('network_') || code === 'verification_queue_expired';
+    code.startsWith('isolation_') || code.startsWith('network_') || code === 'verification_queue_expired' || code === 'window_passed';
   const FILE_OP_CODES = AGENT_COMMAND_ERROR_CODES.filter((code): code is FileOpCode => !isIsolationCode(code));
   const ISOLATION_CODES = AGENT_COMMAND_ERROR_CODES.filter(isIsolationCode);
 

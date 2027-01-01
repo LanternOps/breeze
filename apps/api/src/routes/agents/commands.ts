@@ -52,7 +52,8 @@ import { withStructuredAgentResult } from '../../services/agentStructuredResult'
 import {
   reconcileSoftwareInstallResult,
 } from '../../services/softwareDeploymentResult';
-import { deploymentIdOfInstall, lockInstallRowOfCommand } from '../../services/softwareInstallRowLock';
+import { deploymentIdOfInstall, lockInstallRowOfCommand, type InstallRowLock } from '../../services/softwareInstallRowLock';
+import { policyWindowRowOf } from '../../services/softwareDeploymentWaiting';
 import { retryOnTransientLockError } from '../../utils/pgErrors';
 
 import {
@@ -579,13 +580,14 @@ commandsRoutes.post(
     let pamAcknowledgement: PamResultAcknowledgement | undefined;
     // #12502, #14401: work a handler owes once the request transaction commits.
     let afterCommit: CommandResultAfterCommit | undefined;
+    let installRow: InstallRowLock | undefined;
 
     let finalized: 'stale' | 'queue_ack' | 'rejected' | 'recorded';
     try {
       const finalize = (): Promise<typeof finalized> => withDbTransaction(async () => {
         // An install's result row before its command, as every path takes them
         // (softwareInstallRowLock.ts).
-        if (deploymentIdOfInstall(command) !== null) await lockInstallRowOfCommand(db, commandId);
+        if (deploymentIdOfInstall(command) !== null) installRow = await lockInstallRowOfCommand(db, commandId);
         // #12714: a failed self_uninstall may be re-delivered below, which
         // reads the devices row under lock. Take that lock BEFORE the CAS,
         // in the order restore uses (devices, then the command row).
@@ -685,7 +687,7 @@ commandsRoutes.post(
         // results a no-op.
         if (command.type === 'software_install') {
           // #5128: shared with the websocket transport so the two cannot drift.
-          await reconcileSoftwareInstallResult(command, deviceId, normalizedData);
+          await reconcileSoftwareInstallResult(command, deviceId, normalizedData, installRow);
         }
 
         if (command.type === 'software_uninstall') {
@@ -889,7 +891,8 @@ commandsRoutes.post(
     // ledger follows it only once it (and its persistence) succeeded. Before
     // the validation-error return so malformed terminal frames cannot strand an
     // automation action after the command itself became terminal.
-    await applyCommandAutomationTerminal({
+    // Never for a `policy_window` deployment: no automation creates one.
+    if (!policyWindowRowOf(installRow)) await applyCommandAutomationTerminal({
       commandId,
       result: normalizedData,
       output: stdout ?? null,
