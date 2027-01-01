@@ -3953,7 +3953,7 @@
       },
       "spend": {
         "title": "En qué se gastó",
-        "scope": "Solo ejecuciones de agentes. El chat de IA y las herramientas de scripts no están en esta cifra.",
+        "scope": "Solo ejecuciones de agentes. Las conversaciones con Breeze AI y las herramientas de scripts no están en esta cifra.",
         "usageLink": "Ver todo el uso de IA",
         "error": "No se pudo cargar el desglose del gasto",
         "empty": "Ningún agente se ejecutó en este período.",

@@ -3953,7 +3953,7 @@
       },
       "spend": {
         "title": "Wofür das Geld ausgegeben wurde",
-        "scope": "Nur Agentenläufe. KI-Chat und die Skript-Werkzeuge sind in diesem Betrag nicht enthalten.",
+        "scope": "Nur Agentenläufe. Unterhaltungen mit Breeze AI und die Skript-Werkzeuge sind in diesem Betrag nicht enthalten.",
         "usageLink": "Gesamte KI-Nutzung ansehen",
         "error": "Die Aufschlüsselung der Ausgaben konnte nicht geladen werden",
         "empty": "In diesem Zeitraum lief kein Agent.",

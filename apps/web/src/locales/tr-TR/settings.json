@@ -3953,7 +3953,7 @@
       },
       "spend": {
         "title": "Harcama nereye gitti",
-        "scope": "Yalnızca ajan çalıştırmaları. Yapay zeka sohbeti ve betik araçları bu tutara dahil değildir.",
+        "scope": "Yalnızca ajan çalıştırmaları. Breeze AI konuşmaları ve betik araçları bu tutara dahil değildir.",
         "usageLink": "Tüm yapay zeka kullanımını gör",
         "error": "Harcama dökümü yüklenemedi",
         "empty": "Bu dönemde hiçbir ajan çalışmadı.",

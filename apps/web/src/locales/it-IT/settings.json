@@ -3953,7 +3953,7 @@
       },
       "spend": {
         "title": "Per cosa è stata sostenuta la spesa",
-        "scope": "Solo esecuzioni di agenti. La chat AI e gli strumenti per gli script non sono inclusi in questa cifra.",
+        "scope": "Solo esecuzioni di agenti. Le conversazioni con Breeze AI e gli strumenti per gli script non sono inclusi in questa cifra.",
         "usageLink": "Vedi tutto l’utilizzo AI",
         "error": "Impossibile caricare la ripartizione della spesa",
         "empty": "Nessun agente è stato eseguito in questo periodo.",

@@ -3953,7 +3953,7 @@
       },
       "spend": {
         "title": "À quoi ont servi les dépenses",
-        "scope": "Exécutions d’agents seulement. Le clavardage IA et les outils de script ne sont pas compris dans ce montant.",
+        "scope": "Exécutions d’agents seulement. Les conversations avec Breeze AI et les outils de script ne sont pas compris dans ce montant.",
         "usageLink": "Voir toute l’utilisation de l’IA",
         "error": "Impossible de charger la répartition des dépenses",
         "empty": "Aucun agent ne s’est exécuté pendant cette période.",
