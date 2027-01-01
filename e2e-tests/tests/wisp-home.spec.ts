@@ -10,7 +10,7 @@ import { skipProductTour } from '../helpers/skipProductTour';
  * redirect to /ai/chat, which works with Wisp off. /wisp itself shows a lock
  * when the server has Wisp off instead of forwarding to the chat.
  *
- * Leg (c) needs BREEZE_WISP_ENABLED on the stack, a partner-scoped signed-in
+ * Leg (c) needs BREEZE_WISP_ENABLED and IS_HOSTED=true on the stack, a partner-scoped signed-in
  * user, a Wisp entitlement and a seeded ACTIVE Wisp grant, so it is opt-in:
  * set E2E_WISP_ENABLED=1 and E2E_WISP_TICKET_SUBJECT to a seeded ticket's subject.
  *
@@ -81,7 +81,12 @@ test.describe('Wisp home (/wisp)', () => {
     await page.getByTestId('wisp-links-add').click();
     await expect(page.getByTestId('wisp-entity-picker')).toBeVisible();
     await page.getByTestId('wisp-picker-search').fill(subject!);
-    await page.locator('[data-testid^="wisp-picker-row-ticket-"]').first().click();
-    await expect(page.getByTestId('wisp-link-chip').first()).toBeVisible();
+    const row = page.locator('[data-testid^="wisp-picker-row-ticket-"]').first();
+    await expect(row).toBeVisible();
+    const ticketId = (await row.getAttribute('data-testid'))!.replace('wisp-picker-row-ticket-', '');
+    await row.click();
+    // The pill of the ticket that was picked, not any pill an earlier run left.
+    await expect(page.getByTestId('wisp-links-group-pinned')
+      .getByTestId(`wisp-link-target-ticket-${ticketId}`)).toBeVisible();
   });
 });
