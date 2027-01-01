@@ -45,6 +45,8 @@ vi.mock('../../services/redis', () => ({
   getRedis: () => ({
     get: vi.fn(async (k: string) => m.store.get(k) ?? null),
     set: vi.fn(async (k: string, v: string) => { m.store.set(k, v); return 'OK'; }),
+    // writeDeferredDevicePolicyCache: key, mark of an invalidation, value.
+    eval: vi.fn(async (_s: string, _n: number, k: string, mark: string, v: string) => { if (m.store.has(mark)) return 0; m.store.set(k, v); return 1; }),
     del: vi.fn(async (...keys: string[]) => keys.filter((k) => m.store.delete(k)).length),
   }),
 }));
