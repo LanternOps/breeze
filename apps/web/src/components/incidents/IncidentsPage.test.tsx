@@ -262,6 +262,38 @@ describe('an old link to the findings', () => {
     expect(moves.replace).toHaveBeenCalledTimes(1);
   });
 
+  it('followed on the open page: only the loading state while the browser moves on, and the rows again on Back', async () => {
+    // The browser keeps this page on screen until the next one is there.
+    moves.replace.mockImplementation(() => {});
+    const row = { ...trackedRow, deviceId: '11111111-1111-4111-8111-111111111111' };
+    const asked = (path: string) => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith(path)).length;
+    fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/devices/options')
+      ? { ok: false, status: 500, json: async () => ({}) }
+      : { ok: true, status: 200, json: async () => ({ data: [row], pagination: { page: 1, limit: 25, total: 40 } }) }));
+    window.history.pushState(null, '', PATH);
+    render(<IncidentsPage />);
+    await screen.findByText('War room');
+    await settled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    const before = { feed: asked('/incidents/feed'), names: asked('/devices/options') };
+    expect(before).toEqual({ feed: 1, names: 1 });
+
+    act(() => { window.location.hash = OLD; });
+    await waitFor(() => expect(moves.replace).toHaveBeenCalled());
+    await settled();
+    expect(screen.queryByText('War room')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(screen.queryByText(/Page 2/)).toBeNull();
+    // It is drawn after a moment, as everywhere.
+    expect(await screen.findByTestId('incidents-loading')).toBeInTheDocument();
+    expect({ feed: asked('/incidents/feed'), names: asked('/devices/options') }).toEqual(before);
+
+    act(() => window.history.back());
+    expect(await screen.findByText('War room')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
   it('the page that the browser brings back as it was left reads the page of its own address', async () => {
     // The browser leaves the old address in place until the next page is there.
     moves.replace.mockImplementation(() => {});

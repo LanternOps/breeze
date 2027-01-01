@@ -19,7 +19,7 @@ beforeEach(() => {
 
 const FEED = '/incidents/feed';
 const feed = (...titles: string[]): Handler => () => answer({
-  data: titles.map((title) => ({ kind: 'finding', source: 'huntress', sourceId: title, title, severity: 'p1', edrStatus: 'open', status: null, deviceId: null, detectedAt: '2026-06-01T00:00:00Z', trackedIncidentId: null, linkOut: null })),
+  data: titles.map((title) => ({ kind: 'tracked', source: 'breeze', sourceId: title, title, severity: 'p1', edrStatus: null, status: 'analyzing', deviceId: null, detectedAt: '2026-06-01T00:00:00Z', trackedIncidentId: title, linkOut: null })),
   pagination: { page: 1, limit: 25, total: titles.length ? 40 : 0 },
 });
 

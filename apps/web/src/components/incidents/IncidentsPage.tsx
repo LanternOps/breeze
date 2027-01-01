@@ -14,7 +14,7 @@ import { usePageHistory } from '@/lib/usePageHistory';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { EmptyState } from '../shared/EmptyState';
-import { ReadRegion } from '../shared/states';
+import { LoadingState, ReadRegion } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { THREATS_PATH } from '../security/threats/findingLinks';
 import { useListPaging } from '../security/useListPaging';
@@ -148,7 +148,8 @@ export default function IncidentsPage() {
     rowsOf: (data: IncidentsAnswer) => data.rows.length,
     pagesOf: ({ pagination }: IncidentsAnswer) => Math.ceil(pagination.total / pagination.limit),
   });
-  const rows = read.data?.rows ?? NO_ROWS;
+  // While the page moves on, the answer of the page before is still there.
+  const rows = (place === 'here' && read.data?.rows) || NO_ROWS;
 
   // The feed does not say which organization a row belongs to, so the names are
   // asked for across every organization the caller can see.
@@ -178,6 +179,9 @@ export default function IncidentsPage() {
         )}
       </div>
 
+      {place !== 'here' ? (
+        <LoadingState layout="rows" label={t('longTail.incidents.IncidentsPage.title')} testId="incidents-loading" />
+      ) : (
       <ReadRegion
         read={read}
         label={t('longTail.incidents.IncidentsPage.title')}
@@ -301,9 +305,10 @@ export default function IncidentsPage() {
           );
         }}
       </ReadRegion>
+      )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
+      {place === 'here' && totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t('longTail.incidents.IncidentsPage.pagination', {
