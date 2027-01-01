@@ -868,7 +868,7 @@ export default function PatchesPage() {
   };
 
   const openRingEditor = (target: string) => {
-    window.location.hash = withRingEditor(target);
+    window.location.hash = withRingEditor(target, window.location.hash);
     seedRouterHistoryState();
   };
 

@@ -40,6 +40,7 @@ vi.mock('@breeze/shared', async (importOriginal) => ({
 }));
 
 import PatchesPage from './PatchesPage';
+import { editButton } from './ringListTestKit';
 import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
@@ -422,7 +423,7 @@ describe('the chosen ring on the way through a job or the ring editor (#14905)',
     }],
     ['the ring editor and Cancel', async () => {
       fireEvent.click(screen.getByTestId('patch-tab-rings'));
-      fireEvent.click(await screen.findByTestId(`ring-edit-${RING}`));
+      fireEvent.click(await editButton(RING));
       await settle();
       fireEvent.click(await screen.findByRole('button', { name: /^cancel$/i }));
     }],

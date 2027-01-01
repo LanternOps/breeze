@@ -324,7 +324,7 @@ export default function EdrProvidersIntegration() {
               canManage={canManage}
               onChanged={() => void load()}
             />
-            <EdrUnlinkedEndpoints connectionId={connection.id} canManage={canManage} />
+            <EdrUnlinkedEndpoints connectionId={connection.id} />
           </div>
         ))
       )}
