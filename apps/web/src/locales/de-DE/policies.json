@@ -974,7 +974,7 @@
         "blockOptOutDescription": "Verhindert, dass Benutzer ihre bekannten Ordner wieder aus OneDrive heraus verschieben.",
         "tenantLabel": "Mandantenzuordnungs-ID",
         "tenantPlaceholder": "Mandanten-GUID (optional, beschränkt KFM auf Ihren Mandanten)",
-        "tenantHint": "Beschränkt KFM auf Konten dieses Mandanten. Leer lassen, um alle zuzulassen.",
+        "tenantHint": "KFM gilt für Konten dieses Mandanten. Bleibt das Feld leer, verwendet der Agent den Mandanten der ersten aktivierten Bibliothek unten. Ohne Mandanten-ID und ohne Bibliothek wird kein Ordner verschoben.",
         "restartTitle": "OneDrive bei Änderungen neu starten",
         "restartDescription": "Startet den OneDrive-Client nach Richtlinienänderungen neu, damit sie sofort wirken.",
         "libraries": "SharePoint-Bibliotheken",
@@ -993,8 +993,11 @@
         "groupName": "Gruppenname",
         "localGroupPlaceholder": "Name der AD- oder lokalen Gruppe",
         "entraGroupPlaceholder": "Anzeigename der Entra-Gruppe",
-        "graphGroupRequired": "Für eine Graph-Gruppe ist eine Gruppen-ID oder ein Gruppenname erforderlich.",
-        "localGroupRequired": "Für eine lokale oder AD-Gruppe ist ein Gruppenname erforderlich."
+        "graphGroupRequired": "Für diese Gruppe fehlt die Objekt-ID der Gruppe aus Entra. Breeze findet eine Gruppe nicht über ihren Namen.",
+        "localGroupRequired": "Für eine lokale oder AD-Gruppe ist ein Gruppenname erforderlich.",
+        "graphGroupIdInvalid": "Das ist keine Objekt-ID. Kopieren Sie die Objekt-ID der Gruppe aus Entra, zum Beispiel {{example}}.",
+        "graphGroupNoEffect": "Ohne Wirkung: Diese Bibliothek wird für niemanden eingebunden, weil die Objekt-ID der Gruppe fehlt oder ungültig ist. Geben Sie die Objekt-ID aus Entra ein.",
+        "graphGroupNameHint": "Eine Notiz für Sie. Mitglieder werden über die Gruppen-ID ermittelt."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Windows-UAC-Aufforderungen zur Rechteerhöhung erfassen",

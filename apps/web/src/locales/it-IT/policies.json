@@ -974,7 +974,7 @@
         "blockOptOutDescription": "Impedisce agli utenti di spostare di nuovo le cartelle note fuori da OneDrive.",
         "tenantLabel": "ID di associazione del tenant",
         "tenantPlaceholder": "GUID del tenant (facoltativo, limita KFM al proprio tenant)",
-        "tenantHint": "Limita KFM agli account di questo tenant. Lasciare vuoto per consentirli tutti.",
+        "tenantHint": "KFM si applica agli account di questo tenant. Se il campo resta vuoto, l’agente usa il tenant della prima raccolta abilitata qui sotto. Senza ID tenant e senza raccolta, nessuna cartella viene spostata.",
         "restartTitle": "Riavvia OneDrive dopo una modifica",
         "restartDescription": "Riavvia il client OneDrive dopo le modifiche al criterio, in modo che abbiano effetto subito.",
         "libraries": "Raccolte di SharePoint",
@@ -993,8 +993,11 @@
         "groupName": "Nome del gruppo",
         "localGroupPlaceholder": "Nome del gruppo locale o AD",
         "entraGroupPlaceholder": "Nome visualizzato del gruppo Entra",
-        "graphGroupRequired": "Un gruppo Graph richiede un ID o un nome di gruppo.",
-        "localGroupRequired": "Un gruppo locale o AD richiede un nome di gruppo."
+        "graphGroupRequired": "Manca l’ID oggetto del gruppo di Entra. Breeze non trova un gruppo dal nome.",
+        "localGroupRequired": "Un gruppo locale o AD richiede un nome di gruppo.",
+        "graphGroupIdInvalid": "Questo non è un ID oggetto. Copiare l’ID oggetto del gruppo da Entra, ad esempio {{example}}.",
+        "graphGroupNoEffect": "Senza effetto: questa raccolta non viene montata per nessuno, perché l’ID oggetto del gruppo manca o non è valido. Inserire l’ID oggetto da Entra.",
+        "graphGroupNameHint": "Una nota per Lei. I membri vengono cercati tramite l’ID gruppo."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Acquisisci prompt di elevazione UAC di Windows",

@@ -974,7 +974,7 @@
         "blockOptOutDescription": "Prevent users from moving their known folders back out of OneDrive.",
         "tenantLabel": "Tenant association ID",
         "tenantPlaceholder": "Tenant GUID (optional — scopes KFM to your tenant)",
-        "tenantHint": "Restricts KFM to accounts in this tenant. Leave blank to allow any.",
+        "tenantHint": "Known Folder Move applies to accounts in this tenant. If you leave it empty, the agent uses the tenant of the first enabled library below. Without a tenant ID and without a library, no folder is moved.",
         "restartTitle": "Restart OneDrive on change",
         "restartDescription": "Restart the OneDrive client after applying policy changes so they take effect immediately.",
         "libraries": "SharePoint libraries",
@@ -993,8 +993,11 @@
         "groupName": "Group name",
         "localGroupPlaceholder": "AD / local group name",
         "entraGroupPlaceholder": "Entra group display name",
-        "graphGroupRequired": "Graph group targeting requires a group ID or group name.",
-        "localGroupRequired": "Local/AD group targeting requires a group name."
+        "graphGroupRequired": "This group needs the object ID of the group from Entra. Breeze does not find a group by its name.",
+        "localGroupRequired": "Local/AD group targeting requires a group name.",
+        "graphGroupIdInvalid": "This is not an object ID. Copy the object ID of the group from Entra, for example {{example}}.",
+        "graphGroupNoEffect": "Without effect: this library is mounted for nobody, because the object ID of the group is missing or not valid. Enter the object ID from Entra.",
+        "graphGroupNameHint": "A note for you. Members are looked up by the group ID."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Capture Windows UAC elevation prompts",

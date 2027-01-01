@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { Cloud, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
@@ -35,6 +35,11 @@ type LibraryMapping = {
   groupName?: string | null;
   hiveScope: 'hkcu' | 'hklm';
   enabled: boolean;
+  /**
+   * Client-only: this Entra group came from the server without a usable ID, and
+   * nobody has edited it since. The API took a name alone, so such rows exist.
+   */
+  storedWithoutEffect?: boolean;
 };
 
 type OneDriveHelperSettings = {
@@ -63,11 +68,20 @@ const defaults: OneDriveHelperSettings = {
 
 const TARGETING_MODES: TargetingMode[] = ['everyone', 'graph_group', 'local_ad_group'];
 
-// Mirrors the server-side zod superRefine on onedriveLibraryMappingSchema so an
-// invalid targeting row blocks Save client-side instead of eating a 400.
+// The server finds an Entra group by its object ID only, with or without braces
+// and in any letter case (normalizeGuid, apps/api/src/routes/agents/helpers.ts).
+const GROUP_ID = /^\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?$/i;
+const GROUP_ID_EXAMPLE = '1b2c3d4e-0000-4000-8000-5f6a7b8c9d0e';
+const mountsForNobody = (lib: Pick<LibraryMapping, 'targetingMode' | 'groupId'>): boolean =>
+  lib.targetingMode === 'graph_group' && !GROUP_ID.test(lib.groupId?.trim() ?? '');
+
+// What blocks Save. Stricter than the server's onedriveLibraryMappingSchema,
+// which takes a group name alone although such a library is mounted for nobody.
 function libraryError(lib: LibraryMapping): string | null {
-  if (lib.targetingMode === 'graph_group' && !lib.groupId?.trim() && !lib.groupName?.trim()) {
-    return i18n.t('policies:configurationPolicies.featureTabs.oneDriveHelperTab.graphGroupRequired');
+  if (mountsForNobody(lib) && !lib.storedWithoutEffect) {
+    return lib.groupId?.trim()
+      ? i18n.t('policies:configurationPolicies.featureTabs.oneDriveHelperTab.graphGroupIdInvalid', { example: GROUP_ID_EXAMPLE })
+      : i18n.t('policies:configurationPolicies.featureTabs.oneDriveHelperTab.graphGroupRequired');
   }
   if (lib.targetingMode === 'local_ad_group' && !lib.groupName?.trim()) {
     return i18n.t('policies:configurationPolicies.featureTabs.oneDriveHelperTab.localGroupRequired');
@@ -100,7 +114,12 @@ function mergeSettings(base: OneDriveHelperSettings, stored?: Partial<OneDriveHe
   merged.kfmFolders = Array.isArray(merged.kfmFolders)
     ? merged.kfmFolders.filter((f): f is KfmFolder => (KFM_FOLDERS as string[]).includes(f))
     : [...base.kfmFolders];
-  merged.libraries = Array.isArray(merged.libraries) ? merged.libraries.map(normalizeLibrary) : [];
+  merged.libraries = Array.isArray(stored?.libraries)
+    ? stored.libraries.map((raw) => {
+        const lib = normalizeLibrary(raw);
+        return { ...lib, storedWithoutEffect: mountsForNobody(lib) };
+      })
+    : base.libraries;
   return merged;
 }
 
@@ -117,6 +136,7 @@ function siteHint(siteUrl?: string | null): string | null {
 
 export default function OneDriveHelperTab({ policyId, existingLink, onLinkChanged, parentLink, orgId }: FeatureTabProps) {
   const { t } = useTranslation('policies');
+  const ids = useId();
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
   const change = useChangeForPolicy(isInherited);
@@ -148,7 +168,11 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
   const updateLibrary = (index: number, patch: Partial<LibraryMapping>) =>
     setSettings((prev) => ({
       ...prev,
-      libraries: prev.libraries.map((lib, i) => (i === index ? { ...lib, ...patch } : lib)),
+      libraries: prev.libraries.map((lib, i) => {
+        if (i !== index) return lib;
+        const groupEdited = 'targetingMode' in patch || 'groupId' in patch || 'groupName' in patch;
+        return { ...lib, ...patch, storedWithoutEffect: lib.storedWithoutEffect && !groupEdited };
+      }),
     }));
 
   const removeLibrary = (index: number) =>
@@ -306,8 +330,10 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
               </label>
 
               <div>
-                <label className="text-sm font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantLabel')}</label>
+                <label htmlFor={`${ids}-tenant`} className="text-sm font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantLabel')}</label>
                 <input
+                  id={`${ids}-tenant`}
+                  aria-describedby={`${ids}-tenant-hint`}
                   type="text"
                   data-testid="onedrive-tenant-association"
                   value={settings.tenantAssociationId ?? ''}
@@ -315,7 +341,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
                   placeholder={t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantPlaceholder')}
                   className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
-                <p className="mt-1 text-xs text-muted-foreground">{t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantHint')}</p>
+                <p id={`${ids}-tenant-hint`} className="mt-1 text-xs text-muted-foreground">{t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantHint')}</p>
               </div>
             </div>
           )}
@@ -362,6 +388,9 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
             {settings.libraries.map((lib, idx) => {
               const rowError = libraryError(lib);
               const hint = siteHint(lib.siteUrl);
+              const byId = lib.targetingMode === 'graph_group';
+              const rowId = `${ids}-${lib.rowKey}`;
+              const problem = rowError || lib.storedWithoutEffect ? `${rowId}-problem` : undefined;
               return (
                 <div
                   key={lib.rowKey}
@@ -415,8 +444,11 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
 
                     {lib.targetingMode === 'graph_group' && (
                       <div>
-                        <label className="text-xs font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.groupId')}</label>
+                        <label htmlFor={`${rowId}-group-id`} className="text-xs font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.groupId')}</label>
                         <input
+                          id={`${rowId}-group-id`}
+                          aria-invalid={rowError ? true : undefined}
+                          aria-describedby={problem}
                           type="text"
                           data-testid={`onedrive-lib-groupid-${idx}`}
                           value={lib.groupId ?? ''}
@@ -429,8 +461,11 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
 
                     {(lib.targetingMode === 'graph_group' || lib.targetingMode === 'local_ad_group') && (
                       <div>
-                        <label className="text-xs font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.groupName')}</label>
+                        <label htmlFor={`${rowId}-group-name`} className="text-xs font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.groupName')}</label>
                         <input
+                          id={`${rowId}-group-name`}
+                          aria-invalid={rowError && !byId ? true : undefined}
+                          aria-describedby={byId ? `${rowId}-group-name-hint` : problem}
                           type="text"
                           data-testid={`onedrive-lib-groupname-${idx}`}
                           value={lib.groupName ?? ''}
@@ -440,11 +475,21 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
                             : t('configurationPolicies.featureTabs.oneDriveHelperTab.entraGroupPlaceholder')}
                           className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         />
+                        {byId && (
+                          <p id={`${rowId}-group-name-hint`} className="mt-1 text-xs text-muted-foreground">
+                            {t('configurationPolicies.featureTabs.oneDriveHelperTab.graphGroupNameHint')}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
 
-                  {rowError && <p className="text-xs text-destructive">{rowError}</p>}
+                  {rowError && <p id={problem} className="text-xs text-destructive">{rowError}</p>}
+                  {!rowError && lib.storedWithoutEffect && (
+                    <p id={problem} data-testid={`onedrive-lib-no-effect-${idx}`} className="text-xs text-warning-ink">
+                      {t('configurationPolicies.featureTabs.oneDriveHelperTab.graphGroupNoEffect')}
+                    </p>
+                  )}
                 </div>
               );
             })}

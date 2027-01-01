@@ -974,7 +974,7 @@
         "blockOptOutDescription": "Empêche les utilisateurs de ressortir leurs dossiers connus de OneDrive.",
         "tenantLabel": "Identifiant d’association du locataire",
         "tenantPlaceholder": "GUID du locataire (facultatif, limite KFM à votre locataire)",
-        "tenantHint": "Limite KFM aux comptes de ce locataire. Laissez vide pour tous les autoriser.",
+        "tenantHint": "KFM s’applique aux comptes de ce locataire. Si le champ reste vide, l’agent utilise le locataire de la première bibliothèque activée ci-dessous. Sans ID de locataire ni bibliothèque, aucun dossier n’est déplacé.",
         "restartTitle": "Redémarrer OneDrive après un changement",
         "restartDescription": "Redémarre le client OneDrive après l’application des changements de la politique pour qu’ils prennent effet immédiatement.",
         "libraries": "Bibliothèques SharePoint",
@@ -993,8 +993,11 @@
         "groupName": "Nom du groupe",
         "localGroupPlaceholder": "Nom du groupe local ou AD",
         "entraGroupPlaceholder": "Nom d’affichage du groupe Entra",
-        "graphGroupRequired": "Un groupe Graph requiert un identifiant ou un nom de groupe.",
-        "localGroupRequired": "Un groupe local ou AD requiert un nom de groupe."
+        "graphGroupRequired": "Il manque l’identifiant d’objet du groupe Entra. Breeze ne trouve pas un groupe par son nom.",
+        "localGroupRequired": "Un groupe local ou AD requiert un nom de groupe.",
+        "graphGroupIdInvalid": "Ce n’est pas un identifiant d’objet. Copiez l’identifiant d’objet du groupe depuis Entra, par exemple {{example}}.",
+        "graphGroupNoEffect": "Sans effet : cette bibliothèque n’est montée pour personne, car l’identifiant d’objet du groupe est absent ou non valide. Saisissez l’identifiant d’objet depuis Entra.",
+        "graphGroupNameHint": "Une note pour vous. Les membres sont recherchés par l’identifiant du groupe."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Capture Windows Prompts d’élévation UAC",

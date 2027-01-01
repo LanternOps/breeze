@@ -974,7 +974,7 @@
         "blockOptOutDescription": "Impide que los usuarios vuelvan a sacar sus carpetas conocidas de OneDrive.",
         "tenantLabel": "ID de asociación del inquilino",
         "tenantPlaceholder": "GUID del inquilino (opcional, limita KFM a su inquilino)",
-        "tenantHint": "Limita KFM a las cuentas de este inquilino. Déjelo en blanco para permitir cualquiera.",
+        "tenantHint": "KFM se aplica a las cuentas de este inquilino. Si lo deja vacío, el agente usa el inquilino de la primera biblioteca habilitada más abajo. Sin ID de inquilino y sin biblioteca, no se mueve ninguna carpeta.",
         "restartTitle": "Reiniciar OneDrive al cambiar",
         "restartDescription": "Reinicia el cliente de OneDrive después de aplicar cambios de la política para que surtan efecto de inmediato.",
         "libraries": "Bibliotecas de SharePoint",
@@ -993,8 +993,11 @@
         "groupName": "Nombre del grupo",
         "localGroupPlaceholder": "Nombre del grupo local o de AD",
         "entraGroupPlaceholder": "Nombre para mostrar del grupo de Entra",
-        "graphGroupRequired": "Un grupo de Graph requiere un ID o un nombre de grupo.",
-        "localGroupRequired": "Un grupo local o de AD requiere un nombre de grupo."
+        "graphGroupRequired": "Falta el ID de objeto del grupo de Entra. Breeze no encuentra un grupo por su nombre.",
+        "localGroupRequired": "Un grupo local o de AD requiere un nombre de grupo.",
+        "graphGroupIdInvalid": "Esto no es un ID de objeto. Copie el ID de objeto del grupo desde Entra, por ejemplo {{example}}.",
+        "graphGroupNoEffect": "Sin efecto: esta biblioteca no se monta para nadie, porque el ID de objeto del grupo falta o no es válido. Introduzca el ID de objeto de Entra.",
+        "graphGroupNameHint": "Una nota para usted. Los miembros se buscan por el ID del grupo."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Capture indicaciones de elevación Windows UAC",

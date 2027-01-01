@@ -974,7 +974,7 @@
         "blockOptOutDescription": "Kullanıcıların bilinen klasörlerini OneDrive’dan geri çıkarmasını engeller.",
         "tenantLabel": "Kiracı ilişkilendirme kimliği",
         "tenantPlaceholder": "Kiracı GUID’si (isteğe bağlı, KFM’yi kiracınızla sınırlar)",
-        "tenantHint": "KFM’yi bu kiracıdaki hesaplarla sınırlar. Tümüne izin vermek için boş bırakın.",
+        "tenantHint": "KFM bu kiracıdaki hesaplara uygulanır. Boş bırakırsanız aracı, aşağıdaki etkin ilk kitaplığın kiracısını kullanır. Kiracı kimliği ve kitaplık yoksa hiçbir klasör taşınmaz.",
         "restartTitle": "Değişiklikte OneDrive’ı yeniden başlat",
         "restartDescription": "Politika değişiklikleri uygulandıktan sonra hemen geçerli olmaları için OneDrive istemcisini yeniden başlatır.",
         "libraries": "SharePoint kitaplıkları",
@@ -993,8 +993,11 @@
         "groupName": "Grup adı",
         "localGroupPlaceholder": "AD / yerel grup adı",
         "entraGroupPlaceholder": "Entra grubunun görünen adı",
-        "graphGroupRequired": "Graph grubu hedefleme için grup kimliği veya grup adı gerekir.",
-        "localGroupRequired": "Yerel/AD grubu hedefleme için grup adı gerekir."
+        "graphGroupRequired": "Entra’daki grubun nesne kimliği eksik. Breeze bir grubu adıyla bulmaz.",
+        "localGroupRequired": "Yerel/AD grubu hedefleme için grup adı gerekir.",
+        "graphGroupIdInvalid": "Bu bir nesne kimliği değil. Grubun nesne kimliğini Entra’dan kopyalayın, örneğin {{example}}.",
+        "graphGroupNoEffect": "Etkisi yok: Grubun nesne kimliği eksik ya da geçersiz olduğu için bu kitaplık hiç kimse için bağlanmaz. Entra’daki nesne kimliğini girin.",
+        "graphGroupNameHint": "Sizin için bir not. Üyeler grup kimliğiyle aranır."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Windows UAC yükseltme istemlerini yakalayın",
