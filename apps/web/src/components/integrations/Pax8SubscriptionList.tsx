@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import type { FilterFieldDefinition } from "@breeze/shared";
@@ -42,6 +43,13 @@ const SERVER_SORTS: readonly string[] = ["product", "company", "quantity", "stat
 const FILTER_VALUES = { mapping: ["unmapped"] };
 const UNMAPPED = { field: "mapping", operator: "equals" as const, value: "unmapped" };
 const nameOf = (sub: Pax8Subscription) => sub.productName ?? sub.productId ?? sub.pax8SubscriptionId;
+
+export function pax8SubscriptionFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: "mapping", label: t("pax8Integration.mapping"), category: "pax8Subscription", categoryLabel: t("pax8Integration.subscriptions"),
+    type: "enum", operators: ["equals"], enumValues: [...FILTER_VALUES.mapping], enumLabels: { unmapped: t("pax8Integration.unmapped") },
+  }];
+}
 
 interface SubscriptionPage {
   rows: Pax8Subscription[];
@@ -115,10 +123,7 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
     },
   }), [supports]);
 
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: "mapping", label: t("pax8Integration.mapping"), category: "pax8Subscription", categoryLabel: t("pax8Integration.subscriptions"),
-    type: "enum", operators: ["equals"], enumValues: FILTER_VALUES.mapping, enumLabels: { unmapped: t("pax8Integration.unmapped") },
-  }], [t]);
+  const fields = useMemo(() => pax8SubscriptionFilterFields(t), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => [{ id: "unmapped", label: t("pax8Integration.unmapped"), condition: UNMAPPED }], [t]);
   const sortedBy = (key: string) => (sorts ? key : undefined);
 
