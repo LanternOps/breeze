@@ -56,36 +56,34 @@ const BLOCKS: Record<string, () => HTMLElement | null> = {
   edrPanel: () => screen.queryByTestId('device-edr-panel'),
   isolate: () => screen.queryByTestId('edr-isolate-btn'),
   release: () => screen.queryByTestId('edr-unisolate-btn'),
-  s1Threats: heading('SentinelOne Threats'),
-  huntressIncidents: heading('Huntress Incidents'),
   agentCoverage: () => screen.queryByTestId('device-security-agent-coverage'),
   endpointCards: () => screen.queryByTestId('device-edr-endpoint-e1'),
   actionHistory: () => screen.queryByTestId('edr-action-history'),
   fullScan: () => screen.queryByRole('button', { name: 'Run full scan' }),
   quickScan: () => screen.queryByRole('button', { name: 'Quick scan' }),
-  breezeThreats: heading('Recent Threats'),
+  threatList: () => screen.queryByTestId('device-findings'),
   scanHistory: heading('Recent Scans'),
 };
 
-const ALWAYS = ['status', 'recoveryKeys', 'tpmKey'];
-const EDR = ['edrPanel', 'isolate', 'release', 's1Threats', 'huntressIncidents', 'agentCoverage', 'endpointCards', 'actionHistory'];
-const AV = ['fullScan', 'quickScan', 'breezeThreats', 'scanHistory'];
+const ALWAYS = ['status', 'recoveryKeys', 'tpmKey', 'threatList'];
+const EDR = ['edrPanel', 'isolate', 'release', 'agentCoverage', 'endpointCards', 'actionHistory'];
+const AV = ['fullScan', 'quickScan', 'scanHistory'];
 
 const ALWAYS_READS = [
   `GET /security/status/${DEVICE}`,
   `GET /security/encryption/devices/${DEVICE}/recovery-keys`,
   `GET /devices/${DEVICE}/tpm-baseline`,
+  `GET /security/findings?state=open%2Cin_progress&orgId=${ORG}&deviceId=${DEVICE}&sort=severity&dir=desc&page=1&limit=50`,
+  // The name on the list's chip.
+  `GET /devices/options?limit=1&orgId=${ORG}&includeIds=${DEVICE}`,
 ];
 const EDR_READS = [
   `GET /s1/device-status?orgId=${ORG}&deviceId=${DEVICE}`,
   `GET /edr/security-agents/coverage?orgId=${ORG}&deviceId=${DEVICE}&limit=50`,
   `GET /edr/endpoints?orgId=${ORG}&deviceId=${DEVICE}&state=linked`,
   `GET /edr/actions?deviceId=${DEVICE}&limit=10`,
-  `GET /s1/threats?limit=50&orgId=${ORG}&deviceId=${DEVICE}`,
-  `GET /huntress/incidents?limit=50&orgId=${ORG}&deviceId=${DEVICE}`,
-  `GET /edr/detections?orgId=${ORG}&deviceId=${DEVICE}&status=open&limit=50`,
 ];
-const AV_READS = [`GET /security/threats/${DEVICE}?limit=10`, `GET /security/scans/${DEVICE}?limit=10`];
+const AV_READS = [`GET /security/scans/${DEVICE}?limit=10`];
 
 const settle = async () => {
   let seen = -1;
