@@ -13,6 +13,7 @@
  */
 import './setup';
 import { asc, eq } from 'drizzle-orm';
+import { PostgresJsSession } from 'drizzle-orm/postgres-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../services/s3Storage', async (importOriginal) => ({
@@ -27,7 +28,7 @@ vi.mock('../../services/edrInstallerResolver', async (importOriginal) => ({
 
 import { withSystemDbAccessContext } from '../../db';
 import {
-  deploymentResults, deviceCommands, devices, maintenanceWindows, softwareCatalog, softwareDeployments,
+  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deploymentResults, deviceCommands, devices, maintenanceWindows, softwareCatalog, softwareDeployments,
   softwareInstallMethods, softwareVersions,
 } from '../../db/schema';
 import { resetDueCursorForTests, runSoftwareDeploymentSchedulerTick } from '../../jobs/softwareDeploymentScheduler';
@@ -241,6 +242,49 @@ describe('what a software deployment sends today', () => {
           deviceCommandId: commands[i]!.id, status: 'pending', errorMessage: null, completedAt: null, dispatchedAt: null, windowNextCheckAt: null,
         }));
         if (result) expect(result).toEqual({ status: 'pending', dispatchedDeviceIds: expect.arrayContaining(deviceIds), deviceResults: [] });
+      });
+    }
+  }
+});
+
+describe('the order of the writes for one device today', () => {
+  const WITH_COMMAND = [
+    'insert device_restore_point_attempts', 'insert device_commands', 'update deployment_results', 'update device_restore_point_attempts',
+  ];
+  const CREATED = ['insert software_deployments', 'insert deployment_results'];
+  for (const pkg of [PACKAGES[0]!, PACKAGES[5]!]) {
+    for (const [schedule, writes] of [
+      ['immediate', [...CREATED, 'update software_deployments', ...WITH_COMMAND]],
+      ['scheduled', [...CREATED, 'update software_deployments', ...WITH_COMMAND]],
+      // The attempt was raised by the caller; the fan-out marks nothing on the deployment.
+      ['a retry', [...CREATED, ...WITH_COMMAND]],
+    ] as const) {
+      runDb(`${pkg.name}: ${schedule}`, async () => {
+        deviceIds = deviceIds.slice(0, 1);
+        const pg = getTestDb();
+        const [policy] = await pg.insert(configurationPolicies).values({ orgId, name: 'System Protection', status: 'active' }).returning();
+        await pg.insert(configPolicyFeatureLinks).values({
+          configPolicyId: policy!.id, featureType: 'system_protection',
+          inlineSettings: { beforePatching: true, beforeScripts: true, beforeSoftwareInstall: true, labelPrefix: 'Breeze' },
+        });
+        await pg.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'organization', targetId: orgId, priority: 0 });
+        const seeded = await seedPackage(pkg);
+
+        // Every statement of every connection of this process passes here just before it is sent.
+        const seen: string[] = [];
+        const original = PostgresJsSession.prototype.prepareQuery;
+        vi.spyOn(PostgresJsSession.prototype, 'prepareQuery').mockImplementation(function (this: unknown, ...args: unknown[]) {
+          const write = /^\s*(insert into|update|delete from) "(\w+)"/i.exec((args[0] as { sql: string }).sql);
+          // The audit entry is written beside the others, at no fixed moment.
+          if (write && write[2] !== 'audit_logs') seen.push(`${write[1]!.split(' ')[0]!.toLowerCase()} ${write[2]}`);
+          return (original as (...given: unknown[]) => unknown).apply(this, args) as never;
+        });
+        try {
+          await SCHEDULES[schedule]!(pkg, seeded);
+        } finally {
+          vi.restoreAllMocks();
+        }
+        expect(seen).toEqual(writes);
       });
     }
   }

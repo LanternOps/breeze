@@ -57,6 +57,17 @@ vi.mock('../../services/softwareDownloadPolicy', async (importOriginal) => {
     },
   };
 });
+/** The last step of the dispatch before it calls the queue. */
+vi.mock('../../services/restartBitLocker', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/restartBitLocker')>();
+  return {
+    ...actual,
+    decideRestartBitLocker: async (...args: Parameters<typeof actual.decideRestartBitLocker>) => {
+      await hooks.after?.('the checks of the dispatch', args[0].id);
+      return actual.decideRestartBitLocker(...args);
+    },
+  };
+});
 const storage = vi.hoisted(() => ({ fault: undefined as Error | undefined }));
 vi.mock('../../services/s3Storage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/s3Storage')>()),
@@ -69,7 +80,7 @@ vi.mock('../../services/s3Storage', async (importOriginal) => ({
 
 import { db, withSystemDbAccessContext } from '../../db';
 import {
-  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deploymentResults, deviceCommands, devices, organizations,
+  auditLogs, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deploymentResults, deviceCommands, devices, organizations,
 } from '../../db/schema';
 import { deviceRestorePointAttempts } from '../../db/schema/deviceRestorePointAttempts';
 import {
@@ -315,6 +326,48 @@ describe('a refusal is written, and the caller is told', () => {
     });
   }
 
+  for (const method of METHOD_NAMES) {
+    runDb(`when every device is refused the call has failed (${method})`, async () => {
+      const deployment = await waiting(2);
+      await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.orgId, org.orgId));
+      const given = input(method, deployment);
+      const result = await fanOut(given);
+      expect(result).toMatchObject({
+        status: 'failed', message: 'Every target device was refused (see each device)', dispatchedDeviceIds: [],
+        deviceFailures: deployment.ids.map((deviceId) => ({ deviceId, kind: 'refusal' })),
+      });
+      expect(result).not.toHaveProperty('deliver');
+      // Without the field the status stays as it is today.
+      const again = await waiting(1);
+      await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, again.ids[0]!));
+      const { onDeviceError: _absent, ...today } = input(method, again);
+      expect((await fanOut(today)).status).toBe('pending');
+    });
+
+    runDb(`with an error among the refusals the call is still pending (${method})`, async () => {
+      const deployment = await waiting(2);
+      await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, deployment.ids[0]!));
+      hooks.after = async (at, deviceId) => { if (at === 'the command' && deviceId === deployment.ids[1]) await failInDatabase(); };
+      expect(await fanOut(input(method, deployment))).toMatchObject({ status: 'pending', dispatchedDeviceIds: [] });
+    });
+
+    runDb(`the queue itself refuses a tenant that became inactive after the checks of the dispatch (${method})`, async () => {
+      const deployment = await waiting(1);
+      hooks.after = async (at) => {
+        if (at === 'the checks of the dispatch') {
+          await getTestDb().update(organizations).set({ status: 'suspended' }).where(eq(organizations.id, org.orgId));
+        }
+      };
+      const result = await fanOut(input(method, deployment));
+      expect(result.deviceFailures).toEqual([{ deviceId: deployment.ids[0], kind: 'refusal' }]);
+      // The text of the queue, not the one of the dispatch, which names the device.
+      expect(await rowOf(deployment.rows[0]!.resultId)).toMatchObject({
+        status: 'failed', errorMessage: new TenantInactiveCommandRefusedError('', 'software_install').message,
+      });
+      await expectNothingQueued(deployment.ids[0]!);
+    });
+  }
+
   // The queue asks the rules again and throws; the answer can have changed since the seam asked.
   for (const [name, refuse] of [
     ['a tenant that is not active', (id: string) => new TenantInactiveCommandRefusedError(id, 'software_install')],
@@ -405,6 +458,81 @@ describe('a refusal is written, and the caller is told', () => {
   });
 });
 
+// ── Every device by itself, also before the loop ────────────────────────────
+
+describe('a refusal counts only when its row was written', () => {
+  const moveAway = async (deviceId: string) => {
+    const { second: other } = await seedWindowOrganizations();
+    await getTestDb().update(devices).set({ orgId: other.orgId, siteId: other.siteIds[0] }).where(eq(devices.id, deviceId));
+  };
+  const retire = async (deviceId: string) => {
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, deviceId));
+  };
+  const otherSystem = async (deviceId: string) => {
+    await getTestDb().update(devices).set({ osType: 'macos' }).where(eq(devices.id, deviceId));
+  };
+  const SCRIPT = { versionRecord: { ...METHODS.installer.versionRecord, installScriptsEnabled: true, postInstallScript: 'exit 0', supportedOs: ['windows'] } };
+  const VARIABLE = { versionRecord: { ...METHODS.installer.versionRecord, silentInstallArgs: '/K={{device.customField.key}}' } };
+  type Change = Partial<BuildAndDispatchSoftwareInstallsInput>;
+  // Each way to refuse one device; the second device of the call is healthy.
+  const WAYS: Array<[string, MethodName, (deviceId: string) => Promise<void>, Change]> = [
+    ['a device that moved', 'package manager', moveAway, {}],
+    ['a device that moved', 'installer', moveAway, {}],
+    ['a device out of service', 'package manager', retire, {}],
+    ['a device out of service', 'installer', retire, {}],
+    ['another system', 'package manager', otherSystem, {}],
+    ['a script for another system', 'installer', otherSystem, SCRIPT],
+    ['a variable without a value', 'installer', async () => {}, VARIABLE],
+    ['the download policy', 'installer', async (deviceId) => {
+      await getTestDb().update(devices).set({ outboundNetworkPolicyVersion: 0 }).where(eq(devices.id, deviceId));
+    }, {}],
+  ];
+
+  for (const [name, method, refuse, change] of WAYS) {
+    async function start() {
+      vi.stubEnv('MANAGED_SOFTWARE_POLICY_MODE', 'enforce');
+      const deployment = await waiting(2);
+      await getTestDb().update(devices).set({ outboundNetworkPolicyVersion: 1 }).where(eq(devices.orgId, org.orgId));
+      await getTestDb().update(devices).set({ customFields: { key: 'value' } }).where(eq(devices.id, deployment.ids[1]!));
+      await refuse(deployment.ids[0]!);
+      const given = { ...input(method, deployment), ...change, deploymentResultIdsByDevice: new Map(deployment.rows.map((row) => [row.deviceId, row.resultId])) };
+      return { deployment, given };
+    }
+    const expectOnlyTheSecond = async (deployment: Deployment, given: BuildAndDispatchSoftwareInstallsInput, result: Awaited<ReturnType<typeof fanOut>>) => {
+      expect(result).toMatchObject({ status: 'pending', dispatchedDeviceIds: [deployment.ids[1]], deviceFailures: [{ deviceId: deployment.ids[0], kind: 'error' }] });
+      expect(result.deviceResults.map((row) => row.deviceId)).toEqual([deployment.ids[1]]);
+      await expectNothingQueued(deployment.ids[0]!);
+      await expectQueued(deployment, 1, given);
+    };
+
+    runDb(`a row that is gone: ${name} (${method})`, async () => {
+      const { deployment, given } = await start();
+      await getTestDb().delete(deploymentResults).where(eq(deploymentResults.id, deployment.rows[0]!.resultId));
+      await expectOnlyTheSecond(deployment, given, await fanOut(given));
+    });
+
+    runDb(`a row that another connection holds: ${name} (${method})`, async () => {
+      const { deployment, given } = await start();
+      const before = await rowOf(deployment.rows[0]!.resultId);
+      await expectOnlyTheSecond(deployment, given, await whileRowIsHeld(deployment.rows[0]!.resultId, given));
+      expect(await rowOf(deployment.rows[0]!.resultId)).toEqual(before);
+    });
+  }
+});
+
+/** The fan-out while another connection holds one row, for which it waits only a moment. */
+async function whileRowIsHeld(resultId: string, given: BuildAndDispatchSoftwareInstallsInput) {
+  let result!: Awaited<ReturnType<typeof fanOut>>;
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SELECT id FROM deployment_results WHERE id = ${resultId}::uuid FOR UPDATE`);
+    result = await withSystemDbAccessContext(async () => {
+      await db.execute(sql`SELECT set_config('lock_timeout', '200ms', true)`);
+      return buildAndDispatchSoftwareInstalls(given);
+    });
+  });
+  return result;
+}
+
 // ── Only the devices of the call ────────────────────────────────────────────
 
 describe('a failure before the loop leaves the other devices of the deployment alone', () => {
@@ -422,6 +550,27 @@ describe('a failure before the loop leaves the other devices of the deployment a
       expect(result).toMatchObject({ status: 'failed', deviceFailures: [{ deviceId: part[0], kind: 'refusal' }] });
       expect(await rowOf(deployment.rows[0]!.resultId)).toMatchObject({ status: 'failed', errorMessage: expect.stringContaining('No installer available') });
       expect(await Promise.all(deployment.rows.slice(1).map((row) => rowOf(row.resultId)))).toEqual(before);
+    });
+  }
+
+  for (const [name, change] of [
+    ['no installer', NO_FILE],
+    ['an EDR package that has no installer', { catalogItem: { name: 'window fixture', integrationProvider: 'not-a-provider' } }],
+  ] as const) {
+    runDb(`${name}: a row that cannot be written is an error, and the others are written`, async () => {
+      const deployment = await waiting(3);
+      const given = { ...input('installer', deployment), ...change };
+      await getTestDb().delete(deploymentResults).where(eq(deploymentResults.id, deployment.rows[0]!.resultId));
+      const before = await rowOf(deployment.rows[1]!.resultId);
+      const result = await whileRowIsHeld(deployment.rows[1]!.resultId, given);
+      expect(result).toEqual({
+        status: 'pending', dispatchedDeviceIds: [], deviceResults: [],
+        deviceFailures: [
+          { deviceId: deployment.ids[0], kind: 'error' }, { deviceId: deployment.ids[1], kind: 'error' }, { deviceId: deployment.ids[2], kind: 'refusal' },
+        ],
+      });
+      expect(await rowOf(deployment.rows[1]!.resultId)).toEqual(before);
+      expect((await rowOf(deployment.rows[2]!.resultId)).status).toBe('failed');
     });
   }
 
@@ -483,6 +632,18 @@ describe('the transaction of the caller', () => {
       await expectQueued(deployment, 0, given);
       await expectQueued(deployment, 1, given);
     }, 15_000);
+
+    runDb(`a device that came back leaves no audit entry, the others one each (${method})`, async () => {
+      const deployment = await waiting(3);
+      hooks.after = async (at, deviceId) => { if (at === 'the command' && deviceId === deployment.ids[1]) await failInDatabase(); };
+      await fanOut(input(method, deployment));
+      const audited = async () => (await getTestDb().select().from(auditLogs).where(eq(auditLogs.action, 'agent.command.software_install')))
+        .map((entry) => entry.resourceId).sort();
+      const wanted = [deployment.ids[0], deployment.ids[2]].sort();
+      await expect.poll(async () => (await audited()).filter((id) => wanted.includes(id!)).length, { timeout: 5_000 }).toBe(2);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await audited()).toEqual(wanted);
+    });
 
     runDb(`when it is rolled back, no command and no restore point is left (${method})`, async () => {
       const deployment = await waiting(2);

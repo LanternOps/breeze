@@ -1,5 +1,5 @@
 import { cancelledCommandError } from './commandCancelMessage';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import { findVariableTokens, isSoftwareFileType, variableToken } from '@breeze/shared';
 import { assertInTransaction, db, withDbTransaction, withDbTransactionIfHeld } from '../db';
 import {
@@ -506,6 +506,29 @@ async function runForDevice(
   }
 }
 
+/**
+ * Writes why a device gets no command. With `return_to_caller` the row must
+ * have been there: a device without a written row has not ended, so it throws
+ * and the device comes back as an error.
+ */
+async function endDeviceRow(
+  input: BuildAndDispatchSoftwareInstallsInput,
+  deviceId: string,
+  errorMessage: string,
+  onlyWhen?: SQL,
+): Promise<void> {
+  const update = db
+    .update(deploymentResults)
+    .set({ status: 'failed', errorMessage, completedAt: new Date() })
+    .where(and(eq(deploymentResults.deploymentId, input.deploymentId), eq(deploymentResults.deviceId, deviceId), onlyWhen));
+  if (input.onDeviceError !== 'return_to_caller') {
+    await update;
+    return;
+  }
+  const ended = await update.returning({ id: deploymentResults.id });
+  if (ended.length === 0) throw new Error(`No row was ended (${errorMessage})`);
+}
+
 /** A device that got no command either came back with an error or was refused: every path that skips one writes its reason. */
 function deviceFailures(
   input: BuildAndDispatchSoftwareInstallsInput,
@@ -600,6 +623,9 @@ export const NO_INSTALL_METHOD_FOR_OS = 'No install method for this device OS';
 export const DEVICE_NO_LONGER_AVAILABLE =
   'Device no longer exists or is no longer in this organization';
 
+/** Message of a `return_to_caller` call in which no device had another common reason. */
+const EVERY_DEVICE_REFUSED = 'Every target device was refused (see each device)';
+
 /** Result statuses that a dispatch-time failure may still overwrite. */
 const NON_TERMINAL_RESULT_STATUSES = ['pending', 'running', 'downloading', 'installing'] as const;
 
@@ -627,15 +653,29 @@ const NON_TERMINAL_RESULT_STATUSES = ['pending', 'running', 'downloading', 'inst
  * Returns the number of requested ids that went missing (NOT the row count) —
  * the caller uses it to decide whether a fan-out that dispatched nothing
  * should report 'failed' rather than a false 'pending'.
+ *
+ * With `return_to_caller` each one is written by itself, like every device.
  */
 async function failMissingTargetDevices(
-  deploymentId: string,
+  input: BuildAndDispatchSoftwareInstallsInput,
   fanoutDeviceIds: string[],
   resolvedDevices: ReadonlyArray<{ id: string }>,
+  erroredDeviceIds: Set<string>,
 ): Promise<number> {
+  const { deploymentId } = input;
   const resolved = new Set(resolvedDevices.map((d) => d.id));
   const missing = fanoutDeviceIds.filter((id) => !resolved.has(id));
   if (missing.length === 0) return 0;
+
+  if (input.onDeviceError === 'return_to_caller') {
+    for (const deviceId of new Set(missing)) {
+      await runForDevice(input, deviceId, erroredDeviceIds, async () => {
+        await endDeviceRow(input, deviceId, DEVICE_NO_LONGER_AVAILABLE, inArray(deploymentResults.status, [...NON_TERMINAL_RESULT_STATUSES]));
+        return null;
+      });
+    }
+    return missing.length;
+  }
 
   await db
     .update(deploymentResults)
@@ -686,10 +726,12 @@ async function dispatchManagerInstalls(
     .from(devices)
     .where(and(eq(devices.orgId, orgId), inArray(devices.id, fanoutDeviceIds)));
 
+  const erroredDeviceIds = new Set<string>();
   const missingDeviceCount = await failMissingTargetDevices(
-    deploymentId,
+    input,
     fanoutDeviceIds,
     targetDevices,
+    erroredDeviceIds,
   );
 
   if (markDispatched) {
@@ -703,29 +745,16 @@ async function dispatchManagerInstalls(
   const pendingDeliveries: PendingInstallDelivery[] = [];
   const deviceResults: SoftwareInstallFanoutDeviceResult[] = [];
   for (const deviceId of fanoutDeviceIds) {
-    if (!targetDevices.some((device) => device.id === deviceId)) {
+    if (!erroredDeviceIds.has(deviceId) && !targetDevices.some((device) => device.id === deviceId)) {
       const result = fanoutDeviceResult(input, deviceId, 'failed', null, DEVICE_NO_LONGER_AVAILABLE);
       if (result) deviceResults.push(result);
     }
   }
   let osMismatchCount = 0;
-  const erroredDeviceIds = new Set<string>();
   /** Queues the install of one device, or writes why it gets none and answers null. */
   const startDevice = async (device: (typeof targetDevices)[number]): Promise<SoftwareInstallDispatchOutcome | null> => {
     if (device.osType !== installMethod.platform) {
-      await db
-        .update(deploymentResults)
-        .set({
-          status: 'failed',
-          errorMessage: `${NO_INSTALL_METHOD_FOR_OS} (${device.osType})`,
-          completedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(deploymentResults.deploymentId, deploymentId),
-            eq(deploymentResults.deviceId, device.id),
-          ),
-        );
+      await endDeviceRow(input, device.id, `${NO_INSTALL_METHOD_FOR_OS} (${device.osType})`);
       osMismatchCount++;
       const result = fanoutDeviceResult(
         input,
@@ -767,15 +796,7 @@ async function dispatchManagerInstalls(
       if (returnErrors && !isInstallRefusal(err)) throw err;
       const errorMessage = err instanceof Error ? err.message : 'Failed to dispatch software install';
       console.error(`[software-deploy] dispatch failed for device ${device.id} in deployment ${deploymentId}:`, err);
-      await db
-        .update(deploymentResults)
-        .set({ status: 'failed', errorMessage, completedAt: new Date() })
-        .where(
-          and(
-            eq(deploymentResults.deploymentId, deploymentId),
-            eq(deploymentResults.deviceId, device.id),
-          ),
-        );
+      await endDeviceRow(input, device.id, errorMessage);
       const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage, installRefusalCode(err));
       if (failedResult) deviceResults.push(failedResult);
       return null;
@@ -798,13 +819,16 @@ async function dispatchManagerInstalls(
   }
 
   const failures = deviceFailures(input, fanoutDeviceIds, dispatchedDeviceIds, erroredDeviceIds);
-  if (dispatchedDeviceIds.length === 0 && erroredDeviceIds.size === 0 && (osMismatchCount > 0 || missingDeviceCount > 0)) {
+  // Nothing queued and no error below: then these are all refusals.
+  const allRefused = returnErrors && fanoutDeviceIds.length > 0;
+  if (dispatchedDeviceIds.length === 0 && erroredDeviceIds.size === 0 &&
+    (osMismatchCount > 0 || missingDeviceCount > 0 || allRefused)) {
     return {
       status: 'failed',
       message:
         osMismatchCount > 0
           ? `${NO_INSTALL_METHOD_FOR_OS} on any target device`
-          : 'No target device is still available',
+          : missingDeviceCount > 0 ? 'No target device is still available' : EVERY_DEVICE_REFUSED,
       dispatchedDeviceIds: [],
       deviceResults,
       ...failures,
@@ -830,15 +854,39 @@ export async function buildAndDispatchSoftwareInstalls(
 
   // WHERE clause for the deployment-wide failure pre-writes below. Scoped to
   // the retried subset when scopeToDeviceIds is set (retry path); otherwise
-  // the whole deployment, byte-for-byte the pre-existing behavior. A caller that
-  // gets devices back is told about exactly the rows that are written here.
-  const failureDeviceIds = returnErrors ? fanoutDeviceIds : scopeToDeviceIds;
-  const failurePreWriteScope = failureDeviceIds
+  // the whole deployment, byte-for-byte the pre-existing behavior.
+  const failurePreWriteScope = scopeToDeviceIds
     ? and(
         eq(deploymentResults.deploymentId, deploymentId),
-        inArray(deploymentResults.deviceId, failureDeviceIds),
+        inArray(deploymentResults.deviceId, scopeToDeviceIds),
       )
     : eq(deploymentResults.deploymentId, deploymentId);
+  /** Ends the call before any device starts: `errorMessage` on the rows, `message` in the answer. */
+  const failBeforeDevices = async (errorMessage: string, message: string): Promise<SoftwareInstallFanoutResult> => {
+    const erroredDeviceIds = new Set<string>();
+    if (returnErrors) {
+      for (const deviceId of new Set(fanoutDeviceIds)) {
+        await runForDevice(input, deviceId, erroredDeviceIds, async () => {
+          await endDeviceRow(input, deviceId, errorMessage);
+          return null;
+        });
+      }
+    } else {
+      await db
+        .update(deploymentResults)
+        .set({ status: 'failed', errorMessage, completedAt: new Date() })
+        .where(failurePreWriteScope);
+    }
+    return {
+      ...(erroredDeviceIds.size > 0 ? { status: 'pending' as const } : { status: 'failed' as const, message }),
+      dispatchedDeviceIds: [],
+      deviceResults: fanoutDeviceIds.flatMap((deviceId) => {
+        const result = erroredDeviceIds.has(deviceId) ? null : fanoutDeviceResult(input, deviceId, 'failed', null, message);
+        return result ? [result] : [];
+      }),
+      ...deviceFailures(input, fanoutDeviceIds, [], erroredDeviceIds),
+    };
+  };
 
   // Package-manager deploys take a completely different (and much shorter)
   // path: no installer to presign, no checksum, no destination policy to
@@ -892,20 +940,7 @@ export async function buildAndDispatchSoftwareInstalls(
         })
       : { error: `Unsupported integration provider: ${integrationProvider}` };
     if ('error' in resolved) {
-      await db
-        .update(deploymentResults)
-        .set({ status: 'failed', errorMessage: resolved.error, completedAt: new Date() })
-        .where(failurePreWriteScope);
-      return {
-        status: 'failed',
-        message: resolved.error,
-        dispatchedDeviceIds: [],
-        deviceResults: fanoutDeviceIds.flatMap((deviceId) => {
-          const result = fanoutDeviceResult(input, deviceId, 'failed', null, resolved.error);
-          return result ? [result] : [];
-        }),
-        ...deviceFailures(input, fanoutDeviceIds),
-      };
+      return failBeforeDevices(resolved.error, resolved.error);
     }
     resolvedInstaller = resolved;
   }
@@ -927,31 +962,10 @@ export async function buildAndDispatchSoftwareInstalls(
   if (!finalDownloadUrl) {
     // No installer binary/URL to dispatch — fail the results instead of leaving
     // them 'pending' forever and reporting a false success to the caller.
-    await db
-      .update(deploymentResults)
-      .set({
-        status: 'failed',
-        errorMessage:
-          'No installer available for this version — upload an installer (or check storage configuration) before deploying.',
-        completedAt: new Date(),
-      })
-      .where(failurePreWriteScope);
-    return {
-      status: 'failed',
-      message: 'No installer available for this version',
-      dispatchedDeviceIds: [],
-      deviceResults: fanoutDeviceIds.flatMap((deviceId) => {
-        const result = fanoutDeviceResult(
-          input,
-          deviceId,
-          'failed',
-          null,
-          'No installer available for this version',
-        );
-        return result ? [result] : [];
-      }),
-      ...deviceFailures(input, fanoutDeviceIds),
-    };
+    return failBeforeDevices(
+      'No installer available for this version — upload an installer (or check storage configuration) before deploying.',
+      'No installer available for this version',
+    );
   }
 
   // Get agentIds + variable context for target devices. hostname/siteId/
@@ -980,10 +994,12 @@ export async function buildAndDispatchSoftwareInstalls(
       ),
     );
 
+  const erroredDeviceIds = new Set<string>();
   const missingDeviceCount = await failMissingTargetDevices(
-    deploymentId,
+    input,
     fanoutDeviceIds,
     targetDevices,
+    erroredDeviceIds,
   );
 
   // #6958 pre/post-install scripts: sent only when the version enables them
@@ -1123,7 +1139,7 @@ export async function buildAndDispatchSoftwareInstalls(
   const pendingDeliveries: PendingInstallDelivery[] = [];
   const deviceResults: SoftwareInstallFanoutDeviceResult[] = [];
   for (const deviceId of fanoutDeviceIds) {
-    if (!targetDevices.some((device) => device.id === deviceId)) {
+    if (!erroredDeviceIds.has(deviceId) && !targetDevices.some((device) => device.id === deviceId)) {
       const result = fanoutDeviceResult(input, deviceId, 'failed', null, DEVICE_NO_LONGER_AVAILABLE);
       if (result) deviceResults.push(result);
     }
@@ -1153,15 +1169,7 @@ export async function buildAndDispatchSoftwareInstalls(
   // device either way.
   const failDevice = async (deviceId: string, errorMessage: string) => {
     try {
-      await withDbTransactionIfHeld(() => db
-        .update(deploymentResults)
-        .set({ status: 'failed', errorMessage, completedAt: new Date() })
-        .where(
-          and(
-            eq(deploymentResults.deploymentId, deploymentId),
-            eq(deploymentResults.deviceId, deviceId),
-          ),
-        ));
+      await withDbTransactionIfHeld(() => endDeviceRow(input, deviceId, errorMessage));
     } catch (err) {
       // The caller must not take a row that was not written for one that has ended.
       if (returnErrors) throw err;
@@ -1174,7 +1182,6 @@ export async function buildAndDispatchSoftwareInstalls(
     const result = fanoutDeviceResult(input, deviceId, 'failed', null, errorMessage);
     if (result) deviceResults.push(result);
   };
-  const erroredDeviceIds = new Set<string>();
   /** Queues the install of one device, or writes why it gets none and answers null. */
   const startDevice = async (device: (typeof targetDevices)[number]): Promise<SoftwareInstallDispatchOutcome | null> => {
     // #6958 agent gate at ENQUEUE: a version with enabled scripts, or a zip,
@@ -1214,19 +1221,7 @@ export async function buildAndDispatchSoftwareInstalls(
         const secretMessage =
           'Software deployment templates cannot use secret variable(s) ' +
           secretTemplateKeys.map(variableToken).join(', ');
-        await db
-          .update(deploymentResults)
-          .set({
-            status: 'failed',
-            errorMessage: secretMessage,
-            completedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(deploymentResults.deploymentId, deploymentId),
-              eq(deploymentResults.deviceId, device.id),
-            ),
-          );
+        await endDeviceRow(input, device.id, secretMessage);
         countVariableFailure(secretMessage);
         const result = fanoutDeviceResult(input, device.id, 'failed', null, secretMessage);
         if (result) deviceResults.push(result);
@@ -1244,19 +1239,7 @@ export async function buildAndDispatchSoftwareInstalls(
       const resolved = resolveInstallerVariables(finalDownloadUrl, finalSilentInstallArgs, ctx);
       if (resolved.unresolved.length > 0) {
         const unresolvedMessage = `Could not resolve installer variable(s): ${resolved.unresolved.join(', ')}`;
-        await db
-          .update(deploymentResults)
-          .set({
-            status: 'failed',
-            errorMessage: unresolvedMessage,
-            completedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(deploymentResults.deploymentId, deploymentId),
-              eq(deploymentResults.deviceId, device.id),
-            ),
-          );
+        await endDeviceRow(input, device.id, unresolvedMessage);
         countVariableFailure(unresolvedMessage);
         const result = fanoutDeviceResult(input, device.id, 'failed', null, unresolvedMessage);
         if (result) deviceResults.push(result);
@@ -1320,15 +1303,7 @@ export async function buildAndDispatchSoftwareInstalls(
       mode: policyMode,
     });
     if (!decision.allowed) {
-      await db
-        .update(deploymentResults)
-        .set({ status: 'failed', errorMessage: decision.reason, completedAt: new Date() })
-        .where(
-          and(
-            eq(deploymentResults.deploymentId, deploymentId),
-            eq(deploymentResults.deviceId, device.id),
-          ),
-        );
+      await endDeviceRow(input, device.id, decision.reason);
       policyDenialCount++;
       policyDenialReasons.add(decision.reason);
       const result = fanoutDeviceResult(input, device.id, 'failed', null, decision.reason);
@@ -1417,15 +1392,7 @@ export async function buildAndDispatchSoftwareInstalls(
       if (returnErrors && !isInstallRefusal(err)) throw err;
       const errorMessage = err instanceof Error ? err.message : 'Failed to dispatch software install';
       console.error(`[software-deploy] dispatch failed for device ${device.id} in deployment ${deploymentId}:`, err);
-      await db
-        .update(deploymentResults)
-        .set({ status: 'failed', errorMessage, completedAt: new Date() })
-        .where(
-          and(
-            eq(deploymentResults.deploymentId, deploymentId),
-            eq(deploymentResults.deviceId, device.id),
-          ),
-        );
+      await endDeviceRow(input, device.id, errorMessage);
       const failedResult = fanoutDeviceResult(input, device.id, 'failed', null, errorMessage, installRefusalCode(err));
       if (failedResult) deviceResults.push(failedResult);
       dispatchFailureCount++;
@@ -1453,10 +1420,12 @@ export async function buildAndDispatchSoftwareInstalls(
   // EDR/no-installer paths rather than reporting a false 'pending' success to
   // the caller.
   const failures = deviceFailures(input, fanoutDeviceIds, dispatchedDeviceIds, erroredDeviceIds);
+  // Nothing queued and no error below: then these are all refusals.
+  const allRefused = returnErrors && fanoutDeviceIds.length > 0;
   if (
     dispatchedDeviceIds.length === 0 && erroredDeviceIds.size === 0 &&
     (variableFailureCount > 0 || agentVersionFailureCount > 0 || scriptOsFailureCount > 0 ||
-      policyDenialCount > 0 || missingDeviceCount > 0)
+      policyDenialCount > 0 || missingDeviceCount > 0 || allRefused)
   ) {
     return {
       status: 'failed',
@@ -1477,7 +1446,7 @@ export async function buildAndDispatchSoftwareInstalls(
           : policyDenialCount > 0
             ? 'All target devices denied by the managed software network policy: ' +
               [...policyDenialReasons].sort().join(', ')
-            : 'No target device is still available',
+            : missingDeviceCount > 0 ? 'No target device is still available' : EVERY_DEVICE_REFUSED,
       dispatchedDeviceIds: [],
       deviceResults,
       ...failures,

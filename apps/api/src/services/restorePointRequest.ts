@@ -19,7 +19,7 @@ import { readInSystemContext } from './systemReadContext';
  *
  * THE SINGLE CHOKEPOINT. Every command-creation site for `install_patches` and
  * `software_install` calls {@link buildRestorePointRequest} and nothing else.
- * A `script` dispatch holds a transaction with locks on the device, so it uses
+ * A `script` dispatch, and a software fan-out that returns its errors, holds a transaction with locks, so it uses
  * the same decision in two steps (#15416): {@link resolveRestorePointRequest}
  * before it writes, then {@link recordRestorePointRequest} on its own
  * transaction. A second resolution site is how a feature silently stops

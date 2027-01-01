@@ -9,6 +9,7 @@ import {
   withSystemDbAccessContext,
   type DbAccessContext,
 } from '../db';
+import { currentFrame, isFrameRolledBack } from '../db/transactionScope';
 import { deviceCommands, devices, auditLogs, users } from '../db/schema';
 import {
   agentReachability,
@@ -969,9 +970,12 @@ export async function queueCommand(
   // users row is not a human actor, so labelling it 'user' would misreport the
   // dispatch (and, below, write an audit row claiming a user acted).
   const dispatchActor: 'user' | 'system' = safeUserId ? 'user' : 'system';
+  // A savepoint that rolled back took the command with it, although the transaction committed.
+  const frame = currentFrame();
   const whenWritten = (audit: () => void): void => {
-    if (options.auditAfterCommit) runAfterDbContextCommit('commandQueue.audit', audit);
-    else audit();
+    if (options.auditAfterCommit) {
+      runAfterDbContextCommit('commandQueue.audit', () => { if (!frame || !isFrameRolledBack(frame)) audit(); });
+    } else audit();
   };
   if (!AUDITED_COMMANDS.has(type)) {
     recordCommandDispatch(type, dispatchActor);
