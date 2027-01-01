@@ -32,7 +32,7 @@ import {
   summarizeBackupHealth,
   type BackupHealthListOptions,
 } from '../../services/backupHealthReadModel';
-import { BACKUP_HEALTH_DEFAULT_LIMIT } from '../../services/backupHealthCursor';
+import { BACKUP_HEALTH_DEFAULT_LIMIT, cursorHasFilter } from '../../services/backupHealthCursor';
 import { decodeOrderedCursor, isOrderedCursor } from '../../services/backupHealthOrder';
 import { getBackupProvider, isBackupProviderKey } from '../../services/backupProviders/registry';
 import { emptyBackupHealthSummary } from '../../services/backupHealthRows';
@@ -83,15 +83,20 @@ backupHealthRoutes.get(
 
     const siteIds = callerAllowedSiteIds(auth, c);
     const summary = emptyBackupHealthSummary();
+    const byBar = {
+      lastStatus: query.lastStatus as ExternalBackupStatus[] | undefined,
+      recency: query.recency,
+    };
     const orderedBy: BackupHealthOrder | undefined = query.sort && { sort: query.sort, order: query.order ?? 'asc' };
 
-    // A cursor is a place in one order. In another one it would skip rows.
+    // A cursor is a place in one order of the rows of one bar filter. In another one it would skip rows.
     const mismatch = () => c.json({
       code: BACKUP_HEALTH_CURSOR_MISMATCH,
-      error: 'The cursor does not belong to this order of the list. Start again at the first page.',
+      error: 'The cursor does not belong to this order or filter of the list. Start again at the first page.',
     }, 400);
     const after = orderedBy && query.cursor ? decodeOrderedCursor(query.cursor, orderedBy) : null;
     if (query.cursor && !after && isOrderedCursor(query.cursor)) return mismatch();
+    if (query.cursor && !cursorHasFilter(query.cursor, byBar)) return mismatch();
     // A cursor of the list without an order, in a request that names one: it goes on only where
     // the list is too long to be ordered, which the read tells.
     const plainCursor = Boolean(orderedBy && query.cursor && !after);
@@ -114,6 +119,7 @@ backupHealthRoutes.get(
       filter: {
         health: query.health as BackupHealth[] | undefined,
         status: query.status as ExternalBackupStatus[] | undefined,
+        ...byBar,
         search: query.search,
       },
     };

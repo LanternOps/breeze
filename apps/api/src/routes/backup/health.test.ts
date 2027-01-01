@@ -182,6 +182,58 @@ describe('GET /backup/health/devices', () => {
     expect(listMock).not.toHaveBeenCalled();
   });
 
+  describe('the filters of the bars (lastStatus, recency)', () => {
+    const KEY = 'breeze:dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const overdue = { lastStatus: ['completed' as const], recency: ['over_48h' as const, 'never' as const] };
+    const OVERDUE = 'lastStatus=completed&recency=over_48h,never';
+
+    it('hands several values of each to the list and to the summary', async () => {
+      expect((await app.request(`/backup/health/devices?${OVERDUE}&orgId=${ORG_A}`)).status).toBe(200);
+      for (const mock of [listMock, summarizeMock]) {
+        expect(mock.mock.calls[0]![0]).toMatchObject({ orgIds: [ORG_A] });
+        expect(mock.mock.calls[0]![1].filter).toMatchObject(overdue);
+      }
+    });
+
+    it.each(['lastStatus=overdue', 'lastStatus=', 'recency=old', 'recency=under_24h,old'])('refuses %s', async (query) => {
+      expect((await app.request(`/backup/health/devices?${query}`)).status).toBe(400);
+      expect(listMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the organizations and the site of the caller', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      await app.request(`/backup/health/devices?${OVERDUE}`);
+      expect(listMock.mock.calls[0]![0]).toEqual({ orgIds: [ORG_A, ORG_B], siteIds: [SITE_A] });
+      expect((await app.request(`/backup/health/devices?${OVERDUE}&orgId=99999999-9999-4999-8999-999999999999`)).status).toBe(403);
+    });
+
+    const by = { sort: 'device' as const, order: 'asc' as const };
+    const plain = (filter?: object) => encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY }, filter);
+    const ordered = (filter?: object) => encodeOrderedCursor({ v: 2, s: 'device', o: 'asc', x: 'srv01', n: 'srv01', k: KEY }, filter);
+
+    it('goes on after a cursor of the same filter, in whatever order its values are named', async () => {
+      const query = 'recency=never,over_48h&lastStatus=completed';
+      expect((await app.request(`/backup/health/devices?${query}&cursor=${plain(overdue)}`)).status).toBe(200);
+      orderedMock.mockResolvedValue({ complete: true, rows: [], nextCursor: null, summary: emptySummary });
+      expect((await app.request(`/backup/health/devices?${query}&sort=device&cursor=${ordered(overdue)}`)).status).toBe(200);
+      expect(orderedMock.mock.calls[0]![2]).toMatchObject({ by, after: { k: KEY } });
+    });
+
+    it.each([
+      ['the list without the filter', OVERDUE, undefined],
+      ['another filter', OVERDUE, { lastStatus: ['failed'] }],
+      ['a filter that the request no longer has', '', overdue],
+    ])('refuses the cursor of %s with a code', async (_of, query, filter) => {
+      for (const path of [`${query}&cursor=${plain(filter)}`, `${query}&sort=device&cursor=${ordered(filter)}`]) {
+        const res = await app.request(`/backup/health/devices?${path}`);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+      }
+      expect(listMock).not.toHaveBeenCalled();
+      expect(orderedMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('with a sort', () => {
     const KEY = 'breeze:cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const cursor = (o: Record<string, unknown> = {}) =>

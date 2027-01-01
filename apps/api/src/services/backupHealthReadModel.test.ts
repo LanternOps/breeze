@@ -110,7 +110,7 @@ import {
   listOrderedBackupHealth,
   summarizeBackupHealth,
 } from './backupHealthReadModel';
-import { decodeBackupHealthCursor } from './backupHealthCursor';
+import { cursorHasFilter, decodeBackupHealthCursor } from './backupHealthCursor';
 
 const NOW = new Date('2026-09-15T12:00:00.000Z');
 
@@ -387,6 +387,60 @@ describe('listBackupHealthRows — filters', () => {
       { filter: { health: ['critical'] }, page: { limit }, now: NOW },
     );
     expect(rows.map((r) => r.name)).toEqual(['a', 'c']);
+  });
+
+  describe('by what the bars count (lastStatus, recency)', () => {
+    const scope = { orgIds: [ORG_A] };
+    const id = (i: number) => `dddddddd-dddd-4ddd-8ddd-${String(i).padStart(12, '0')}`;
+    const ago = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
+    /** Every pair of a last result and an age, on both legs, by name. */
+    const fleet = () => {
+      const ages = [ago(1), ago(30), ago(72), null];
+      const breeze = ['completed', 'failed', 'partial', 'running', 'pending', 'cancelled'].flatMap((jobStatus, s) =>
+        ages.map((lastSuccessAt, a) => breezeRow({ deviceId: id(s * 4 + a), name: `a${String(s * 4 + a).padStart(2, '0')}`, jobStatus, lastSuccessAt })));
+      const provider = ['completed', 'failed', 'over_quota', 'no_selection', 'paused'].flatMap((status, s) =>
+        ages.map((lastSuccessAt, a) => providerRow({ id: id(100 + s * 4 + a), name: `b${String(s * 4 + a).padStart(2, '0')}`, status, lastSuccessAt })));
+      return [breeze, provider] as const;
+    };
+
+    it('lists for every part of both bars exactly as many rows as the summary counts', async () => {
+      queue(...fleet());
+      const summary = await summarizeBackupHealth(scope, { now: NOW });
+      const parts = [
+        ...Object.entries(summary.byStatus).map(([value, count]) => ({ filter: { lastStatus: [value as never] }, count })),
+        ...Object.entries(summary.byRecency).map(([value, count]) => ({ filter: { recency: [value as never] }, count })),
+      ];
+      expect(parts.filter(({ count }) => count > 0).length).toBeGreaterThan(8);
+      for (const { filter, count } of parts) {
+        queue(...fleet(), [], []);
+        const { rows } = await listBackupHealthRows(scope, { filter, page: { limit: 200 }, now: NOW });
+        expect({ filter, rows: rows.length }).toEqual({ filter, rows: count });
+        queue(...fleet(), [], []);
+        const ordered = await listOrderedBackupHealth(scope, { filter, now: NOW }, { by: { sort: 'device', order: 'asc' }, after: null, limit: 200 });
+        expect(ordered.complete && ordered.rows.map((row) => row.key)).toEqual(rows.map((row) => row.key));
+      }
+    });
+
+    it('asks for both at once, and takes several values of each', async () => {
+      queue(...fleet(), [], []);
+      const { rows } = await listBackupHealthRows(scope, {
+        filter: { lastStatus: ['completed', 'failed'], recency: ['over_48h', 'never'] }, page: { limit: 200 }, now: NOW,
+      });
+      expect(rows.map((row) => row.name)).toEqual(['a02', 'a03', 'a06', 'a07', 'b02', 'b03', 'b06', 'b07']);
+    });
+
+    it('keeps fetching until the page is full, and marks its cursor with the filter', async () => {
+      const filter = { recency: ['never' as const] };
+      // limit 2: a batch takes 12 rows. The first holds one that matches.
+      const batch = Array.from({ length: 12 }, (_, i) => breezeRow({ name: `p${String(i).padStart(2, '0')}`, deviceId: id(i), lastSuccessAt: i === 0 ? null : ago(1) }));
+      const second = ['q0', 'q1'].map((name, i) => breezeRow({ name, deviceId: id(20 + i), lastSuccessAt: null, jobStatus: 'failed' }));
+      queue(batch, [], second, [], [], []);
+      const { rows, nextCursor } = await listBackupHealthRows(scope, { filter, page: { limit: 2 }, now: NOW });
+      expect(rows.map((row) => row.name)).toEqual(['p00', 'q0']);
+      expect(decodeBackupHealthCursor(nextCursor)).toMatchObject({ n: 'q0' });
+      expect(cursorHasFilter(nextCursor!, filter)).toBe(true);
+      expect(cursorHasFilter(nextCursor!, {})).toBe(false);
+    });
   });
 
   it('gives up after BACKUP_HEALTH_MAX_BATCHES but still returns a cursor, never a silently short fleet', async () => {

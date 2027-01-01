@@ -363,6 +363,9 @@ export const backupHealthDevicesQuerySchema = z.object({
   source: csvEnum(['breeze', 'provider'] as const).optional(),
   health: csvEnum(['healthy', 'warning', 'critical', 'unknown'] as const).optional(),
   status: csvEnum([...EXTERNAL_BACKUP_STATUSES] as unknown as [string, ...string[]]).optional(),
+  /** The last result and the age of the newest backup, as the summary counts them (`byStatus`, `byRecency`). */
+  lastStatus: csvEnum([...EXTERNAL_BACKUP_STATUSES] as unknown as [string, ...string[]]).optional(),
+  recency: csvEnum(['under_24h', 'under_48h', 'over_48h', 'never'] as const).optional(),
   withBackup: queryBoolean.optional(),
   search: z.string().trim().max(200).optional(),
   cursor: z.string().max(4096).optional(),

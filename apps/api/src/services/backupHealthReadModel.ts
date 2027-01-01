@@ -60,6 +60,7 @@ import {
   decodeBackupHealthCursor,
   encodeBackupHealthCursor,
   type BackupHealthCursor,
+  type DerivedStatusFilter,
 } from './backupHealthCursor';
 import { pageOfOrderedRows, type OrderedBackupHealthCursor } from './backupHealthOrder';
 import {
@@ -67,6 +68,7 @@ import {
   buildHistoryWindow,
   fillHistoryWindow,
   foldBackupHealthSummary,
+  derivedRowFilter,
   foldJobsIntoDays,
   foldProviderLedgerIntoDays,
   emptyBackupHealthSummary,
@@ -88,8 +90,9 @@ export interface BackupHealthScope {
   siteIds?: string[];
 }
 
-export interface BackupHealthFilter {
+export interface BackupHealthFilter extends DerivedStatusFilter {
   health?: BackupHealth[];
+  /** What the provider or the latest job says, matched in SQL. `lastStatus` is the status that the row shows. */
   status?: ExternalBackupStatus[];
   search?: string;
 }
@@ -108,7 +111,7 @@ export interface BackupHealthListOptions {
 
 export type BackupHealthSummaryOptions = Omit<BackupHealthListOptions, 'page' | 'labels'>;
 
-/** Rows pulled per SQL batch while a health filter is narrowing the page. */
+/** Rows pulled per SQL batch while a derived filter (health, lastStatus, recency) is narrowing the page. */
 export const BACKUP_HEALTH_SCAN_BATCH = 500;
 /** Ceiling on batches per request, so a fleet that is 100% healthy cannot make
  *  `?health=critical` walk the whole table in one HTTP request. */
@@ -561,10 +564,10 @@ export async function listBackupHealthRows(
   const now = opts.now ?? new Date();
   const labels = opts.labels ?? 'vendor';
   const limit = Math.max(1, opts.page.limit);
-  const healthFilter = opts.filter?.health?.length ? new Set(opts.filter.health) : null;
-  // No health filter => exactly one batch of limit+1. The over-fetch loop only
+  const passes = derivedRowFilter(opts.filter);
+  // No derived filter => exactly one batch of limit+1. The over-fetch loop only
   // costs anything when a derived predicate is doing the narrowing.
-  const batchSize = healthFilter ? Math.min(BACKUP_HEALTH_SCAN_BATCH, (limit + 1) * 4) : limit + 1;
+  const batchSize = passes ? Math.min(BACKUP_HEALTH_SCAN_BATCH, (limit + 1) * 4) : limit + 1;
 
   let cursor = decodeBackupHealthCursor(opts.page.cursor);
   const kept: BackupHealthRow[] = [];
@@ -598,7 +601,7 @@ export async function listBackupHealthRows(
 
     cursor = cursorFromRow(merged[merged.length - 1]!);
     for (const row of merged) {
-      if (healthFilter && !healthFilter.has(row.health)) continue;
+      if (passes && !passes(row)) continue;
       kept.push(row);
       if (kept.length >= limit + 1) break;
     }
@@ -610,12 +613,12 @@ export async function listBackupHealthRows(
 
   let nextCursor: string | null = null;
   if (hasMore && last) {
-    nextCursor = encodeBackupHealthCursor(cursorFromRow(last));
+    nextCursor = encodeBackupHealthCursor(cursorFromRow(last), opts.filter);
   } else if (!exhausted && cursor) {
-    // The batch cap stopped a health-filtered scan mid-feed. Hand back where we
+    // The batch cap stopped a filtered scan mid-feed. Hand back where we
     // got to so the client keeps walking rather than believing the fleet ends
     // here.
-    nextCursor = encodeBackupHealthCursor(cursor);
+    nextCursor = encodeBackupHealthCursor(cursor, opts.filter);
   }
 
   await attachHistory(rows, now, largeBackups);
@@ -656,7 +659,7 @@ async function readScopeRows(
   const rows = [
     ...breezeRaw.map((r) => toBreezeHealthRow(r, { now })),
     ...providerRaw.map((r) => toProviderHealthRow(r, { now, labels: 'vendor' })),
-  ].filter((row) => !opts.filter?.health?.length || opts.filter.health.includes(row.health));
+  ].filter(derivedRowFilter(opts.filter) ?? (() => true));
   return { rows, largeBackups, complete };
 }
 
@@ -698,7 +701,7 @@ export async function listOrderedBackupHealth(
   const all = await readScopeRows(scope, opts, now);
   const summary = foldBackupHealthSummary(all.rows);
   if (!all.complete) return { complete: false, summary };
-  const { rows, nextCursor } = pageOfOrderedRows(all.rows, page.by, page.after, Math.max(1, page.limit));
+  const { rows, nextCursor } = pageOfOrderedRows(all.rows, page.by, page.after, Math.max(1, page.limit), opts.filter);
   await attachHistory(rows, now, all.largeBackups);
   return { complete: true, rows, nextCursor, summary };
 }
