@@ -20,7 +20,12 @@ vi.mock('../../../db/schema', () => ({
     startedAt: 'backupJobs.startedAt',
     completedAt: 'backupJobs.completedAt',
   },
+  devices: { id: 'devices.id', enrolledAt: 'devices.enrolledAt' },
 }));
+
+/** The device's backup policy; none unless a test sets one. */
+const policy = vi.hoisted(() => ({ resolve: vi.fn() }));
+vi.mock('../../featureConfigResolver', () => ({ resolveBackupConfigForDevice: policy.resolve }));
 
 import { backupContinuityHandler } from './backupContinuity';
 
@@ -54,6 +59,7 @@ function hoursAgo(h: number): Date {
 describe('backupContinuityHandler', () => {
   beforeEach(() => {
     mockDb.select.mockReset();
+    policy.resolve.mockReset().mockResolvedValue(null);
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
   });
@@ -117,6 +123,51 @@ describe('backupContinuityHandler', () => {
 
       expect(result.passed).toBe(false);
       expect(result.description).toMatch(/no backup configured/i);
+    });
+
+    // #13899: covered by a schedule, and still no job at all.
+    describe('a device without any job that a backup schedule covers', () => {
+      const covered = (over: Record<string, unknown> = {}) => ({
+        configId: 'config-1', settings: { schedule: { frequency: 'daily', time: '03:00' } }, coveredSince: hoursAgo(100), ...over,
+      });
+      const evaluate = async (enrolledHoursAgo: number) => {
+        const answer = (rows: unknown[]) => ({
+          from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => rows }), limit: async () => rows }) }),
+        });
+        mockDb.select
+          .mockReturnValueOnce(answer([])) // jobs
+          .mockReturnValueOnce(answer([])) // deliberately stopped ones
+          .mockReturnValueOnce(answer([{ enrolledAt: hoursAgo(enrolledHoursAgo) }]));
+        return backupContinuityHandler.evaluate(
+          { type: 'backup_continuity', check: 'no_successful_backup', maxAgeHours: 48 }, DEVICE_ID,
+        );
+      };
+
+      it('breaches once it was covered for longer than the threshold', async () => {
+        policy.resolve.mockResolvedValue(covered());
+        const result = await evaluate(500);
+        expect(result).toMatchObject({ passed: true, actualValue: 100 });
+        expect(result.description).toMatch(/^No backup has run although a backup schedule has covered this device for 100h/);
+      });
+
+      it('does not breach at the threshold itself', async () => {
+        policy.resolve.mockResolvedValue(covered({ coveredSince: hoursAgo(48) }));
+        expect((await evaluate(500)).passed).toBe(false);
+      });
+
+      it('counts from the enrollment when that is later than the policy', async () => {
+        policy.resolve.mockResolvedValue(covered());
+        expect(await evaluate(10)).toMatchObject({ passed: false, actualValue: 10 });
+      });
+
+      it.each([
+        ['no destination', { configId: null }],
+        ['no settings', { settings: null }],
+        ['no schedule', { settings: { schedule: {} } }],
+      ])('does not breach with %s', async (_what, over) => {
+        policy.resolve.mockResolvedValue(covered(over));
+        expect(await evaluate(500)).toMatchObject({ passed: false, description: expect.stringMatching(/no backup configured/i) });
+      });
     });
 
     it('passes when jobs exist but none of them ever succeeded (distinct from never-backed-up)', async () => {

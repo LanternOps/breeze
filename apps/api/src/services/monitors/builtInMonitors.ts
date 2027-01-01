@@ -278,8 +278,8 @@ export const BUILT_IN_MONITOR_DEFAULTS: readonly BuiltInMonitorDefault[] = [
   },
   {
     // #13261. Attached automatically wherever a policy has a backup link (the
-    // one exception to "built-ins start unattached"). A device with no backup
-    // jobs at all never fires (handler: "no backup configured" is not a breach).
+    // one exception to "built-ins start unattached"). A device that no backup
+    // schedule covers never fires (handler: "no backup configured" is not a breach).
     key: 'backup_missed',
     name: 'No successful backup in 48 hours',
     description:

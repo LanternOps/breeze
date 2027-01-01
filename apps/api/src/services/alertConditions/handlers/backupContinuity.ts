@@ -20,7 +20,8 @@ import { laterCheckpointSql, unpromotedPartSql } from '../../backupSeedProtectio
 import { intentionalSeedStop } from '../../backupSeedOutcome';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
-import { backupJobs } from '../../../db/schema';
+import { backupJobs, devices } from '../../../db/schema';
+import { resolveBackupConfigForDevice } from '../../featureConfigResolver';
 import type { ConditionHandler } from '../registry';
 import type { ConditionResult } from '../types';
 
@@ -39,6 +40,26 @@ const BACKUP_CONTINUITY_CHECKS = ['no_successful_backup', 'consecutive_failures'
 // completed_with_errors (#5396) produced a restore point; its file failures are
 // surfaced by its own check, not by pretending no backup happened.
 const SUCCESS_STATUSES: ReadonlySet<string> = new Set(['completed', 'completed_with_errors']);
+
+/**
+ * Hours a device without any backup job has been covered by a backup schedule,
+ * or null when it is not: no backup policy, no destination, or a policy without
+ * a schedule (#13899). Counted from the later of the policy and the enrollment,
+ * so a device that was just added has the whole threshold for its first backup.
+ */
+async function hoursCoveredWithoutBackup(deviceId: string): Promise<number | null> {
+  const policy = await resolveBackupConfigForDevice(deviceId);
+  const schedule = policy?.settings?.schedule as Record<string, unknown> | null | undefined;
+  if (!policy?.configId || typeof schedule?.frequency !== 'string' || typeof schedule.time !== 'string') return null;
+  const [device] = await db
+    .select({ enrolledAt: devices.enrolledAt })
+    .from(devices)
+    .where(eq(devices.id, deviceId))
+    .limit(1);
+  if (!device) return null;
+  const since = Math.max(policy.coveredSince.getTime(), device.enrolledAt.getTime());
+  return Math.floor((Date.now() - since) / MS_PER_HOUR);
+}
 
 // How many of the newest jobs to pull per evaluation. Both checks only ever
 // need to walk back through a handful of recent jobs (consecutive_failures
@@ -72,11 +93,10 @@ export const backupContinuityHandler: ConditionHandler = {
       .orderBy(order)
       .limit(jobLimit(cond));
 
-    // A device that has never had a backup job at all is a "no backup
-    // configured" state, not a breach: a fleet-wide backup_continuity
-    // monitor must not page someone at 3am for a device that was simply
-    // never set up to back up in the first place. That's a job for a
-    // backup-config presence check, not this monitor.
+    // A device without any backup job is a breach of the age check only when a
+    // backup schedule has covered it for longer than the threshold (#13899). A
+    // fleet-wide monitor must not page someone at 3am for a device that was
+    // simply never set up to back up.
     if (jobs.length === 0) {
       // Only deliberate seed stops so far: backups are configured, and none
       // has succeeded.
@@ -89,6 +109,18 @@ export const backupContinuityHandler: ConditionHandler = {
           .limit(1);
         if (stopped) {
           return { passed: true, description: 'No successful backup found: every backup so far was deferred or stopped' };
+        }
+        const maxAgeHours = cond.maxAgeHours ?? 24;
+        const coveredHours = await hoursCoveredWithoutBackup(deviceId);
+        if (coveredHours !== null) {
+          const passed = coveredHours > maxAgeHours;
+          return {
+            passed,
+            description: passed
+              ? `No backup has run although a backup schedule has covered this device for ${coveredHours}h (threshold: ${maxAgeHours}h)`
+              : `No backup has run yet; a backup schedule has covered this device for ${coveredHours}h`,
+            actualValue: coveredHours,
+          };
         }
       }
       return { passed: false, description: 'No backup jobs found for this device (no backup configured)' };

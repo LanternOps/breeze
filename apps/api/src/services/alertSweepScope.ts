@@ -42,9 +42,10 @@
  * attaches, and it has no open episode. Unattached monitors (every partner's
  * built-in defaults until an MSP attaches them) do not count.
  */
-import { and, eq, exists, inArray, isNotNull, isNull, ne, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, not, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { db } from '../db';
-import { alertRules, configPolicyMonitors, devices, monitorDeviceState, organizations } from '../db/schema';
+import { alertRules, configPolicyMonitors, devices, monitorDefinitions, monitorDeviceState, organizations } from '../db/schema';
+import { alertEligibleDeviceCondition, alertEligibleOrgCondition } from './alertSweepEligibility';
 
 /**
  * #2128 — a rule governs a device when its own org owns it, or it is
@@ -105,4 +106,51 @@ export async function selectDevicesWithAlertWork(deviceIds: readonly string[]): 
     .where(and(inArray(devices.id, [...deviceIds]), or(hasOpenEpisode, hasCandidateRule)));
 
   return new Set(rows.map((r) => r.id));
+}
+
+/** What the per-minute sweep takes: an online device that was seen since `recentThreshold`. */
+export function sweptOnlineDeviceCondition(recentThreshold: Date): SQL {
+  return and(eq(devices.status, 'online'), gte(devices.lastSeenAt, recentThreshold)) as SQL;
+}
+
+/**
+ * #13899 — one page (by id) of the devices the per-minute sweep leaves out and
+ * that a backup monitor may watch: a live `backup_continuity` monitor of the
+ * device's org or partner that some policy attaches. Coarse like
+ * {@link selectDevicesWithAlertWork}; the evaluation decides whether the
+ * monitor applies and whether backups are configured. Out of service devices
+ * (decommissioned, quarantined, not yet approved) are not watched.
+ */
+export async function selectOfflineDevicesWithBackupMonitor(
+  recentThreshold: Date,
+  page: { after: string | null; limit: number },
+): Promise<Array<{ id: string; orgId: string }>> {
+  const hasBackupMonitor = exists(
+    db.select({ one: sql`1` }).from(alertRules)
+      .innerJoin(monitorDefinitions, eq(monitorDefinitions.id, alertRules.targetId))
+      .where(and(
+        alertRuleOwnedBy(devices.orgId, organizations.partnerId),
+        ...liveAlertRuleConditions(),
+        eq(alertRules.targetType, 'monitor'),
+        eq(monitorDefinitions.kind, 'backup_continuity'),
+        exists(
+          db.select({ one: sql`1` }).from(configPolicyMonitors).where(eq(configPolicyMonitors.monitorId, alertRules.targetId)),
+        ),
+      )),
+  );
+  return db
+    .select({ id: devices.id, orgId: devices.orgId })
+    .from(devices)
+    .innerJoin(organizations, eq(organizations.id, devices.orgId))
+    .where(and(
+      alertEligibleOrgCondition(),
+      alertEligibleDeviceCondition(),
+      inArray(devices.status, ['online', 'offline', 'maintenance', 'updating']),
+      // Never seen (NULL) is not online either.
+      not(sql`COALESCE(${sweptOnlineDeviceCondition(recentThreshold)}, false)`),
+      hasBackupMonitor,
+      page.after ? gt(devices.id, page.after) : undefined,
+    ))
+    .orderBy(asc(devices.id))
+    .limit(page.limit);
 }

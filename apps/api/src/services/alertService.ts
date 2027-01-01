@@ -1356,7 +1356,8 @@ type DeviceEvaluationMode =
     /** Filled with the checks whose rule failed (each already reported). */
     failedMonitorIds: Set<string>;
   }
-  | { kind: 'disk_runway' };
+  | { kind: 'disk_runway' }
+  | { kind: 'offline_backup' };
 
 /**
  * What one pass does with one applicable rule. `count_only` skips the
@@ -1383,6 +1384,8 @@ export function ruleDisposition(
         : 'skip';
     case 'disk_runway':
       return kind === 'disk_runway' ? 'evaluate' : 'skip';
+    case 'offline_backup':
+      return kind === 'backup_continuity' ? 'evaluate' : 'skip';
   }
 }
 
@@ -1392,6 +1395,15 @@ export function ruleDisposition(
  */
 export async function evaluateDeviceAlerts(deviceId: string): Promise<string[]> {
   return evaluateDeviceAlertsInMode(deviceId, { kind: 'device_sweep' });
+}
+
+/**
+ * #13899 — evaluate only the `backup_continuity` monitors, for a device the
+ * per-device sweep leaves out because it is not online. Same pipeline, without
+ * the detach scan: no other rule was looked at.
+ */
+export async function evaluateOfflineBackupAlertsForDevice(deviceId: string): Promise<string[]> {
+  return evaluateDeviceAlertsInMode(deviceId, { kind: 'offline_backup' });
 }
 
 /**
@@ -1628,7 +1640,7 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   }
 
   // Only the per-device sweep saw every monitor that resolves to this device;
-  // the network_check and disk_runway passes saw a subset and must not detach
+  // the network_check, disk_runway and offline_backup passes saw a subset and must not detach
   // the rest.
   // The open episodes come from the prelude's snapshot (#13610): a monitor
   // evaluated above is skipped whatever its episode did meanwhile, and

@@ -157,8 +157,14 @@ vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({}))
 }));
 
+const offlineBackups = vi.hoisted(() => ({
+  evaluate: vi.fn(async () => ['alert-1']),
+  depths: [] as number[],
+  select: vi.fn(async (_threshold: Date, _page: { after: string | null; limit: number }) => [] as Array<{ id: string; orgId: string }>),
+}));
 vi.mock('../services/alertService', () => ({
   evaluateDeviceAlerts: vi.fn(),
+  evaluateOfflineBackupAlertsForDevice: offlineBackups.evaluate,
   checkAllAutoResolve: vi.fn(),
 }));
 
@@ -199,7 +205,12 @@ const sweepScope = vi.hoisted(() => ({
   calls: [] as string[][],
   select: vi.fn(async (ids: readonly string[]) => new Set(ids)),
 }));
-vi.mock('../services/alertSweepScope', () => ({
+vi.mock('../services/alertSweepScope', async (importOriginal) => ({
+  sweptOnlineDeviceCondition: (await importOriginal<typeof import('../services/alertSweepScope')>()).sweptOnlineDeviceCondition,
+  selectOfflineDevicesWithBackupMonitor: async (threshold: Date, page: { after: string | null; limit: number }) => {
+    offlineBackups.depths.push(ctx.depth);
+    return offlineBackups.select(threshold, page);
+  },
   selectDevicesWithAlertWork: async (ids: readonly string[]) => {
     sweepScope.depths.push(ctx.depth);
     sweepScope.calls.push([...ids]);
@@ -225,6 +236,7 @@ import {
   createAlertWorker,
   evaluateDeviceStaggerDelayMs,
   processEvaluateAll,
+  processEvaluateOfflineBackups,
   resolveAlertStaggerWindowMs,
   resolveAlertWorkerConcurrency,
   triggerFullEvaluation,
@@ -612,6 +624,43 @@ describe('alertWorker evaluate-disk-runway (#13090)', () => {
 // #10859 — alert work must never be able to occupy more than ~a quarter of
 // the request pool: one evaluate-device job holds at most one pooled
 // connection at a time, so the worker concurrency IS the peak occupancy.
+describe('alertWorker offline backup sweep (#13899)', () => {
+  beforeEach(() => {
+    resetCtx();
+    addBulkMock.mockClear();
+    offlineBackups.depths.length = 0;
+    offlineBackups.select.mockReset().mockResolvedValue([]);
+    offlineBackups.evaluate.mockClear();
+  });
+  afterEach(() => { delete process.env.ALERT_WORKER_CHUNK_SIZE; });
+
+  it('pages through the devices and enqueues outside any DB context', async () => {
+    process.env.ALERT_WORKER_CHUNK_SIZE = '2';
+    offlineBackups.select
+      .mockResolvedValueOnce([{ id: 'd1', orgId: 'o' }, { id: 'd2', orgId: 'o' }])
+      .mockResolvedValueOnce([{ id: 'd3', orgId: 'o' }]);
+    expect(await processEvaluateOfflineBackups()).toEqual({ queued: 3 });
+    expect(offlineBackups.select.mock.calls.map(([, page]) => page.after)).toEqual([null, 'd2']);
+    expect(offlineBackups.depths).toEqual([1, 1]);
+    expect(ctx.addBulkDepths).toEqual([0, 0]);
+    const jobs = (addBulkMock.mock.calls as unknown as Array<[Array<{ name: string; data: unknown; opts: Record<string, unknown> }>]>).flatMap(([j]) => j);
+    expect(jobs[0]).toMatchObject({
+      name: 'evaluate-offline-backup-device',
+      data: { type: 'evaluate-offline-backup-device', deviceId: 'd1' },
+      opts: { jobId: 'alert-offline-backup-d1', removeOnComplete: true, removeOnFail: true },
+    });
+    for (const job of jobs) expect(job.opts.delay).toBeLessThan(10 * 60 * 1000);
+  });
+
+  it('runs only the backup evaluation for the device, with no context held', async () => {
+    createAlertWorker();
+    const result = await workerState.processor!({ data: { type: 'evaluate-offline-backup-device', deviceId: 'd1' } });
+    expect(offlineBackups.evaluate).toHaveBeenCalledWith('d1');
+    expect(result).toEqual({ deviceId: 'd1', alertsCreated: 1 });
+    expect(ctx.contextLabels).toEqual([]);
+  });
+});
+
 describe('alertWorker concurrency (#10859)', () => {
   beforeEach(() => {
     delete process.env.ALERT_WORKER_CONCURRENCY;

@@ -138,10 +138,10 @@ describe('which alerts are stale (#13532)', () => {
     expect(rows).toHaveLength(MONITOR_KINDS.length * 2);
     const stale = rows.filter((row) => row.stale);
     const notStaleOffline = [...kindOf].filter(([id]) => !stale.some((row) => row.id === id)).map(([, kind]) => kind);
-    expect(notStaleOffline.sort()).toEqual(['disk_runway', 'network_check', 'offline']);
+    expect(notStaleOffline.sort()).toEqual(['backup_continuity', 'disk_runway', 'network_check', 'offline']);
     // None from the online device.
     expect(stale.every((row) => kindOf.has(row.id))).toBe(true);
-    expect(stale).toHaveLength(MONITOR_KINDS.length - 3);
+    expect(stale).toHaveLength(MONITOR_KINDS.length - 4);
     for (const row of rows) expect(row.deviceOfflineSince).toBe(row.stale ? LAST_SEEN.toISOString() : null);
 
     expect(idsOf(await list(client, 'stale=true&limit=100'))).toEqual(idsOf(stale));

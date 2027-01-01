@@ -14,13 +14,16 @@ import type { MonitorKind } from '@breeze/shared';
  *     evaluated whether or not the alert device is online.
  *   - `disk_runway`: the nightly pass over stored forecasts (#13090), also
  *     evaluated for offline devices.
+ *   - `device_sweep_and_offline`: the per-device sweep while the device is
+ *     online, and its own sweep while it is not (#13899). The evidence is the
+ *     server's own job history, which ages without the device.
  *
  * Two readers share this table, so they cannot disagree about a kind: the
  * evaluator's rule selection (`ruleDisposition` in `alertService.ts`) and the
  * stale-alert predicate (`alertStaleness.ts`, #13532). It is a full `Record`:
  * a new monitor kind does not compile until it is placed here.
  */
-export type MonitorEvaluationPass = 'device_sweep' | 'offline_transition' | 'network_check' | 'disk_runway';
+export type MonitorEvaluationPass = 'device_sweep' | 'offline_transition' | 'network_check' | 'disk_runway' | 'device_sweep_and_offline';
 
 export const MONITOR_EVALUATION_PASS: Record<MonitorKind, MonitorEvaluationPass> = {
   cpu: 'device_sweep',
@@ -38,7 +41,7 @@ export const MONITOR_EVALUATION_PASS: Record<MonitorKind, MonitorEvaluationPass>
   network_errors: 'device_sweep',
   antivirus: 'device_sweep',
   software_presence: 'device_sweep',
-  backup_continuity: 'device_sweep',
+  backup_continuity: 'device_sweep_and_offline',
   script: 'device_sweep',
   network_check: 'network_check',
   // A composite with an `offline` child is the exception; the stale predicate
