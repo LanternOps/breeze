@@ -23,6 +23,7 @@
     "hasIncident": "Olayı var",
     "disconnected": "Bağlantısı kesik kaynakları dahil et"
   },
+  "lastFailure": "Son deneme başarısız oldu: {{action}}, {{when}}",
   "blocks": {
     "disconnected": "{{source}} bağlantısı kesik",
     "already_contained": "Zaten karantinada",

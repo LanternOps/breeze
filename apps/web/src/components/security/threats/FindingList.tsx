@@ -240,7 +240,7 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
     if (switched) close();
   }, [settled, place, close]);
 
-  const own = useFindingActions({ rowOf, onChanged: readAgain });
+  const own = useFindingActions({ rowOf, onChanged: readAgain, focusTarget: () => region.current });
   const incidents = useIncidentAction({ rowOf, onChanged: readAgain });
   const actions = [...own.actions, ...incidents.actions];
   const { can } = usePermissions();
