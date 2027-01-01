@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { ReportsPage } from '../pages/ReportsPage';
+import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Multi-org report series (W03), end to end on a real stack:
@@ -12,6 +13,7 @@ import { ReportsPage } from '../pages/ReportsPage';
  * — the authority a series owner needs (spec §3.4).
  */
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 test.describe('Multi-org report series', () => {
   test('create, drill down, exclude an organization, delete', async ({ authedPage: page }) => {

@@ -2,6 +2,7 @@ import { BasePage } from './BasePage';
 export class AutopayEnrollmentPage extends BasePage {
   unasked = () => this.page.getByTestId('autopay-unasked');
   sendNow = () => this.page.getByTestId('autopay-send-now');
+  sendNowConfirm = () => this.page.getByTestId('autopay-send-now-confirm');
   bulkResult = () => this.page.getByTestId('autopay-bulk-result');
   bank = () => this.page.getByTestId('autopay-method-us_bank_account');
   card = () => this.page.getByTestId('autopay-method-card');

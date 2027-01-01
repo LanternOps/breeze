@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AgreementsPage } from '../pages/AgreementsPage';
+import { skipProductTour } from '../helpers/productTour';
 
 // Every page in this flow is a single `client:load` Astro island (ContractsTabs,
 // QuotesPage, QuoteWorkspace, ContractWorkspace, PublicQuoteView) — Astro SSRs
@@ -37,6 +38,7 @@ async function waitForHydration(target: Page, testId: string) {
 // public accept link must never carry the admin's session.
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 test.describe('quote + contract proposal lifecycle', () => {
   test('template authoring, send, public accept, executed document', async ({ authedPage: page, browser }) => {
@@ -112,6 +114,7 @@ test.describe('quote + contract proposal lifecycle', () => {
     await page.getByTestId('template-save-draft-btn').click();
     await expect(page.getByTestId('template-version-row')).toHaveCount(1, { timeout: 15_000 });
     await page.getByTestId('template-version-publish').click();
+    await page.getByTestId('template-publish-confirm').click();
     // The publish button only renders for a draft row — its disappearance is
     // the "now published" signal.
     await expect(page.getByTestId('template-version-publish')).toHaveCount(0, { timeout: 15_000 });

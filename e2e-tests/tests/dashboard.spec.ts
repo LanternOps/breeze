@@ -1,7 +1,10 @@
 import { test, expect } from '../fixtures';
 import { DashboardPage } from '../pages/DashboardPage';
+import { skipProductTour } from '../helpers/productTour';
 
 test.describe('Dashboard', () => {
+  test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
+
   test('loads with heading and four stat cards', async ({ authedPage }) => {
     const dashboard = new DashboardPage(authedPage);
     await dashboard.goto();

@@ -31,6 +31,12 @@ export class OrganizationRecordPage {
   inviteError = () => this.page.getByTestId('invite-error');
   userAction = (action: 'edit' | 'remove' | 'reset-mfa' | 'resend-invite', userId: string) =>
     this.page.getByTestId(`user-${action}-${userId}`);
+  /** The row's menu: everything but Edit is in it, and is in the page only while it is open. */
+  userMenu = (userId: string) => this.page.getByTestId(`user-menu-${userId}`);
+  async pickFromUserMenu(action: 'remove' | 'reset-mfa' | 'resend-invite', userId: string) {
+    await this.userMenu(userId).click();
+    await this.userAction(action, userId).click();
+  }
 
   async inviteUser(user: { name: string; email: string; roleId: string }) {
     await this.usersInviteButton().click();

@@ -20,6 +20,8 @@ export class TicketsPage {
   moreMenu = () => this.page.getByTestId('ticket-workbench-more');
   workbenchNumber = () => this.page.getByTestId('ticket-workbench-number');
   statusSelect = () => this.page.getByTestId('ticket-workbench-status');
+  /** The option the status select shows. */
+  statusSelected = () => this.statusSelect().locator('option:checked');
   resolveNote = () => this.page.getByTestId('ticket-workbench-resolve-note');
   resolveSubmit = () => this.page.getByTestId('ticket-workbench-resolve-submit');
   composerInput = () => this.page.getByTestId('ticket-composer-input');

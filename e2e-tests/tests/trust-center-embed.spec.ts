@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
-import { psql } from '../pages/TrustAccessPage';
+import { createTrustOrg, retireTrustOrg } from '../pages/TrustAccessPage';
+import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Trust Center W03a (#8771): the framable embed card and its live allowlist.
@@ -18,21 +19,16 @@ import { psql } from '../pages/TrustAccessPage';
 const ORIGIN = 'https://www.example.com';
 
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 test.describe.configure({ timeout: 180_000 });
 
 test('embed allowlist → framable card; cleared list → 404; full page stays DENY', async ({ authedPage: page, baseURL }) => {
   // Its own organization (under the seeded org's partner): the trust specs run in parallel workers and the W1 spec
   // publishes/unpublishes the seeded org's page, so sharing it would race (trust-center-gated.spec.ts precedent).
   const stamp = `${Date.now()}`;
-  const orgId = psql(`INSERT INTO organizations (partner_id, name, slug, status, currency_code, created_at, updated_at)
-    SELECT partner_id, 'E2E Embed ${stamp}', 'e2e-embed-${stamp}', 'active', 'USD', now(), now()
-    FROM organizations WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1 RETURNING id`);
-  expect(orgId).toMatch(/^[0-9a-f-]{36}$/);
+  const orgId = createTrustOrg('Embed', stamp);
 
   try {
-    await page.addInitScript(() => {
-      try { localStorage.setItem('breeze-onboarding-complete', 'true'); } catch { /* private mode */ }
-    });
     await page.goto(`/organizations/${orgId}#trust`);
 
     const publish = page.getByTestId('trust-publish');
@@ -93,6 +89,6 @@ test('embed allowlist → framable card; cleared list → 404; full page stays D
       await page.getByTestId('trust-unpublish-confirm').click();
       await expect(page.getByTestId('trust-unpublish')).toBeHidden({ timeout: 30_000 });
     }
-    psql(`UPDATE organizations SET deleted_at = now() WHERE id = '${orgId}'`);
+    retireTrustOrg(orgId);
   }
 });

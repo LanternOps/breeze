@@ -2,6 +2,8 @@ import { test, expect } from '../fixtures';
 import { persistStorageState } from '../auth-state';
 import { SitesPage } from '../pages/SitesPage';
 import { DevicesPage } from '../pages/DevicesPage';
+import { startInAllOrganizations } from '../helpers/orgScope';
+import { skipProductTour } from '../helpers/productTour';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -113,6 +115,7 @@ test.describe('Sites reachability', () => {
     test.beforeAll(async ({ browser }, workerInfo) => {
       const baseURL = (workerInfo.project.use.baseURL as string | undefined) ?? process.env.E2E_BASE_URL ?? 'http://localhost:4321';
       ctx = await loginAsOrgUser(browser, baseURL);
+      await skipProductTour(ctx);
       // "Sites" lives in the Fleet Management sidebar section, which is collapsed
       // until the user expands it (or visits a page inside it); that section
       // header has no data-testid (gap, see PR). Expand it through the sidebar's
@@ -180,16 +183,13 @@ test.describe('Sites reachability', () => {
     });
 
     test('bulk-moves a device into the new site from the devices list', async () => {
+      const sites = new SitesPage(page);
       const devices = new DevicesPage(page);
-      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
-      await devices.gotoClassicAgents();
-      await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
-      await devices.rowSelect(seed.deviceAId).check();
-      await devices.bulkActionsTrigger().click();
-      await expect(devices.bulkActionsMenu()).toBeVisible();
-      await expect(devices.bulkMoveSite()).toBeEnabled();
-      await expect(devices.bulkMoveSiteDisabledReason()).toHaveCount(0);
-      await devices.bulkMoveSite().click();
+      await devices.goto();
+      await sites.deviceSelect(seed.deviceAId).check({ timeout: 15_000 });
+      const move = await devices.listBulkActionControl('move-site');
+      await expect(move).toBeEnabled();
+      await move.click();
       await expect(devices.moveSiteCurrent()).toBeVisible();
       await devices.moveSiteSelect().selectOption(newSiteId);
       const [response] = await Promise.all([
@@ -255,16 +255,8 @@ test.describe('Sites reachability', () => {
       // Fleet view: the header's org switcher has no data-testid, so choose
       // "All organizations" through its persisted selection (what the pill
       // leaves behind); otherwise the list is scoped to the Default Organization.
-      await ctx.addInitScript(() => {
-        try {
-          const raw = localStorage.getItem('breeze-org');
-          const saved = raw ? JSON.parse(raw) : { state: {}, version: 0 };
-          saved.state = { ...saved.state, currentOrgId: null, allOrgs: true };
-          localStorage.setItem('breeze-org', JSON.stringify(saved));
-        } catch {
-          /* storage unavailable */
-        }
-      });
+      await startInAllOrganizations(ctx);
+      await skipProductTour(ctx);
       page = await ctx.newPage();
     });
     test.afterAll(async ({ workerStorageState }) => {
@@ -273,16 +265,13 @@ test.describe('Sites reachability', () => {
     });
 
     test('bulk move is disabled with a reason for devices of two organizations', async () => {
+      const sites = new SitesPage(page);
       const devices = new DevicesPage(page);
-      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
-      await devices.gotoClassicAgents();
-      await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
-      await expect(devices.rowSelect(seed.deviceBId)).toBeVisible();
-      await devices.rowSelect(seed.deviceAId).check();
-      await devices.rowSelect(seed.deviceBId).check();
-      await devices.bulkActionsTrigger().click();
-      await expect(devices.bulkMoveSite()).toBeDisabled();
-      await expect(devices.bulkMoveSiteDisabledReason()).toHaveText('Selected devices belong to more than one organization');
+      await devices.goto();
+      await sites.deviceSelect(seed.deviceAId).check({ timeout: 15_000 });
+      await sites.deviceSelect(seed.deviceBId).check();
+      await expect(await devices.listBulkActionControl('move-site')).toBeDisabled();
+      expect(await devices.listBulkActionReason('move-site')).toContain('The selection spans more than one organization.');
     });
 
     // #14519: a site link resolves the site before any read, then switches the
