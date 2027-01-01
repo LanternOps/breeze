@@ -465,6 +465,7 @@
         "message": "{{hostname}} cihazını Ağ İletişimi ile Güvenli Modda yeniden başlatmak istediğinizden emin misiniz? Cihaz, ağ erişimi olan minimum Windows ortamında önyükleme yapacak. Aracı, bir sonraki yeniden başlatmanın normal moda dönmesi için güvenli mod bayrağını otomatik olarak temizleyecektir.",
         "confirm": "Güvenli Modda Yeniden Başlat"
       },
+      "commandNextCheckIn": "Cihaz bakımda: komut kuyruğa alınır ve cihazın bir sonraki bağlantısında çalışır.",
       "commandWaits": "Cihaz çevrimiçi değil: komut kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. Cihaz çok uzun süre bağlanmazsa komut çalışmaz.",
       "commandWaitsForApproval": "Cihaz karantinada: komut kuyruğa alınır ve ancak biri cihazı onayladıktan ve cihaz yeniden bağlandıktan sonra çalışır.",
       "shutdown": {
@@ -6185,6 +6186,7 @@
       "commandSent": "{{action}}: komut {{hostname}} cihazına gönderildi",
       "commandQueued": "{{action}}, {{hostname}} için kuyruğa alındı.",
       "commandNeedsApproval": "{{action}}, {{hostname}} için kuyruğa alındı. Ancak biri cihazı onayladıktan sonra çalışır.",
+      "commandExpires": "Son geçerlilik: {{date}}.",
       "homebrewFailed": "{{hostname}} için Homebrew kurulumu kuyruğa alınamadı",
       "homebrewQueued": "{{hostname}} için Homebrew kurulumu kuyruğa alındı. Konsolda oturum açmış kullanıcı olarak çalışır.",
       "sessionsCleared_one": "{{hostname}} için {{count}} oturum temizlendi",

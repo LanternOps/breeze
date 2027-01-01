@@ -34,7 +34,7 @@ import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { REBOOT_QUESTION } from './rebootQuestion';
 import { useRebootTimings } from './useRebootTimings';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
-import { commandQueuedMessage } from './commandQueuedMessage';
+import { commandQueuedMessage, commandWaitsSentence } from './commandQueuedMessage';
 import { knownWebPages } from './list/networkRowFacts';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
@@ -834,7 +834,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             type: 'success',
             message: result.delivery !== 'queued_offline'
               ? t('deviceRecord.toasts.commandSent', { action: label, hostname: removalName(device) })
-              : commandQueuedMessage(t, { action: label, hostname: removalName(device), status: device.status, deliverBy: result.deliverBy }),
+              : commandQueuedMessage(t, { action: label, hostname: removalName(device), needsApproval: action !== 'lock' && timingOf(device) === 'waits-for-approval', deliverBy: result.deliverBy }),
           });
           break;
         }
@@ -1128,9 +1128,12 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // Single device: every failure arrived as a REJECTED promise inside the
     // dialog (the single route uses status codes, not a failed[] list), so
     // reaching here means that one device entered maintenance.
+    const name = onlyName(targets);
     showToast({
       type: 'success',
-      message: t('deviceRecord.toasts.maintenanceStarted', { hostname: targets[0] ? removalName(targets[0]) : '' }),
+      message: name
+        ? t('deviceRecord.toasts.maintenanceStarted', { hostname: name })
+        : t('devicesPage.toasts.bulkMaintenanceSuccess', { count: targets.length, verb: t('devicesPage.maintenanceVerb.on') }),
     });
   };
 
@@ -2542,10 +2545,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           : [
             t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.message`, { hostname }),
             // The question of a reboot says this itself.
-            ...(waits && (action === 'shutdown' || action === 'reboot_safe_mode')
-              ? [timing === 'waits' ? t('deviceActions.confirm.commandWaits') : t('deviceActions.confirm.commandWaitsForApproval')]
-              : []),
-          ].join(' ');
+            action === 'shutdown' || action === 'reboot_safe_mode' ? commandWaitsSentence(t, timing) : null,
+          ].filter(Boolean).join(' ');
         return (
         <ConfirmDialog
           open={true}

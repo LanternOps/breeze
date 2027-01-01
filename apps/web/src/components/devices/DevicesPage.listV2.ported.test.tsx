@@ -1095,7 +1095,7 @@ describe('preview port: single-device command toast tells the truth about delive
 
   it('quarantined device: says that it waits for the approval', async () => {
     const success = (await rebootCardWithStatus('quarantined')).find((toast) => toast.type === 'success');
-    expect(success?.message).toBe('Reboot queued for host-alpha. It runs only after somebody approves the device.');
+    expect(success?.message).toMatch(/^Reboot queued for host-alpha\. It runs only after somebody approves the device\. It expires .*2026/);
   });
 
   it('a queued_live result (device online, push missed) reports "sent", not "runs when online"', async () => {
@@ -1158,6 +1158,23 @@ describe('one device: the same questions on the row, the card and the record', (
     await bulk('shutdown', [held]);
     expect(await screen.findByRole('dialog')).toHaveTextContent(NAME);
     expect(screen.getByRole('dialog')).toHaveTextContent('runs only after somebody approves the device');
+  });
+
+  it('a quarantined device: a queued Lock says when it expires, not that it waits for the approval', async () => {
+    const held = named({ status: 'quarantined', os: 'windows', agentVersion: '0.140.0' } as Partial<DeviceSummary>);
+    vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'queued_offline', deliverBy: '2026-09-08T00:00:00.000Z' } as never);
+    await mount([held]);
+    await bulk('lock', [held]);
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0].message).toMatch(/^Lock queued for Reception PC \(host-alpha\)\. Runs when the device is online — expires .*2026/);
+  });
+
+  it.each(['shutdown', 'reboot-safe-mode'])('a connected device in maintenance: the question of %s says that it runs at the next check-in', async (action) => {
+    const busy = named({ status: 'maintenance', lastSeenAt: new Date().toISOString() } as Partial<DeviceSummary>);
+    await mount([busy]);
+    await bulk(action, [busy]);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('The device is in maintenance: the command is queued and runs at its next check-in.');
   });
 
   it('a refusal names the device', async () => {

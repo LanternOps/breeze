@@ -465,6 +465,7 @@
         "message": "Are you sure you want to reboot {{hostname}} into Safe Mode with Networking? The device will boot into a minimal Windows environment with network access. The agent will automatically clear the safe mode flag so the next reboot returns to normal mode.",
         "confirm": "Reboot to Safe Mode"
       },
+      "commandNextCheckIn": "The device is in maintenance: the command is queued and runs at its next check-in.",
       "commandWaits": "The device is not online: the command is queued and runs when the device checks in again. If it stays away too long, the command does not run.",
       "commandWaitsForApproval": "The device is quarantined: the command is queued and runs only after somebody approves the device and it checks in again.",
       "shutdown": {
@@ -6185,6 +6186,7 @@
       "commandSent": "{{action}}: command sent to {{hostname}}",
       "commandQueued": "{{action}} queued for {{hostname}}.",
       "commandNeedsApproval": "{{action}} queued for {{hostname}}. It runs only after somebody approves the device.",
+      "commandExpires": "It expires {{date}}.",
       "homebrewFailed": "Failed to queue Homebrew install for {{hostname}}",
       "homebrewQueued": "Homebrew install queued for {{hostname}}. It runs as the signed-in console user.",
       "sessionsCleared_one": "Cleared {{count}} session for {{hostname}}",

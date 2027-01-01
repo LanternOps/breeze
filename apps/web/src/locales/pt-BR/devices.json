@@ -465,6 +465,7 @@
         "message": "Tem certeza de que deseja reiniciar {{hostname}} no modo de segurança com rede? O dispositivo iniciará em um ambiente mínimo do Windows com acesso à rede. O agente limpará automaticamente o sinalizador de modo de segurança para que a próxima reinicialização volte ao modo normal.",
         "confirm": "Reiniciar no modo de segurança"
       },
+      "commandNextCheckIn": "O dispositivo está em manutenção: o comando fica na fila e é executado na próxima vez que ele se conectar.",
       "commandWaits": "O dispositivo não está online: o comando fica na fila e é executado quando o dispositivo se conectar novamente. Se ele demorar demais para voltar, o comando não é executado.",
       "commandWaitsForApproval": "O dispositivo está em quarentena: o comando fica na fila e só é executado depois que alguém aprovar o dispositivo e ele se conectar novamente.",
       "shutdown": {
@@ -6185,6 +6186,7 @@
       "commandSent": "{{action}}: comando enviado para {{hostname}}",
       "commandQueued": "{{action}} na fila para {{hostname}}.",
       "commandNeedsApproval": "{{action}} na fila para {{hostname}}. A execução só ocorre depois que alguém aprovar o dispositivo.",
+      "commandExpires": "Expira em {{date}}.",
       "homebrewFailed": "Não foi possível colocar na fila a instalação do Homebrew em {{hostname}}",
       "homebrewQueued": "Instalação do Homebrew na fila para {{hostname}}. Ela é executada como o usuário conectado ao console.",
       "sessionsCleared_one": "{{count}} sessão removida de {{hostname}}",

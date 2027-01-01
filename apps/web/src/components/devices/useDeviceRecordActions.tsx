@@ -242,7 +242,7 @@ export function useDeviceRecordActions({
             type: "success",
             message: result.delivery !== "queued_offline"
               ? t("deviceRecord.toasts.commandSent", { action: label, hostname: named(device) })
-              : commandQueuedMessage(t, { action: label, hostname: named(device), status: device.status, deliverBy: result.deliverBy }),
+              : commandQueuedMessage(t, { action: label, hostname: named(device), needsApproval: action !== "lock" && device.status === "quarantined", deliverBy: result.deliverBy }),
           });
           if (result.delivery === "queued_offline") announceCommandQueued(device.id);
           break;

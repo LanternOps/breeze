@@ -104,7 +104,7 @@ let sent: Sent[] = [];
 
 function serve(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const answers: Record<string, unknown> = {
-    'commands': state === 'offline' ? { id: 'c1', delivery: 'queued_offline', deliverBy: null } : { command: { id: 'c1', delivery: 'live' } },
+    'commands': state === 'offline' || state === 'maintenance' ? { id: 'c1', delivery: 'queued_offline', deliverBy: null } : { command: { id: 'c1', delivery: 'live' } },
     'restore': { success: true },
     'maintenance': { success: true },
     'homebrew-bootstrap': { success: true },
@@ -388,7 +388,7 @@ const RUNS: Run[] = [
   {
     label: 'Reboot when online', state: 'offline',
     asks: ['Reboot when online', 'alpha-01 is not online. The reboot is queued and runs when the device checks in again.'],
-    answer: press('Reboot when online'), sends: command('reboot'), says: { type: 'success', message: 'Runs when the device is online' },
+    answer: press('Reboot when online'), sends: command('reboot'), says: { type: 'success', message: 'Reboot queued for alpha-01. Runs when the device is online' },
   },
   {
     label: 'Reboot in safe mode',
@@ -396,6 +396,12 @@ const RUNS: Run[] = [
     answer: () => { byTestId('restart-bitlocker-none'); press('Reboot to Safe Mode')(); },
     sends: { ...command('reboot_safe_mode'), body: { type: 'reboot_safe_mode', bitLockerChoice: 'none' } },
     says: { type: 'success', message: 'Reboot in safe mode: command sent to alpha-01' },
+  },
+  {
+    label: 'Shut down', state: 'maintenance',
+    asks: ['Shut down device', 'The device is in maintenance: the command is queued and runs at its next check-in.'],
+    answer: press('Shut down'), sends: command('shutdown'),
+    says: { type: 'success', message: 'Shut down queued for alpha-01. Runs when the device is online' },
   },
   {
     label: 'Shut down',

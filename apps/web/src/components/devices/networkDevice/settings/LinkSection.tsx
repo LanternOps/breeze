@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { lockedFields, ReadOnlyNote, useMayChange } from '@/components/settings/PermissionFieldset';
+import { ReadOnlyNote, useMayChange } from '@/components/settings/PermissionFieldset';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
