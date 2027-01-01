@@ -3,7 +3,7 @@ import type { ChatState, ThreadMessage } from '../chat/chatController';
 import type { PendingApproval } from '../approval/approvalStore';
 import type { WorkbookContextKind } from '../api/types';
 import { sentLine } from '../chat/sentContext';
-import { toolLabel } from '../chat/toolLabel';
+import { toolLabel } from '../lib/toolLabel';
 import { WritePreviewCard } from './WritePreviewCard';
 import { MarkdownMessage } from './MarkdownMessage';
 

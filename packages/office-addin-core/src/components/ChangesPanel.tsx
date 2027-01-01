@@ -12,7 +12,7 @@
  */
 import type { RefObject } from 'react';
 import type { AppliedChange } from '../approval/approvalStore';
-import { toolLabel } from '../chat/toolLabel';
+import { toolLabel } from '../lib/toolLabel';
 import { Panel } from './Panel';
 
 function formatWhen(ms: number): string {
