@@ -182,6 +182,9 @@ describe('LifecyclePlanTable', () => {
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', '/devices#SAM4');
     expect(link).toHaveTextContent('Sam Lee');
+    // Without it the router claims the click and pushState()s the address, which
+    // raises no hashchange: inside the Devices page nothing would happen.
+    expect(link).toHaveAttribute('data-astro-reload');
   });
 
   it('renders a manual asset\'s Computer cell as plain text, never a link', () => {

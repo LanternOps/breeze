@@ -56,6 +56,16 @@ describe('NetworkAssetTable behavior (#6641)', () => {
     expect(window.location.hash).not.toContain('page=');
   });
 
+  // The view-transition router ignores "back" to an entry whose state is null.
+  it("keeps the router's history state when it writes the hash", async () => {
+    window.history.replaceState({ index: 4 }, '', '/');
+    listMock.mockResolvedValueOnce({ statusCode: 200, data: ok(['x'], 120, 2) });
+    render(<NetworkAssetTable initial={ok(['a'], 120)} timezone="UTC" />);
+    fireEvent.click(screen.getByTestId('portal-network-next'));
+    await waitFor(() => expect(window.location.hash).toBe('#page=2'));
+    expect(window.history.state).toEqual({ index: 4 });
+  });
+
   it('Previous goes back a page; Next is disabled on the last page', async () => {
     window.location.hash = '#page=3';
     listMock.mockResolvedValueOnce({ statusCode: 200, data: ok(['x'], 120, 3) });

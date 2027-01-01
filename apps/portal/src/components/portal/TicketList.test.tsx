@@ -50,11 +50,16 @@ describe('TicketList — every API status renders (SSR must never throw)', () =>
   });
 
   it('leaves no empty line for a target state that has no words', () => {
-    vi.mocked(ticketSlaLabel).mockReturnValueOnce('');
-    render(<TicketList tickets={[ticket()]} enableSupportUsage />);
-    expect(ticketSlaLabel).toHaveBeenCalled();
-    expect(screen.getByText('Printer offline')).toBeTruthy();
-    expect(screen.queryByTestId('portal-ticket-sla-t1')).toBeNull();
+    // The list renders again once mounted, so the answer holds for the whole test.
+    const real = vi.mocked(ticketSlaLabel).getMockImplementation()!;
+    vi.mocked(ticketSlaLabel).mockImplementation(() => '');
+    try {
+      render(<TicketList tickets={[ticket()]} enableSupportUsage />);
+      expect(screen.getByText('Printer offline')).toBeTruthy();
+      expect(screen.queryByTestId('portal-ticket-sla-t1')).toBeNull();
+    } finally {
+      vi.mocked(ticketSlaLabel).mockImplementation(real);
+    }
   });
 
   it('labels new and open as Open for the customer, and pending as needing their reply', () => {

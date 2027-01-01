@@ -76,7 +76,12 @@ function writeHash(f: FilterState) {
   if (f.status) params.set('status', f.status);
   if (f.page > 1) params.set('page', String(f.page));
   const next = params.toString();
-  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${next ? `#${next}` : ''}`);
+  // Keep history.state: the view-transition router ignores "back" to an entry without it.
+  window.history.replaceState(
+    window.history.state,
+    '',
+    `${window.location.pathname}${window.location.search}${next ? `#${next}` : ''}`,
+  );
 }
 
 /**

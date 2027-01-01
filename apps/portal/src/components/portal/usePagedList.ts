@@ -9,8 +9,11 @@ import { readerLeaves } from './readerLeaves';
  * lands on the same rows.
  */
 
-/** Rows per page, for the server's first page and for every page after it. */
-export const PAGE_SIZE = 50;
+/**
+ * Rows per page, for the server's first page and for every page after it. The most
+ * the API gives at once: a sum over all rows is only shown when one page holds them.
+ */
+export const PAGE_SIZE = 100;
 
 /**
  * Request config for pages read by the browser. The API lets browsers keep list
@@ -54,6 +57,9 @@ function writeHashPage(page: number) {
   );
 }
 
+/** 'missing' only when every page was read; 'failed' when one of them could not be. */
+export type Search = 'running' | 'missing' | 'failed';
+
 export type PagedList<T> = ReturnType<typeof usePagedList<T>>;
 
 export function usePagedList<T>(
@@ -68,6 +74,7 @@ export function usePagedList<T>(
     failed: Boolean(initial.error),
   });
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState<Search | null>(null);
   // Only the newest request may answer; leaving the page outdates all of them.
   const newest = useRef(0);
   const waiting = useRef(false);
@@ -77,6 +84,7 @@ export function usePagedList<T>(
   function begin(): number {
     waiting.current = true;
     setBusy(true);
+    setSearch(null);
     return ++newest.current;
   }
   function finish() {
@@ -136,30 +144,33 @@ export function usePagedList<T>(
     );
   }
 
-  /** Looks for a row that is not on screen and shows its page. It starts at page 1, as rows
-   *  move between pages (devices by when they were last online). The address stays as it is. */
-  async function find(match: (row: T) => boolean): Promise<boolean> {
-    const mine = begin();
-    for (let page = 1; (page - 1) * PAGE_SIZE < state.total; page += 1) {
+  /**
+   * Looks for a row that is not on screen and shows its page. It starts at page 1, as rows
+   * move between pages (devices by when they were last online). The list stays in use
+   * meanwhile: asking for a page ends the search and its words, `search`.
+   * Answers how it ended; null when the reader ended it.
+   */
+  async function find(match: (row: T) => boolean): Promise<'found' | 'missing' | 'failed' | null> {
+    const mine = ++newest.current;
+    setSearch('running');
+    let total = state.total;
+    for (let page = 1; (page - 1) * PAGE_SIZE < total; page += 1) {
       const response = await fetchPage(page);
-      if (mine !== newest.current) return false;
+      if (mine !== newest.current) return null;
       if (!response.data) {
-        if (readerLeaves(response)) return false;
-        break;
+        if (readerLeaves(response)) return null;
+        setSearch('failed');
+        return 'failed';
       }
+      total = response.pagination?.total ?? total;
       if (response.data.some(match)) {
-        setState({
-          rows: response.data,
-          total: response.pagination?.total ?? state.total,
-          page,
-          failed: false,
-        });
-        finish();
-        return true;
+        setState({ rows: response.data, total, page, failed: false });
+        setSearch(null);
+        return 'found';
       }
     }
-    finish();
-    return false;
+    setSearch('missing');
+    return 'missing';
   }
 
   useEffect(() => {
@@ -183,6 +194,7 @@ export function usePagedList<T>(
   return {
     ...state,
     busy,
+    search,
     /** Every row is on screen, so a sum or a sentence about all of them is true. */
     complete: !failed && page === 1 && rows.length >= state.total,
     refresh,
