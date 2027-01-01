@@ -243,6 +243,45 @@ describe('a connection lost in the middle of an answer', () => {
     expect(controller.getState()).toMatchObject({ busy: false, waiting: null, streamingText: '' });
   });
 
+  it('the sign-in was lost, the same person is back, the answer still runs: its card and Send stay as they are', async () => {
+    const getSession = vi.fn(async () => historyOf([question()], { running: true }));
+    const { controller, streams, execute } = setup({ api: { getSession } });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'Half. ' });
+    controller.handleEvent(write('w1'));
+    await flush();
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: null, banner: null });
+    expect(controller.approvals.getPending().map((p) => p.toolUseId)).toEqual(['w1']);
+    await controller.approvals.apply('w1');
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pane that is free takes "running" from the history, and its end frees it again', async () => {
+    const getSession = vi.fn(async () => historyOf([question()], { running: true }));
+    const { controller, streams } = setup({ api: { getSession } });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: null });
+    getSession.mockResolvedValue(historyOf([question(), answer('All.')], { running: false }));
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect(controller.getState().busy).toBe(false);
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'All.']);
+  });
+
+  it('"running" from the history without any sign of life is looked up again, so it cannot last for good', async () => {
+    const getSession = vi.fn(async () => historyOf([question()], { running: true }));
+    const { controller, streams } = setup({ api: { getSession } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    getSession.mockResolvedValue(historyOf([question(), answer('All.')], { running: false }));
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'All.']);
+  });
+
   it('a sign-in that ended marks the question, and "Try again" opens the stream anew', async () => {
     const { controller, streams, api } = setup({ api: { getSession: vi.fn(async () => historyOf([question()], { running: false })) } });
     await controller.send('q1');

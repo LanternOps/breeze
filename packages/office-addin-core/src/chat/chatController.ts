@@ -69,11 +69,18 @@ const STREAM_OPEN_TIMEOUT_MS = 2000;
 const CAPTURE_LIMIT_MS = 10_000;
 
 /**
- * After a lost connection, how long Send stays off when neither the history nor
- * a new event says whether Breeze still works on the answer. Too early does no
- * harm: Breeze refuses a second question while it answers the first.
+ * After a lost connection, when neither the history nor a new event says whether
+ * Breeze still works on the answer: the pauses before the history is read again,
+ * after about 3, 10 and 30 seconds. Then Send comes back. Too early does no harm:
+ * Breeze refuses a second question while it answers the first.
  */
-const UNSURE_LIMIT_MS = 60_000;
+const LOOK_AGAIN_MS = [3_000, 7_000, 20_000];
+
+/**
+ * The history says that an answer runs, and no event of it comes: look again. Breeze can say so for
+ * a moment after the end of an answer, and nothing else would end that one here.
+ */
+const STILL_RUNNING_MS = 30_000;
 
 /** Max time for reading the history; a half-open connection would else hold Send for minutes. */
 const HISTORY_TIMEOUT_MS = 15_000;
@@ -290,7 +297,7 @@ export class ChatController {
   private maybeSent = new Set<number>();
   /** Why the history could not be read the last time. */
   private historyError: unknown = null;
-  private unsureTimer: ReturnType<typeof setTimeout> | undefined;
+  private lookAgainTimer: ReturnType<typeof setTimeout> | undefined;
   private results: ResultSender;
   private api: ChatApi;
   private host: HostAdapter;
@@ -523,7 +530,7 @@ export class ChatController {
     this.missed = false;
     this.maybeSent.clear();
     this.notTold.clear();
-    this.stopUnsure();
+    this.stopLooking();
     this.results.stop();
     // Cards proposed in the chat that is left can no longer be applied.
     this.approvals.discardPending();
@@ -643,7 +650,7 @@ export class ChatController {
   async askAgain(): Promise<void> {
     if (this.state.waiting !== 'unsure') return;
     const chat = this.chat;
-    this.stopUnsure();
+    this.stopLooking();
     this.update({ waiting: 'asking', banner: null });
     const turn = await this.resync();
     // An event or the history has answered meanwhile.
@@ -774,7 +781,7 @@ export class ChatController {
     // A question marked "Not sent" is being answered: its confirmation was lost.
     if (this.maybeSent.size > 0) this.missed = true;
     if (this.state.busy && !this.state.waiting) return;
-    this.stopUnsure();
+    this.stopLooking();
     this.update({
       busy: true,
       waiting: null,
@@ -790,7 +797,7 @@ export class ChatController {
    */
   private endTurn(patch: Partial<ChatState>): void {
     this.epoch += 1;
-    this.stopUnsure();
+    this.stopLooking();
     if (this.sending) this.endedWhileSending = true;
     this.update(patch);
     this.closeCards(patch.banner?.text);
@@ -821,7 +828,7 @@ export class ChatController {
     const chat = this.chat;
     const rest = this.state.streamingText;
     this.epoch += 1;
-    this.stopUnsure();
+    this.stopLooking();
     this.update({ ...patch, waiting: null });
     this.closeCards(patch.banner?.text);
     await this.resync();
@@ -835,22 +842,27 @@ export class ChatController {
     this.endTurn({});
   }
 
-  private stopUnsure(): void {
-    clearTimeout(this.unsureTimer);
-    this.unsureTimer = undefined;
+  private stopLooking(): void {
+    clearTimeout(this.lookAgainTimer);
+    this.lookAgainTimer = undefined;
   }
 
   /** Nothing says whether the answer still runs: keep Send off, but not for good. */
-  private becomeUnsure(): void {
-    this.stopUnsure();
+  private becomeUnsure(looks = 0): void {
+    this.stopLooking();
     this.update({ busy: true, waiting: 'unsure' });
-    this.unsureTimer = setTimeout(() => void this.giveUpWaiting(), UNSURE_LIMIT_MS);
+    const timer = setTimeout(() => void this.lookAgain(timer, looks + 1), LOOK_AGAIN_MS[looks]);
+    this.lookAgainTimer = timer;
   }
 
-  private async giveUpWaiting(): Promise<void> {
-    const chat = this.chat;
+  private async lookAgain(timer: ReturnType<typeof setTimeout>, looks: number): Promise<void> {
     await this.resync();
-    if (chat !== this.chat || this.state.waiting !== 'unsure') return;
+    // The history, an event or "Ask again" has settled it, or the pane is in another chat.
+    if (timer !== this.lookAgainTimer || this.state.waiting !== 'unsure') return;
+    if (looks < LOOK_AGAIN_MS.length) {
+      this.becomeUnsure(looks);
+      return;
+    }
     const question = this.lastQuestion();
     if (question) this.patchQuestion(question.id, { delivery: 'unanswered' });
     this.update({ busy: false, waiting: null });
@@ -1053,11 +1065,15 @@ export class ChatController {
     if (turn === 'done') this.update({ thread: markUnanswered(this.state.thread) });
     this.missed = turn === 'unknown' || turn === 'running';
     if (this.state.busy && turn === 'done') {
-      this.stopUnsure();
+      this.stopLooking();
       this.update({ busy: false, waiting: null });
-    } else if (this.state.busy && turn === 'running') {
-      this.stopUnsure();
-      this.update({ waiting: null });
+    } else if (turn === 'running') {
+      this.stopLooking();
+      this.update({ busy: true, waiting: null });
+      this.lookAgainTimer = setTimeout(() => {
+        // An event shows that the stream brings this answer, and so its end.
+        if (chat === this.chat && epoch === this.epoch) void this.settle();
+      }, STILL_RUNNING_MS);
     }
     this.wasToldAfterAll();
     return turn;
@@ -1065,7 +1081,7 @@ export class ChatController {
 
   dispose(): void {
     this.chat += 1;
-    this.stopUnsure();
+    this.stopLooking();
     this.results.stop();
     this.approvals.discardPending();
     this.stream?.stop();

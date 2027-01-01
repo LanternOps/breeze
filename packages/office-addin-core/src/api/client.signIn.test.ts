@@ -340,18 +340,34 @@ describe('the event stream after the session was lost', () => {
     await signIn({ interactive: true });
   };
 
-  it('opens again once the same person signed in, and ends the turn it had lost', async () => {
+  it('opens again once the same person signed in, and lets the history say what became of the answer', async () => {
     const s = lostStream();
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(s.fetchImpl).toHaveBeenCalledTimes(2);
     await signInAs(ANNA);
-    await vi.waitFor(() => expect(s.seen).toEqual(['ping', 'turn_complete', 'message_delta']));
+    await vi.waitFor(() => expect(s.seen).toEqual(['ping', 'message_delta']));
     expect(s.onReconnect).toHaveBeenCalledTimes(1);
     expect(s.onPermanentError).not.toHaveBeenCalled();
     s.handle.stop();
   });
 
-  it('takes the history again also when a question could not be sent: that one is back in the field', async () => {
+  it('takes the history also when the sign-in was lost before the stream was ever open', async () => {
+    seed(Date.now() + 60_000);
+    stubSso(async () => Promise.reject(new Error('13001')));
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(json(401, { error: 'x' }))
+      .mockImplementation(async () => sse('event: ping\ndata: {}\n\n', true));
+    const seen: string[] = [];
+    const onReconnect = vi.fn();
+    const handle = streamEvents('s-1', { onEvent: (e) => seen.push(e.type), onReconnect }, asFetch(fetchImpl), [1]);
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    await signInAs(ANNA);
+    await vi.waitFor(() => expect(seen).toEqual(['ping']));
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    handle.stop();
+  });
+
+  it('takes the history again also when a question could not be sent', async () => {
     const s = lostStream();
     await vi.waitFor(() => expect(events).toHaveLength(1));
     await sendMessage('s-1', { content: 'hi' }, asFetch(vi.fn())).catch(() => {});

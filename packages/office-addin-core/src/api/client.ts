@@ -308,7 +308,8 @@ export type StreamCallbacks = {
    * subscription exists, so the first turn never streams before anyone listens.
    */
   onOpen?: () => void;
-  /** Fires after a successful REconnect — re-GET history and reconcile (the gap may have streamed events). */
+  /** Fires after a successful REconnect, and after a lost sign-in — re-GET history and
+   *  reconcile (the gap may have streamed events, the end of an answer among them). */
   onReconnect?: () => void | Promise<void>;
   /** The stream has ended for good: another person signed in. A lost session alone
    *  does not end it — it opens again once the same person is back. */
@@ -363,12 +364,8 @@ export function streamEvents(
           fetchImpl,
         );
         if (!res.ok || !res.body) throw new ApiError(res.status, `http_${res.status}`);
-        if (signInLost) {
-          // Its end, if there was a turn, went by while nobody listened; without
-          // this the pane would wait for it forever.
-          callbacks.onEvent({ type: 'turn_complete', usage: null });
-        }
-        if (connectedBefore) await callbacks.onReconnect?.();
+        // The answer may have ended while nobody listened, or it may still run: the history says which.
+        if (connectedBefore || signInLost) await callbacks.onReconnect?.();
         signInLost = false;
         connectedBefore = true;
         for await (const frame of parseSseStream(res.body)) {
