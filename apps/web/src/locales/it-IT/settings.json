@@ -10204,5 +10204,9 @@
     "savedToolGone": "Lo strumento salvato non è più disponibile, quindi le sessioni usano quello predefinito dell’organizzazione.",
     "saved": "Strumento remoto preferito salvato.",
     "saveFailed": "Impossibile salvare lo strumento remoto preferito"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Eliminare la data chiave?"
   }
 }

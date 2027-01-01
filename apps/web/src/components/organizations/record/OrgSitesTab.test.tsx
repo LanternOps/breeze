@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
@@ -193,5 +193,113 @@ describe('OrgSitesTab', () => {
 
     await waitFor(() => expect(screen.getAllByText('Downtown Office').length).toBeGreaterThan(0));
     expect(screen.queryByTestId('org-sites-load-error')).toBeNull();
+  });
+
+  describe('the list while it is read again, and the focus', () => {
+    const SITES = [{ ...SITE, deviceCount: 0 }, { ...SITE, id: 'site-2', name: 'Harbour', deviceCount: 0 }];
+    const row = (id: string) => screen.queryByTestId(`sites-list-table-row-${id}`);
+    const isList = (url: unknown) => String(url).startsWith('/orgs/sites?organizationId=');
+
+    /** The second read waits for `answer`; a change is accepted at once. */
+    function serve() {
+      let reads = 0;
+      let answer!: (res: Response) => void;
+      const second = new Promise<Response>((resolve) => { answer = resolve; });
+      fetchMock.mockImplementation(async (url: string) => {
+        if (!isList(url)) return jsonResponse({ success: true });
+        reads += 1;
+        return reads === 1 ? jsonResponse({ data: SITES }) : reads === 2 ? second : jsonResponse({ data: SITES });
+      });
+      return { answer: (res: Response) => answer(res), reads: () => reads };
+    }
+
+    async function tabTo(user: ReturnType<typeof userEvent.setup>, control: () => HTMLElement) {
+      for (let i = 0; i < 40 && document.activeElement !== control(); i += 1) await user.tab();
+      expect(control()).toHaveFocus();
+    }
+
+    async function deleteFirst(user: ReturnType<typeof userEvent.setup>) {
+      await tabTo(user, () => screen.getAllByTestId('sites-list-menu-site-1')[0]!);
+      await user.keyboard('{Enter}');
+      screen.getByRole('menuitem', { name: 'Delete' }).focus();
+      await user.keyboard('{Enter}');
+      await tabTo(user, () => screen.getByTestId('site-delete-confirm'));
+      await user.keyboard('{Enter}');
+    }
+
+    it('keeps the rows after a delete, and the focus goes to the next site', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await deleteFirst(user);
+
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row('site-2')).toBeTruthy();
+      api.answer(jsonResponse({ data: [SITES[1]] }));
+      await waitFor(() => expect(row('site-1')).toBeNull());
+      await waitFor(() => expect(row('site-2')!.contains(document.activeElement)).toBe(true));
+    });
+
+    it('a list that cannot be read again after a delete says so once, and Try again keeps the focus in the tab', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      const alert = within(screen.getByTestId('org-sites-tab')).getByTestId('org-sites-alert');
+      expect(alert).toHaveAttribute('role', 'alert');
+      expect(alert).toBeEmptyDOMElement();
+      await deleteFirst(user);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      api.answer(jsonResponse({ error: 'boom' }, false, 500));
+
+      await waitFor(() => expect(alert).toContainElement(screen.getByTestId('org-sites-load-error')));
+      const inTab = () => document.activeElement !== document.body && screen.getByTestId('org-sites-tab').contains(document.activeElement);
+      await waitFor(() => expect(inTab()).toBe(true));
+      await tabTo(user, () => screen.getByRole('button', { name: /try again/i }));
+      await user.keyboard('{Enter}');
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await waitFor(() => expect(inTab()).toBe(true));
+    });
+
+    it('after a new site the focus is on Add site again', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      const add = screen.getByRole('button', { name: /add site/i });
+      await tabTo(user, () => add);
+      await user.keyboard('{Enter}');
+      await user.type(await screen.findByLabelText(/site name/i), 'New Branch');
+      await user.click(screen.getByRole('button', { name: /create site/i }));
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row('site-1')).toBeTruthy();
+      api.answer(jsonResponse({ data: SITES }));
+      await waitFor(() => expect(add).toHaveFocus());
+    });
+
+    it('the form stays until its save has ended, so a late answer closes no other one', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await user.click(screen.getByRole('button', { name: /add site/i }));
+      await user.type(await screen.findByLabelText(/site name/i), 'New Branch');
+      await user.click(screen.getByRole('button', { name: /create site/i }));
+      await waitFor(() => expect(api.reads()).toBe(2));
+      await user.click(screen.getByRole('button', { name: /cancel/i }));
+      expect(screen.getByLabelText(/site name/i)).toHaveValue('New Branch');
+      api.answer(jsonResponse({ data: SITES }));
+      await waitFor(() => expect(screen.queryByLabelText(/site name/i)).toBeNull());
+    });
+
+    it('never shows the sites of one organization under another', async () => {
+      const api = serve();
+      const { rerender } = render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      rerender(<OrgSitesTab orgId={OTHER_ORG} orgName="Other" />);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row('site-1')).toBeNull();
+    });
   });
 });

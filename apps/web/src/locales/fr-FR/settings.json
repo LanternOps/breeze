@@ -10204,5 +10204,9 @@
     "savedToolGone": "L’outil que vous avez enregistré n’est plus disponible ; les sessions utilisent donc celui de l’organisation par défaut.",
     "saved": "Outil à distance préféré enregistré.",
     "saveFailed": "Impossible d’enregistrer votre outil à distance préféré"
+  },
+  "orgRecordControls": {
+    "named": "{{action}} : {{name}}",
+    "deleteKeyDateTitle": "Supprimer la date clé ?"
   }
 }

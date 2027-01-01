@@ -10204,5 +10204,9 @@
     "savedToolGone": "Ihr gespeichertes Tool ist nicht mehr verfügbar, daher verwenden Sitzungen den Standard der Organisation.",
     "saved": "Bevorzugtes Remote-Tool gespeichert.",
     "saveFailed": "Ihr bevorzugtes Remote-Tool konnte nicht gespeichert werden"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Stichtag löschen?"
   }
 }
