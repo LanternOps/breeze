@@ -272,3 +272,150 @@ https://claude.ai/code/session_013fj5MirLxg3Tk1zBRZbnWd
 - `returnRowToWaiting` asks for the clock of the process, read after the lock. The sweep passes the time of the **database**, also read after the lock, as the brief asks.
 - **A return that fails** leaves a closed command and a row that is pending and not waiting. The sweep takes it: `the command was never handed over (…): the row waits again`.
 - The 24 neighbouring integration files, which hold every test file that the merge touches, ran again after the merge: 834 passed.
+
+## Round 2
+
+Branch tip: `9a9b91b473`. The base was not moved again, and nothing else was merged. What this section says replaces what stands above.
+
+### The three points
+
+| Point | What changed | Seen red |
+|---|---|---|
+| 1. One transaction for each row | `policyWindowRows` is in `SELF_CONTEXTED_DOMAINS`. `sweepPolicyWindowRows` opens its own transactions in the system context: one for the list, one for each row. The counter and the log line stay once per run, and `resumeAfter` stands where it stood | `each row has its own transaction: while the run works on one, the others can be locked`, run from the whole cycle: the first row was still pending and locked |
+| 2. Both rules under one lock | Its own rule, then the last limit only if that says "leave". A busy row is left for the next run. After an error of its own rule, a second transaction tries the last limit | `a row that was busy is left, …` ended it as unknown; `both rules are decided under one lock` locked the row twice; `its own rule failed and the command was answered before the second try` ended it as unknown |
+| 3. A success of an earlier attempt | The row takes it, at the time of that answer. A failure, an exit code other than 0, `window_passed`, an answer that was not processed and a command that is still queued say nothing, as before | `… that succeeded: the software is there, so the row is completed`, over both transports: nothing was done. The old test has become two |
+
+Points 2 and 3 ran on the old code inside a transaction of the system context, so that they failed for the behaviour and not for the missing context.
+
+### Where I went a little further
+
+1. **The second try also asks the rule again** and leaves the row when the rule now says something else. Otherwise an answer that comes between the two transactions would be lost in the same way as in point 2.
+2. **Point 3 also holds for a row that waits for its next window.** Section 2.5 names waiting rows too, and such a row would be installed a second time.
+3. **A row that cannot even be read ends the run**, and the reaper counts the domain as failed (`-1`). Without this, a database that is away would cost the same error up to 500 times. The next run goes on behind that row. Seen red.
+
+### State table, changed lines
+
+| State of the row and its command | When | End |
+|---|---|---|
+| Open, and names the command of an earlier attempt that succeeded | next run | completed |
+| Waits, and the same | next run | completed |
+| Names the command of an earlier attempt that ended in any other way, or is still queued | T after the row's start | failed, outcome unknown |
+
+The test of every state now has 26 states, each with and without a cancel.
+
+### For the next waves
+
+- `sweepPolicyWindowRows(options?: { limit?: number }): Promise<number>` **opens its own transactions. Call it with none held.** Inside a held one it joins that one, and all its rows stay locked. It throws when it could not read a row, after it has reported the rest.
+- **2b, when it measures:** the sweep's read now also looks up the command of each waiting row that has one, by its primary key: 3 buffers for each such row (30,168 for 10,000). A row in its first wait has no command yet.
+
+### Review
+
+Review run: in-session reviewer subagent
+
+On the first commit of this round. No second install by the sweep, no endless state, no wrongly completed row.
+
+| Point | Result |
+|---|---|
+| A run that stops early did not count as failed | Fixed, see above. Not reviewed again |
+| Two shapes of a stored success had no test (no exit code, no attempt number) | Added, only seen green |
+| The cost of point 3 for waiting rows was not measured | Measured, see above |
+| A known success is ended as unknown if writing it fails once, a day after the end of the wait | Not changed, decision 1 |
+| A process that ends in the middle of a run loses the count of the rows that the last limit has ended so far | Not changed: the counter stays once per run, as asked |
+| Nothing stops a caller that holds a transaction | Written in the comment of the function. The reaper holds none |
+
+### Checks, all on the final code
+
+| Check | Result |
+|---|---|
+| `softwareDeploymentSweep` alone | 68 tests, in the next line too |
+| All `softwareDeployment*` integration files and `softwareInstallLockOrder*`, 13 files | 525 passed |
+| `policyWindowRowSweep` and `staleCommandReaper*` unit suites, 13 files | 262 passed |
+| All contract tests, 292 files | 9652 passed, 3 skipped |
+| `typecheck @breeze/api`, source half | passed |
+| `typecheck @breeze/api`, tests half | **Did not run:** the machine does not have 20 GB. The two test files of the sweep passed as a program of their own |
+| eslint on the changed files | passed |
+
+Not run again in this round: `pnpm pre-pr` and the other neighbouring integration files.
+
+### Refused calls and private notes
+
+None.
+
+### Decision for the owner
+
+1. **Should a stored success that cannot be written still end as unknown at the last limit?** It needs a row that is a day past its wait and one failed write, for example a lost connection. It follows your rule ("only when its own rule failed with an error, a second transaction tries the last limit"), so I kept it. The other way: leave such a row for the next run, and it would stay open for as long as the write fails. Recommended: keep it.
+
+### Pull request text, whole again
+
+**Title:** `feat(api): every wait of a deployment that uses policy windows ends`
+
+```markdown
+## Summary
+
+- A new domain of the stale command reaper ends every open row of a `policy_window` deployment that no other path ends: a device that got the install and never answered, a command that has ended or is gone while its row stayed open, and anything still open a day after the end of its 35 days.
+- A device goes back to waiting only when its install cannot have begun. Where nobody can know, the row ends as "The outcome of this install is unknown. The software may be installed."
+- Rows of the other schedules keep their outcome, text, count and order.
+
+No route creates a `policy_window` deployment yet, so nobody sees a change.
+
+## Linked Issues
+
+Closes #15456
+Refs #15447
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** software deployments with policy windows, which nothing creates yet
+
+## Type of Change
+
+- [x] New feature
+
+## How it works
+
+- **The run.** At most 500 rows, by id. The list is read in a transaction of its own, then each row gets one, row before command, and it waits for neither lock. A busy row is left for the next run, which goes on behind the last row, so rows that always fail do not block the others. When a row cannot even be read, the run stops and the reaper counts the domain as failed.
+- **One decision for each row, under one lock.** Its own rule comes first, the last limit only when that rule says "leave". Only when its own rule failed, a second transaction tries the last limit, and only if the rule still says the same.
+- **A success of an earlier attempt** that the row still names completes it, also while it waits for its next window. Nothing else of an earlier attempt says anything about the row.
+- **The clocks.** Every comparison uses the clock of the database. Silence counts from the handover, else from the start of the device, else from the one of the deployment.
+- **The last limit.** One day after `window_wait_until` a row fails as unknown in whatever state it is. A queued command is closed first. The counter `breeze_policy_window_rows_past_limit_total{state}` and one log line report it, without a device, an organization or a software name.
+- **A cancel that came too late** has its own text when the device never answers.
+
+Also changed:
+
+- `reapStaleSoftwareDeploymentResults` leaves `policy_window` rows to the new domain.
+- The install command domain keeps the note that a command was sent once, so that such an install does not start again by itself.
+- `.github/scripts/integration-suites.txt` and `processLocalState.registry.ts` have one line more each, as their tests ask for.
+
+## Testing
+
+- [x] Added new tests
+
+| Check | Result |
+|---|---|
+| `softwareDeploymentSweep.integration.test.ts` (new) | 68 passed |
+| It, the other `softwareDeployment*` integration files and `softwareInstallLockOrder*`, 13 files | 525 passed |
+| Unit suites of the sweep and the reaper, 13 files | 262 passed |
+| All contract tests, 292 files | 9652 passed, 3 skipped |
+| `typecheck @breeze/api` | Source half passed. The tests half did not run; the two new test files passed as a program of their own |
+| eslint on the changed files | passed |
+
+- One test holds a row in each of 26 states, with and without a cancel, moves the clock 37 days and checks the status and text of each after two runs.
+- The sweep is tested beside an answer, a cancel and a start in both arrivals, on a real database.
+- With 10,000 deployments of other schedules the read uses two indexes and reads none of their rows.
+- No assertion of an existing test was changed.
+
+### Not verified
+
+- The remaining integration files, the whole API unit suite and the web suite: left to the CI
+- The sweep beside the real start of a device, which a later wave builds
+- The tests half of the API typecheck as a whole, and the Go lint (no Go code was changed): left to the CI
+- No browser check: no page shows these rows yet
+
+Review run: in-session reviewer subagent
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_013fj5MirLxg3Tk1zBRZbnWd
+```
