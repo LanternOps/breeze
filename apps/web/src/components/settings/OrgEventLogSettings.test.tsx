@@ -275,7 +275,7 @@ describe('OrgEventLogSettings: the partner forwards the logs', () => {
     loadWith({ enabled: true, elasticsearchUrl: 'https://own.test:9200' });
     render(<OrgEventLogSettings orgId={PAGE_ORG} locked={[]} partnerUnread partnerLoading />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(screen.getByTestId('org-event-logs-partner-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('org-event-logs-partner-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('org-event-logs-partner-error')).toBeNull();
     expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
   });
