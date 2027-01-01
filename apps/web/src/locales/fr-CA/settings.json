@@ -1525,6 +1525,9 @@
         "loading": "Chargement des organisations…",
         "error": "Impossible de charger les organisations.",
         "empty": "Aucune organisation dans cette liste.",
+        "noMatch": "Aucune organisation de cette liste ne correspond à la recherche.",
+        "shown_one": "{{shown}} sur {{total}} organisation",
+        "shown_other": "{{shown}} sur {{total}} organisations",
         "loadMore": "Charger plus",
         "set": "Défini",
         "notSet": "Non défini",
@@ -3240,6 +3243,7 @@
     "editor": {
       "newTitle": "Nouvel agent",
       "editTitle": "Modifier l’agent",
+      "viewTitle": "Afficher l’agent",
       "scopeLegend": "S’applique à",
       "allOrgs": "Toutes les organisations",
       "allOrgsHint": "(référence à l’échelle du partenaire)",

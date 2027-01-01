@@ -94,6 +94,25 @@ describe('AI agents', () => {
     expect(screen.getByTestId('ai-agent-save')).toBeTruthy();
   });
 
+  it('an agent that is only read opens as "View agent" and is left with "Close"; one that may be changed as before', async () => {
+    const words = async () => {
+      fireEvent.click(screen.getByTestId('ai-agent-edit-own'));
+      const drawer = await screen.findByTestId('ai-agent-editor-drawer');
+      return [within(drawer).getByRole('heading', { name: /agent$/ }).textContent, screen.getByTestId('ai-agent-cancel').textContent];
+    };
+    signIn([READ]);
+    await open();
+    expect(await words()).toEqual(['View agent', 'Close']);
+    expect(screen.getByTestId('ai-agent-name').closest('.locked-fields')).not.toBeNull();
+    fireEvent.click(screen.getByTestId('ai-agent-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull());
+
+    signIn([READ, WRITE]);
+    await open();
+    expect(await words()).toEqual(['Edit agent', 'Cancel']);
+    expect(screen.getByTestId('ai-agent-name').closest('.locked-fields')).toBeNull();
+  });
+
   it('a reader opens and searches what an agent may do and its scripts, and changes nothing', async () => {
     const op = (key: string, over = {}) => ({ key, action: key.split(':')[1] ?? null, tier: 3, readOnly: false, policyDecidable: false, actEligible: true, actRequiresAuthorizedScripts: false, ...over });
     const catalog = {

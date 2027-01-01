@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CATALOG_BY_ID, PARTNER_SETTINGS_CATALOG } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import InheritanceDrilldown, { ownValueText } from './InheritanceDrilldown';
@@ -33,7 +33,7 @@ describe('InheritanceDrilldown', () => {
     expect(alpha.textContent).toContain('7 days');
     expect(alpha.textContent).toContain('In effect');
     expect((await row('o-2')).textContent).toContain('Not in effect');
-    expect(fetchFieldOrgs).toHaveBeenCalledWith('defaults.defaultEnrollmentTtlMinutes', null, 'overrides');
+    expect(fetchFieldOrgs).toHaveBeenCalledWith('defaults.defaultEnrollmentTtlMinutes', null, 'overrides', '');
   });
 
   it('a field without an org settings hash links to the org page itself', async () => {
@@ -92,8 +92,82 @@ describe('InheritanceDrilldown', () => {
     fireEvent.click(screen.getByTestId('partner-settings-drilldown-more'));
     await row('o-2');
     expect(screen.getByTestId('partner-settings-drilldown-row-o-1')).toBeInTheDocument();
-    expect(fetchFieldOrgs).toHaveBeenLastCalledWith('security.requireMfa', 'cur_1', 'shadowed');
+    expect(fetchFieldOrgs).toHaveBeenLastCalledWith('security.requireMfa', 'cur_1', 'shadowed', '');
     expect(screen.queryByTestId('partner-settings-drilldown-more')).toBeNull();
+  });
+
+  const orgs = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => (
+    { orgId: `o-${from + i}`, orgName: `Org ${from + i}`, ownValue: { set: true, value: false }, inEffect: false }));
+  const search = () => screen.getByTestId('partner-settings-drilldown-search');
+  const type = (text: string) => {
+    fireEvent.change(search(), { target: { value: text } });
+    fireEvent.keyDown(search(), { key: 'Enter' });
+  };
+
+  it('says how many of all it shows, before and after the next page', async () => {
+    fetchFieldOrgs
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: orgs(1, 2), nextCursor: 'cur_1', total: 3 })
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: orgs(3, 3), nextCursor: null, total: 3 });
+    render(<InheritanceDrilldown fieldId="security.requireMfa" bucket="shadowed" />);
+    await row('o-1');
+    expect(screen.getByTestId('partner-settings-drilldown-shown')).toHaveTextContent('2 of 3 organizations');
+    fireEvent.click(screen.getByTestId('partner-settings-drilldown-more'));
+    await row('o-3');
+    expect(screen.getByTestId('partner-settings-drilldown-shown')).toHaveTextContent('3 of 3 organizations');
+  });
+
+  it('searches a list of several pages by name on the server, from its first page', async () => {
+    fetchFieldOrgs
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: orgs(1, 2), nextCursor: 'cur_1', total: 90 })
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: orgs(77, 77), nextCursor: null, total: 1 })
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: [], nextCursor: null, total: 0 })
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: orgs(1, 2), nextCursor: 'cur_1', total: 90 });
+    render(<InheritanceDrilldown fieldId="security.requireMfa" bucket="shadowed" />);
+    await row('o-1');
+    type('org 77');
+    await row('o-77');
+    expect(fetchFieldOrgs).toHaveBeenLastCalledWith('security.requireMfa', null, 'shadowed', 'org 77');
+    expect(screen.queryByTestId('partner-settings-drilldown-row-o-1')).toBeNull();
+    expect(screen.getByTestId('partner-settings-drilldown-shown')).toHaveTextContent('1 of 1 organization');
+    type('nobody');
+    expect(await screen.findByText('No organization in this list matches the search.')).toBeInTheDocument();
+    expect(screen.queryByText('No organizations in this list.')).toBeNull();
+    type('');
+    await row('o-1');
+    expect(search()).toHaveValue('');
+  });
+
+  it('a late answer to an earlier search does not replace the newer one', async () => {
+    let late: (page: unknown) => void = () => {};
+    fetchFieldOrgs
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: orgs(1, 2), nextCursor: 'cur_1', total: 90 })
+      .mockReturnValueOnce(new Promise((resolve) => { late = resolve; }))
+      .mockResolvedValueOnce({ field: 'security.requireMfa', rows: orgs(8, 8), nextCursor: null, total: 1 });
+    render(<InheritanceDrilldown fieldId="security.requireMfa" bucket="shadowed" />);
+    await row('o-1');
+    type('org 7');
+    type('org 8');
+    await row('o-8');
+    await act(async () => { late({ field: 'security.requireMfa', rows: orgs(7, 7), nextCursor: null, total: 1 }); });
+    expect(screen.queryByTestId('partner-settings-drilldown-row-o-7')).toBeNull();
+    expect(screen.getByTestId('partner-settings-drilldown-row-o-8')).toBeInTheDocument();
+  });
+
+  it('a list on one page has no search box', async () => {
+    fetchFieldOrgs.mockResolvedValue({ field: 'security.requireMfa', rows: orgs(1, 2), nextCursor: null, total: 2 });
+    render(<InheritanceDrilldown fieldId="security.requireMfa" bucket="shadowed" />);
+    await row('o-1');
+    expect(screen.getByTestId('partner-settings-drilldown-shown')).toHaveTextContent('2 of 2 organizations');
+    expect(screen.queryByTestId('partner-settings-drilldown-search')).toBeNull();
+  });
+
+  it('claims no total and offers no search with an older server, which has neither', async () => {
+    fetchFieldOrgs.mockResolvedValue({ field: 'security.requireMfa', rows: orgs(1, 2), nextCursor: 'cur_1' });
+    render(<InheritanceDrilldown fieldId="security.requireMfa" bucket="shadowed" />);
+    await row('o-1');
+    expect(screen.queryByTestId('partner-settings-drilldown-shown')).toBeNull();
+    expect(screen.queryByTestId('partner-settings-drilldown-search')).toBeNull();
+    expect(screen.getByTestId('partner-settings-drilldown-more')).toBeInTheDocument();
   });
 
   it('a failed page offers a retry', async () => {
