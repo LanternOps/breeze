@@ -235,7 +235,9 @@ export function startedByEnforcement(
   return {
     installs: evaluateSoftwarePolicyArming(enforced, 'install').armed
       ? readRules(list.rules).software
-        .filter((rule) => named(rule) && typeof rule.catalogId === 'string' && rule.catalogId.trim() !== '')
+        .filter((rule) => named(rule) && typeof rule.catalogId === 'string' && rule.catalogId.trim() !== ''
+          // A rule of the title itself is refused as approved.
+          && !titles.some((title) => ruleMatchesTitle(rule, title)))
         .map(titleOfRule)
       : [],
     unnamed: uninstallsUnnamedSoftware(enforced),
@@ -763,6 +765,7 @@ export async function stopRemovingTitles(params: KeepRemovingParams): Promise<Ke
 
   const stopped = lists.filter((list) => list.changed.length > 0 || list.cancelled > 0);
   const blocklist = lists.find((list) => list.mode === 'blocklist');
+  const stillUninstalls = lists.filter((list) => list.autoUninstallOn && (list === blocklist || list.denies));
   const named = stopped.find((list) => list.mode === 'blocklist') ?? stopped[0] ?? blocklist ?? lists[0];
   const changedIds = new Set(lists.flatMap((list) => list.changed).map((title) => titleKeyIdentity(title)));
   return {
@@ -775,7 +778,10 @@ export async function stopRemovingTitles(params: KeepRemovingParams): Promise<Ke
         ...title,
         outcome: changedIds.has(titleKeyIdentity(title)) ? 'changed' as const : 'unchanged' as const,
       })),
-      autoUninstallAlreadyOn: lists.some((list) => list.autoUninstallOn && (list === blocklist || list.denies)),
+      autoUninstallAlreadyOn: stillUninstalls.length > 0,
+      ...(stillUninstalls.some((list) => list.mode === 'allowlist')
+        ? { autoUninstallLists: [...new Set(stillUninstalls.map((list) => list.policy.name))] }
+        : {}),
       cancelled: lists.reduce((sum, list) => sum + list.cancelled, 0),
       ...(warnings.size > 0 ? { warning: [...warnings].join(' ') } : {}),
     },

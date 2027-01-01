@@ -78,6 +78,8 @@ export interface KeepRemovingResult {
   enforcementTurnedOn?: boolean;
   /** The list already removes every title on it (automatic uninstall on), so the flag changes nothing. */
   autoUninstallAlreadyOn: boolean;
+  /** Stop removing: the names of those lists, when the Default Allowlist is among them. Absent: the Default Blocklist alone. */
+  autoUninstallLists?: string[];
   /** Stop removing: queued automatic uninstalls of these titles that were cancelled. */
   cancelled?: number;
   /** A compliance check could not be queued; the next scheduled pass applies the change. */

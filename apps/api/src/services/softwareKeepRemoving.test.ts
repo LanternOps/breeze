@@ -259,6 +259,7 @@ describe('the allowlist', () => {
       ['a strict list with automatic uninstall', { software: [required] }, { autoUninstall: true }, { ...nothing, unnamed: true }],
       ['another flagged denial', { denied: [rule, { name: 'Any*', autoRemove: true }] }, null, { ...nothing, others: [{ name: 'Any*', vendor: null }] }],
       ['another denial with automatic uninstall', { allowUnknown: true, denied: [rule, { name: 'B' }] }, { autoUninstall: true }, { ...nothing, others: [{ name: 'B', vendor: null }] }],
+      ['nothing: a rule for the title itself, which is refused as approved', { allowUnknown: true, software: [{ ...rule, catalogId: 'c1' }] }, { autoInstall: true }, nothing],
       ['nothing: automatic install is off', { software: [required] }, null, nothing],
       ['nothing: a required rule without a catalog item', { allowUnknown: true, software: [{ name: 'Required' }] }, { autoInstall: true }, nothing],
       ['nothing: the title\'s own denials', { denied: [{ ...rule, autoRemove: true }, { ...rule, maxVersion: '2', autoRemove: true }] }, null, nothing],

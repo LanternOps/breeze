@@ -54,6 +54,7 @@ import { aiQueueCommandForExecution } from './aiDispatch';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { commandAuditDetails } from './commandAudit';
 import { CommandTypes } from './commandTypes';
+import { DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME } from './softwareInventoryDefaultLists';
 import { keepRemovingTitles, rulesStillKeepRemoving, stopRemovingTitles, undoneWhenHeld } from './softwareKeepRemoving';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 import { buildRemovalPreview } from './softwareRemoval/preview';
@@ -314,7 +315,7 @@ async function turnKeepRemovingOff(params: {
     };
   });
   if (!outcome.ok) return serviceRefusal(outcome.status, outcome.body);
-  const { policyId, lists, titles, autoUninstallAlreadyOn, warning } = outcome.result;
+  const { policyId, lists, titles, autoUninstallAlreadyOn, autoUninstallLists, warning } = outcome.result;
   const cancelled = outcome.result.cancelled ?? 0;
   const turnedOff = titles.some((entry) => entry.outcome === 'changed');
 
@@ -344,12 +345,15 @@ async function turnKeepRemovingOff(params: {
       ? `Keep removing is off for this application; it stays denied on the ${named(lists)}.`
       : 'Keep removing is off for this application; it stays on the Default Blocklist.');
   } else {
-    parts.push(`This application, with ${title.vendor ? 'this vendor' : 'no vendor given'}, had no keep removing on the ${named(lists ?? [])} of this organization.`);
+    parts.push(`This application, with ${title.vendor ? 'this vendor' : 'no vendor given'}, had no keep removing on a default list of this organization.`);
   }
   parts.push(cancelled > 0
     ? `${cancelled} queued automatic ${cancelled === 1 ? 'uninstall was' : 'uninstalls were'} cancelled; one a device has already started still finishes.`
     : 'No waiting automatic uninstall had to be cancelled; one a device has already started still finishes.');
-  if (autoUninstallAlreadyOn) {
+  if (autoUninstallLists?.includes(DEFAULT_ALLOWLIST_NAME)) {
+    parts.push('Auto-uninstall is on for the Default Allowlist, so while it is enforced every application it denies is still uninstalled when found, and if it allows only listed applications, every one it does not name.');
+  }
+  if (autoUninstallAlreadyOn && (!autoUninstallLists || autoUninstallLists.includes(DEFAULT_BLOCKLIST_NAME))) {
     parts.push('Auto-uninstall is on for the Default Blocklist, so while it is enforced every application on it is still uninstalled when found.');
   }
   return bounded({

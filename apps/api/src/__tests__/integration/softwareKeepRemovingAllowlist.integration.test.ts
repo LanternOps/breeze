@@ -54,7 +54,7 @@ import {
   softwarePolicies, softwarePolicyAudit, softwareRemovalRuns, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition,
 } from '../../db/schema';
 import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
-import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
+import { processRemediateDevice, processRemediateDeviceInstall } from '../../jobs/softwareRemediationWorker';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { registerSoftwareInventoryTools } from '../../services/aiToolsSoftwareInventory';
@@ -62,6 +62,7 @@ import { describeSoftwareRemovalImpact } from '../../services/actionIntents/soft
 import { readDenialFacts } from '../../services/softwareInventoryDenial';
 import { KeepRemovingHeldError, keepRemovingTitles, undoneWhenHeld } from '../../services/softwareKeepRemoving';
 import { createDevice } from './db-utils';
+import { waitForLockWaiter } from './helpers/lockWaiters';
 import { getTestDb } from './setup';
 import { inToolContext, LIST_EDITOR, seedListAnswersWorld, toolAuth, type ListAnswersWorld, type RolePermission } from './softwareListAnswers.fixtures';
 import { afterPushes } from './softwareRemovalPushes.fixtures';
@@ -392,7 +393,7 @@ describe('who may, and when', () => {
 async function whenEnforced(body: string, act: () => Promise<void>) {
   const pg = getTestDb();
   await pg.execute(sql.raw(`CREATE FUNCTION test_when_enforced() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${body} RETURN NEW; END $$`));
-  await pg.execute(sql`CREATE TRIGGER test_when_enforced BEFORE UPDATE ON software_policies FOR EACH ROW WHEN (NEW.enforce_mode AND NOT OLD.enforce_mode) EXECUTE FUNCTION test_when_enforced()`);
+  await pg.execute(sql`CREATE TRIGGER test_when_enforced BEFORE UPDATE ON software_policies FOR EACH ROW WHEN (NEW.enforce_mode AND NEW.rules::text LIKE '%autoRemove%' AND OLD.rules::text NOT LIKE '%autoRemove%') EXECUTE FUNCTION test_when_enforced()`);
   try { await act(); } finally {
     await pg.execute(sql`DROP TRIGGER test_when_enforced ON software_policies`);
     await pg.execute(sql`DROP FUNCTION test_when_enforced()`);
@@ -405,15 +406,35 @@ describe('judged again after the write: when it differs, nothing is stored', () 
     ['the list would remove another title', `NEW.rules := jsonb_set(NEW.rules, '{denied}', (NEW.rules -> 'denied') || '[{"name": "Miner", "autoRemove": true}]');`],
     ['the list would install', `NEW.rules := jsonb_set(NEW.rules, '{software}', '[{"name": "Required", "catalogId": "c1"}]'); NEW.remediation_options := '{"autoInstall": true}';`],
     ['the list does not decide the device any more', 'DELETE FROM config_policy_assignments;'],
-  ])('%s', async (_name, body) => {
+  ].flatMap(([name, body]) => [[name, 'off', body], [name, 'on', body]] as Array<[string, string, string]>))('%s, with enforcement %s before', async (_name, enforcement, body) => {
     const id = await device();
-    await list('Allowlist', OPEN, atSite());
+    await list('Allowlist', OPEN, atSite(), { enforceMode: enforcement === 'on' });
     await whenEnforced(body, async () => {
       expect(await storesNothing(() => keep())).toMatchObject(CHANGED);
       expect(await storesNothing(() => post('/remove', { ...APP, deviceIds: [id], keepRemoving: true }))).toMatchObject(CHANGED);
     });
     expect(checks.policies).toEqual([]);
     expect((await keep()).status).toBe(200);
+  });
+
+  it('an install job takes the list before the device, as a removal run does', async () => {
+    const id = await device();
+    const allow = await list('Allowlist', { ...OPEN, software: [{ name: 'Required', catalogId: randomUUID() }] }, atSite(), {
+      enforceMode: true, remediationOptions: { autoInstall: true },
+    });
+    let job: Promise<unknown> = Promise.resolve();
+    const stopWaiting = new AbortController();
+    await getTestDb().transaction(async (tx) => {
+      await tx.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.id, allow)).for('update');
+      const { approvalGeneration } = await row(allow);
+      job = runOutsideDbContext(() => processRemediateDeviceInstall({
+        type: 'install-remediate-device', policyId: allow, deviceId: id, catalogIds: [randomUUID()], generation: approvalGeneration,
+      }));
+      expect(await Promise.race([job.then(() => 'ended'), waitForLockWaiter('the install job', stopWaiting.signal).then(() => 'waits')])).toBe('waits');
+      // The run's next lock: nobody holds the device.
+      await tx.execute(sql`SELECT id FROM devices WHERE id = ${id}::uuid FOR KEY SHARE NOWAIT`);
+    }).finally(() => stopWaiting.abort());
+    await job;
   });
 
   it('a configuration policy that an edit holds is not waited for', async () => {
@@ -585,5 +606,11 @@ describe('what reads the flag', () => {
     const { message } = await off();
     expect(message).toMatch(/stays denied on the Default Allowlist/);
     expect(message).not.toContain('Default Blocklist');
+    // Automatic uninstall removes it still, and a second time there is no flag to turn off.
+    await setList(allow, { remediationOptions: AUTO });
+    const again = await off();
+    expect(again.message).toMatch(/had no keep removing on a default list of this organization.*Auto-uninstall is on for the Default Allowlist, so while it is enforced every application it denies is still uninstalled when found, and if it allows only listed applications, every one it does not name/);
+    expect(again.message).not.toContain('Default Blocklist');
+    expect((await stop()).body).toMatchObject({ autoUninstallAlreadyOn: true, autoUninstallLists: ['Default Allowlist'] });
   });
 });
