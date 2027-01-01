@@ -24,8 +24,8 @@ import { type CursorRequest, type PagedQuery, useCursorPages } from '../billing/
 import { AskedRecords } from '../billing/shared/AskedRecords';
 import { useAskedRows } from '../billing/shared/useAskedRows';
 import { useBillingListFilter } from '../billing/shared/useBillingListFilter';
-import { legacyStatus, oneStatusOnly, statusChips, statusField, statusOf } from '../billing/shared/statusFilter';
-import { CONTRACT_COLUMNS, CONTRACT_SORTS, contractColumns } from './contractColumns';
+import { legacyStatus, oneStatusOnly, statusChips, statusOf } from '../billing/shared/statusFilter';
+import { CONTRACT_COLUMNS, CONTRACT_SORTS, CONTRACT_STATUSES, contractColumns, contractFilterFields, contractStatusLabel } from './contractColumns';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
@@ -52,7 +52,6 @@ interface Organization {
   name: string;
 }
 
-const STATUSES: readonly ContractStatus[] = ['draft', 'active', 'paused', 'cancelled', 'expired'];
 const QUICK_STATUSES: readonly ContractStatus[] = ['draft', 'active', 'paused'];
 
 /**
@@ -96,8 +95,8 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   const scope = useListScope(lockedOrgId);
 
   const hashPrefix = lockedOrgId ? 'contracts' : undefined;
-  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(STATUSES) }), [hashPrefix]);
-  const supports = useMemo(() => oneStatusOnly(STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
+  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(CONTRACT_STATUSES) }), [hashPrefix]);
+  const supports = useMemo(() => oneStatusOnly(CONTRACT_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
 
   const pages = useCursorPages<ContractSummary, ContractQuery>(readContracts, scope);
@@ -222,9 +221,8 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   }, [lockedOrgId]);
 
   const columns = useMemo(() => contractColumns(t, orgName, !lockedOrgId), [t, orgName, lockedOrgId]);
-  const statusLabel = useCallback((status: string) => t(/* i18n-dynamic */ `contracts.shared.status.${status}`), [t]);
-  const fields = useMemo(() => [statusField(STATUSES, statusLabel, t('common:labels.status'), t('contracts.contractsList.title'))], [t, statusLabel]);
-  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, statusLabel), [statusLabel]);
+  const fields = useMemo(() => contractFilterFields(t), [t]);
+  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, (status) => contractStatusLabel(t, status)), [t]);
 
   // Every ticked contract is sent: the server decides which ones it can act on, and the answer counts the others.
   const bulkAction = (kind: 'cancel' | 'delete', label: string): ObjectAction<ContractSummary, PagedQuery<ContractQuery>> => ({
@@ -246,7 +244,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   const askedRecords = asked && (
     <AskedRecords
       testId="contracts-bulk-review"
-      records={asked.rows.map((contract) => ({ id: contract.id, name: contract.name, org: orgName(contract.orgId), detail: statusLabel(contract.status) }))}
+      records={asked.rows.map((contract) => ({ id: contract.id, name: contract.name, org: orgName(contract.orgId), detail: contractStatusLabel(t, contract.status) }))}
     />
   );
 

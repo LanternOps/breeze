@@ -34,16 +34,16 @@ import { AskedRecords } from './shared/AskedRecords';
 import { useBillingListFilter } from './shared/useBillingListFilter';
 import { useAskedRows } from './shared/useAskedRows';
 import { SEARCH_MAX_LENGTH } from './shared/usePagedBillingList';
-import { statusChips, statusField, withStatus } from './shared/statusFilter';
+import { statusChips, withStatus } from './shared/statusFilter';
 import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
-import { type InvoiceFilterParams, invoiceFilterParams, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
+import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
 import { useListScope } from './shared/useListScope';
 import { usePageHistory } from '@/lib/usePageHistory';
-import { INVOICE_STATUSES, BULK_ID_LIMIT, type FilterFieldDefinition } from '@breeze/shared';
+import { BULK_ID_LIMIT } from '@breeze/shared';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, useActivePushProvider } from '../../lib/accountingProviders';
@@ -420,15 +420,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const outstanding = useMemo(() => amountsByCode(totals?.outstanding), [totals]);
 
   const columns = useMemo(() => invoiceColumns(t, orgName, !lockedOrgId), [t, orgName, lockedOrgId]);
-  const statusLabel = useCallback((status: string) => t(/* i18n-dynamic */ `invoice.status.${status}`), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => [
-    statusField(INVOICE_STATUSES, statusLabel, t('common:labels.status'), t('invoicesPage.title')),
-    {
-      key: 'issueDate', label: t('invoicesPage.table.issued'), category: 'billing', categoryLabel: t('invoicesPage.title'),
-      type: 'date', operators: ['greaterThanOrEquals', 'lessThanOrEquals', 'between'],
-    },
-  ], [t, statusLabel]);
-  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, statusLabel), [statusLabel]);
+  const fields = useMemo(() => invoiceFilterFields(t), [t]);
+  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, (status) => invoiceStatusLabel(t, status)), [t]);
 
   // Every ticked invoice is sent: the server decides which ones it can act on, and the answer counts the others.
   const bulkAction = (id: string, label: string, destructive: boolean, run: (ids: string[]) => void): ObjectAction<InvoiceSummary, PagedQuery<InvoiceQuery>> => ({
@@ -459,7 +452,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         id: inv.id,
         name: inv.invoiceNumber ?? t('invoicesPage.table.draftInvoice'),
         org: orgName(inv.orgId),
-        detail: <>{statusLabel(inv.status)} · {formatMoney(inv.total, inv.currencyCode)}</>,
+        detail: <>{invoiceStatusLabel(t, inv.status)} · {formatMoney(inv.total, inv.currencyCode)}</>,
       }))}
     />
   );

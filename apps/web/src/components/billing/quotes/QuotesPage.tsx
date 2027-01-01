@@ -32,8 +32,8 @@ import { type CursorRequest, type PagedQuery, useCursorPages } from '../shared/u
 import { AskedRecords } from '../shared/AskedRecords';
 import { useAskedRows } from '../shared/useAskedRows';
 import { useBillingListFilter } from '../shared/useBillingListFilter';
-import { legacyStatus, oneStatusOnly, statusChips, statusField, statusOf, withStatus } from '../shared/statusFilter';
-import { QUOTE_COLUMNS, QUOTE_SORTS, QuoteAmount, quoteColumns } from './quoteColumns';
+import { legacyStatus, oneStatusOnly, statusChips, statusOf, withStatus } from '../shared/statusFilter';
+import { QUOTE_COLUMNS, QUOTE_SORTS, QUOTE_STATUSES, QuoteAmount, quoteColumns, quoteFilterFields, quoteStatusLabel } from './quoteColumns';
 import { FilterBar } from '../../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../../shared/list';
 import { EmptyState } from '../../shared/states';
@@ -54,9 +54,6 @@ interface Site {
   name: string;
 }
 
-// Every QuoteStatus. A link that names another one is not narrowed by it, so a
-// status missing here is invisible rather than loud — keep it exhaustive.
-const STATUSES: readonly QuoteStatus[] = ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded'];
 const QUICK_STATUSES: readonly QuoteStatus[] = ['draft', 'sent', 'viewed', 'accepted'];
 
 /**
@@ -103,8 +100,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
 
   // ---- the list: its filter is held here, for the cards above it ----------
   const hashPrefix = lockedOrgId ? 'quotes' : undefined;
-  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(STATUSES) }), [hashPrefix]);
-  const supports = useMemo(() => oneStatusOnly(STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
+  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(QUOTE_STATUSES) }), [hashPrefix]);
+  const supports = useMemo(() => oneStatusOnly(QUOTE_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
   const activeStatus = filterState.held ? undefined : statusOf(filterState.filter);
 
@@ -293,9 +290,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   );
 
   const columns = useMemo(() => quoteColumns(t, orgName, !lockedOrgId), [t, orgName, lockedOrgId]);
-  const statusLabel = useCallback((status: string) => t(/* i18n-dynamic */ `quotes.status.${status}`), [t]);
-  const fields = useMemo(() => [statusField(STATUSES, statusLabel, t('common:labels.status'), t('quotes.page.title'))], [t, statusLabel]);
-  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, statusLabel), [statusLabel]);
+  const fields = useMemo(() => quoteFilterFields(t), [t]);
+  const quickFilters = useMemo(() => statusChips(QUICK_STATUSES, (status) => quoteStatusLabel(t, status)), [t]);
 
   // Every ticked quote is sent: the server decides which ones it can act on, and the answer counts the others.
   const bulkAction = (kind: 'send' | 'delete', label: string, destructive: boolean): ObjectAction<Quote, PagedQuery<QuoteQuery>> => ({

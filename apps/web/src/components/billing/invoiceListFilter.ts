@@ -1,13 +1,26 @@
 // What the filter of the invoice list means to GET /invoices: one status, and
 // one first and one last day of issue (both included).
-import { INVOICE_STATUSES, type FilterCondition, type FilterConditionGroup } from '@breeze/shared';
+import type { TFunction } from 'i18next';
+import { INVOICE_STATUSES, type FilterCondition, type FilterConditionGroup, type FilterFieldDefinition } from '@breeze/shared';
 import { dateInputValue } from '../../lib/filterDateTime';
 import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
 import type { LegacyFilterKey, LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
 import type { FilterSupports } from '../shared/filter/types';
-import { legacyStatus } from './shared/statusFilter';
+import { legacyStatus, statusField } from './shared/statusFilter';
 
 export interface InvoiceFilterParams { status?: string; from?: string; to?: string }
+
+export const invoiceStatusLabel = (t: TFunction<'billing'>, status: string): string => t(/* i18n-dynamic */ `billing:invoice.status.${status}`);
+
+export function invoiceFilterFields(t: TFunction<'billing'>): FilterFieldDefinition[] {
+  return [
+    statusField(INVOICE_STATUSES, (status) => invoiceStatusLabel(t, status), t('common:labels.status'), t('billing:invoicesPage.title')),
+    {
+      key: 'issueDate', label: t('billing:invoicesPage.table.issued'), category: 'billing', categoryLabel: t('billing:invoicesPage.title'),
+      type: 'date', operators: ['greaterThanOrEquals', 'lessThanOrEquals', 'between'],
+    },
+  ];
+}
 
 /** The parameters one condition stands for; null when the endpoint has none for it. */
 function paramsOf({ field, operator, value }: FilterCondition): InvoiceFilterParams | null {

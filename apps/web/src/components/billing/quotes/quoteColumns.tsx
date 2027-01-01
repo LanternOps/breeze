@@ -1,13 +1,25 @@
 import type { TFunction } from 'i18next';
+import type { FilterFieldDefinition } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import type { ListColumn } from '../../shared/list';
 import { EntityLink } from '../../shared/EntityLink';
-import { type Quote, STATUS_ROLES, formatDate, formatMoney } from './quoteTypes';
+import { type Quote, type QuoteStatus, STATUS_ROLES, formatDate, formatMoney } from './quoteTypes';
 import { ROW_LINK_CLASS } from '../shared/listChrome';
+import { statusField } from '../shared/statusFilter';
 import { StatusPill } from '../shared/StatusPill';
 
 const num = (s: string | null | undefined) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
 const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
+
+// Every QuoteStatus. A link that names another one is not narrowed by it, so a
+// status missing here is invisible rather than loud — keep it exhaustive.
+export const QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded'];
+
+export const quoteStatusLabel = (t: TFunction<'billing'>, status: string): string => t(/* i18n-dynamic */ `billing:quotes.status.${status}`);
+
+export function quoteFilterFields(t: TFunction<'billing'>): FilterFieldDefinition[] {
+  return [statusField(QUOTE_STATUSES, (status) => quoteStatusLabel(t, status), t('common:labels.status'), t('billing:quotes.page.title'))];
+}
 
 export const QUOTE_COLUMNS = ['number', 'organization', 'status', 'total', 'created'];
 /** The orders that GET /quotes takes. */
@@ -20,10 +32,10 @@ export const QUOTE_SORTS: readonly string[] = ['created', 'total'];
 function depositBadge(q: Quote, t: TFunction<'billing'>): { label: string; className: string } | null {
   if (q.status === 'converted' && q.invoiceDepositDue != null) {
     return cents(q.invoiceAmountPaid) >= cents(q.invoiceDepositDue)
-      ? { label: t('quotes.page.deposit.paid'), className: 'bg-success/10 text-success' }
-      : { label: t('quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning' };
+      ? { label: t('billing:quotes.page.deposit.paid'), className: 'bg-success/10 text-success' }
+      : { label: t('billing:quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning' };
   }
-  return (q.depositType ?? 'none') === 'none' ? null : { label: t('quotes.page.deposit.deposit'), className: 'bg-muted text-muted-foreground' };
+  return (q.depositType ?? 'none') === 'none' ? null : { label: t('billing:quotes.page.deposit.deposit'), className: 'bg-muted text-muted-foreground' };
 }
 
 /**
@@ -35,7 +47,7 @@ export function QuoteAmount({ quote, t }: { quote: Quote; t: TFunction<'billing'
     <>
       {formatMoney(quote.total, quote.currencyCode)}
       {(Number(quote.monthlyRecurringTotal) > 0 || Number(quote.annualRecurringTotal) > 0) && (
-        <span className="text-xs text-muted-foreground"> /{t('quotes.page.table.firstPeriodSuffix')}</span>
+        <span className="text-xs text-muted-foreground"> /{t('billing:quotes.page.table.firstPeriodSuffix')}</span>
       )}
     </>
   );
@@ -44,14 +56,14 @@ export function QuoteAmount({ quote, t }: { quote: Quote; t: TFunction<'billing'
 export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => string, showOrg: boolean): ListColumn<Quote>[] {
   return [
     {
-      id: 'number', label: t('quotes.page.table.number'), locked: true, card: 'title',
+      id: 'number', label: t('billing:quotes.page.table.number'), locked: true, card: 'title',
       cell: (quote) => (
         <div className="font-medium">
           <a
             href={`/billing/quotes/${quote.id}`}
             data-testid={`quotes-row-link-${quote.id}`}
             // A draft without a number shows a dash; the Status column says Draft. The link still needs a name.
-            aria-label={quote.quoteNumber ? undefined : t('quotes.page.table.draftQuote')}
+            aria-label={quote.quoteNumber ? undefined : t('billing:quotes.page.table.draftQuote')}
             className={cn(ROW_LINK_CLASS, 'whitespace-nowrap')}
           >
             {quote.quoteNumber ?? <span aria-hidden="true" className="text-muted-foreground">—</span>}
@@ -76,7 +88,7 @@ export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => s
           <span className="flex flex-wrap items-center gap-1.5">
             <StatusPill
               role={STATUS_ROLES[quote.status].role}
-              label={t(/* i18n-dynamic */ `quotes.status.${quote.status}`)}
+              label={t(/* i18n-dynamic */ `billing:quotes.status.${quote.status}`)}
               className={STATUS_ROLES[quote.status].className}
               testId={`quotes-status-${quote.id}`}
             />
@@ -89,7 +101,7 @@ export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => s
         );
       },
     },
-    { id: 'total', label: t('quotes.page.table.total'), sortKey: 'total', align: 'right', cell: (quote) => <span className="tabular-nums"><QuoteAmount quote={quote} t={t} /></span> },
-    { id: 'created', label: t('quotes.page.table.created'), sortKey: 'created', cell: (quote) => <span className="text-muted-foreground">{formatDate(quote.createdAt)}</span> },
+    { id: 'total', label: t('billing:quotes.page.table.total'), sortKey: 'total', align: 'right', cell: (quote) => <span className="tabular-nums"><QuoteAmount quote={quote} t={t} /></span> },
+    { id: 'created', label: t('billing:quotes.page.table.created'), sortKey: 'created', cell: (quote) => <span className="text-muted-foreground">{formatDate(quote.createdAt)}</span> },
   ];
 }
