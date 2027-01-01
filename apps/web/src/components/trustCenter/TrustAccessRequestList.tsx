@@ -60,7 +60,7 @@ function Purpose({ request, t }: { request: TrustAccessRequestItem; t: TFunction
           className="mt-1 text-xs font-medium text-primary hover:underline"
           data-testid={`trust-access-purpose-${request.id}`}
         >
-          {t(open ? 'orgRecord.trust.access.purposeLess' : 'orgRecord.trust.access.purposeMore')}
+          {open ? t('orgRecord.trust.access.purposeLess') : t('orgRecord.trust.access.purposeMore')}
         </button>
       )}
     </div>
