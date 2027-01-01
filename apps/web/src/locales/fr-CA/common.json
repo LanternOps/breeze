@@ -830,7 +830,9 @@
       "onlyAppTitle": "C’est votre seule application autorisée.",
       "onlyAppDescription": "Après la révocation, vous devrez réautoriser avant qu’un client IA puisse agir sur votre locataire.",
       "reasonPlaceholder": "Plus besoin, activité suspecte, ...",
-      "revokeAction": "Révoquer l’accès"
+      "revokeAction": "Révoquer l’accès",
+      "revokeNamed": "Révoquer : {{app}}",
+      "saveNamed": "Enregistrer la liste d’outils : {{app}}"
     }
   },
   "layout": {

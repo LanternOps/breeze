@@ -243,11 +243,11 @@ describe('LoginPage org-level SSO discovery (#3229)', () => {
       const button = await screen.findByTestId('org-sso-button');
       fireEvent.click(button);
 
-      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
       resolveBootstrap(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
 
       expect(await screen.findByText('Authentication bootstrap failed')).toBeInTheDocument();
-      expect(button).not.toBeDisabled();
+      expect(button).not.toHaveAttribute('aria-disabled');
     });
   });
 

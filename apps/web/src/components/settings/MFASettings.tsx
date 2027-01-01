@@ -1,12 +1,12 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MfaMethod } from '../../stores/auth';
+import CodeBoxes, { CODE_LENGTH, emptyCode, type CodeBoxesHandle } from '../auth/CodeBoxes';
+import { FormError } from '../auth/FormMessage';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
-
-const DIGIT_COUNT = 6;
 
 /**
  * #10650: the existing-factor proof for removing the authenticator app. A
@@ -186,7 +186,7 @@ export default function MFASettings({
 }: MFASettingsProps) {
   const { t } = useTranslation('settings');
   const [view, setView] = useState<MFAView>('status');
-  const [digits, setDigits] = useState<string[]>(Array(DIGIT_COUNT).fill(''));
+  const [digits, setDigits] = useState(emptyCode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [secretCopyState, setSecretCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   // Authenticator apps accept the key unspaced; humans read it in groups of
@@ -206,7 +206,7 @@ export default function MFASettings({
   const [localError, setLocalError] = useState<string>();
   const [localSuccess, setLocalSuccess] = useState<string>();
   const [phoneInput, setPhoneInput] = useState('');
-  const [phoneDigits, setPhoneDigits] = useState<string[]>(Array(DIGIT_COUNT).fill(''));
+  const [phoneDigits, setPhoneDigits] = useState(emptyCode);
   const [phoneCodeSent, setPhoneCodeSent] = useState(false);
   const [localPhoneVerified, setLocalPhoneVerified] = useState(phoneVerified);
   const [localPhoneLast4, setLocalPhoneLast4] = useState(phoneLast4);
@@ -223,8 +223,11 @@ export default function MFASettings({
   const [removeProofMethod, setRemoveProofMethod] = useState<'passkey' | 'totp'>('passkey');
   const [removeCode, setRemoveCode] = useState('');
   const [removePassword, setRemovePassword] = useState('');
-  const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const phoneInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  /** The boxes of the view that is open; there is never more than one set. */
+  const boxesRef = useRef<CodeBoxesHandle>(null);
+  const phoneFieldId = useId();
+  const codeHelpId = useId();
+  const errorId = useId();
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   const code = digits.join('');
@@ -275,90 +278,11 @@ export default function MFASettings({
   }, [recoveryCodes, view, currentMethod]);
 
   const resetDigits = () => {
-    setDigits(Array(DIGIT_COUNT).fill(''));
+    setDigits(emptyCode());
   };
 
   const resetPhoneDigits = () => {
-    setPhoneDigits(Array(DIGIT_COUNT).fill(''));
-  };
-
-  const focusIndex = (index: number) => {
-    inputRefs.current[index]?.focus();
-    inputRefs.current[index]?.select();
-  };
-
-  const setDigitAt = (index: number, value: string) => {
-    const nextDigits = [...digits];
-    nextDigits[index] = value;
-    setDigits(nextDigits);
-  };
-
-  const handleChange = (index: number, value: string) => {
-    const sanitized = value.replace(/\D/g, '');
-    if (!sanitized) {
-      setDigitAt(index, '');
-      return;
-    }
-
-    const nextDigits = [...digits];
-    const split = sanitized.slice(0, DIGIT_COUNT - index).split('');
-    split.forEach((digit, offset) => {
-      nextDigits[index + offset] = digit;
-    });
-    setDigits(nextDigits);
-    const nextIndex = Math.min(index + split.length, DIGIT_COUNT - 1);
-    focusIndex(nextIndex);
-  };
-
-  const handleKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Backspace' && digits[index] === '' && index > 0) {
-      setDigitAt(index - 1, '');
-      focusIndex(index - 1);
-    }
-  };
-
-  const handlePaste = (index: number, event: ClipboardEvent<HTMLInputElement>) => {
-    event.preventDefault();
-    handleChange(index, event.clipboardData.getData('text'));
-  };
-
-  // Phone digit handlers (separate refs)
-  const focusPhoneIndex = (index: number) => {
-    phoneInputRefs.current[index]?.focus();
-    phoneInputRefs.current[index]?.select();
-  };
-
-  const handlePhoneDigitChange = (index: number, value: string) => {
-    const sanitized = value.replace(/\D/g, '');
-    if (!sanitized) {
-      const next = [...phoneDigits];
-      next[index] = '';
-      setPhoneDigits(next);
-      return;
-    }
-
-    const next = [...phoneDigits];
-    const split = sanitized.slice(0, DIGIT_COUNT - index).split('');
-    split.forEach((digit, offset) => {
-      next[index + offset] = digit;
-    });
-    setPhoneDigits(next);
-    const nextIndex = Math.min(index + split.length, DIGIT_COUNT - 1);
-    focusPhoneIndex(nextIndex);
-  };
-
-  const handlePhoneKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Backspace' && phoneDigits[index] === '' && index > 0) {
-      const next = [...phoneDigits];
-      next[index - 1] = '';
-      setPhoneDigits(next);
-      focusPhoneIndex(index - 1);
-    }
-  };
-
-  const handlePhonePaste = (index: number, event: ClipboardEvent<HTMLInputElement>) => {
-    event.preventDefault();
-    handlePhoneDigitChange(index, event.clipboardData.getData('text'));
+    setPhoneDigits(emptyCode());
   };
 
   const handleConfirmPasswordSetup = async () => {
@@ -386,7 +310,7 @@ export default function MFASettings({
     // But a passwordless account with NO grant left has no proof at all, and
     // firing the request anyway just buys a rejection on a screen with nothing
     // to retry with. Refuse to issue it; the view offers re-verification instead.
-    if (isLoading || isSubmitting || code.length !== DIGIT_COUNT
+    if (isLoading || isSubmitting || code.length !== CODE_LENGTH
       || needsSsoReVerify
       || (!isPasswordless && !currentPassword)) {
       return;
@@ -433,14 +357,14 @@ export default function MFASettings({
       // will not re-issue, so a mistyped digit would cost a whole re-
       // enrollment — and the password collected at the gate has to survive
       // with it, or the retry is refused for an entirely different reason.
-      focusIndex(0);
+      boxesRef.current?.focusFirst();
     }
   };
 
   const handleDisableSubmit = async () => {
     // #4045: a passwordless account proves itself with the SSO grant the parent
     // holds, not a password; without one there is nothing to submit.
-    if (isLoading || isSubmitting || code.length !== DIGIT_COUNT
+    if (isLoading || isSubmitting || code.length !== CODE_LENGTH
       || (isPasswordless ? needsSsoReVerify : !disablePassword)) {
       return;
     }
@@ -460,6 +384,7 @@ export default function MFASettings({
       // a panel that still read "Enabled", so the user could not tell whether
       // the code or the password was wrong — or that anything had failed.
       if (succeeded) setView('status');
+      else boxesRef.current?.focusFirst();
     }
   };
 
@@ -476,7 +401,7 @@ export default function MFASettings({
     setView('remove-totp');
   };
 
-  const removeProofReady = removeProofMethod === 'passkey' || removeCode.length === DIGIT_COUNT;
+  const removeProofReady = removeProofMethod === 'passkey' || removeCode.length === CODE_LENGTH;
 
   const handleRemoveTotpSubmit = async () => {
     if (isLoading || isSubmitting || !removeProofReady
@@ -514,7 +439,7 @@ export default function MFASettings({
       setConfirmRegenerateOpen(false);
       return;
     }
-    if (recoveryNeedsCode && recoveryFactorCode.length !== DIGIT_COUNT) {
+    if (recoveryNeedsCode && recoveryFactorCode.length !== CODE_LENGTH) {
       setLocalError(t('mFASettings.currentMfaCodeRequired', { defaultValue: 'A current MFA code is required' }));
       setConfirmRegenerateOpen(false);
       return;
@@ -573,7 +498,7 @@ export default function MFASettings({
   };
 
   const handleSendPhoneCode = async () => {
-    if (!phoneInput || !currentPassword || !onVerifyPhone) return;
+    if (isLoading || isSubmitting || !phoneInput || !currentPassword || !onVerifyPhone) return;
     setIsSubmitting(true);
     setLocalError(undefined);
     const result = await onVerifyPhone(phoneInput, currentPassword);
@@ -587,12 +512,13 @@ export default function MFASettings({
   };
 
   const handleConfirmPhone = async () => {
-    if (phoneCode.length !== DIGIT_COUNT || !currentPassword || !onConfirmPhone) return;
+    if (isLoading || isSubmitting || phoneCode.length !== CODE_LENGTH || !currentPassword || !onConfirmPhone) return;
     setIsSubmitting(true);
     setLocalError(undefined);
     const result = await onConfirmPhone(phoneInput, phoneCode, currentPassword);
     if (!result.success) {
       setLocalError(result.error);
+      boxesRef.current?.focusFirst();
     } else {
       setLocalPhoneVerified(true);
       setLocalPhoneLast4(phoneInput.slice(-4));
@@ -621,61 +547,22 @@ export default function MFASettings({
     setIsSubmitting(false);
   };
 
-  const renderDigitInputs = () => (
-    <div className="flex items-center gap-2">
-      {digits.map((digit, index) => (
-        <input
-          key={`mfa-digit-${index}`}
-          ref={element => {
-            inputRefs.current[index] = element;
-          }}
-          autoFocus={index === 0}
-          inputMode="numeric"
-          autoComplete={index === 0 ? 'one-time-code' : 'off'}
-          className="h-11 w-11 rounded-md border bg-background text-center text-lg tracking-widest focus:outline-hidden focus:ring-2 focus:ring-ring"
-          maxLength={1}
-          value={digit}
-          onChange={event => handleChange(index, event.target.value)}
-          onKeyDown={event => handleKeyDown(index, event)}
-          onPaste={event => handlePaste(index, event)}
-          disabled={isLoading}
-        />
-      ))}
-    </div>
-  );
-
-  const renderPhoneDigitInputs = () => (
-    <div className="flex items-center gap-2">
-      {phoneDigits.map((digit, index) => (
-        <input
-          key={`phone-digit-${index}`}
-          ref={element => {
-            phoneInputRefs.current[index] = element;
-          }}
-          autoFocus={index === 0}
-          inputMode="numeric"
-          autoComplete={index === 0 ? 'one-time-code' : 'off'}
-          className="h-11 w-11 rounded-md border bg-background text-center text-lg tracking-widest focus:outline-hidden focus:ring-2 focus:ring-ring"
-          maxLength={1}
-          value={digit}
-          onChange={event => handlePhoneDigitChange(index, event.target.value)}
-          onKeyDown={event => handlePhoneKeyDown(index, event)}
-          onPaste={event => handlePhonePaste(index, event)}
-          disabled={isLoading}
-        />
-      ))}
-    </div>
+  const renderCodeBoxes = (value: string[], onChange: (digits: string[]) => void) => (
+    <CodeBoxes
+      ref={boxesRef}
+      label={t('mFASettings.verificationCode')}
+      digits={value}
+      onChange={onChange}
+      busy={isLoading}
+      describedBy={`${codeHelpId} ${errorId}`}
+      autoFocus
+    />
   );
 
   const displayError = localError || errorMessage;
   const displaySuccess = localSuccess || successMessage;
 
-  const renderError = () =>
-    displayError && (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-        {displayError}
-      </div>
-    );
+  const renderError = () => <FormError id={errorId}>{displayError}</FormError>;
 
   const renderSuccess = () =>
     displaySuccess && (
@@ -696,8 +583,9 @@ export default function MFASettings({
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">{t('mFASettings.phoneNumber')}</label>
+          <label htmlFor={phoneFieldId} className="text-sm font-medium">{t('mFASettings.phoneNumber')}</label>
           <input
+            id={phoneFieldId}
             type="tel"
             value={phoneInput}
             onChange={e => setPhoneInput(e.target.value)}
@@ -725,8 +613,9 @@ export default function MFASettings({
           <button
             type="button"
             onClick={handleSendPhoneCode}
-            disabled={isLoading || !phoneInput || !currentPassword}
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={!phoneInput || !currentPassword}
+            aria-disabled={isLoading || undefined}
+            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {isLoading ? t('mFASettings.sending') : t('mFASettings.sendCode')}
           </button>
@@ -734,9 +623,8 @@ export default function MFASettings({
 
         {phoneCodeSent && (
           <div className="space-y-2">
-            <label className="text-sm font-medium">{t('mFASettings.verificationCode')}</label>
-            {renderPhoneDigitInputs()}
-            <p className="text-xs text-muted-foreground">
+            {renderCodeBoxes(phoneDigits, setPhoneDigits)}
+            <p id={codeHelpId} className="text-xs text-muted-foreground">
               {t('mFASettings.enterThe6DigitCodeSentToYourPhone')}</p>
           </div>
         )}
@@ -763,8 +651,9 @@ export default function MFASettings({
             <button
               type="button"
               onClick={handleConfirmPhone}
-              disabled={isLoading || phoneCode.length !== DIGIT_COUNT || !currentPassword}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={phoneCode.length !== CODE_LENGTH || !currentPassword}
+              aria-disabled={isLoading || undefined}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.verifying') : t('mFASettings.verifyPhone')}
             </button>
@@ -1241,9 +1130,8 @@ export default function MFASettings({
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">{t('mFASettings.verificationCode')}</label>
-          {renderDigitInputs()}
-          <p className="text-xs text-muted-foreground">
+          {renderCodeBoxes(digits, setDigits)}
+          <p id={codeHelpId} className="text-xs text-muted-foreground">
             {t('mFASettings.enterThe6DigitCodeGeneratedByYourAuthenticatorApp')}</p>
         </div>
 
@@ -1301,8 +1189,9 @@ export default function MFASettings({
             <button
               type="button"
               onClick={handleEnableSubmit}
-              disabled={isLoading || code.length !== DIGIT_COUNT}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={code.length !== CODE_LENGTH}
+              aria-disabled={isLoading || undefined}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading
                 ? t('mFASettings.verifying')
@@ -1329,9 +1218,8 @@ export default function MFASettings({
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">{t('mFASettings.verificationCode')}</label>
-          {renderDigitInputs()}
-          <p className="text-xs text-muted-foreground">
+          {renderCodeBoxes(digits, setDigits)}
+          <p id={codeHelpId} className="text-xs text-muted-foreground">
             {currentMethod === 'sms'
               ? t('mFASettings.enterThe6DigitCodeSentToYourPhone')
               : t('mFASettings.enterThe6DigitCodeFromYourAuthenticatorApp')}
@@ -1386,8 +1274,9 @@ export default function MFASettings({
             <button
               type="button"
               onClick={handleDisableSubmit}
-              disabled={isLoading || code.length !== DIGIT_COUNT || (!isPasswordless && !disablePassword)}
-              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={code.length !== CODE_LENGTH || (!isPasswordless && !disablePassword)}
+              aria-disabled={isLoading || undefined}
+              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.disabling') : t('mFASettings.disableMFA')}
             </button>
@@ -1430,9 +1319,9 @@ export default function MFASettings({
                 data-testid="mfa-totp-remove-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={DIGIT_COUNT}
+                maxLength={CODE_LENGTH}
                 value={removeCode}
-                onChange={e => setRemoveCode(e.target.value.replace(/\D/g, '').slice(0, DIGIT_COUNT))}
+                onChange={e => setRemoveCode(e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                 disabled={isLoading}
               />
@@ -1521,9 +1410,9 @@ export default function MFASettings({
               data-testid="mfa-recovery-factor-code"
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={DIGIT_COUNT}
+              maxLength={CODE_LENGTH}
               value={recoveryFactorCode}
-              onChange={e => setRecoveryFactorCode(e.target.value.replace(/\D/g, '').slice(0, DIGIT_COUNT))}
+              onChange={e => setRecoveryFactorCode(e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
               disabled={isLoading}
             />
@@ -1585,7 +1474,7 @@ export default function MFASettings({
               data-testid="mfa-recovery-regenerate"
               onClick={() => setConfirmRegenerateOpen(true)}
               disabled={isLoading || (!isPasswordless && !recoveryPassword) || (
-                recoveryNeedsCode && recoveryFactorCode.length !== DIGIT_COUNT
+                recoveryNeedsCode && recoveryFactorCode.length !== CODE_LENGTH
               )}
               className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60"
             >

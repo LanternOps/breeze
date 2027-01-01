@@ -1,3 +1,4 @@
+import { useEffect, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 /** m:ss — seconds always two digits, minutes unpadded. */
@@ -19,6 +20,65 @@ type IdleWarningDialogProps = {
   onStay: () => void;
 };
 
+/** After a press the browser moves the focus itself: first let it. */
+const AFTER_PRESS_MS = 50;
+
+const isNowhere = (el: Element | null): boolean => !el || el === document.body;
+
+/**
+ * Takes the focus, and gives it back where it was. Any key and any press answers
+ * the warning at once, while it is still down. Given back at that moment, the
+ * same key would type into the field or send its form, so this waits until it is
+ * up. It is the person's own work that waits there: one key only takes the
+ * warning away, also Tab. A press on something else goes where it was made.
+ */
+function useBorrowedFocus(target: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const before = document.activeElement;
+    target.current?.focus();
+    let held: 'key' | 'press' | null = null;
+    const onKeyDown = () => { held = 'key'; };
+    const onPress = () => { held = 'press'; };
+    const onRelease = () => { held = null; };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('mousedown', onPress, true);
+    window.addEventListener('touchstart', onPress, true);
+    window.addEventListener('keyup', onRelease, true);
+    window.addEventListener('mouseup', onRelease, true);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('mousedown', onPress, true);
+      window.removeEventListener('touchstart', onPress, true);
+      window.removeEventListener('keyup', onRelease, true);
+      window.removeEventListener('mouseup', onRelease, true);
+
+      const giveBack = () => {
+        if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
+      };
+      const giveBackIfNowhere = () => { if (isNowhere(document.activeElement)) giveBack(); };
+      if (held === null) {
+        giveBackIfNowhere();
+        return;
+      }
+      if (held === 'press') {
+        // Not on the release: the pressed button is gone, and a touch that began on it ends unseen.
+        setTimeout(giveBackIfNowhere, AFTER_PRESS_MS);
+        return;
+      }
+      const onUp = (event: Event) => {
+        // `blur` only of the window itself: a key that is let go in another window is not seen here.
+        if (event.type === 'blur' && event.target !== window) return;
+        window.removeEventListener('keyup', onUp, true);
+        window.removeEventListener('blur', onUp, true);
+        giveBack();
+      };
+      window.addEventListener('keyup', onUp, true);
+      window.addEventListener('blur', onUp, true);
+    };
+  }, [target]);
+}
+
 /**
  * Idle-timeout warning.
  *
@@ -33,6 +93,8 @@ type IdleWarningDialogProps = {
  */
 export default function IdleWarningDialog({ remainingMs, signingOut, onStay }: IdleWarningDialogProps) {
   const { t } = useTranslation('auth');
+  const stayRef = useRef<HTMLButtonElement>(null);
+  useBorrowedFocus(stayRef);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
@@ -55,7 +117,7 @@ export default function IdleWarningDialog({ remainingMs, signingOut, onStay }: I
         <div className="mt-6 flex justify-end">
           <button
             type="button"
-            autoFocus
+            ref={stayRef}
             onClick={onStay}
             disabled={signingOut}
             data-testid="idle-warning-stay"

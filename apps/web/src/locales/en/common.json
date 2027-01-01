@@ -830,7 +830,9 @@
       "onlyAppTitle": "This is your only authorized app.",
       "onlyAppDescription": "After revoking, you'll need to re-authorize before any AI client can act on your tenant.",
       "reasonPlaceholder": "No longer needed, suspicious activity, …",
-      "revokeAction": "Revoke access"
+      "revokeAction": "Revoke access",
+      "revokeNamed": "Revoke: {{app}}",
+      "saveNamed": "Save tool list: {{app}}"
     }
   },
   "layout": {

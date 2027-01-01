@@ -193,6 +193,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
   // Only meaningful once enforceSSO is true: lets the user reveal the password
   // form that's collapsed behind it (see the enforceSSO comment below).
   const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const [ssoBootstrapping, setSsoBootstrapping] = useState(false);
   // Org-axis SSO for the address currently in the email field (#3229). Null
   // until an entered address resolves to an org that MANDATES SSO; the server
@@ -240,6 +241,9 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     getLoginContext(partnerSlug).then((ctx) => {
       if (cancelled) return;
       if (ctx.partnerSso) {
+        // The answer can be later than the first key: the form is not taken
+        // away from a person who is already in it.
+        if (formRef.current?.contains(document.activeElement)) setShowPasswordForm(true);
         setPartnerSso({
           providerName: ctx.partnerSso.providerName,
           loginUrl: ctx.partnerSso.loginUrl,
@@ -528,9 +532,9 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
         <button
           type="button"
           onClick={handlePartnerSso}
-          disabled={ssoBootstrapping}
+          aria-disabled={ssoBootstrapping || undefined}
           data-testid="partner-sso-button"
-          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {t('login.signInWithProvider', {
             defaultValue: `Sign in with ${partnerSso.providerName}`,
@@ -556,22 +560,25 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
           {t('login.signInWithPasswordInstead', { defaultValue: 'Sign in with password instead' })}
         </button>
       ) : (
-        <LoginForm
-          onSubmit={handleLogin}
-          errorMessage={error}
-          loading={loading}
-          onEmailSettled={handleEmailSettled}
-          ssoPrompt={
-            orgSso && !orgSsoDismissed
-              ? {
-                  providerName: orgSso.providerName,
-                  onSelect: () => { void handleOrgSso(); },
-                  onUsePassword: () => setOrgSsoDismissed(true),
-                  busy: ssoBootstrapping,
-                }
-              : null
-          }
-        />
+        <div ref={formRef}>
+          <LoginForm
+            onSubmit={handleLogin}
+            errorMessage={error}
+            loading={loading}
+            autoFocus={showPasswordForm}
+            onEmailSettled={handleEmailSettled}
+            ssoPrompt={
+              orgSso && !orgSsoDismissed
+                ? {
+                    providerName: orgSso.providerName,
+                    onSelect: () => { void handleOrgSso(); },
+                    onUsePassword: () => setOrgSsoDismissed(true),
+                    busy: ssoBootstrapping,
+                  }
+                : null
+            }
+          />
+        </div>
       )}
       <McpUrlCard variant="compact" requireOAuth className="mt-8" />
     </div>

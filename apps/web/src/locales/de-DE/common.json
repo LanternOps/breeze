@@ -830,7 +830,9 @@
       "onlyAppTitle": "Dies ist Ihre einzige autorisierte App.",
       "onlyAppDescription": "Nach dem Widerrufen müssen Sie erneut autorisieren, bevor ein KI-Client in Ihrem Mandanten handeln kann.",
       "reasonPlaceholder": "Nicht mehr benötigt, verdächtige Aktivität, …",
-      "revokeAction": "Zugriff widerrufen"
+      "revokeAction": "Zugriff widerrufen",
+      "revokeNamed": "Widerrufen: {{app}}",
+      "saveNamed": "Werkzeugliste speichern: {{app}}"
     }
   },
   "layout": {

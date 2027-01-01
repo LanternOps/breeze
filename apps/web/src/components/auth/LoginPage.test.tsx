@@ -260,10 +260,10 @@ describe('LoginPage partner SSO button', () => {
     const btn = await screen.findByTestId('partner-sso-button');
     fireEvent.click(btn);
 
-    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
     resolveBootstrap(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
     expect(await screen.findByText('Authentication bootstrap failed')).toBeInTheDocument();
-    expect(btn).not.toBeDisabled();
+    expect(btn).not.toHaveAttribute('aria-disabled');
   });
 
   it('omits the SSO button when the login-context fetch degrades to null', async () => {
@@ -284,8 +284,8 @@ describe('LoginPage partner SSO button', () => {
 
     render(<LoginPage />);
 
-    const notice = await screen.findByRole('alert');
-    expect(notice).toHaveTextContent(/couldn.t be connected to your account automatically/i);
+    const notice = await screen.findByText(/couldn.t be connected to your account automatically/i);
+    expect(notice).toHaveAttribute('role', 'alert');
 
     Object.defineProperty(window, 'location', { configurable: true, value: realWindow });
   });
@@ -304,8 +304,8 @@ describe('LoginPage partner SSO button', () => {
 
     render(<LoginPage />);
 
-    const notice = await screen.findByRole('alert');
-    expect(notice).toHaveTextContent(copy);
+    const notice = await screen.findByText(copy);
+    expect(notice).toHaveAttribute('role', 'alert');
 
     Object.defineProperty(window, 'location', { configurable: true, value: realWindow });
   });
@@ -323,6 +323,21 @@ describe('LoginPage partner SSO button', () => {
     expect(screen.getByTestId('show-password-form')).toBeInTheDocument();
   });
 
+  it('enforceSSO=true that is known late leaves the form to the person who is in it', async () => {
+    let answer: (ctx: Awaited<ReturnType<typeof getLoginContext>>) => void = () => {};
+    vi.mocked(getLoginContext).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<LoginPage />);
+    const password = await screen.findByLabelText(/^password/i);
+    password.focus();
+    await act(async () => answer({
+      branding: null,
+      partnerSso: { providerName: 'Okta', loginUrl: '/api/v1/sso/login/partner/p1', enforceSSO: true },
+    }));
+    expect(screen.getByTestId('partner-sso-button')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password/i)).toBe(password);
+    expect(password).toHaveFocus();
+  });
+
   it('clicking "Sign in with password instead" reveals the password form', async () => {
     vi.mocked(getLoginContext).mockResolvedValue({
       branding: null,
@@ -335,6 +350,7 @@ describe('LoginPage partner SSO button', () => {
     fireEvent.click(toggle);
 
     expect(await screen.findByLabelText(/email/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/email/i)).toHaveFocus();
     expect(screen.queryByTestId('show-password-form')).not.toBeInTheDocument();
   });
 
@@ -513,8 +529,8 @@ describe('LoginPage session-expiry notice', () => {
     withSearch('?error=sso_link_required&reason=session-expired', async () => {
       render(<LoginPage />);
 
-      const notice = await screen.findByRole('alert');
-      expect(notice).toHaveTextContent(/couldn.t be connected to your account automatically/i);
+      const notice = await screen.findByText(/couldn.t be connected to your account automatically/i);
+      expect(notice).toHaveAttribute('role', 'alert');
       expect(screen.queryByTestId('login-session-expired-notice')).not.toBeInTheDocument();
     }));
 });
