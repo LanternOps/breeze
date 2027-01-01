@@ -29,7 +29,7 @@ import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
 import BrokenInstallBanner from './BrokenInstallBanner';
 import { widthPercentClass } from '@/lib/utils';
 import { isDateOnly, parseDateOnly } from '@/lib/dateOnly';
-import { formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
+import { formatDate as formatDateCentral, formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal } from '@/lib/api/heldVersions';
@@ -45,6 +45,8 @@ import {
   type InstallPollDecision,
   type InstallPollState,
 } from './patchInstallPolling';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 type PatchItem = {
   id?: string;
@@ -666,11 +668,7 @@ function isHeldInstallRefusal(status: number, _code: string | undefined, body?: 
 function formatDate(value: string | undefined, timezone: string | undefined, fallback: string) {
   if (!value) return fallback;
   // A bare YYYY-MM-DD is a calendar date: no zone conversion (would shift it a day).
-  const dateOnly = isDateOnly(value);
-  const date = parseDateOnly(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString([], timezone && !dateOnly ? { timeZone: timezone } : undefined);
+  return formatDateCentral(parseDateOnly(value), { timeZone: isDateOnly(value) ? undefined : timezone, fallback: value });
 }
 
 function formatDateTime(value: string | null | undefined, timezone: string | undefined, fallback: string) {
@@ -958,6 +956,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     | { action: 'one'; patchId: string; patchName: string }
     | null
   >(null);
+
+  // Where the focus goes when a question closes: the button that asked, else its table's heading.
+  const notePressedButton = useDialogReturnFocus(pendingInstall !== null, pendingInstall !== null || heldPrompt !== null);
 
   // Track polling state after install
   const [isPolling, setIsPolling] = useState(false);
@@ -1560,7 +1561,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const isBusy = controlAction !== null || isPolling || installingPatchIds.size > 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressedButton}>
       {/* An app a winget update left missing (#14129) */}
       <BrokenInstallBanner deviceId={deviceId} />
 
@@ -1783,7 +1784,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingNativePrimaryColumn}`)}</th>
                     {normalizedOsType === 'windows' && <th className="px-4 py-3">{t('devicePatchStatusTab.table.kb')}</th>}
@@ -1947,7 +1948,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.pendingThirdPartyPrimaryColumn}`)}</th>
                     <th className="px-4 py-3">{t('devicePatchStatusTab.table.source')}</th>
@@ -2115,7 +2116,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t(/* i18n-dynamic */ `devicePatchStatusTab.${displayCopy.installedNativePrimaryColumn}`)}</th>
                     {normalizedOsType === 'windows' && <th className="px-4 py-3">{t('devicePatchStatusTab.table.kb')}</th>}
@@ -2185,7 +2186,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           <div className="mt-4 overflow-hidden rounded-md border">
             <div className="max-h-64 overflow-x-auto overflow-y-auto">
               <table className="min-w-full divide-y">
-                <thead className="bg-muted/40 sticky top-0">
+                <thead className={STICKY_TABLE_HEAD}>
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t('devicePatchStatusTab.table.software')}</th>
                     <th className="px-4 py-3">{t('devicePatchStatusTab.table.source')}</th>

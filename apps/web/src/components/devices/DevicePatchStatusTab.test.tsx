@@ -1822,3 +1822,103 @@ describe('DevicePatchStatusTab excluded patches (#15995)', () => {
     expect(screen.queryByTestId('device-patch-native-excluded-count')).toBeNull();
   });
 });
+
+describe('DevicePatchStatusTab dates in the console language', () => {
+  afterEach(() => localStorage.clear());
+
+  it('writes dates the German way, in the device time zone, and a date without a time on its own day', async () => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: {
+      compliancePercent: 50,
+      pending: [{ id: 'p-1', title: 'Update one', source: 'microsoft', category: 'security', status: 'pending', releaseDate: '2026-02-01' }],
+      installed: [{ id: 'i-1', title: 'Update two', source: 'microsoft', category: 'security', status: 'installed', installedAt: '2026-02-17T03:00:00.000Z' }],
+    } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="America/Denver" />);
+    expect(await screen.findByText('Released 1.2.2026')).toBeInTheDocument();
+    // 03:00 UTC is still the evening before in Denver.
+    expect(screen.getByText('16.2.2026')).toBeInTheDocument();
+  });
+});
+
+describe('DevicePatchStatusTab keyboard focus after a question', () => {
+  const patch = (id: string, title: string) => ({ id, title, source: 'third_party', category: 'application', status: 'pending', approvalStatus: 'approved' });
+  const held = { error: 'held', code: 'held_version', held: [{ patchId: 'zoom-1', packageId: 'Zoom.Zoom', version: '6.4', reasonCode: 'removes_app', expiresAt: null }] };
+  let answerInstall: () => void;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      url.includes('/patches/install')
+        ? new Promise<Response>((resolve) => { answerInstall = () => resolve(makeJsonResponse(held, false, 409)); })
+        : Promise.resolve(makeJsonResponse({ data: { compliancePercent: 10, pending: [patch('zoom-1', 'Zoom Workplace')], installed: [] } })));
+  });
+
+  const pressEscape = () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  /** Opens with a click that leaves the focus where it was, as Safari does. */
+  const ask = async (name: string | RegExp) => {
+    const button = await screen.findByRole('button', { name });
+    fireEvent.click(button);
+    await screen.findByTestId('confirm-install-patches');
+    return button;
+  };
+  /** The server refuses the install, and the second question opens. */
+  const askHeld = async (name: string | RegExp) => {
+    const button = await ask(name);
+    button.focus();
+    fireEvent.click(screen.getByTestId('confirm-install-patches'));
+    await waitFor(() => expect(button).toBeDisabled());
+    // A browser takes the focus from a button that is disabled; jsdom leaves it there.
+    const other = document.body.appendChild(document.createElement('input'));
+    other.focus();
+    other.remove();
+    expect(document.body).toHaveFocus();
+    answerInstall();
+    await screen.findByTestId('held-install-dialog');
+    return button;
+  };
+
+  it('Escape on the install question returns to the button of the patch', async () => {
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    const button = await ask('Install Zoom Workplace');
+    pressEscape();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(button).toHaveFocus();
+  });
+
+  it('Escape on the held version question returns to the button of the patch', async () => {
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    const button = await askHeld('Install Zoom Workplace');
+    pressEscape();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(button).toHaveFocus();
+  });
+
+  it('and to the button for all patches when that one asked', async () => {
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    const button = await askHeld(/Install 3rd-party patches \(1\)/i);
+    pressEscape();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(button).toHaveFocus();
+  });
+
+  it('goes to the heading of the table while the button of the patch cannot take it', async () => {
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    const button = await ask('Install Zoom Workplace');
+    fireEvent.click(screen.getByTestId('confirm-install-patches'));
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(screen.getByRole('heading', { name: 'Pending Third-Party Updates' })).toHaveFocus();
+  });
+
+  it('leaves the focus alone when the person is already somewhere else', async () => {
+    render(<><input aria-label="Elsewhere" /><DevicePatchStatusTab deviceId={deviceId} osType="windows" /></>);
+    const button = await ask('Install Zoom Workplace');
+    fireEvent.click(screen.getByTestId('confirm-install-patches'));
+    await waitFor(() => expect(button).toBeDisabled());
+    screen.getByLabelText('Elsewhere').focus();
+    answerInstall();
+    await screen.findByTestId('held-install-dialog');
+    pressEscape();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByLabelText('Elsewhere')).toHaveFocus();
+  });
+});

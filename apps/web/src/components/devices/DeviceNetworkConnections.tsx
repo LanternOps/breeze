@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Network, Search, X, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type NetworkConnection = {
   id?: string;
@@ -223,7 +224,7 @@ export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConn
       <div className="mt-4 overflow-hidden rounded-md border">
         <div className="max-h-[500px] overflow-auto">
           <table className="min-w-full divide-y">
-            <thead className="bg-muted/40 sticky top-0">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">{t('deviceNetworkConnections.table.protocol')}</th>
                 <th className="px-4 py-3">{t('deviceNetworkConnections.table.local')}</th>

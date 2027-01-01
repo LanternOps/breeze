@@ -24,6 +24,7 @@ import { SearchBox } from '../shared/filter/SearchBox';
 import { showToast } from '../shared/Toast';
 import { useTabFilters } from './useTabFilters';
 import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX_MS, type UninstallOutcome } from './softwareUninstallOutcome';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 // Uninstalls can run for many minutes (server timeout is 30), so poll gently.
 const UNINSTALL_POLL_MS = 5_000;
@@ -558,7 +559,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       <div className="mt-4 overflow-hidden rounded-md border">
         <div className="max-h-[500px] overflow-auto">
           <table className="min-w-full divide-y">
-            <thead className="bg-muted/40 sticky top-0">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">{t('deviceSoftwareInventory.table.name')}</th>
                 <th className="px-4 py-3">{t('deviceSoftwareInventory.table.version')}</th>

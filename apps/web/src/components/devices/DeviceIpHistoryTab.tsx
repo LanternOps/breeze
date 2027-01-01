@@ -13,6 +13,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type IPAssignmentType = "dhcp" | "static" | "vpn" | "link-local" | "unknown";
 type IPType = "ipv4" | "ipv6";
@@ -412,7 +413,7 @@ export default function DeviceIpHistoryTab({
       <div className="mt-4 overflow-hidden rounded-md border">
         <div className="max-h-[560px] overflow-auto">
           <table className="min-w-full divide-y">
-            <thead className="sticky top-0 bg-muted/40">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">
                   {t("deviceIpHistoryTab.interface")}
