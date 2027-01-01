@@ -523,6 +523,28 @@ describe('PatchInstallHistory reads that fail', () => {
     expect(screen.getByTestId('patch-history-table-row-cmd-1')).toBeTruthy();
   });
 
+  it('a Retry of that notice that fails too keeps the rows, the open operation and the Refresh button', async () => {
+    fetchMock.mockImplementation(good);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    const row = (await table()).getByTestId('patch-history-table-row-cmd-1');
+    fireEvent.click(within(row).getAllByRole('button')[0]!);
+    await screen.findByTestId('patch-history-drawer');
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    fireEvent.click(screen.getByTestId('patch-history-refresh'));
+    const retry = await screen.findByTestId('patch-history-stale-retry');
+    const before = fetchMock.mock.calls.length;
+    fireEvent.click(retry);
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByTestId('patch-history-refresh')).toBeEnabled());
+    expect(screen.getByTestId('patch-history-table-row-cmd-1')).toBeTruthy();
+    expect(screen.getByTestId('patch-history-drawer')).toBeTruthy();
+    expect(screen.getAllByTestId('patch-history-stale')).toHaveLength(1);
+
+    fetchMock.mockImplementation(good);
+    fireEvent.click(screen.getByTestId('patch-history-stale-retry'));
+    await waitFor(() => expect(screen.queryByTestId('patch-history-stale')).toBeNull());
+  });
+
   it('a refusal takes the rows away and offers no Retry', async () => {
     fetchMock.mockImplementation(good);
     render(<PatchInstallHistory deviceId="device-1" />);
