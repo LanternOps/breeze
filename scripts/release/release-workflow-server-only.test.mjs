@@ -15,13 +15,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import * as workflowSecurity from '../../.github/scripts/check-workflow-security.mjs';
+import { buildVersionCmd, macho } from './__fixtures__/macho.mjs';
 import { readJobGraph, simulate } from './__fixtures__/workflow-graph.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -542,7 +543,84 @@ function writePlatformFloors(dir) {
   writeFileSync(join(dir, 'agent', 'platform-floors.json'), readFileSync(join(REPO_ROOT, 'agent', 'platform-floors.json')));
 }
 
-function prepareAssets(kind) {
+function writeDarwinBinaries(work, overrides = {}) {
+  mkdirSync(join(work, 'scripts', 'release'), { recursive: true });
+  writeFileSync(join(work, 'scripts', 'release', 'macho-min-os.mjs'), readFileSync(join(HERE, 'macho-min-os.mjs')));
+  for (const component of ['agent', 'backup', 'desktop-helper', 'watchdog']) {
+    for (const arch of ['amd64', 'arm64']) {
+      const name = `breeze-${component}-darwin-${arch}`;
+      if (overrides[name] === null) continue;
+      const binary = overrides[name] ?? macho(buildVersionCmd(0x000c0000), arch);
+      mkdirSync(join(work, 'artifacts', name), { recursive: true });
+      writeFileSync(join(work, 'artifacts', name, name), binary);
+    }
+  }
+}
+
+test('Darwin edition builds pin the target and check the binary written by go build -C', () => {
+  const work = mkdtempSync(join(scratch, 'darwin-build-'));
+  writeDarwinBinaries(work);
+  mkdirSync(join(work, 'agent/scripts'), { recursive: true });
+  mkdirSync(join(work, 'agent/cmd/breeze-agent'), { recursive: true });
+  // macOS temporary checkouts often have symlinks in the absolute path.
+  const checkout = join(scratch, 'linked-checkout');
+  symlinkSync(work, checkout, 'dir');
+  const driver = 'agent/scripts/build-edition.sh';
+  writeFileSync(join(work, driver), readFileSync(join(REPO_ROOT, driver)));
+  const floors = join(work, 'agent/platform-floors.json');
+  writeFileSync(floors, JSON.stringify({ macos: '13.2' }));
+  // Stand in for go build -C <module> and write the output under that directory.
+  writeFileSync(join(work, 'go'), `#!/bin/sh
+set -eu
+echo "$MACOSX_DEPLOYMENT_TARGET" > target
+cd "$3"
+while [ "$1" != -o ]; do shift; done
+cp ../input "$2"
+`, { mode: 0o755 });
+  function build(edition, minos) {
+    writeFileSync(join(work, 'input'), macho(buildVersionCmd(minos)));
+    return spawnSync('bash', [join(checkout, driver), '--edition', edition, '--component', 'agent',
+      '--version', '0.0.0', '--goos', 'darwin', '--goarch', 'arm64', '--out', 'built-agent'], {
+      cwd: work,
+      encoding: 'utf8',
+      env: {
+        ...process.env, PATH: work + ':' + process.env.PATH, MACOSX_DEPLOYMENT_TARGET: '26.0',
+        BREEZE_ALLOWED_HOSTS: edition === 'self-host' ? '' : 'example.invalid',
+      },
+    });
+  }
+  for (const edition of ['self-host', 'hosted-strict']) {
+    const good = build(edition, 0x000d0200);
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(readFileSync(join(work, 'target'), 'utf8'), '13.2\n');
+    const bad = build(edition, 0x001a0000);
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /26\.0 is incompatible/);
+  }
+  writeFileSync(floors, JSON.stringify({ macos: '13.2\nBAD=1' }));
+  const invalid = build('self-host', 0x000d0200);
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /floor missing or malformed/);
+});
+
+test('Darwin header check compares minor and patch components numerically', () => {
+  const work = mkdtempSync(join(scratch, 'macos-versions-'));
+  const name = 'breeze-agent-darwin-arm64';
+  writeDarwinBinaries(work);
+  mkdirSync(join(work, 'agent'));
+  writeFileSync(join(work, 'agent', 'platform-floors.json'), JSON.stringify({ macos: '12.10' }));
+  for (const [minos, expected] of [[0x000c0900, 0], [0x000c0a00, 0], [0x000c0a01, 1]]) {
+    const file = join(work, 'artifacts', name, name);
+    writeFileSync(file, macho(buildVersionCmd(minos)));
+    const result = spawnSync(process.execPath, ['scripts/release/macho-min-os.mjs', '--check', file], {
+      cwd: work, encoding: 'utf8',
+    });
+    assert.equal(result.status, expected, result.stdout + result.stderr);
+    if (expected) assert.match(result.stderr, /12\.10\.1 is incompatible/);
+  }
+});
+
+function prepareAssets(kind, overrides = {}) {
   const work = mkdtempSync(join(scratch, `prepare-${kind}-`));
   const commit = gitRepo(work);
   writePlatformFloors(work);
@@ -558,6 +636,7 @@ function prepareAssets(kind) {
   writeFileSync(join(work, 'artifacts', 'breeze-yara-builtin', 'breeze-yara-builtin.json'), '{"format":"breeze-yara-bundle"}');
   writeFileSync(join(work, 'artifacts', 'breeze-yara-builtin', 'breeze-yara-builtin-report.json'), '{}\n');
   if (kind === 'full') {
+    writeDarwinBinaries(work, overrides);
     mkdirSync(join(work, 'artifacts', 'breeze-recovery-linux-amd64'), { recursive: true });
     writeFileSync(join(work, 'artifacts', 'breeze-recovery-linux-amd64', 'breeze-recovery-linux-amd64.iso'), 'iso\n');
     mkdirSync(join(work, 'artifacts', 'macos-pkg-attestation'), { recursive: true });
@@ -592,6 +671,19 @@ test('manifest: a full release differs from today only by "releaseKind": "full"'
   assert.equal(manifest.sourceCommit, commit);
   const raw = readFileSync(join(work, 'release-assets', 'release-artifact-manifest.json'), 'utf8');
   assert.equal((raw.match(/^ {2}"sourceCommit":/gmu) ?? []).length, 1);
+});
+
+test('manifest: missing, unreadable or too-new macOS binaries stop a full release before writing a manifest', () => {
+  for (const [name, binary] of [
+    ['breeze-watchdog-darwin-amd64', null],
+    ['breeze-backup-darwin-arm64', Buffer.from('invalid')],
+    ['breeze-desktop-helper-darwin-arm64', macho(buildVersionCmd(0x001a0000))],
+  ]) {
+    const { work, result } = prepareAssets('full', { [name]: binary });
+    assert.notEqual(result.status, 0, `full release must reject ${name}`);
+    assert.ok(result.stderr.includes(name), result.stderr);
+    assert.throws(() => readFileSync(join(work, 'release-assets', 'release-artifact-manifest.json')), { code: 'ENOENT' });
+  }
 });
 
 test('manifest: both release kinds refuse to ship without the built-in YARA pack', () => {
