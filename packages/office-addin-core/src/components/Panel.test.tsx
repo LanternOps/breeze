@@ -35,4 +35,26 @@ describe('Panel', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves the keyboard alone while the sign-in screen lies over the pane', () => {
+    const onClose = vi.fn();
+    const both = (over: boolean) => (
+      <>
+        <div inert={over}>{panel(onClose)}</div>
+        {over && <button type="button">Sign in with Microsoft</button>}
+      </>
+    );
+    const { rerender } = render(both(false));
+    rerender(both(true));
+    const signIn = screen.getByText('Sign in with Microsoft');
+    signIn.focus();
+    expect(fireEvent.keyDown(signIn, { key: 'Tab' })).toBe(true); // not prevented: the browser moves on
+    expect(document.activeElement).toBe(signIn);
+    fireEvent.keyDown(signIn, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    rerender(both(false));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

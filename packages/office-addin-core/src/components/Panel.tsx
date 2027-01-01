@@ -50,6 +50,8 @@ export function Panel({
   // drops the focus to the page, where the panel would hear nothing.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // The sign-in screen lies over the pane: the keyboard is its own.
+      if (panelRef.current?.closest('[inert]')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();
