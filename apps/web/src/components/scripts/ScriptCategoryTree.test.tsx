@@ -20,7 +20,9 @@ const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'P
 
 function openMenu(item: string) {
   fireEvent.contextMenu(screen.getByRole('button', { name: 'Backup' }).parentElement!);
-  fireEvent.click(screen.getByRole('button', { name: item }));
+  const button = screen.getByRole('button', { name: item });
+  button.focus();
+  fireEvent.click(button);
 }
 
 beforeEach(async () => {
@@ -56,6 +58,7 @@ describe('renaming a category', () => {
     expect(nameField()).toHaveValue('Backup');
     escape();
     expect(dialog('Rename Category')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Backup' })).toHaveFocus();
   });
 
   it('asks before Escape loses a new name', () => {

@@ -41,6 +41,8 @@ type ContextMenuState = {
   x: number;
   y: number;
   categoryId: string;
+  /** Focused when an item is chosen: the window it opens gives the focus back there. */
+  nameButton: HTMLElement | null;
 } | null;
 
 const statusStyles: Record<ScriptItem['status'], string> = {
@@ -403,7 +405,8 @@ export default function ScriptCategoryTree({
             setContextMenu({
               x: event.clientX,
               y: event.clientY,
-              categoryId: category.id
+              categoryId: category.id,
+              nameButton: event.currentTarget.querySelector<HTMLElement>('[data-category-name]')
             });
           }}
         >
@@ -422,6 +425,7 @@ export default function ScriptCategoryTree({
           <Folder className="h-4 w-4 text-muted-foreground" />
           <button
             type="button"
+            data-category-name
             onClick={() => handleSelectCategory(category.id)}
             className="flex-1 truncate text-left"
           >
@@ -570,6 +574,7 @@ export default function ScriptCategoryTree({
           <button
             type="button"
             onClick={() => {
+              contextMenu.nameButton?.focus();
               openRename(contextMenu.categoryId);
               setContextMenu(null);
             }}
@@ -581,6 +586,7 @@ export default function ScriptCategoryTree({
           <button
             type="button"
             onClick={() => {
+              contextMenu.nameButton?.focus();
               setNewCategoryParentId(contextMenu.categoryId);
               setContextMenu(null);
             }}
@@ -592,6 +598,7 @@ export default function ScriptCategoryTree({
           <button
             type="button"
             onClick={() => {
+              contextMenu.nameButton?.focus();
               setDeleteTarget({
                 id: contextMenu.categoryId,
                 name: findCategoryName(categories, contextMenu.categoryId) ?? ''
