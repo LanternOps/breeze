@@ -109,7 +109,8 @@ export async function decommissionDeviceInTransaction(
   // row `pending` forever (the command reaper only scans pending/sent
   // COMMANDS, and this one is already terminal).
   // Only what the UPDATE changed: a command that a claim took after the read is
-  // with the agent, and its owning record waits for the answer.
+  // with the agent, so its owning record is not "cancelled before delivery". It
+  // ends by the agent's answer or by the reaper.
   await propagateCancelledDeviceCommands(
     cancelledOnDecommission.filter((row) => cancelledIds.has(row.id)).map((row) => ({
       id: row.id,

@@ -246,6 +246,8 @@ describe('refreshRestorePointForDelivery', () => {
     policyOn();
     h.setUpdateReturning([]);
     await expect(refreshRestorePointForDelivery({ scriptId: 's', restorePoint: block() }, ctx)).rejects.toThrow(/claim/i);
+    // Supersede, build and discard: each on its own transaction, each bounded.
+    expect(h.db.execute).toHaveBeenCalledTimes(3);
     expect(h.deletes).toHaveLength(1);
   });
 

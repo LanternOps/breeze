@@ -40,6 +40,7 @@ import { requestDeviceReattach } from '../../services/deviceReattach/requestInte
 import { stageRebindIntent } from '../../services/deviceReattach/stage';
 import { cancelSoftwareDeployment } from '../../services/softwareDeploymentLifecycle';
 import { softwareDeploymentStatusSql } from '../../services/softwareDeploymentQueries';
+import { pgErrorCode } from '../../utils/pgErrors';
 import { createUser, deviceAgentId } from './db-utils';
 import { seedAgentDevice, seedReattachTenant, silentTarget, stagedSet, targetVersionOf } from './deviceReattachFixtures';
 import {
@@ -395,7 +396,7 @@ describe('a path of the device beside another path on the same install', () => {
       await claimed.release();
       await exit;
       if (path === 'deletion' || path === 'new agent') return expectEndedBy(path, install);
-      // The agent has the command: neither path takes it back, and its row waits for the answer.
+      // The agent has the command: neither path takes it back, and its row stays open.
       expect((await command(install.commandId))!.status).toBe('sent');
       expect(await result(install.resultId)).toMatchObject({ status: 'pending', errorMessage: null, completedAt: null });
     });
@@ -433,7 +434,7 @@ describe('a path of the device beside another path on the same install', () => {
 
 describe('a claim in the middle', () => {
   for (const path of ['move', 'decommission'] as const) {
-    runDb(`${path}: the claimed install takes its later answer, the queued one ends`, async () => {
+    runDb(`${path}: the claimed install stays open, the queued one ends`, async () => {
       const [claimed, queued] = (await deviceWith('queued', 'queued')) as [Install, Install];
       const open = await holdOpen(claim(claimed));
       expect(open.value).toMatchObject({ status: 'claimed' });
@@ -444,6 +445,8 @@ describe('a claim in the middle', () => {
       expect(await result(claimed.resultId)).toMatchObject({ status: 'pending', errorMessage: null, completedAt: null });
       await expectEndedBy(path, queued);
 
+      // The agent of a decommissioned device may only answer its uninstall.
+      if (path === 'decommission') return;
       expect(await (await ANSWERS.rest(claimed))()).toBe(200);
       expect((await command(claimed.commandId))!.status).toBe('completed');
       expect(await result(claimed.resultId)).toMatchObject({ status: 'completed', output: 'done' });
@@ -513,9 +516,15 @@ describe('a poll that renews an expired restore point', () => {
       return shipped(payload, ctx);
     };
     const { app, agentId } = await agentRoutes(install.deviceId);
+    let failure: unknown;
+    app.onError((err, c) => { failure = err; return c.text('failed', 500); });
     const answer = (async () => {
       const response = await app.request(`/agents/${agentId}/commands`);
-      if (!response.ok) return [];
+      if (response.status !== 200) {
+        // The only way to fail: to give a command back the poll needs the device, and Postgres ends the poll.
+        expect(pgErrorCode(failure)).toBe('40P01');
+        return [];
+      }
       return ((await response.json()) as { commands: Array<{ id: string; payload: Record<string, unknown> }> }).commands;
     })();
     started.push(answer);
@@ -542,6 +551,7 @@ describe('a poll that renews an expired restore point', () => {
       const [expired, sibling] = (await deviceWith('queued', 'queued')) as [Install, Install];
       await withExpiredRestorePoint(expired);
       const poll = await pollThatStopsBeforeRenewing(expired);
+      const errors = vi.spyOn(console, 'error');
       let commands: Awaited<typeof poll.answer>;
       try {
         const [exit] = await startUntilItWaits(() => PATHS[path](expired.deviceId));
@@ -551,6 +561,9 @@ describe('a poll that renews an expired restore point', () => {
       } finally {
         poll.goOn();
       }
+      // The refresh itself has failed, and only for the expired request.
+      const refreshes = errors.mock.calls.filter(([text]) => String(text).includes('delivery refresher failed'));
+      expect(refreshes[0]![1]).toMatchObject({ commandId: expired.commandId, error: expect.stringContaining('device_restore_point_attempts') });
       // An expired request is never delivered: the install was given back, and the path ended it.
       const delivered = commands.map(({ id }) => id);
       expect(delivered).not.toContain(expired.commandId);
