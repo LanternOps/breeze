@@ -1,4 +1,4 @@
-import { Fragment, useState, useMemo, useCallback, useRef } from 'react';
+import { Fragment, useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import {
   Search,
   RefreshCw,
@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SortableTh } from '../shared/SortableTh';
+import { useListFocus } from '../shared/list/useListFocus';
+import { useRetrying } from './useRetrying';
 import { keepFocus, useBusyRows, useDeviceQuestion } from './useDeviceQuestion';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -157,7 +159,14 @@ export default function ServicesManager({
   const [busy, markBusy] = useBusyRows();
   const rootRef = useRef<HTMLDivElement>(null);
   const { ask, dialog: question } = useDeviceQuestion(rootRef);
-  const [currentPage, setCurrentPage] = useState(1);
+  useListFocus(rootRef, t('servicesManager.title'));
+  // The button that was pressed can be off once the action has ended.
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    for (const row of wasBusy.current) if (!busy.has(row)) keepFocus(rootRef.current, row);
+    wasBusy.current = busy;
+  }, [busy]);
+  const [chosenPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
   // Filter and sort services
@@ -194,6 +203,8 @@ export default function ServicesManager({
 
   // Pagination
   const totalPages = Math.ceil(filteredServices.length / pageSize);
+  // A new list can have fewer pages than the one that is open.
+  const currentPage = Math.min(chosenPage, Math.max(totalPages, 1));
   const startIndex = (currentPage - 1) * pageSize;
   const paginatedServices = filteredServices.slice(startIndex, startIndex + pageSize);
 
@@ -208,6 +219,7 @@ export default function ServicesManager({
 
   // Starting does no harm, so it does not ask. The page tells what came of it.
   const handleStart = async (service: WindowsService) => {
+    if (busy.has(service.name)) return;
     markBusy(service.name, true);
     try {
       await onStartService?.(service.name, service.displayName);
@@ -215,8 +227,6 @@ export default function ServicesManager({
       console.error('Failed to start service:', error);
     } finally {
       markBusy(service.name, false);
-      // The spinner took the place of the button that was pressed.
-      keepFocus(rootRef.current, service.name);
     }
   };
 
@@ -242,7 +252,7 @@ export default function ServicesManager({
 
   const handleStartupTypeChange = useCallback(
     async (serviceName: string, newStartupType: string) => {
-      if (!onChangeStartupType) return;
+      if (!onChangeStartupType || busy.has(serviceName)) return;
 
       markBusy(serviceName, true);
       try {
@@ -253,12 +263,30 @@ export default function ServicesManager({
         markBusy(serviceName, false);
       }
     },
-    [onChangeStartupType]
+    [onChangeStartupType, busy, markBusy]
   );
 
   const toggleExpanded = (serviceName: string) => {
     setExpandedService(prev => (prev === serviceName ? null : serviceName));
   };
+
+  /**
+   * A button of a row. While an action runs on the service its buttons stay, so
+   * that the pressed one keeps the focus; only after it is one really off.
+   */
+  const rowButton = (service: WindowsService, action: string, title: string, off: boolean) => {
+    const running = busy.has(service.name);
+    return {
+      'aria-label': t('rowAction', { action, name: service.displayName }),
+      title: running ? undefined : title,
+      disabled: off && !running,
+      'aria-disabled': running || undefined,
+      className: 'flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:opacity-30',
+    };
+  };
+
+  const refresh = () => { if (!loading) onRefresh?.(); };
+  const { retrying, startRetry } = useRetrying(loading);
 
   const sortHead = { activeSort: sortField, direction: sortDirection, onSort: handleSort, namespace: 'common', className: 'px-4' };
 
@@ -323,9 +351,11 @@ export default function ServicesManager({
           {/* Refresh Button */}
           <button
             type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={refresh}
+            aria-disabled={loading || undefined}
+            // Its text is not drawn on a phone.
+            aria-label={t('common:actions.refresh')}
+            className="flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
             <span className="hidden sm:inline">{t('common:actions.refresh')}</span>
@@ -337,7 +367,7 @@ export default function ServicesManager({
 
       {/* Table */}
       <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
+        <table className="min-w-full divide-y" aria-busy={loading || undefined}>
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="w-8 px-4 py-3"></th>
@@ -350,34 +380,14 @@ export default function ServicesManager({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading && services.length === 0 ? (
+            {loading && !loadError && services.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-12 text-center">
                   <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
                   <p className="mt-2 text-sm text-muted-foreground">{t('servicesManager.loading')}</p>
                 </td>
               </tr>
-            ) : loadError ? (
-              // Checked BEFORE the empty state so a failed fetch (e.g. an
-              // offline device's 503) can never fall through and read as "No
-              // Services Available" (#4935-style regression, same fix as
-              // ProcessManager).
-              <tr>
-                <td colSpan={7} className="px-4 py-12 text-center">
-                  <div className="flex flex-col items-center gap-2">
-                    <AlertCircle className="h-8 w-8 text-red-500" />
-                    <p className="text-sm text-red-500">{loadError}</p>
-                    <button
-                      type="button"
-                      onClick={onRefresh}
-                      className="text-xs text-primary hover:underline"
-                    >
-                      {t('common:actions.retry')}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ) : paginatedServices.length === 0 ? (
+            ) : loadError ? null : paginatedServices.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-12 text-center">
                   <Monitor className="mx-auto h-8 w-8 text-muted-foreground/50" />
@@ -397,6 +407,7 @@ export default function ServicesManager({
               paginatedServices.map(service => (
                 <Fragment key={service.name}>
                   <tr
+                    data-focus-row={service.name}
                     onClick={() => toggleExpanded(service.name)}
                     className="cursor-pointer transition hover:bg-muted/40"
                   >
@@ -413,6 +424,7 @@ export default function ServicesManager({
                       <button
                         type="button"
                         data-row={service.name}
+                        data-focus-first=""
                         aria-expanded={expandedService === service.name}
                         onClick={e => {
                           e.stopPropagation();
@@ -446,71 +458,72 @@ export default function ServicesManager({
                     <td className="px-4 py-3 text-sm text-muted-foreground">{service.account}</td>
                     <td className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-card" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1">
-                        {busy.has(service.name) ? (
-                          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                        ) : (
-                          <>
-                            <a
-                              href={`/alerts/monitors/new#kind=service&serviceName=${encodeURIComponent(service.name)}`}
-                              data-testid="monitor-this-service"
-                              title={t('servicesManager.monitorThis')}
-                              aria-label={t('servicesManager.monitorThis')}
-                              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-                            >
-                              <BellPlus className="h-4 w-4 text-muted-foreground" />
-                            </a>
+                        <a
+                          href={`/alerts/monitors/new#kind=service&serviceName=${encodeURIComponent(service.name)}`}
+                          data-testid="monitor-this-service"
+                          title={t('servicesManager.monitorThis')}
+                          aria-label={t('rowAction', { action: t('servicesManager.monitorThis'), name: service.displayName })}
+                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+                        >
+                          <BellPlus className="h-4 w-4 text-muted-foreground" />
+                        </a>
 
-                            {/* Start Button */}
-                            <button
-                              type="button"
-                              onClick={() => void handleStart(service)}
-                              disabled={service.status === 'Running' || startBlocked(service)}
-                              title={startTitle(service, t('servicesManager.startService'))}
-                              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
-                            >
-                              <Play className="h-4 w-4 text-green-600" />
-                            </button>
+                        {/* Start Button */}
+                        <button
+                          type="button"
+                          onClick={() => void handleStart(service)}
+                          {...rowButton(
+                            service,
+                            t('servicesManager.startService'),
+                            startTitle(service, t('servicesManager.startService')),
+                            service.status === 'Running' || startBlocked(service),
+                          )}
+                        >
+                          {busy.has(service.name)
+                            ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                            : <Play className="h-4 w-4 text-green-600" />}
+                        </button>
 
-                            {/* Stop Button */}
-                            <button
-                              type="button"
-                              onClick={() => askStop(service)}
-                              disabled={
-                                service.status === 'Stopped' ||
-                                isAgentService(service.name) ||
-                                isStopProtectedWatchdog(service.name, deviceOs)
-                              }
-                              title={
-                                isAgentService(service.name)
-                                  ? t('servicesManager.agentStopBlocked')
-                                  : isStopProtectedWatchdog(service.name, deviceOs)
-                                    ? t('servicesManager.cannotStopWatchdog')
-                                    : t('servicesManager.stopService')
-                              }
-                              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
-                            >
-                              <Square className="h-4 w-4 text-red-600" />
-                            </button>
+                        {/* Stop Button */}
+                        <button
+                          type="button"
+                          onClick={() => { if (!busy.has(service.name)) askStop(service); }}
+                          {...rowButton(
+                            service,
+                            t('servicesManager.stopService'),
+                            isAgentService(service.name)
+                              ? t('servicesManager.agentStopBlocked')
+                              : isStopProtectedWatchdog(service.name, deviceOs)
+                                ? t('servicesManager.cannotStopWatchdog')
+                                : t('servicesManager.stopService'),
+                            service.status === 'Stopped' ||
+                              isAgentService(service.name) ||
+                              isStopProtectedWatchdog(service.name, deviceOs),
+                          )}
+                        >
+                          <Square className="h-4 w-4 text-red-600" />
+                        </button>
 
-                            {/* Restart Button */}
-                            <button
-                              type="button"
-                              onClick={() => askRestart(service)}
-                              disabled={service.status === 'Stopped' || startBlocked(service)}
-                              title={startTitle(service, t('servicesManager.restartService'))}
-                              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
-                            >
-                              <RefreshCw className="h-4 w-4 text-blue-600" />
-                            </button>
-                          </>
-                        )}
+                        {/* Restart Button */}
+                        <button
+                          type="button"
+                          onClick={() => { if (!busy.has(service.name)) askRestart(service); }}
+                          {...rowButton(
+                            service,
+                            t('servicesManager.restartService'),
+                            startTitle(service, t('servicesManager.restartService')),
+                            service.status === 'Stopped' || startBlocked(service),
+                          )}
+                        >
+                          <RefreshCw className="h-4 w-4 text-blue-600" />
+                        </button>
                       </div>
                     </td>
                   </tr>
 
                   {/* Expanded Details Panel */}
                   {expandedService === service.name && (
-                    <tr className="bg-muted/20">
+                    <tr data-focus-row={service.name} className="bg-muted/20">
                       <td colSpan={7} className="px-4 py-4">
                         <div className="grid gap-4 sm:grid-cols-2">
                           {/* Description */}
@@ -562,8 +575,9 @@ export default function ServicesManager({
                                 <select
                                   value={service.startupType}
                                   onChange={e => handleStartupTypeChange(service.name, e.target.value)}
-                                  disabled={busy.has(service.name)}
-                                  className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                  aria-label={t('rowAction', { action: t('servicesManager.changeStartupType'), name: service.displayName })}
+                                  aria-disabled={busy.has(service.name) || undefined}
+                                  className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                 >
                                   {(startupTypeOptions.includes(service.startupType)
                                     ? startupTypeOptions
@@ -598,6 +612,28 @@ export default function ServicesManager({
             )}
           </tbody>
         </table>
+        {/* A failed read shows here and never as an empty list (#4935). Always here,
+            so that it is read out once, when it comes. */}
+        <div role="status">
+          {loadError && (
+            <div className="flex flex-col items-center gap-2 px-4 pt-12 text-center">
+              <AlertCircle className="h-8 w-8 text-destructive" aria-hidden="true" />
+              <p className={cn('text-sm', retrying ? 'text-muted-foreground' : 'text-destructive')}>{retrying ? t('common:states.loading') : loadError}</p>
+            </div>
+          )}
+        </div>
+        {loadError && (
+          <div className="flex justify-center px-4 pb-12 pt-2">
+            <button
+              type="button"
+              onClick={() => { startRetry(); refresh(); }}
+              aria-disabled={loading || undefined}
+              className="text-xs text-primary hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            >
+              {t('common:actions.retry')}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Pagination */}
@@ -609,9 +645,10 @@ export default function ServicesManager({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
+              aria-disabled={currentPage === 1 || undefined}
+              aria-label={t('common:actions.previousPage')}
+              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -620,9 +657,10 @@ export default function ServicesManager({
             </span>
             <button
               type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
+              aria-disabled={currentPage === totalPages || undefined}
+              aria-label={t('common:actions.nextPage')}
+              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               <ChevronRight className="h-4 w-4" />
             </button>

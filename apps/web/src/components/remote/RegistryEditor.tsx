@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useId, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import {
   FolderClosed,
   FolderOpen,
@@ -30,6 +30,10 @@ import { usePermissions } from '@/lib/permissions';
 import { UnverifiedOperationError } from './fileOperations';
 import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
 import { SortableTh } from '@/components/shared/SortableTh';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { Dialog } from '@/components/shared/Dialog';
+import { useListFocus } from '@/components/shared/list/useListFocus';
+import { useRetrying } from './useRetrying';
 import { STICKY_TABLE_HEAD_ON_PAGE } from '@/components/shared/stickyTableHead';
 
 // ============================================================================
@@ -316,67 +320,184 @@ function TreeNode({
 }
 
 // ============================================================================
-// Value Editor Modal
+// Windows: what the two forms share
 // ============================================================================
 
-type ValueEditorModalProps = {
-  isOpen: boolean;
-  isNew: boolean;
+const FIELD = 'w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring read-only:bg-muted disabled:opacity-50';
+
+type Refusal = {
+  message: string;
+  /** A toast has said it already, so here it is only shown. */
+  told: boolean;
+};
+
+const ERROR_BOX = 'rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive';
+
+function RefusalBox({ refusal, className }: { refusal: Refusal | null; className?: string }) {
+  if (!refusal) return null;
+  return (
+    <p
+      role={refusal.told ? undefined : 'alert'}
+      data-testid="registry-action-error"
+      className={cn(ERROR_BOX, className)}
+    >
+      {refusal.message}
+    </p>
+  );
+}
+
+type FormWindowProps = {
+  title: string;
+  /** What is wrong with the input. */
+  problem: string | null;
+  problemId: string;
+  refusal: Refusal | null;
+  /** A write runs: the window stays, and nothing in it can be used until it has ended. */
+  busy: boolean;
+  /** Has the focus when the window opens. */
+  startAt: RefObject<HTMLElement | null>;
+  submitLabel: string;
+  submitIcon: ReactNode;
+  onSubmit: () => void;
+  onClose: () => void;
+  children: ReactNode;
+};
+
+/** Mount it to open it. */
+function FormWindow({ title, problem, problemId, refusal, busy, startAt, submitLabel, submitIcon, onSubmit, onClose, children }: FormWindowProps) {
+  const { t } = useTranslation('remote');
+  const titleId = useId();
+  // After the effect of `Dialog`, which notes where the focus was; it leaves a focus that is inside alone.
+  useEffect(() => { startAt.current?.focus(); }, [startAt]);
+  const close = () => { if (!busy) onClose(); };
+  // `aria-disabled`, not `disabled`, which would drop the focus.
+  const held = { 'aria-disabled': busy || undefined };
+
+  return (
+    // A text dragged to select it may end outside the window: that must not close it.
+    <Dialog open onClose={close} dismissOnBackdrop={false} title={title} labelledBy={titleId} className="flex max-h-full flex-col">
+      <div className="flex items-center justify-between border-b px-4 py-3">
+        <h3 id={titleId} className="text-base font-semibold">{title}</h3>
+        <button
+          type="button"
+          onClick={close}
+          {...held}
+          aria-label={t('common:actions.close')}
+          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="min-h-0 overflow-y-auto p-4">
+        {/* Always here, so that it is read out when its text comes. */}
+        <div role="alert">
+          {problem && (
+            <p id={problemId} className={cn(ERROR_BOX, 'mb-4 flex items-center gap-2')}>
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {problem}
+            </p>
+          )}
+        </div>
+        <RefusalBox refusal={refusal} className="mb-4" />
+        <div className="space-y-4">{children}</div>
+      </div>
+
+      <div className="flex items-center justify-end gap-2 border-t bg-muted/20 px-4 py-3">
+        <button
+          type="button"
+          onClick={close}
+          {...held}
+          className="rounded-md px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
+          {t('common:actions.cancel')}
+        </button>
+        <button
+          type="button"
+          onClick={() => { if (!busy) onSubmit(); }}
+          {...held}
+          aria-busy={busy}
+          className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : submitIcon}
+          {submitLabel}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+// ============================================================================
+// Value Editor Window
+// ============================================================================
+
+type ValueEditorProps = {
+  /** Null for a new value. */
   value: RegistryValue | null;
+  /** The base numbers are written in, kept from one value to the next. */
+  isHex: boolean;
+  onBaseChange: (isHex: boolean) => void;
   /** Names the open key has already. */
   takenNames: string[];
-  /** A write runs: nothing here can be used until it has ended. */
   busy: boolean;
+  refusal: Refusal | null;
   onClose: () => void;
   onSave: (name: string, type: RegistryValueType, data: unknown) => void;
 };
 
-function ValueEditorModal({ isOpen, isNew, value, takenNames, busy, onClose, onSave }: ValueEditorModalProps) {
+const isText = (type: RegistryValueType) => type === 'REG_SZ' || type === 'REG_EXPAND_SZ';
+const isNumber = (type: RegistryValueType): type is 'REG_DWORD' | 'REG_QWORD' => type === 'REG_DWORD' || type === 'REG_QWORD';
+
+/** What the field for its type shows when the value is opened. */
+function fieldTextOf(value: RegistryValue, isHex: boolean): string {
+  if (isText(value.type)) return String(value.data).replace(/\r\n|\r/g, '\n');
+  // The window opens only for a value that was read exactly (`wasReadExactly`).
+  if (isNumber(value.type)) return numberOf(value)?.toString(isHex ? 16 : 10) ?? '';
+  if (value.type === 'REG_BINARY') return formatBinaryData(value.data as Uint8Array);
+  return (value.data as string[]).join('\n');
+}
+
+function ValueEditor({ value, isHex, onBaseChange, takenNames, busy, refusal, onClose, onSave }: ValueEditorProps) {
   const { t } = useTranslation('remote');
-  const [name, setName] = useState(value?.name || '');
-  const [type, setType] = useState<RegistryValueType>(value?.type || 'REG_SZ');
-  const [stringValue, setStringValue] = useState('');
-  const [numberValue, setNumberValue] = useState('0');
-  const [isHex, setIsHex] = useState(true);
-  const [binaryValue, setBinaryValue] = useState('');
-  const [multiValue, setMultiValue] = useState('');
+  const id = useId();
+  const isNew = value === null;
+  const startText = value ? fieldTextOf(value, isHex) : '';
+  const [name, setName] = useState(value?.name ?? '');
+  const [type, setType] = useState<RegistryValueType>(value?.type ?? 'REG_SZ');
+  const [stringValue, setStringValue] = useState(value && isText(value.type) ? startText : '');
+  const [numberValue, setNumberValue] = useState(value && isNumber(value.type) ? startText : '0');
+  const [binaryValue, setBinaryValue] = useState(value?.type === 'REG_BINARY' ? startText : '');
+  const [multiValue, setMultiValue] = useState(value?.type === 'REG_MULTI_SZ' ? startText : '');
   // A text field changes every line break to \n. Saving puts the kind back that was read.
-  const lineBreak = value && (value.type === 'REG_SZ' || value.type === 'REG_EXPAND_SZ') ? lineBreakOf(String(value.data)) : '';
-  const [error, setError] = useState<string | null>(null);
+  const lineBreak = value && isText(value.type) ? lineBreakOf(String(value.data)) : '';
+  const [error, setError] = useState<{ field: 'name' | 'data'; message: string } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const dataRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (value) {
-      setName(value.name);
-      setType(value.type);
+  /** Says what is wrong, and goes to the field it is in. */
+  const refuse = (field: 'name' | 'data', message: string) => {
+    setError({ field, message });
+    (field === 'name' ? nameRef : dataRef).current?.focus();
+  };
+  const faulty = (field: 'name' | 'data') =>
+    (error?.field === field ? { 'aria-invalid': true, 'aria-describedby': `${id}-problem` } : {});
 
-      if (value.type === 'REG_SZ' || value.type === 'REG_EXPAND_SZ') {
-        setStringValue(String(value.data).replace(/\r\n|\r/g, '\n'));
-      } else if (value.type === 'REG_DWORD' || value.type === 'REG_QWORD') {
-        // The dialog opens only for a value that was read exactly (`wasReadExactly`).
-        setNumberValue(numberOf(value)?.toString(isHex ? 16 : 10) ?? '');
-      } else if (value.type === 'REG_BINARY') {
-        setBinaryValue(formatBinaryData(value.data as Uint8Array));
-      } else if (value.type === 'REG_MULTI_SZ') {
-        setMultiValue((value.data as string[]).join('\n'));
-      }
-    } else {
-      setName('');
-      setType('REG_SZ');
-      setStringValue('');
-      setNumberValue('0');
-      setBinaryValue('');
-      setMultiValue('');
-    }
-    setError(null);
-  }, [value, isOpen]);
+  const isChanged = () => {
+    if (value === null) return name !== '' || type !== 'REG_SZ' || stringValue !== '';
+    if (isText(type)) return stringValue !== startText;
+    // The same number in the other base is no change.
+    if (isNumber(type)) return parseRegistryNumber(numberValue, isHex, type) !== numberOf(value);
+    return (type === 'REG_BINARY' ? binaryValue : multiValue) !== startText;
+  };
 
   const handleSave = () => {
     if (!name.trim() && isNew) {
-      setError(t('registryEditor.errors.valueNameRequired'));
+      refuse('name', t('registryEditor.errors.valueNameRequired'));
       return;
     }
     if (isNew && takenNames.some((taken) => sameName(taken, name))) {
-      setError(t('registryEditor.errors.valueNameTaken', { name }));
+      refuse('name', t('registryEditor.errors.valueNameTaken', { name }));
       return;
     }
 
@@ -391,7 +512,7 @@ function ValueEditorModal({ isOpen, isNew, value, takenNames, busy, onClose, onS
         case 'REG_QWORD': {
           const number = parseRegistryNumber(numberValue, isHex, type);
           if (number === null) {
-            setError(t('registryEditor.errors.numberRange', { bits: registryNumberBits(type) }));
+            refuse('data', t('registryEditor.errors.numberRange', { bits: registryNumberBits(type) }));
             return;
           }
           // As text: a JSON number cannot carry 64 bits.
@@ -401,14 +522,14 @@ function ValueEditorModal({ isOpen, isNew, value, takenNames, busy, onClose, onS
         case 'REG_BINARY':
           data = parseBinaryData(binaryValue);
           if (data === null) {
-            setError(t('registryEditor.errors.invalidFormat'));
+            refuse('data', t('registryEditor.errors.invalidFormat'));
             return;
           }
           break;
         case 'REG_MULTI_SZ':
           data = parseListEntries(multiValue);
           if (data === null) {
-            setError(t('registryEditor.errors.listEntries'));
+            refuse('data', t('registryEditor.errors.listEntries'));
             return;
           }
           break;
@@ -416,329 +537,224 @@ function ValueEditorModal({ isOpen, isNew, value, takenNames, busy, onClose, onS
       setError(null);
       onSave(name, type, data);
     } catch (e) {
-      setError(t('registryEditor.errors.invalidFormat'));
+      refuse('data', t('registryEditor.errors.invalidFormat'));
     }
   };
 
   const changeBase = (toHex: boolean) => {
-    if (toHex === isHex || (type !== 'REG_DWORD' && type !== 'REG_QWORD')) return;
+    if (busy || toHex === isHex || !isNumber(type)) return;
     const number = parseRegistryNumber(numberValue, isHex, type);
-    setIsHex(toHex);
+    onBaseChange(toHex);
     // Text that is no number stays as typed; Save says what is wrong with it.
     if (number !== null) setNumberValue(number.toString(toHex ? 16 : 10));
   };
 
-  if (!isOpen) return null;
-
   const StringField = lineBreak ? 'textarea' : 'input';
+  const dataId = `${id}-data`;
+  const dataField = { id: dataId, ref: dataRef, readOnly: busy, ...faulty('data') };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-background border rounded-lg shadow-lg w-full max-w-lg mx-4">
-        <div className="flex items-center justify-between px-4 py-3 border-b">
-          <h3 className="text-sm font-semibold">
-            {isNew ? t('registryEditor.newValue') : t('registryEditor.editValue')}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <>
+      <FormWindow
+        title={isNew ? t('registryEditor.newValue') : t('registryEditor.editValue')}
+        problem={error?.message ?? null}
+        problemId={`${id}-problem`}
+        refusal={refusal}
+        busy={busy}
+        startAt={isNew ? nameRef : dataRef}
+        submitLabel={t('common:actions.save')}
+        submitIcon={<Save className="h-4 w-4" aria-hidden="true" />}
+        onSubmit={handleSave}
+        onClose={() => { if (isChanged()) setLeaving(true); else onClose(); }}
+      >
+        <div className="space-y-2">
+          <label htmlFor={`${id}-name`} className="text-sm font-medium">{t('registryEditor.valueName')}</label>
+          <input
+            ref={nameRef}
+            id={`${id}-name`}
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            // Saving under another name would write a second value and keep this one.
+            // Not `disabled`: the keyboard could not read which value it is.
+            readOnly={!isNew || busy}
+            {...faulty('name')}
+            className={FIELD}
+            placeholder={t('registryEditor.enterValueName')}
+          />
         </div>
 
-        <div className="p-4 space-y-4">
-          {error && (
-            <div role="alert" className="flex items-center gap-2 text-sm text-red-500 bg-red-50 dark:bg-red-900/20 p-2 rounded">
-              <AlertCircle className="h-4 w-4" />
-              {error}
+        <div className="space-y-2">
+          <label htmlFor={`${id}-type`} className="text-sm font-medium">{t('common:labels.type')}</label>
+          <select
+            id={`${id}-type`}
+            value={type}
+            onChange={(e) => { if (!busy) setType(e.target.value as RegistryValueType); }}
+            disabled={!isNew}
+            aria-disabled={busy || undefined}
+            className={FIELD}
+          >
+            {Object.entries(VALUE_TYPE_CONFIG).map(([key, config]) => (
+              <option key={key} value={key}>{key} - {config.label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor={dataId} className="text-sm font-medium">{t('registryEditor.valueData')}</label>
+
+          {isText(type) && (
+            // One line, unless the value has more: Enter must not add a break unseen.
+            <StringField
+              {...(lineBreak ? { rows: 5 } : { type: 'text' })}
+              {...dataField}
+              data-testid="registry-string-input"
+              value={stringValue}
+              onChange={(e: { target: { value: string } }) => setStringValue(e.target.value)}
+              className={FIELD}
+              placeholder={t('registryEditor.enterStringValue')}
+            />
+          )}
+
+          {isNumber(type) && (
+            <div className="space-y-2">
+              <div role="radiogroup" aria-label={t('registryEditor.numberBase')} className="flex items-center gap-4">
+                {[true, false].map((hex) => (
+                  <label key={String(hex)} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      // One name, so that the arrow keys go from one to the other.
+                      name={`${id}-base`}
+                      checked={isHex === hex}
+                      onChange={() => changeBase(hex)}
+                    />
+                    {hex ? t('registryEditor.hexadecimal') : t('registryEditor.decimal')}
+                  </label>
+                ))}
+              </div>
+              <input
+                type="text"
+                {...dataField}
+                data-testid="registry-number-input"
+                value={numberValue}
+                onChange={(e) => setNumberValue(e.target.value)}
+                className={cn(FIELD, 'font-mono')}
+                placeholder={isHex ? t('registryEditor.enterHexValue') : t('registryEditor.enterDecimalValue')}
+              />
             </div>
           )}
 
-          <div className="space-y-2">
-            <label className="text-sm font-medium">{t('registryEditor.valueName')}</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              // Saving under another name would write a second value and keep this one.
-              disabled={!isNew}
-              className="w-full px-3 py-2 border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
-              placeholder={t('registryEditor.enterValueName')}
+          {type === 'REG_BINARY' && (
+            <textarea
+              {...dataField}
+              value={binaryValue}
+              onChange={(e) => setBinaryValue(e.target.value)}
+              className={cn(FIELD, 'h-32 font-mono')}
+              placeholder={t('registryEditor.enterHexBytes')}
             />
-          </div>
+          )}
 
-          <div className="space-y-2">
-            <label className="text-sm font-medium">{t('common:labels.type')}</label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as RegistryValueType)}
-              disabled={!isNew}
-              className="w-full px-3 py-2 border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
-            >
-              {Object.entries(VALUE_TYPE_CONFIG).map(([key, config]) => (
-                <option key={key} value={key}>{key} - {config.label}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">{t('registryEditor.valueData')}</label>
-
-            {(type === 'REG_SZ' || type === 'REG_EXPAND_SZ') && (
-              // One line, unless the value has more: Enter must not add a break unseen.
-              <StringField
-                {...(lineBreak ? { rows: 5 } : { type: 'text' })}
-                data-testid="registry-string-input"
-                value={stringValue}
-                onChange={(e: { target: { value: string } }) => setStringValue(e.target.value)}
-                className="w-full px-3 py-2 border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-                placeholder={t('registryEditor.enterStringValue')}
-              />
-            )}
-
-            {(type === 'REG_DWORD' || type === 'REG_QWORD') && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-4">
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      checked={isHex}
-                      onChange={() => changeBase(true)}
-                    />
-                    {t('registryEditor.hexadecimal')}
-                  </label>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      checked={!isHex}
-                      onChange={() => changeBase(false)}
-                    />
-                    {t('registryEditor.decimal')}
-                  </label>
-                </div>
-                <input
-                  type="text"
-                  data-testid="registry-number-input"
-                  value={numberValue}
-                  onChange={(e) => setNumberValue(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-md bg-background font-mono focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-                  placeholder={isHex ? t('registryEditor.enterHexValue') : t('registryEditor.enterDecimalValue')}
-                />
-              </div>
-            )}
-
-            {type === 'REG_BINARY' && (
-              <textarea
-                value={binaryValue}
-                onChange={(e) => setBinaryValue(e.target.value)}
-                className="w-full px-3 py-2 border rounded-md bg-background font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/50 h-32"
-                placeholder={t('registryEditor.enterHexBytes')}
-              />
-            )}
-
-            {type === 'REG_MULTI_SZ' && (
-              <textarea
-                value={multiValue}
-                onChange={(e) => setMultiValue(e.target.value)}
-                className="w-full px-3 py-2 border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50 h-32"
-                placeholder={t('registryEditor.enterStrings')}
-              />
-            )}
-          </div>
+          {type === 'REG_MULTI_SZ' && (
+            <textarea
+              {...dataField}
+              value={multiValue}
+              onChange={(e) => setMultiValue(e.target.value)}
+              className={cn(FIELD, 'h-32')}
+              placeholder={t('registryEditor.enterStrings')}
+            />
+          )}
         </div>
-
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t bg-muted/20">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            {t('common:actions.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={busy}
-            aria-busy={busy}
-            className="flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
-          >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {t('common:actions.save')}
-          </button>
-        </div>
-      </div>
-    </div>
+      </FormWindow>
+      <ConfirmDialog
+        open={leaving}
+        onClose={() => setLeaving(false)}
+        onConfirm={onClose}
+        title={t('registryEditor.unsaved.title')}
+        message={isNew ? t('registryEditor.unsaved.messageNew') : t('registryEditor.unsaved.message', { name })}
+        confirmLabel={t('registryEditor.unsaved.discard')}
+        cancelLabel={t('registryEditor.unsaved.keep')}
+        variant="warning"
+        confirmTestId="registry-discard-confirm"
+      />
+    </>
   );
 }
 
 // ============================================================================
-// Create Key Modal
+// Create Key Window
 // ============================================================================
 
-type CreateKeyModalProps = {
-  isOpen: boolean;
+type CreateKeyProps = {
   busy: boolean;
   parentPath: string;
+  refusal: Refusal | null;
   onClose: () => void;
   onCreate: (name: string) => void;
 };
 
-function CreateKeyModal({ isOpen, busy, parentPath, onClose, onCreate }: CreateKeyModalProps) {
+function CreateKey({ busy, parentPath, refusal, onClose, onCreate }: CreateKeyProps) {
   const { t } = useTranslation('remote');
+  const id = useId();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    setName('');
-    setError(null);
-  }, [isOpen]);
+  const refuse = (message: string) => {
+    setError(message);
+    nameRef.current?.focus();
+  };
 
   const handleCreate = () => {
     if (busy) return;
     if (!name.trim()) {
-      setError(t('registryEditor.errors.keyNameRequired'));
+      refuse(t('registryEditor.errors.keyNameRequired'));
       return;
     }
     if (name.includes('\\')) {
-      setError(t('registryEditor.errors.keyNameBackslash'));
+      refuse(t('registryEditor.errors.keyNameBackslash'));
       return;
     }
+    setError(null);
     onCreate(name);
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-background border rounded-lg shadow-lg w-full max-w-md mx-4">
-        <div className="flex items-center justify-between px-4 py-3 border-b">
-          <h3 className="text-sm font-semibold">{t('registryEditor.newKey')}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="p-4 space-y-4">
-          {error && (
-            <div className="flex items-center gap-2 text-sm text-red-500 bg-red-50 dark:bg-red-900/20 p-2 rounded">
-              <AlertCircle className="h-4 w-4" />
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">{t('registryEditor.parentPath')}</label>
-            <div className="px-3 py-2 bg-muted rounded-md text-sm font-mono truncate">
-              {parentPath || t('registryEditor.root')}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">{t('registryEditor.keyName')}</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-              placeholder={t('registryEditor.enterKeyName')}
-              autoFocus
-              onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t bg-muted/20">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            {t('common:actions.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={handleCreate}
-            disabled={busy}
-            aria-busy={busy}
-            className="flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
-          >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-            {t('common:actions.create')}
-          </button>
+    <FormWindow
+      title={t('registryEditor.newKey')}
+      problem={error}
+      problemId={`${id}-problem`}
+      refusal={refusal}
+      busy={busy}
+      startAt={nameRef}
+      submitLabel={t('common:actions.create')}
+      submitIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+      onSubmit={handleCreate}
+      onClose={onClose}
+    >
+      <div className="space-y-2">
+        <p className="text-sm font-medium">{t('registryEditor.parentPath')}</p>
+        <div id={`${id}-parent`} className="break-all rounded-md bg-muted px-3 py-2 font-mono text-sm">
+          {parentPath || t('registryEditor.root')}
         </div>
       </div>
-    </div>
-  );
-}
 
-// ============================================================================
-// Confirm Delete Modal
-// ============================================================================
-
-type ConfirmDeleteModalProps = {
-  isOpen: boolean;
-  busy: boolean;
-  title: string;
-  message: string;
-  onClose: () => void;
-  onConfirm: () => void;
-};
-
-function ConfirmDeleteModal({ isOpen, busy, title, message, onClose, onConfirm }: ConfirmDeleteModalProps) {
-  const { t } = useTranslation('remote');
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-background border rounded-lg shadow-lg w-full max-w-md mx-4">
-        <div className="flex items-center justify-between px-4 py-3 border-b">
-          <h3 className="font-semibold text-red-600">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="p-4">
-          <p className="text-sm text-muted-foreground">{message}</p>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t bg-muted/20">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            {t('common:actions.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={busy}
-            aria-busy={busy}
-            className="flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-sm font-medium bg-red-600 text-white rounded-md hover:bg-red-700"
-          >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-            {t('common:actions.delete')}
-          </button>
-        </div>
+      <div className="space-y-2">
+        <label htmlFor={`${id}-name`} className="text-sm font-medium">{t('registryEditor.keyName')}</label>
+        <input
+          ref={nameRef}
+          id={`${id}-name`}
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          readOnly={busy}
+          aria-invalid={error !== null || undefined}
+          aria-describedby={error === null ? `${id}-parent` : `${id}-problem ${id}-parent`}
+          className={FIELD}
+          placeholder={t('registryEditor.enterKeyName')}
+          onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+        />
       </div>
-    </div>
+    </FormWindow>
   );
 }
 
@@ -775,23 +791,28 @@ export default function RegistryEditor({
   const [currentPath, setCurrentPath] = useState<string>('');
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [keyCache, setKeyCache] = useState<Record<string, RegistryListing<RegistryKey>>>({});
-  const [values, setValues] = useState<RegistryValue[]>([]);
+  const [readValues, setValues] = useState<RegistryValue[]>([]);
+  /** The key those values are of; null while none are known. */
+  const [valuesOf, setValuesOf] = useState<string | null>(null);
   const [valuesTruncated, setValuesTruncated] = useState(false);
+  /** A change was sent: until the key is read again, its rows may show what is no longer there. */
+  const [stale, setStale] = useState(false);
   const [writing, setWriting] = useState(false);
   const writeRunning = useRef(false);
   const [loading, setLoading] = useState(false);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [keysError, setKeysError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  // What came of a change: on the page, or in the window it was made in.
+  const [actionError, setActionError] = useState<Refusal | null>(null);
+  const [windowError, setWindowError] = useState<Refusal | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'type' | 'data'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
-  // Modal states
-  const [editingValue, setEditingValue] = useState<RegistryValue | null>(null);
-  const [isNewValue, setIsNewValue] = useState(false);
-  const [showValueEditor, setShowValueEditor] = useState(false);
+  // The value in the editor, null for a new one; undefined while the editor is closed.
+  const [editingValue, setEditingValue] = useState<RegistryValue | null | undefined>(undefined);
+  const [isHex, setIsHex] = useState(true);
   const [showCreateKey, setShowCreateKey] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'key'; name: string } | { type: 'value'; name: string; value: RegistryValue } | null>(null);
 
@@ -800,6 +821,12 @@ export default function RegistryEditor({
   // An answer that arrives late compares its key with the one that is open now.
   const openKey = useRef(fullPath);
   openKey.current = fullPath;
+  // The values of a key stay while it is read again. Those of another key never show here.
+  const isRead = valuesOf === fullPath;
+  const values = useMemo(() => (isRead ? readValues : []), [isRead, readValues]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, t('registryEditor.title'));
+  const { retrying, startRetry } = useRetrying(loading);
 
   const pathSegments = useMemo(() => {
     const segments = [{ name: currentHive, path: '' }];
@@ -823,7 +850,7 @@ export default function RegistryEditor({
              formatValueData(v).toLowerCase().includes(query)
       );
     }
-    return result.sort((a, b) => {
+    return [...result].sort((a, b) => {
       let cmp = 0;
       if (sortBy === 'name') {
         cmp = a.name.localeCompare(b.name);
@@ -844,13 +871,13 @@ export default function RegistryEditor({
     }
 
     setLoadingPath(cacheKey);
+    setKeysError(null);
     try {
       if (!onGetKeys) {
         throw new Error(t('registryEditor.errors.keyProvider'));
       }
       const keys = await onGetKeys(hive, path);
       setKeyCache(prev => ({ ...prev, [cacheKey]: keys }));
-      setKeysError(null);
       return keys;
     } catch (error) {
       const message = error instanceof Error ? error.message : t('registryEditor.errors.loadKeys');
@@ -865,13 +892,14 @@ export default function RegistryEditor({
   // Load values for current path. Only the newest question counts: an edit or a
   // delete goes to the open key, so another key's values must never show there.
   const valuesSeq = useRef(0);
-  const loadValues = useCallback(async () => {
+  const loadValues = useCallback(async (afterChange = false) => {
     const asked = pathOf(currentHive, currentPath);
     // A write that ends late asks for the key it was for, which may be closed by now.
     if (asked !== openKey.current) return;
     const seq = ++valuesSeq.current;
     const isLate = () => seq !== valuesSeq.current || asked !== openKey.current;
     setLoading(true);
+    if (afterChange) setStale(true);
     try {
       if (!onGetValues) {
         throw new Error(stableT('registryEditor.errors.valueProvider'));
@@ -879,6 +907,7 @@ export default function RegistryEditor({
       const listing = await onGetValues(currentHive, currentPath);
       if (isLate()) return;
       setValues(listing.items);
+      setValuesOf(asked);
       setValuesTruncated(listing.truncated);
       setLoadError(null);
     } catch (error) {
@@ -886,18 +915,23 @@ export default function RegistryEditor({
       const message = error instanceof Error ? error.message : stableT('registryEditor.errors.loadValues');
       setLoadError(stableT('registryEditor.errors.loadValuesDetail', { message }));
       console.error('Failed to load values:', error);
-      setValues([]);
+      setValuesOf(null);
       setValuesTruncated(false);
     } finally {
-      if (seq === valuesSeq.current) setLoading(false);
+      if (seq === valuesSeq.current) {
+        setLoading(false);
+        setStale(false);
+      }
     }
   }, [currentHive, currentPath, onGetValues, stableT]);
 
   // A dialog belongs to the key it was opened in.
   useEffect(() => {
-    setShowValueEditor(false);
+    setEditingValue(undefined);
     setShowCreateKey(false);
     setDeleteTarget(null);
+    setWindowError(null);
+    setLoadError(null);
   }, [currentHive, currentPath]);
 
   // Load values when path changes
@@ -966,6 +1000,9 @@ export default function RegistryEditor({
     }
   };
 
+  const rowControl = (title: string, blocked: string | null = readOnlyReason) =>
+    ({ ...writeControl(title, blocked), 'aria-disabled': blocked !== null || stale || undefined });
+
   const sortHead = { activeSort: sortBy, direction: sortOrder, onSort: toggleSort, namespace: 'common', className: 'px-4' };
 
   /**
@@ -986,13 +1023,12 @@ export default function RegistryEditor({
     if (writeRunning.current) return;
     writeRunning.current = true;
     setWriting(true);
+    setActionError(null);
+    setWindowError(null);
     const isOpen = () => openKey.current === fullPath;
     try {
       await write();
-      if (isOpen()) {
-        setActionError(null);
-        close();
-      }
+      if (isOpen()) close();
       reread('done');
     } catch (error) {
       console.error('[RegistryEditor] A change failed:', error);
@@ -1000,9 +1036,15 @@ export default function RegistryEditor({
       const conflict = error instanceof ActionError && CONFLICT_CODES.has(error.code ?? '');
       const message = error instanceof Error ? error.message : fallback;
       if (isOpen()) {
-        setActionError(unknown || conflict ? message : detail(message));
+        // The page says what became of these in a toast as well.
+        const told = unknown || error instanceof ActionError;
         // What it was opened with is no longer what the device holds.
-        if (unknown || conflict) close();
+        if (unknown || conflict) {
+          setActionError({ message, told });
+          close();
+        } else {
+          setWindowError({ message: detail(message), told });
+        }
       }
       if (unknown || conflict) reread('unknown');
     } finally {
@@ -1020,28 +1062,38 @@ export default function RegistryEditor({
 
   // Value operations
   const handleEditValue = (value: RegistryValue) => {
-    if (readOnlyReason) return;
+    if (readOnlyReason || stale) return;
     if (!wasReadExactly(value) || !fitsTheDialog(value)) return;
+    setWindowError(null);
     setEditingValue(value);
-    setIsNewValue(false);
-    setShowValueEditor(true);
   };
 
   const handleNewValue = () => {
     if (readOnlyReason) return;
+    setWindowError(null);
     setEditingValue(null);
-    setIsNewValue(true);
-    setShowValueEditor(true);
+  };
+
+  const handleNewKey = () => {
+    if (readOnlyReason) return;
+    setWindowError(null);
+    setShowCreateKey(true);
+  };
+
+  const askDelete = (target: NonNullable<typeof deleteTarget>) => {
+    if (readOnlyReason || (stale && target.type === 'value')) return;
+    setWindowError(null);
+    setDeleteTarget(target);
   };
 
   const handleSaveValue = (name: string, type: RegistryValueType, data: unknown) => runWrite(
     // A new value must not exist yet, whatever this page has listed.
-    () => onSetValue?.(currentHive, currentPath, name, type, data, !isNewValue && editingValue ? expectedOf(editingValue) : null),
+    () => onSetValue?.(currentHive, currentPath, name, type, data, editingValue ? expectedOf(editingValue) : null),
     {
       fallback: t('registryEditor.errors.saveValue'),
       detail: (message) => t('registryEditor.errors.saveValueDetail', { message }),
-      close: () => setShowValueEditor(false),
-      reread: () => void loadValues(),
+      close: () => setEditingValue(undefined),
+      reread: () => void loadValues(true),
     },
   );
 
@@ -1052,7 +1104,7 @@ export default function RegistryEditor({
       fallback: t('registryEditor.errors.deleteValue'),
       detail: (message) => t('registryEditor.errors.deleteValueDetail', { message }),
       close: () => setDeleteTarget(null),
-      reread: () => void loadValues(),
+      reread: () => void loadValues(true),
     });
   };
 
@@ -1076,7 +1128,7 @@ export default function RegistryEditor({
       close: () => setDeleteTarget(null),
       reread: (outcome) => {
         void rereadKeys(parentPath);
-        if (outcome === 'unknown') void loadValues();
+        if (outcome === 'unknown') void loadValues(true);
         else if (openKey.current === fullPath) setCurrentPath(parentPath);
       },
     });
@@ -1088,7 +1140,7 @@ export default function RegistryEditor({
   };
 
   return (
-    <div className={cn('flex h-auto shrink-0 flex-col overflow-hidden rounded-lg border bg-background md:h-full md:shrink', className)}>
+    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col overflow-hidden rounded-lg border bg-background md:h-full md:shrink', className)}>
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/20">
         <div className="flex items-center gap-3">
@@ -1190,7 +1242,7 @@ export default function RegistryEditor({
               </button>
               <button
                 type="button"
-                onClick={() => !readOnlyReason && setShowCreateKey(true)}
+                onClick={handleNewKey}
                 data-testid="registry-new-key"
                 className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 {...writeControl(t('registryEditor.newKey'))}
@@ -1201,7 +1253,7 @@ export default function RegistryEditor({
               {currentPath && (
                 <button
                   type="button"
-                  onClick={() => !readOnlyReason && setDeleteTarget({ type: 'key', name: currentPath.split('\\').pop() || '' })}
+                  onClick={() => askDelete({ type: 'key', name: currentPath.split('\\').pop() || '' })}
                   data-testid="registry-delete-key"
                   className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   aria-label={t('registryEditor.deleteKey')}
@@ -1220,35 +1272,28 @@ export default function RegistryEditor({
             </p>
           )}
 
-          {[actionError, keysError].map((message, index) => message && (
-            <div
-              key={index === 0 ? 'action' : 'keys'}
-              role="alert"
-              data-testid={index === 0 ? 'registry-action-error' : 'registry-keys-error'}
-              className="mx-4 mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              {message}
-            </div>
-          ))}
+          <RefusalBox refusal={actionError} className="mx-4 mt-3" />
 
+          {/* Always here, so that what could not be read is read out once, when it comes. */}
+          {/* Two regions: what comes in one must not read the other out again. */}
+          <div role="alert">
+            {keysError && <p data-testid="registry-keys-error" className={cn(ERROR_BOX, 'mx-4 mt-3')}>{keysError}</p>}
+          </div>
+          <div role="alert">
+            {loadError && <p className={cn(ERROR_BOX, 'mx-4 mt-3')}>{retrying ? t('common:states.loading') : loadError}</p>}
+          </div>
           {loadError && (
-            <div className="mx-4 mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              <div className="flex items-center justify-between gap-3">
-                <span>{loadError}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void loadValues();
-                  }}
-                  className="shrink-0 rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium hover:bg-destructive/10"
-                >
-                  {t('common:actions.retry')}
-                </button>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => { if (!loading) { startRetry(); void loadValues(); } }}
+              aria-disabled={loading || undefined}
+              className="mx-4 mt-2 self-start rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            >
+              {t('common:actions.retry')}
+            </button>
           )}
 
-          {valuesTruncated && !loading && !loadError && (
+          {valuesTruncated && isRead && (
             <p data-testid="registry-values-truncated" className="border-b bg-warning/10 px-4 py-2 text-sm text-warning">
               {t('registryEditor.valuesTruncated', { count: values.length })}
             </p>
@@ -1256,7 +1301,7 @@ export default function RegistryEditor({
 
           {/* Values Table */}
           <div className="flex-1 overflow-auto">
-            <table className="min-w-full divide-y">
+            <table className="min-w-full divide-y" aria-busy={loading || undefined}>
               <thead className={STICKY_TABLE_HEAD_ON_PAGE}>
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3 w-8" />
@@ -1266,8 +1311,8 @@ export default function RegistryEditor({
                   <th className="px-4 py-3 w-24 max-xl:sticky max-xl:right-0 max-xl:bg-muted" />
                 </tr>
               </thead>
-              <tbody className="divide-y">
-                {loading ? (
+              <tbody className={cn('divide-y', stale && 'opacity-60')}>
+                {!isRead && !loadError ? (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center">
                       <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
@@ -1293,6 +1338,7 @@ export default function RegistryEditor({
                     return (
                       <tr
                         key={value.name}
+                        data-focus-row={value.name}
                         className="transition hover:bg-muted/40 cursor-pointer"
                         onDoubleClick={() => handleEditValue(value)}
                       >
@@ -1329,19 +1375,19 @@ export default function RegistryEditor({
                               onClick={() => handleEditValue(value)}
                               data-testid="registry-edit-value"
                               className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                              aria-label={t('common:actions.edit')}
-                              {...writeControl(t('common:actions.edit'), reason)}
+                              aria-label={t('rowAction', { action: t('common:actions.edit'), name: value.name })}
+                              {...rowControl(t('common:actions.edit'), reason)}
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
                             {value.name !== '(Default)' && (
                               <button
                                 type="button"
-                                onClick={() => !readOnlyReason && setDeleteTarget({ type: 'value', name: value.name, value })}
+                                onClick={() => askDelete({ type: 'value', name: value.name, value })}
                                 data-testid="registry-delete-value"
                                 className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted text-red-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                                aria-label={t('common:actions.delete')}
-                                {...writeControl(t('common:actions.delete'))}
+                                aria-label={t('rowAction', { action: t('common:actions.delete'), name: value.name })}
+                                {...rowControl(t('common:actions.delete'))}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1364,37 +1410,47 @@ export default function RegistryEditor({
         </div>
       </div>
 
-      {/* Modals */}
-      <ValueEditorModal
-        isOpen={showValueEditor}
-        isNew={isNewValue}
-        value={editingValue}
-        takenNames={values.map((value) => value.name)}
-        busy={writing}
-        onClose={() => setShowValueEditor(false)}
-        onSave={handleSaveValue}
-      />
+      {/* Windows */}
+      {editingValue !== undefined && (
+        <ValueEditor
+          value={editingValue}
+          isHex={isHex}
+          onBaseChange={setIsHex}
+          // Of a list that is being read again the device says which names are taken.
+          takenNames={stale ? [] : values.map((value) => value.name)}
+          busy={writing}
+          refusal={windowError}
+          onClose={() => setEditingValue(undefined)}
+          onSave={handleSaveValue}
+        />
+      )}
 
-      <CreateKeyModal
-        isOpen={showCreateKey}
-        busy={writing}
-        parentPath={fullPath}
-        onClose={() => setShowCreateKey(false)}
-        onCreate={handleCreateKey}
-      />
+      {showCreateKey && (
+        <CreateKey
+          busy={writing}
+          parentPath={fullPath}
+          refusal={windowError}
+          onClose={() => setShowCreateKey(false)}
+          onCreate={handleCreateKey}
+        />
+      )}
 
-      <ConfirmDeleteModal
-        isOpen={deleteTarget !== null}
-        busy={writing}
-        title={deleteTarget?.type === 'key' ? t('registryEditor.deleteKey') : t('registryEditor.deleteValue')}
-        message={
-          deleteTarget?.type === 'key'
+      {deleteTarget && (
+        <ConfirmDialog
+          open
+          isLoading={writing}
+          title={deleteTarget.type === 'key' ? t('registryEditor.deleteKey') : t('registryEditor.deleteValue')}
+          message={deleteTarget.type === 'key'
             ? t('registryEditor.deleteKeyConfirm', { name: deleteTarget.name })
-            : t('registryEditor.deleteValueConfirm', { name: deleteTarget?.name || '' })
-        }
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={deleteTarget?.type === 'key' ? handleDeleteKey : handleDeleteValue}
-      />
+            : t('registryEditor.deleteValueConfirm', { name: deleteTarget.name })}
+          confirmLabel={t('common:actions.delete')}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={deleteTarget.type === 'key' ? handleDeleteKey : handleDeleteValue}
+          confirmTestId="registry-delete-confirm"
+        >
+          {windowError && <RefusalBox refusal={windowError} />}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

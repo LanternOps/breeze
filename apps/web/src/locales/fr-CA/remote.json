@@ -233,7 +233,8 @@
       "olderFailed": "Les événements plus anciens n’ont pas pu être chargés",
       "search_one": "La recherche porte uniquement sur les événements chargés. {{count}} correspond.",
       "search_other": "La recherche porte uniquement sur les événements chargés. {{count}} correspondent."
-    }
+    },
+    "showDetails": "Afficher les détails : {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Nouvelle valeur",
     "noMatchingValues": "Aucune valeur correspondante",
     "noValues": "Aucune valeur",
+    "numberBase": "Base numérique",
     "parentPath": "Chemin parent",
     "root": "Racine",
     "searchPlaceholder": "Rechercher des valeurs...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "L'appareil n'a listé que les {{count}} premières clés. Il y en a d'autres.",
     "valuesTruncated_one": "L'appareil n'a listé que {{count}} valeur. Cette clé en contient d'autres.",
     "valuesTruncated_other": "L'appareil n'a listé que {{count}} valeurs. Cette clé en contient d'autres.",
-    "listNotExactReason": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste; elle ne peut donc pas être modifiée ici. L'enregistrer pourrait supprimer des entrées. Une mise à jour de l'agent peut être nécessaire."
+    "listNotExactReason": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste; elle ne peut donc pas être modifiée ici. L'enregistrer pourrait supprimer des entrées. Une mise à jour de l'agent peut être nécessaire.",
+    "unsaved": {
+      "title": "Abandonner les modifications non enregistrées ?",
+      "message": "Les modifications de « {{name}} » ne sont pas enregistrées. Fermer cette fenêtre les abandonne.",
+      "messageNew": "La nouvelle valeur n’est pas enregistrée. Fermer cette fenêtre l’abandonne.",
+      "discard": "Abandonner les modifications",
+      "keep": "Continuer la modification"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -1213,5 +1222,6 @@
     "explanationUpload": "Les fichiers remplacés ne peuvent pas être récupérés.",
     "replace": "Remplacer",
     "skip": "Ignorer ceux-ci"
-  }
+  },
+  "rowAction": "{{action}} : {{name}}"
 }

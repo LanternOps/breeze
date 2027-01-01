@@ -233,7 +233,8 @@
       "olderFailed": "Daha eski olaylar yüklenemedi",
       "search_one": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme.",
       "search_other": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme."
-    }
+    },
+    "showDetails": "Ayrıntıları göster: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Yeni Değer",
     "noMatchingValues": "Eşleşen Değer Yok",
     "noValues": "Değer Yok",
+    "numberBase": "Sayı tabanı",
     "parentPath": "Ana Yol",
     "root": "Kök",
     "searchPlaceholder": "Değer ara...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "Cihaz yalnızca ilk {{count}} anahtarı listeledi. Daha fazlası var.",
     "valuesTruncated_one": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
     "valuesTruncated_other": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
-    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir."
+    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir.",
+    "unsaved": {
+      "title": "Kaydedilmemiş değişiklikler silinsin mi?",
+      "message": "“{{name}}” üzerindeki değişiklikler kaydedilmedi. Bu pencereyi kapatırsanız silinir.",
+      "messageNew": "Yeni değer kaydedilmedi. Bu pencereyi kapatırsanız silinir.",
+      "discard": "Değişiklikleri sil",
+      "keep": "Düzenlemeye devam et"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -1213,5 +1222,6 @@
     "explanationUpload": "Değiştirilen dosyalar geri getirilemez.",
     "replace": "Değiştir",
     "skip": "Bunları Atla"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

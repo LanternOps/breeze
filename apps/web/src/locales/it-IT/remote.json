@@ -233,7 +233,8 @@
       "olderFailed": "Impossibile caricare gli eventi meno recenti",
       "search_one": "La ricerca riguarda solo gli eventi caricati. {{count}} corrisponde.",
       "search_other": "La ricerca riguarda solo gli eventi caricati. {{count}} corrispondono."
-    }
+    },
+    "showDetails": "Mostra dettagli: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Nuovo valore",
     "noMatchingValues": "Nessun valore corrispondente",
     "noValues": "Nessun valore",
+    "numberBase": "Base numerica",
     "parentPath": "Percorso padre",
     "root": "Root",
     "searchPlaceholder": "Cerca valori...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "Il dispositivo ha elencato solo le prime {{count}} chiavi. Ce ne sono altre.",
     "valuesTruncated_one": "Il dispositivo ha elencato solo {{count}} valore. Questa chiave ne contiene altri.",
     "valuesTruncated_other": "Il dispositivo ha elencato solo {{count}} valori. Questa chiave ne contiene altri.",
-    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente."
+    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente.",
+    "unsaved": {
+      "title": "Eliminare le modifiche non salvate?",
+      "message": "Le modifiche a «{{name}}» non sono salvate. Chiudendo questa finestra vanno perse.",
+      "messageNew": "Il nuovo valore non è salvato. Chiudendo questa finestra va perso.",
+      "discard": "Elimina le modifiche",
+      "keep": "Continua a modificare"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Azione",
@@ -1213,5 +1222,6 @@
     "explanationUpload": "I file sostituiti non possono essere recuperati.",
     "replace": "Sostituisci",
     "skip": "Ignora questi"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

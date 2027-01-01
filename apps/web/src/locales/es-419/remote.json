@@ -233,7 +233,8 @@
       "olderFailed": "No se pudieron cargar los eventos más antiguos",
       "search_one": "La búsqueda abarca solo los eventos cargados. {{count}} coincide.",
       "search_other": "La búsqueda abarca solo los eventos cargados. {{count}} coinciden."
-    }
+    },
+    "showDetails": "Mostrar detalles: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Nuevo valor",
     "noMatchingValues": "No hay valores coincidentes",
     "noValues": "Sin valores",
+    "numberBase": "Base numérica",
     "parentPath": "Ruta principal",
     "root": "Raíz",
     "searchPlaceholder": "Buscar valores...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "El dispositivo solo enumeró las primeras {{count}} claves. Hay más.",
     "valuesTruncated_one": "El dispositivo solo enumeró {{count}} valor. Esta clave contiene más.",
     "valuesTruncated_other": "El dispositivo solo enumeró {{count}} valores. Esta clave contiene más.",
-    "listNotExactReason": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista, por lo que no se puede editar aquí. Guardarla podría eliminar entradas. Puede ser necesario actualizar el agente."
+    "listNotExactReason": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista, por lo que no se puede editar aquí. Guardarla podría eliminar entradas. Puede ser necesario actualizar el agente.",
+    "unsaved": {
+      "title": "¿Descartar los cambios sin guardar?",
+      "message": "Los cambios en «{{name}}» no están guardados. Si cierras esta ventana, se descartan.",
+      "messageNew": "El valor nuevo no está guardado. Si cierras esta ventana, se descarta.",
+      "discard": "Descartar cambios",
+      "keep": "Seguir editando"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Acción",
@@ -1213,5 +1222,6 @@
     "explanationUpload": "Los archivos reemplazados no se pueden recuperar.",
     "replace": "Reemplazar",
     "skip": "Omitir estos"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

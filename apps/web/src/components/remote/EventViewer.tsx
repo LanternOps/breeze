@@ -24,6 +24,8 @@ import { cn } from '@/lib/utils';
 import { Drawer } from '../shared/Drawer';
 import { formatDate as formatUserDate, formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { ErrorState } from '@/components/shared/states';
+import { useListFocus } from '@/components/shared/list/useListFocus';
+import { useRetrying } from './useRetrying';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
@@ -280,8 +282,11 @@ export default function EventViewer({
   const logs = propLogs || defaultLogs;
   // State
   const [selectedLog, setSelectedLog] = useState<string>(initialSelectedLog || (isMacOS ? 'security' : 'System'));
-  const [events, setEvents] = useState<EventLogEntry[]>(initialEvents || []);
+  const [loadedEvents, setEvents] = useState<EventLogEntry[]>(initialEvents || []);
+  /** The filter those events are the answer to; null while none were asked for. */
+  const [eventsOf, setEventsOf] = useState<string | null>(null);
   const [querying, setQuerying] = useState<'all' | 'older' | null>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
   const loading = externalLoading || querying === 'all';
   const [hasMore, setHasMore] = useState(false);
   const [filterApplied, setFilterApplied] = useState(true);
@@ -322,6 +327,14 @@ export default function EventViewer({
     return filter;
   }, [levelFilters, sourceFilter, askedEventId, dateRangeFilter]);
 
+  // The same filter asked again is the same key: the range, not the time it starts at.
+  const filterKey = JSON.stringify([Array.from(levelFilters).sort(), sourceFilter, askedEventId, dateRangeFilter]);
+  // Events of another filter never show as the answer to this one.
+  const events = useMemo(
+    () => (eventsOf === null || eventsOf === filterKey ? loadedEvents : []),
+    [eventsOf, filterKey, loadedEvents],
+  );
+
   // Ask once the typing stops, not for every digit.
   useEffect(() => {
     const timer = setTimeout(() => setAskedEventId(eventIdFilter), eventIdFilter ? 400 : 0);
@@ -337,12 +350,13 @@ export default function EventViewer({
 
     const seq = ++querySeq.current;
     setQuerying(older ? 'older' : 'all');
-    if (!older) setFetchError(null);
     setOlderError(null);
     try {
       const result = await onQueryEvents(selectedLog, { ...deviceFilter(), ...older });
       if (seq !== querySeq.current) return;
       setEvents((loaded) => (older ? [...loaded, ...result.events] : result.events));
+      setEventsOf(filterKey);
+      if (!older) setFetchError(null);
       setHasMore(result.hasMore);
       setFilterApplied(result.filterApplied);
       setKnownSources((known) => new Set([...known, ...result.events.map((event) => event.source).filter(Boolean)]));
@@ -365,9 +379,18 @@ export default function EventViewer({
     } finally {
       if (seq === querySeq.current) setQuerying(null);
     }
-  }, [onQueryEvents, selectedLog, deviceFilter, t]);
+  }, [onQueryEvents, selectedLog, deviceFilter, filterKey, t]);
 
   const handleRefresh = useCallback(() => readEvents(), [readEvents]);
+
+  // The events stay while the same question is asked again; only an answer replaces them.
+  const failure = loadError || fetchError;
+  const firstRead = loading && !failure && events.length === 0;
+  const title = isMacOS
+    ? t('eventViewer.eventsTitle', { name: selectedLog.charAt(0).toUpperCase() + selectedLog.slice(1) })
+    : t('eventViewer.logTitle', { name: selectedLog });
+  useListFocus(mainRef, title);
+  const { retrying, startRetry } = useRetrying(loading);
 
   const handleLoadOlder = () => {
     const last = events[events.length - 1];
@@ -376,6 +399,8 @@ export default function EventViewer({
 
   // Retry reads what failed: the list of logs, the events, or both.
   const handleRetry = () => {
+    if (loading) return;
+    startRetry();
     if (loadError) onReloadLogs?.();
     void readEvents();
   };
@@ -412,12 +437,13 @@ export default function EventViewer({
       setFilterApplied(true);
       setKnownSources(new Set());
       setSourceFilter('');
+      // The same log is not read again by this, so its failure stands.
+      setFetchError(null);
     }
     setSelectedLog(logName);
     setCurrentPage(1);
     setSelectedEvent(null);
     setDetailPanelOpen(false);
-    setFetchError(null);
     onSelectLog?.(logName);
 
     if (!onQueryEvents) {
@@ -536,12 +562,12 @@ export default function EventViewer({
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div ref={mainRef} className="flex-1 flex flex-col overflow-hidden">
         {/* Toolbar */}
         <div className="p-4 border-b bg-muted/20">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold">{isMacOS ? t('eventViewer.eventsTitle', { name: selectedLog.charAt(0).toUpperCase() + selectedLog.slice(1) }) : t('eventViewer.logTitle', { name: selectedLog })}</h2>
+              <h2 className="text-lg font-semibold">{title}</h2>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {/* Search */}
@@ -585,9 +611,9 @@ export default function EventViewer({
               {/* Refresh */}
               <button
                 type="button"
-                onClick={handleRefresh}
-                disabled={loading}
-                className="flex items-center gap-2 h-9 px-3 rounded-md border hover:bg-muted text-sm font-medium disabled:opacity-50"
+                onClick={() => { if (!loading) void handleRefresh(); }}
+                aria-disabled={loading || undefined}
+                className="flex items-center gap-2 h-9 px-3 rounded-md border hover:bg-muted text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
                 {t('common:actions.refresh')}
@@ -724,12 +750,12 @@ export default function EventViewer({
 
         {/* Event Table */}
         <div className="flex-1 overflow-auto">
-          {loading ? (
+          {firstRead ? (
             <div className="flex items-center justify-center h-full">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <table className="min-w-full divide-y">
+            <table className="min-w-full divide-y" aria-busy={loading || undefined}>
               <thead className={STICKY_TABLE_HEAD}>
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3 w-24">{t('eventViewer.fields.level')}</th>
@@ -739,25 +765,8 @@ export default function EventViewer({
                   <th className="px-4 py-3">{t('eventViewer.fields.message')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
-                {(loadError || fetchError) ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-12 text-center">
-                      <div className="flex flex-col items-center gap-2">
-                        <XCircle className="h-8 w-8 text-red-400" />
-                        <p className="text-sm text-red-600 dark:text-red-400">{loadError || fetchError}</p>
-                        <button
-                          type="button"
-                          onClick={handleRetry}
-                          className="mt-2 flex items-center gap-2 px-3 py-1.5 rounded-md border text-sm hover:bg-muted"
-                        >
-                          <RefreshCw className="h-4 w-4" />
-                          {t('common:actions.retry')}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ) : paginatedEvents.length === 0 ? (
+              <tbody className={cn('divide-y', loading && 'opacity-60')}>
+                {failure ? null : paginatedEvents.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-4 py-12 text-center text-sm text-muted-foreground">
                       {!onQueryEvents
@@ -772,9 +781,11 @@ export default function EventViewer({
                     const normalized = normalizeLevel(event.level);
                     const config = levelConfig[normalized];
                     const Icon = config.icon;
+                    const level = t(/* i18n-dynamic */ `eventViewer.levels.${normalized.toLowerCase()}`);
                     return (
                       <tr
                         key={event.recordId}
+                        data-focus-row={event.recordId}
                         onClick={() => handleSelectEvent(event)}
                         className={cn(
                           'cursor-pointer transition hover:bg-muted/40',
@@ -782,14 +793,29 @@ export default function EventViewer({
                         )}
                       >
                         <td className="px-4 py-3">
-                          <div className={cn(
-                            'inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium',
-                            config.bgColor,
-                            config.color
-                          )}>
-                            <Icon className="h-3.5 w-3.5" />
-                            {t(/* i18n-dynamic */ `eventViewer.levels.${normalized.toLowerCase()}`)}
-                          </div>
+                          <button
+                            type="button"
+                            data-testid="event-open"
+                            aria-haspopup="dialog"
+                            aria-label={t('eventViewer.showDetails', {
+                              level,
+                              source: event.source,
+                              eventId: event.eventId,
+                              time: formatDateTime(event.timeCreated),
+                            })}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleSelectEvent(event);
+                            }}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium hover:underline',
+                              config.bgColor,
+                              config.color
+                            )}
+                          >
+                            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                            {level}
+                          </button>
                           {event.levelText && <span className="mt-0.5 block text-xs text-muted-foreground">{event.levelText}</span>}
                         </td>
                         <td className="px-4 py-3 text-sm">
@@ -816,10 +842,32 @@ export default function EventViewer({
               </tbody>
             </table>
           )}
+          {/* Always here, so that a failure is read out once, when it comes. */}
+          <div role="status">
+            {failure && (
+              <div className="flex flex-col items-center gap-2 px-4 pt-12 text-center">
+                <XCircle className="h-8 w-8 text-destructive" aria-hidden="true" />
+                <p className={cn('text-sm', retrying ? 'text-muted-foreground' : 'text-destructive')}>{retrying ? t('common:states.loading') : failure}</p>
+              </div>
+            )}
+          </div>
+          {failure && (
+            <div className="flex justify-center px-4 pb-12 pt-4">
+              <button
+                type="button"
+                onClick={handleRetry}
+                aria-disabled={loading || undefined}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-md border text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              >
+                <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} aria-hidden="true" />
+                {t('common:actions.retry')}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* What the list covers */}
-        {!loading && !loadError && !fetchError && onQueryEvents && (
+        {!firstRead && !failure && onQueryEvents && (
           <div className="border-t bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
             {events.length > 0 && (
               <p data-testid="events-coverage">
@@ -843,7 +891,7 @@ export default function EventViewer({
               <button
                 type="button"
                 onClick={handleLoadOlder}
-                aria-disabled={querying === 'older' || undefined}
+                aria-disabled={querying !== null || undefined}
                 className="mt-2 flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm font-medium text-foreground hover:bg-muted aria-disabled:opacity-50"
                 data-testid="events-load-older"
               >
@@ -864,8 +912,9 @@ export default function EventViewer({
               <button
                 type="button"
                 onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-                disabled={currentPage === 1}
-                className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                aria-disabled={currentPage === 1 || undefined}
+                aria-label={t('common:actions.previousPage')}
+                className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -875,8 +924,9 @@ export default function EventViewer({
               <button
                 type="button"
                 onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-                disabled={currentPage === totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                aria-disabled={currentPage === totalPages || undefined}
+                aria-label={t('common:actions.nextPage')}
+                className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
