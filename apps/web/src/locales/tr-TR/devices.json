@@ -1082,7 +1082,7 @@
     "level": "Seviye",
     "policy2": "Politika",
     "features": "Özellikler",
-    "inheritedFrom": "Dayandığı politika: {{name}}",
+    "inheritedFrom": "Dayandığı politika: <policy/>",
     "patchApproval": {
       "label": "Onay",
       "byRing": "bağlı güncelleme halkası tarafından belirlenir",
@@ -1096,7 +1096,7 @@
     "viaLevel": "{{level}} düzeyinden",
     "managedByYourMsp": "MSP'niz tarafından yönetiliyor",
     "precedenceLegend": "Özellik başına en belirgin olan kazanır: Cihaz › Cihaz grubu › Site › Kuruluş › Tüm kuruluşlar. Daha yakın bir politika özelliğin tamamının yerini alır; birleştirme yapılmaz.",
-    "lostClause": "{{features}} için {{winner}} tarafından değiştirildi: {{reason}}.",
+    "lostClause": "{{features}} için <policy/> tarafından değiştirildi: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "daha belirgin bir düzeyde ayarlanmış",
       "lower_priority_number": "aynı düzey, daha düşük öncelik numarası",
@@ -1104,7 +1104,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} şu ilkeyle kısıtlanıyor:",
-      "throughGroup": "\"{{group}}\" grubu üzerinden.",
+      "throughGroup": "\"<group/>\" grubu üzerinden.",
       "explain": "Grup, cihazın kendi bildirdiği bilgilere göre eşleşir; bu yüzden bu ilke ayarları yalnızca daha sıkı yapabilir. Cihaz her ayarın daha sıkı değerini alır:",
       "promptUnreadable": "Oturum istemi ayarları okunamadı; ilke yeniden kaydedilene kadar uzak oturumlar başlamaz.",
       "restrictionUnreadable": "Kısıtlayan ilkenin ayarları okunamadı; cihaz yalıtılmışken ek hedef almaz.",
@@ -1156,7 +1156,7 @@
       "peripheralExplainAdmission": "Cihaz henüz bu gruba kabul edilmedi; o zamana kadar grubun ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
       "peripheralExplain": "Bu grup, cihazlarında herhangi bir şey çalıştırmak için kullanılmıyor; bu yüzden ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
       "afterAdmission": "Cihaz gruba kabul edildiğinde bu ilke tamamen uygulanır.",
-      "peripheralRule": "{{action}}, {{policy}} ilkesinden",
+      "peripheralRule": "{{action}}, <policy/> ilkesinden",
       "peripheralFromRestriction": "daha sıkı, bu yüzden grubun ilkesi uygulanır",
       "peripheralNoRule": "Hiçbir cihaz sınıfının kuralı yok, bu yüzden çevre birimlerine izin verilir.",
       "peripheralClassesUnreadable": "Cihazın cihaz sınıfı başına kuralı okunamadı. Çevre Birimleri sekmesi aldığı kuralları gösterir."

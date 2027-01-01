@@ -1,6 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const scopeOf = vi.hoisted(() => ({ current: 'partner' }));
+vi.mock('../../lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: scopeOf.current, orgId: null, partnerId: 'partner-1' } }),
+}));
+
 import DeviceComplianceTab from './DeviceComplianceTab';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -159,21 +164,37 @@ describe('DeviceComplianceTab', () => {
 });
 
 describe('DeviceComplianceTab, the policy of a check', () => {
-  const row = (id: string, configPolicyId: string | null) => ({
-    id, policyId: null, configPolicyId, configItemName: `Check ${id}`, deviceId: 'dev-1', status: 'compliant',
+  const row = (id: string, policy: [string, string, 'organization' | 'partner'] | null) => ({
+    id, policyId: null, configPolicyId: `link-${id}`, configItemName: `Check ${id}`, deviceId: 'dev-1', status: 'compliant',
+    configurationPolicyId: policy?.[0] ?? null, configurationPolicyName: policy?.[1] ?? null, configurationPolicyOwner: policy?.[2] ?? null,
     details: {}, lastCheckedAt: null, updatedAt: null,
   });
-
-  it('names the policy, opens that policy, and says so when no name came', async () => {
+  const show = (scope: 'partner' | 'organization') => {
+    scopeOf.current = scope;
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
-      data: [row('a', 'link-1'), row('b', 'link-2')],
-      ruleInfo: { 'link-1': [{ configPolicyId: 'pol-9', configPolicyName: 'Workstation baseline', featureLinkId: 'link-1' }] },
+      data: [
+        row('a', ['pol-9', 'Workstation baseline', 'organization']),
+        row('b', ['pol-all', 'Baseline for all', 'partner']),
+        row('c', null),
+      ],
+      ruleInfo: {},
     }));
     render(<DeviceComplianceTab deviceId="dev-1" />);
+  };
 
+  it('names the policy, opens that policy, and says so when no name came', async () => {
+    show('partner');
     expect(await screen.findByRole('link', { name: 'Workstation baseline' })).toHaveAttribute('href', '/configuration-policies/pol-9');
-    const unnamed = screen.getByText('Check b').closest('tr')!;
+    expect(screen.getByRole('link', { name: 'Baseline for all' })).toHaveAttribute('href', '/configuration-policies/pol-all');
+    const unnamed = screen.getByText('Check c').closest('tr')!;
     expect(unnamed).toHaveTextContent('Unknown');
     expect(unnamed.querySelector('a')).toBeNull();
+  });
+
+  it('is plain text for a person of the organization when the policy is for all organizations', async () => {
+    show('organization');
+    expect(await screen.findByRole('link', { name: 'Workstation baseline' })).toBeInTheDocument();
+    expect(screen.getByText('Baseline for all')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Baseline for all' })).toBeNull();
   });
 });

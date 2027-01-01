@@ -8,7 +8,9 @@ import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
 
 const m = vi.hoisted(() => ({ body: {} as unknown }));
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+ 
   fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => m.body })),
 }));
 

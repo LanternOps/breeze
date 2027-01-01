@@ -13,6 +13,7 @@ import { SITE } from '../topology/topologyFixtures';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../topology/TopologyExplorer', () => ({ default: () => null }));
+vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' }) }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));
 vi.mock('../../lib/reattachCapability', () => ({ useCanReattachDevice: () => false }));
 
