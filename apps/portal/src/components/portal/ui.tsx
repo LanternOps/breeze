@@ -157,6 +157,116 @@ export function ErrorNotice({ children }: { children: React.ReactNode }) {
 }
 
 /**
+ * "Could not load": what a list or plan shows in its own place, under the
+ * page's title. It never prints the server's words. A hydrated list passes
+ * `onRetry`; a page that only the server draws passes its own address.
+ */
+export function LoadFailed({
+  what,
+  busy = false,
+  className,
+  onRetry,
+  retryHref,
+  ...rest
+}: {
+  /** Completes "We couldn't load … just now." */
+  what: string;
+  busy?: boolean;
+} & (
+  | { onRetry: () => void; retryHref?: undefined }
+  | { retryHref: string; onRetry?: undefined }
+) &
+  React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...rest} className={cn('space-y-4 text-center', className)}>
+      <ErrorNotice>We couldn&apos;t load {what} just now. Your IT team can help.</ErrorNotice>
+      {retryHref !== undefined ? (
+        <a href={retryHref} className={BTN_SECONDARY} data-testid="portal-load-retry">
+          Try again
+        </a>
+      ) : (
+        // aria-disabled, not disabled: the button keeps the keyboard's place while it waits.
+        <button
+          type="button"
+          className={cn(BTN_SECONDARY, busy && 'cursor-not-allowed opacity-50')}
+          data-testid="portal-load-retry"
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) onRetry?.();
+          }}
+        >
+          {busy ? 'Trying again…' : 'Try again'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Previous and Next under a ledger, with "51 to 100 of 240". Nothing when one page holds it all. */
+export function Pager({
+  page,
+  lastPage,
+  pageSize,
+  rowCount,
+  totalLabel,
+  failed = false,
+  busy,
+  onPage,
+}: {
+  page: number;
+  lastPage: number;
+  pageSize: number;
+  /** Rows on this page. */
+  rowCount: number;
+  /** What the rows are counted out of: "240". */
+  totalLabel: string;
+  /** This page did not load: no rows to count, but the way to the others stays. */
+  failed?: boolean;
+  busy: boolean;
+  onPage: (page: number) => void;
+}) {
+  if (lastPage <= 1 && page <= 1) return null;
+  const before = (page - 1) * pageSize;
+  return (
+    <nav
+      aria-label="Pages"
+      data-testid="portal-pager"
+      className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 pt-3.5"
+    >
+      <span
+        className="text-figures text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+        data-testid="portal-pager-count"
+      >
+        {!failed && rowCount > 0 && `${before + 1} to ${before + rowCount} of ${totalLabel}`}
+      </span>
+      <span className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={BTN_SECONDARY}
+          data-testid="portal-pager-prev"
+          disabled={busy || page <= 1}
+          onClick={() => onPage(page - 1)}
+        >
+          Previous
+        </button>
+        <span className="text-sm text-muted-foreground">
+          Page {page} of {lastPage}
+        </span>
+        <button
+          type="button"
+          className={BTN_SECONDARY}
+          data-testid="portal-pager-next"
+          disabled={busy || page >= lastPage}
+          onClick={() => onPage(page + 1)}
+        >
+          Next
+        </button>
+      </span>
+    </nav>
+  );
+}
+
+/**
  * Inline notice, left-aligned, for a message inside a page or panel (ErrorNotice
  * stays the centered list banner). Text always wears the tone's AA-safe -on-tint
  * foreground. Destructive is an alert; every other tone is a polite status.

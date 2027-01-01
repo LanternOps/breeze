@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { portalApi, type HardwareLifecyclePortalLatestDto } from '@/lib/api';
 import {
@@ -7,8 +7,8 @@ import {
   type HardwareLifecycleDeviceRow,
   type HardwareLifecycleSummary,
 } from '@breeze/shared';
-import { retryHintFrom } from '../portal/ReportRunList';
-import { BTN_PRIMARY, BTN_SECONDARY, EmptyState, ErrorNotice, PageHeader } from '../portal/ui';
+import { generateFailureMessage } from '../portal/ReportRunList';
+import { BTN_PRIMARY, BTN_SECONDARY, EmptyState, ErrorNotice, LoadFailed, PageHeader } from '../portal/ui';
 import { LifecycleStatusBar } from './LifecycleStatusBar';
 import { LifecycleSchedule } from './LifecycleSchedule';
 import { LifecyclePlanTable } from './LifecyclePlanTable';
@@ -16,17 +16,6 @@ import { LifecycleRecommendations } from './LifecycleRecommendations';
 import { LifecycleClosing } from './LifecycleClosing';
 
 type LifecycleRun = { id: string; generatedAt: string };
-
-/** Small, page-local echo of ReportRunList's own message formatter: that
- *  function is not exported (private to its file), and this one-line "add a
- *  period, append a wait hint" shape is not worth promoting to a shared
- *  module for a single second caller. */
-function withRetryHint(message: string, seconds: number | null): string {
-  const base = /[.!?]$/.test(message) ? message : `${message}.`;
-  if (seconds === null) return base;
-  const minutes = Math.max(1, Math.ceil(seconds / 60));
-  return `${base} Try again in about ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`;
-}
 
 /** PageHeader at page level; an h2 with the same lede/action slots when
  *  embedded under another page's H1. */
@@ -55,15 +44,19 @@ export function LifecyclePage({
   initialRun,
   initialSummary,
   initialContact = null,
+  initialFailed = false,
   // Defaults true (matching LifecyclePlanTable's own default) so an omitted
   // prop keeps the pre-#5880 link behavior for any caller that hasn't
   // threaded the flag through yet.
-  enableSelfService = true,
+  enableSelfService: initialSelfService = true,
   embedded = false,
 }: {
   initialRun: LifecycleRun | null;
   initialSummary: HardwareLifecycleSummary | null;
   initialContact?: HardwareLifecyclePortalLatestDto['contact'];
+  /** Loading the plan failed, so whether there is one is not known. Only the
+   *  API's PORTAL_REPORT_NOT_GENERATED means that there is none. */
+  initialFailed?: boolean;
   enableSelfService?: boolean;
   /** Rendered as a tab panel under DevicesPage's H1: the page header
    *  steps down to a section heading so the page keeps one title. */
@@ -72,40 +65,65 @@ export function LifecyclePage({
   const [run, setRun] = useState<LifecycleRun | null>(initialRun);
   const [summary, setSummary] = useState<HardwareLifecycleSummary | null>(initialSummary);
   const [contact, setContact] = useState(initialContact);
+  const [enableSelfService, setEnableSelfService] = useState(initialSelfService);
+  const [failed, setFailed] = useState(initialFailed);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const region = useRef<HTMLDivElement>(null);
 
   const rows: HardwareLifecycleDeviceRow[] = summary?.rows ?? [];
   const hasEverGeneratedARun = run !== null || rows.length > 0;
 
+  /** Reads the newest plan; sets `failed` unless the answer is a plan or "there is none". */
+  async function loadLatest(): Promise<boolean> {
+    const latest = await portalApi.getHardwareLifecycleLatest();
+    if (latest.data) {
+      const payload = latest.data;
+      setRun(payload.run);
+      setSummary(payload.summary);
+      setContact(payload.contact ?? null);
+      setEnableSelfService((current) => payload.enableSelfService ?? current);
+    }
+    const loaded = Boolean(latest.data) || latest.code === 'PORTAL_REPORT_NOT_GENERATED';
+    setFailed(!loaded);
+    return loaded;
+  }
+
+  async function retry() {
+    setBusy(true);
+    setMessage(null);
+    const loaded = await loadLatest();
+    setBusy(false);
+    // The button that had the focus is gone; keep the reader's place.
+    if (loaded) region.current?.focus({ preventScroll: true });
+  }
+
   async function refresh() {
     setBusy(true);
     setMessage(null);
+    setFailed(false);
     const generated = await portalApi.generateReport('hardware_lifecycle');
     if (!generated.data) {
       setMessage(
-        withRetryHint(
-          generated.error ?? 'Could not generate your hardware lifecycle plan.',
-          generated.statusCode === 429
-            ? retryHintFrom(generated.headers, generated.errorData)
-            : null,
-        ),
+        generateFailureMessage("We couldn't update your hardware lifecycle plan just now.", generated),
       );
       setBusy(false);
       return;
     }
 
-    const latest = await portalApi.getHardwareLifecycleLatest();
-    if (latest.data) {
-      const payload = latest.data as HardwareLifecyclePortalLatestDto;
-      setRun(payload.run);
-      setSummary(payload.summary);
-      setContact(payload.contact ?? null);
-    } else {
-      setMessage(latest.error ?? 'Could not load your hardware lifecycle plan.');
-    }
+    await loadLatest();
     setBusy(false);
   }
+
+  const loadFailed = failed && (
+    <LoadFailed
+      what="your hardware lifecycle plan"
+      data-testid="lifecycle-load-error"
+      className={hasEverGeneratedARun ? 'mb-6' : undefined}
+      busy={busy}
+      onRetry={() => void retry()}
+    />
+  );
 
   const refreshButton = (
     <button
@@ -123,18 +141,22 @@ export function LifecyclePage({
     </button>
   );
 
+  const regionProps = { ref: region, tabIndex: -1, className: 'outline-none' };
+
   if (!hasEverGeneratedARun) {
     return (
-      <div>
+      <div {...regionProps}>
         <LifecycleHeader
           embedded={embedded}
           lede="A replacement plan for the machines we manage for you."
         />
         {message && <ErrorNotice>{message}</ErrorNotice>}
-        <EmptyState title="No hardware lifecycle plan yet">
-          <p className="mb-4">We have not generated your hardware lifecycle plan yet.</p>
-          {refreshButton}
-        </EmptyState>
+        {loadFailed || (
+          <EmptyState title="No hardware lifecycle plan yet">
+            <p className="mb-4">We have not generated your hardware lifecycle plan yet.</p>
+            {refreshButton}
+          </EmptyState>
+        )}
       </div>
     );
   }
@@ -146,13 +168,14 @@ export function LifecyclePage({
   const workstationsHeading = servers.length > 0 ? 'Workstations and laptops' : 'Device replacement plan';
 
   return (
-    <div>
+    <div {...regionProps}>
       <LifecycleHeader
         embedded={embedded}
         lede={run ? `As of ${run.generatedAt}` : undefined}
         action={refreshButton}
       />
       {message && <ErrorNotice>{message}</ErrorNotice>}
+      {loadFailed}
 
       <LifecycleStatusBar rows={rows} />
       <LifecycleSchedule rows={rows} />

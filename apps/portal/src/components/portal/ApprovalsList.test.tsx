@@ -115,11 +115,29 @@ describe('ApprovalsList', () => {
     await waitFor(() => expect(screen.getByTestId('approval-status-r1').textContent).toMatch(/approved/i));
   });
 
-  it('shows an empty state and an error', () => {
-    const { unmount } = render(<ApprovalsList approvals={[]} />);
+  it('shows an empty state', () => {
+    render(<ApprovalsList approvals={[]} />);
     expect(screen.getByText(/no approval requests/i)).toBeTruthy();
-    unmount();
+  });
+
+  it('keeps its title and plain words when it could not load, and Try again loads it once', async () => {
+    getApprovals.mockResolvedValueOnce({ statusCode: 500, error: 'Boom' });
     render(<ApprovalsList approvals={[]} error="Boom" />);
-    expect(screen.getByRole('alert').textContent).toContain('Boom');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Approvals');
+    expect(screen.getByRole('alert').textContent).toBe(
+      "We couldn't load your approval requests just now. Your IT team can help.",
+    );
+    expect(screen.queryByText(/no approval requests/i)).toBeNull();
+
+    const retry = () => screen.getByRole('button', { name: 'Try again' });
+    fireEvent.click(retry());
+    fireEvent.click(screen.getByTestId('portal-load-retry'));
+    await waitFor(() => expect(retry()).toHaveAttribute('aria-disabled', 'false'));
+    expect(getApprovals).toHaveBeenCalledTimes(1);
+
+    getApprovals.mockResolvedValueOnce({ statusCode: 200, data: { data: [make()] } });
+    fireEvent.click(retry());
+    await screen.findByTestId('approval-row');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

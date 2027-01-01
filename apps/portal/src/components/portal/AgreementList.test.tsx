@@ -84,9 +84,26 @@ describe('AgreementList', () => {
     expect(screen.queryByTestId('agreements-signed-list')).toBeNull();
   });
 
-  it('shows the error banner instead of the lists', () => {
-    render(<AgreementList timezone="UTC" pending={[]} signed={[]} error="Could not load" />);
-    expect(screen.getByTestId('agreements-load-error').textContent).toContain('Could not load');
+  it('keeps the signed agreements when only the pending ones could not load', () => {
+    render(<AgreementList timezone="UTC" pending={[]} signed={[signed()]} pendingError="Internal Server Error" />);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Agreements');
+    expect(screen.getByTestId('agreements-pending-error').textContent).toContain(
+      "We couldn't load the agreements awaiting your signature just now. Your IT team can help.",
+    );
+    expect(screen.getByTestId('agreements-signed-row-s1')).toBeTruthy();
     expect(screen.queryByTestId('agreements-pending-empty')).toBeNull();
+    expect(document.body.textContent).not.toContain('Internal Server Error');
+    const retry = screen.getByRole('link', { name: 'Try again' });
+    expect(retry.getAttribute('href')).toMatch(/\/agreements$/);
+  });
+
+  it('keeps the pending agreements when only the signed ones could not load', () => {
+    render(<AgreementList timezone="UTC" pending={[pending()]} signed={[]} signedError="Network error" />);
+    expect(screen.getByTestId('agreements-pending-row-p1')).toBeTruthy();
+    expect(screen.getByTestId('agreements-signed-error').textContent).toContain(
+      "We couldn't load your signed agreements just now. Your IT team can help.",
+    );
+    expect(screen.queryByTestId('agreements-signed-empty')).toBeNull();
+    expect(document.body.textContent).not.toContain('Network error');
   });
 });

@@ -306,7 +306,7 @@ describe('ReportRunList', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(
-      'Report generation is temporarily limited. Try again in about 2 minutes.',
+      'You have asked for several reports in a short time. Try again in about 2 minutes.',
     );
     expect(screen.getByTestId('portal-reports-status').textContent).toBe('');
   });

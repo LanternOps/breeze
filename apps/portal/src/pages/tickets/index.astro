@@ -3,6 +3,7 @@ import PortalLayout from '../../layouts/PortalLayout.astro';
 import { redirectToPortalHomeAfterDisabled } from '../../lib/visibilityGate';
 import { redirectToLoginAfter401 } from '../../lib/session';
 import TicketList from '../../components/portal/TicketList';
+import { PAGE_SIZE } from '../../components/portal/usePagedList';
 import { SupportUsagePanel } from '../../components/portal/SupportUsagePanel';
 import { PageHeader } from '../../components/portal/ui';
 import { portalApi } from '../../lib/api';
@@ -11,7 +12,7 @@ import { decideTicketsPage, hourBlockPanelState, shouldLoadHourBlock } from '../
 
 const config = buildServerApiConfig(Astro.request);
 const [response, usageResponse] = await Promise.all([
-  portalApi.getTickets({ page: 1, limit: 100 }, config),
+  portalApi.getTickets({ page: 1, limit: PAGE_SIZE }, config),
   portalApi.getSupportUsage(undefined, config),
 ]);
 
@@ -63,7 +64,9 @@ const showSupportUsage =
       </div>
     ) : (
       <TicketList
+        client:load
         tickets={response.data ?? []}
+        total={response.pagination?.total}
         error={response.error}
         enableSupportUsage={usageResponse.data !== undefined}
       />

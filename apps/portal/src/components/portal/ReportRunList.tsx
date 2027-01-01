@@ -10,8 +10,11 @@ import {
   BTN_SECONDARY,
   EmptyState,
   ErrorNotice,
+  LoadFailed,
   PageHeader,
+  Pager,
 } from './ui';
+import { PAGE_SIZE, usePagedList } from './usePagedList';
 
 /**
  * The types a PORTAL USER may generate on demand — deliberately NARROWER than
@@ -111,36 +114,52 @@ export function retryHintFrom(
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
-function withRetryHint(message: string, seconds: number | null): string {
-  const base = /[.!?]$/.test(message) ? message : `${message}.`;
-  if (seconds === null) return base;
-  const minutes = Math.max(1, Math.ceil(seconds / 60));
-  return `${base} Try again in about ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`;
+/** Why a report was not created, in the reader's words; the server's never show.
+ *  `failure` is the sentence for everything but the limit on how often. */
+export function generateFailureMessage(
+  failure: string,
+  response: { statusCode?: number; headers?: Headers; errorData?: unknown },
+): string {
+  if (response.statusCode !== 429) {
+    return `${failure} Try again in a moment. If it keeps happening, your IT team can help.`;
+  }
+  const seconds = retryHintFrom(response.headers, response.errorData);
+  const minutes = seconds === null ? null : Math.max(1, Math.ceil(seconds / 60));
+  const wait =
+    minutes === null ? 'a few minutes' : minutes === 1 ? 'about a minute' : `about ${minutes} minutes`;
+  return `You have asked for several reports in a short time. Try again in ${wait}.`;
 }
 
 export function ReportRunList({
   initialRuns,
+  total,
   timezone,
   error,
   lifecycleHref = null,
 }: {
   initialRuns: PortalRunDto[];
+  /** The server's count of all runs, of which `initialRuns` is the first page. */
+  total?: number;
   timezone: string;
   error?: string | null;
   /** Where the hardware lifecycle plan lives for this org, or null when the
    *  MSP has not turned it on. Rendered as a ruled row under the title. */
   lifecycleHref?: string | null;
 }) {
-  const [runs, setRuns] = useState(initialRuns);
-  // Derived on every render (not just on init) so a later `setRuns` refresh
+  const list = usePagedList('Reports', { rows: initialRuns, total, error }, (page) =>
+    portalApi.getReportRuns({ page, limit: PAGE_SIZE }),
+  );
+  const runs = list.rows;
+  // Derived on every render (not just on init) so a later refresh
   // (e.g. after generating a report) is filtered exactly like the initial
   // props — the fail-closed guarantee must survive a re-fetch, not just mount.
   const visibleRuns = useMemo(
     () => runs.filter((r) => !NEVER_PORTAL_VISIBLE.has(r.type as string)),
     [runs],
   );
+  const available = list.complete ? visibleRuns.length : list.total;
   const [busyType, setBusyType] = useState<GeneratableReportType | null>(null);
-  const [message, setMessage] = useState(error ?? null);
+  const [message, setMessage] = useState<string | null>(null);
   // Announced by the polite live region below the actions: a report that takes
   // a few seconds must say it is coming, and say when it has arrived — a new
   // row appearing silently confirms nothing to a screen reader or to a reader
@@ -154,28 +173,16 @@ export function ReportRunList({
     const response = await portalApi.generateReport(type);
     if (!response.data) {
       setMessage(
-        withRetryHint(
-          response.error ?? 'Could not generate the report.',
-          response.statusCode === 429
-            ? retryHintFrom(response.headers, response.errorData)
-            : null,
-        ),
+        generateFailureMessage("We couldn't create your report just now.", response),
       );
       setStatus('');
       setBusyType(null);
       return;
     }
 
-    const refreshed = await portalApi.getReportRuns({
-      page: 1,
-      limit: 20,
-    });
-    setRuns(
-      refreshed.data
-        ?? (response.data.status === 'completed'
-          ? [response.data, ...runs]
-          : runs),
-    );
+    // The new report is the first row of the first page.
+    const refreshed = await list.refresh();
+    if (!refreshed && response.data.status === 'completed') list.prepend(response.data);
     if (response.data.status === 'failed') {
       setMessage('The report could not be generated.');
       setStatus('');
@@ -263,7 +270,10 @@ export function ReportRunList({
 
       {message && <ErrorNotice>{message}</ErrorNotice>}
 
-      {visibleRuns.length === 0 ? (
+      <div {...list.regionProps}>
+      {list.failed ? (
+        <LoadFailed what="your reports" data-testid="portal-reports-error" {...list.retryProps} />
+      ) : visibleRuns.length === 0 ? (
         <EmptyState
           icon={<FileText className="h-10 w-10" strokeWidth={1.5} />}
           title="No reports yet"
@@ -273,7 +283,7 @@ export function ReportRunList({
           </p>
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto">
+        <div className={cn('overflow-x-auto', list.busy && 'opacity-60')}>
           <table
             className="block w-full sm:table sm:min-w-[36rem]"
             data-testid="portal-report-runs-table"
@@ -365,10 +375,12 @@ export function ReportRunList({
             className="border-t border-border px-4 pt-3.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
             data-testid="report-ledger-foot"
           >
-            {visibleRuns.length === 1 ? '1 report available' : `${visibleRuns.length} reports available`}
+            {available === 1 ? '1 report available' : `${available} reports available`}
           </div>
         </div>
       )}
+      <Pager {...list.pagerProps} />
+      </div>
     </div>
   );
 }

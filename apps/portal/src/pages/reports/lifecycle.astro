@@ -22,8 +22,9 @@ if (isPortalPageDisabled(response)) {
 }
 
 // PORTAL_REPORT_NOT_GENERATED (no run yet) is data, not a crash: the page
-// renders its own empty state with a Refresh button, the same way
-// reports/index.astro already treats a generic report 403 as data.
+// renders its own empty state with a button to make one. Any other failure is
+// shown as one: the plan may well exist.
+const failed = !response.data && response.code !== 'PORTAL_REPORT_NOT_GENERATED';
 const run = response.data?.run ?? null;
 const summary = response.data?.summary ?? null;
 const contact = response.data?.contact ?? null;
@@ -35,5 +36,5 @@ const enableSelfService = response.data?.enableSelfService ?? false;
 ---
 
 <PortalLayout title="Hardware lifecycle">
-  <LifecyclePage client:load initialRun={run} initialSummary={summary} initialContact={contact} enableSelfService={enableSelfService} />
+  <LifecyclePage client:load initialRun={run} initialSummary={summary} initialContact={contact} initialFailed={failed} enableSelfService={enableSelfService} />
 </PortalLayout>

@@ -37,7 +37,7 @@ const summary: HardwareLifecycleSummary = {
   serverReplaceAgeYears: 5,
 } as unknown as HardwareLifecycleSummary;
 
-const lifecycle = { run: { id: 'run-1', generatedAt: 'Sep 15, 2026, 8:26 PM' }, summary };
+const lifecycle = { run: { id: 'run-1', generatedAt: 'Sep 15, 2026, 8:26 PM' }, summary, contact: { name: 'Sam Lee', email: 'support@example.com' }, failed: false };
 
 beforeEach(() => {
   // jsdom has no layout; DeviceList's landing effect calls this on the row.
@@ -134,5 +134,21 @@ describe('DevicesPage tab focus and history', () => {
     expect(push).toHaveBeenCalledWith(null, '', '#lifecycle');
     expect(screen.getByRole('tab', { name: 'Hardware lifecycle' })).toHaveAttribute('aria-selected', 'true');
     push.mockRestore();
+  });
+});
+
+describe('DevicesPage hardware lifecycle tab content', () => {
+  it('says whom to contact about the plan', () => {
+    window.location.hash = 'lifecycle';
+    render(<DevicesPage devices={[laptop]} error={null} lifecycle={lifecycle} />);
+    expect(screen.getByTestId('lifecycle-closing')).toHaveTextContent('Sam Lee (support@example.com)');
+  });
+
+  it('a plan that failed to load is not shown as never made', () => {
+    window.location.hash = 'lifecycle';
+    render(<DevicesPage devices={[laptop]} error={null}
+      lifecycle={{ run: null, summary: null, contact: null, failed: true }} />);
+    expect(screen.queryByText(/have not generated/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });

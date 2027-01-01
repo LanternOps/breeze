@@ -1,6 +1,7 @@
 ---
 import PortalLayout from '../../layouts/PortalLayout.astro';
 import ReportRunList from '../../components/portal/ReportRunList';
+import { PAGE_SIZE } from '../../components/portal/usePagedList';
 import { portalApi } from '../../lib/api';
 import { buildServerApiConfig, loadPortalBranding } from '../../lib/server';
 import { redirectToLoginAfter401 } from '../../lib/session';
@@ -8,7 +9,7 @@ import { isPortalPageDisabled, redirectToPortalHomeAfterDisabled } from '../../l
 import { withBase } from '../../lib/basePath';
 
 const response = await portalApi.getReportRuns(
-  { page: 1, limit: 20 },
+  { page: 1, limit: PAGE_SIZE },
   buildServerApiConfig(Astro.request),
 );
 const branding = await loadPortalBranding(Astro.request);
@@ -40,6 +41,7 @@ if (isPortalPageDisabled(response)) {
         : null
     }
     initialRuns={response.data ?? []}
+    total={response.pagination?.total}
     timezone={response.timezone ?? 'UTC'}
     error={response.error}
   />

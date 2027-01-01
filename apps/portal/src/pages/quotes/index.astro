@@ -1,12 +1,12 @@
 ---
 import PortalLayout from '../../layouts/PortalLayout.astro';
 import { redirectToLoginAfter401 } from '../../lib/session';
-import QuoteList from '../../components/portal/QuoteList';
+import QuoteList, { QUOTES_LIMIT } from '../../components/portal/QuoteList';
 import { portalApi } from '../../lib/api';
 import { buildServerApiConfig } from '../../lib/server';
 
 const response = await portalApi.getQuotes(
-  { page: 1, limit: 200 },
+  { page: 1, limit: QUOTES_LIMIT },
   buildServerApiConfig(Astro.request)
 );
 
@@ -17,5 +17,10 @@ if (response.statusCode === 401) {
 ---
 
 <PortalLayout title="Proposals">
-  <QuoteList quotes={response.data ?? []} error={response.error} />
+  <QuoteList
+    client:load
+    quotes={response.data ?? []}
+    pagination={response.pagination}
+    error={response.error}
+  />
 </PortalLayout>

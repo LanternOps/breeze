@@ -1,10 +1,12 @@
 import { withBase } from '@/lib/basePath';
 import React from 'react';
 import { Ticket, Plus } from 'lucide-react';
-import { type TicketSummary } from '@/lib/api';
+import { portalApi, type TicketSummary } from '@/lib/api';
+import { formatCalendarDate } from '@/lib/calendarDate';
 import { formatRelativeTime } from '@/lib/utils';
 import { cn } from '@/lib/utils';
-import { ROW, CELL, TH, BTN_PRIMARY, PageHeader, StatusMark, EmptyState, ErrorNotice } from './ui';
+import { ROW, CELL, TH, BTN_PRIMARY, PageHeader, StatusMark, EmptyState, LoadFailed, Pager } from './ui';
+import { PAGE_SIZE, useMounted, usePagedList, type FirstPage } from './usePagedList';
 import {
   isTicketOpen,
   ticketSlaLabel,
@@ -14,9 +16,8 @@ import {
   ticketTypeLabel,
 } from './ticketMarks';
 
-interface TicketListProps {
+interface TicketListProps extends FirstPage {
   tickets: TicketSummary[];
-  error?: string | null;
   enableSupportUsage?: boolean;
 }
 
@@ -47,22 +48,25 @@ export function TicketSlaBadge({
 
 const LEDE = "Tell us what you need — we'll take it from there.";
 
-export function TicketList({ tickets, error, enableSupportUsage = false }: TicketListProps) {
-  if (error) {
-    // The page keeps its title even when the list does not load, and the notice
-    // names the recovery instead of leaking the transport error ("Internal
-    // Server Error") the customer cannot act on.
-    return (
-      <div data-testid="portal-tickets-error">
-        <PageHeader title="Support" lede={LEDE} />
-        <ErrorNotice>
-          We couldn&apos;t load your requests just now. Your IT team can help.
-        </ErrorNotice>
-      </div>
-    );
-  }
+export function TicketList({
+  tickets: firstRows,
+  total,
+  error,
+  enableSupportUsage = false,
+}: TicketListProps) {
+  const list = usePagedList('Support', { rows: firstRows, total, error }, (page) =>
+    portalApi.getTickets({ page, limit: PAGE_SIZE }),
+  );
+  const { rows: tickets } = list;
+  const mounted = useMounted();
 
   const openCount = tickets.filter((t) => isTicketOpen(t.status)).length;
+  const openLine =
+    openCount === 0
+      ? 'No open requests'
+      : openCount === 1
+        ? '1 open request'
+        : `${openCount} open requests`;
 
   return (
     <div>
@@ -70,7 +74,10 @@ export function TicketList({ tickets, error, enableSupportUsage = false }: Ticke
           page, and two identical primary buttons on one screen read as noise. */}
       <PageHeader title="Support" lede={LEDE} />
 
-      {tickets.length === 0 ? (
+      <div {...list.regionProps}>
+      {list.failed ? (
+        <LoadFailed what="your requests" data-testid="portal-tickets-error" {...list.retryProps} />
+      ) : tickets.length === 0 ? (
         <EmptyState icon={<Ticket className="h-10 w-10" strokeWidth={1.5} />} title="No tickets">
           <p className="mt-1 text-sm text-muted-foreground">
             Nothing here yet. When you need a hand, this is where it starts.
@@ -81,7 +88,7 @@ export function TicketList({ tickets, error, enableSupportUsage = false }: Ticke
           </a>
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto">
+        <div className={cn('overflow-x-auto', list.busy && 'opacity-60')}>
           <table className="block w-full sm:table sm:min-w-[36rem]">
             <thead className="hidden border-b border-border sm:table-header-group">
               <tr>
@@ -157,7 +164,9 @@ export function TicketList({ tickets, error, enableSupportUsage = false }: Ticke
                     </td>
                     <td className={cn(CELL, 'order-4 basis-full text-xs text-muted-foreground sm:basis-auto sm:text-sm')}>
                       <span className="sm:hidden">Updated </span>
-                      {formatRelativeTime(ticket.updatedAt)}
+                      {mounted
+                        ? formatRelativeTime(ticket.updatedAt)
+                        : formatCalendarDate(ticket.updatedAt, 'UTC')}
                     </td>
                   </tr>
                 );
@@ -168,14 +177,12 @@ export function TicketList({ tickets, error, enableSupportUsage = false }: Ticke
             className="border-t border-border px-4 pt-3.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
             data-testid="ticket-ledger-foot"
           >
-            {openCount === 0
-              ? 'No open requests'
-              : openCount === 1
-                ? '1 open request'
-                : `${openCount} open requests`}
+            {list.complete ? openLine : `${openLine} on this page`}
           </div>
         </div>
       )}
+      <Pager {...list.pagerProps} />
+      </div>
     </div>
   );
 }
