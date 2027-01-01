@@ -528,6 +528,20 @@ describe('Log time: what was typed', () => {
     expect(typed()).toBe(false);
   });
 
+  it('is a search for a ticket, until it is emptied or the chosen ticket is taken back', async () => {
+    show({ ticketId: undefined, chooseTicket: true });
+    const search = (text: string) => fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: text } });
+    search('printer');
+    expect(typed()).toBe(true);
+    search('');
+    expect(typed()).toBe(false);
+    search('printer');
+    fireEvent.click(await screen.findByTestId(`${P}-ticket-result-tk-7`));
+    fireEvent.click(screen.getByTestId(`${P}-ticket-change`));
+    expect(value('ticket-search')).toBe('');
+    expect(typed()).toBe(false);
+  });
+
   it('is a ticket the person chose', async () => {
     show({ ticketId: undefined, chooseTicket: true });
     fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: 'printer' } });

@@ -69,6 +69,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   const [loadedDefaults, setLoadedDefaults] = useState<QuickTimeDefaults>(null);
   const defaults = defaultsProp === undefined ? loadedDefaults : defaultsProp;
   const [chosen, setChosen] = useState<ChosenTicket | null>(null);
+  // What stands in the search of `TicketChoice`; choosing a ticket, or taking it back, ends the search.
+  const [ticketSearch, setTicketSearch] = useState('');
   const ticketId = fixedTicketId ?? chosen?.id;
   // null = today, whatever day that is when Save is pressed.
   const [pickedDay, setPickedDay] = useState<string | null>(null);
@@ -124,6 +126,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   // Rate, billable and work type belong to the ticket they were set for.
   const choose = (ticket: ChosenTicket | null) => {
     setChosen(ticket);
+    setTicketSearch('');
     setLoadedDefaults(null);
     setBillableOverride(undefined);
     setWorkTypeId(undefined);
@@ -175,7 +178,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   };
   const { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem } = planAt(new Date());
   // What the page filled in itself (the day, the ticket's defaults) is nobody's work.
-  const typed = minutes !== '' || description !== '' || chosen !== null || workTypeChanged
+  const typed = minutes !== '' || description !== '' || chosen !== null || ticketSearch !== '' || workTypeChanged
     || day !== today || chosenStart !== null
     || (billableOverride !== undefined && billableOverride !== (defaults?.isBillable ?? true))
     || (rateDirty && rate !== (workTypeChanged ? '' : defaultRate ?? ''));
@@ -263,7 +266,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-1.5" data-testid={testIdPrefix}>
       {chooseTicket && (
-        <div>
+        // The search box is the only field in here.
+        <div onChange={(e) => setTicketSearch((e.target as HTMLInputElement).value)}>
           <span id={id('ticket-label')} className="block text-xs text-muted-foreground">{t('ticketTimeBilling.chooseTicket')}</span>
           <TicketChoice
             value={chosen}
