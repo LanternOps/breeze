@@ -1575,7 +1575,6 @@
         "empty": "Noch keine Zustellversuche.",
         "emptyAfterRetention": "Keine Zustellversuche vorhanden. Abgeschlossene Versuche werden nach einiger Zeit gelöscht (standardmäßig nach 90 Tagen). Die Zahlen in der Liste können daher Versuche enthalten, die nicht mehr gespeichert sind.",
         "headers": {
-          "action": "Aktion",
           "event": "Ereignis",
           "response": "Antwort",
           "timestamp": "Zeitstempel"

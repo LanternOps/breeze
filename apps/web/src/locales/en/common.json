@@ -1575,7 +1575,6 @@
         "empty": "No delivery attempts yet.",
         "emptyAfterRetention": "No delivery attempts to show. Finished attempts are deleted after a while (90 days by default), so the counts in the list can include attempts that are no longer kept.",
         "headers": {
-          "action": "Action",
           "event": "Event",
           "response": "Response",
           "timestamp": "Timestamp"
