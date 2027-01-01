@@ -2,8 +2,8 @@
   "title": "Topología",
   "devicesAndNetworks": "Dispositivos y redes",
   "name": "Nombre",
-  "role": "Función",
-  "health": "Salud",
+  "role": "Rol",
+  "health": "Estado de salud",
   "schematic": "Esquema",
   "notIdentified": "No identificado",
   "connections": "Conexiones",
@@ -58,26 +58,26 @@
   "unsaved": "Vista previa de diseño sin guardar",
   "localLayout": "Diseño solo local",
   "saved": "Diseño de topología guardado",
-  "arranged": "Vista previa del diseño completa",
+  "arranged": "Vista previa del diseño completada",
   "selected": "Selección abierta en el inspector",
   "selectionRemoved": "El elemento seleccionado ya no está disponible.",
   "layoutConflict": "El diseño compartido cambió. Su vista previa se conserva. Vuelva a cargar el diseño más reciente antes de hacer una nueva edición.",
   "reloadLayout": "Descartar vista previa y volver a cargar el diseño compartido",
   "layout_fallback": "La organización automática alcanzó su límite. Los nodos restantes usan una cuadrícula local; las posiciones guardadas se conservan.",
-  "pinned_overlap": "Los dispositivos fijados se superponen. Déjelos de fijar y reorganice para separar sus etiquetas.",
-  "empty": "Aún no hay topología disponible. Agregue un agente, un perfil de detección o una red manual para este sitio.",
-  "legend": "Las tarjetas agrupan los dispositivos que informan la misma red · Sólida: física · Discontinua: lógica · Punteada: inferida, no verificada o esquemática. Un estado de salud desconocido no es una verificación exitosa.",
+  "pinned_overlap": "Los dispositivos guardados se superponen. Deje de fijarlos y reorganice para separar sus etiquetas.",
+  "empty": "Aún no hay topología disponible. Agregue un agente, un perfil de descubrimiento o una red manual para este sitio.",
+  "legend": "Las tarjetas agrupan los dispositivos que informan la misma red · Sólida: física · Discontinua: lógica · Punteada: inferida, no verificada o esquemática. Un estado de salud desconocido no es una comprobación correcta.",
   "legendToggle": "Leyenda",
   "maximizeMap": "Ampliar mapa",
   "maximizeMapExit": "Salir del mapa ampliado (Esc)",
   "diagnostics": "Diagnósticos",
   "diagnosticScope": "Elija un origen del mismo sitio y una familia de direcciones. Solo \"Ejecutar diagnóstico\" envía un comando; cada familia tiene su propia ejecución acotada.",
-  "recipe": "Verificación",
+  "recipe": "Comprobación",
   "family": "Familia de direcciones",
   "bothFamilies": "Ambas familias (dos ejecuciones)",
   "origin": "Origen",
-  "chooseOrigin": "Elegir un origen elegible",
-  "noAgent": "No hay ningún agente elegible en el mismo sitio disponible.",
+  "chooseOrigin": "Elija un origen elegible",
+  "noAgent": "No hay ningún agente elegible disponible en el mismo sitio.",
   "loadFailed": "No se pudo cargar la topología",
   "diagnosticFailed": "No se pudo iniciar el diagnóstico",
   "diagnosticAccepted": "Diagnóstico aceptado",
@@ -87,22 +87,22 @@
   "runDiagnostic": "Ejecutar diagnóstico",
   "deadline": "Plazo",
   "acceptedPlan": "Plan aceptado",
-  "targetNotConfigured": "Destino no configurado. Configure un destino explícito antes de ejecutar esta verificación.",
+  "targetNotConfigured": "Destino sin configurar. Configure un destino explícito antes de ejecutar esta comprobación.",
   "noIcmpResponse": "Sin respuesta ICMP",
   "diagnosticReasons": {
     "subject_not_observed": "Este dispositivo o conexión no se ha observado en la red, por lo que aún no se puede diagnosticar.",
-    "no_eligible_collector": "Ningún agente puede ejecutar esta verificación para este sitio.",
-    "collector_not_eligible": "El agente seleccionado no puede ejecutar esta verificación.",
-    "collector_selection_required": "Elija un agente para ejecutar esta verificación.",
-    "diagnostic_not_plannable": "Esta verificación no se puede planificar para el elemento seleccionado.",
+    "no_eligible_collector": "Ningún agente puede ejecutar esta comprobación para este sitio.",
+    "collector_not_eligible": "El agente seleccionado no puede ejecutar esta comprobación.",
+    "collector_selection_required": "Elija un agente desde el cual ejecutar esta comprobación.",
+    "diagnostic_not_plannable": "Esta comprobación no se puede planificar para el elemento seleccionado.",
     "diagnostics_disabled": "Los diagnósticos están desactivados para este sitio.",
     "diagnostic_quota_exceeded": "Se alcanzó la cuota de diagnósticos. Inténtelo de nuevo más tarde.",
-    "diagnostic_budget_exceeded": "Esta verificación excede el presupuesto de diagnóstico permitido.",
+    "diagnostic_budget_exceeded": "Esta comprobación excede el presupuesto de diagnóstico permitido.",
     "diagnostic_subject_not_found": "No se encontró el elemento a diagnosticar.",
     "origin_unavailable": "El agente seleccionado no está disponible en este momento.",
     "origin_changed": "El agente seleccionado cambió. Revise la selección e inténtelo de nuevo.",
-    "pinned_origin_required": "Esta verificación debe ejecutarse desde un agente específico. Elija uno primero.",
-    "context_not_armed": "El agente seleccionado no se ha armado para verificaciones de topología.",
+    "pinned_origin_required": "Esta comprobación debe ejecutarse desde un agente específico. Elija uno primero.",
+    "context_not_armed": "El agente seleccionado no se ha preparado para comprobaciones de topología.",
     "context_family_not_configured": "El agente seleccionado no está configurado para esta familia de IP.",
     "capability_unavailable": "Esta capacidad no está disponible.",
     "icmp_no_response": "Sin respuesta ICMP"
@@ -117,9 +117,9 @@
     "trace_route": "Rastreo de ruta enrutada"
   },
   "healthStatus": {
-    "healthy": "Saludable",
+    "healthy": "En buen estado",
     "degraded": "Degradado",
-    "failed_check": "Verificación fallida",
+    "failed_check": "Comprobación fallida",
     "unknown": "No medido"
   },
   "previewFailed": "No se pudo previsualizar la configuración",
@@ -141,13 +141,13 @@
   "invalidTarget": "Ingrese un destino válido",
   "pinnedVersions": "Versiones de plantilla fijadas",
   "fieldProvenance": "Procedencia del campo",
-  "partner": "Plantilla del partner",
+  "partner": "Plantilla del socio",
   "organization": "Plantilla de la organización",
   "inheritWithoutTemplate": "Sin plantilla fijada — heredar valor de reserva",
   "moreVersions": "Cargar más versiones publicadas",
   "siteOverrides": "Anulaciones del sitio",
   "passiveInterval": "Intervalo de recolección pasiva (segundos)",
-  "outboundEnabled": "Permitir verificaciones contra destinos salientes configurados explícitamente",
+  "outboundEnabled": "Permitir comprobaciones contra destinos salientes configurados explícitamente",
   "explicitTargets": "Destinos de diagnóstico explícitos",
   "noDefaultTargets": "Los destinos comienzan vacíos. Guardar un destino no lo ejecuta ni habilita el monitoreo recurrente.",
   "removeTarget": "Marcar para eliminación",
@@ -157,14 +157,14 @@
   "configurationConflict": "La configuración cambió en otro lugar. Su borrador se conserva; compárelo con la revisión actual antes de volver a intentarlo.",
   "saveConfiguration": "Guardar anulaciones del sitio",
   "targetFields": {
-    "key": "Clave de destino estable",
+    "key": "Clave estable del destino",
     "hostname": "Nombre de host",
     "port": "Puerto",
     "path": "Ruta",
     "status": "Estado HTTP esperado",
     "expectedAddresses": "Direcciones DNS esperadas (separadas por comas)"
   },
-  "chooseSite": "Elegir un sitio",
+  "chooseSite": "Elija un sitio",
   "chooseSiteExplanation": "Seleccione un sitio autorizado para mantener su red y diagnósticos separados.",
   "siteNotInOrganization": "Este sitio no pertenece a la organización actual o no tiene acceso a él. Elija un sitio de la lista.",
   "reloadConfiguration": "Descartar borrador y volver a cargar la configuración actual",
@@ -173,13 +173,13 @@
     "off": {
       "title": "La topología de red está desactivada",
       "body": "Breeze puede crear un mapa en vivo de la red de este sitio a partir de datos de agentes y SNMP.",
-      "partnerNextStep": "Un administrador del partner puede activarla en Configuración → Módulos.",
-      "orgNextStep": "Pídale a su MSP que la active.",
+      "partnerNextStep": "Un administrador del socio puede activarla en Configuración → Módulos.",
+      "orgNextStep": "Pídale a su MSP que la habilite.",
       "openModules": "Abrir configuración de módulos"
     },
     "preparing": {
       "title": "Creando el mapa de topología",
-      "body": "Breeze está recopilando datos de red de este sitio. Normalmente termina pocos minutos después de activar la función."
+      "body": "Breeze está recopilando datos de red de este sitio. Normalmente termina pocos minutos después de habilitar la función."
     },
     "unavailable": {
       "title": "Topología no disponible",
@@ -259,7 +259,7 @@
     "moreEvidence": "Cargar más observaciones",
     "loadingDetail": "Cargando el detalle de la conexión…",
     "detailFailed": "No se pudo cargar el detalle de la conexión",
-    "viewOverview": "Ver la vista general de la red",
+    "viewOverview": "Ver el resumen de la red",
     "empty": "Todavía no se informaron conexiones físicas para este sitio."
   },
   "coveragePanel": {
@@ -276,8 +276,8 @@
       "physical_disabled": "La topología física está desactivada para esta organización.",
       "no_collector": "Ningún recolector informa conexiones físicas para este sitio.",
       "collection_pending": "Una recolección física todavía está en curso.",
-      "collection_not_received": "Una recolección autorizada no informó antes de su plazo.",
-      "collection_complete_empty": "Una recolección terminó pero no encontró vecinos. Esto no significa que todo el sitio esté cubierto.",
+      "collection_not_received": "Una recolección autorizada no informó antes de que venciera su plazo.",
+      "collection_complete_empty": "Una recolección se completó, pero no encontró vecinos. Esto no significa que todo el sitio esté cubierto.",
       "collection_unsupported": "Un dispositivo no admite un protocolo solicitado.",
       "collection_timeout": "Una recolección superó el tiempo de espera.",
       "collection_failed": "Una recolección falló.",
@@ -319,7 +319,7 @@
     "stepUp": {
       "heading": "Confirme que es usted",
       "intro": "Activar la medición recurrente requiere una verificación reciente de segundo factor para este cambio exacto.",
-      "code": "Código de autenticación",
+      "code": "Código del autenticador",
       "passkey": "Confirmará con su clave de acceso.",
       "noFactor": "Agregue una aplicación de autenticación o una clave de acceso a su cuenta antes de activar la medición recurrente.",
       "confirm": "Confirmar y activar",
@@ -375,7 +375,7 @@
       "direction": "La dirección es relativa a {{port}}."
     },
     "link": {
-      "heading": "Salud del enlace",
+      "heading": "Estado del enlace",
       "freshUntil": "Vigente hasta {{time}}",
       "notApplicable": "La medición de puertos no describe esta conexión",
       "endpoint": {
@@ -412,8 +412,8 @@
       "disableFailed": "No se pudo desactivar el monitoreo",
       "conflict": "Esta política cambió desde que la abrió. Vuelva a cargarla y revísela de nuevo.",
       "reload": "Volver a cargar",
-      "recipe": "Verificación",
-      "subject": "Sujeto",
+      "recipe": "Comprobación",
+      "subject": "Elemento",
       "subjects": {
         "reported_gateway": "Puerta de enlace reportada",
         "configured_dns": "DNS configurado",
@@ -429,35 +429,35 @@
       },
       "contexts": "Se seleccionan hasta dos contextos de enrutamiento al habilitarlo; más de eso requiere una elección explícita.",
       "interval": "Cada {{minutes}} min",
-      "thresholds": "Alertar después de {{failure}} fallos, borrar después de {{recovery}} éxitos",
+      "thresholds": "Alertar después de {{failure}} fallos, resolver después de {{recovery}} éxitos",
       "alertsOff": "Las alertas están desactivadas para esta política",
-      "volume": "Aproximadamente {{runs}} verificaciones por día por contexto",
+      "volume": "Aproximadamente {{runs}} comprobaciones por día por contexto",
       "reuse": "Un monitor existente equivalente puede vincularse después de habilitarlo; se reutiliza en lugar de sondearse dos veces.",
-      "next": "Próxima verificación {{time}}",
-      "last": "Última verificación {{time}}",
+      "next": "Próxima comprobación {{time}}",
+      "last": "Última comprobación {{time}}",
       "streak": "{{context}} ({{family}}): {{failures}} fallos, {{successes}} éxitos consecutivos",
       "activeAlert": "Alerta abierta",
       "readOnly": "Puede ver el monitoreo, pero no modificarlo.",
-      "intentRequired": "Activa esta política en la configuración del sitio antes de habilitar el monitoreo."
+      "intentRequired": "Active esta política en la configuración del sitio antes de habilitar el monitoreo."
     },
     "telemetry": {
       "heading": "Medición de puertos",
-      "intro": "Sondea los puertos seleccionados de este dispositivo mediante SNMP. Nada se mide hasta que lo active.",
+      "intro": "Consulta los puertos seleccionados de este dispositivo mediante SNMP. Nada se mide hasta que lo active.",
       "ports": "Puertos",
       "noPorts": "Puerto no identificado: todavía no se conocen puertos canónicos de este dispositivo.",
       "portTo": "Puerto hacia {{peer}}",
       "collector": "Recolector",
-      "chooseCollector": "Elegir un recolector",
-      "noCollector": "Ningún agente de este sitio puede sondear este dispositivo.",
+      "chooseCollector": "Elija un recolector",
+      "noCollector": "Ningún agente de este sitio puede consultar este dispositivo.",
       "credential": "Credenciales SNMP",
-      "chooseCredential": "Elegir un perfil de detección",
-      "noCredential": "Ningún perfil de detección habilitado en este sitio tiene credenciales SNMP.",
+      "chooseCredential": "Elija un perfil de descubrimiento",
+      "noCredential": "Ningún perfil de descubrimiento habilitado en este sitio tiene credenciales SNMP.",
       "interval": "Intervalo",
       "ttl": "Vence después de",
       "days": "{{count}} días",
       "preview": "Vista previa",
       "volume": "Aproximadamente {{samples}} muestras por día",
-      "mapping": "Sondeará {{count}} puertos desde {{collector}} usando {{profile}}",
+      "mapping": "Consultará {{count}} puertos desde {{collector}} usando {{profile}}",
       "enable": "Activar medición",
       "enabled": "Medición de puertos activada",
       "blocked": "La medición de puertos está bloqueada: {{reason}}",
@@ -515,20 +515,20 @@
         "not_suggested": "No se sugiere ninguna causa"
       },
       "partial": "Análisis parcial: {{reasons}}",
-      "omittedCount": "{{count}} elementos posiblemente afectados más sin mostrar",
+      "omittedCount": "{{count}} elementos más posiblemente afectados sin mostrar",
       "changed": "El mapa cambió desde que se cargó esta vista. Actualice para analizar el mapa actual.",
       "assumptions": "Suposiciones: {{items}}",
       "noAlerts": "Esto es solo una explicación. Nunca cambia, silencia ni cierra una alerta."
     },
     "changes": {
       "heading": "Cambios recientes",
-      "window": "Ventana",
+      "window": "Período",
       "windows": {
         "1h": "Última hora",
         "24h": "Últimas 24 horas"
       },
       "load": "Mostrar cambios recientes",
-      "empty": "No hay cambios en esta ventana.",
+      "empty": "No hay cambios en este período.",
       "more": "Cargar más",
       "expired": "Detalle vencido",
       "kinds": {
@@ -561,30 +561,30 @@
     "cancel": "Detener",
     "started": "Investigación de red iniciada",
     "startFailed": "No se pudo iniciar la investigación de red",
-    "intro": "Pide a la IA que explique esta selección a partir de la evidencia registrada. Solo lee; nada se ejecuta sin tu aprobación.",
+    "intro": "Pida a la IA que explique esta selección a partir de la evidencia registrada. Solo lee; nada se ejecuta sin su aprobación.",
     "phase": {
       "starting": "Iniciando la investigación…",
       "gathering_evidence": "Reuniendo evidencia…",
       "analyzing": "Analizando la evidencia…",
-      "validating": "Verificando las citas…",
-      "awaiting_approval": "Esperando tu decisión sobre una verificación propuesta…"
+      "validating": "Comprobando las citas…",
+      "awaiting_approval": "Esperando su decisión sobre una comprobación propuesta…"
     },
     "findings": "Hallazgos",
     "hypotheses": "Causas posibles",
     "hypothesisNote": "Sin verificar: una interpretación de la evidencia citada.",
     "missingData": "Datos faltantes",
-    "nextChecks": "Próximas verificaciones",
+    "nextChecks": "Próximas comprobaciones",
     "noEvidence": "La evidencia no respalda ningún hallazgo para esta selección.",
     "partial": "Respuesta parcial: se quitaron algunas afirmaciones o se marcaron como no verificadas.",
     "evidenceChanged": "Parte de la evidencia citada cambió o ya no está disponible, así que se quitaron las afirmaciones que dependían de ella.",
-    "historical": "Respuesta anterior para otra selección u otra revisión del mapa. Las verificaciones propuestas están desactivadas.",
+    "historical": "Respuesta anterior para otra selección u otra revisión del mapa. Las comprobaciones propuestas están deshabilitadas.",
     "fallback": "La evidencia, el estado y los diagnósticos de esta página siguen funcionando.",
     "errors": {
       "disabled": "Las explicaciones con IA están desactivadas para esta organización o sitio.",
       "notConfigured": "La IA no está configurada en este servidor. Un administrador debe agregar una clave de un proveedor de modelos.",
-      "limit": "Se alcanzó el límite de investigaciones con IA. Inténtalo más tarde.",
-      "scopeChanged": "La selección o su sitio cambió. Inicia una nueva explicación.",
-      "accessChanged": "Ya no tienes acceso a la topología de este sitio.",
+      "limit": "Se alcanzó el límite de investigaciones con IA. Inténtelo más tarde.",
+      "scopeChanged": "La selección o su sitio cambió. Inicie una nueva explicación.",
+      "accessChanged": "Ya no tiene acceso a la topología de este sitio.",
       "invalid": "No se pudo validar la explicación, así que no se muestra ninguna afirmación de la IA.",
       "generic": "La explicación con IA no está disponible en este momento."
     },
@@ -604,17 +604,17 @@
       }
     },
     "proposal": {
-      "heading": "Verificación propuesta",
-      "recipe": "Verificación",
+      "heading": "Comprobación propuesta",
+      "recipe": "Comprobación",
       "origin": "Desde",
       "expires": "La aprobación vence",
-      "readOnly": "No puedes ejecutar diagnósticos en este sitio, así que esta propuesta no se puede aprobar aquí.",
+      "readOnly": "No puede ejecutar diagnósticos en este sitio, así que esta propuesta no se puede aprobar aquí.",
       "historical": "Esta propuesta pertenece a una respuesta anterior y no se puede aprobar."
     },
     "run": {
-      "heading": "Verificación aprobada",
+      "heading": "Comprobación aprobada",
       "state": "Estado: {{state}}",
-      "loadFailed": "No se pudo cargar el estado de la verificación aprobada."
+      "loadFailed": "No se pudo cargar el estado de la comprobación aprobada."
     },
     "states": {
       "queued": "En cola",
@@ -647,9 +647,9 @@
         "unknown": "Estado del agente desconocido"
       },
       "scan": {
-        "online": "Respondió al último análisis de detección",
-        "offline": "No respondió al último análisis de detección",
-        "unknown": "Sin analizar"
+        "online": "Respondió al último escaneo de descubrimiento",
+        "offline": "No respondió al último escaneo de descubrimiento",
+        "unknown": "Sin escanear"
       }
     },
     "addressMatchNote": "Se ubicó aquí porque su dirección está en este rango. Pertenencia no verificada.",
@@ -778,7 +778,7 @@
         "ownGatewayMismatch": "Dentro del rango declarado de {{site}}, pero a través de otra puerta de enlace ({{gateway}})."
       },
       "ambiguousEntry": "Declarada para {{sites}}. Breeze no puede determinar de qué sitio se trata.",
-      "lastReported": "Último reporte: {{prefix}} mediante {{gateway}}, {{when}}",
+      "lastReported": "Informó por última vez {{prefix}} mediante {{gateway}}, {{when}}",
       "locationNotCurrent": "Ubicación no actual",
       "visitingBadge": "De visita",
       "visiting": "+{{count}} de visita",
@@ -800,7 +800,7 @@
         "evidenceNoPrefix": "Informó la red de {{site}} en {{days}} días entre {{from}} y {{to}}. No hubo observaciones de la red de {{assigned}} durante ese tiempo.",
         "move": "Mover a {{site}}",
         "keep": "Mantener en {{site}}",
-        "confirmMove": "Mover cambia qué políticas de configuración, ventanas de mantenimiento, enrutamiento de alertas e informes del sitio se aplican a {{device}}. Breeze no lo volverá a mover automáticamente.",
+        "confirmMove": "Al mover el dispositivo, cambia el sitio cuyas políticas de configuración, ventanas de mantenimiento, enrutamiento de alertas e informes se aplican a {{device}}. Breeze no lo devolverá automáticamente al sitio anterior.",
         "cancel": "Cancelar",
         "moved": "Se movió {{device}} a {{site}}.",
         "kept": "{{device}} se queda en {{site}}. Las sugerencias están desactivadas para este dispositivo.",
@@ -810,7 +810,7 @@
         "moveFailed": "No se pudo mover el dispositivo",
         "keepFailed": "No se pudo confirmar la asignación de sitio",
         "turnOnFailed": "No se pudieron volver a activar las sugerencias",
-        "siteChanged": "Otra persona movió este dispositivo \u2014 recarga para ver su sitio actual"
+        "siteChanged": "Otra persona movió este dispositivo — recargue para ver su sitio actual"
       }
     }
   }

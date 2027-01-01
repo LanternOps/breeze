@@ -97,7 +97,7 @@ describe('describeCron', () => {
 
   it.each([
     ['de-DE', 'Wöchentlich am Montag um 09:00', 'täglich 09:00', 'Monatlich auf 1 um 09:00'],
-    ['es-419', 'Semanalmente en Lunes en 09:00', 'todos los días a las 09:00', 'Mensualmente en 1 en 09:00'],
+    ['es-419', 'Semanalmente el Lunes a las 09:00', 'todos los días a las 09:00', 'Mensualmente el día 1 a las 09:00'],
     ['fr-CA', 'Hebdomadaire sur Lundi à 09:00', 'tous les jours à 09:00', 'Mensuellement sur 1 à 09:00'],
     ['fr-FR', 'Hebdomadaire sur Lundi à 09:00', 'tous les jours à 09:00', 'Mensuellement sur 1 à 09:00'],
     ['it-IT', 'Ogni settimana il giorno Lunedì alle 09:00', 'ogni giorno alle 09:00', 'Ogni mese il giorno 1 alle 09:00'],

@@ -233,7 +233,7 @@ const namespaceDuplicateBaselines = {
     // standard CMS loanword in es-419; the "openrouter"/"OpenRouter" example
     // values and the example base URL are literal placeholders, not wording.
     'admin.json': 33, // +2 the shared lists of the sending domains and of Wisp: "Partner" and "partners" are the same Spanish words; +4 trust queue: "Partner", "Plan", "No" and "Virtual" are the same Spanish words; +4 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
-    'ai.json': 8, // +3 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
+    'ai.json': 10, // +2 #14905: "Ticket"/"Tickets" are the words the Spanish pages use; // +3 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "manual"/"ticket"/
     // "chat" are identical cognates in es-419.
     'aiOperator.json': 3,
@@ -254,7 +254,7 @@ const namespaceDuplicateBaselines = {
     // +3 (backup page details): "SQL Server", "Hyper-V" (job kinds) are product names, "Incremental" is the Spanish word, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
     // +1 #14986: "Host" (the machine a Hyper-V VM is on) is the word this locale uses, too.
-    'backup.json': 47,
+    'backup.json': 51, // +4 #14905: "Bare metal", "Incremental", "Default Switch" (a Hyper-V name) and "{{count}} error" are spelled as in English
     // +3: contract-template format strings ("v{{number}} · {{status}}",
     // "v{{number}}", "{{name}} — v{{number}}") that are legitimately identical
     // to English in es-419.
@@ -277,7 +277,7 @@ const namespaceDuplicateBaselines = {
     // the symbol for hours in Spanish too.
     'billing.json': 48, // +1 W06: roleBucket "{{count}} {{role}}" is a pure-interpolation literal; +1 (#6648): quotes.editor.footer.counter "{{count}} / {{max}}" is pure interpolation; +2 (#7713, net +1 after 1 pre-existing slack): partnerBillingSettings.defaults.documentThemeClassic/Condensed are font family names ("Helvetica", "Barlow Condensed + DM Sans") — proper nouns, identical in every locale
     'callerVerification.json': 0,
-    'callerVerificationTech.json': 0,
+    'callerVerificationTech.json': 1, // +1 #14905: "No" is the Spanish word too
     // #5808 W01 (ticket checklists): card.progress "{{done}} / {{total}}" is pure
     // interpolation; source.manual "Manual" is an identical cognate in es-419.
     'checklists.json': 2,
@@ -292,7 +292,7 @@ const namespaceDuplicateBaselines = {
     // +1: nav.variables — "Variables" is the same word in Spanish.
     // +1: nav.software (left-nav reorg, #4202) — "Software" is the same word
     // in Spanish.
-    'common.json': 82, // +1: stateParts.objects.tickets "tickets" is the word the Spanish pages use; // +2 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names); // +2 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 W06: lists.separator ", " is punctuation // +1 LogSearch.categories.hardware: "Hardware" is the es-419 word too
+    'common.json': 89, // +7 #14905: "Script", "Ticket", "Endpoint", "Malware", "Ransomware", "Phishing" are the words of the trade, and "Google Cloud" is a product name; // +1: stateParts.objects.tickets "tickets" is the word the Spanish pages use; // +2 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names); // +2 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 W06: lists.separator ", " is punctuation // +1 LogSearch.categories.hardware: "Hardware" is the es-419 word too
     // +5 W09 (#4777, RMM custom-field import): rmmCustomFieldImport.sources
     // product names (Datto RMM / NinjaOne / ConnectWise Automate / N-central)
     // plus one of dateFormat.iso / mapping.fieldKeyPlaceholder — both literal
@@ -308,7 +308,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#8134 W1-D1): physicalPlacementCard.rack — "Rack" is the standard loanword in this locale.
     // +2 vendorUpdates.category (#11069): "BIOS" acronym; "Firmware" is the term this catalog uses everywhere, including this section's own sentences.
     'devices.json': 140, // +1 fleetPosture.categories: "MDM", "RMM", "SIEM", "Zero Trust / VPN" are the same terms in this locale; +2 assetCircuitCard (#8134 W1-D2): "WAN" acronym and "Interfaces" cognate
-    'discovery.json': 17,
+    'discovery.json': 18, // +1 #14905: "Firewall" is the word of the trade
     // errors namespace (Task 3 of #3859): seeded as English copies pending
     // native review, so all 9 codes are exact-English cognates for now.
     // +2 (Part of #3859, Wave E2a): AGENT_EXECUTION_FAILED and DEVICE_UNREACHABLE
@@ -327,7 +327,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 2, // #15690: the product name OneDrive and "No"
-    'factsSecurity.json': 22, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter) and "No"
+    'factsSecurity.json': 24, // +2 #14905: "Firewall" (column, field) is the word of the trade; // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter) and "No"
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in es-419.
     'fleetDesign.json': 2,
@@ -350,7 +350,7 @@ const namespaceDuplicateBaselines = {
     'networkAssets.json': 6, // "SNMP" and texts that are only variables
     // +1: updateRingList.badges.manual — "Manual" is spelled identically in
     // es-419.
-    'organizations.json': 4, // W01 #5075: cognate — "Tickets"
+    'organizations.json': 5, // +1 #14905: "Runbook" is the word of the trade; // W01 #5075: cognate — "Tickets"
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
     'pages.json': 15, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Webhooks (x2), OneDrive, Scripts, EDR, Roles, Variables, Tickets, and Ticket (singular). +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
@@ -376,7 +376,7 @@ const namespaceDuplicateBaselines = {
     // in es-419.
     'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
-    'security.json': 125, // +5 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +1 (#9606): page title "CIS Benchmarks" is the product term, identical to nav; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    'security.json': 128, // +3 #14905: "Firewall", "Malware", "Ransomware" are words of the trade; // +5 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +1 (#9606): page title "CIS Benchmarks" is the product term, identical to nav; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
     // First ceiling; W23 of #15677 lowers it to the real count.
     'deviceThreats.json': 6,
     'edrOverview.json': 6,
@@ -414,7 +414,7 @@ const namespaceDuplicateBaselines = {
     // +1: emailTemplates.variables.total — "Total" is spelled identically in es-419.
     // AI model registry W04 (#7602) aiModels.*: cognates/loanwords (Chat, Helper, Endpoint, Status, Anthropic names, interpolation-only labels) — reviewed.
     // +6 Plan & features (#9907): planAndFeatures.plans.{starter,community,pro,enterprise} are plan-tier product names, features.wisp.label is the Wisp product name, and noLimits is the em-dash placeholder — identical in every catalog.
-    'settings.json': 157, // +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +1 contactsCard.portal.column "Portal"; +ticketRouting loanwords (Portal/API/Normal/Status); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation); +2 permissionLabels.resources "Scripts", "Tickets", "Variables", "Webhooks" (identical words); +1 tenantVariablesPage.object "variables" (identical word)
+    'settings.json': 167, // +10 #14905: names of OIDC claims and scopes ("name", "email", "groups", "openid profile email"), input examples and product names must not be translated; // +2 W08b #11385 portalDirectory.sources.entra/google "Microsoft"/"Google" (product names); +1 contactsCard.portal.column "Portal"; +ticketRouting loanwords (Portal/API/Normal/Status); +W5 #11382 orgDomains: methodsShort DNS/Microsoft/Google (product names) + add.placeholder contoso.com (example domain); +1 #11398 aiModels.offering.tools.underpoweredSurface "{{surface}}: {{tools}}" (pure interpolation); +1 #12469 settingsSectionNav.withStatus "{{name}}, {{status}}" (pure interpolation); +2 permissionLabels.resources "Scripts", "Tickets", "Variables", "Webhooks" (identical words); +1 tenantVariablesPage.object "variables" (identical word)
     // +1: ticketTimeBilling.noAmount — the em-dash placeholder for a row with
     // no amount is locale-invariant punctuation, identical in every catalog.
     // +1: ticketWorkbench.invoice.missingRateEntry "{{description}} — {{hours}} h" is two
@@ -426,7 +426,7 @@ const namespaceDuplicateBaselines = {
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
     'tickets.json': 22, // W07: Breeze Assist and Portal (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
-    'toolSources.json': 1,
+    'toolSources.json': 3, // +2 #14905: "Slug" and "Endpoint" are words of the trade
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +1 (grouped overview): grouped.mac 'MAC' is an identical es-419 acronym.
     'topology.json': 2,

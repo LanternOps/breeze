@@ -4,8 +4,8 @@
     "description": "Un diseño creado por IA para la flota de esta organización: para qué sirve cada dispositivo, qué vigilar y qué cambió.",
     "orgLabel": "Organización",
     "selectOrgPlaceholder": "No hay organizaciones disponibles",
-    "siteLabel": "Sede (opcional)",
-    "allSites": "Todas las sedes",
+    "siteLabel": "Sitio (opcional)",
+    "allSites": "Todos los sitios",
     "startButton": "Iniciar un diseño de flota",
     "startError": "No se pudo iniciar la ejecución del diseño de flota.",
     "startSuccess": "Se inició la ejecución del diseño de flota.",
@@ -20,7 +20,7 @@
     "reviewApply": "Revisar y aplicar",
     "listColumns": {
       "generated": "Generado",
-      "functions": "Funciones",
+      "functions": "Finalidades",
       "watches": "Vigilancias",
       "rules": "Reglas",
       "applied": "Aplicado"
@@ -36,35 +36,35 @@
       "designRate": "Esta organización alcanzó su límite de ejecuciones de diseño de flota por ahora.",
       "duplicate": "Ya se había solicitado una ejecución de diseño de flota equivalente.",
       "generic": "La ejecución no se inició ({{reason}}).",
-      "noDesignerAgent": "Todavía no existe un agente Fleet Designer para el partner de esta organización."
+      "noDesignerAgent": "Todavía no existe un agente Diseñador de flota para el socio de esta organización."
     },
     "fileAsDocument": "Archivar como documento",
     "fileAsDocumentSuccess": "Diseño archivado en la biblioteca de documentos.",
     "fileAsDocumentError": "No se pudo archivar el diseño como documento.",
     "designerSetup": {
       "status": {
-        "missing": "Todavía no existe un agente Fleet Designer.",
-        "off": "El agente Fleet Designer está apagado.",
-        "disabled": "El agente Fleet Designer está deshabilitado.",
-        "killSwitchOff": "Los agentes de IA están apagados en toda la plataforma en este momento."
+        "missing": "Todavía no existe un agente Diseñador de flota.",
+        "off": "El agente Diseñador de flota está desactivado.",
+        "disabled": "El agente Diseñador de flota está deshabilitado.",
+        "killSwitchOff": "Los agentes de IA están desactivados en toda la plataforma en este momento."
       },
-      "enableHint": "Actívalo aquí. El diseñador solo lee tu flota y escribe un diseño; nunca cambia un dispositivo.",
-      "askPartnerAdmin": "Pide a un administrador del partner que active el agente Fleet Designer en Configuración → Agentes de IA.",
+      "enableHint": "Habilítelo aquí. El diseñador solo lee su flota y escribe un diseño; nunca cambia un dispositivo.",
+      "askPartnerAdmin": "Pida a un administrador del socio que habilite el agente Diseñador de flota en Configuración → Agentes de IA.",
       "killSwitchHint": "Es una configuración de la plataforma; nada en esta página puede cambiarla.",
-      "enableButton": "Activar Fleet Designer",
-      "enableSuccess": "Fleet Designer activado.",
-      "enableError": "No se pudo activar Fleet Designer.",
+      "enableButton": "Habilitar Diseñador de flota",
+      "enableSuccess": "Diseñador de flota habilitado.",
+      "enableError": "No se pudo habilitar el Diseñador de flota.",
       "errors": {
-        "partnerScopeRequired": "Solo un administrador del partner puede activar el agente Fleet Designer.",
-        "partnerAdminRequired": "Solo un administrador del partner puede activar el agente Fleet Designer.",
-        "killSwitchOff": "Los agentes de IA están apagados en toda la plataforma en este momento.",
-        "agentKindExists": "Ya existe un agente diseñador. Actualiza la página e inténtalo de nuevo.",
-        "actPrerequisitesNotMet": "El agente diseñador necesita un destinatario antes de poder ejecutarse. Agrega uno en Configuración → Agentes de IA.",
-        "invalidRecipients": "No se pudo establecer tu cuenta como destinatario del diseñador. Agrega uno en Configuración → Agentes de IA."
+        "partnerScopeRequired": "Solo un administrador del socio puede habilitar el agente Diseñador de flota.",
+        "partnerAdminRequired": "Solo un administrador del socio puede habilitar el agente Diseñador de flota.",
+        "killSwitchOff": "Los agentes de IA están desactivados en toda la plataforma en este momento.",
+        "agentKindExists": "Ya existe un agente diseñador. Actualice la página e inténtelo de nuevo.",
+        "actPrerequisitesNotMet": "El agente diseñador necesita un destinatario antes de poder ejecutarse. Agregue uno en Configuración → Agentes de IA.",
+        "invalidRecipients": "No se pudo establecer su cuenta como destinatario del diseñador. Agregue uno en Configuración → Agentes de IA."
       }
     },
     "evidenceTruncated": "Se acortó la evidencia: este diseño no vio toda la flota.",
-    "sitesLoadError": "No se pudieron cargar las sedes.",
+    "sitesLoadError": "No se pudieron cargar los sitios.",
     "runFailed": "La ejecución terminó sin un diseño de flota.",
     "openRun": "Abrir la ejecución",
     "openDesign": "Abrir este diseño",
@@ -117,7 +117,7 @@
     "creates": "Crea",
     "createsScripts": "Crea scripts",
     "scriptRenamed": "ya existe un script con este nombre — el nuevo obtendrá un sufijo numerado",
-    "scriptsNote": "Se crea en la biblioteca de scripts de esta organización, etiquetado como fleet-design. Nada se ejecuta hasta que alguien lo ejecute; revertir quita la etiqueta y conserva el script.",
+    "scriptsNote": "Se crean en la biblioteca de scripts de esta organización, etiquetados como fleet-design. Nada se ejecuta hasta que alguien lo ejecute; al revertir se quita la etiqueta y se conserva el script.",
     "watchCount_one": "{{count}} vigilancia",
     "watchCount_other": "{{count}} vigilancias",
     "ruleCount_one": "{{count}} regla",
@@ -141,7 +141,7 @@
     "partial": "Solo se aplicó una parte del diseño.",
     "stoppedAt": {
       "groups": "Se detuvo en los grupos de dispositivos: no se creó ni cambió ninguno, ni nada de lo que sigue.",
-      "policies": "Se detuvo en las políticas de supervisión: no se creó ni cambió ninguna, ni nada de lo que sigue.",
+      "policies": "Se detuvo en las políticas de monitoreo: no se creó ni cambió ninguna, ni nada de lo que sigue.",
       "scripts": "Se detuvo en los scripts: no se creó ninguno, ni nada de lo que sigue.",
       "roles": "Se detuvo en las correcciones de rol: no se hizo ninguna.",
       "other": "El resto no se pudo aplicar."
@@ -157,7 +157,7 @@
     "genericPreview": "No se pudo obtener la vista previa de este diseño de flota.",
     "genericApply": "No se pudo aplicar este diseño de flota.",
     "genericRollback": "No se pudo revertir este diseño de flota.",
-    "blocked": "Este diseño aún no se puede aplicar — resuelva los bloqueos e intente de nuevo.",
+    "blocked": "Este diseño aún no se puede aplicar — resuelva los bloqueos e inténtelo de nuevo.",
     "site_restricted": "Las cuentas restringidas a un sitio no pueden aplicar ni revertir un diseño de flota.",
     "no_designer_agent": "No hay ningún agente diseñador configurado para esta organización.",
     "not_found": "No se encontró este diseño de flota.",
@@ -166,7 +166,7 @@
   "reasons": {
     "notInDesign": "no forma parte de este diseño",
     "olderFormat": "está escrito en un formato anterior; cree un diseño nuevo para aplicarlo",
-    "functionNotSelected": "la función a la que pertenece no está seleccionada",
+    "functionNotSelected": "la finalidad a la que pertenece no está seleccionada",
     "retiredGone": "ya no está en su política",
     "partnerWide": "está en una política para todas las organizaciones, que su cuenta no puede cambiar",
     "sourceRetired": "usa un tipo de monitoreo anterior que ya no se puede cambiar desde aquí",
@@ -194,7 +194,7 @@
       "drift": "Desviación",
       "kind": "Tipo",
       "item": "Elemento",
-      "scope": "Función / política",
+      "scope": "Finalidad / política",
       "detail": "Detalle"
     },
     "kinds": {
@@ -205,12 +205,12 @@
     },
     "fields": {
       "enabled": "Habilitado",
-      "severity": "Severidad",
+      "severity": "Gravedad",
       "cooldownMinutes": "Enfriamiento (minutos)"
     },
     "values": {
-      "on": "Sí",
-      "off": "No"
+      "on": "Activado",
+      "off": "Desactivado"
     }
   },
   "evidence": {

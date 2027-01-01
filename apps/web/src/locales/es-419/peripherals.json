@@ -1,6 +1,6 @@
 {
   "peripheralPage": {
-    "title": "Control periférico",
+    "title": "Control de periféricos",
     "tabs": {
       "policies": "Políticas",
       "activity": "Registro de actividad"
@@ -17,24 +17,24 @@
       "mounted_read_only": "Solo lectura",
       "policy_override": "Anulación de política"
     },
-    "peripheralType": "tipo periférico",
+    "peripheralType": "Tipo de periférico",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
-    "vendor": "Proveedor",
-    "vendorExact": "Proveedor (nombre completo)",
+    "vendor": "Fabricante",
+    "vendorExact": "Fabricante (nombre completo)",
     "period": {
       "lastDay": "Se muestran las últimas 24 horas. Elija fechas para ver otros días.",
       "oneDay": "Se muestra solo ese día. Elija un primer día para ver más.",
       "order": "El primer día es posterior al último. Elija un primer día anterior.",
       "tooLong": "Se pueden mostrar como máximo {{days}} días a la vez. Elija un período más corto."
     },
-    "empty": "No se encontró actividad periférica.",
+    "empty": "No se encontró actividad de periféricos.",
     "sortNotHere": "Los eventos más recientes aparecen primero. Esta lista todavía no se puede ordenar de otra forma.",
     "filterNotHere": "Esta lista solo se puede filtrar por un tipo de evento, un tipo de periférico y un período a la vez.",
     "columns": {
-      "occurredAt": "Ocurrió en",
+      "occurredAt": "Ocurrió el",
       "product": "Producto",
       "serialNumber": "Número de serie",
       "device": "Dispositivo",
@@ -60,7 +60,7 @@
     },
     "classes": {
       "storage": "Almacenamiento",
-      "all_usb": "Todo USB",
+      "all_usb": "Todos los USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
@@ -68,20 +68,20 @@
       "allow": "Permitir",
       "block": "Bloquear",
       "read_only": "Solo lectura",
-      "alert": "Alerta"
+      "alert": "Alertar"
     },
     "switch": {
       "off": "Desactivar",
       "on": "Activar",
       "offNamed": "Desactivar {{name}}",
       "onNamed": "Activar {{name}}",
-      "offTitle": "¿Desactivar «{{name}}»?",
-      "onTitle": "¿Activar «{{name}}»?",
-      "offMessage": "La regla «{{deviceClass}}: {{action}}» deja de aplicarse en los dispositivos que cubre esta política. La política y sus excepciones se conservan, y puede activarla de nuevo.",
-      "onMessage": "La regla «{{deviceClass}}: {{action}}» vuelve a aplicarse en los dispositivos que cubre esta política.",
+      "offTitle": "¿Desactivar “{{name}}”?",
+      "onTitle": "¿Activar “{{name}}”?",
+      "offMessage": "La regla “{{deviceClass}}: {{action}}” deja de aplicarse en los dispositivos que cubre esta política. La política y sus excepciones se conservan, y puede activarla de nuevo.",
+      "onMessage": "La regla “{{deviceClass}}: {{action}}” vuelve a aplicarse en los dispositivos que cubre esta política.",
       "everyOrganization": "Esta política cubre dispositivos de todas las organizaciones.",
-      "offDone": "«{{name}}» está desactivada",
-      "onDone": "«{{name}}» está activada"
+      "offDone": "“{{name}}” está desactivada",
+      "onDone": "“{{name}}” está activada"
     },
     "createPolicy": "Crear política",
     "more": "Se muestran las primeras {{shown}} de {{total}} políticas. Los filtros abarcan todas; la búsqueda, solo estas.",
@@ -90,9 +90,9 @@
     "searchCut": "Buscar en las políticas que se muestran aquí",
     "filterNotHere": "Esta lista solo se puede filtrar por una clase de dispositivo, una acción y un estado a la vez.",
     "viewOnly": "Solo lectura. Su rol puede ver esta política, pero no modificarla.",
-    "partnerWideOnly": "«{{policy}}» se aplica a todas las organizaciones. Solo quien administra políticas para todas las organizaciones puede cambiarla.",
+    "partnerWideOnly": "“{{policy}}” se aplica a todas las organizaciones. Solo quien administra políticas para todas las organizaciones puede cambiarla.",
     "openFailed": "No se pudo abrir la política",
-    "empty": "No se encontraron políticas periféricas. Cree uno para comenzar.",
+    "empty": "No se encontraron políticas de periféricos. Cree una para comenzar.",
     "columns": {
       "exceptions": "Excepciones",
       "created": "Creado"
@@ -109,11 +109,11 @@
       "generic": "Se produjo un error"
     },
     "editTitle": "Editar política de periféricos",
-    "createTitle": "Crear política periférica",
+    "createTitle": "Crear política de periféricos",
     "scope": "Alcance",
     "allOrganizations": "Todas las organizaciones",
     "partnerWide": "(política en todo el socio)",
-    "thisOrganization": "Esta organización sólo",
+    "thisOrganization": "Solo esta organización",
     "appliesTo": "Se aplica a",
     "targets": {
       "organization": "Todos los dispositivos",
@@ -136,7 +136,7 @@
     "deviceClass": "Clase de dispositivo",
     "classes": {
       "storage": "Almacenamiento",
-      "all_usb": "Todo USB",
+      "all_usb": "Todos los USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
@@ -145,33 +145,33 @@
       "allow": "Permitir",
       "block": "Bloquear",
       "read_only": "Solo lectura",
-      "alert": "Alerta"
+      "alert": "Alertar"
     },
     "exceptions": "Excepciones",
     "addException": "Agregar excepción",
     "noExceptions": "No hay excepciones configuradas.",
     "exceptionNumber": "Excepción {{number}}",
     "removeException": "Quitar la excepción {{number}}",
-    "exceptionBlank": "La excepción {{number}} necesita un proveedor, un producto o un número de serie. Sin ellos no coincide con nada.",
+    "exceptionBlank": "La excepción {{number}} necesita un fabricante, un producto o un número de serie. Sin ellos no coincide con nada.",
     "fromEvent": {
       "filled": "La excepción {{number}} se completó con los datos del evento. Nada cambia hasta que guarde.",
       "allows": {
         "one": "Permite este periférico en todos los dispositivos que reciben esta política.",
         "vendorProduct": "Sin número de serie, permite todos los “{{product}}” de “{{vendor}}”, no solo este, en todos los dispositivos que reciben esta política.",
-        "product": "Sin proveedor ni número de serie, permite todos los “{{product}}”, no solo este, en todos los dispositivos que reciben esta política.",
+        "product": "Sin fabricante ni número de serie, permite todos los “{{product}}”, no solo este, en todos los dispositivos que reciben esta política.",
         "vendor": "Sin producto ni número de serie, permite todo lo de “{{vendor}}” en todos los dispositivos que reciben esta política."
       },
       "matches": "La excepción {{number}} permite el periférico del evento.",
       "noMatch": "Tal como están los campos ahora, ninguna excepción permite el periférico del evento.",
       "already": "La excepción {{number}} ya lo permite, por lo que no se agregó ninguna. Si sigue bloqueado, es posible que el dispositivo aún no tenga la política actual."
     },
-    "vendor": "Proveedor",
+    "vendor": "Fabricante",
     "product": "Producto",
     "serialNumber": "Número de serie",
     "allow": "Permitir:",
-    "reason": "Razón",
+    "reason": "Motivo",
     "expiresAt": "Vence (su hora local)",
-    "updatePolicy": "Política de actualización",
+    "updatePolicy": "Actualizar política",
     "createPolicy": "Crear política",
     "saved": {
       "created": "Política creada",

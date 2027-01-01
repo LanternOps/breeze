@@ -9,7 +9,7 @@
   },
   "steps": {
     "one": {
-      "title": "Escriba el código que le dio su técnico",
+      "title": "Ingrese el código que le dio su técnico",
       "body": "El código tiene 9 números y solo sirve durante unos minutos."
     },
     "two": {
@@ -22,7 +22,7 @@
     }
   },
   "code": {
-    "heading": "Escriba el código que le dieron",
+    "heading": "Ingrese el código que le dieron",
     "help": "La persona que le está ayudando le dictará un código de 9 números, por ejemplo 234-567-892. Los guiones no importan.",
     "label": "Código de soporte",
     "placeholder": "234-567-892",
@@ -37,12 +37,12 @@
   "checkFailed": {
     "title": "No se pudo verificar el código",
     "body": "Es posible que se haya cortado la conexión a internet. Revise su conexión e intente el código de nuevo.",
-    "retry": "Intentar de nuevo"
+    "retry": "Intentar otra vez"
   },
   "rateLimited": {
     "title": "Demasiados intentos",
     "body": "Ha intentado un código demasiadas veces. Espere un momento y vuelva a intentarlo.",
-    "retry": "Intentar de nuevo"
+    "retry": "Intentar otra vez"
   },
   "ready": {
     "title": "Su código es válido",
@@ -55,7 +55,7 @@
   },
   "download": {
     "windows": "Descargar para Windows",
-    "manualFallback": "Si la descarga pide un código, escriba: {{code}}",
+    "manualFallback": "Si la descarga pide un código, ingrese: {{code}}",
     "hintEdge": "Microsoft Edge puede avisar que el archivo no se descarga con frecuencia. Elija Conservar y luego Conservar de todos modos para terminar de guardarlo.",
     "hintChrome": "Google Chrome puede mostrar una advertencia sobre el archivo en la parte inferior de la ventana. Elija Conservar para terminar de guardarlo.",
     "hintGeneric": "Si su navegador pregunta si desea conservar el archivo, elija conservarlo.",

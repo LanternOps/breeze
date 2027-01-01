@@ -16,11 +16,11 @@
     "object": "tarea de IA",
     "back": "Volver a las tareas de IA",
     "agent": "Atendida por {{name}}",
-    "requestedBy": "Solicitado por",
+    "requestedBy": "Solicitada por",
     "wispFor": "Wisp para {{name}}",
     "target": {
-      "label": "Objetivo",
-      "none": "Sin dispositivo objetivo"
+      "label": "Destino",
+      "none": "Sin dispositivo de destino"
     },
     "origin": {
       "label": "Origen",
@@ -56,7 +56,7 @@
       "label": "Próxima acción",
       "approveInInbox": "Aprobar en Aprobaciones de acciones",
       "answerQuestion": "Responder una pregunta",
-      "waitingForDevice": "Esperando el dispositivo",
+      "waitingForDevice": "Esperando al dispositivo",
       "waitingForMaintenanceWindow": "Esperando la ventana de mantenimiento",
       "waitingForVerificationWindow": "Esperando la ventana de verificación",
       "waitingForExecution": "Esperando la ejecución",
@@ -92,15 +92,15 @@
     "dispatchState": {
       "reserved": "Reservada",
       "dispatched": "Enviada",
-      "dispatchFailed": "Error al enviar",
-      "cancelled": "Cancelado",
+      "dispatchFailed": "Falló el envío",
+      "cancelled": "Cancelada",
       "abandoned": "Abandonada"
     },
     "resultState": {
       "pending": "Pendiente",
-      "succeeded": "Exitosa",
+      "succeeded": "Correcta",
       "failed": "Fallida",
-      "unknown": "Desconocido",
+      "unknown": "Desconocida",
       "superseded": "Reemplazada"
     },
     "runs": {
@@ -109,7 +109,7 @@
       "numbered": "Ejecución {{number}}"
     },
     "notFound": {
-      "description": "Esta tarea no existe o no tienes acceso a ella."
+      "description": "Esta tarea no existe o no tiene acceso a ella."
     },
     "errors": {
       "load": "No se pudo cargar la tarea."
@@ -120,7 +120,7 @@
     "loading": "Cargando tareas de IA…",
     "loadFailed": "No se pudieron cargar las tareas de IA.",
     "empty": "No hay tareas de IA para este dispositivo.",
-    "emptyHint": "Los trabajadores de IA investigan y resuelven problemas en un dispositivo cuando inicias una tarea de IA desde una alerta. Las tareas de IA de este dispositivo aparecerán aquí.",
+    "emptyHint": "Los trabajadores de IA investigan y resuelven problemas en un dispositivo cuando inicia una tarea de IA desde una alerta. Las tareas de IA de este dispositivo aparecerán aquí.",
     "learnMore": "Más información sobre las tareas de IA"
   },
   "delegate": {
@@ -131,7 +131,7 @@
     "deviceLabel": "Dispositivo",
     "serviceNameLabel": "Nombre del servicio",
     "serviceNamePlaceholder": "p. ej. Spooler",
-    "serviceNameError": "Ingresa el nombre del servicio para iniciar esta tarea de IA.",
+    "serviceNameError": "Ingrese el nombre del servicio para iniciar esta tarea de IA.",
     "workflowLabel": "Receta",
     "workflowName": "Recuperación de servicio",
     "confirmLabel": "Iniciar",
@@ -144,7 +144,7 @@
     "googleAddMailDelegate": "Dar al heredero acceso al buzón de Gmail",
     "googleRemoveFromGroup": "Quitar de los grupos de Google",
     "googleRemoveLicense": "Quitar las licencias de Google Workspace",
-    "googleAccountWipeMobileDevice": "Quitar la cuenta de trabajo de los teléfonos registrados",
+    "googleAccountWipeMobileDevice": "Quitar la cuenta de trabajo de los teléfonos inscritos",
     "googleSignout": "Cerrar las sesiones de Google",
     "googleSuspendUser": "Suspender la cuenta de Google",
     "m365SetAutoReply": "Configurar la respuesta automática de Outlook",
@@ -176,7 +176,7 @@
     "allStates": "Todos los estados",
     "waitingAny": "En espera o no",
     "waitingPerson": "Esperando a una persona",
-    "search": "Buscar tareas por propósito u objetivo",
+    "search": "Buscar tareas por objetivo o destino",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más tareas.",
     "refreshFailed": "No se pudieron actualizar las tareas. La lista las muestra tal como estaban el {{time}}."
@@ -224,7 +224,7 @@
     },
     "start": {
       "offboard": "Dar de baja a una persona",
-      "notEnabled": "Esta receta no está habilitada en esta implementación.",
+      "notEnabled": "Esta receta no está habilitada en esta instalación.",
       "fromDeviceOrAlert": "Inicie esta receta desde un dispositivo o una alerta.",
       "openDevices": "Abrir dispositivos",
       "openAlerts": "Abrir alertas",
@@ -232,11 +232,11 @@
     },
     "recipe": {
       "identityOffboardingName": "Dar de baja a una persona",
-      "identityOffboardingSummary": "Confirme quién se va, encamine su correo y quite sus accesos en Microsoft 365 y Google Workspace en un orden seguro y con una sola aprobación. El trabajo manual se registra en el ticket.",
+      "identityOffboardingSummary": "Confirma quién se va, encamina su correo y quita sus accesos en Microsoft 365 y Google Workspace en un orden seguro y con una sola aprobación. El trabajo manual se registra en el ticket.",
       "serviceRecoveryName": "Restaurar un servicio detenido",
-      "serviceRecoverySummary": "Investigue un servicio de Windows detenido, reinícielo con aprobación y verifique que siga en ejecución.",
+      "serviceRecoverySummary": "Investiga un servicio de Windows detenido, lo reinicia con aprobación y verifica que siga en ejecución.",
       "identityOnboardingName": "Dar de alta a una persona",
-      "identityOnboardingSummary": "Cree la cuenta de Microsoft 365 de una persona nueva con una aprobación y luego asigne las licencias y los grupos que elija con una segunda. Las cuentas de Google Workspace se crean a mano desde un elemento de la lista de verificación. La contraseña temporal la revela una sola vez quien aprueba."
+      "identityOnboardingSummary": "Crea la cuenta de Microsoft 365 de una persona nueva con una aprobación y luego asigna las licencias y los grupos que usted elija con una segunda. Las cuentas de Google Workspace se crean a mano desde un elemento de la lista de verificación. La contraseña temporal la revela una sola vez quien aprueba."
     },
     "refreshFailed": "No se pudo actualizar la biblioteca de recetas; lo que se muestra puede estar desactualizado."
   },
@@ -269,7 +269,7 @@
     "autoReply": {
       "label": "Mensaje de respuesta automática",
       "defaultWithInheritor": "Gracias por su correo. {{person}} ya no forma parte de la empresa. Comuníquese con {{inheritor}} para obtener ayuda.",
-      "defaultNoInheritor": "Gracias por su correo. {{person}} ya no forma parte de la empresa y este buzón ya no se supervisa.",
+      "defaultNoInheritor": "Gracias por su correo. {{person}} ya no forma parte de la empresa y este buzón ya no se revisa.",
       "thePerson": "Esta persona"
     },
     "cutoff": {
@@ -279,7 +279,7 @@
     },
     "keepMailbox": {
       "label": "Conservar el buzón",
-      "help": "Breeze dejará la licencia de Microsoft 365 en su lugar y agregará un paso manual para convertir el buzón en compartido. Quitar primero la licencia iniciaría la cuenta regresiva de 30 días para la eliminación del buzón."
+      "help": "Breeze mantendrá asignada la licencia de Microsoft 365 y agregará un paso manual para convertir el buzón en compartido. Quitar primero la licencia iniciaría la cuenta regresiva de 30 días para la eliminación del buzón."
     },
     "effects": {
       "label": "Qué hacer",
@@ -296,7 +296,7 @@
       "revokeSessions": "Cerrar sesión en todas partes",
       "revokeSessionsHelp": "Finaliza las sesiones activas de la persona.",
       "wipeMobile": "Quitar la cuenta de trabajo de los teléfonos",
-      "wipeMobileHelp": "Quita la cuenta de trabajo de los teléfonos registrados. El dispositivo en sí no se borra.",
+      "wipeMobileHelp": "Quita la cuenta de trabajo de los teléfonos inscritos. El dispositivo en sí no se borra.",
       "disableAccount": "Bloquear el inicio de sesión",
       "disableAccountHelp": "Deshabilita la cuenta. Este paso va al final, después de encaminar el correo."
     },
@@ -375,7 +375,7 @@
       "modelAfterHelp": "La tarea lee los grupos y las licencias de esta persona y le pide que los confirme en su primer paso. Los grupos de administración y los dinámicos nunca se copian: la tarea los agrega como elementos de la lista de verificación.",
       "manager": "Superior directo (opcional)",
       "managerHelp": "Se registra en el contacto nuevo y se nombra en la entrega. Breeze nunca modifica las cuentas del superior.",
-      "managerPrefilled": "Completado desde el ticket: quien lo creó queda como superior directo, no como la persona nueva.",
+      "managerPrefilled": "Completado desde el ticket: su solicitante queda como superior directo, no como la persona nueva.",
       "nobody": "Nadie",
       "startAt": "Fecha de inicio (opcional)",
       "startNow": "Déjelo vacío para aprovisionar y entregar ahora",
@@ -459,7 +459,7 @@
         "running": "En ejecución",
         "waiting": "En espera",
         "succeeded": "Listo",
-        "failed": "Con error",
+        "failed": "Fallido",
         "skipped": "Omitido"
       }
     },
@@ -491,8 +491,8 @@
       "operation": {
         "none": "Sin iniciar / desconocido",
         "pending": "En curso",
-        "succeeded": "Completado correctamente",
-        "failed": "Con error",
+        "succeeded": "Correcto",
+        "failed": "Fallido",
         "unknown": "Resultado desconocido",
         "superseded": "Reemplazado"
       },
@@ -521,8 +521,8 @@
         "stepSettled": "Paso finalizado",
         "waitEntered": "En espera",
         "waitResolved": "Espera finalizada",
-        "targetAttached": "Destino asociado",
-        "targetDetached": "Destino desasociado",
+        "targetAttached": "Destino vinculado",
+        "targetDetached": "Destino desvinculado",
         "targetAccountFrozen": "Cuenta registrada",
         "operationReserved": "Cambio reservado",
         "operationSettled": "Cambio finalizado",

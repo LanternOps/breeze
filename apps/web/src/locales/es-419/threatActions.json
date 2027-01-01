@@ -1,19 +1,19 @@
 {
   "notForSource": "Breeze no puede hacer esto con los hallazgos de {{source}}",
-  "notForBreeze": "Esto no es posible con los hallazgos de los análisis de Breeze",
+  "notForBreeze": "Esto no es posible con los hallazgos de los escaneos de Breeze",
   "openInVendor": "Abrir en {{source}}",
   "noneLeft": "Esta acción ya no es posible para ninguna de estas amenazas",
   "send": {
     "failed": "La solicitud falló",
     "noAnswer": "No llegó ninguna respuesta",
     "unclear": "{{reason}}: es posible que la solicitud se haya enviado",
-    "notStarted": "No se pudo enviar la solicitud. Vuelve a intentarlo en un momento.",
+    "notStarted": "No se pudo enviar la solicitud. Vuelva a intentarlo en un momento.",
     "unmatched": "Breeze no encontró esta amenaza en la cuenta de SentinelOne conectada",
-    "changed": "Cambió después de la pregunta. Revísala de nuevo."
+    "changed": "Cambió después de la pregunta. Revísela de nuevo."
   },
   "held": {
-    "sent": "Ya se envió. Si nada cambia en el dispositivo, recarga la página para enviarlo de nuevo.",
-    "unclear": "No llegó una respuesta clara a esta solicitud, así que es posible que se haya enviado. Revisa el dispositivo y luego recarga la página para enviarla de nuevo."
+    "sent": "Ya se envió. Si nada cambia en el dispositivo, recargue la página para enviarlo de nuevo.",
+    "unclear": "No llegó una respuesta clara a esta solicitud, así que es posible que se haya enviado. Revise el dispositivo y luego recargue la página para enviarla de nuevo."
   },
   "result": {
     "sent_one": "{{action}}: solicitud enviada para {{count}} amenaza",

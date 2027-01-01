@@ -1,6 +1,6 @@
 {
   "title": "Amenazas",
-  "description": "Lo que encontraron los análisis de Breeze y sus productos de seguridad, en una sola lista.",
+  "description": "Lo que encontraron los escaneos de Breeze y sus productos de seguridad, en una sola lista.",
   "search": "Buscar amenazas por nombre, archivo o dispositivo",
   "columns": {
     "process": "Proceso",
@@ -25,7 +25,7 @@
     "open": "Abierta o en curso",
     "critical": "Críticas",
     "noIncident": "Sin incidente",
-    "allStates": "Todas las situaciones",
+    "allStates": "Todos los estados",
     "showAllStates": "Mostrar todas las situaciones",
     "organizationIs": "La organización es {{name}}",
     "oneOrganization": "Una organización",

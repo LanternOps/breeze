@@ -24,7 +24,7 @@
     "one_time": "Una sola vez"
   },
   "status": {
-    "on_track": "Al día",
+    "on_track": "En plazo",
     "due_soon": "Vence pronto",
     "late": "Atrasado",
     "missed": "Incumplido",
@@ -59,8 +59,8 @@
     "description": "Descripción",
     "contract": "Contrato",
     "noContract": "Sin vínculo a un contrato",
-    "contractsUnavailable": "No se pudieron cargar los contratos de esta organización. Recarga la página antes de guardar.",
-    "contractsCut": "Se muestran {{shown}} de {{total}} contratos. Para otro, agrega el entregable en la página de ese contrato.",
+    "contractsUnavailable": "No se pudieron cargar los contratos de esta organización. Recargue la página antes de guardar.",
+    "contractsCut": "Se muestran {{shown}} de {{total}} contratos. Para otro, agregue el entregable en la página de ese contrato.",
     "cadence": "Frecuencia",
     "anchorDueDate": "Primera fecha de vencimiento",
     "effectiveFrom": "Vigente desde",
@@ -81,7 +81,7 @@
     "autoEvidenceOwnReports": "Informes de esta organización",
     "autoEvidenceTarget": "Ejecuta “{{name}}”, que esta organización ya tiene.",
     "autoEvidenceTargetNew": "Esta organización todavía no tiene un informe de este tipo. Se crea al guardar.",
-    "autoEvidenceLoadFailed": "No se pudieron cargar los informes de esta organización. Aun así puedes elegir un tipo de informe.",
+    "autoEvidenceLoadFailed": "No se pudieron cargar los informes de esta organización. Aun así puede elegir un tipo de informe.",
     "owner": "Responsable",
     "ticketCategory": "Categoría del ticket",
     "portalVisible": "Mostrar en el portal del cliente",
@@ -90,7 +90,7 @@
     "instructionsHint": "Interno — nunca se muestra al cliente.",
     "checklistTemplate": "Plantilla de lista de verificación",
     "checklistTemplateNone": "Ninguna",
-    "checklistTemplateAllOrgs": "Todas las orgs",
+    "checklistTemplateAllOrgs": "Todas las org.",
     "checklistTemplateManage": "Administrar plantillas de lista de verificación"
   },
   "drawer": {
@@ -102,7 +102,7 @@
     "evidence": "Evidencia",
     "noEvidence": "Sin evidencia adjunta",
     "late": "Atrasada",
-    "awaitingEvidenceHint": "Ticket resuelto: adjunta evidencia para completar",
+    "awaitingEvidenceHint": "Ticket resuelto: adjunte evidencia para completar",
     "rescheduledFrom": "Reprogramada desde {{date}}",
     "deliveryNote": "Nota de entrega",
     "waivedReason": "Motivo de la exoneración",
@@ -115,14 +115,14 @@
     "showChecklist": "Mostrar lista de verificación",
     "hideChecklist": "Ocultar lista de verificación",
     "linkDocument": "Vincular documento existente",
-    "linkDocumentSelect": "Elige un documento para vincular como evidencia",
+    "linkDocumentSelect": "Elija un documento para vincular como evidencia",
     "linkDocumentLoading": "Cargando documentos…",
-    "linkDocumentPlaceholder": "Elige un documento…",
+    "linkDocumentPlaceholder": "Elija un documento…",
     "linkDocumentEmpty": "Aún no hay documentos en la biblioteca de esta organización.",
     "linkAgreement": "Vincular acuerdo firmado",
-    "linkAgreementSelect": "Elige un acuerdo firmado para vincularlo como evidencia",
+    "linkAgreementSelect": "Elija un acuerdo firmado para vincularlo como evidencia",
     "linkAgreementLoading": "Cargando acuerdos firmados…",
-    "linkAgreementPlaceholder": "Elige un acuerdo firmado…",
+    "linkAgreementPlaceholder": "Elija un acuerdo firmado…",
     "linkAgreementEmpty": "Aún no hay acuerdos firmados para esta organización.",
     "link": "Vincular"
   },
@@ -152,7 +152,7 @@
     "linkFailed": "No se pudo vincular el documento.",
     "libraryLoadFailed": "No se pudo cargar la biblioteca de documentos.",
     "agreementsLoadFailed": "No se pudieron cargar los acuerdos firmados.",
-    "agreementsForbidden": "No tienes permiso para ver los acuerdos firmados."
+    "agreementsForbidden": "No tiene permiso para ver los acuerdos firmados."
   },
   "confirm": {
     "deactivate": "¿Desactivar {{name}}? Las ocurrencias abiertas se cerrarán y no se programarán nuevas.",
@@ -203,9 +203,9 @@
   },
   "templates": {
     "pageTitle": "Plantillas de entregables",
-    "pageDescription": "Defina un nivel de servicio una vez y aplíquelo a cualquier cliente. Los conjuntos de todo el partner están disponibles para cada organización que administra.",
+    "pageDescription": "Defina un nivel de servicio una vez y aplíquelo a cualquier cliente. Los conjuntos de todo el socio están disponibles para cada organización que administra.",
     "empty": "Aún no hay conjuntos de plantillas. Cree uno para definir un nivel de servicio reutilizable para sus clientes.",
-    "allOrganizations": "Todas las orgs",
+    "allOrganizations": "Todas las org.",
     "actions": {
       "newSet": "Nuevo conjunto de plantillas",
       "addItem": "Agregar entregable",
@@ -217,13 +217,13 @@
       "cancel": "Cancelar"
     },
     "deleteSet": {
-      "title": "¿Eliminar «{{name}}»?",
+      "title": "¿Eliminar “{{name}}”?",
       "message_one": "Se eliminan el conjunto de plantillas y su {{count}} entregable. Los entregables que las organizaciones ya tienen no cambian.",
       "message_other": "Se eliminan el conjunto de plantillas y sus {{count}} entregables. Los entregables que las organizaciones ya tienen no cambian."
     },
     "removeItem": {
-      "title": "¿Quitar «{{name}}»?",
-      "message": "Se quita del conjunto de plantillas «{{set}}» con su configuración e instrucciones. Los entregables que las organizaciones ya tienen no cambian.",
+      "title": "¿Quitar “{{name}}”?",
+      "message": "Se quita del conjunto de plantillas “{{set}}” con su configuración e instrucciones. Los entregables que las organizaciones ya tienen no cambian.",
       "confirm": "Quitar entregable"
     },
     "form": {
@@ -233,12 +233,12 @@
       "cadence": "Frecuencia",
       "leadDays": "Abrir este número de días antes del vencimiento",
       "graceDays": "Marcar como incumplido este número de días después del vencimiento",
-      "completionMode": "Finalización",
+      "completionMode": "Cierre",
       "autoEvidenceReportType": "Tipo de informe de evidencia"
     },
     "ownerScope": {
       "legend": "¿Para quién es este conjunto?",
-      "allOrganizations": "Todas las organizaciones (todo el partner)",
+      "allOrganizations": "Todas las organizaciones (en todo el socio)",
       "thisOrganizationOnly": "Solo esta organización"
     },
     "apply": {
@@ -263,8 +263,8 @@
       "collision": "Estos entregables ya existen en el destino: {{names}}",
       "duplicateSetName": "Ya existe un conjunto de plantillas con este nombre.",
       "duplicateItemName": "Ya existe un elemento con este nombre en el conjunto.",
-      "daysRange": "Ingresa un número entero de días de 0 a 365.",
-      "partnerWideDenied": "Administrar plantillas de todo el partner requiere acceso completo a la organización del partner.",
+      "daysRange": "Ingrese un número entero de días de 0 a 365.",
+      "partnerWideDenied": "Administrar plantillas de todo el socio requiere acceso completo a la organización del socio.",
       "loadFailed": "No se pudieron cargar los conjuntos de plantillas.",
       "saveFailed": "No se pudo guardar el conjunto de plantillas.",
       "deleteFailed": "No se pudo eliminar el conjunto de plantillas.",
@@ -276,7 +276,7 @@
       "setSaved": "Conjunto de plantillas guardado",
       "setDeleted": "Conjunto de plantillas eliminado",
       "itemSaved": "Entregable guardado",
-      "itemDeleted": "Entregable eliminado",
+      "itemDeleted": "Entregable quitado",
       "applied": "Conjunto de plantillas aplicado"
     }
   },

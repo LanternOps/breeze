@@ -629,7 +629,7 @@
     "failedToQueueKeyRotation": "No se pudo poner en cola la rotación de claves",
     "failedToRevealRecoveryKey": "No se pudo revelar la clave de recuperación",
     "filevault": "FileVault",
-    "filevaultKeysCanOnlyBeCapturedBy": "Las claves de FileVault solo se pueden capturar rotándolas; utilice \"Rotar clave\" con las credenciales de un usuario de FileVault.",
+    "filevaultKeysCanOnlyBeCapturedBy": " Las claves de FileVault solo se pueden capturar rotándolas; utilice \"Rotar clave\" con las credenciales de un usuario de FileVault.",
     "filevaultUsername": "Nombre de usuario de FileVault",
     "keyCollectionQueued": "Recopilación de claves en cola",
     "keyRotationQueuedTheNewKeyWill": "Rotación de claves en cola: la nueva clave se guardará en custodia cuando el agente la complete",
@@ -640,7 +640,7 @@
     "or": "— o —",
     "password": "Contraseña",
     "recentAccess": "Acceso reciente",
-    "recoveryKeyEscrowIsNotSupportedOn": "La custodia de claves de recuperación no es compatible con Linux.",
+    "recoveryKeyEscrowIsNotSupportedOn": " La custodia de claves de recuperación no es compatible con Linux.",
     "recoveryKeys": "Claves de recuperación",
     "reveal": "Revelar",
     "rotate": "Rotar",
@@ -716,7 +716,7 @@
     "firewallStatus": "Estado del firewall",
     "goToDevices": "Ir a dispositivos",
     "high": "Alta",
-    "highRisk": "Alto riesgo",
+    "highRisk": "Riesgo alto",
     "low": "Baja",
     "medium": "Media",
     "moreDevices": "+{{count}} más",
@@ -898,7 +898,7 @@
     "deviceIs": "El dispositivo es {{name}}",
     "refused": {
       "nested": "Las condiciones sobre amenazas solo se pueden unir con Y, fuera de un grupo",
-      "twice": "La lista acepta una sola condición para este campo",
+      "twice": "La lista admite una sola condición en este campo",
       "notHere": "Las listas de amenazas no se pueden filtrar por esto",
       "days": "El primer día es posterior al último"
     }
@@ -1436,7 +1436,7 @@
         "codeRequired": "Ingrese el código de su aplicación de autenticación para aprobar esta solicitud crítica.",
         "passwordRequired": "Ingrese la contraseña de su cuenta para aprobar esta solicitud crítica.",
         "invalid": "Esa contraseña o ese código no se aceptó. Verifíquelo e inténtelo de nuevo.",
-        "required": "Esta es una solicitud crítica. Vuelva a ingresar su contraseña (o el código de autenticación) y apruebe de nuevo.",
+        "required": "Esta es una solicitud crítica. Vuelva a ingresar su contraseña (o el código del autenticador) y apruebe de nuevo.",
         "assertionFailed": "La verificación de su dispositivo de aprobación no fue aceptada. Inténtelo de nuevo."
       }
     }
@@ -2141,7 +2141,7 @@
     }
   },
   "dnsSecurityDnsSecurityPage": {
-    "title": "Seguridad DNS",
+    "title": "Seguridad de DNS",
     "description": "Integraciones de filtrado DNS, políticas de listas de bloqueo y de permitidos, y eventos de amenazas en Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole y AdGuard Home.",
     "tabs": {
       "overview": "Resumen",

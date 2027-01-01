@@ -333,7 +333,7 @@
     "actions": {
       "chooseDevices": "Elegir dispositivos para parchear",
       "review": "Revisar",
-      "unapprove": "Anular aprobación",
+      "unapprove": "Quitar aprobación",
       "details": "Detalles",
       "approveCount": "Aprobar {{count}}",
       "declineCount": "Rechazar {{count}}",
@@ -877,7 +877,7 @@
     "empty": "Ningún dispositivo coincide con este filtro.",
     "state": {
       "upToDate": "Al día",
-      "overdue": "Vencido",
+      "overdue": "Atrasado",
       "failing": "Con fallas",
       "notSupported": "No compatible",
       "notManaged": "No administrado",

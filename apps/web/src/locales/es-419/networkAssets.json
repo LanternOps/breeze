@@ -44,10 +44,10 @@
     "unverified": "Sin verificar",
     "sources": {
       "network_check": "comprobación de red",
-      "probe": "comprobar ahora",
-      "scan": "exploración",
+      "probe": "comprobación manual",
+      "scan": "escaneo",
       "unifi": "controlador UniFi",
-      "snmp": "sondeo SNMP"
+      "snmp": "consulta SNMP"
     }
   },
   "approval": {
@@ -74,7 +74,7 @@
     "category": "Activos de red",
     "network": "Red",
     "noAddress": "Sin dirección",
-    "outside": "Fuera de las redes exploradas",
+    "outside": "Fuera de las redes escaneadas",
     "linked": "Vinculado a un dispositivo",
     "unknownProfile": "Perfil desconocido",
     "networkOfOrg": "{{range}}, {{organization}}",
@@ -119,7 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Elija una organización para ver esta pestaña",
     "chooseOrgToAdd": "Elija una organización para agregar un activo de red",
-    "chooseOrgToScan": "Elija una organización para iniciar una exploración",
+    "chooseOrgToScan": "Elija una organización para iniciar un escaneo",
     "chooseOrgForUse": "Elija una organización para verlo",
     "useUnknown": "Elija una organización para ver quién usa esta plantilla antes de eliminarla",
     "monitored": "Monitoreados",

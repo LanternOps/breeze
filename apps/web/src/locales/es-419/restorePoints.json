@@ -13,8 +13,8 @@
     "busy": "Omitido — el servicio de instantáneas de volumen estaba en uso",
     "insufficientPrivileges": "Omitido — privilegios insuficientes",
     "verificationFailed": "No se pudo verificar",
-    "failed": "Error — {{message}}",
-    "failedNoMessage": "Error",
+    "failed": "Fallido — {{message}}",
+    "failedNoMessage": "Fallido",
     "interrupted": "Desconocido — el agente se detuvo antes de poder informar sobre este punto de restauración",
     "unknown": "Esta versión de la consola no reconoce el resultado"
   },
@@ -30,7 +30,7 @@
     "loadMoreError": "No se pudieron cargar más entradas.",
     "columns": {
       "requested": "Solicitado",
-      "trigger": "Activado por",
+      "trigger": "Desencadenado por",
       "outcome": "Resultado"
     },
     "trigger": {

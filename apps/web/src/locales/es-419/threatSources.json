@@ -1,6 +1,6 @@
 {
   "lookedAt": "Fuentes",
-  "breezeScans": "Análisis de Breeze",
+  "breezeScans": "Escaneos de Breeze",
   "stale": "Breeze leyó {{source}} por última vez el {{when}}. Pueden faltar amenazas más recientes.",
   "neverRead": "Breeze todavía no leyó {{source}}. Pueden faltar sus amenazas.",
   "disconnected": "{{source}} está desconectado.",

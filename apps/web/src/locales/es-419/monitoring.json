@@ -315,7 +315,7 @@
     "software_presence": "Presencia de software",
     "backup_continuity": "Continuidad de las copias de seguridad",
     "script": "Verificación de script",
-    "network_check": "Verificación de red",
+    "network_check": "Comprobación de red",
     "hardware_health": "Estado del hardware",
     "time_sync": "Sincronización de hora",
     "container_image_currency": "Actualización de imágenes de contenedor",
@@ -342,14 +342,14 @@
     "direction": "Dirección",
     "errorType": "Dirección del error",
     "interfaceName": "Interfaz (opcional)",
-    "check": "Verificación",
+    "check": "Comprobación",
     "staleAfterDays": "Desactualizado después de (días)",
     "minThreatCount": "Cantidad mínima de amenazas",
     "softwareName": "Nombre del software",
     "vendor": "Proveedor (opcional)",
     "presence": "Presencia",
     "version": "Versión",
-    "backupCheck": "Verificación",
+    "backupCheck": "Comprobación",
     "maxAgeHours": "Antigüedad máxima (horas)",
     "failureCount": "Cantidad de fallos",
     "script": "Script a ejecutar",
@@ -440,8 +440,8 @@
   "checkTypes": {
     "icmp_ping": "Ping ICMP",
     "tcp_port": "Puerto TCP",
-    "http_check": "Verificación HTTP",
-    "dns_check": "Verificación DNS"
+    "http_check": "Comprobación HTTP",
+    "dns_check": "Comprobación DNS"
   },
   "deploy": {
     "title": "Adjuntar a una política de configuración",
@@ -918,7 +918,7 @@
       "noAgent": "Ningún agente puede alcanzarla",
       "noTemplate": "Sin plantilla SNMP",
       "assetMoved": "La impresora se movió",
-      "neverPolled": "Aún no se ha sondeado"
+      "neverPolled": "Aún no se ha consultado"
     },
     "supply": {
       "ok": "Queda algo",

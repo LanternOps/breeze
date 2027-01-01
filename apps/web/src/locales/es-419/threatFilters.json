@@ -7,12 +7,12 @@
   },
   "statuses": {
     "detected": "Detectada",
-    "failed": "Con error",
+    "failed": "Fallida",
     "closed": "Cerrada"
   },
   "fields": {
     "threat": "Amenaza",
-    "state": "Situación",
+    "state": "Estado",
     "status": "Estado en la fuente",
     "severity": "Gravedad",
     "source": "Fuente",
@@ -36,7 +36,7 @@
   },
   "refused": {
     "nested": "Las condiciones sobre amenazas solo se pueden unir con Y, fuera de un grupo",
-    "twice": "La lista acepta una sola condición para este campo",
+    "twice": "La lista admite una sola condición en este campo",
     "notHere": "Las amenazas no se pueden filtrar por esto",
     "days": "El primer día es posterior al último",
     "category": "Solo Breeze tiene estas categorías. Elija Breeze como única fuente.",

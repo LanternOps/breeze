@@ -3,16 +3,16 @@
     "title": "Acceso remoto",
     "subtitle": "Inicie herramientas remotas para dispositivos en línea.",
     "terminal": {
-      "title": "Terminal de inicio",
+      "title": "Iniciar terminal",
       "description": "Seleccione un dispositivo para conectarse"
     },
     "files": {
       "title": "Transferencia de archivos",
-      "description": "Transferir archivos hacia/desde dispositivos"
+      "description": "Transfiera archivos hacia/desde dispositivos"
     },
     "sessions": {
       "title": "Historial de sesiones",
-      "description": "Ver sesiones pasadas"
+      "description": "Vea sesiones anteriores"
     },
     "quickSupport": {
       "title": "Soporte rápido",
@@ -31,7 +31,7 @@
     "dismiss": "Descartar",
     "downloadFor": "Descargar para {{platform}}",
     "ending": {
-      "description": "La sesión anterior todavía se está cerrando en el dispositivo. Espera un momento y vuelve a intentarlo.",
+      "description": "La sesión anterior todavía se está cerrando en el dispositivo. Espere un momento y vuelva a intentarlo.",
       "title": "La sesión aún se está cerrando"
     },
     "errors": {
@@ -42,40 +42,40 @@
       "createDesktopCode": "No se pudo crear el código de conexión al escritorio",
       "createDesktopSession": "No se pudo crear la sesión de escritorio",
       "createVncTunnel": "No se pudo crear el túnel VNC",
-      "deviceChanged": "Falló el inicio remoto: el registro del dispositivo cambió. Actualiza e inténtalo de nuevo.",
+      "deviceChanged": "Falló el inicio remoto: el registro del dispositivo cambió. Actualice e inténtelo de nuevo.",
       "http": "Error en el inicio remoto (HTTP {{status}})",
       "invalidDesktopCode": "Respuesta inválida del código de conexión al escritorio",
       "issueVncCode": "No se pudo emitir el código de conexión VNC",
-      "securityCheckToast": "Inicio remoto no disponible: falló la verificación de seguridad. Comunícate con tu administrador.",
+      "securityCheckToast": "Inicio remoto no disponible: falló la verificación de seguridad. Comuníquese con su administrador.",
       "securityPolicy": "Inicio remoto bloqueado por la política de seguridad",
-      "server": "Falló el inicio remoto: error del servidor. Comunícate con tu administrador.",
+      "server": "Falló el inicio remoto: error del servidor. Comuníquese con su administrador.",
       "vncTunnelFailed": "El túnel VNC no se pudo abrir",
-      "providerUnavailable": "Esa herramienta remota ya no está disponible para este dispositivo. Actualiza la página e inténtalo de nuevo."
+      "providerUnavailable": "Esa herramienta remota ya no está disponible para este dispositivo. Actualice la página e inténtelo de nuevo."
     },
     "fallback": {
       "openInBrowser": "Abrir en el navegador",
       "linuxLimitation": "El visor para Linux todavía no puede abrir un escritorio remoto en un dispositivo cuyo agente se ejecuta como servicio, lo que incluye todos los dispositivos con Windows.",
-      "linuxFirstRun": "En Linux, haz que el archivo descargado sea ejecutable (chmod +x) y ábrelo una vez. Eso registra el visor y, a partir de entonces, las sesiones se abren automáticamente.",
-      "linuxFuse": "Si se cierra sin abrir ninguna ventana, necesita FUSE 2: instala libfuse2t64 (Debian 13 / Ubuntu 24.04+) o libfuse2 en versiones anteriores, o ejecútalo con --appimage-extract-and-run.",
+      "linuxFirstRun": "En Linux, haga que el archivo descargado sea ejecutable (chmod +x) y ábralo una vez. Eso registra el visor y, a partir de entonces, las sesiones se abren automáticamente.",
+      "linuxFuse": "Si se cierra sin abrir ninguna ventana, necesita FUSE 2: instale libfuse2t64 (Debian 13 / Ubuntu 24.04+) o libfuse2 en versiones anteriores, o ejecútelo con --appimage-extract-and-run.",
       "title": "¿No se abrió el visor?",
-      "viewerDescription": "Si el visor se abrió, puedes descartar esto. Si no, descárgalo abajo.",
-      "vncDescription": "Abre la sesión VNC en tu navegador."
+      "viewerDescription": "Si el visor se abrió, puede descartar esto. Si no, descárguelo abajo.",
+      "vncDescription": "En su lugar, abra la sesión VNC en su navegador."
     },
     "launcherSkip": {
-      "configError": "No se pudo resolver la herramienta remota configurada por el partner (error de configuración). Se usará el escritorio remoto integrado.",
-      "emptyUrlTemplate": "La herramienta remota configurada por el partner no tiene una plantilla de URL definida. Se usará el escritorio remoto integrado.",
-      "missingIdentifier": "A este dispositivo le falta el identificador por dispositivo que necesita la herramienta remota configurada por el socio (por ejemplo, el par RustDesk ID). Recurrir al escritorio remoto integrado. Configure el identificador en la pestaña Detalles del dispositivo → Campos personalizados.",
-      "providerDisabled": "La herramienta remota configurada por el socio para este dispositivo está actualmente deshabilitada. Recurrir al escritorio remoto integrado."
+      "configError": "No se pudo resolver la herramienta remota configurada por el socio (error de configuración). Se usará el escritorio remoto integrado.",
+      "emptyUrlTemplate": "La herramienta remota configurada por el socio no tiene una plantilla de URL definida. Se usará el escritorio remoto integrado.",
+      "missingIdentifier": "A este dispositivo le falta el identificador por dispositivo que necesita la herramienta remota configurada por el socio (por ejemplo, el ID de par de RustDesk). Se usará el escritorio remoto integrado. Configure el identificador en la pestaña Detalles del dispositivo → Campos personalizados.",
+      "providerDisabled": "La herramienta remota configurada por el socio para este dispositivo está deshabilitada actualmente. Se usará el escritorio remoto integrado."
     },
     "launching": "Iniciando...",
-    "launchingViewer": "Lanzando visor...",
+    "launchingViewer": "Iniciando visor...",
     "loginWindow": {
-      "connectVnc": "Conectar con VNC Relay",
+      "connectVnc": "Conectar con el relé VNC",
       "description": "macOS bloquea la entrada remota de teclado y mouse en la ventana de inicio de sesión, por lo que no se inició Escritorio remoto.",
-      "enableVncRelay": "Habilite VNC Relay en la política de configuración de este dispositivo para iniciar sesión en la pantalla de inicio de sesión, o vuelva a conectarse después de que un usuario inicie sesión.",
+      "enableVncRelay": "Habilite el relé VNC en la política de configuración de este dispositivo para iniciar sesión en la pantalla de inicio de sesión, o vuelva a conectarse después de que un usuario inicie sesión.",
       "title": "Esta Mac está en la ventana de inicio de sesión",
       "unavailableTitle": "Escritorio remoto no disponible",
-      "useVncRelay": "Use VNC Relay para iniciar sesión en la pantalla de inicio de sesión."
+      "useVncRelay": "Use el relé VNC para iniciar sesión en la pantalla de inicio de sesión."
     },
     "openInBrowser": "Abrir en el navegador",
     "policyDisabled": "El escritorio remoto está deshabilitado por la política",
@@ -96,20 +96,20 @@
       }
     },
     "startFailed": {
-      "description": "El agente no pudo iniciar la sesión. Inténtalo de nuevo o revisa los registros de diagnóstico del dispositivo.",
+      "description": "El agente no pudo iniciar la sesión. Inténtelo de nuevo o revise los registros de diagnóstico del dispositivo.",
       "title": "No se pudo iniciar Escritorio remoto"
     },
     "unavailable": {
       "default": "El escritorio no está disponible en este dispositivo",
       "headless": "Este dispositivo no tiene pantalla: el escritorio remoto no está disponible",
-      "helperNotConnected": "El asistente de escritorio macOS aún no está conectado. Habilite el relé VNC para conectarse a través de macOS Screen Sharing.",
+      "helperNotConnected": "El asistente de escritorio de macOS aún no está conectado. Habilite el relé VNC para conectarse mediante Compartir pantalla de macOS.",
       "manualInstall": "El escritorio con ventana de inicio de sesión solo es compatible con instalaciones administradas",
       "missingEntitlement": "El escritorio de la ventana de inicio de sesión está bloqueado hasta que se apruebe el derecho de Apple requerido",
-      "missingPermission": "Todavía faltan los permisos macOS necesarios para el acceso al escritorio desatendido",
+      "missingPermission": "Todavía faltan los permisos de macOS necesarios para el acceso desatendido al escritorio",
       "noDisplaySession": "No hay una sesión gráfica activa — inicie primero una sesión de escritorio en la consola del dispositivo",
-      "remoteAccessPermission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador que lo agregue a tu rol.",
-      "unsupportedOs": "macOS bloquea la entrada remota de teclado y mouse en la ventana de inicio de sesión, por lo que Escritorio remoto no puede controlar esta Mac allí. Habilite VNC Relay en la política de configuración del dispositivo para conectarse en la pantalla de inicio de sesión.",
-      "virtualDisplay": "No hay ninguna pantalla capturable disponible para esta Mac. Habilite el relé VNC para conectarse a través de macOS Screen Sharing.",
+      "remoteAccessPermission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que su rol no incluye. Pida a un administrador que lo agregue a su rol.",
+      "unsupportedOs": "macOS bloquea la entrada remota de teclado y mouse en la ventana de inicio de sesión, por lo que Escritorio remoto no puede controlar esta Mac allí. Habilite el relé VNC en la política de configuración del dispositivo para conectarse en la pantalla de inicio de sesión.",
+      "virtualDisplay": "No hay ninguna pantalla capturable disponible para esta Mac. Habilite el relé VNC para conectarse mediante Compartir pantalla de macOS.",
       "waylandUnsupported": "El escritorio remoto aún no es compatible con las sesiones de Wayland",
       "x11AuthFailed": "No se pudo autenticar en el servidor de pantalla (autoridad X)",
       "x11ConnectFailed": "No se pudo conectar al servidor de pantalla de este dispositivo"
@@ -122,7 +122,7 @@
       "builtInViewer": "Visor integrado",
       "connectWith": "Conectar con {{name}}",
       "connectWithBuiltIn": "Conectar con el visor integrado",
-      "menuLabel": "Elige cómo conectarte",
+      "menuLabel": "Elija cómo conectarse",
       "opensInBrowser": "Se abre en una pestaña nueva del navegador"
     }
   },
@@ -136,51 +136,51 @@
       "tunnelFailed": "El túnel no se pudo abrir"
     },
     "fallback": {
-      "description": "Abre la sesión VNC en tu navegador.",
+      "description": "En su lugar, abra la sesión VNC en su navegador.",
       "title": "¿No se abrió el visor?"
     },
     "launching": "Iniciando...",
     "openInBrowser": "Abrir en el navegador",
-    "policyDisabled": "El relay VNC está deshabilitado por la política",
-    "policyDisabledNamed": "El relay VNC está deshabilitado por la política «{{name}}»",
+    "policyDisabled": "El relé VNC está deshabilitado por la política",
+    "policyDisabledNamed": "El relé VNC está deshabilitado por la política “{{name}}”",
     "unavailable": "VNC no disponible",
     "vncDesktop": "Escritorio VNC",
     "vncRemote": "VNC remoto"
   },
   "deleteConfirmDialog": {
     "deletePermanently": "Eliminar permanentemente",
-    "headingMultiple": "¿Eliminar elementos {{count}}?",
+    "headingMultiple": "¿Eliminar {{count}} elementos?",
     "headingSingle": "¿Eliminar {{name}}?",
     "itemCount": "Cantidad de elementos",
     "moveToTrash": "Mover a la papelera",
     "recycleBinNotice": "Al mover a la papelera, los elementos se pueden recuperar. La eliminación permanente no se puede deshacer.",
     "totalSize": "Total: {{size}}",
-    "itemCount_one": "artículo {{count}}",
+    "itemCount_one": "{{count}} elemento",
     "itemCount_other": "{{count}} elementos"
   },
   "eventViewer": {
     "allSources": "Todas las fuentes",
     "auto": "Auto",
     "categories": "Categorías",
-    "clearAll": "Borrar todo",
+    "clearAll": "Limpiar todo",
     "copyMessage": "Copiar mensaje",
     "dateRange": "Rango de fechas",
     "detailsTitle": "Detalles del evento",
     "eventCount": "Recuento de eventos",
     "eventIdPlaceholder": "p. ej., 7036",
     "eventLogs": "Registros de eventos",
-    "eventsTitle": "Eventos {{name}}",
+    "eventsTitle": "Eventos de {{name}}",
     "fields": {
       "category": "Categoría",
       "computer": "Equipo",
-      "dateTime": "Fecha Hora",
+      "dateTime": "Fecha y hora",
       "details": "Detalles",
       "eventId": "ID de evento",
       "keywords": "Palabras clave",
       "level": "Nivel",
-      "logName": "Nombre de registro",
+      "logName": "Nombre del registro",
       "message": "Mensaje",
-      "processId": "Identificación del proceso",
+      "processId": "ID de proceso",
       "rawXml": "XML sin formato",
       "source": "Fuente",
       "taskCategory": "Categoría de tarea",
@@ -195,8 +195,8 @@
       "verbose": "Detallado",
       "warning": "Advertencia"
     },
-    "logTitle": "registro {{name}}",
-    "lookupEventId": "ID de evento de búsqueda",
+    "logTitle": "Registro de {{name}}",
+    "lookupEventId": "Buscar ID de evento",
     "noEvents": "No hay registros de eventos disponibles.",
     "noHandler": "No hay registros de eventos disponibles. Conecte un controlador de consultas para obtener eventos de este dispositivo.",
     "noMatches": "No se encontraron eventos. Intente ajustar los filtros.",
@@ -208,17 +208,17 @@
       "last7Days": "Últimos 7 días",
       "lastHour": "Última hora"
     },
-    "recordId": "Registro ID: {{id}}",
+    "recordId": "ID de registro: {{id}}",
     "searchPlaceholder": "Buscar eventos...",
     "showing": "Mostrando {{start}} a {{end}} de {{total}}",
     "time": {
       "daysAgo": "hace {{count}}d",
       "hoursAgo": "hace {{count}}h",
-      "justNow": "En este momento",
+      "justNow": "Hace un momento",
       "minutesAgo": "hace {{count}}m"
     },
-    "eventCount_one": "evento {{count}}",
-    "eventCount_other": "eventos {{count}}",
+    "eventCount_one": "{{count}} evento",
+    "eventCount_other": "{{count}} eventos",
     "detailsFailed": "No se pudieron leer los detalles de este evento",
     "detailsFromList": "Abajo se muestra lo que ya tenía la lista.",
     "coverage": {
@@ -242,7 +242,7 @@
       "download": "Descargar",
       "mkdir": "Nueva carpeta",
       "move": "Mover",
-      "purge": "Purga",
+      "purge": "Purgar",
       "restore": "Restaurar",
       "upload": "Subir"
     },
@@ -253,8 +253,8 @@
     "operationFailed": "Operación fallida",
     "results": {
       "failed": "Fallido",
-      "success": "Éxito",
-      "unverified": "No verificado"
+      "success": "Correcto",
+      "unverified": "Sin verificar"
     },
     "showActivity": "Mostrar actividad",
     "time": {
@@ -267,11 +267,11 @@
     "unverifiedHint": "El dispositivo no respondió a tiempo — actualice para verificar"
   },
   "fileManager": {
-    "absolutePathHint": "Ingresa una ruta absoluta de carpeta",
-    "activeCount": "{{count}} activo",
+    "absolutePathHint": "Ingrese una ruta absoluta de carpeta",
+    "activeCount": "{{count}} en curso",
     "activity": "Actividad",
     "cancelled": "Cancelado",
-    "cancelledUploadNote": "La carga se detuvo en este navegador. Si el comando de escritura ya llegó al dispositivo, es posible que el archivo aún esté guardado allí.",
+    "cancelledUploadNote": "La carga se detuvo en este navegador. Si el comando de escritura ya llegó al dispositivo, es posible que el archivo se guarde allí de todos modos.",
     "copyTo": "Copiar a",
     "disk": {
       "title": "Limpieza de disco",
@@ -279,7 +279,7 @@
       "openHint": "Escanee, previsualice y recupere espacio en disco desde la pestaña Limpieza de disco de este dispositivo."
     },
     "dismiss": "Descartar",
-    "dropFiles": "Soltar archivos",
+    "dropFiles": "Suelte los archivos",
     "emptyDirectory": "Directorio vacío",
     "errors": {
       "copy": "No se pudo copiar",
@@ -298,7 +298,7 @@
       "targetTooLarge": "La carpeta de destino contiene más elementos de los que el dispositivo puede enumerar, así que no se sabe qué nombres ya existen allí. No se copió, movió ni cargó nada.",
       "upload": "No se pudo cargar",
       "uploadNotNow": "Esta carpeta no está lista. No se cargó nada. Vuelva a intentarlo cuando se muestre su contenido.",
-      "uploadTimeout": "La carga expiró después de 2 minutos. Es posible que el archivo aún esté escrito en el dispositivo; actualice para verificarlo.",
+      "uploadTimeout": "Se agotó el tiempo de espera de la carga después de 2 minutos. Es posible que el archivo todavía se escriba en el dispositivo; actualice para verificarlo.",
       "uploadUnknown": "No se sabe si el archivo se escribió, y todavía puede escribirse. Revise la carpeta antes de volver a intentarlo."
     },
     "folderPath": "Ruta de la carpeta",
@@ -306,7 +306,7 @@
     "goUp": "Subir",
     "home": "Inicio",
     "modified": "Modificado",
-    "moveTo": "Convidar a",
+    "moveTo": "Mover a",
     "newFolder": {
       "action": "Nueva carpeta",
       "title": "Nueva carpeta",
@@ -323,7 +323,7 @@
     "transfers": "Transferencias",
     "trash": "Papelera",
     "selectedCount_one": "{{count}} seleccionado",
-    "selectedCount_other": "{{count}} seleccionado",
+    "selectedCount_other": "{{count}} seleccionados",
     "outcome": {
       "copyFailed": "No se pudieron copiar {{failed}} de {{total}} elementos.",
       "moveFailed": "No se pudieron mover {{failed}} de {{total}} elementos.",
@@ -353,8 +353,8 @@
       "processName": "Nombre del proceso"
     },
     "details": {
-      "commandLine": "Línea de comando",
-      "parentPid": "PID de los padres",
+      "commandLine": "Línea de comandos",
+      "parentPid": "PID del proceso principal",
       "priority": "Prioridad",
       "startTime": "Hora de inicio",
       "threads": "Hilos"
@@ -373,7 +373,7 @@
     "processes": "Procesos",
     "searchPlaceholder": "Buscar por nombre o PID...",
     "showing": "Mostrando {{shown}} de {{total}} procesos",
-    "title": "Gerente de Procesos",
+    "title": "Administrador de procesos",
     "totalCpu": "CPU total",
     "pid": "PID",
     "cpu": "CPU",
@@ -405,8 +405,8 @@
     "proxiedService": "Servicio proxy",
     "reconnectSelfSigned": "Reconectar permitiendo un certificado autofirmado",
     "sessionExpired": {
-      "title": "Sesión expirada",
-      "body": "Su sesión de proxy ha expirado.",
+      "title": "Sesión vencida",
+      "body": "Se agotó el tiempo de espera de su sesión de proxy.",
       "reconnect": "Reconectar"
     },
     "status": {
@@ -416,10 +416,10 @@
       "failed": "Fallido",
       "unread": "No se pudo leer el estado"
     },
-    "target": "Objetivo",
+    "target": "Destino",
     "title": "Proxy de red",
     "tunnelDetails": "Detalles del túnel",
-    "tunnelId": "Identificación del túnel",
+    "tunnelId": "ID del túnel",
     "agentMoved": {
       "title": "Conexión interrumpida",
       "body": "Abriendo la página de nuevo..."
@@ -474,13 +474,13 @@
     "deleteValueConfirm": "¿Está seguro de que desea eliminar el valor \"{{name}}\"? Esta acción no se puede deshacer.",
     "device": "Dispositivo: {{id}}",
     "editValue": "Editar valor",
-    "enterDecimalValue": "Introduzca el valor decimal",
+    "enterDecimalValue": "Ingrese el valor decimal",
     "enterHexBytes": "Ingrese bytes hexadecimales separados por espacios (p. ej., 00 01 02 03)",
-    "enterHexValue": "Introduzca el valor hexadecimal",
-    "enterKeyName": "Introduzca el nombre de la clave",
-    "enterStringValue": "Introduzca el valor de la cadena",
+    "enterHexValue": "Ingrese el valor hexadecimal",
+    "enterKeyName": "Ingrese el nombre de la clave",
+    "enterStringValue": "Ingrese el valor de la cadena",
     "enterStrings": "Ingrese cada cadena en una línea nueva",
-    "enterValueName": "Introduzca el nombre del valor",
+    "enterValueName": "Ingrese el nombre del valor",
     "errors": {
       "createKey": "No se pudo crear la clave del registro",
       "createKeyDetail": "No se pudo crear la clave de registro: {{message}}",
@@ -504,14 +504,14 @@
       "valueNameTaken": "Esta clave ya tiene un valor llamado \"{{name}}\".",
       "valueProvider": "El proveedor de valores del registro no está configurado"
     },
-    "hexadecimal": "hexadecimal",
+    "hexadecimal": "Hexadecimal",
     "key": "Clave",
-    "keyName": "Nombre clave",
+    "keyName": "Nombre de la clave",
     "newKey": "Nueva clave",
     "newValue": "Nuevo valor",
     "noMatchingValues": "No hay valores coincidentes",
     "noValues": "Sin valores",
-    "parentPath": "Ruta principal",
+    "parentPath": "Ruta superior",
     "root": "Raíz",
     "searchPlaceholder": "Buscar valores...",
     "title": "Editor de registro",
@@ -519,9 +519,9 @@
     "valueCount": "Recuento de valores",
     "valueData": "Datos de valor",
     "valueName": "Nombre del valor",
-    "valueNotSet": "Valor no establecido",
-    "valueCount_one": "valor {{count}}",
-    "valueCount_other": "valores {{count}}",
+    "valueNotSet": "(valor no establecido)",
+    "valueCount_one": "{{count}} valor",
+    "valueCount_other": "{{count}} valores",
     "notExact": "No se leyó con exactitud",
     "notExactReason": "Este valor no se pudo leer con exactitud, por lo que no se puede editar aquí. Guardarlo lo cambiaría.",
     "lineBreaksReason": "Este valor contiene saltos de línea o líneas vacías que este cuadro no puede conservar, por lo que no se puede editar aquí. Al guardarlo, cambiaría.",
@@ -546,7 +546,7 @@
         "title": "Iniciar transferencia de archivos"
       },
       "terminal": {
-        "action": "Terminal abierta",
+        "action": "Abrir terminal",
         "description": "Elija un dispositivo en línea para abrir una terminal remota.",
         "title": "Iniciar sesión de terminal"
       }
@@ -554,19 +554,19 @@
     "noOnlineDevices": "No hay dispositivos en línea disponibles.",
     "noSearchMatches": "Ningún dispositivo coincide con su búsqueda.",
     "openDeviceList": "Abrir lista de dispositivos",
-    "os": "os",
+    "os": "SO",
     "searchPlaceholder": "Buscar dispositivos en línea..."
   },
   "remoteFilesPage": {
     "breadcrumbs": {
       "devices": "Dispositivos",
-      "fileManager": "Gestor de archivos"
+      "fileManager": "Administrador de archivos"
     },
     "deviceNotFoundDescription": "El dispositivo que busca no existe o no tiene acceso a él.",
     "deviceNotFoundTitle": "Dispositivo no encontrado",
-    "deviceOfflineDescription": "El dispositivo es actualmente {{status}}. El acceso remoto a archivos solo está disponible cuando el dispositivo está en línea.",
+    "deviceOfflineDescription": "El estado actual del dispositivo es {{status}}. El acceso remoto a archivos solo está disponible cuando el dispositivo está en línea.",
     "deviceOfflineTitle": "El dispositivo está sin conexión",
-    "errorTitle": "No se pudo abrir el gestor de archivos",
+    "errorTitle": "No se pudo abrir el administrador de archivos",
     "errors": {
       "deviceNotFound": "Dispositivo no encontrado",
       "fetchDevice": "No se pudo recuperar el dispositivo",
@@ -621,7 +621,7 @@
       "fetchDevice": "No se pudo recuperar el dispositivo",
       "generic": "Se produjo un error"
     },
-    "offlineWarning": "El estado del dispositivo es actualmente {{status}}. Intentando conectarse de todos modos.",
+    "offlineWarning": "El estado actual del dispositivo es {{status}}. Se intentará la conexión de todos modos.",
     "title": "Título"
   },
   "remoteToolsPage": {
@@ -661,8 +661,8 @@
       "taskDetails": "No se pudieron cargar los detalles de la tarea",
       "taskHistory": "No se pudo cargar el historial de la tarea"
     },
-    "policyDisabled": "Una política de configuración ha deshabilitado las herramientas del sistema remoto.",
-    "policyDisabledNamed": "La política de configuración \"{{name}}\" ha deshabilitado las herramientas del sistema remoto.",
+    "policyDisabled": "Una política de configuración ha deshabilitado las herramientas remotas del sistema.",
+    "policyDisabledNamed": "La política de configuración \"{{name}}\" ha deshabilitado las herramientas remotas del sistema.",
     "policyDisabledTitle": "Las herramientas remotas están deshabilitadas para este dispositivo",
     "tabs": {
       "eventlog": "Registro de eventos",
@@ -683,23 +683,23 @@
   "scheduledTasks": {
     "action": {
       "restart": "Reiniciar",
-      "start": "Comenzar",
+      "start": "Iniciar",
       "stop": "Detener"
     },
     "adjustSearch": "Intente ajustar su búsqueda",
     "arguments": "Argumentos",
     "author": "Autor",
-    "deviceId": "Dispositivo ID: {{id}}",
-    "inFolder": "en {{folder}}",
+    "deviceId": "ID de dispositivo: {{id}}",
+    "inFolder": " en {{folder}}",
     "lastResult": "Último resultado",
     "lastRun": "Última ejecución",
-    "matching": "Coincidiendo con \"{{query}}\"",
+    "matching": " para \"{{query}}\"",
     "nextRun": "Siguiente ejecución",
     "noActions": "No hay acciones configuradas",
     "noDescription": "Sin descripción",
     "noHistory": "No hay historial disponible",
     "noTasksAvailable": "No hay tareas programadas disponibles",
-    "noTriggers": "No hay activadores configurados",
+    "noTriggers": "No hay desencadenadores configurados",
     "noneInFolder": "No hay tareas programadas en esta carpeta",
     "notLoaded": "No se han cargado tareas programadas para este dispositivo",
     "programScript": "Programa/script",
@@ -707,7 +707,7 @@
     "searchPlaceholder": "Buscar tareas...",
     "startProgram": "Iniciar un programa",
     "status": {
-      "disabled": "Desactivado",
+      "disabled": "Deshabilitado",
       "queued": "En cola",
       "ready": "Listo",
       "running": "En ejecución",
@@ -717,12 +717,12 @@
       "actions": "Acciones",
       "general": "General",
       "history": "Historial",
-      "triggers": "Desencadenantes"
+      "triggers": "Desencadenadores"
     },
     "taskCount": "Recuento de tareas",
     "title": "Tareas programadas",
-    "taskCount_one": "tarea {{count}}",
-    "taskCount_other": "tareas {{count}}",
+    "taskCount_one": "{{count}} tarea",
+    "taskCount_other": "{{count}} tareas",
     "result": {
       "success": "Correcto",
       "incorrectFunction": "Función incorrecta (0x1)",
@@ -757,46 +757,46 @@
     "account": "Cuenta",
     "action": {
       "restart": "Reiniciar",
-      "start": "Comenzar",
+      "start": "Iniciar",
       "stop": "Detener"
     },
     "actionBlocked": "Acción bloqueada",
     "adjustHint": "Intente ajustar la búsqueda o los filtros.",
     "agentRestartConfirm": "Reiniciar el agente de Breeze desconectará brevemente este dispositivo de Breeze. ¿Continuar?",
     "agentStopBlocked": "El agente de Breeze no se puede detener desde aquí: hacerlo cortaría la administración remota de este dispositivo.",
-    "allStatus": "Todo el estado",
+    "allStatus": "Todos los estados",
     "cannotStartMasked": "Las unidades enmascaradas no se pueden iniciar. Primero quite el enmascaramiento de la unidad en el dispositivo.",
-    "cannotStopAgent": "No se puede detener al agente",
+    "cannotStopAgent": "No se puede detener el agente",
     "cannotStopWatchdog": "El watchdog de Breeze no se puede detener. Use “Reiniciar servicio” en su lugar.",
     "changeStartupType": "Cambiar tipo de inicio",
     "confirmAction": "Confirmar acción",
     "dependencies": "Dependencias",
     "displayName": "Nombre para mostrar",
-    "executablePath": "Ruta ejecutable",
+    "executablePath": "Ruta del ejecutable",
     "loading": "Cargando",
     "noDescription": "No hay descripción disponible",
     "noServicesAvailable": "No hay servicios disponibles",
     "noServicesFound": "No se encontraron servicios",
-    "ok": "De acuerdo",
+    "ok": "Aceptar",
     "page": "Página {{current}} de {{total}}",
-    "refreshHint": "Actualiza para buscar servicios.",
+    "refreshHint": "Actualice para buscar servicios.",
     "restartService": "Reiniciar servicio",
     "searchPlaceholder": "Buscar servicios...",
-    "serviceConfirm": "¿Está seguro de que desea {{action}} el servicio {{service}}?",
+    "serviceConfirm": "Acción: {{action}}. Servicio: {{service}}. ¿Está seguro de que desea continuar?",
     "showing": "Mostrando {{start}} a {{end}} de {{total}}",
     "startService": "Iniciar servicio",
-    "startup": "Puesta en marcha",
+    "startup": "Inicio",
     "status": {
       "running": "En ejecución",
       "stopped": "Detenido",
       "paused": "En pausa",
       "starting": "Iniciando",
       "stopping": "Deteniendo",
-      "failed": "Con error",
+      "failed": "Fallido",
       "unknown": "Desconocido"
     },
     "stopService": "Detener servicio",
-    "summary": "{{shown}} de los servicios {{total}} en {{device}}",
+    "summary": "{{shown}} de {{total}} servicios en {{device}}",
     "title": "Servicios",
     "monitorThis": "Monitorear esto",
     "startupTypes": {
@@ -878,14 +878,14 @@
       "title": "Conectar de nuevo",
       "readFailed": "No se pudo leer el estado actual de {{device}}",
       "openTerminal": "Abrir terminal",
-      "openFiles": "Abrir gestor de archivos",
+      "openFiles": "Abrir administrador de archivos",
       "preparing": "La conexión se está preparando y ya no se puede cancelar. Podrá cerrar esta ventana en un momento."
     }
   },
   "connectDevice": {
     "title": "Conectar",
     "chooseTitle": "Conectar con…",
-    "tabHint": "La herramienta se abre en una pestaña nueva. Si no se abrió ninguna, el navegador la bloqueó: vuelve a presionar el botón para conectar."
+    "tabHint": "La herramienta se abre en una pestaña nueva. Si no se abrió ninguna, el navegador la bloqueó: vuelva a presionar el botón para conectar."
   },
   "sessionHistoryPage": {
     "unknownUser": "Usuario desconocido",
@@ -895,14 +895,14 @@
     },
     "fields": {
       "dataTransferred": "Datos transferidos",
-      "deviceId": "Identificación del dispositivo",
+      "deviceId": "ID de dispositivo",
       "duration": "Duración",
-      "ended": "Terminado",
+      "ended": "Finalizada",
       "hostname": "Nombre de host",
       "sessionId": "ID de sesión",
-      "started": "Iniciado",
-      "userId": "Usuario ID",
-      "os": "OS",
+      "started": "Iniciada",
+      "userId": "ID de usuario",
+      "os": "SO",
       "email": "Correo electrónico",
       "error": "Detalle del error"
     },
@@ -916,16 +916,16 @@
     "title": "Historial de sesiones",
     "viewDevice": "Ver dispositivo",
     "viewRecording": "Ver grabación",
-    "exportPartial": "El archivo contiene solo {{shown}} de {{total}} sesiones. Exporta de nuevo para obtenerlas todas."
+    "exportPartial": "El archivo contiene solo {{shown}} de {{total}} sesiones. Exporte de nuevo para obtenerlas todas."
   },
   "trashView": {
     "columns": {
-      "deletedAt": "Eliminado en",
+      "deletedAt": "Eliminado el",
       "deletedBy": "Eliminado por",
-      "originalPath": "Camino original",
+      "originalPath": "Ruta original",
       "size": "Tamaño"
     },
-    "deleteConfirm": "¿Eliminar permanentemente los elementos {{count}}? Esto no se puede deshacer.",
+    "deleteConfirm": "¿Eliminar permanentemente {{count}} elemento(s)? Esto no se puede deshacer.",
     "deletePermanently": "Eliminar permanentemente",
     "deleteSelected": "Eliminar permanentemente ({{count}})",
     "empty": "Vacío",
@@ -941,8 +941,8 @@
     "itemCount": "Cantidad de elementos",
     "loading": "Cargando",
     "permanentlyDelete": "Eliminar permanentemente",
-    "restoreSelected": "Restaurar seleccionado ({{count}})",
-    "itemCount_one": "elemento {{count}} en la papelera",
+    "restoreSelected": "Restaurar seleccionados ({{count}})",
+    "itemCount_one": "{{count}} elemento en la papelera",
     "itemCount_other": "{{count}} elementos en la papelera",
     "truncated_one": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. “Vaciar la papelera” elimina todos.",
     "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. “Vaciar la papelera” elimina todos.",
@@ -971,7 +971,7 @@
     },
     "disconnect": "Desconectar",
     "errors": {
-      "authenticationDetail": "Error de autenticación: {{reason}}. Verifica tu contraseña de VNC.",
+      "authenticationDetail": "Error de autenticación: {{reason}}. Verifique su contraseña de VNC.",
       "authenticationFailed": "Error de autenticación",
       "connectionLost": "Conexión perdida inesperadamente",
       "loadViewer": "No se pudo cargar el visor de VNC",
@@ -1031,7 +1031,7 @@
       "submitting": "Generando el código…"
     },
     "code": {
-      "heading": "Léale este código a la persona que está ayudando",
+      "heading": "Léale este código a la persona a la que está ayudando",
       "visibleWhilePending": "El código permanece aquí hasta que la persona lo use o venza. Solo funciona una vez.",
       "expires": "Vence a las {{time}}",
       "expiresIn": "Vence en {{time}}",
@@ -1053,7 +1053,7 @@
       "attribution": "Referencia",
       "close": "Cerrar el detalle de la sesión",
       "startedBy": "Iniciada por",
-      "you": "Tú",
+      "you": "Usted",
       "anotherUser": "Otro usuario",
       "endReason": "Motivo del fin"
     },
@@ -1076,9 +1076,9 @@
       "error": "No se pudo finalizar la sesión de soporte",
       "alreadyEnded": "Esa sesión de soporte ya había finalizado",
       "confirmTitle": "¿Finalizar esta sesión en curso?",
-      "confirmMessage": "La persona a la que ayudas se desconecta de inmediato. Para continuar, necesitas una sesión y un código nuevos.",
+      "confirmMessage": "La persona a la que ayuda se desconecta de inmediato. Para continuar, necesita una sesión y un código nuevos.",
       "confirmUnknownTitle": "¿Finalizar esta sesión?",
-      "confirmUnknownMessage": "No se pudo leer su estado, por lo que no se sabe si la persona a la que ayudas ya se unió. Si ya se unió, finalizar la sesión la desconecta. Para continuar, necesitas una sesión y un código nuevos."
+      "confirmUnknownMessage": "No se pudo leer su estado, por lo que no se sabe si la persona a la que ayuda ya se unió. Si ya se unió, finalizar la sesión la desconecta. Para continuar, necesita una sesión y un código nuevos."
     },
     "errors": {
       "create": "No se pudo crear la sesión de soporte",
@@ -1127,21 +1127,21 @@
     },
     "disabled": {
       "title": "El escritorio remoto en el navegador está desactivado",
-      "body": "No está activado en este servidor de Breeze, o Breeze no pudo leer la configuración. Vuelve a cargar la página para comprobarlo de nuevo o usa Breeze Viewer."
+      "body": "No está activado en este servidor de Breeze, o Breeze no pudo leer la configuración. Vuelva a cargar la página para comprobarlo de nuevo o use Breeze Viewer."
     },
     "unsupported": {
       "title": "Este navegador no puede mostrar el escritorio remoto",
-      "noH264": "El escritorio remoto en el navegador necesita video H.264, que este navegador no ofrece. Usa Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer.",
-      "noWebrtc": "El escritorio remoto en el navegador necesita WebRTC, que falta o está bloqueado en este navegador. Permítelo en la configuración y las extensiones del navegador, o usa otro navegador o Breeze Viewer.",
+      "noH264": "El escritorio remoto en el navegador necesita video H.264, que este navegador no ofrece. Use Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer.",
+      "noWebrtc": "El escritorio remoto en el navegador necesita WebRTC, que falta o está bloqueado en este navegador. Permítalo en la configuración y las extensiones del navegador, o use otro navegador o Breeze Viewer.",
       "decodeTitle": "Conectado, pero este navegador no decodifica el video",
       "presentTitle": "Conectado, pero no se puede mostrar el video",
-      "afterSession": "La sesión terminó. Usa Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer.",
-      "pluginLoading": "Es posible que el navegador todavía esté descargando su complemento de video. Espera un minuto e inténtalo de nuevo, o usa Chrome o Edge."
+      "afterSession": "La sesión terminó. Use Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer.",
+      "pluginLoading": "Es posible que el navegador todavía esté descargando su complemento de video. Espere un minuto e inténtelo de nuevo, o use Chrome o Edge."
     },
     "ready": {
       "title": "Escritorio remoto",
-      "body": "Ve y controla este dispositivo en esta pestaña. La sesión comienza cuando seleccionas Conectar.",
-      "unofficial": "Este navegador no es compatible oficialmente con el escritorio remoto. Si la imagen o la entrada tienen problemas, usa Chrome o Edge."
+      "body": "Vea y controle este dispositivo en esta pestaña. La sesión comienza cuando selecciona Conectar.",
+      "unofficial": "Este navegador no es compatible oficialmente con el escritorio remoto. Si la imagen o la entrada tienen problemas, use Chrome o Edge."
     },
     "connecting": {
       "title": "Conectando con el dispositivo",
@@ -1153,43 +1153,43 @@
       "problem": "El escritorio remoto informó un problema. Los detalles están en la pantalla."
     },
     "ended": {
-      "operatorTitle": "Sesión terminada",
+      "operatorTitle": "Sesión finalizada",
       "operator": "La sesión de escritorio remoto en este dispositivo está cerrada.",
       "replacedTitle": "Abierto en otra pestaña",
-      "replaced": "El escritorio remoto de este dispositivo se abrió en otra pestaña, por lo que la sesión terminó aquí. Continúa allí o vuelve a conectarte para usar esta pestaña.",
-      "signedOutTitle": "Se cerró tu sesión en Breeze",
-      "signedOut": "La sesión remota terminó porque se cerró tu sesión en Breeze. Inicia sesión para volver a conectarte.",
+      "replaced": "El escritorio remoto de este dispositivo se abrió en otra pestaña, por lo que la sesión terminó aquí. Continúe allí o vuelva a conectarse para usar esta pestaña.",
+      "signedOutTitle": "Se cerró su sesión en Breeze",
+      "signedOut": "La sesión remota terminó porque se cerró su sesión en Breeze. Inicie sesión para volver a conectarse.",
       "stallTitle": "El video remoto se detuvo",
-      "stall": "Dejó de llegar video, por lo que la sesión terminó. Revisa tu conexión y la del dispositivo y vuelve a conectarte.",
+      "stall": "Dejó de llegar video, por lo que la sesión terminó. Revise su conexión y la del dispositivo y vuelva a conectarse.",
       "lostTitle": "Conexión terminada",
-      "lost": "La sesión terminó o se perdió la conexión. Si no lo esperabas, comprueba que el dispositivo esté en línea.",
+      "lost": "La sesión terminó o se perdió la conexión. Si no lo esperaba, compruebe que el dispositivo esté en línea.",
       "crashedTitle": "El escritorio remoto dejó de funcionar",
-      "crashed": "La sesión terminó por un error en esta página. Vuelve a conectarte. Si ocurre otra vez, usa Breeze Viewer."
+      "crashed": "La sesión terminó por un error en esta página. Vuelva a conectarse. Si ocurre otra vez, use Breeze Viewer."
     },
     "failed": {
       "title": "No se pudo conectar",
-      "deviceStatus": "Este dispositivo no puede iniciar una sesión en este momento. Puede estar sin conexión, actualizándose o en mantenimiento. Revisa su estado en la página del dispositivo.",
-      "permission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador que lo agregue a tu rol.",
-      "policy": "El acceso remoto a este dispositivo no está permitido en este momento. Inténtalo de nuevo en un momento. Si sigue así, pide a un administrador que revise la política de acceso remoto.",
-      "noAccess": "Este dispositivo no existe o no tienes acceso a él. Pide acceso a un administrador.",
-      "refused": "Breeze rechazó esta sesión por motivos de seguridad. Pide a un administrador que revise tu cuenta y tu acceso.",
-      "unassigned": "Este dispositivo todavía no está asignado a una organización. Asígnalo y vuelve a conectarte.",
-      "mfa": "El escritorio remoto requiere autenticación multifactor. Configúrala en tu perfil, vuelve a iniciar sesión y conéctate.",
-      "agentUpdate": "El agente de este dispositivo necesita una actualización. Se actualiza solo, normalmente en menos de un minuto. Después, vuelve a conectarte.",
-      "tooMany": "Demasiadas sesiones o solicitudes. Espera un momento o termina una sesión que siga abierta.",
-      "server": "Breeze no puede iniciar una sesión en este momento. Espera un momento y vuelve a conectarte.",
-      "tooLate": "Breeze no respondió a tiempo. Revisa tu conexión a Internet y vuelve a conectarte.",
-      "general": "No se pudo iniciar la sesión. Vuelve a conectarte. Si sigue fallando, consulta a un administrador."
+      "deviceStatus": "Este dispositivo no puede iniciar una sesión en este momento. Puede estar sin conexión, actualizándose o en mantenimiento. Revise su estado en la página del dispositivo.",
+      "permission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que su rol no incluye. Pida a un administrador que lo agregue a su rol.",
+      "policy": "El acceso remoto a este dispositivo no está permitido en este momento. Inténtelo de nuevo en un momento. Si sigue así, pida a un administrador que revise la política de acceso remoto.",
+      "noAccess": "Este dispositivo no existe o no tiene acceso a él. Pida acceso a un administrador.",
+      "refused": "Breeze rechazó esta sesión por motivos de seguridad. Pida a un administrador que revise su cuenta y su acceso.",
+      "unassigned": "Este dispositivo todavía no está asignado a una organización. Asígnelo y vuelva a conectarse.",
+      "mfa": "El escritorio remoto requiere autenticación multifactor. Configúrela en su perfil, vuelva a iniciar sesión y conéctese.",
+      "agentUpdate": "El agente de este dispositivo necesita una actualización. Se actualiza solo, normalmente en menos de un minuto. Después, vuelva a conectarse.",
+      "tooMany": "Demasiadas sesiones o solicitudes. Espere un momento o termine una sesión que siga abierta.",
+      "server": "Breeze no puede iniciar una sesión en este momento. Espere un momento y vuelva a conectarse.",
+      "tooLate": "Breeze no respondió a tiempo. Revise su conexión a Internet y vuelva a conectarse.",
+      "general": "No se pudo iniciar la sesión. Vuelva a conectarse. Si sigue fallando, consulte a un administrador."
     },
     "actions": {
       "connect": "Conectar",
       "connectAgain": "Volver a conectar",
-      "endSession": "Terminar sesión",
+      "endSession": "Finalizar sesión",
       "signIn": "Iniciar sesión",
       "downloadViewer": "Descargar Breeze Viewer",
       "copyLink": "Copiar enlace",
       "linkCopied": "Enlace copiado",
-      "copyFailed": "No se pudo copiar el enlace. Cópialo de la barra de direcciones.",
+      "copyFailed": "No se pudo copiar el enlace. Cópielo de la barra de direcciones.",
       "backToDevice": "Volver al dispositivo"
     }
   },

@@ -1,9 +1,9 @@
 {
   "title": "Fuentes de herramientas",
-  "subtitle": "Conecta un servidor MCP o una API OpenAPI (REST) para que sus herramientas estén disponibles para Breeze AI, con niveles de riesgo y aprobaciones por herramienta.",
+  "subtitle": "Conecte un servidor MCP o una API OpenAPI (REST) para que sus herramientas estén disponibles para Breeze AI, con niveles de riesgo y aprobaciones por herramienta.",
   "empty": {
     "title": "Aún no hay fuentes de herramientas",
-    "body": "Agrega un servidor MCP o una API OpenAPI para dar a Breeze AI acceso de lectura y escritura a los sistemas que tu equipo ya usa."
+    "body": "Agregue un servidor MCP o una API OpenAPI para dar a Breeze AI acceso de lectura y escritura a los sistemas que su equipo ya usa."
   },
   "list": {
     "add": "Agregar fuente",
@@ -22,15 +22,15 @@
     "create": "Agregar fuente de herramientas",
     "edit": "Editar fuente de herramientas",
     "name": "Nombre para mostrar",
-    "slug": "Slug de URL",
+    "slug": "Slug",
     "slugHelp": "Se antepone a cada herramienta de esta fuente, por ejemplo hudu__get_asset. Solo letras minúsculas y dígitos.",
     "kind": "Tipo",
     "kindMcp": "Servidor MCP",
     "kindOpenapi": "OpenAPI (API REST)",
-    "endpoint": "Punto final URL",
+    "endpoint": "URL del endpoint",
     "endpointMcp": "URL del servidor MCP",
     "endpointOpenapi": "URL base de la API",
-    "endpointHelp": "Usa HTTPS o HTTP si el acceso saliente a redes privadas está habilitado en un servidor autohospedado. Las credenciales solo se envían a este origen.",
+    "endpointHelp": "Use HTTPS, o HTTP cuando el acceso saliente a redes privadas esté habilitado en un servidor autohospedado. Las credenciales solo se envían a este origen.",
     "endpointHelpOpenapi": "Cada operación se invoca contra esta URL y las credenciales se envían solo a su origen. Las URL de servidor que aparecen dentro del documento se ignoran.",
     "specUrl": "URL del documento OpenAPI",
     "specUrlHelp": "Dónde lee Breeze la descripción de la API. La credencial se envía con esta solicitud solo cuando el documento se sirve desde el mismo origen que la URL base de la API.",
@@ -39,12 +39,12 @@
     "scope": "Disponibilidad",
     "allOrganizations": "Todas las organizaciones",
     "thisOrganizationOnly": "Solo esta organización",
-    "partnerWideWarning": "Una fuente para todo el partner expone todo lo que esta credencial puede alcanzar en {{vendor}} a Breeze AI de todas las organizaciones. Usa una fuente propiedad de la organización cuando el proveedor emita credenciales por cliente.",
+    "partnerWideWarning": "Una fuente en todo el socio expone a Breeze AI de cada organización todo lo que esta credencial puede alcanzar en {{vendor}}. Use una fuente propiedad de la organización cuando el proveedor emita credenciales por cliente.",
     "save": "Guardar",
     "cancel": "Cancelar",
     "auth": {
       "none": "Ninguna",
-      "bearer": "Token portador",
+      "bearer": "Token de portador",
       "apiKeyHeader": "Encabezado de clave de API",
       "basic": "Nombre de usuario y contraseña",
       "oauth2": "Credenciales de cliente OAuth2",
@@ -54,11 +54,11 @@
       "username": "Nombre de usuario",
       "password": "Contraseña",
       "tokenUrl": "URL del token",
-      "clientId": "Cliente ID",
+      "clientId": "ID de cliente",
       "clientSecret": "Secreto del cliente",
-      "scope": "Ámbito",
+      "scope": "Alcance",
       "keepExisting": "Déjelo en blanco para conservar la credencial almacenada.",
-      "required": "Ingresa las credenciales del método de autenticación seleccionado."
+      "required": "Ingrese las credenciales del método de autenticación seleccionado."
     },
     "thisOrganizationOnlyNamed": "Solo esta organización ({{name}})"
   },
@@ -69,7 +69,7 @@
     "edit": "Editar",
     "delete": "Eliminar",
     "deleteConfirm": "Sus herramientas descubiertas dejan de ofrecerse a Breeze AI de inmediato y su credencial almacenada se destruye. Esta acción no se puede deshacer.",
-    "endpoint": "Punto final",
+    "endpoint": "Endpoint",
     "specUrl": "Documento OpenAPI",
     "lastDiscovered": "Último descubrimiento",
     "discovering": "Descubriendo herramientas…",
@@ -77,7 +77,7 @@
     "skippedHeading": "Operaciones omitidas",
     "skippedBody": "Estas operaciones no se convirtieron en herramientas. Breeze omite lo que no puede invocar de forma segura en lugar de adivinar.",
     "skippedShowing": "Mostrando {{shown}} de {{total}}",
-    "summaryAt": "Del análisis de descubrimiento del {{at}}.",
+    "summaryAt": "De la ejecución de descubrimiento del {{at}}.",
     "serverOriginWarning": "El documento enumera URL de servidor en otros orígenes. Se ignoraron: las operaciones solo se envían a la URL base de la API.",
     "skipReasons": {
       "unsupported_method": "Método HTTP no admitido (OPTIONS/TRACE)",
@@ -120,27 +120,27 @@
     "enableSelected": "Habilitar seleccionadas",
     "enableSelectedTitle_one": "¿Habilitar {{count}} herramienta?",
     "enableSelectedTitle_other": "¿Habilitar {{count}} herramientas?",
-    "enableSelectedMessage": "Breeze AI podrá llamar a lo que habilites aquí.",
+    "enableSelectedMessage": "Breeze AI podrá llamar a lo que habilite aquí.",
     "enableSelectedActs_one": "{{count}} de ellas puede cambiar algo en el sistema conectado:",
     "enableSelectedActs_other": "{{count}} de ellas pueden cambiar algo en el sistema conectado:",
     "enableSelectedReads_one": "{{count}} está definida como de solo lectura en Breeze y se llama sin aprobación:",
     "enableSelectedReads_other": "{{count}} están definidas como de solo lectura en Breeze y se llaman sin aprobación:",
     "enableSelectedUnchecked": "Este es el nivel de riesgo definido en Breeze. Breeze no comprueba qué hace una llamada en el proveedor.",
-    "enableSelectedChanged": "No se habilitó nada. Estas herramientas cambiaron desde que se te preguntó, así que revisa la lista de nuevo:",
+    "enableSelectedChanged": "No se habilitó nada. Estas herramientas cambiaron desde que se le preguntó, así que revise la lista de nuevo:",
     "enableSelectedChange": {
       "gone": "ya no está disponible",
       "definition": "cambió la definición",
       "review": "necesita revisión"
     },
     "enableSelectedNoneLeft": "Ninguna de las herramientas seleccionadas se puede habilitar ahora.",
-    "enableSelectedUnread": "No se pudieron volver a leer las herramientas, así que no se habilitó nada. Inténtalo de nuevo.",
+    "enableSelectedUnread": "No se pudieron volver a leer las herramientas, así que no se habilitó nada. Inténtelo de nuevo.",
     "enableSelectedUnsent": {
       "left": "se salió de la página",
-      "signedOut": "tu sesión terminó"
+      "signedOut": "su sesión terminó"
     },
     "notSelectable": {
       "enabled": "Ya está habilitada",
-      "review": "Primero define su nivel de riesgo: su definición necesita revisión"
+      "review": "Primero defina su nivel de riesgo: su definición necesita revisión"
     },
     "disableAll": "Deshabilitar todas",
     "test": "Probar",
@@ -158,13 +158,13 @@
     "duration": "Completado en {{ms}} ms"
   },
   "toasts": {
-    "discoveryNotQueued": "Se guardó la fuente de herramientas, pero no se pudo programar el descubrimiento. Intenta descubrir las herramientas de nuevo.",
+    "discoveryNotQueued": "Se guardó la fuente de herramientas, pero no se pudo poner en cola el descubrimiento. Intente descubrir las herramientas de nuevo.",
     "created": "Fuente de herramientas agregada. El descubrimiento se puso en cola.",
     "saved": "Fuente de herramientas guardada.",
     "deleted": "Fuente de herramientas eliminada.",
     "alreadyDeleted": "Esta fuente de herramientas ya se había eliminado.",
     "discoveryQueued": "Descubrimiento puesto en cola.",
-    "rediscoveryNotQueued": "No se pudo poner en cola el descubrimiento. Inténtalo de nuevo.",
+    "rediscoveryNotQueued": "No se pudo poner en cola el descubrimiento. Inténtelo de nuevo.",
     "toolUpdated": "Herramienta actualizada.",
     "bulkUpdated": "{{count}} herramientas actualizadas.",
     "testSucceeded": "La llamada de prueba se realizó correctamente.",

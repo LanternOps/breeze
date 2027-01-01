@@ -1608,7 +1608,7 @@
     "selectGroup": "Seleccionar grupo {{name}}",
     "search": {
       "scope": "Buscar grupos por nombre",
-      "sortDevices": "Cantidad de dispositivos"
+      "sortDevices": "Número de dispositivos"
     },
     "linkedGroupNotListed": "El grupo de dispositivos del enlace no está en esta lista. Se eliminó o pertenece a otra organización.",
     "dynamic": "Dinámico",
@@ -2693,7 +2693,7 @@
       "topServices": "Principales servicios"
     },
     "points": "{{earned}} / {{weight}} puntos",
-    "score": "Puntaje",
+    "score": "Puntuación",
     "scoreBands": {
       "critical": "Crítico",
       "fair": "Regular",
@@ -3059,7 +3059,7 @@
     },
     "bulkPurge": {
       "andMore": "y {{count}} más",
-      "confirm": "Eliminar definitivamente",
+      "confirm": "Eliminar permanentemente",
       "message": "Esto no se puede deshacer. Todos los registros de estos dispositivos (historial, alertas, scripts, sesiones) se eliminan con ellos. Los tickets se conservan y se desvinculan.",
       "multipleOrgs": "Esta selección abarca {{count}} organizaciones. Revise el alcance de organización antes de continuar.",
       "typeCount": "Escriba {{count}} para confirmar",
@@ -4765,7 +4765,7 @@
     "collisionAccept": "Asignar de todos modos y generar una alerta de conflicto de identidad",
     "stepUpHeading": "Confirme que es usted",
     "stepUpIntro": "Confirme con su segundo factor para asignar.",
-    "stepUpCodeLabel": "Código de autenticación",
+    "stepUpCodeLabel": "Código del autenticador",
     "stepUpPasskeyNote": "Se le pedirá su clave de acceso al continuar.",
     "stepUpRetry": "No se aceptó esa confirmación. Inténtelo de nuevo.",
     "noStepUpFactor": "Configure una aplicación de autenticación o una clave de acceso para asignar dispositivos.",
@@ -5391,7 +5391,7 @@
     "submitAdd": "Agregar dispositivos",
     "submitRemove": "Quitar dispositivos",
     "failedToLoadGroups": "No se pudieron cargar los grupos de esta organización. Cierre el cuadro de diálogo e inténtelo de nuevo.",
-    "failedToUpdate": "No se pudo actualizar la membresía del grupo",
+    "failedToUpdate": "No se pudieron actualizar los miembros del grupo",
     "addResult": "{{group}}: {{added}} agregados, {{skipped}} ya estaban en el grupo",
     "removeResult": "{{group}}: {{removed}} quitados, {{notMember}} no estaban en el grupo",
     "removeResultForbidden": "{{group}}: {{removed}} quitados, {{notMember}} no estaban en el grupo. No se quitaron (sin acceso al sitio del dispositivo): {{devices}}",
@@ -5534,7 +5534,7 @@
     "empty": "Todavía no se ha ejecutado ninguna actualización del fabricante en este dispositivo.",
     "state": {
       "upToDate": "Al día",
-      "overdue": "Vencido",
+      "overdue": "Atrasado",
       "failing": "Con fallas",
       "notSupported": "No compatible",
       "notManaged": "No administrado",
@@ -6378,7 +6378,7 @@
       "application": "Aplicación",
       "definitions": "Definiciones",
       "driver": "Controlador",
-      "feature": "Característica"
+      "feature": "Función"
     },
     "patchSource": {
       "third_party": "Terceros",

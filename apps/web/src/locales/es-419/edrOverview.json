@@ -1,6 +1,6 @@
 {
   "title": "Estado de los proveedores",
-  "endpoints": "Equipos",
+  "endpoints": "Endpoints",
   "unhealthy": "En mal estado",
   "unmapped": "Clientes sin asignar",
   "stale": "Clientes con sincronización antigua",

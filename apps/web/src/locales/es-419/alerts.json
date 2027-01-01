@@ -1,6 +1,6 @@
 {
   "relativeTime": {
-    "justNow": "En este momento",
+    "justNow": "Hace un momento",
     "minutesAgo": "hace {{count}}m",
     "hoursAgo": "hace {{count}}h",
     "daysAgo": "hace {{count}}d"
@@ -255,7 +255,7 @@
     "partnerWideTargetsEveryDeviceEachOrg": "(en todo el socio: se dirige a todos los dispositivos; se aplica el enrutamiento de notificaciones predeterminado de cada organización)",
     "thisOrganizationOnly": "Solo esta organización",
     "failedToFetchAlertRule": "No se pudo recuperar la regla de alerta",
-    "genericError": "Ocurrió un error",
+    "genericError": "Se produjo un error",
     "failedToSaveAlertRule": "No se pudo guardar la regla de alerta",
     "createAlertRule": "Crear regla de alerta",
     "editAlertRule": "Editar regla de alerta",
@@ -295,7 +295,7 @@
     "overridesOn": "Anulaciones activadas",
     "overridesOff": "Anulaciones desactivadas",
     "paused": "En pausa",
-    "notSet": "No establecido"
+    "notSet": "Sin definir"
   },
   "alertRuleForm": {
     "ruleName": "Nombre de la regla",
@@ -693,7 +693,7 @@
     "emptyDescription": "Un grupo aparece cuando varias alertas parecen tener la misma causa. Las alertas individuales permanecen en la lista de alertas.",
     "openAlerts": "Ir a las alertas",
     "related": "relacionadas",
-    "score": "puntaje",
+    "score": "puntuación",
     "noiseCut": "de reducción de ruido",
     "acknowledgeGroup": "Reconocer grupo",
     "resolveGroup": "Resolver grupo",
@@ -1071,7 +1071,7 @@
     "routingRuleDeleted": "Regla de enrutamiento eliminada",
     "failedToDeleteRoutingRule": "No se pudo eliminar la regla de enrutamiento",
     "failedToFetchNotificationChannels": "No se pudieron recuperar los canales de notificación",
-    "genericError": "Ocurrió un error",
+    "genericError": "Se produjo un error",
     "ruleCount": "Recuento de reglas",
     "createNotificationChannel": "Crear canal de notificación",
     "editNotificationChannel": "Editar canal de notificación",

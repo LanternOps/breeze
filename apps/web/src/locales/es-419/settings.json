@@ -15,7 +15,7 @@
       },
       "refused": {
         "notHere": "La lista de ejecuciones no se puede filtrar por esto",
-        "twice": "La lista acepta una sola condición en este campo",
+        "twice": "La lista admite una sola condición en este campo",
         "timeRange": "Este intervalo de tiempo no se puede usar"
       }
     },
@@ -1944,7 +1944,7 @@
   },
   "inboundEmail": {
     "saveError": "No se pudo guardar la configuración del correo electrónico entrante; es posible que su sesión necesite una nueva verificación de MFA. Inténtelo de nuevo.",
-    "orgNotAccessible": "Esa organización no está disponible bajo su socio.",
+    "orgNotAccessible": "Esa organización no está disponible en su cuenta de socio.",
     "saved": "Configuración de correo electrónico entrante guardada",
     "changeAddressConfirm": "Los clientes que usen {{current}} seguirán comunicándose con usted. Las nuevas respuestas se enviarán desde {{next}}.",
     "addressUpdated": "Dirección entrante actualizada",
@@ -3070,7 +3070,7 @@
         "stale_agents": "Agentes sin reportar",
         "pending_reboots": "Reinicios pendientes",
         "failed_backups": "Copias de seguridad fallidas",
-        "service_down": "Servicio caído",
+        "service_down": "Servicio detenido",
         "unpatched_critical": "Vulnerabilidades críticas sin parchear",
         "expiring_certs": "Certificados por vencer"
       },
@@ -3457,7 +3457,7 @@
           "failed_backups": "Copias de seguridad fallidas",
           "service_down": "Servicio detenido",
           "unpatched_critical": "Vulnerabilidades críticas sin parchear",
-          "expiring_certs": "Certificados próximos a vencer"
+          "expiring_certs": "Certificados por vencer"
         },
         "severities": {
           "critical": "Crítica",
@@ -4370,7 +4370,7 @@
         "get_ai_agent_run": "Detalles de la ejecución del agente de IA",
         "get_alert_correlations": "Correlaciones de alertas",
         "get_audit_retention": "Leer la retención del registro de auditoría",
-        "get_backup_health": "Salud de las copias de seguridad",
+        "get_backup_health": "Estado de las copias de seguridad",
         "get_backup_status": "Estado de las copias de seguridad",
         "get_catalog_item": "Búsqueda de un artículo del catálogo",
         "get_cis_compliance": "Informe de cumplimiento CIS",
@@ -4399,7 +4399,7 @@
         "get_fleet_design": "Informe de diseño de flota",
         "get_fleet_device_stats": "Conteo de dispositivos de la flota",
         "get_fleet_findings": "Hallazgos de la flota",
-        "get_fleet_health": "Salud de la flota",
+        "get_fleet_health": "Estado de la flota",
         "get_flow": "Detalles del flujo",
         "get_flow_run": "Detalles de la ejecución del flujo",
         "get_huntress_agents": "Agentes de Huntress",
@@ -6811,7 +6811,7 @@
     "baseURL": "URL base",
     "https": "https://...",
     "region": "Región",
-    "environment": "Ambiente",
+    "environment": "Entorno",
     "sandbox": "Entorno de pruebas",
     "production": "Producción",
     "authType": "Tipo de autenticación",
@@ -7032,7 +7032,7 @@
     "statusInactive": "Ese estado está desactivado."
   },
   "ticketingSettingsPage": {
-    "ticketingSettings": "Configuración de gestión de tickets",
+    "ticketingSettings": "Configuración de tickets",
     "configureTicketStatusesPrioritySLADefaultsCategoriesAndB": "Configure los estados de los tickets, los valores predeterminados de SLA de prioridad, las categorías y las exportaciones de facturación."
   },
   "ticketingSettingsTabs": {
@@ -7143,7 +7143,7 @@
   "orgSecuritySettings": {
     "title": "Seguridad",
     "description": "Defina los requisitos de contraseña, MFA y sesión para su organización.",
-    "managedByPartner": "Gestionado por el socio",
+    "managedByPartner": "Administrado por el socio",
     "actions": {
       "save": "Guardar seguridad"
     },
@@ -8528,7 +8528,7 @@
     },
     "keys": {
       "revoked": "Claves de API activas que el cambio revoca ({{total}})",
-      "kept": "Claves activas de principales de servicio que creó la persona y que siguen funcionando ({{total}})",
+      "kept": "Claves activas de entidades de servicio que creó la persona y que siguen funcionando ({{total}})",
       "error": "No se pudieron cargar las claves de API activas que creó la persona, por lo que no aparecen aquí."
     },
     "noFactor": "Este cambio requiere una aplicación de autenticación o una clave de acceso en su propia cuenta, y no tiene ninguna de las dos. Configure una e inténtelo de nuevo.",
@@ -8539,7 +8539,7 @@
     "error": "No se pudo mover a esta persona",
     "outcomeUnknown": "Breeze no recibió una respuesta clara, así que es posible que esta persona ya se haya movido. Revise la lista antes de intentar de nuevo.",
     "links": {
-      "servicePrincipals": "Abrir principales de servicio",
+      "servicePrincipals": "Abrir entidades de servicio",
       "sso": "Abrir la configuración de inicio de sesión único"
     },
     "refusals": {

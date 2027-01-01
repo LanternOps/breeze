@@ -494,7 +494,7 @@
       "fair": "Necesita atención",
       "poor": "En riesgo",
       "empty": "Aún no hay datos de seguridad",
-      "trendLabel": "Tendencia del puntaje (30 días)",
+      "trendLabel": "Tendencia de la puntuación (30 días)",
       "atRiskCount": "{{count}} dispositivos en riesgo",
       "atRiskCount_one": "{{count}} dispositivo en riesgo",
       "atRiskCount_other": "{{count}} dispositivos en riesgo",
@@ -1410,7 +1410,7 @@
           "defaultQueue": "Opcional, solo como referencia para usted. Breeze lo guarda, pero no lo utiliza al crear tickets.",
           "providerFixed": "El proveedor de una conexión guardada no se puede cambiar. Agregue una conexión nueva para otro proveedor."
         },
-        "keepExisting": "(déjelo en blanco para conservar el valor actual)",
+        "keepExisting": "(déjelo en blanco para conservar el actual)",
         "placeholders": {
           "apiKey": "api-key",
           "apiToken": "api-token",
@@ -1470,7 +1470,7 @@
           "connection": "Conexión",
           "provider": "Proveedor"
         },
-        "object": "conexiones PSA",
+        "object": "Conexiones de PSA",
         "cut": "Se muestran las primeras {{shown}} de {{total}} conexiones. La búsqueda y los filtros solo consideran estas.",
         "sortCut": "La lista no contiene todas las conexiones, por lo que no se puede ordenar.",
         "filterNotHere": "Esta lista solo se puede filtrar por un estado a la vez.",
@@ -2719,9 +2719,9 @@
           "closed": "Cerrado"
         },
         "classification": {
-          "malware": "Software malicioso",
-          "ransomware": "Secuestro de datos (ransomware)",
-          "phishing": "Suplantación de identidad",
+          "malware": "Malware",
+          "ransomware": "Ransomware",
+          "phishing": "Phishing",
           "data_breach": "Filtración de datos",
           "unauthorized_access": "Acceso no autorizado",
           "denial_of_service": "Denegación de servicio",
@@ -2809,7 +2809,7 @@
           "heading": "Dispositivos afectados que puede ver ({{total}})",
           "none": "No hay ningún dispositivo afectado que pueda ver en este incidente.",
           "gone": "Quitado o no se puede mostrar",
-          "shownOfTotal": "Se muestran {{shown}} de {{total}}",
+          "shownOfTotal": "Mostrando {{shown}} de {{total}}",
           "showMore": "Mostrar más"
         }
       },
