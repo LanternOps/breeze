@@ -856,7 +856,7 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
           ticketIds: {
             type: 'array',
             items: { type: 'string' },
-            description: 'bulk_update: 1-50 ticket UUIDs of ONE organization, with exactly one of assigneeId, status (not resolved) or priority'
+            description: 'bulk_update: 1-50 ticket UUIDs of ONE organization, with exactly one of assigneeId, status (not resolved) or priority. A ticket that has the status or priority already is skipped (UNCHANGED); one that fails does not undo the others'
           },
           ...pageParamSchema(18, 100),
           pendingReason: {

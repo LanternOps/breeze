@@ -23,6 +23,9 @@ const { svc, TicketServiceErrorMock, TicketMergedErrorMock } = vi.hoisted(() => 
   };
 });
 
+// The savepoint itself is proven on real Postgres (aiToolsTicketBulk.integration.test.ts).
+const { savepoint } = vi.hoisted(() => ({ savepoint: vi.fn(async (fn: () => Promise<unknown>) => fn()) }));
+vi.mock('../db', () => ({ withDbTransactionAndItsCommitWork: savepoint }));
 vi.mock('./ticketService', () => ({ ...svc, TicketServiceError: TicketServiceErrorMock }));
 vi.mock('./ticketMerge/errors', () => ({ TicketMergedError: TicketMergedErrorMock }));
 
@@ -34,7 +37,7 @@ function deps(orgs: Record<string, string | null>, auth: BulkDeps['auth'] = { sc
   return {
     actor,
     auth,
-    findTicket: vi.fn(async (id: string) => (orgs[id] ? { id, orgId: orgs[id]! } : null)),
+    findTicket: vi.fn(async (id: string) => (orgs[id] ? { orgId: orgs[id]!, priority: 'normal' } : null)),
   };
 }
 const run = async (input: Record<string, unknown>, d: BulkDeps) => JSON.parse(await bulkUpdateTickets(input, d)) as Record<string, unknown>;
@@ -95,7 +98,7 @@ describe('manage_tickets bulk_update (W06-D3/D4)', () => {
       const res = await run({ ticketIds: [T1, T2], status: 'on_hold' }, deps({ [T1]: ORG_A, [T2]: null }));
       expect(res).toMatchObject({ updated: 1, skipped: 1, failed: 0, skippedReasons: { OUT_OF_SCOPE: 1 }, total: 2 });
       expect(svc.changeTicketStatus).toHaveBeenCalledTimes(1);
-      expect(svc.changeTicketStatus).toHaveBeenCalledWith(T1, { status: 'on_hold' }, {}, actor);
+      expect(svc.changeTicketStatus).toHaveBeenCalledWith(T1, { status: 'on_hold' }, { refuseUnchanged: true }, actor);
     });
   });
 
@@ -120,7 +123,7 @@ describe('manage_tickets bulk_update (W06-D3/D4)', () => {
       expect(svc.assignTicket).not.toHaveBeenCalled();
     });
 
-    it('priority runs the per-ticket updateTicketFields path (the route has no priority action)', async () => {
+    it('priority runs the per-ticket updateTicketFields path', async () => {
       const res = await run({ ticketIds: [T1, T2], priority: 'urgent' }, deps({ [T1]: ORG_A, [T2]: ORG_A }));
       expect(res).toMatchObject({ updated: 2, skipped: 0, failed: 0 });
       expect(svc.updateTicketFields).toHaveBeenCalledWith(T1, { priority: 'urgent' }, actor);
@@ -151,6 +154,39 @@ describe('manage_tickets bulk_update (W06-D3/D4)', () => {
         updated: 1, skipped: 3, failed: 1, total: 5,
         skippedReasons: { INVALID_TRANSITION: 1, TICKET_MERGED: 1, OUT_OF_SCOPE: 1 },
       });
+    });
+
+    it('a ticket that has the priority or the status already is skipped as UNCHANGED; the same assignee is written again', async () => {
+      const d = deps({ [T1]: ORG_A, [T2]: ORG_A });
+      expect(await run({ ticketIds: [T1, T2], priority: 'normal' }, d)).toEqual({
+        updated: 0, skipped: 2, failed: 0, skippedReasons: { UNCHANGED: 2 }, total: 2,
+      });
+      expect(svc.updateTicketFields).not.toHaveBeenCalled();
+      svc.changeTicketStatus.mockRejectedValueOnce(new TicketServiceErrorMock('has it', 409, 'UNCHANGED'));
+      expect(await run({ ticketIds: [T1, T2], status: 'open' }, d)).toMatchObject({ updated: 1, skipped: 1, skippedReasons: { UNCHANGED: 1 } });
+      vi.mocked(d.findTicket).mockResolvedValue({ orgId: ORG_A, priority: 'normal', assignedTo: USER } as never);
+      expect(await run({ ticketIds: [T1], assigneeId: USER }, d)).toMatchObject({ updated: 1, skipped: 0 });
+    });
+
+    it('a ticket that left the organization or the scope of the caller before its turn is skipped and not written', async () => {
+      const d = deps({});
+      vi.mocked(d.findTicket)
+        .mockResolvedValueOnce({ orgId: ORG_A, priority: 'normal' })
+        .mockResolvedValueOnce({ orgId: ORG_A, priority: 'normal' })
+        .mockResolvedValueOnce({ orgId: ORG_B, priority: 'normal' })
+        .mockResolvedValueOnce(null);
+      expect(await run({ ticketIds: [T1, T2], priority: 'high' }, d)).toMatchObject({
+        updated: 0, skipped: 2, failed: 0, skippedReasons: { CONCURRENT_MODIFICATION: 1, OUT_OF_SCOPE: 1 }, total: 2,
+      });
+      expect(svc.updateTicketFields).not.toHaveBeenCalled();
+    });
+
+    it('works through the tickets by id in lower case, each once, each in a savepoint of its own', async () => {
+      const A = '00000000-0000-4000-8000-00000000000a';
+      const d = deps({ [T1]: ORG_A, [A]: ORG_A });
+      expect(await run({ ticketIds: [A.toUpperCase(), T1, A], priority: 'high' }, d)).toMatchObject({ updated: 2, total: 2 });
+      expect(svc.updateTicketFields.mock.calls.map(([id]) => id)).toEqual([T1, A]);
+      expect(savepoint).toHaveBeenCalledTimes(4); // the lookups before the first write, then the changes
     });
 
     it('a call where nothing is accessible writes nothing and reports every id skipped', async () => {
