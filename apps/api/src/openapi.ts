@@ -7,6 +7,54 @@
 
 import { ACTOR_TYPES, AUDIT_RESULTS } from '@breeze/shared';
 
+/** `PolicyWindowCounts` of @breeze/shared. */
+const policyWindowCountsSchema = {
+  type: 'object',
+  required: ['devices', 'withWindow', 'openNow', 'withoutWindow', 'suppressPatching', 'nextOpening', 'lastDeviceOpening'],
+  properties: {
+    devices: { type: 'integer' },
+    withWindow: { type: 'integer', description: 'Devices whose window opens within 35 days, the open ones included.' },
+    openNow: { type: 'integer', description: 'A part of withWindow: the window is open for at least 15 more minutes.' },
+    withoutWindow: {
+      type: 'object',
+      required: ['none', 'opensTooLate'],
+      properties: {
+        none: { type: 'integer', description: 'No Configuration Policy gives the device a window.' },
+        opensTooLate: { type: 'integer', description: 'The window does not open within 35 days.' }
+      }
+    },
+    suppressPatching: { type: 'integer', description: 'The devices of withWindow whose window suppresses patching.' },
+    nextOpening: {
+      type: 'object',
+      nullable: true,
+      description: 'The first opening among the devices of withWindow whose window is not open yet.',
+      required: ['at', 'timezone'],
+      properties: { at: { type: 'string', format: 'date-time' }, timezone: { type: 'string' } }
+    },
+    lastDeviceOpening: {
+      type: 'object',
+      nullable: true,
+      description: 'The last opening among the same devices.',
+      required: ['at', 'timezone'],
+      properties: { at: { type: 'string', format: 'date-time' }, timezone: { type: 'string' } }
+    }
+  }
+} as const;
+
+const softwareDeploymentCountsSchema = {
+  type: 'object',
+  description: 'How many devices are in each state. `waiting` is there only for a policy_window deployment and is a part of `pending`.',
+  properties: {
+    pending: { type: 'integer' }, waiting: { type: 'integer' }, inProgress: { type: 'integer' }, completed: { type: 'integer' },
+    failed: { type: 'integer' }, cancelled: { type: 'integer' }, total: { type: 'integer' }
+  }
+} as const;
+
+const softwareDeploymentOrgIdParam = {
+  name: 'orgId', in: 'query', schema: { type: 'string', format: 'uuid' },
+  description: 'The organization of the deployment. Required when the caller can access several.'
+} as const;
+
 export const openApiSpec = {
   openapi: '3.0.3',
   info: {
@@ -3766,6 +3814,229 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         }
       }
     },
+    '/software/deployments': {
+      post: {
+        operationId: 'createSoftwareDeployment',
+        tags: ['Software'],
+        summary: 'Create a software deployment',
+        description: 'Needs the devices:execute permission and MFA. With `scheduleType: "policy_window"` each device installs in the maintenance window of its own Configuration Policy: every device gets a waiting row, nothing is queued, and a device that no window reaches in 35 days ends as failed.',
+        parameters: [softwareDeploymentOrgIdParam],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name', 'deploymentType', 'targetType', 'scheduleType'],
+                properties: {
+                  name: { type: 'string', maxLength: 255 },
+                  softwareVersionId: { type: 'string', format: 'uuid', description: 'Exactly one of softwareVersionId and catalogId.' },
+                  catalogId: { type: 'string', format: 'uuid', description: 'A catalog item with package manager install methods. Windows and macOS devices together give two deployments.' },
+                  versionMode: { type: 'string', enum: ['latest', 'exact'] },
+                  requestedVersion: { type: 'string', maxLength: 64 },
+                  deploymentType: { type: 'string', enum: ['install', 'uninstall', 'update'], description: 'Only `install` is supported.' },
+                  targetType: { type: 'string', enum: ['devices', 'groups', 'sites', 'all', 'filter'], description: '`sites` is refused.' },
+                  targetIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+                  targetFilter: { type: 'object' },
+                  scheduleType: {
+                    type: 'string',
+                    enum: ['immediate', 'scheduled', 'maintenance', 'policy_window'],
+                    description: '`policy_window`: each device waits for the maintenance window of its Configuration Policy; takes neither `scheduledAt` nor `maintenanceWindowId`. `scheduled` needs `scheduledAt`. `maintenance` needs `maintenanceWindowId` and is deprecated.'
+                  },
+                  scheduledAt: { type: 'string', format: 'date-time', description: 'For `scheduled` only, and in the future.' },
+                  maintenanceWindowId: {
+                    type: 'string', format: 'uuid', deprecated: true,
+                    description: '`scheduleType: "maintenance"` with a window id stays accepted and is deprecated. Use `policy_window`.'
+                  },
+                  options: { type: 'object' }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          '201': {
+            description: 'The deployment was created',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['data'],
+                  properties: {
+                    data: { type: 'object', description: 'The deployment, or the first one of `deployments`.' },
+                    deployments: { type: 'array', items: { type: 'object' }, description: 'For a catalogId only: every deployment that was created.' },
+                    windows: { ...policyWindowCountsSchema, description: 'For `policy_window` only: the devices that got a row, by the window they have now.' },
+                    warnings: { type: 'array', items: { type: 'string' } }
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '409': {
+            description: 'For `policy_window` only: the servers are being updated. Nothing was created. Try again in a few minutes.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['code', 'error'],
+                  properties: { code: { type: 'string', enum: ['SERVERS_UPDATING'] }, error: { type: 'string' } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    '/software/deployments/{id}/results': {
+      get: {
+        operationId: 'listSoftwareDeploymentResults',
+        tags: ['Software'],
+        summary: 'Get the results of a software deployment per device',
+        description: 'One page, by host name. The window fields are there only for a `policy_window` deployment.',
+        parameters: [
+          { $ref: '#/components/parameters/idParam' },
+          {
+            name: 'status', in: 'query',
+            schema: { type: 'string', enum: ['pending', 'running', 'paused', 'downloading', 'installing', 'completed', 'failed', 'cancelled', 'rollback'] }
+          },
+          { name: 'waiting', in: 'query', schema: { type: 'string', enum: ['true'] }, description: 'Only the devices that wait for a window. `total` then counts those.' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', maximum: 500 } },
+          { name: 'offset', in: 'query', schema: { type: 'integer' } },
+          softwareDeploymentOrgIdParam
+        ],
+        responses: {
+          '200': {
+            description: 'One page of results',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['data', 'total'],
+                  properties: {
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string', format: 'uuid' },
+                          deviceId: { type: 'string', format: 'uuid' },
+                          hostname: { type: 'string', nullable: true },
+                          status: { type: 'string' },
+                          errorMessage: { type: 'string', nullable: true },
+                          queuedOffline: { type: 'boolean', description: 'The install is queued and the device has not taken it. False while the device waits for a window.' },
+                          sentAt: { type: 'string', format: 'date-time', nullable: true, description: 'When the install was handed to the device. Null before, and while the device waits for a window.' },
+                          waiting: { type: 'boolean', description: 'The device waits for its maintenance window: nothing is queued for it.' },
+                          windowOpensAt: { type: 'string', format: 'date-time', nullable: true, description: 'The window of the last check. Null, together with windowClosesAt, when it was not looked up yet or there is no window to show.' },
+                          windowClosesAt: { type: 'string', format: 'date-time', nullable: true, description: 'The end of that window. Null exactly when windowOpensAt is null.' },
+                          windowTimezone: { type: 'string', nullable: true, description: 'The IANA time zone of the window that applies to a waiting device now. Null when no policy gives it a window, and when the device does not wait.' },
+                          waitUntil: { type: 'string', format: 'date-time', description: 'When the device stops waiting: 35 days after the create or the retry.' },
+                          windowReason: {
+                            type: 'string', nullable: true, enum: ['none', 'opens_too_late', 'earlier_install_may_run', null],
+                            description: '`none`: no Configuration Policy gives the device a window. `opens_too_late`: its window opens after waitUntil. `earlier_install_may_run`: the window is open, and an install that was sent before may still run. A device that failed because no window came keeps `none` or `opens_too_late`. Null in every other case, also when the window was not looked up yet.'
+                          },
+                          missedWindow: { type: 'boolean', description: 'The device waits again, because its install was not begun while the last window was open. False after a retry.' },
+                          cancelRequested: { type: 'boolean', description: 'The deployment was cancelled when the install was with the device already, and the outcome is not known yet.' }
+                        }
+                      }
+                    },
+                    total: { type: 'integer' }
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' }
+        }
+      }
+    },
+    '/software/deployments/{id}/cancel': {
+      post: {
+        operationId: 'cancelSoftwareDeployment',
+        tags: ['Software'],
+        summary: 'Cancel a software deployment',
+        description: 'Needs the devices:execute permission and MFA. The three window numbers are there only for a `policy_window` deployment.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }, softwareDeploymentOrgIdParam],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', properties: { reason: { type: 'string', maxLength: 500 } } } } }
+        },
+        responses: {
+          '200': {
+            description: 'What was cancelled',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['data'],
+                  properties: {
+                    data: {
+                      type: 'object',
+                      description: 'The deployment after the cancel.',
+                      properties: { id: { type: 'string', format: 'uuid' }, status: { type: 'string' }, counts: softwareDeploymentCountsSchema }
+                    },
+                    cancelledQueuedCommands: { type: 'integer' },
+                    cancelledWaiting: { type: 'integer', description: 'Devices that were waiting for a window.' },
+                    cancelledQueued: { type: 'integer', description: 'Devices whose install was queued and not handed over.' },
+                    alreadyHandedOver: { type: 'integer', description: 'Devices that already had the install. They keep their outcome.' }
+                  }
+                }
+              }
+            }
+          },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '409': { description: 'A device of this deployment is being changed. Try again in a moment.' }
+        }
+      }
+    },
+    '/software/deployments/{id}/retry': {
+      post: {
+        operationId: 'retrySoftwareDeployment',
+        tags: ['Software'],
+        summary: 'Retry the failed devices of a software deployment',
+        description: 'Needs the devices:execute permission and MFA. In a `policy_window` deployment the devices wait for a window again, for 35 more days.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }, softwareDeploymentOrgIdParam],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { deviceIds: { type: 'array', maxItems: 1000, items: { type: 'string', format: 'uuid' }, description: 'Without it, every failed device.' } }
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'Which devices are retried',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    retriedDeviceIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+                    skippedDeviceIds: { type: 'array', items: { type: 'string', format: 'uuid' }, description: 'Named in the request and not retried.' }
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '409': { description: 'A device of this deployment is being changed. Try again in a moment.' }
+        }
+      }
+    },
     '/software/deployments/window-preview': {
       post: {
         operationId: 'previewSoftwareDeploymentWindows',
@@ -3808,38 +4079,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                         required: ['orgId', 'counts'],
                         properties: {
                           orgId: { type: 'string', format: 'uuid' },
-                          counts: {
-                            type: 'object',
-                            required: ['devices', 'withWindow', 'openNow', 'withoutWindow', 'suppressPatching', 'nextOpening', 'lastDeviceOpening'],
-                            properties: {
-                              devices: { type: 'integer' },
-                              withWindow: { type: 'integer', description: 'Devices whose window opens within 35 days, the open ones included.' },
-                              openNow: { type: 'integer', description: 'A part of withWindow: the window is open for at least 15 more minutes.' },
-                              withoutWindow: {
-                                type: 'object',
-                                required: ['none', 'opensTooLate'],
-                                properties: {
-                                  none: { type: 'integer', description: 'No Configuration Policy gives the device a window.' },
-                                  opensTooLate: { type: 'integer', description: 'The window does not open within 35 days.' }
-                                }
-                              },
-                              suppressPatching: { type: 'integer', description: 'The devices of withWindow whose window suppresses patching.' },
-                              nextOpening: {
-                                type: 'object',
-                                nullable: true,
-                                description: 'The first opening among the devices of withWindow whose window is not open yet.',
-                                required: ['at', 'timezone'],
-                                properties: { at: { type: 'string', format: 'date-time' }, timezone: { type: 'string' } }
-                              },
-                              lastDeviceOpening: {
-                                type: 'object',
-                                nullable: true,
-                                description: 'The last opening among the same devices.',
-                                required: ['at', 'timezone'],
-                                properties: { at: { type: 'string', format: 'date-time' }, timezone: { type: 'string' } }
-                              }
-                            }
-                          }
+                          counts: policyWindowCountsSchema
                         }
                       }
                     }

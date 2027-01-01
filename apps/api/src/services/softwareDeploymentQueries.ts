@@ -557,19 +557,7 @@ export async function getSoftwareDeployment(params: DeploymentReadScope & { depl
   };
 }
 
-/** What the results read takes for a `policy_window` row, and never returns. */
-const policyWindowColumns = () => ({
-  nextCheckAt: deploymentResults.windowNextCheckAt,
-  opensAt: deploymentResults.windowOpensAt,
-  closesAt: deploymentResults.windowClosesAt,
-  waitUntil: deploymentResults.windowWaitUntil,
-  dispatchedAt: deploymentResults.dispatchedAt,
-  cancelRequestedAt: deploymentResults.cancelRequestedAt,
-  commandStatus: deviceCommands.status,
-  commandDeliverBy: deviceCommands.deliverBy,
-  // Only the part that says whether the device answered: a result can be large.
-  commandAnswer: sql<string | null>`${deviceCommands.result}->>'status'`,
-});
+/** What a `policy_window` row stores, with what its last command says. */
 type PolicyWindowColumns = {
   nextCheckAt: Date | null; opensAt: Date | null; closesAt: Date | null; waitUntil: Date | null; dispatchedAt: Date | null; cancelRequestedAt: Date | null;
   commandStatus: string | null; commandDeliverBy: Date | null; commandAnswer: string | null;
@@ -694,32 +682,63 @@ export async function listSoftwareDeploymentResults(params: DeploymentReadScope 
   }
   const whereClause = and(...conditions);
 
-  // Single joined page query: devices for hostname (the UI must not render
-  // UUIDs or N+1-fetch device names), device_commands for the derived
-  // queuedOffline flag — a result still 'pending' whose offline-queued
-  // command has not been claimed by the agent yet ("queued — device
-  // offline", not a misleading in-progress spinner). COALESCE folds the
-  // NULLs from the left joins (WS-dispatched rows have no linked command)
+  // The rows of the page first: devices for the hostname (the UI must not render
+  // UUIDs or N+1-fetch device names), which is also the order. Their commands are
+  // joined after the limit, still in one statement. An open page reads this every
+  // few seconds, and device_commands must not be read for the other rows.
+  const page = db.select({
+    id: deploymentResults.id,
+    deploymentId: deploymentResults.deploymentId,
+    deviceId: deploymentResults.deviceId,
+    status: deploymentResults.status,
+    startedAt: deploymentResults.startedAt,
+    completedAt: deploymentResults.completedAt,
+    exitCode: deploymentResults.exitCode,
+    output: deploymentResults.output,
+    errorMessage: deploymentResults.errorMessage,
+    retryCount: deploymentResults.retryCount,
+    deviceCommandId: deploymentResults.deviceCommandId,
+    windowNextCheckAt: deploymentResults.windowNextCheckAt,
+    windowOpensAt: deploymentResults.windowOpensAt,
+    windowClosesAt: deploymentResults.windowClosesAt,
+    windowWaitUntil: deploymentResults.windowWaitUntil,
+    dispatchedAt: deploymentResults.dispatchedAt,
+    cancelRequestedAt: deploymentResults.cancelRequestedAt,
+    hostname: devices.hostname,
+    deviceDisplayName: devices.displayName,
+  })
+    .from(deploymentResults)
+    .leftJoin(devices, eq(deploymentResults.deviceId, devices.id))
+    .where(whereClause)
+    .orderBy(devices.hostname, deploymentResults.deviceId, deploymentResults.id)
+    .limit(limit)
+    .offset(offset)
+    .as('page');
+
+  // device_commands for the derived queuedOffline flag — a result still
+  // 'pending' whose offline-queued command has not been claimed by the agent yet
+  // ("queued — device offline", not a misleading in-progress spinner). COALESCE
+  // folds the NULLs of the left join (WS-dispatched rows have no linked command)
   // to false.
   const [results, countRows] = await Promise.all([
     db.select({
-      id: deploymentResults.id,
-      deploymentId: deploymentResults.deploymentId,
-      deviceId: deploymentResults.deviceId,
-      status: deploymentResults.status,
-      startedAt: deploymentResults.startedAt,
-      completedAt: deploymentResults.completedAt,
-      exitCode: deploymentResults.exitCode,
-      output: deploymentResults.output,
-      errorMessage: deploymentResults.errorMessage,
-      retryCount: deploymentResults.retryCount,
-      deviceCommandId: deploymentResults.deviceCommandId,
-      hostname: devices.hostname,
-      deviceDisplayName: devices.displayName,
+      id: page.id,
+      deploymentId: page.deploymentId,
+      deviceId: page.deviceId,
+      status: page.status,
+      startedAt: page.startedAt,
+      completedAt: page.completedAt,
+      exitCode: page.exitCode,
+      output: page.output,
+      errorMessage: page.errorMessage,
+      retryCount: page.retryCount,
+      deviceCommandId: page.deviceCommandId,
+      hostname: page.hostname,
+      deviceDisplayName: page.deviceDisplayName,
       // #4759 — newest System Restore ledger row for this device's install
       // (NULL when Breeze never asked). Drives the inline badge.
-      restorePoint: deploymentResultRestorePointSql(deploymentResults.deploymentId, deploymentResults.deviceId),
-      queuedOffline: sql<boolean>`coalesce(${deploymentResults.status} = 'pending' and ${deploymentResults.deviceCommandId} is not null and ${deviceCommands.status} = 'pending', false)`,
+      restorePoint: deploymentResultRestorePointSql(page.deploymentId, page.deviceId),
+      queuedOffline: sql<boolean>`coalesce(${page.status} = 'pending' and ${page.deviceCommandId} is not null and ${deviceCommands.status} = 'pending', false)`,
       // #3578 in-flight signals, read off the same join. sentAt is when the
       // command was handed to the agent (WS push or poll claim) — the
       // server's own stamp, so it works for every agent version. agentStage/
@@ -728,15 +747,23 @@ export async function listSoftwareDeploymentResults(params: DeploymentReadScope 
       sentAt: deviceCommands.executedAt,
       agentStage: deviceCommands.progressStage,
       agentStageAt: deviceCommands.progressAt,
-      policyWindow: policyWindowColumns(),
+      // What withPolicyWindowFields takes, and never returns.
+      policyWindow: {
+        nextCheckAt: page.windowNextCheckAt,
+        opensAt: page.windowOpensAt,
+        closesAt: page.windowClosesAt,
+        waitUntil: page.windowWaitUntil,
+        dispatchedAt: page.dispatchedAt,
+        cancelRequestedAt: page.cancelRequestedAt,
+        commandStatus: deviceCommands.status,
+        commandDeliverBy: deviceCommands.deliverBy,
+        // Only the part that says whether the device answered: a result can be large.
+        commandAnswer: sql<string | null>`${deviceCommands.result}->>'status'`,
+      },
     })
-      .from(deploymentResults)
-      .leftJoin(devices, eq(deploymentResults.deviceId, devices.id))
-      .leftJoin(deviceCommands, eq(deploymentResults.deviceCommandId, deviceCommands.id))
-      .where(whereClause)
-      .orderBy(devices.hostname, deploymentResults.deviceId, deploymentResults.id)
-      .limit(limit)
-      .offset(offset),
+      .from(page)
+      .leftJoin(deviceCommands, eq(page.deviceCommandId, deviceCommands.id))
+      .orderBy(page.hostname, page.deviceId, page.id),
     db.select({ count: sql<number>`count(*)::int` })
       .from(deploymentResults)
       .where(whereClause),

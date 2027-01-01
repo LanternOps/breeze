@@ -38,7 +38,7 @@ import {
   auditLogs, configPolicyFeatureLinks, configPolicyMaintenanceSettings, configurationPolicies, deploymentResults, deviceCommands, deviceGroupMemberships,
   deviceGroups, devices, maintenanceWindows, organizationUsers, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions,
 } from '../../db/schema';
-import { sweepPolicyWindowRows } from '../../jobs/policyWindowRowSweep';
+import { OUTCOME_UNKNOWN, sweepPolicyWindowRows } from '../../jobs/policyWindowRowSweep';
 import { NO_WINDOW_REACHED, OPENS_AFTER_THE_WAIT, runPolicyWindowStep } from '../../jobs/policyWindowStarts';
 import { reapStaleSoftwareInstallCommands } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
@@ -500,6 +500,16 @@ describe('the results of a deployment that waits', () => {
     expect(byDevice.get(none)).toMatchObject({ status: 'failed', waiting: false, windowReason: 'none', errorMessage: NO_WINDOW_REACHED, windowOpensAt: null, windowClosesAt: null });
     expect(byDevice.get(tooLate)).toMatchObject({ status: 'failed', waiting: false, windowReason: 'opens_too_late', errorMessage: OPENS_AFTER_THE_WAIT });
     expect(byDevice.get(refused)).toMatchObject({ status: 'failed', waiting: false, windowReason: null });
+  });
+
+  runDb('what the sweep closes a day after the wait has no known outcome, and so no reason', async () => {
+    const who = await person();
+    await noWindow();
+    const { data } = await made(who, { targetIds: [await device()] });
+    await step(data.id);
+    await setRows(data.id, { windowWaitUntil: ago(DAY + MINUTE) });
+    await sweepPolicyWindowRows();
+    expect((await resultsOf(who, data.id)).data[0]).toMatchObject({ status: 'failed', errorMessage: OUTCOME_UNKNOWN, windowReason: null });
   });
 
   runDb('waiting=true gives the waiting devices with a total of their own', async () => {

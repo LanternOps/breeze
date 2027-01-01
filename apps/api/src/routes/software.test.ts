@@ -3268,10 +3268,11 @@ describe('software routes', () => {
         hostname: 'WS-01',
         queuedOffline: true,
       };
-      const page = selectCapture([resultRow]);
+      const page = selectCapture([]);
       vi.mocked(db.select)
         .mockReturnValueOnce(selectResult([deploymentRow]))   // deployment lookup
-        .mockReturnValueOnce(page.chain)                      // joined page query
+        .mockReturnValueOnce(page.chain)                      // the rows of the page, a subquery
+        .mockReturnValueOnce(selectResult([resultRow]))       // the page with its commands
         .mockReturnValueOnce(selectResult([{ count: 7 }]));   // filtered total
 
       const res = await app.request(
@@ -3292,8 +3293,8 @@ describe('software routes', () => {
       // limit capped at 500; offset passed through — all in SQL
       expect(page.calls.limit).toEqual([[500]]);
       expect(page.calls.offset).toEqual([[5]]);
-      // one joined page query + one count — never a per-row device fetch
-      expect(db.select).toHaveBeenCalledTimes(3);
+      // one joined page query (with its subquery) + one count — never a per-row device fetch
+      expect(db.select).toHaveBeenCalledTimes(4);
     });
 
     it('projects the in-flight signals from the linked command (#3578)', async () => {
@@ -3311,6 +3312,7 @@ describe('software routes', () => {
       };
       vi.mocked(db.select)
         .mockReturnValueOnce(selectResult([deploymentRow]))
+        .mockReturnValueOnce(selectCapture([]).chain)
         .mockReturnValueOnce(selectResult([resultRow]))
         .mockReturnValueOnce(selectResult([{ count: 1 }]));
 
@@ -3322,7 +3324,7 @@ describe('software routes', () => {
       expect(res.status).toBe(200);
       // The page query projects the command's claim time and last reported
       // stage straight off the existing device_commands join — no extra query.
-      const projection = vi.mocked(db.select).mock.calls[1]![0] as Record<string, unknown>;
+      const projection = vi.mocked(db.select).mock.calls[2]![0] as Record<string, unknown>;
       expect(projection.sentAt).toBe('dc_executed_at');
       expect(projection.agentStage).toBe('dc_progress_stage');
       expect(projection.agentStageAt).toBe('dc_progress_at');
@@ -3336,6 +3338,7 @@ describe('software routes', () => {
     it('applies the ?status= filter to the results WHERE clause', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce(selectResult([deploymentRow]))
+        .mockReturnValueOnce(selectCapture([]).chain)
         .mockReturnValueOnce(selectResult([]))
         .mockReturnValueOnce(selectResult([{ count: 0 }]));
 

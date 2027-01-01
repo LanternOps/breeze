@@ -739,13 +739,30 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `PATCH` | `/software/catalog/:id` | Update software |
 | `DELETE` | `/software/catalog/:id` | Remove from catalog |
 | `GET` | `/software/deployments` | List deployments |
-| `POST` | `/software/deployments` | Create deployment; a `targetFilter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `POST` | `/software/deployments` | Create deployment; `scheduleType` is `immediate`, `scheduled`, `policy_window` or the deprecated `maintenance`; a `targetFilter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/software/deployments/:id` | Get deployment |
 | `POST` | `/software/deployments/:id/cancel` | Cancel deployment |
-| `GET` | `/software/deployments/:id/results` | Get results |
+| `POST` | `/software/deployments/:id/retry` | Retry failed devices; `deviceIds` names at most 1,000 |
+| `GET` | `/software/deployments/:id/results` | Get results per device; `waiting=true` gives only the devices that wait for a maintenance window |
 | `GET` | `/software/inventory` | Full software inventory |
 | `GET` | `/software/inventory/:deviceId` | Device software |
 | `POST` | `/software/inventory/:deviceId/:softwareId/uninstall` | Uninstall software |
+
+With `scheduleType: "policy_window"` each device installs in the maintenance window of its own Configuration Policy. It is for installs only, and takes neither `scheduledAt` nor `maintenanceWindowId` (`400`). The `201` answer also has `windows`: how many of the devices have a window, and when the windows open. While the servers are being updated the create answers `409` with `code: 'SERVERS_UPDATING'` and creates nothing; try again in a few minutes. `scheduleType: "maintenance"` with a window id stays accepted and is deprecated.
+
+Each row of the results of such a deployment also has:
+
+| Field | Meaning |
+|---|---|
+| `waiting` | `true` while the device waits for its window; nothing is queued for it. `counts.waiting` of the deployment is a part of `counts.pending` |
+| `windowOpensAt`, `windowClosesAt` | The window found at the last check. Both are `null` when the window was not looked up yet, or there is none to show |
+| `windowTimezone` | The IANA time zone of the window of a waiting device. `null` when no policy gives the device a window, and when the device does not wait |
+| `waitUntil` | When the device stops waiting: 35 days after the create or the last retry |
+| `windowReason` | `none`: no Configuration Policy gives the device a window. `opens_too_late`: its window opens after `waitUntil`. `earlier_install_may_run`: the window is open, but an install that was sent before may still run. A device that failed because no window came keeps `none` or `opens_too_late`. `null` in every other case, also when the window was not looked up yet |
+| `missedWindow` | `true` when the device waits again because its install was not begun while the last window was open; `false` after a retry |
+| `cancelRequested` | `true` when the deployment was cancelled after the install had been handed to the device, until the outcome is known |
+
+Cancelling such a deployment answers with `cancelledWaiting`, `cancelledQueued` and `alreadyHandedOver`, and with the deployment and its `counts` after the cancel in `data`. A retry answers with `retriedDeviceIds` and `skippedDeviceIds`.
 
 ## Monitors
 
