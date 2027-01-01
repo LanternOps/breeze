@@ -240,6 +240,7 @@
       "title": "Organisationen, die eine erneute Zustimmung für Microsoft 365 brauchen",
       "description": "Diese Kunden verwenden noch einen älteren Berechtigungssatz. Öffnen Sie die Organisation, um die erneute Zustimmung zu starten.",
       "empty": "Keine Organisation braucht eine erneute Zustimmung.",
+      "cut": "Nur die ersten {{count}} Verbindungen sind aufgeführt. Es kann weitere geben.",
       "columnOrganization": "Organisation",
       "columnTenant": "Mandant",
       "columnVersion": "Berechtigungssatz",

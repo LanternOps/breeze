@@ -35,12 +35,16 @@ const capCurrencyInvalid = (v: PaymentValues) => v.autopayCapEnabled === true &&
 export function feeValuesInvalid(v: Pick<PaymentValues, 'cardFeeBps' | 'achFeeAmount'>): boolean {
   return cardFeeInvalid(v.cardFeeBps) || achFeeInvalid(v.achFeeAmount);
 }
-export function FeeFields({ view, setValues, disabled, scope, affirmations, setAffirmations }: {
+export function FeeFields({ view, setValues, disabled, saving = false, scope, affirmations, setAffirmations }: {
   view: PaymentSettingsView; setValues: (patch: Partial<PaymentValues>) => void; disabled: boolean;
+  /** A save is under way: the fees that a request names are about to change. */
+  saving?: boolean;
   scope: 'partner' | 'org'; affirmations?: FeeAffirmations; setAffirmations?: (value: FeeAffirmations) => void;
 }) {
   const { t } = useTranslation('billing');
   const opens = useOpensRecords();
+  // The request names one client, so it does not ask for the right over the whole partner as the partner's fees do.
+  const mayRequest = useMayChange('billing', 'manage');
   // The card fee as typed: "1.0" on the way to "1.05" is the same number.
   const [cardText, setCardText] = useState('');
   const [requesting, setRequesting] = useState(false);
@@ -93,7 +97,7 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
     .filter(Boolean).join('. ');
   const gapRow = (client: FeeAuthorizationGap, action: string) => <li key={client.orgId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
     <span className="min-w-0 break-words">{scope === 'org' ? gapText(client) : <><EntityLink kind="org" id={opens.org ? client.orgId : ''} name={client.orgName} /> — {gapText(client)}</>}</span>
-    <button type="button" data-testid={`autopay-reauthorize-${client.orgId}`} disabled={disabled || requesting}
+    <button type="button" data-testid={`autopay-reauthorize-${client.orgId}`} disabled={!mayRequest || saving || requesting}
       className={autopayButton.secondary} onClick={() => void requestAuthorization(client.orgId)}>{action}</button>
   </li>;
   return <div className="space-y-4">
@@ -316,7 +320,7 @@ export default function PaymentsSettingsTab({ orgId }: { orgId?: string }) {
     {model.view.autopayEnabled && <section data-testid="autopay-settings-section" className="min-w-0 space-y-4 rounded-lg border bg-card p-6">
       <h2 className="text-lg font-semibold">{t('autopay.title')}</h2>
       <PaymentFields view={model.view} setValues={model.setValues} disabled={!canManage || model.saving} />
-      <FeeFields view={model.view} setValues={model.setValues} disabled={!canManage || model.saving} scope={orgId ? 'org' : 'partner'}
+      <FeeFields view={model.view} setValues={model.setValues} disabled={!canManage || model.saving} saving={model.saving} scope={orgId ? 'org' : 'partner'}
         affirmations={orgId ? undefined : model.affirmations} setAffirmations={orgId ? undefined : model.setAffirmations} />
     </section>}
     {model.stepUpPrompt}

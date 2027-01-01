@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -26,6 +26,7 @@ vi.mock('../../stores/orgStore', () => ({
 
 import { useAuthStore } from '../../stores/auth';
 import OrgBillingSettings from '../billing/OrgBillingSettings';
+import PaymentsSettingsTab from '../billing/PaymentsSettingsTab';
 import AiReplyDisclosureCard from './AiReplyDisclosureCard';
 import BusinessHoursCard from './BusinessHoursCard';
 import CannedResponsesCard from './CannedResponsesCard';
@@ -40,7 +41,7 @@ import OrgTicketSettingsEditor from './OrgTicketSettingsEditor';
 import PartnerMlFeaturesCard from './PartnerMlFeaturesCard';
 import PartnerModulesCard from './PartnerModulesCard';
 import PartnerSendingDomainTab from './PartnerSendingDomainTab';
-import SsoProviderList from './SsoProviderList';
+import SsoProvidersPage from './SsoProvidersPage';
 import TicketCategoriesPage from './TicketCategoriesPage';
 import TicketFormsCard from './TicketFormsCard';
 import TicketPrioritiesTab from './TicketPrioritiesTab';
@@ -135,6 +136,41 @@ describe('organization settings without the right to change them', () => {
     expect(writes()).toHaveLength(1);
   });
 
+  it('payments: who may manage billing asks a client again, also without the right over the whole partner', async () => {
+    const own = (value: unknown) => ({ value, source: 'default' });
+    const fields = {
+      autopayOffsetDays: own(0), autopayOffsetRule: own('later'), autopayCap: own({ enabled: false }), achMode: own('ach_preferred'),
+      cardFeeBps: own(300), achFeeAmount: own('0.00'), feeAttested: true,
+      remindersEnabled: own(false), reminderBeforeDueDays: own(5), reminderRepeatDays: own(null), overdueReminderEveryDays: own(7),
+    };
+    answers = [
+      ['/billing/autopay/requests', { requested: ['org-1'], skipped: [] }],
+      ['payment-settings', { autopayEnabled: true, effective: fields, inherited: fields, values: {
+        autopayOffsetDays: null, autopayOffsetRule: null, autopayCapEnabled: null, autopayCapAmount: null, autopayCapCurrency: null, achMode: null, cardFeeBps: null, achFeeAmount: null,
+      }, feeAuthorizationGaps: [{ orgId: 'org-1', orgName: 'Acme', methodType: 'card', authorizedCardFeeBps: 0, authorizedAchFeeAmount: '0.00', cardFeeBps: 300, achFeeAmount: '0.00' }] }],
+      ['/orgs/organizations/org-1', { id: 'org-1', currencyCode: 'USD' }],
+    ];
+    const ask = 'autopay-reauthorize-org-1';
+    const requests = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/billing/autopay/requests').length;
+    for (const [grants, wide, mayAsk, mayEditPartner] of [
+      [['organizations:read'], true, false, false],
+      [['organizations:read', 'billing:manage'], false, true, false],
+      [['organizations:read', 'billing:manage'], true, true, true],
+    ] as const) {
+      for (const page of ['partner', 'organization']) {
+        cleanup();
+        signIn([...grants], wide);
+        render(page === 'partner' ? <PaymentsSettingsTab /> : <OrgBillingSettings orgId="org-1" />);
+        await screen.findByTestId(ask);
+        expectUsable(ask, mayAsk);
+        expectUsable('autopay-card-fee-bps', page === 'partner' ? mayEditPartner : mayAsk);
+        const before = requests();
+        fireEvent.click(screen.getByTestId(ask));
+        await waitFor(() => expect(requests()).toBe(before + (mayAsk ? 1 : 0)));
+      }
+    }
+  });
+
   it('security: the certificate rule is locked apart from the sign-in rules', async () => {
     signIn(['organizations:write']);
     render(<OrgSecuritySettings orgId="org-1" security={undefined} mtls={undefined} onDirty={vi.fn()} onSave={vi.fn()} locked={[]} effective={undefined} /> as never);
@@ -158,11 +194,30 @@ describe('organization settings that could not be read', () => {
 
 describe('SSO providers', () => {
   const provider = (id: string, over = {}) => ({ id, name: id, type: 'oidc', status: 'active', enforceSSO: false, createdAt: '2026-01-01T00:00:00Z', partnerId: null, redirectUriMode: 'own', ...over });
-  it('offers the actions of a row only to somebody who may change that provider', () => {
-    const providers = [provider('mine'), provider('wide', { partnerId: 'p-1' })];
-    render(<SsoProviderList providers={providers as never} mayChange={(p) => p.id === 'mine'} />);
-    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
-    expect(within(screen.getByText('mine').closest('tr')!).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+  it('Test goes by the SSO permission; Edit, the switch and Delete of a provider for everybody ask for the whole partner too', async () => {
+    answers = [
+      ['/sso/providers?scope=partner', { data: [provider('wide', { partnerId: 'p-1' })] }],
+      ['/test', { success: true }],
+      ['/sso/providers/wide', { data: { id: 'wide', issuer: 'https://login.example.com' } }],
+      ['/sso/providers', { data: [provider('mine')] }],
+    ];
+    const buttons = async (name: string) => within((await screen.findByText(name)).closest('tr')!).queryAllByRole('button').map((b) => b.textContent);
+    for (const [grants, wide, mine, all] of [
+      [['organizations:read'], true, [], []],
+      [['sso:admin'], false, ['Edit', 'Test', 'Deactivate', 'Delete'], ['Test']],
+      [['sso:admin'], true, ['Edit', 'Test', 'Deactivate', 'Delete'], ['Edit', 'Test', 'Deactivate', 'Delete']],
+    ] as const) {
+      cleanup();
+      signIn([...grants], wide);
+      render(<SsoProvidersPage />);
+      expect(await buttons('mine')).toEqual(mine);
+      expect(await buttons('wide')).toEqual(all);
+    }
+    cleanup();
+    signIn(['sso:admin'], false);
+    render(<SsoProvidersPage />);
+    fireEvent.click(within((await screen.findByText('wide')).closest('tr')!).getByRole('button', { name: 'Test' }));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/sso/providers/wide/test', { method: 'POST' }));
   });
 });
 
@@ -211,6 +266,31 @@ describe('business hours', () => {
     fireEvent.click(screen.getByTestId('business-hours-create'));
     expect(screen.getByTestId('business-hours-owner-scope')).toHaveValue('organization');
     expect(screen.getByTestId('business-hours-owner-scope').querySelector('option[value="partner"]')).toBeDisabled();
+  });
+
+  it('an open form keeps its text and is locked when the permissions arrive late and say no', async () => {
+    answers = [['/business-calendars', { data: [calendar('cal-acme')] }]];
+    for (const mode of ['edit', 'create']) {
+      cleanup();
+      window.history.replaceState({}, '', '/settings/partner');
+      // A session from before /users/me answered knows no permissions yet.
+      useAuthStore.setState({ user: { id: 'u-1' } as never });
+      render(<BusinessHoursCard />);
+      await select('cal-acme');
+      fireEvent.click(await screen.findByTestId(`business-hours-${mode}`));
+      fireEvent.change(screen.getByTestId('business-hours-name'), { target: { value: 'Typed text' } });
+      act(() => signIn(['organizations:read'], false));
+      expect(screen.getByTestId('business-hours-name')).toHaveValue('Typed text');
+      expectUsable('business-hours-name', false);
+      expectUsable('business-hours-save', false);
+      expect(within(screen.getByTestId('business-hours-form')).getByTestId('settings-read-only')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('business-hours-cancel'));
+      expect(screen.queryByTestId('business-hours-form')).toBeNull();
+      act(() => signIn(['tickets:write']));
+      fireEvent.click(await screen.findByTestId(`business-hours-${mode}`));
+      expectUsable('business-hours-name', true);
+      expectUsable('business-hours-save', true);
+    }
   });
 
   it('links the organization of a calendar, sorts and has pages', async () => {

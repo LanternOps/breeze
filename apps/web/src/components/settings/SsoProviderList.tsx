@@ -36,6 +36,8 @@ type SsoProviderListProps = {
   statusBusy?: boolean;
   /** Whether this person may change that provider; without it, every one. */
   mayChange?: (provider: SsoProvider) => boolean;
+  /** Whether this person may test a provider; its route does not ask for the whole partner. */
+  mayTest?: boolean;
 };
 
 const typeLabels: Record<SsoProvider['type'], string> = {
@@ -66,7 +68,8 @@ export default function SsoProviderList({
   onToggleStatus,
   onDelete,
   statusBusy = false,
-  mayChange = () => true
+  mayChange = () => true,
+  mayTest = true
 }: SsoProviderListProps) {
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
@@ -238,19 +241,20 @@ export default function SsoProviderList({
                       {formatDate(provider.createdAt)}
                     </td>
                     <td className="sticky right-0 bg-card px-4 py-3 text-right">
-                      {mayChange(provider) && <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end sm:gap-2">
-                        <button
+                      <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end sm:gap-2">
+                        {mayChange(provider) && <button
                           type="button"
                           onClick={() => onEdit?.(provider)}
                           className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
                         >
-                          {t('ssoProviderList.edit')}</button>
-                        <button
+                          {t('ssoProviderList.edit')}</button>}
+                        {mayTest && <button
                           type="button"
                           onClick={() => onTest?.(provider)}
                           className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
                         >
-                          {t('ssoProviderList.test')}</button>
+                          {t('ssoProviderList.test')}</button>}
+                        {mayChange(provider) && <>
                         <button
                           type="button"
                           onClick={() => onToggleStatus?.(
@@ -268,7 +272,8 @@ export default function SsoProviderList({
                           className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
                         >
                           {t('ssoProviderList.delete')}</button>
-                      </div>}
+                        </>}
+                      </div>
                     </td>
                   </tr>
                 );
