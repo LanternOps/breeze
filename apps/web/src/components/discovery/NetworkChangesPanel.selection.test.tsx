@@ -137,3 +137,30 @@ describe('one tick for all changes', () => {
     expect(box(2)).toHaveAccessibleName('Select host-2');
   });
 });
+
+it('until the answer for the present filter is there, nothing of the former one can be ticked or acknowledged', async () => {
+  fireEvent.click(box(1));
+  const usual = fetchMock.getMockImplementation()!;
+  let answer!: () => void;
+  const held = new Promise<void>((done) => { answer = done; });
+  fetchMock.mockImplementation(async (input, init) => {
+    if (String(input).includes('eventType=new_device')) await held;
+    return usual(input, init);
+  });
+  window.location.hash = '#changes&changes.ack=all&changes.type=new_device';
+  await waitFor(() => expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('eventType=new_device'));
+  expect(box(1)).toBeDisabled();
+  expect(all()).toBeDisabled();
+  fireEvent.click(box(1));
+  expect(screen.getByText('0 unacknowledged event(s) selected')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Acknowledge Selected' })).toBeDisabled();
+  for (const name of ['Ack', 'Link']) {
+    for (const button of within(tableRow(1)!).getAllByRole('button', { name })) expect(button).toBeDisabled();
+  }
+  await act(async () => { answer(); await held; });
+  await waitFor(() => expect(box(1)).toBeEnabled());
+  expect(within(tableRow(1)!).getByRole('button', { name: 'Ack' })).toBeEnabled();
+  fireEvent.click(box(1));
+  await press();
+  expect(sent()).toEqual([['evt-1']]);
+});

@@ -344,13 +344,18 @@ export default function NetworkChangesPanel({
     [changes, detailEventId]
   );
 
+  // The rows of the former filter stay until the answer for this one, to be looked at only.
+  const outdated = loaded !== null && loaded.key !== changesKey;
   const selectableEventIds = useMemo(
-    () => new Set(changes.filter((change) => !change.acknowledged).map(changeId)),
-    [changes]
+    () => new Set(outdated ? [] : changes.filter((change) => !change.acknowledged).map(changeId)),
+    [changes, outdated]
   );
   const selection = useListSelection<NetworkChangeEvent>({
     getRowId: changeId,
-    isSelectable: (change) => !change.acknowledged || { reason: t('networkChangesPanel.status.acknowledged') },
+    isSelectable: (change) => {
+      if (outdated) return { reason: t('networkChangesPanel.loading') };
+      return !change.acknowledged || { reason: t('networkChangesPanel.status.acknowledged') };
+    },
     resetKey: changesKey,
     presentIds: selectableEventIds
   });
@@ -510,7 +515,8 @@ export default function NetworkChangesPanel({
                 setError(ackError instanceof Error ? ackError.message : t('networkChangesPanel.errors.acknowledgeEvent'));
             });
           }}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
+          disabled={outdated}
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
         >
           <CheckCircle2 className="h-3.5 w-3.5" />
           {t('networkChangesPanel.actions.ack')}
@@ -520,7 +526,8 @@ export default function NetworkChangesPanel({
         <button
           type="button"
           onClick={() => openEvent(change.id, true)}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
+          disabled={outdated}
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Link2 className="h-3.5 w-3.5" />
           {t('networkChangesPanel.actions.link')}
