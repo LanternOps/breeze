@@ -168,3 +168,62 @@ On the Findings page (`/fleet`):
 
 - **16**: closed
 - **25** (the two parts named in the brief): closed
+
+## Round 2
+
+Decision 1 of the first round, as the product owner took it. Where this section differs from the text above, this section is right: deviation 1, decision 1, the lines about `DevicesPage.tsx:313` and `:547` under "What the shared parts and the API lack", deviation 4, and step 6 of the browser list (Run script).
+
+The work is commit `3c34734026` on `fix/report-lists-full-actions`. This handoff branch holds only the report and starts from the commit before it.
+
+### What changed
+
+| page | Run script now offers |
+|---|---|
+| Partner, posture, findings, CIS, monitors, Devices list, and every other page with `HostedDeviceList` | the scripts of the one organization that all chosen devices share, for one row and for ticked rows |
+| the same, devices of several organizations | the scripts of all organizations, whatever the header names |
+| the same, "all matching" | those of the list's organization when the list is of one. In a list of several organizations: as before (the header's), unless every matching device was on a page that was shown; then as for ticked rows |
+| a list that is pinned to one organization | no change: those of that organization |
+
+- `DevicesPage.tsx`: a state for the organization, a small `openScriptRun`, and its two callers. Nothing was moved.
+- `DevicesPage.tsx`: `staticRows` is named in `HostedDeviceListProps.list`. `FixedRowsDeviceList.tsx` needs no wider type any more.
+- In the Devices list with an organization in the header, the request for the scripts now names that organization itself. The scripts are the same.
+- Tests: the two on `/partner` and the assertion in the posture report are back. New on `/partner`: one row, and "all matching" with a device that was never shown. New in the posture report: "all matching" in a list of one organization.
+
+### Seen red
+
+Five tests failed before the change and pass after it:
+
+- `/partner`, organization B in the header: ticked devices of A (the request named no organization); devices of two organizations (the header's organization was not left out); one row (no organization).
+- Posture report: ticked devices, and all matching (no request named the organization of the devices).
+
+The test "stay those of the header for all matching devices when one of them was never shown" passed before too, as it must: it holds what stays.
+
+### Checks
+
+- `npx vitest run` over `components/{devices,partner,monitoring,cisHardening,fleet,onedrive,security}` and every web test that reads the source from disk: **821 of 821 files passed**, 15,332 tests passed, 1 todo. Run in two halves.
+- `pnpm pre-pr`, after the last code change: 68 passed, 0 failed, 0 skipped
+- Not verified: nothing was looked at in a browser, and no Playwright spec was run. No second review was made for this round.
+
+### To look at in a browser
+
+`/partner` with organization B in the header. Open Run script for a device of A from its row, then for two ticked devices of A: the scripts of A are listed, and a run starts. Tick a device of A and one of C: the scripts of all organizations are listed. Needs a script that belongs to A only and one that belongs to B only.
+
+### Corrected sentences of the pull request text
+
+In "Good to know", the first point is no longer true. Replace it with:
+
+```markdown
+- Run script offers the scripts of the organization that the chosen devices share, also when the header names another one. For devices of several organizations it offers the scripts of all. This holds for the Devices list and every page that uses `HostedDeviceList`.
+```
+
+In "Evidence", add below the first point:
+
+```markdown
+- After the change to Run script: `npx vitest run` over `components/{devices,partner,monitoring,cisHardening,fleet,onedrive,security}` and every test that reads the source from disk: 821 of 821 files, 15,332 tests passed, 1 todo
+```
+
+The `pnpm pre-pr` line there now reads: 68 passed, 0 failed, 0 skipped.
+
+### Release note, one more sentence
+
+Run script now offers the scripts of the organization that the chosen devices belong to, also when another organization is chosen in the header.
