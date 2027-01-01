@@ -2620,7 +2620,8 @@
           "timeout": "Timed out after 30 minutes",
           "dispatchEnqueueFailed": "Never dispatched — queueing failed",
           "notSentInTime": "Not sent in time — start it again if it is still needed",
-          "maintenanceWindow": "Device is in a maintenance window"
+          "maintenanceWindow": "Device is in a maintenance window",
+          "unreachable": "Device was not online"
         },
         "viewProgress": "View progress",
         "errors": {

@@ -134,6 +134,32 @@ describe('agent log receipt-time boundary', () => {
     }
   });
 
+  it('gives the watchdog log both forms of the component and nothing else', async () => {
+    const env = await setupTestEnvironment({
+      rolePermissions: [{ resource: 'devices', action: 'read' }],
+    });
+    const device = await insertDevice(env.organization.id, env.site.id, 'forms');
+    // `watchdog` is what the heartbeat and the watchdog's own journal write.
+    await getTestDb().insert(agentLogs).values(['watchdog', 'watchdog.start', 'watchdogx', 'heartbeat'].map((component) => ({
+      deviceId: device.id,
+      orgId: env.organization.id,
+      timestamp: new Date('2026-06-01T00:00:00.000Z'),
+      level: 'warn' as const,
+      component,
+      message: `from ${component}`,
+    })));
+
+    const app = new Hono();
+    app.route('/devices', watchdogLogsRoutes);
+    const response = await app.request(`/devices/${device.id}/watchdog-logs`, {
+      headers: { Authorization: `Bearer ${env.token}` },
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json() as { total: number; logs: Array<{ component: string }> };
+    expect(body.logs.map((row) => row.component).sort()).toEqual(['watchdog', 'watchdog.start']);
+    expect(body.total).toBe(2);
+  });
+
   it('prunes by receipt time and installs the online receipt query indexes', async () => {
     const env = await setupTestEnvironment();
     const device = await insertDevice(env.organization.id, env.site.id, 'retention');

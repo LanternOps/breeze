@@ -225,29 +225,31 @@ The banner clears when the agent stops reporting the failure. `service install -
 
 ## Watchdog Logs API
 
-While the watchdog is in **Failover**, the server records the agent restarts it reports, with the component `watchdog`. Read them with the diagnostic logs endpoint:
+While the watchdog is in **Failover**, the server records the agent restarts it reports, with the component `watchdog`. Read them with the watchdog logs endpoint. It returns the component `watchdog` and every component under it (`watchdog.*`), and no other log of the device:
 
 ```
-GET /devices/:id/diagnostic-logs?component=watchdog
+GET /devices/:id/watchdog-logs
 ```
+
+The diagnostic logs endpoint returns the same restart trail with `GET /devices/:id/diagnostic-logs?component=watchdog`.
 
 ### Query parameters
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `level` | string | Comma-separated levels: `debug`, `info`, `warn`, `error` |
-| `component` | string | `watchdog` for the restart trail |
+| `component` | string | One exact component, such as `watchdog` for the restart trail only |
 | `since` | ISO 8601 | Include only logs at or after this datetime |
 | `until` | ISO 8601 | Include only logs at or before this datetime |
 | `search` | string | Full-text search across message and structured fields |
 | `page` | number | Page number (1-based) |
-| `limit` | number | Results per page (default 50, max 1,000) |
+| `limit` | number | Results per page (default 50, max 500) |
 
 ### Example
 
 ```bash
 # Get the recent agent restarts reported by a device's watchdog
-GET /api/v1/devices/DEVICE_ID/diagnostic-logs?component=watchdog&level=warn,error&limit=50
+GET /api/v1/devices/DEVICE_ID/watchdog-logs?level=warn,error&limit=50
 ```
 
 ---

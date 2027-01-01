@@ -43,7 +43,7 @@ describe('the change history', () => {
 
   it('as a table: its columns in their order, and one request', async () => {
     const table = await open();
-    expect(heads(table)).toEqual(['When', 'Category', 'Operation', 'Subject', 'Change']);
+    expect(heads(table)).toEqual(['When', 'Type', 'Action', 'Subject', 'Change']);
     expect(within(table).getAllByRole('row')[1]).toHaveTextContent(/Google Chrome119120$/);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/changes?deviceId=d1&limit=100']);
   });

@@ -318,11 +318,11 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.observed')}</p>
-              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue)}</p>
+              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue, alert.anomalyContext.metricName)}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.baseline')}</p>
-              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue)}</p>
+              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue, alert.anomalyContext.metricName)}</p>
             </div>
             {alert.anomalyContext.modelVersion && (
               <div>

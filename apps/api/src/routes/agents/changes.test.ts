@@ -57,6 +57,7 @@ vi.mock('../../services/ingestQuota', () => ({
 
 import { db, withDbAccessContext, withDbTransaction } from '../../db';
 import { checkAndConsumeIngestQuota } from '../../services/ingestQuota';
+import { createGlobalBodyLimitMiddleware } from '../../middleware/bodyLimitGate';
 import { changesRoutes } from './changes';
 
 // ---------------------------------------------------------------------------
@@ -737,5 +738,48 @@ describe('changes routes', () => {
       expect(res.status).toBe(200);
       expect(checkAndConsumeIngestQuota).not.toHaveBeenCalled();
     });
+  });
+});
+
+// The general gate runs before the route, so the route's own limit only counts
+// when the gate lets the same size through.
+describe('change list behind the general body limit', () => {
+  const MB = 1024 * 1024;
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    app = new Hono();
+    app.use('*', createGlobalBodyLimitMiddleware({ warn: vi.fn(), capture: vi.fn() }));
+    app.use('*', async (c, next) => {
+      c.set('agent', { deviceId: DEVICE_ID, agentId: AGENT_ID, orgId: ORG_ID, siteId: null, role: 'agent' } as never);
+      await next();
+    });
+    app.route('/api/v1/agents', changesRoutes);
+  });
+
+  const send = (bytes: number) => {
+    const change = makeChangePayload();
+    const count = Math.ceil(bytes / (JSON.stringify(change).length + 1));
+    const body = JSON.stringify({ changes: Array.from({ length: count }, () => change) });
+    return app.request(`/api/v1/agents/${AGENT_ID}/changes`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(body.length) },
+      body,
+    });
+  };
+
+  it('lets a list between 1 and 5 MB reach the route', async () => {
+    mockDeviceFound();
+    mockInsertImpl(async (batch) => batch.map((_, i) => ({ id: `change-${i}` })));
+    const res = await send(2 * MB);
+    expect(res.status).toBe(200);
+    expect(db.insert).toHaveBeenCalled();
+  });
+
+  it('refuses a list above 5 MB', async () => {
+    const res = await send(5 * MB);
+    expect(res.status).toBe(413);
+    expect(db.select).not.toHaveBeenCalled();
   });
 });

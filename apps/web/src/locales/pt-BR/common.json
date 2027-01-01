@@ -2620,7 +2620,8 @@
           "timeout": "Expirou após 30 minutos",
           "dispatchEnqueueFailed": "Nunca despachado — falha ao enfileirar",
           "notSentInTime": "Não enviado a tempo — inicie novamente se ainda for necessário",
-          "maintenanceWindow": "Dispositivo em uma janela de manutenção"
+          "maintenanceWindow": "Dispositivo em uma janela de manutenção",
+          "unreachable": "O dispositivo não estava online"
         },
         "viewProgress": "Ver progresso",
         "errors": {

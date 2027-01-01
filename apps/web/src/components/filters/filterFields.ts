@@ -44,7 +44,9 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   { key: 'workloadRuntimes', label: 'Workload Runtimes', category: 'core', type: 'array', operators: A,
     enumValues: [...WORKLOAD_RUNTIMES] },
   { key: 'uptimeSeconds', label: 'Uptime (seconds)', category: 'core', type: 'number', operators: N },
-  { key: 'watchdogStatus', label: 'Watchdog Status', category: 'core', type: 'enum', operators: E, enumValues: ['connected', 'failover', 'offline'] },
+  // The API also lists `offline` (a value of the database enum). Nothing writes it
+  // (the heartbeat knows `connected` and `failover`), so it is not offered here.
+  { key: 'watchdogStatus', label: 'Watchdog Status', category: 'core', type: 'enum', operators: E, enumValues: ['connected', 'failover'] },
   { key: 'quarantinedAt', label: 'Quarantined At', category: 'core', type: 'datetime', operators: DT },
   // Device-state predicates — backend models these as booleans (EXISTS against
   // device_patches / alerts / patch_job_results); operators equals/notEquals so

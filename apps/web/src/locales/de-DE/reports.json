@@ -144,7 +144,7 @@
         "cpuUtilization": "CPU Auslastung",
         "diskUsage": "Festplattennutzung",
         "memoryUtilization": "Arbeitsspeicherauslastung",
-        "networkThroughput": "Netzwerkdurchsatz, nur eingehend"
+        "networkThroughput": "Netzwerkdurchsatz, nur eingehend (Byte/s)"
       },
       "metricTypes": {
         "performance": "Leistung"

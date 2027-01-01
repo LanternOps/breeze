@@ -541,8 +541,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           diskWriteOps: { type: 'integer' },
           networkIn: { type: 'integer' },
           networkOut: { type: 'integer' },
-          bandwidthInBps: { type: 'integer' },
-          bandwidthOutBps: { type: 'integer' },
+          bandwidthInBps: { type: 'integer', description: 'Average inbound rate in bytes per second (not bits)' },
+          bandwidthOutBps: { type: 'integer', description: 'Average outbound rate in bytes per second (not bits)' },
           processCount: { type: 'integer' }
         }
       },

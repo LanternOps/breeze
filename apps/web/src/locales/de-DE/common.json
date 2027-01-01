@@ -2620,7 +2620,8 @@
           "timeout": "Nach 30 Minuten abgelaufen",
           "dispatchEnqueueFailed": "Nie gesendet – Einreihen in die Warteschlange fehlgeschlagen",
           "notSentInTime": "Nicht rechtzeitig gesendet – bei Bedarf erneut starten",
-          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster"
+          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster",
+          "unreachable": "Gerät war nicht online"
         },
         "viewProgress": "Fortschritt anzeigen",
         "errors": {

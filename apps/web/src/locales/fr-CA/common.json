@@ -2620,7 +2620,8 @@
           "timeout": "Expiré après 30 minutes",
           "dispatchEnqueueFailed": "Jamais envoyé — la mise en file d'attente a échoué",
           "notSentInTime": "Non envoyé à temps — relancez au besoin",
-          "maintenanceWindow": "Appareil dans une fenêtre de maintenance"
+          "maintenanceWindow": "Appareil dans une fenêtre de maintenance",
+          "unreachable": "L’appareil n’était pas en ligne"
         },
         "viewProgress": "Voir l'avancement",
         "errors": {

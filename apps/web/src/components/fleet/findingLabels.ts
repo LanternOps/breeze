@@ -75,9 +75,10 @@ export const TARGET_STATUS_CHIP_CLASSES: Record<FleetTargetStatus, string> = {
 };
 
 /** Mirrors `RemediationSkipReason` in the API's dispatch service — the reasons
- *  a device is rejected at RUN-CREATION time, plus `maintenance_window`
- *  (#4919), which is the one member written at DISPATCH time: a window open at
- *  creation may well be shut by the time a queued run reaches its chunk.
+ *  a device is rejected at RUN-CREATION time, plus the two
+ *  members written at DISPATCH time: `unreachable` (the device was not online)
+ *  and `maintenance_window` (#4919): a window open at creation may well be shut
+ *  by the time a queued run reaches its chunk.
  *
  *  `skip_reason` is also written later, on a target row, by two paths that are
  *  not `RemediationSkipReason` values: `timeout` (pollRunProgress, after
@@ -92,6 +93,7 @@ export const SKIP_REASON_LABEL_KEYS: Record<string, string> = {
   site_denied: 'longTail.fleet.FixPicker.skipReasons.siteDenied',
   not_member: 'longTail.fleet.FixPicker.skipReasons.notMember',
   decommissioned: 'longTail.fleet.FixPicker.skipReasons.decommissioned',
+  unreachable: 'longTail.fleet.FixPicker.skipReasons.unreachable',
   timeout: 'longTail.fleet.FixPicker.skipReasons.timeout',
   dispatch_enqueue_failed: 'longTail.fleet.FixPicker.skipReasons.dispatchEnqueueFailed',
   // The run could no longer send its commands in time (10 minutes for a restart, 30 for the rest).

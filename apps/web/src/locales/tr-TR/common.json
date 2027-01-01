@@ -2620,7 +2620,8 @@
           "timeout": "30 dakika sonra zaman aşımına uğradı",
           "dispatchEnqueueFailed": "Hiçbir zaman gönderilmedi — sıraya alma işlemi başarısız oldu",
           "notSentInTime": "Zamanında gönderilmedi — hâlâ gerekiyorsa yeniden başlatın",
-          "maintenanceWindow": "Cihaz bir bakım penceresinde"
+          "maintenanceWindow": "Cihaz bir bakım penceresinde",
+          "unreachable": "Cihaz çevrimiçi değildi"
         },
         "viewProgress": "İlerlemeyi görüntüle",
         "errors": {

@@ -73,9 +73,9 @@ describe('query builder', () => {
     const metric = screen.getByRole('combobox', { name: 'Metric name' });
     expect(within(metric).queryByRole('option', { name: 'Network Throughput' })).toBeNull();
     fireEvent.change(metric, { target: { value: 'Network Throughput' } });
-    expect(within(metric).getByRole('option', { name: 'Network throughput, incoming only' })).toHaveProperty('selected', true);
+    expect(within(metric).getByRole('option', { name: 'Network throughput, incoming only (bytes/s)' })).toHaveProperty('selected', true);
     fireEvent.click(screen.getByTestId('query-builder-run'));
-    expect(await screen.findByRole('heading', { name: 'Network throughput, incoming only' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Network throughput, incoming only (bytes/s)' })).toBeInTheDocument();
   });
 
   it.each([

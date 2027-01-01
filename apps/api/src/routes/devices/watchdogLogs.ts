@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { and, desc, eq, gte, ilike, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { agentLogs } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
@@ -13,8 +13,9 @@ export const watchdogLogsRoutes = new Hono();
 watchdogLogsRoutes.use('*', authMiddleware);
 
 // GET /devices/:id/watchdog-logs — Query watchdog health journal logs
-// Watchdog logs are identified by component prefix 'watchdog.' as shipped
-// by the breeze-watchdog process via the agent logs endpoint.
+// Both writers use the plain component 'watchdog': the heartbeat (the restarts a
+// watchdog in failover reports) and the breeze-watchdog process (its journal, via
+// the agent logs endpoint). 'watchdog.<part>' counts as well.
 watchdogLogsRoutes.get(
   '/:id/watchdog-logs',
   requireScope('organization', 'partner', 'system'),
@@ -32,10 +33,10 @@ watchdogLogsRoutes.get(
       return c.json({ error: 'Device not found' }, 404);
     }
 
-    // Base condition: this device's logs, watchdog component prefix only
-    const conditions: ReturnType<typeof eq>[] = [
+    // Base condition: this device's logs, both watchdog component forms only
+    const conditions: SQL[] = [
       eq(agentLogs.deviceId, device.id),
-      ilike(agentLogs.component, 'watchdog.%'),
+      or(ilike(agentLogs.component, 'watchdog'), ilike(agentLogs.component, 'watchdog.%'))!,
     ];
 
     // Filter by level(s): ?level=warn or ?level=warn,error
