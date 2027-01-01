@@ -95,7 +95,7 @@ describe('TicketComposer', () => {
       await session().upload(draftKey, new File(['private'], 'image.png'));
       const dock = render(<TicketComposer {...props} compact />);
       fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files: [new File(['public'], 'image.png')] } });
-      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toBeEnabled());
+      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false'));
       dock.unmount();
       const page = render(<TicketComposer {...props} />);
       expect(screen.getAllByTestId('ticket-composer-chip-image.png')).toHaveLength(1);
@@ -123,7 +123,7 @@ describe('TicketComposer', () => {
       expect(screen.getByTestId('ticket-composer-chip-a.png')).toBeVisible();
       expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
       expect(screen.getByTestId('ticket-composer-pending-send')).toHaveTextContent('Sending…');
-      expect(screen.getByTestId('ticket-composer-send')).toBeDisabled();
+      expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'true');
       await act(async () => finish(Response.json({ error: 'Unavailable' }, { status: 503 })));
       dock.unmount();
       render(<TicketComposer {...props} />);
@@ -133,7 +133,7 @@ describe('TicketComposer', () => {
       expect(session().pendingSends.shared).toEqual([]);
       fireEvent.click(screen.getByTestId('ticket-composer-chip-remove-a.png'));
       expect(session().attachments.shared).toEqual([]);
-      expect(screen.getByTestId('ticket-composer-send')).toBeEnabled();
+      expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false');
     });
 
     it('clears a successful send that finished after remount', async () => {
@@ -144,7 +144,8 @@ describe('TicketComposer', () => {
       fireEvent.click(screen.getByTestId('ticket-composer-send'));
       page.unmount();
       render(<TicketComposer {...props} compact />);
-      expect(screen.getByRole('textbox')).toBeDisabled();
+      expect(screen.getByRole('textbox')).toBeEnabled();
+      expect(screen.getByRole('textbox')).toHaveValue('');
       await act(async () => finish(Response.json({ success: true })));
       expect(screen.getByRole('textbox')).toHaveValue('');
       expect(getTicketComposerDraft(draftKey)).toBeUndefined();
@@ -531,7 +532,7 @@ describe('TicketComposer', () => {
 
   it('disables send on empty content', () => {
     render(<TicketComposer requesterName="Pat" onSend={onSend} />);
-    expect(screen.getByTestId('ticket-composer-send')).toBeDisabled();
+    expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('Cmd+Enter sends', () => {
@@ -608,7 +609,7 @@ describe('TicketComposer', () => {
       expect(screen.getByTestId('ticket-composer-send')).toHaveTextContent('Send reply');
     });
     expect(input).toHaveValue('important draft');
-    expect(screen.getByTestId('ticket-composer-send')).not.toBeDisabled();
+    expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false');
     expect(input).not.toBeDisabled();
   });
 
@@ -646,10 +647,10 @@ describe('TicketComposer', () => {
       const notice = screen.getByTestId('ticket-composer-lost-attachments');
       expect(notice).toHaveTextContent('2 attachments were not kept');
       expect(notice).toHaveTextContent('a.png');
-      expect(screen.getByTestId('ticket-composer-send')).toBeDisabled();
+      expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(screen.getByTestId('ticket-composer-lost-attachments-dismiss'));
       expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
-      expect(screen.getByTestId('ticket-composer-send')).not.toBeDisabled();
+      expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false');
       fireEvent.click(screen.getByTestId('ticket-composer-send'));
       await waitFor(() => expect(onSend).toHaveBeenCalledWith('see attached', true, []));
     });
@@ -667,7 +668,7 @@ describe('TicketComposer', () => {
       render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-6')} />);
       upload([png('a.png')]);
       await waitFor(() => expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull());
-      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).not.toBeDisabled());
+      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false'));
       fireEvent.click(screen.getByTestId('ticket-composer-send'));
       await waitFor(() => expect(onSend).toHaveBeenCalledWith('see attached', true, ['att-1']));
       await waitFor(() => expect(screen.getByTestId('ticket-composer-input')).toHaveValue(''));
@@ -681,7 +682,7 @@ describe('TicketComposer', () => {
       upload([png('a.png')]);
       await waitFor(() => expect(screen.getByTestId('ticket-composer-lost-attachments')).toHaveTextContent('1 attachment was not kept'));
       expect(screen.getByTestId('ticket-composer-lost-attachments')).toHaveTextContent('b.png');
-      expect(screen.getByTestId('ticket-composer-send')).toBeDisabled();
+      expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('does not show the notice again after it was dismissed and the composer remounted', async () => {
@@ -758,7 +759,7 @@ describe('TicketComposer', () => {
       render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={onUpload} />);
 
       upload([png('a.png'), png('b.png')]);
-      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).not.toBeDisabled());
+      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false'));
 
       fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'with files' } });
       fireEvent.click(screen.getByTestId('ticket-composer-send'));
@@ -776,9 +777,9 @@ describe('TicketComposer', () => {
       fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'text' } });
       upload([png('slow.png')]);
 
-      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toBeDisabled());
+      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'true'));
       release({ id: 'id-slow' });
-      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).not.toBeDisabled());
+      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false'));
     });
 
     it('allows sending an attachment-only comment with empty text', async () => {
@@ -786,7 +787,7 @@ describe('TicketComposer', () => {
       render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={onUpload} />);
 
       upload([png('only.png')]);
-      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).not.toBeDisabled());
+      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'false'));
       fireEvent.click(screen.getByTestId('ticket-composer-send'));
 
       await waitFor(() => expect(onSend).toHaveBeenCalledWith('', true, ['id-only']));

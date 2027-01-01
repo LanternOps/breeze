@@ -2616,7 +2616,7 @@ describe('TicketWorkbench due-date editor', () => {
     expect(screen.getByTestId('ticket-workbench-due')).toBeInTheDocument();
   });
 
-  it('PATCHes dueDate when the date input changes', async () => {
+  it('PATCHes dueDate when the date input is left', async () => {
     mockTicketApi({ 'tk-1': makeTicket({ dueDate: null }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 
@@ -2624,6 +2624,7 @@ describe('TicketWorkbench due-date editor', () => {
     fireEvent.change(screen.getByTestId('ticket-workbench-due'), {
       target: { value: '2026-07-15' },
     });
+    fireEvent.blur(screen.getByTestId('ticket-workbench-due'));
 
     await waitFor(() => {
       const patchCalls = fetchMock.mock.calls.filter(
@@ -2644,6 +2645,7 @@ describe('TicketWorkbench due-date editor', () => {
     fireEvent.change(screen.getByTestId('ticket-workbench-due'), {
       target: { value: '' },
     });
+    fireEvent.blur(screen.getByTestId('ticket-workbench-due'));
 
     await waitFor(() => {
       const patchCalls = fetchMock.mock.calls.filter(

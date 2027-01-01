@@ -637,6 +637,7 @@
     "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
     "dueDate": "Date d’accouchement",
+    "dueDateRefused": "Saisissez une date complète avec une année comprise entre 2000 et 9999.",
     "waitingOn": "En attente",
     "resolution": "Résolution",
     "linkedAlerts": "Alertes liées",

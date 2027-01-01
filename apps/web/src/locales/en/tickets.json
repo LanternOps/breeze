@@ -637,6 +637,7 @@
     "unassignPerson": "Unassign {{assignee}}",
     "source": "Source",
     "dueDate": "Due date",
+    "dueDateRefused": "Enter a full date with a year from 2000 to 9999.",
     "waitingOn": "Waiting on",
     "resolution": "Resolution",
     "linkedAlerts": "Linked alerts",
