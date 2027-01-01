@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { WEB_SRC, compareToBaseline, readBaseline, type GuardSpec } from './uiCoherenceGuard';
+import { WEB_SRC, compareToBaseline, readBaseline, stripComments, type GuardSpec } from './uiCoherenceGuard';
 
 const PAGES = join(WEB_SRC, 'pages');
 
@@ -46,8 +46,8 @@ export function navRoutes(sidebarSrc: string): Set<string> {
   return routes;
 }
 
-/** A page that only sends the browser on, from the server or (`RedirectLayout.astro`) in the browser. */
-export const isRedirect = (page: string): boolean => /Astro\.redirect\(/.test(page) || /<RedirectLayout[\s>]/.test(page);
+/** A page that only sends the browser on, from the server or (`RedirectLayout.astro`) in the browser. What is in a comment does neither. */
+export const isRedirect = (page: string): boolean => /Astro\.redirect\(|<RedirectLayout[\s>]/.test(stripComments(page));
 
 const spec: GuardSpec = {
   name: 'no-orphan-pages',
@@ -85,5 +85,18 @@ describe('no-orphan-pages', () => {
     expect(isRedirect(`<DashboardLayout titleKey="titles.jobs">\n  <JobsPage client:load />\n</DashboardLayout>`)).toBe(false);
     // Named, but not used as the layout of the page.
     expect(isRedirect(`// unlike RedirectLayout.astro\n<DashboardLayout title="x" />`)).toBe(false);
+  });
+
+  it('a redirect in a comment exempts no page (helper self-check)', () => {
+    const page = '<DashboardLayout title="x"><JobsPage client:load /></DashboardLayout>';
+    for (const note of [
+      '<!-- <RedirectLayout titleKey="titles.jobs"></RedirectLayout> -->',
+      '<!--\n<RedirectLayout titleKey="titles.jobs">\n</RedirectLayout>\n-->',
+      '{/* <RedirectLayout titleKey="titles.jobs" /> */}',
+      `---\n// return Astro.redirect('/jobs', 301);\n---`,
+      `---\n/* return Astro.redirect('/jobs', 301); */\n---`,
+    ]) expect(isRedirect(`${note}\n${page}`), note).toBe(false);
+    // A path such as '/x/*' opens no comment.
+    expect(isRedirect(`---\nconst all = '/jobs/*';\n---\n<RedirectLayout titleKey="titles.jobs">`)).toBe(true);
   });
 });
