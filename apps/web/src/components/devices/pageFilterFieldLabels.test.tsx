@@ -39,6 +39,9 @@ import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
 import { printerFilterFields } from '../networkAssets/printerFilters';
+import { invoiceFilterFields } from '../billing/invoiceListFilter';
+import { quoteFilterFields } from '../billing/quotes/quoteColumns';
+import { contractFilterFields } from '../contracts/contractColumns';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
@@ -115,6 +118,9 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
     }, null),
     ns: 'networkAssets',
   },
+  invoiceFilterFields: { factory: invoiceFilterFields, ns: 'billing' },
+  quoteFilterFields: { factory: quoteFilterFields, ns: 'billing' },
+  contractFilterFields: { factory: contractFilterFields, ns: 'billing' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },

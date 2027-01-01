@@ -139,6 +139,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   bulkEmptyHint?: string;
   /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
   bulkInlineCount?: number;
+  /** Keeps the bulk bar inside the list at every width: for a page that holds several lists, whose docked bars would cover each other on a phone. */
+  bulkBarInList?: boolean;
   /** Row and bulk surfaces. */
   actions?: ObjectAction<Row, Q>[];
   /** The filter toolbar; a function receives the list's filter state. */
@@ -319,6 +321,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     allMatching = true,
     bulkEmptyHint,
     bulkInlineCount,
+    bulkBarInList,
     actions = [],
     toolbar,
     presetChip,
@@ -902,6 +905,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           emptyHint={bulkEmptyHint}
           note={selection.selection.mode === 'matching' ? matchingNote : undefined}
           inlineCount={bulkInlineCount}
+          inList={bulkBarInList}
           testId={`${testId}-bulk`}
         />
       )}
