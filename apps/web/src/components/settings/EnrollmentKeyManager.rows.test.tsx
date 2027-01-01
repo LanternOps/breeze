@@ -93,7 +93,7 @@ const noClipboard = () => vi.stubGlobal('navigator', { ...navigator, clipboard: 
 describe('EnrollmentKeyManager — the site of a key', () => {
   it('leads to the site', async () => {
     await openPage();
-    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/s-1');
+    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/s-1');
   });
 
   it('is plain text for someone who may not open sites', async () => {
@@ -221,7 +221,7 @@ describe('EnrollmentKeyManager — create', () => {
 
   it.each([
     ['partner', `/organizations/${B}#sites`],
-    ['organization', '/settings/sites'],
+    ['organization', '/sites'],
   ])('"Create a site" opens the sites of that organization (%s)', async (scope, href) => {
     session.scope = scope;
     sites = [];

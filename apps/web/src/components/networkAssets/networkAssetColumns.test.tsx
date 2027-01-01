@@ -131,7 +131,7 @@ describe('the cells every page has', () => {
 
   it('Organization and Site link to their records', () => {
     expect(within(cell(asset(), 'organization')).getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(within(cell(asset(), 'site')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(within(cell(asset(), 'site')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/site-1');
     expect(cell(asset({ siteName: null }), 'site')).toHaveTextContent('Not reported');
   });
 
@@ -408,7 +408,7 @@ describe('mounted in the shared list', () => {
     render(<Printers rows={[asset()]} page="monitoring" />);
     const line = within(card()).getByTestId('org-record-link').parentElement!;
     expect(line).toHaveTextContent(/^Contoso · HQ$/);
-    expect(within(line).getByTestId('site-record-link')).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(within(line).getByTestId('site-record-link')).toHaveAttribute('href', '/sites/site-1');
     // Once, not again as a field further down.
     expect(within(card()).getAllByTestId('site-record-link')).toHaveLength(1);
   });
