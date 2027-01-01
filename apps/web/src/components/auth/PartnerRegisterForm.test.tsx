@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PartnerRegisterForm from './PartnerRegisterForm';
 
 describe('PartnerRegisterForm test ids', () => {
@@ -27,5 +27,35 @@ describe('PartnerRegisterForm purchase section', () => {
   it('keeps the wisp note with a null offer', () => {
     render(<PartnerRegisterForm signupIntent={{ intent: 'wisp' }} offer={null} />);
     expect(screen.getByTestId('register-wisp-note')).toBeInTheDocument();
+  });
+});
+
+describe('PartnerRegisterForm password', () => {
+  const send = (password: string) => {
+    const onSubmit = vi.fn();
+    render(<PartnerRegisterForm onSubmit={onSubmit} />);
+    for (const [id, value] of Object.entries({
+      'register-company-name': 'Acme IT',
+      'register-name': 'Test User',
+      'register-email': 'user@example.com',
+      'register-password': password,
+      'register-confirm-password': password,
+    })) fireEvent.change(screen.getByTestId(id), { target: { value } });
+    fireEvent.click(screen.getByTestId('register-accept-terms'));
+    fireEvent.click(screen.getByTestId('register-submit'));
+    return onSubmit;
+  };
+
+  it('names the rule at the field when the capital letter is missing, and sends nothing', async () => {
+    const onSubmit = send('password1!');
+    await waitFor(() => expect(screen.getByTestId('register-password')).toHaveAccessibleDescription(
+      'Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.',
+    ));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('sends a password without a symbol, which the server takes', async () => {
+    const onSubmit = send('Password1');
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ password: 'Password1' })));
   });
 });

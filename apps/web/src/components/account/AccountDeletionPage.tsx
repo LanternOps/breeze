@@ -70,6 +70,9 @@ export default function AccountDeletionPage() {
     } else setCancelError(null);
   }, [recordedId]);
 
+  // The server confirms the request with the password. Absent means not known yet.
+  const noPassword = user?.hasPassword === false;
+
   const passwordId = useId();
   const confirmId = useId();
   const reasonId = useId();
@@ -157,12 +160,16 @@ export default function AccountDeletionPage() {
           <ArrowLeft className="h-4 w-4" />
           {t('account.backToSettings')}
         </a>
-        <PageHeader title={t('account.deletion.title')} description={t('account.deletion.description')} />
+        <PageHeader title={t('account.deletion.title')} description={noPassword && !pending ? undefined : t('account.deletion.description')} />
       </div>
 
       <ReadRegion read={read} label={t('account.deletion.title')} errorTitle={t('account.deletion.errors.load')} layout="block" testId="account-deletion">
         {() => (pending ? (
         <PendingState request={pending} onCancel={handleCancel} cancelling={busy} error={cancelError} />
+      ) : noPassword ? (
+        <p data-testid="account-deletion-no-password" className="rounded-lg border bg-card p-6 text-sm shadow-xs">
+          {t('account.deletion.noPassword')}
+        </p>
       ) : (
         <form
           onSubmit={handleSubmit}

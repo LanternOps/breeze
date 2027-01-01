@@ -773,6 +773,7 @@
       "description": "Beim Einreichen einer Löschanfrage wird die Administration Ihrer Organisation benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet und gelöscht. Bis dahin können Sie die Anfrage jederzeit stornieren.",
       "warningTitle": "Dies ist eine Anfrage und keine sofortige Löschung.",
       "warningDescription": "Nach dem Einreichen wird die Administration Ihrer Organisation per E-Mail benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet. Bis dahin können Sie sich anmelden und die Anfrage jederzeit stornieren.",
+      "noPassword": "Ihr Konto hat kein Passwort, weil Sie sich über Single Sign-on anmelden. Diese Seite kann die Anfrage daher nicht bestätigen. Bitten Sie eine Administratorin oder einen Administrator, Ihr Konto zu löschen.",
       "confirmPassword": "Passwort bestätigen",
       "typePrefix": "Geben Sie",
       "typeSuffix": "zur Bestätigung ein",
@@ -2953,7 +2954,7 @@
         "deny": "Ablehnen",
         "mfaNextStep": "Melden Sie sich zum Genehmigen erneut mit Ihrem zweiten Faktor an oder richten Sie zuerst einen ein:",
         "mfaSetupAction": "Zweiten Faktor einrichten",
-        "revokeHint": "Sie können diesen Zugriff jederzeit über Einstellungen → Verbundene Apps widerrufen.",
+        "revokeHint": "Sie können diesen Zugriff jederzeit unter <appsLink>Konto → Verbundene Apps</appsLink> widerrufen.",
         "scopeIntro": "Dadurch kann die App:",
         "scopes": {
           "mcpRead": "Lesen Sie Ihre Flottendaten (Geräte, Warnungen, Skripte, Automatisierungen)",
