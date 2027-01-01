@@ -391,6 +391,7 @@ describe("Pax8Integration", () => {
     fireEvent.change(screen.getByTestId("pax8-company-map-pax8-co-1"), {
       target: { value: breezeOrg.id },
     });
+    fireEvent.click(screen.getByTestId("pax8-company-map-pax8-co-1-save"));
 
     await waitFor(() => {
       expect(
@@ -676,6 +677,7 @@ describe("Pax8Integration", () => {
       fireEvent.change(screen.getByTestId("pax8-company-map-pax8-co-1"), {
         target: { value: breezeOrg.id },
       });
+      fireEvent.click(screen.getByTestId("pax8-company-map-pax8-co-1-save"));
 
       await waitFor(() =>
         expect(
