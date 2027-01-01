@@ -1933,6 +1933,8 @@
     "unmappedNotice": "{{value}} dispositivi appartengono a clienti del provider non ancora associati a un'organizzazione Breeze.",
     "statusTitle": "Stato",
     "recencyTitle": "Ultimo backup riuscito",
+    "openPart": "{{field}}: {{part}} ({{value}}). Mostra nell'elenco",
+    "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} endpoint su {{total}} hanno un backup recente",
     "definition": "«Recente» indica un backup riuscito nelle ultime 48 ore. Lo stato di un dispositivo riflette la sua ultima esecuzione: può avere un backup recente e mostrare comunque Critico se quell’esecuzione è fallita.",
     "providerOnly": "{{value}} endpoint solo del provider",

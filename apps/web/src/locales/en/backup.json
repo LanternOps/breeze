@@ -1933,6 +1933,8 @@
     "unmappedNotice": "{{value}} devices sit under provider customers that are not mapped to a Breeze organization yet.",
     "statusTitle": "Status",
     "recencyTitle": "Last successful backup",
+    "openPart": "{{field}}: {{part}} ({{value}}). Show in the list",
+    "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} of {{total}} endpoints have a recent backup",
     "definition": "\"Recent\" means a successful backup in the last 48 hours. A device's health reflects its latest run, so it can have a recent backup and still show Critical if that run failed.",
     "providerOnly": "{{value}} provider-only endpoints",

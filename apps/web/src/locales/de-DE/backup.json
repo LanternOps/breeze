@@ -1933,6 +1933,8 @@
     "unmappedNotice": "{{value}} Geräte gehören zu Anbieterkunden, die noch keiner Breeze-Organisation zugeordnet sind.",
     "statusTitle": "Status",
     "recencyTitle": "Letzte erfolgreiche Sicherung",
+    "openPart": "{{field}}: {{part}} ({{value}}). In der Liste anzeigen",
+    "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} von {{total}} Endgeräten haben eine aktuelle Sicherung",
     "definition": "„Aktuell“ bedeutet eine erfolgreiche Sicherung in den letzten 48 Stunden. Der Zustand eines Geräts richtet sich nach seinem letzten Lauf – es kann also eine aktuelle Sicherung haben und trotzdem „Kritisch“ anzeigen, wenn dieser Lauf fehlgeschlagen ist.",
     "providerOnly": "{{value}} Endgeräte nur beim Anbieter",

@@ -1933,6 +1933,8 @@
     "unmappedNotice": "{{value}} dispositivos pertenecen a clientes del proveedor que todavía no están asignados a una organización de Breeze.",
     "statusTitle": "Estado",
     "recencyTitle": "Última copia de seguridad correcta",
+    "openPart": "{{field}}: {{part}} ({{value}}). Mostrar en la lista",
+    "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} de {{total}} endpoints tienen una copia de seguridad reciente",
     "definition": "«Reciente» significa una copia de seguridad exitosa en las últimas 48 horas. El estado de un dispositivo refleja su última ejecución, por lo que puede tener una copia reciente y aun así mostrar Crítico si esa ejecución falló.",
     "providerOnly": "{{value}} endpoints solo del proveedor",

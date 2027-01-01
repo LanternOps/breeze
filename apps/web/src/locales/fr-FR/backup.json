@@ -1933,6 +1933,8 @@
     "unmappedNotice": "{{value}} appareils appartiennent à des clients du fournisseur qui ne sont pas encore associés à une organisation Breeze.",
     "statusTitle": "Statut",
     "recencyTitle": "Dernière sauvegarde réussie",
+    "openPart": "{{field}} : {{part}} ({{value}}). Afficher dans la liste",
+    "filterChip": "{{field}} : {{values}}",
     "coverage": "{{covered}} des {{total}} postes ont une sauvegarde récente",
     "definition": "« Récente » signifie une sauvegarde réussie au cours des 48 dernières heures. L’état d’un appareil reflète sa dernière exécution : il peut avoir une sauvegarde récente et afficher tout de même Critique si cette exécution a échoué.",
     "providerOnly": "{{value}} postes connus du seul fournisseur",
