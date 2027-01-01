@@ -15,6 +15,35 @@
 
 export const UTC_TIMEZONE = 'UTC';
 
+// Zones that were renamed: the name that JavaScript lists (and a browser reports)
+// -> the name of today. PostgreSQL does not know the former names, so a stored
+// one fails every `AT TIME ZONE`. `timezoneNames.integration.test.ts` in the API
+// finds the next such name.
+export const CURRENT_ZONE_NAMES: Readonly<Record<string, string>> = {
+  'Africa/Asmera': 'Africa/Asmara',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+};
+
+const currentNameByLowerCase = new Map(
+  Object.entries(CURRENT_ZONE_NAMES).map(([former, current]) => [former.toLowerCase(), current]),
+);
+
 // `Intl.supportedValuesOf('timeZone')` omits UTC, GMT, and the Etc/* zones, so
 // a Set-membership check against that list would reject 'UTC' (the default).
 // Constructing `Intl.DateTimeFormat` throws RangeError on unknown zones and
@@ -29,18 +58,20 @@ export function isValidIanaTimezone(tz: unknown): tz is string {
   }
 }
 
-// Returns `tz` when it is a valid IANA zone, otherwise `fallback`. Use this to
+// Returns the zone under its name of today (see `canonicalizeTimezone`) when `tz`
+// is a valid IANA zone, otherwise `fallback`. Use this to
 // replace the scattered `tz || 'UTC'` / `tz ?? 'UTC'` fallbacks so an invalid
 // stored value can never reach `Intl.DateTimeFormat` and throw at format time.
 export function normalizeTimezone(
   tz: unknown,
   fallback: string = UTC_TIMEZONE,
 ): string {
-  if (isValidIanaTimezone(tz)) return tz;
-  return isValidIanaTimezone(fallback) ? fallback : UTC_TIMEZONE;
+  return canonicalizeTimezone(tz) ?? canonicalizeTimezone(fallback) ?? UTC_TIMEZONE;
 }
 
-// Canonicalize a tz string on write. Intl treats UTC case-insensitively, so a
+// Canonicalize a tz string, on write and on read. A zone that was renamed gets its
+// name of today, in any letter case (`CURRENT_ZONE_NAMES`), so a value that was
+// stored before is right as well. Intl treats UTC case-insensitively, so a
 // caller can persist 'utc' / 'Utc' — but the 'UTC' sentinel logic elsewhere
 // (e.g. `partnerTimezoneFrom`, which uses `column !== 'UTC'` to tell "still at
 // the default" from "explicitly set") does an exact string compare and would
@@ -50,7 +81,8 @@ export function normalizeTimezone(
 // or skip it rather than persisting garbage.
 export function canonicalizeTimezone(tz: unknown): string | null {
   if (!isValidIanaTimezone(tz)) return null;
-  return tz.toUpperCase() === UTC_TIMEZONE ? UTC_TIMEZONE : tz;
+  if (tz.toUpperCase() === UTC_TIMEZONE) return UTC_TIMEZONE;
+  return currentNameByLowerCase.get(tz.toLowerCase()) ?? tz;
 }
 
 // Zones to fall back on when `Intl.supportedValuesOf` is unavailable (it is
@@ -135,11 +167,13 @@ export interface EffectiveTimezoneInput {
 // is inserting the partner timezone between org and the 'UTC' floor, making the
 // partner tz the canonical default and 'UTC' only a true last resort. Each
 // candidate is IANA-validated, so a garbage value at one level is skipped
-// rather than short-circuiting to UTC.
+// rather than short-circuiting to UTC. The result carries the name of today: it
+// is given to SQL.
 export function resolveEffectiveTimezone(input: EffectiveTimezoneInput): string {
   const candidates = [input.explicit, input.siteTz, input.orgTz, input.partnerTz];
   for (const candidate of candidates) {
-    if (isValidIanaTimezone(candidate)) return candidate;
+    const zone = canonicalizeTimezone(candidate);
+    if (zone !== null) return zone;
   }
   return UTC_TIMEZONE;
 }

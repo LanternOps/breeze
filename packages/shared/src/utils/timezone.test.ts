@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   canonicalizeTimezone,
+  CURRENT_ZONE_NAMES,
   isValidIanaTimezone,
   listIanaTimezones,
   normalizeTimezone,
@@ -70,6 +71,30 @@ describe('canonicalizeTimezone', () => {
     expect(canonicalizeTimezone(null)).toBeNull();
     expect(canonicalizeTimezone(undefined)).toBeNull();
     expect(canonicalizeTimezone(42)).toBeNull();
+  });
+});
+
+// PostgreSQL does not know the former names, and a browser reports them.
+describe('a name that a zone had before', () => {
+  it.each(Object.entries(CURRENT_ZONE_NAMES))('%s is read as %s', (former, current) => {
+    expect(canonicalizeTimezone(former)).toBe(current);
+    expect(canonicalizeTimezone(former.toLowerCase())).toBe(current);
+    expect(canonicalizeTimezone(former.toUpperCase())).toBe(current);
+    expect(canonicalizeTimezone(current)).toBe(current);
+    expect(normalizeTimezone(former)).toBe(current);
+    expect(normalizeTimezone(null, former)).toBe(current);
+    expect(resolveEffectiveTimezone({ orgTz: former })).toBe(current);
+  });
+
+  it('is the same zone as its name of today', () => {
+    const resolved = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
+    for (const [former, current] of Object.entries(CURRENT_ZONE_NAMES)) expect(resolved(former)).toBe(resolved(current));
+  });
+
+  it('keeps every other name as it is', () => {
+    for (const zone of ['US/Mountain', 'GMT', 'Etc/GMT+5', 'America/Argentina/Ushuaia']) {
+      expect(canonicalizeTimezone(zone)).toBe(zone);
+    }
   });
 });
 
