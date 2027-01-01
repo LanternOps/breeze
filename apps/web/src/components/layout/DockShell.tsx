@@ -22,7 +22,7 @@ const NAME_KEYS = {
 
 /** The buttons in the header that show and hide a tool. They stay from page to page. */
 const TOGGLE = 'header [aria-pressed]';
-/** A tool marks what it is there to type into; its other fields do not take the focus. */
+/** A tool marks what it is there to type into. One without a mark takes the focus as a whole. */
 const FIELD = ['textarea', 'input'].map((tag) => `[data-dock-field] ${tag}:not(:disabled)`).join(',');
 
 export default function DockShell() {
@@ -63,28 +63,39 @@ export default function DockShell() {
   // 'waiting': the focus is on the dock until the chat's field can take it.
   const wantsFocus = useRef<'now' | 'waiting' | null>(null);
   const [focusRequests, setFocusRequests] = useState(0);
+  const pressedToggle = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const onRequest = () => {
       wantsFocus.current = 'now';
       setFocusRequests((count) => count + 1);
     };
+    // Safari does not focus a button that is clicked: what was pressed says it.
+    const onClick = (event: MouseEvent) => {
+      pressedToggle.current = event.target instanceof Element ? event.target.closest<HTMLElement>(TOGGLE) : null;
+    };
     window.addEventListener(DOCK_FOCUS_EVENT, onRequest);
-    return () => window.removeEventListener(DOCK_FOCUS_EVENT, onRequest);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener(DOCK_FOCUS_EVENT, onRequest);
+      document.removeEventListener('click', onClick, true);
+    };
   }, []);
 
   useLayoutEffect(() => {
-    const element = document.activeElement;
-    const inDock = !!frame.current?.contains(element);
+    const nowhere = !document.activeElement || document.activeElement === document.body;
+    const element = nowhere ? pressedToggle.current : document.activeElement;
+    pressedToggle.current = null;
+    const inDock = !!element && !!frame.current?.contains(element);
     if (!shown?.id) {
       // However it was closed, the focus does not stay in what is now inert.
-      if (inDock) {
+      if (inDock || nowhere) {
         const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>(TOGGLE);
         back?.focus({ preventScroll: true });
       }
       opener.current = null;
       return;
     }
-    if (element instanceof HTMLElement && element !== document.body && !inDock) {
+    if (element instanceof HTMLElement && !inDock) {
       opener.current = element;
     }
     // Help opens only when somebody asks for it. The chat also opens by itself
@@ -93,6 +104,14 @@ export default function DockShell() {
   }, [shown?.id]);
 
   const aiLoading = useAiStore((state) => state.isLoading);
+  // While it loads (the first message, a switch to Wisp) the chat disables its
+  // field, which drops the focus: the dock holds it until the field is back.
+  useLayoutEffect(() => {
+    const element = document.activeElement;
+    if (!aiLoading || !element?.matches(':disabled') || !frame.current?.contains(element)) return;
+    wantsFocus.current = 'waiting';
+    frame.current.focus({ preventScroll: true });
+  }, [aiLoading]);
   useEffect(() => {
     const panel = frame.current;
     if (!wantsFocus.current) return;

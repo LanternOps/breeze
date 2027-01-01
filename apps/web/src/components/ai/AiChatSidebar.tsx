@@ -34,6 +34,7 @@ import AiConversationList from "./AiConversationList";
 import { useAiConversationSource, type ConversationRow } from "./useAiConversationSource";
 import { useContinueInPanel } from "../workspace/useContinueInPanel";
 import { requestDockFocus } from "../layout/dockFocus";
+import { focusLost } from "../shared/overlayFocus";
 import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from "../shared/OverflowTabs";
 import { showToast } from "../shared/Toast";
 import type { ActionMenuItem } from "../shared/ActionMenu";
@@ -165,12 +166,13 @@ export default function AiChatSidebar() {
         e.preventDefault();
         if (!canUseAi) return;
         toggle();
-        if (!isOpen) requestDockFocus();
+        // On a page that holds the chat itself, its own field has the focus.
+        if (useAiStore.getState().isOpen) requestDockFocus();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [toggle, canUseAi, isOpen]);
+  }, [toggle, canUseAi]);
 
   // Restore session history when sidebar opens with a persisted sessionId
   useEffect(() => {
@@ -389,10 +391,9 @@ export default function AiChatSidebar() {
     clearError();
     requestDockFocus();
   };
-  const pickSession = async (id: string) => {
-    const switched = switchSession(id);
+  const startNew = () => {
+    void createSession();
     requestDockFocus();
-    await switched;
   };
 
   if (!canUseAi) return null;
@@ -573,7 +574,7 @@ export default function AiChatSidebar() {
       {showHistory ? (
         /* History panel — mounted only while open, so its query resets on close. */
         <div data-dock-field className="contents">
-          <AiChatHistory currentSessionId={sessionId} onSwitch={pickSession} />
+          <AiChatHistory currentSessionId={sessionId} onSwitch={switchSession} />
         </div>
       ) : handedOff ? (
         <div
@@ -660,7 +661,7 @@ export default function AiChatSidebar() {
                 <button
                   type="button"
                   data-testid="ai-session-closed-new-session"
-                  onClick={() => void createSession()}
+                  onClick={startNew}
                   className="ml-2 shrink-0 text-xs font-medium text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200"
                 >
                   {t("sessionClosed.startNew")}
@@ -729,7 +730,8 @@ export default function AiChatSidebar() {
               turnFailed={error !== null}
               placeholder={wisp ? t("wisp.composer.placeholder") : undefined}
               leftSlot={wisp ? <WispAttachmentsButton key={wisp.threadId} wisp={wisp} /> : undefined}
-              bottomSlot={<AiModelPicker variant="inline" disabled={isStreaming} />}
+              // The key: an open list of models goes when the chat does.
+              bottomSlot={<AiModelPicker key={String(isOpen)} variant="inline" disabled={isStreaming} />}
             />
           </div>
 
@@ -768,6 +770,10 @@ function AiChatHistory({
   const { t } = useTranslation("ai");
   const { items, query, setQuery, isLoading, isSearching, error, truncated } = useAiConversationSource({ surface: "panel" });
   const { continueInPanel, replaceDialog } = useContinueInPanel();
+  // A conversation was picked: its row goes, and the focus with it.
+  useEffect(() => () => {
+    if (focusLost()) requestDockFocus();
+  }, []);
 
   const pick = useCallback(
     (row: ConversationRow) => {

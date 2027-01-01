@@ -562,7 +562,8 @@ export default function CommandPalette() {
         description: t('layout.search.actions.askBreezeAiDescription'),
         onSelect: () => {
           void openAiPanel();
-          requestDockFocus();
+          // On a page that holds the chat itself, its own field has the focus.
+          if (useAiStore.getState().isOpen) requestDockFocus();
         },
         icon: MessageSquare,
         kind: 'action'

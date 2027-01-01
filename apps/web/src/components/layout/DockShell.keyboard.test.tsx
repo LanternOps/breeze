@@ -15,6 +15,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import { useAiStore } from '@/stores/aiStore';
+import { useAiModelPickerStore } from '@/stores/aiModelPickerStore';
 import { useHelpStore } from '@/stores/helpStore';
 import { useDockStore } from '@/stores/dockStore';
 import { useAuthStore } from '@/stores/auth';
@@ -105,6 +106,63 @@ describe('the dock and the keyboard', () => {
     screen.getByTestId('ai-chat-close').focus();
     await user.keyboard('{Enter}');
     expect(button('on the page')).toHaveFocus();
+  });
+
+  it('knows the button that was pressed where a click does not focus it (Safari)', async () => {
+    open();
+    // There a press takes the focus from where it was and gives it to nothing.
+    const press = (name: string) => act(() => {
+      (document.activeElement as HTMLElement).blur();
+      button(name).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    press('AI');
+    expect(composer()).toHaveFocus();
+    press('Help');
+    expect(dock()).toHaveFocus();
+    act(() => useHelpStore.getState().close());
+    expect(button('Help')).toHaveFocus();
+  });
+
+  it('asking for the chat does not focus Help where a page holds the chat itself', async () => {
+    const user = open();
+    await user.click(button('Help'));
+    act(() => useAiStore.setState({ toggle: () => {} }));
+    button('on the page').focus();
+    await user.keyboard('{Control>}{Shift>}a{/Shift}{/Control}');
+    expect(button('on the page')).toHaveFocus();
+  });
+
+  it('a field that is disabled while the chat loads gets its focus back', async () => {
+    const user = open();
+    await user.click(button('AI'));
+    expect(composer()).toHaveFocus();
+    act(() => useAiStore.setState({ isLoading: true }));
+    expect(dock()).toHaveFocus();
+    act(() => useAiStore.setState({ isLoading: false }));
+    expect(composer()).toHaveFocus();
+  });
+
+  it('the list of models goes with the chat, and the focus to where it was', async () => {
+    useAiModelPickerStore.setState({
+      choices: {
+        surface: 'chat', allowUserChoice: true, defaultOfferingId: 'm', current: { offeringId: 'm', options: null },
+        choices: [{
+          offeringId: 'm', displayName: 'Model M', contextTokens: 1000, funding: 'platform',
+          priceHint: { inputCentsPerM: 1, outputCentsPerM: 1, fast: null }, thinkingMode: 'adaptive',
+          options: { effort: [], speed: ['standard'], budgetThinking: false }, defaults: {}, disabled: null,
+        }],
+      },
+    });
+    const user = open();
+    button('AI').focus();
+    await user.keyboard('{Enter}');
+    screen.getByTestId('ai-model-picker-button').focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.keyboard('{Control>}{Shift>}a{/Shift}{/Control}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button('AI')).toHaveFocus();
+    act(() => useAiModelPickerStore.getState().reset());
   });
 
   it('Help takes the focus and gives it back', async () => {

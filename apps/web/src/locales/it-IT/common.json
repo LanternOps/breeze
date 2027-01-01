@@ -2160,6 +2160,7 @@
         "ticketFallback": "ticket",
         "stopTimer": "Arresta il timer",
         "stoppedElsewhere": "Questo timer è già stato arrestato, quindi il testo non è stato salvato. Copialo se ti serve per la voce di tempo.",
+        "stoppedUnanswered": "Il timer si è fermato. Il testo potrebbe essere già salvato: controlla prima la voce di tempo e copia il testo se lì manca.",
         "longTimer": "Voce di tempo salvata. Il timer è rimasto attivo per {{duration}}. Se hai smesso di lavorare prima, correggi la fine.",
         "openEntry": "Apri la voce",
         "descriptionPlaceholder": "Su cosa hai lavorato?",
