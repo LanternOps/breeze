@@ -5,25 +5,25 @@ description: Detect and audit software installs, service changes, network modifi
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Change Tracking gives you a continuous audit trail of what changed on every managed device. The Breeze agent monitors eight categories of system changes -- software installs and removals, Windows service modifications, startup item additions, network adapter changes, scheduled task updates, user account mutations, hardware changes, and OS version changes -- and ships them to the API in compressed batches. Every change is fingerprinted with a SHA-256 hash to prevent duplicates, then stored with before/after snapshots so you can see exactly what was modified.
+Change Tracking gives you a continuous audit trail of what changed on every managed device. The Breeze agent monitors eight categories of system changes -- software installs, updates, and removals, service modifications, startup item additions, network adapter changes, scheduled task updates, user account mutations, hardware changes, and OS version changes -- and sends them to the API in batches. Every change is fingerprinted with a SHA-256 hash to prevent duplicates, then stored with before/after snapshots so you can see exactly what was modified.
 
-This feature is designed for compliance auditing, troubleshooting, and drift detection. When a user reports that something stopped working, you can pull up the device's change timeline and see that a critical service was disabled 20 minutes earlier. When you need to prove to an auditor that no unauthorized software was installed, the change log provides cryptographically deduplicated evidence.
+This feature is designed for compliance auditing, troubleshooting, and drift detection. When a user reports that something stopped working, you can pull up the device's change timeline and see that a critical service was disabled 20 minutes earlier. When you need to prove to an auditor that no unauthorized software was installed, the change log shows which installs the agent recorded. Records are kept for 90 days by default (`CHANGE_LOG_RETENTION_DAYS`, 1–365).
 
 ---
 
 ## Viewing Changes in the Console
 
-Open a device's detail page and select the **Change History** tab to browse its change timeline without querying the API directly.
+Open the device page and choose **More → History & Network → Change History**.
 
 Each row shows:
 
 - **When** the change was detected.
-- **Type** -- a colored badge for one of the eight change categories (Software, Service, Startup, Network, Scheduled Task, User Account, Hardware, OS Version).
-- **Action** -- Added, Removed, Modified, or Updated.
-- **Subject** -- what changed (e.g. "Google Chrome 122.0.6261.69").
-- **Before -> After** -- the previous and new values side by side; an addition shows only the new value, a removal shows the old value struck through.
+- **Category** -- a colored badge for one of the eight change categories (Installed Software, System Service, Startup, Network, Scheduled Task, User Account, Hardware, OS Version).
+- **Operation** -- Added, Removed, Modified, or Updated.
+- **Subject** -- what changed (e.g. "Google Chrome").
+- **Change** -- the previous and new values side by side; an addition shows only the new value, a removal shows the old value struck through.
 
-Use the **Type** and **Action** dropdowns above the table to narrow the list, and **Load more** to page through older changes beyond the initial 100.
+Use the **All Types** and **All Actions** lists above the table to narrow it, and **Load more** to page through older changes beyond the initial 100.
 
 ---
 
@@ -34,12 +34,12 @@ Use the **Type** and **Action** dropdowns above the table to narrow the list, an
 | Type | Description |
 |---|---|
 | `software` | Application installed, removed, or updated |
-| `service` | Windows service or system daemon added, removed, or modified |
+| `service` | Windows service or system daemon added or removed, or its startup type or account changed. Starting or stopping a service is not recorded. |
 | `startup` | Startup program or launch agent added, removed, or changed |
-| `network` | Network adapter configuration changed (IP, DNS, gateway) |
+| `network` | Network adapter added or removed, or its IP address, MAC address, or primary status changed |
 | `scheduled_task` | Scheduled task or cron job added, removed, or modified |
 | `user_account` | Local user account created, deleted, or modified |
-| `hardware` | Memory, processor, storage, or BIOS/firmware version changed |
+| `hardware` | Memory, processor, storage, BIOS version, serial number, product number, or motherboard changed |
 | `os_version` | Operating system version updated |
 
 ### Change Actions
@@ -49,7 +49,7 @@ Use the **Type** and **Action** dropdowns above the table to narrow the list, an
 | `added` | A new item was detected (software installed, user created, etc.) |
 | `removed` | An existing item was deleted (software uninstalled, user removed, etc.) |
 | `modified` | An existing item's properties changed (service startup type, scheduled task trigger, etc.) |
-| `updated` | A version update was applied (software upgraded, definition file refreshed, etc.) |
+| `updated` | A version changed (software, BIOS, or operating system). Microsoft Defender definition updates are left out. |
 
 ### Change Record Fields
 
@@ -59,13 +59,13 @@ Use the **Type** and **Action** dropdowns above the table to narrow the list, an
 | `deviceId` | UUID | Device where the change was detected |
 | `orgId` | UUID | Organization the device belongs to |
 | `fingerprint` | string (64 chars) | SHA-256 hash for deduplication |
-| `timestamp` | datetime | When the change occurred on the device |
-| `changeType` | enum | One of the six change types above |
+| `timestamp` | datetime | When the agent detected the change |
+| `changeType` | enum | One of the eight change types above |
 | `changeAction` | enum | One of the four change actions above |
-| `subject` | string (max 500) | Human-readable description of what changed (e.g., "Google Chrome 122.0.6261.69") |
+| `subject` | string (max 500) | Human-readable description of what changed (e.g., "Google Chrome") |
 | `beforeValue` | JSON | State before the change (null for `added` actions) |
 | `afterValue` | JSON | State after the change (null for `removed` actions) |
-| `details` | JSON | Additional context (installer path, registry key, etc.) |
+| `details` | JSON | Additional context; the agent sets it only for service changes, to name the changed field |
 | `createdAt` | datetime | When the record was stored in the database |
 
 ---
@@ -74,25 +74,21 @@ Use the **Type** and **Action** dropdowns above the table to narrow the list, an
 
 <Steps>
 
-1. **Agent detects a change.** The agent periodically snapshots system state (installed software, services, startup items, etc.) and compares against the previous snapshot. Differences are formatted as change records.
+1. **Agent detects a change.** About every 15 minutes, the agent takes a snapshot of the system state (installed software, services, startup items, etc.) and compares it with the previous one. Differences become change records. The first snapshot of a device records every existing item as `added`, except hardware and OS version.
 
-2. **Agent ships changes in a batch.** Changes are serialized as JSON, gzip-compressed, and sent to the API via `PUT /api/v1/agents/:id/changes`. Up to 50,000 changes per request by default (configurable via `CHANGE_INGEST_MAX_ITEMS`, up to a hard ceiling of 200,000), with a 5 MB compressed body limit and 10 MB decompressed limit.
+2. **Agent ships changes in a batch.** Changes are sent as JSON to the API via `PUT /api/v1/agents/:id/changes`. A request holds up to 50,000 changes by default (configurable via `CHANGE_INGEST_MAX_ITEMS`, up to a hard ceiling of 200,000) and up to 1 MB. If the upload fails, the agent sends the same changes again at the next cycle.
 
 3. **API deduplicates and stores.** Each change is fingerprinted by hashing the combination of timestamp, change type, action, subject, before/after values, and details. A unique constraint on `(deviceId, fingerprint)` prevents the same change from being inserted twice. Changes are inserted in batches of 200.
 
-4. **Partial success handling.** If some changes in a batch fail to insert (e.g., database error on a subset), the API returns HTTP 207 with a `partial: true` flag, the count of successfully inserted records, and the total submitted.
+4. **Partial success handling.** If some changes are not stored, because they were stored before or their values cannot be saved, the API returns HTTP 207 with a `partial: true` flag, the number of stored records (`count`), the total after deduplication (`total`), and the number that cannot be saved (`dropped`).
 
 </Steps>
-
-<Aside type="tip">
-  The gzip compression typically reduces payload size by 80-90%, making it practical for agents to ship hundreds of changes per batch even over constrained connections.
-</Aside>
 
 ---
 
 ## Querying Changes
 
-The changes API supports filtering by device, time range, change type, and action, with cursor-based pagination for efficient iteration through large result sets.
+The changes API needs the `devices:read` permission. It supports filtering by device, time range, change type, and action, with cursor-based pagination for efficient iteration through large result sets.
 
 ### Basic Query
 
@@ -125,9 +121,10 @@ curl "/api/v1/changes?deviceId=DEVICE_UUID&changeType=software&limit=50" \
       "timestamp": "2026-02-15T14:30:00.000Z",
       "changeType": "software",
       "changeAction": "added",
-      "subject": "Visual Studio Code 1.96.2",
+      "subject": "Visual Studio Code",
       "beforeValue": null,
       "afterValue": {
+        "name": "Visual Studio Code",
         "version": "1.96.2",
         "vendor": "Microsoft Corporation",
         "installLocation": "C:\\Program Files\\Microsoft VS Code"
@@ -165,7 +162,6 @@ The agent pushes changes directly to the API using bearer token authentication.
 ```bash
 PUT /api/v1/agents/:agentId/changes
 Content-Type: application/json
-Content-Encoding: gzip
 Authorization: Bearer AGENT_TOKEN
 
 {
@@ -174,8 +170,9 @@ Authorization: Bearer AGENT_TOKEN
       "timestamp": "2026-02-15T14:30:00.000Z",
       "changeType": "software",
       "changeAction": "added",
-      "subject": "Visual Studio Code 1.96.2",
+      "subject": "Visual Studio Code",
       "afterValue": {
+        "name": "Visual Studio Code",
         "version": "1.96.2",
         "vendor": "Microsoft Corporation"
       }
@@ -184,16 +181,20 @@ Authorization: Bearer AGENT_TOKEN
 }
 ```
 
+The endpoint also accepts a gzip-compressed body with `Content-Encoding: gzip`.
+
 ### Ingest Response Codes
 
 | Status | Meaning |
 |---|---|
 | `200` | All changes accepted (or empty batch) |
-| `207` | Partial success -- some changes inserted, some failed |
-| `400` | Invalid request body or decompression failure |
-| `404` | Agent/device not found |
-| `413` | Request body exceeds 5 MB compressed or 10 MB decompressed |
-| `500` | All changes failed to insert |
+| `207` | Partial success -- some changes were stored, others were already stored or cannot be saved |
+| `400` | Invalid request body, decompression failure, or more than 10 MB after decompression |
+| `401` | Agent unknown or its token is not valid |
+| `404` | The device was removed or moved while the request ran |
+| `413` | Request body exceeds 1 MB |
+| `429` | Daily change budget of the device or organization used up (`AGENT_CHANGES_MAX_*`) |
+| `500` | A database error stopped the insert; the agent sends the changes again |
 
 ---
 
@@ -228,11 +229,13 @@ A read-only tool the AI assistant uses to search device configuration changes --
 | `endTime` | ISO 8601 datetime | Upper time bound (inclusive). Optional. |
 | `changeType` | enum | One of the eight change types above. Optional. |
 | `changeAction` | enum | `added`, `removed`, `modified`, or `updated`. Optional. |
-| `limit` | number | Max results to return (default 100, max 500). |
+| `limit` | number | Max results to return (default 25, max 500). |
+| `cursor` | string | `nextCursor` from a previous call with the same filters. Optional. |
+| `includeValues` | boolean | Include the before and after values (default `false`). Optional. |
 
-The AI uses this tool to answer questions like "What changed on this device in the last 24 hours?" or "Was any software installed on the finance team's laptops this week?" without you having to open the Change History tab yourself.
+The AI uses this tool to answer questions like "What changed on this device in the last 24 hours?" or "Was any software installed on the finance team's laptops this week?" without you having to open the **Change History** tab yourself.
 
-Scheduled task and startup item changes show the AI the program that runs, or `[not shown]` when the program is not certain. `commandShortened` marks a command with a part left out, and `commandChanged` a change in the part that is not shown. A Windows startup item whose command changes is recorded as one removed and one added item with the same time. The Change History tab shows the full command.
+Scheduled task and startup item changes show the AI the program that runs, or `[not shown]` when the program is not certain. `commandShortened` marks a command with a part left out, and `commandChanged` a change in the part that is not shown. A Windows startup item whose command changes is recorded as one removed and one added item with the same time. The **Change History** tab shows the command as the agent recorded it; a long one is cut after 512 characters on Windows and macOS.
 
 ---
 
@@ -248,16 +251,16 @@ Scheduled task and startup item changes show the AI the program that runs, or `[
 ## Troubleshooting
 
 **Changes not appearing for a device**
-Verify the agent is enrolled and the device exists in the platform. The ingest endpoint looks up the device by `agentId`, not by device UUID. If the agent is not enrolled, the endpoint returns 404.
+Verify the agent is enrolled and online. Changes are collected about every 15 minutes. The ingest endpoint looks up the device by `agentId`, not by device UUID. If the agent is not enrolled, the endpoint returns 401.
 
 **Duplicate changes appearing**
-This should not happen due to fingerprint deduplication. If you see exact duplicates, check whether the agent is sending changes with different timestamps for the same event (e.g., using local time vs. UTC). The fingerprint includes the timestamp, so a one-second difference produces a different hash.
+The fingerprint includes the time of detection. If the agent sends a change, does not receive the answer, and detects it again at the next cycle, the change is stored twice with different times. If the agent loses its saved snapshot, for example after a reinstall, it records every existing item as `added` again.
 
 **Large change volumes after a software deployment**
 This is expected. Mass deployments (e.g., pushing a new application to 500 devices) will generate 500 `software:added` change records. Use the `changeType` and `changeAction` filters to focus on specific categories, and cursor pagination to iterate efficiently.
 
 **207 partial success responses**
-A 207 means some changes in the batch were inserted and some failed. This can happen if the database has transient issues. The agent should not retry the entire batch because the successfully inserted changes would be deduplicated anyway. Check server logs for the underlying database error.
+A 207 means some changes in the batch were not stored: they were stored before, or their values cannot be saved (`dropped` is above 0). The agent does not send the batch again. For dropped changes, check the server logs. A database failure gives a 500 instead, and the agent sends the changes again.
 
 **Request body too large (413)**
-The ingest endpoint limits compressed payloads to 5 MB and decompressed payloads to 10 MB. If agents are hitting this limit, reduce the batch size or increase the shipping frequency. These limits can be tuned with the `CHANGE_INGEST_MAX_BODY_BYTES` and `CHANGE_INGEST_MAX_DECOMPRESSED_BYTES` environment variables.
+The API refuses a request body above 1 MB on this endpoint. This limit cannot be raised with an environment variable. `CHANGE_INGEST_MAX_BODY_BYTES` can only lower it, and `CHANGE_INGEST_MAX_DECOMPRESSED_BYTES` (10 MB) applies to gzip-compressed bodies.

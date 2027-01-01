@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import '../../lib/i18n';
+import { applyLocale } from '../../lib/i18n';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { z } from 'zod';
 import ApiKeyForm from './ApiKeyForm';
@@ -279,5 +279,33 @@ describe('ApiKeyForm scopes', () => {
     expect(screen.getByText('AI: Read')).toBeInTheDocument();
     expect(screen.getByText('Change the custom field values of devices')).toBeInTheDocument();
     for (const gone of [/^Scripts:/, /^Alerts:/, /^Reports:/, /^Users:/]) expect(screen.queryByText(gone)).toBeNull();
+  });
+});
+
+describe('ApiKeyForm: the errors are in the language of the person', () => {
+  beforeEach(async () => { await applyLocale('de-DE'); });
+  afterEach(async () => { await applyLocale('en'); });
+  const submit = () => fireEvent.submit(screen.getByTestId('api-key-expires-at').closest('form')!);
+  const field = (label: RegExp) => screen.getByLabelText(label);
+
+  it('names what is missing', async () => {
+    const onSubmit = vi.fn();
+    render(<ApiKeyForm isOpen onSubmit={onSubmit} onCancel={noop} />);
+    fireEvent.click(field(/Läuft nie ab/));
+    fireEvent.change(field(/Ratenlimit/), { target: { value: '0' } });
+    submit();
+    expect(await screen.findByText('Geben Sie einen Namen ein')).toBeInTheDocument();
+    expect(screen.getByText('Wählen Sie ein Ablaufdatum oder „Läuft nie ab“')).toBeInTheDocument();
+    expect(screen.getByText('Das Ratenlimit muss mindestens 1 sein')).toBeInTheDocument();
+    expect(screen.getByText('Wählen Sie mindestens eine Berechtigung')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('names what is wrong, and the form itself is not in English either', async () => {
+    render(<ApiKeyForm isOpen onSubmit={vi.fn()} onCancel={noop} initialValues={{ name: 'x'.repeat(101), expiresAt: '2020-01-01' }} />);
+    submit();
+    expect(await screen.findByText('Der Name darf höchstens 100 Zeichen lang sein')).toBeInTheDocument();
+    expect(screen.getByText('Das Ablaufdatum muss heute oder später sein')).toBeInTheDocument();
+    expect(screen.queryByText(/Create API Key|Create a new API key/)).toBeNull();
   });
 });

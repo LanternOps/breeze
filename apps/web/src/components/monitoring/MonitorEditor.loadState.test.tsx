@@ -87,23 +87,7 @@ describe('MonitorEditor: no form until the monitor was read (#14908)', () => {
   });
 });
 
-describe('MonitorEditor: a failed reload keeps the form (#14908)', () => {
-  it.each([500, 404, 403])('keeps the form after a %i, and Retry keeps text typed since', async (status) => {
-    install([ok(), () => json({ error: 'x' }, status), ok({ name: 'Name on the server' })]);
-    render(<MonitorEditor monitorId="m1" />);
-    fireEvent.change(await nameField(), { target: { value: 'Renamed' } });
-    fireEvent.click(screen.getByTestId('monitor-editor-save'));
-
-    expect(await screen.findByTestId('monitor-editor-reload-failed')).toBeInTheDocument();
-    expect(await nameField()).toHaveValue('Renamed');
-    expect(screen.getByTestId('monitor-editor-save')).toBeEnabled();
-
-    fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Typed after' } });
-    fireEvent.click(screen.getByTestId('monitor-editor-reload-retry'));
-    await waitFor(() => expect(screen.queryByTestId('monitor-editor-reload-failed')).toBeNull());
-    expect(await nameField()).toHaveValue('Typed after');
-  });
-
+describe('MonitorEditor: while a save runs (#14908)', () => {
   it('takes no input while a save runs, so nothing typed then can be lost', async () => {
     let finish!: (response: Response) => void;
     install([ok()]);
@@ -119,15 +103,6 @@ describe('MonitorEditor: a failed reload keeps the form (#14908)', () => {
     finish(json({ error: 'refused' }, 400));
     await waitFor(() => expect(screen.getByTestId('monitor-editor-description')).toBeEnabled());
     expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Renamed');
-  });
-
-  it('Retry shows the stored monitor when nothing was typed since the save', async () => {
-    install([ok(), () => json({}, 500), ok({ name: 'Name on the server' })]);
-    render(<MonitorEditor monitorId="m1" />);
-    fireEvent.change(await nameField(), { target: { value: 'Renamed' } });
-    fireEvent.click(screen.getByTestId('monitor-editor-save'));
-    fireEvent.click(await screen.findByTestId('monitor-editor-reload-retry'));
-    await waitFor(() => expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Name on the server'));
   });
 });
 

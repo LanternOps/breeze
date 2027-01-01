@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Vertrag erstellen",
         "activateContract": "Vertrag aktivieren",
-        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu."
+        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu.",
+        "activateUnsaved": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Den Vertrag ohne diese Änderung aktivieren?",
+        "activateUnread": "Der Vertrag wurde nicht aktiviert: Er konnte nach der letzten Änderung nicht gelesen werden. Versuchen Sie es erneut.",
+        "activeUnread": "Dieser Vertrag ist aktiv, aber die Seite konnte ihn nicht erneut lesen."
       },
       "removeLineConfirm": {
         "title": "Position entfernen",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
       "errors": {
         "missingContractId": "Fehlende Vertrags-ID",
         "notFound": "Vertrag nicht gefunden.",
@@ -603,6 +607,11 @@
         "version": "Ausgangspunkt ist der Text von Version {{number}}. Beim Speichern entsteht daraus eine neue Version.",
         "new": "Dies ist ein neuer Text. Beim Speichern entsteht daraus eine neue Version.",
         "empty": "Der Editor enthält einen leeren Text. Schreiben und speichern Sie hier, um eine neue Version zu erstellen."
+      },
+      "reading": {
+        "source": "Dies ist der Text von Version {{number}}.",
+        "empty": "Diese Vorlage hat keinen verfassten Text.",
+        "showText": "Text anzeigen"
       },
       "previewExamples": "Die Namen, Daten und Beträge in dieser Vorschau sind Beispiele. Ein Angebot setzt seine eigenen ein.",
       "preview": "Vorschau",
@@ -1068,6 +1077,7 @@
       "addSection": {
         "captionPlaceholder": "Bildunterschrift (optional)",
         "headingPlaceholder": "Überschriftentext",
+        "imageFileLabel": "Bilddatei",
         "imageHelp": "PNG oder JPEG, bis zu 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Abschnitt hinzufügen",

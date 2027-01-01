@@ -33,7 +33,7 @@ Huntress and SentinelOne keep their own dedicated integrations; see [EDR Integra
 5. Enter the **Access URL** if the provider asks for one. For GravityZone, include the `/api` path.
 6. Optionally enter a **Detections sync interval (minutes)** and an **Inventory sync interval (minutes)**, from 5 to 1440. Leave them blank to use the provider's default.
 7. Click **Save**. Breeze checks the credentials with the vendor first and keeps the form open if they do not work. An initial sync is scheduled automatically.
-8. To check the connection again later, click **Test** on its card.
+8. To check the connection again later, click **Test** on its card. The test uses the saved credentials, so the button is off while new ones are typed and not saved.
 </Steps>
 
 A connection reports its own health: **Connected**, **Re-authentication required**, **Error** or **Inactive**, along with the last **Inventory** and **Detections** sync times. When the vendor rejects the stored credentials, click **Re-enter credentials**. To pause a connection, untick **Active** and click **Save**. **Sync now** starts a manual sync, and **Delete** removes the connection. Deleting is permanent; the question names the open detections, endpoints and vendor tenants, and closed detections are removed too.

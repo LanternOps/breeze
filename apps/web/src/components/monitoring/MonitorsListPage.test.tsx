@@ -5,6 +5,8 @@ import MonitorsListPage from './MonitorsListPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
+import { monitorsListAddress } from './monitorsListAddress';
+import { replaceUrl } from '../../lib/replaceUrl';
 
 const auth = vi.hoisted(() => ({
   permissions: [] as Array<{ resource: string; action: string }>,
@@ -33,6 +35,7 @@ const navMock = vi.mocked(navigateTo);
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
+const listOrg = () => org.currentOrgId;
 const isList = (url: unknown) => String(url).split('?')[0] === '/monitor-definitions';
 
 const rows = [
@@ -188,6 +191,7 @@ describe('MonitorsListPage (#5289)', () => {
     render(<MonitorsListPage />);
     await screen.findByTestId('monitors-list-table-row-m-org');
     fireEvent.click(within(screen.getByTestId('monitors-list-table-row-m-org')).getByRole('switch'));
+    fireEvent.click(await screen.findByTestId('monitors-list-disable-confirm'));
     fireEvent.click(screen.getByTestId('recommended-open'));
     fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
     await waitFor(() => expect(reads).toBe(2));
@@ -237,12 +241,54 @@ describe('MonitorsListPage (#5289)', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Monitor Disk usage deleted' })));
   });
 
+  const switchOf = async (id: string) =>
+    within(await screen.findByTestId(`monitors-list-table-row-${id}`)).getByTestId(`monitors-list-enabled-${id}`);
+  const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url, init]) => [url, init?.body]);
+
+  it('a monitor in no policy is switched off at once', async () => {
+    render(<MonitorsListPage />);
+    fireEvent.click(await switchOf('m-partner'));
+    await waitFor(() => expect(patches()).toEqual([['/monitor-definitions/m-partner', '{"enabled":false}']]));
+    expect(screen.queryByTestId('monitors-list-disable-dialog')).toBeNull();
+  });
+
+  it('switching off a monitor in two policies asks as its own page does, and Cancel sends nothing', async () => {
+    render(<MonitorsListPage />);
+    fireEvent.click(await switchOf('m-org'));
+    expect(await screen.findByTestId('monitors-list-disable-dialog')).toHaveTextContent(
+      'Disable monitor Disk usage?A disabled monitor raises no alerts until it is enabled again. It is attached to 2 configuration policies: its alerts stop on the devices of those policies.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('monitors-list-disable-dialog')).toBeNull());
+    expect(patches()).toEqual([]);
+  });
+
+  it('bulk Disable of monitors in no policy asks nothing', async () => {
+    answerBulk({});
+    render(<MonitorsListPage />);
+    await tick('m-partner');
+    fireEvent.click(screen.getByTestId('monitors-list-bulk-action-disable'));
+    await waitFor(() => expect(bulkBody()).toEqual({ action: 'disable', ids: ['m-partner'] }));
+    expect(screen.queryByTestId('monitors-list-disable-dialog')).toBeNull();
+  });
+
+  it('the way back to the list keeps its filter and page, whoever wrote them in the address', async () => {
+    window.history.replaceState(null, '', '/alerts/monitors#q=disk');
+    render(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-org');
+    expect(monitorsListAddress('u1', listOrg())).toMatch(/^\/alerts\/monitors#q=disk/);
+    act(() => replaceUrl('#q=disk&sort=name.desc'));
+    expect(monitorsListAddress('u1', listOrg())).toBe('/alerts/monitors#q=disk&sort=name.desc');
+    // The address of the page that follows is not the list's.
+    act(() => replaceUrl('/alerts/monitors/m-org#activity'));
+    expect(monitorsListAddress('u1', listOrg())).toBe('/alerts/monitors#q=disk&sort=name.desc');
+    window.history.replaceState(null, '', '/');
+  });
+
   it('toggles a monitor enabled/disabled via PATCH', async () => {
     render(<MonitorsListPage />);
-    // Wait for a fetched row, not the page shell: rows render after the async fetch resolves.
-    await screen.findByTestId('monitors-list-table-row-m-org');
-
-    fireEvent.click(within(screen.getByTestId('monitors-list-table-row-m-org')).getByTestId('monitors-list-enabled-m-org'));
+    fireEvent.click(await switchOf('m-org'));
+    fireEvent.click(await screen.findByTestId('monitors-list-disable-confirm'));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -393,6 +439,53 @@ describe('MonitorsListPage (#5289)', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.queryByTestId('monitors-list-delete-confirm')).toBeNull();
     expect(fetchMock.mock.calls.filter(([url]) => isList(url))).toHaveLength(1);
+  });
+
+  describe('after an attach, until the list was read again', () => {
+    const fresh = { ...rows[0]!, id: 'm-new', name: 'New disk', attachmentCount: 0 };
+    let answer: (r: Response) => void;
+    const attach = async () => {
+      let reads = 0;
+      fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+        if (init?.method) return json({ data: {} });
+        if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site policy', orgId: 'org-1' }] });
+        if (!isList(input)) return json({ data: [] });
+        reads += 1;
+        return reads === 1 ? json({ data: [fresh, rows[1]] }) : new Promise<Response>((resolve) => { answer = resolve; });
+      });
+      render(<MonitorsListPage />);
+      const row = await screen.findByTestId('monitors-list-table-row-m-new');
+      fireEvent.click(within(row).getByTestId('monitors-list-menu-m-new'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: /Attach to configuration policy/ }));
+      await screen.findByRole('option', { name: /Site policy/ });
+      fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp1' } });
+      fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+      await waitFor(() => expect(reads).toBe(2));
+    };
+    const press = (id: string) => fireEvent.click(within(screen.getByTestId(`monitors-list-table-row-${id}`)).getByTestId(`monitors-list-enabled-${id}`));
+    const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    const unknown = 'It could not be checked how many configuration policies it is attached to';
+
+    it('the switch of that monitor asks, without a number', async () => {
+      await attach();
+      press('m-new');
+      expect(await screen.findByTestId('monitors-list-disable-dialog')).toHaveTextContent(unknown);
+      expect(writes()).toEqual([]);
+    });
+
+    it('names the number once the list has answered', async () => {
+      await attach();
+      await act(async () => answer(json({ data: [{ ...fresh, attachmentCount: 1 }] })));
+      press('m-new');
+      expect(await screen.findByTestId('monitors-list-disable-dialog')).toHaveTextContent('It is attached to 1 configuration policy');
+    });
+
+    it('another monitor without a policy is still switched off at once', async () => {
+      await attach();
+      press('m-partner');
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      expect(screen.queryByTestId('monitors-list-disable-dialog')).toBeNull();
+    });
   });
 
   it('offers no selection and no delete to a viewer without alerts:write', async () => {

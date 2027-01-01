@@ -6,7 +6,10 @@ import { db } from '../../db';
 import { notificationChannels, notificationRoutingRules, escalationPolicies } from '../../db/schema';
 import { requirePermission, requireScope } from '../../middleware/auth';
 import { zValidator } from '../../lib/validation';
-import { PERMISSIONS } from '../../services/permissions';
+import { hasPermission, PERMISSIONS } from '../../services/permissions';
+import { canManagePartnerWidePolicies } from '../../services/partnerWideAccess';
+import { canMutateOrgWideGovernance } from '../../services/siteCeilingAccess';
+import { missingPolicyChannels } from '../../services/delivery/missingPolicyChannels';
 import { partnerIdForOrg } from '../../services/delivery/railOwnership';
 import { readInheritedRails } from '../../services/delivery/inheritedRails';
 import { listEscalationUsers } from '../../services/delivery/escalationExecution';
@@ -48,7 +51,17 @@ deliveryRailsRoutes.get('/delivery/rails', requireScope('organization','partner'
       }
       if (query.rail === 'escalation') {
         const editable = await db.select().from(escalationPolicies).where(axis(escalationPolicies)).orderBy(asc(escalationPolicies.name));
-        return c.json({ data: [...editable, ...await inherited()] });
+        const fromPartner = await inherited();
+        const missing = await missingPolicyChannels([...editable, ...fromPartner].map(row => row.id));
+        // What PUT /alerts/policies/:id asks for.
+        const permissions = c.get('permissions');
+        const mayEdit = canMutateOrgWideGovernance(auth) && (orgId !== null || canManagePartnerWidePolicies(auth))
+          && permissions !== undefined && hasPermission(permissions, PERMISSIONS.ALERTS_WRITE.resource, PERMISSIONS.ALERTS_WRITE.action);
+        return c.json({ data: [
+          ...editable.map(row => ({ ...row, missingChannelSteps: missing(row.id).steps,
+            ...(mayEdit ? { missingChannelIds: missing(row.id).ids } : {}) })),
+          ...fromPartner.map(row => ({ ...row, missingChannelSteps: missing(row.id).steps })),
+        ] });
       }
       const rows = await selectNotificationChannelsWithConfig(axis(notificationChannels), {
         orderBy: [asc(notificationChannels.name)],

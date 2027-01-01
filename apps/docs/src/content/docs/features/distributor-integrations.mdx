@@ -43,7 +43,7 @@ Pax8 connects with your Pax8 **OAuth client credentials**. Once connected, Breez
 
 3. Click **Connect Pax8**. Secrets are stored encrypted; once saved, the **Client ID** and each secret show a **configured** badge. When updating an existing connection you can leave these fields blank to keep the stored values. The button is then called **Update connection**.
 
-4. Click **Test connection** to verify the credentials reach Pax8.
+4. Click **Test connection** to verify the credentials reach Pax8. The test uses the saved credentials, so the button is off while new ones are typed and not saved.
 
 5. Click **Sync now** to pull companies and subscriptions. Breeze also syncs by itself once a night. The sync runs in the background — the **Sync status** card shows the last sync time, status, and any last error once it finishes.
 </Steps>
@@ -64,7 +64,7 @@ To connect again, enter both credentials in the same card. Breeze goes on with t
 
 **What syncs from Pax8**
 
-- **Companies** — your Pax8 client companies, with status, shown in the **Company mapping** table. Map each Pax8 company to a Breeze organization (or leave it unmapped). Search the table, or filter it to the **Unmapped** companies, the **Mapped** ones, or the ones **With a suggestion**.
+- **Companies** — your Pax8 client companies, with status, shown in the **Company mapping** table. Map each Pax8 company to a Breeze organization (or leave it unmapped). Before a company that is already mapped moves to another organization or is unmapped, Breeze asks first and names the organizations. Search the table, or filter it to the **Unmapped** companies, the **Mapped** ones, or the ones **With a suggestion**.
 - **Suggested matches** — for each unmapped company, Breeze looks for a Breeze organization with the same name and shows a **Suggested** chip on the row. There are two tiers:
   - **Same name** (exact) — the names are identical, ignoring upper and lower case.
   - **Same name, ignoring suffixes** (normalized) — the names also match once punctuation, accents, a leading "The" and legal suffixes such as Inc, LLC, Ltd, GmbH and Pty Ltd are ignored.

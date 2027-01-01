@@ -13,7 +13,7 @@ import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { useListSetChange } from "../shared/list/useListSetChange";
 import AdminAccountsDrawer, { ACCOUNT_SYSTEMS, type AccountsChoice } from "./AdminAccountsDrawer";
 import AdminAuditDetailsDrawer from "./AdminAuditDetailsDrawer";
-import { ADMIN_ISSUES } from "./adminAccounts";
+import { ADMIN_ISSUES, ANY_ADMIN_ISSUE } from "./adminAccounts";
 import DeviceNotListedDrawer from "./DeviceNotListedDrawer";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
@@ -63,7 +63,7 @@ const DEFAULT_SORT = { key: "securityStatus.adminAccounts", dir: "desc" } as con
 
 /** Of the accounts drawer: the issue it shows (it is open while there is one), its search, its operating system and how far it read. */
 const ADDRESS_KEYS = ["accounts", "accountq", "accountos", "accountpage"] as const;
-const KNOWN = { accounts: ["all", ...ADMIN_ISSUES], accountos: ACCOUNT_SYSTEMS };
+const KNOWN = { accounts: ["all", ANY_ADMIN_ISSUE, ...ADMIN_ISSUES], accountos: ACCOUNT_SYSTEMS };
 
 /** On the history entry that opening the accounts drawer added. */
 const OPENED_MARK = "adminAccountsOpened";
@@ -193,14 +193,14 @@ export default function AdminAuditPage() {
   // Until the tiles load, and after they fail, a tile shows an em dash, never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (value === undefined ? "—" : formatNumber(value));
   const listHref = (key: "total" | "notReported") => (summary ? securityListHref(PATH, ADMIN_AUDIT_TILES[key]) : undefined);
-  /** A number of accounts; the drawer lists them. */
-  const accountsTile = (choice: AccountsChoice, label: string, testId: string, value: string, variant: "default" | "warning" | "danger" = "default") => (
+  /** A number of accounts, or of the devices that have some; the drawer lists them. */
+  const accountsTile = (choice: AccountsChoice, label: string, testId: string, value: string, variant: "default" | "warning" | "danger" = "default", icon = User) => (
     <button
       type="button"
       onClick={() => openAccounts(choice)}
       className="block h-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <SecurityStatCard icon={User} label={label} testId={testId} value={value} variant={variant} interactive />
+      <SecurityStatCard icon={icon} label={label} testId={testId} value={value} variant={variant} interactive />
     </button>
   );
   const alarm = (value: number | undefined, variant: "warning" | "danger") => (value ? variant : "default");
@@ -222,7 +222,7 @@ export default function AdminAuditPage() {
             testId="admin-audit-stat-unknown"
             value={stat(summary ? Math.max(0, summary.total - summary.notReported - summary.counted) : undefined)}
           />
-          <SecurityStatCard icon={Shield} label={t("securityAdminAuditPage.withIssues")} testId="admin-audit-stat-issues" value={stat(counts?.devicesWithIssues)} variant={alarm(counts?.devicesWithIssues, "warning")} />
+          {accountsTile(ANY_ADMIN_ISSUE, t("securityAdminAuditPage.withIssues"), "admin-audit-stat-issues", stat(counts?.devicesWithIssues), alarm(counts?.devicesWithIssues, "warning"), Shield)}
           {accountsTile("all", t("securityAdminAuditPage.totalAdmins"), "admin-audit-stat-admins", stat(counts?.totalAdmins))}
           {accountsTile("default_account", t("securityAdminAuditPage.defaultAccts"), "admin-audit-stat-default", stat(counts?.defaultAccounts), alarm(counts?.defaultAccounts, "warning"))}
           {accountsTile(

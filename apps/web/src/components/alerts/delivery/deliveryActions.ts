@@ -121,8 +121,12 @@ export type InheritedRoutingRule = Omit<EditableRoutingRule, 'orgId' | 'partnerI
 export type RoutingRule = EditableRoutingRule | InheritedRoutingRule;
 export const isEditableRoutingRule = (row: RoutingRule): row is EditableRoutingRule => row.inherited !== true;
 export const isPartnerRail = (row: RoutingRule | EscalationPolicy): boolean => row.inherited === true || row.orgId === null;
-export type EditableEscalationPolicy = { inherited?: false; id: string; orgId: string | null; partnerId: string | null; name: string; steps: Array<{ delayMinutes: number; channelIds: string[]; userIds?: string[]; renotify?: { everyMinutes: number; maxTimes: number } }> };
-export type InheritedEscalationPolicy = { id: string; name: string; stepCount: number; inherited: true };
+export type EditableEscalationPolicy = { inherited?: false; id: string; orgId: string | null; partnerId: string | null; name: string; steps: Array<{ delayMinutes: number; channelIds: string[]; userIds?: string[]; renotify?: { everyMinutes: number; maxTimes: number } }>;
+  /** The steps, counted from 1, that send to a channel which does not exist. Not sent by an older server. */
+  missingChannelSteps?: number[];
+  /** Those channels; only for a person who may edit the policy. */
+  missingChannelIds?: string[] };
+export type InheritedEscalationPolicy = { id: string; name: string; stepCount: number; inherited: true; missingChannelSteps?: number[] };
 export type EscalationPolicy = EditableEscalationPolicy | InheritedEscalationPolicy;
 /** A policy of the whole partner is edited in the view of all organizations only. */
 export const canEditEscalationPolicy = (row: EscalationPolicy, view: { currentOrgId: string | null; isPartnerScope: boolean }): row is EditableEscalationPolicy =>
@@ -149,13 +153,16 @@ export function orderRoutingRules<T extends RoutingRule>(rules: T[]): T[] {
   });
 }
 
+type EscalationSteps = Array<{ delayMinutes: number; channelIds: string[]; userIds?: string[]; renotify?: { everyMinutes: number; maxTimes: number } }>;
+
+/** With an `id` only the parts that are given are sent; what is left out stays as it is stored. */
 export async function runEscalationPolicySave(
-  policy: { id?: string; name: string; steps: Array<{ delayMinutes: number; channelIds: string[]; userIds?: string[]; renotify?: { everyMinutes: number; maxTimes: number } }>; ownerScope?: 'organization' | 'partner'; orgId?: string | null },
+  policy: { id: string; name?: string; steps?: EscalationSteps } | { id?: undefined; name: string; steps: EscalationSteps; ownerScope?: 'organization' | 'partner'; orgId?: string | null },
   deps: { onUnauthorized: () => void }
 ): Promise<void> {
-  const isEdit = !!policy.id;
-  const body = isEdit
-    ? { name: policy.name, steps: policy.steps }
+  const isEdit = policy.id !== undefined;
+  const body = policy.id !== undefined
+    ? { ...(policy.name !== undefined ? { name: policy.name } : {}), ...(policy.steps !== undefined ? { steps: policy.steps } : {}) }
     : { name: policy.name, steps: policy.steps, ...(policy.ownerScope ? { ownerScope: policy.ownerScope } : {}), ...(policy.ownerScope !== 'partner' && policy.orgId ? { orgId: policy.orgId } : {}) };
   await runAction({
     request: () => fetchWithAuth(isEdit ? `/alerts/policies/${policy.id}` : '/alerts/policies', { method: isEdit ? 'PUT' : 'POST', body: JSON.stringify(body) }),

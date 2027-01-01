@@ -7,10 +7,14 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { Drawer } from '../../shared/Drawer';
 import type { ChannelChoice } from './useDeliveryResource';
+import type { UnlistedChannel } from './useUnlistedChannels';
 import type { EditableEscalationPolicy } from './deliveryActions';
 
 type Step = { delayMinutes: number; channelIds: string[]; userIds: string[]; renotify?: { everyMinutes: number; maxTimes: number } };
 export type EscalationDrawerValues = { name: string; steps: Step[]; ownerScope: 'organization' | 'partner' };
+
+/** The parts of a stored policy that were changed in the form, as it was opened. */
+export type EscalationDrawerChange = { name?: string; steps?: Step[] };
 
 const emptyStep = (): Step => ({ delayMinutes: 15, channelIds: [], userIds: [] });
 const positiveInteger = (value: unknown): number | undefined => {
@@ -48,13 +52,15 @@ function normalizeSteps(raw: unknown): { steps: Step[]; repaired: boolean } {
   return { steps, repaired };
 }
 
-export default function EscalationPolicyDrawer({ open, readOnly = false, policy, channels, orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
+export default function EscalationPolicyDrawer({ open, readOnly = false, policy, channels, unlisted = () => 'unknown', orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** To read only: every field is locked, and there is no Save. */
   readOnly?: boolean;
   policy: EditableEscalationPolicy | null; channels: ChannelChoice[]; orgId: string | null;
+  /** What a channel of a step is that `channels` does not hold. */
+  unlisted?: (id: string) => UnlistedChannel;
   ownerScope: 'organization' | 'partner'; showOwnerScope: boolean; saving: boolean;
-  onSave: (values: EscalationDrawerValues) => void; onCancel: () => void;
+  onSave: (values: EscalationDrawerValues, changed: EscalationDrawerChange) => void; onCancel: () => void;
   /** Says whether something was changed that is not saved. */
   onDirtyChange: (dirty: boolean) => void;
 }) {
@@ -64,12 +70,19 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
   const invalidDelay = (value: number) => !Number.isInteger(value) || value < 1 || value > 10080;
   const invalidTimes = (value: number) => !Number.isInteger(value) || value < 1 || value > 10;
   const [initial] = useState(() => policy ? normalizeSteps(policy.steps) : { steps: [emptyStep()], repaired: false });
+  // As it was opened: the list can be read again meanwhile, with another person's change.
+  const [initialName] = useState(policy?.name ?? '');
   const [values, setValues] = useState<EscalationDrawerValues>(() => ({
-    name: policy?.name ?? '',
+    name: initialName,
     steps: initial.steps,
     ownerScope,
   }));
-  const dirty = JSON.stringify(values) !== JSON.stringify({ name: policy?.name ?? '', steps: initial.steps, ownerScope });
+  const dirty = JSON.stringify(values) !== JSON.stringify({ name: initialName, steps: initial.steps, ownerScope });
+  // Steps that were adjusted to the current format differ from the stored ones, and the form says so.
+  const changed: EscalationDrawerChange = {
+    ...(values.name !== initialName ? { name: values.name.trim() } : {}),
+    ...(initial.repaired || JSON.stringify(values.steps) !== JSON.stringify(initial.steps) ? { steps: values.steps } : {}),
+  };
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const targetQuery = new URLSearchParams({ rail: 'users', ownerScope: values.ownerScope });
   if (orgId && values.ownerScope !== 'partner') targetQuery.set('orgId', orgId);
@@ -86,7 +99,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
     ...(users.status === 'success' ? [] : [t('deliveryPage.escalation.usersMissing')]),
   ];
   // A recipient without a name here is still one: the list of users or channels does not hold it.
-  const unnamed = (ids: string[], known: { id: string }[]) => (readOnly ? ids.filter(id => !known.some(one => one.id === id)) : []);
+  const unnamed = (ids: string[], known: { id: string }[]) => ids.filter(id => !known.some(one => one.id === id));
   const unnamedRecipient = (id: string, name: ReactNode) => (
     <label key={id} className="flex items-center gap-2 px-2 py-1 text-sm"><input type="checkbox" checked disabled readOnly className="h-4 w-4 rounded border-muted" />{name}</label>
   );
@@ -117,7 +130,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
         <div className="space-y-3">
           <p className="text-xs font-medium text-muted-foreground">{t('deliveryPage.escalation.steps')}</p>
           {values.steps.map((step, i) => (
-            <div key={i} className="space-y-2 rounded-md border p-3" data-testid={`escalation-step-${i}`}>
+            <div key={i} data-step="" className="space-y-2 rounded-md border p-3" data-testid={`escalation-step-${i}`}>
               <div className="flex items-end gap-3">
                 <label className="block flex-1 text-xs font-medium text-muted-foreground">{t('deliveryPage.escalation.delayMinutes')}
                   <input type="number" min={1} max={10080} readOnly={readOnly} value={step.delayMinutes} onChange={(e) => setStep(i, { delayMinutes: Number(e.target.value) })} data-testid={`escalation-step-${i}-delay`} aria-invalid={invalidDelay(step.delayMinutes) || undefined} aria-describedby={invalidDelay(step.delayMinutes) ? `${validationId}-${i}-delay` : undefined} className="read-only:bg-muted/40 mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" />
@@ -134,7 +147,21 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
                   <span className="text-sm">{ch.name}</span><span className="text-xs text-muted-foreground">({ch.type})</span>
                 </label>
               ))}
-              {unnamed(step.channelIds, channels).map(id => unnamedRecipient(id, t('deliveryPage.routing.deletedChannel')))}
+              {unnamed(step.channelIds, channels).map(id => {
+                const channel = unlisted(id);
+                // It stays ticked until the person takes it out: the step is saved as they see it.
+                return <label key={id} className={`flex items-center gap-2 rounded-md px-2 py-1 ${readOnly ? '' : 'cursor-pointer hover:bg-muted'}`}>
+                  <input type="checkbox" data-testid={`escalation-step-${i}-unlisted-channel`} checked disabled={readOnly} className="h-4 w-4 rounded border-muted"
+                    onChange={e => {
+                      // The box goes with the channel, so the focus moves on before.
+                      e.currentTarget.closest('[data-step]')?.querySelector('input')?.focus();
+                      toggleChannel(i, id);
+                    }} />
+                  {channel === 'deleted'
+                    ? <span className="text-sm font-medium text-warning-ink">{t('deliveryPage.routing.deletedChannel')}</span>
+                    : <span className="text-sm">{channel === 'unknown' ? <MissingValue reason="unknown" /> : channel.name}</span>}
+                </label>;
+              })}
               <StateRegion label={t('deliveryPage.escalation.notifyUsers')} className="space-y-2">
               <p>{t('deliveryPage.escalation.notifyUsers')}</p>
               {users.error?.kind === 'forbidden' && <p role="alert" data-testid={`escalation-step-${i}-users-refused`}>{t('common:shared.accessDenied.message')}</p>}
@@ -145,7 +172,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
                   onChange={() => setStep(i, { userIds: step.userIds.includes(user.id)
                     ? step.userIds.filter(id => id !== user.id) : [...step.userIds, user.id] })} />{user.name}
               </label>)}
-              {users.status === 'success' && unnamed(step.userIds, users.data).map(id => unnamedRecipient(id, <MissingValue reason="unknown" />))}
+              {readOnly && users.status === 'success' && unnamed(step.userIds, users.data).map(id => unnamedRecipient(id, <MissingValue reason="unknown" />))}
               </StateRegion>
               {!readOnly && step.channelIds.length + step.userIds.length === 0 && <p id={`${validationId}-${i}-targets`} data-testid={`escalation-step-${i}-targets-error`} className="text-sm text-destructive">{t('deliveryPage.escalation.targetRequired')}</p>}
               <label className="flex gap-2"><input type="checkbox" disabled={readOnly} checked={!!step.renotify}
@@ -177,7 +204,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
         {!readOnly && occurrenceLimitExceeded && <p role="alert" id={`${validationId}-limit`} data-testid="escalation-policy-limit-error" className="min-w-0 flex-1 text-sm text-destructive">{t('deliveryPage.escalation.occurrenceLimit')}</p>}
         {!readOnly && missing.length > 0 && <p id={`${validationId}-missing`} data-testid="escalation-policy-missing" className="min-w-0 flex-1 text-sm text-muted-foreground">{missing.join(' ')}</p>}
         <button type="button" onClick={onCancel} data-testid="escalation-policy-drawer-cancel" disabled={saving} className="h-9 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground">{readOnly ? t('common:actions.close') : t('common:actions.cancel')}</button>
-        {!readOnly && <button type="button" onClick={() => onSave(values)} disabled={!canSave || saving} aria-describedby={reasonIds || undefined} data-testid="escalation-policy-drawer-save" className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>}
+        {!readOnly && <button type="button" onClick={() => onSave(values, changed)} disabled={!canSave || saving} aria-describedby={reasonIds || undefined} data-testid="escalation-policy-drawer-save" className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>}
       </div>
     </Drawer>
   );

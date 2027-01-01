@@ -996,6 +996,29 @@ describe("IntegrationsPage — accounting provider cards (Xero W01)", () => {
     expect(screen.queryByTestId("stub-quickbooks")).toBeNull();
   });
 
+  it("reads the provider list again with Retry, and then shows the provider", async () => {
+    providersStatus = 500;
+    const good = providersBody;
+    providersBody = { error: "boom" };
+    render(<IntegrationsPage />);
+    const error = await screen.findByTestId("accounting-providers-error");
+    expect(error.textContent).not.toMatch(/Refresh the page/);
+    providersStatus = 200;
+    providersBody = good;
+    fireEvent.click(screen.getByTestId("accounting-providers-error-retry"));
+    expect(await screen.findByTestId("stub-quickbooks")).toBeTruthy();
+    expect(screen.queryByTestId("accounting-providers-error")).toBeNull();
+  });
+
+  it("offers Retry again when the provider list fails once more", async () => {
+    providersStatus = 500;
+    providersBody = { error: "boom" };
+    render(<IntegrationsPage />);
+    fireEvent.click(await screen.findByTestId("accounting-providers-error-retry"));
+    expect(screen.queryByTestId("accounting-providers-error")).toBeNull();
+    expect(await screen.findByTestId("accounting-providers-error-retry")).toBeTruthy();
+  });
+
   it("re-fetches the provider list when the panel reports a connection change", async () => {
     render(<IntegrationsPage />);
     await screen.findByTestId("stub-quickbooks");

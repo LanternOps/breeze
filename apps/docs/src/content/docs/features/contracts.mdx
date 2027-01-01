@@ -75,10 +75,10 @@ A contract is priced in the customer organization's billing currency, which the 
 1. Go to **Service & Billing → Contracts** and click **New contract**.
 2. Select the **Organization**, name the contract, and set the **Billing timing**, **Billing cadence** and **Start date**.
 3. Optionally add an **Invoice note**, which is printed on every generated invoice, and **Internal notes**, which the customer never sees.
-4. Click **Create contract**. It is saved as a draft, and the lines appear. From here on, each field saves by itself when you leave it.
+4. Click **Create contract**. It is saved as a draft, and the lines appear. From here on, each field saves by itself when you leave it. Breeze asks before you leave the page with an edit that is not saved.
 5. Add lines -- choose the **Line type**, enter a description and the price (and quantity, roles, group or hours where applicable), and click **Add line**. Under **Link catalog item (optional)** you can take the price from your catalog. You can edit any line later from the same screen while the contract is a draft or active.
 6. Review **Estimated this period** -- per-device, per-device-role and per-seat lines resolve to live counts so the estimate is real, not a placeholder, and any devices no line bills are called out.
-7. Click **Activate contract** to start billing. The contract needs at least one line. If the organization already has a contract on the same schedule over overlapping dates, Breeze asks before it activates, because the customer would be billed for both: **Activate anyway** goes ahead.
+7. Click **Activate contract** to start billing. The contract needs at least one line. If an edit is not saved, Breeze asks whether to activate without it. If the organization already has a contract on the same schedule over overlapping dates, Breeze asks before it activates, because the customer would be billed for both: **Activate anyway** goes ahead.
 </Steps>
 
 An existing contract of the same organization is listed at the top of the page. If one of them is a draft for the same services, **Fold into this contract** moves its deliverables and signed agreements here and deletes that draft. Its lines are not copied.

@@ -159,9 +159,13 @@ describe('AI-agent run routes honor the current device site (real PostgreSQL as 
 
     const agents = await reader.get('/ai-agents');
     expect(agents.status).toBe(200);
-    const agentDto = (await agents.json() as { data: Array<{ id: string; lastRunStatus: string | null }> })
+    const agentDto = (await agents.json() as { data: Array<{ id: string; lastRunId: string | null }> })
       .data.find((row) => row.id === agent.id);
-    expect(agentDto).toMatchObject({ id: agent.id, lastRunStatus: 'failed' });
+    // The run it names is one that this caller may open: not the newer ones they may not see.
+    expect(agentDto).toMatchObject({
+      id: agent.id, lastRunId: visible.id, lastRunOrgId: reader.env.organization.id, lastRunStatus: 'failed',
+    });
+    expect((await reader.get(`/ai-agents/runs/${agentDto!.lastRunId}`)).status).toBe(200);
 
     expect((await reader.get(`/ai-agents/runs/${visible.id}`)).status).toBe(200);
     for (const denied of [hidden.id, deviceLess.id, deleted.id]) {
@@ -173,6 +177,8 @@ describe('AI-agent run routes honor the current device site (real PostgreSQL as 
     await getTestDb().update(devices).set({ siteId: hiddenSite.id }).where(eq(devices.id, visibleDevice.id));
     expect((await reader.get(`/ai-agents/runs/${visible.id}`)).status).toBe(404);
     expect((await (await reader.get('/ai-agents/runs?limit=10')).json() as { data: unknown[] }).data).toEqual([]);
+    const afterMove = (await (await reader.get('/ai-agents')).json() as { data: Array<{ id: string }> }).data;
+    expect(afterMove.find((row) => row.id === agent.id)).toMatchObject({ lastRunId: null, lastRunOrgId: null, lastRunAt: null });
 
     await restrictUserToSites(reader.env, []);
     expect((await (await reader.get('/ai-agents/runs?limit=10')).json() as { data: unknown[] }).data).toEqual([]);

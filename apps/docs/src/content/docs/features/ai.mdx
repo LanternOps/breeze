@@ -804,7 +804,7 @@ The ticket, quote, billing-catalog, and PSA admin write tools are tiered per act
 | `manage_tickets (list/get/list_work_types/list_links/merge_preview)` | 1 | Search and read tickets, work types, and ticket links |
 | `manage_tickets (create/assign/link_alert/unlink_alert/create_from_alert/link_device/draft/link_ticket/unlink_ticket)` | 2 | Open and assign tickets, link alerts, devices, and related tickets, and store a draft reply for human review |
 | `manage_tickets (log_time_entry/start_timer/stop_timer/update_time_entry)` | 2 | Track time against tickets |
-| `manage_tickets (bulk_update)` | 2 | Assign, change the status of (not resolve), or set the priority of up to 50 tickets that all belong to one organization. A batch spanning organizations is refused whole, and there is no bulk delete |
+| `manage_tickets (bulk_update)` | 2 | Assign, change the status of (not resolve), or set the priority of up to 50 tickets that all belong to one organization. A batch spanning organizations is refused whole, and there is no bulk delete. A ticket that already has exactly this status or priority is skipped and not written (a custom status is replaced by the base one), and a ticket that fails does not undo the others |
 | `manage_tickets (comment/update_status/update_fields)` | 2 | Internal notes and ticket updates. A public comment (`isPublic: true`), resolving a ticket or setting a custom status, and changing the requester need approval (Tier 3) |
 | `manage_tickets (edit_comment/delete_comment)` | 3 | Edit or delete a comment — customer-visible text with no restore |
 | `manage_tickets (merge)` | 3 | Merge two tickets of one organization — irreversible, one approver |

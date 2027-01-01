@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -703,6 +704,58 @@ describe('AiAgentForm — numeric limits', () => {
   });
 });
 
+describe('AiAgentForm — the daily budget is in dollars', () => {
+  const budget = () => screen.findByLabelText('Daily budget ($)');
+  const savedCents = async () => {
+    fireEvent.click(screen.getByTestId('ai-agent-save'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
+    return (writeBody().limits as Record<string, number>).maxBudgetCentsPerDay;
+  };
+  const withBudget = (cents: number) => makeAgent({ limits: { maxBudgetCentsPerDay: cents } as never });
+
+  it('shows 1000 cents as 10.00 and a save without a change sends 1000', async () => {
+    mockEndpoints();
+    renderForm({ agent: withBudget(1000) });
+    expect(await budget()).toHaveDisplayValue('10.00');
+    fireEvent.focus(await budget());
+    fireEvent.blur(await budget());
+    expect(await savedCents()).toBe(1000);
+  });
+
+  it('keeps what is typed while typing and sends it in cents', async () => {
+    mockEndpoints();
+    renderForm({ agent: withBudget(1000) });
+    const user = userEvent.setup();
+    await user.clear(await budget());
+    await user.type(await budget(), '0.3');
+    expect(await budget()).toHaveDisplayValue('0.3');
+    await user.type(await budget(), '5');
+    expect(await budget()).toHaveDisplayValue('0.35');
+    await user.tab();
+    expect(await budget()).toHaveDisplayValue('0.35');
+    expect(await savedCents()).toBe(35);
+  });
+
+  it('puts the former budget back when the field is left empty', async () => {
+    mockEndpoints();
+    renderForm({ agent: withBudget(2550) });
+    const user = userEvent.setup();
+    await user.click(await budget());
+    await user.clear(await budget());
+    await user.tab();
+    expect(await budget()).toHaveDisplayValue('25.50');
+    expect(await savedCents()).toBe(2550);
+  });
+
+  it('allows no more than the server does', async () => {
+    mockEndpoints();
+    renderForm({ agent: withBudget(1000) });
+    fireEvent.change(await budget(), { target: { value: '5000' } });
+    expect(await budget()).toHaveDisplayValue('1000.00');
+    expect(await savedCents()).toBe(100000);
+  });
+});
+
 describe('AiAgentForm — Save button', () => {
   // Review finding — the disabled Save button was missing the
   // `disabled:cursor-not-allowed` affordance already used by
@@ -771,7 +824,7 @@ describe('AiAgentForm — built-in research agent (W2)', () => {
     renderForm({ agent: makeAgent({ kind: 'research', mode: 'act', toolAllowlist: [], orgId: null, partnerId: 'p-1', ownerScope: 'partner' }) });
     expect(screen.getByTestId('ai-agent-research-caps')).toBeTruthy();
     expect(screen.queryByTestId('ai-agent-instructions')).toBeNull();
-    fireEvent.change(screen.getByTestId('ai-agent-research-cap-researchDeepBudgetCentsPerRun'), { target: { value: '40' } });
+    fireEvent.change(screen.getByLabelText('Deep research budget ($)'), { target: { value: '0.40' } });
     fireEvent.click(screen.getByTestId('ai-agent-save'));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([, init]) =>
@@ -779,6 +832,21 @@ describe('AiAgentForm — built-in research agent (W2)', () => {
     const sent = writeBody();
     expect(Object.keys(sent).sort()).toEqual(['enabled', 'limits', 'name']);
     expect((sent.limits as Record<string, number>).researchDeepBudgetCentsPerRun).toBe(40);
+  });
+
+  it('shows the three budgets in dollars and sends the stored cents of budgets nobody changed', async () => {
+    const limits = { researchQuickBudgetCentsPerRun: 5, researchDeepBudgetCentsPerRun: 25, maxBudgetCentsPerDay: 1999 };
+    fetchMock.mockResolvedValue(json({ data: makeAgent({ kind: 'research' }) }));
+    renderForm({ agent: makeAgent({ kind: 'research', limits: limits as never }) });
+
+    expect(screen.getByLabelText('Quick research budget ($)')).toHaveDisplayValue('0.05');
+    expect(screen.getByLabelText('Deep research budget ($)')).toHaveDisplayValue('0.25');
+    expect(screen.getByLabelText('Daily research spend ($)')).toHaveDisplayValue('19.99');
+
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('ai-agent-save'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
+    expect(writeBody().limits).toMatchObject(limits);
   });
 });
 

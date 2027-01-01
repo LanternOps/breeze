@@ -50,7 +50,7 @@
       "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
       "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
       "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
-      "disableTitle_one": "Disattivare questo monitor?",
+      "disableTitle_one": "Disattivare il monitor {{name}}?",
       "disableTitle_other": "Disattivare {{formatted}} monitor?",
       "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
       "attached_one": "{{formatted}} di questi è associato a criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
@@ -66,6 +66,7 @@
     },
     "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
     "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "attachedUnknown": "Impossibile verificare a quanti criteri di configurazione è associato: i suoi avvisi si interrompono sui dispositivi di ciascuno di essi.",
     "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
     "attachedOne": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
@@ -284,8 +285,7 @@
     },
     "load": {
       "notFound": "Questo monitor non è stato trovato. Potrebbe essere stato eliminato.",
-      "noAccess": "Non hai accesso a questo monitor.",
-      "reloadFailed": "Impossibile ricaricare il monitor. Le tue modifiche sono ancora nel modulo."
+      "noAccess": "Non hai accesso a questo monitor."
     },
     "pickers": {
       "scriptsFailed": "Impossibile caricare gli script.",

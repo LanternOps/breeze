@@ -529,15 +529,15 @@ describe('TrustQueue', () => {
 
   it.each([
     ['Approve', 401], ['Approve', 403], ['Restrict', 401], ['Restrict', 403], ['Suspend', 401], ['Suspend', 403],
-  ] as const)('%s answered with %i ends the page, and a 403 says why', async (action, status) => {
+  ] as const)('%s answered with %i ends the page when no second factor is asked for, and a 403 says why', async (action, status) => {
     fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
-      Promise.resolve(options ? jsonResponse({ error: 'Second sign-in needed' }, status) : queueResponse()));
+      Promise.resolve(options ? jsonResponse({ error: 'platform admin access required' }, status) : queueResponse()));
     render(<TrustQueue />);
     await adminRow('Acme MSP');
     await send(action, 'Valid reason of sufficient length', action === 'Suspend' ? 'operator@example.com' : undefined);
     expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(showToast.mock.calls).toEqual(status === 403 ? [[{ message: 'Second sign-in needed', type: 'error' }]] : []);
+    expect(showToast.mock.calls).toEqual(status === 403 ? [[{ message: 'platform admin access required', type: 'error' }]] : []);
   });
 });
 
