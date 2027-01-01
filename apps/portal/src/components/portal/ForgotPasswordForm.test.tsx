@@ -49,7 +49,7 @@ describe('ForgotPasswordForm', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send reset link' })).toBeTruthy());
     send();
     await screen.findByText('Check your email');
-    expect(sessionStorage.getItem('portal-sign-in-place')).toBe('?next=%2Fapprovals#req-1');
+    expect(sessionStorage.getItem('portal-sign-in-place')).toBe('/approvals#req-1');
   });
 
   it('does not carry an address of another site', () => {

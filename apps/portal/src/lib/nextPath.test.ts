@@ -102,7 +102,7 @@ describe('the place on a sign-in page', () => {
   it('keeps a # that is already part of next', () => {
     at('/login?next=%2Fapprovals%23req-1#other');
     expect(readDestination()).toBe('/approvals#req-1');
-    expect(readPlaceSuffix()).toBe('?next=%2Fapprovals%23req-1');
+    expect(readPlaceSuffix()).toBe('?next=%2Fapprovals#req-1');
   });
 
   it('carries nothing without a usable next, whatever stands after #', () => {
@@ -183,7 +183,7 @@ describe('the place on a sign-in page', () => {
   });
 
   it('checks a remembered place again when it is read', () => {
-    for (const stored of ['?next=%2F%2Fevil.example.com', '//evil.example.com?next=%2Fadmin', 'http://[', 'x']) {
+    for (const stored of ['//evil.example.com/invoices', 'https://evil.example.com', '/admin#req-1', '%', 'x']) {
       sessionStorage.setItem('portal-sign-in-place', stored);
       expect(readDestination({ remembered: true }), stored).toBeNull();
       expect(readPlaceSuffix({ remembered: true }), stored).toBe('');

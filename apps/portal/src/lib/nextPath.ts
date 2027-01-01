@@ -87,32 +87,43 @@ function safeFragment(hash: string): string {
   }
 }
 
+interface Place {
+  /** What to open after signing in. */
+  destination: string;
+  /** The same, still encoded, for keeping: `parsePlace` decodes it exactly once. */
+  kept: string;
+  /** `?next=…#…` for a link to another sign-in page. */
+  suffix: string;
+}
+
 /**
- * The place in one address. The login redirect is made on the server, which
- * never sees `#…`; the browser keeps it on the sign-in page, beside `next`. A
- * `#` inside `next` itself wins.
+ * Check a raw `next` and the `#…` beside it. The login redirect is made on the
+ * server, which never sees `#…`; the browser keeps it on the sign-in page,
+ * next to `next`. A `#` inside `next` itself wins.
  */
-function parsePlace({ search, hash }: Pick<URL, 'search' | 'hash'>) {
-  const raw = new URLSearchParams(search).get('next');
-  const path = safeNextPath(raw);
-  if (!raw || !path) return null;
-  const fragment = path.includes('#') ? '' : safeFragment(hash);
+export function parsePlace(raw: string | null, hash = ''): Place | null {
+  if (!raw || !safeNextPath(raw)) return null;
+  const cut = raw.indexOf('#');
+  const page = cut < 0 ? raw : raw.slice(0, cut);
+  const path = safeNextPath(page);
+  if (!path) return null;
+  const fragment = path.includes('#') ? '' : safeFragment(cut < 0 ? hash : raw.slice(cut));
   return {
     destination: `${path}${fragment}`,
-    // `raw`, not `path`: safeNextPath decodes, and every further page would decode once more.
-    suffix: `?next=${encodeURIComponent(raw)}${fragment}`
+    kept: `${page}${fragment}`,
+    suffix: `?next=${encodeURIComponent(page)}${fragment}`
   };
 }
 
-function readPlace({ remembered = false }: PlaceOptions) {
+/** The place of this sign-in page, or null. */
+export function readPlace({ remembered = false }: PlaceOptions = {}): Place | null {
   if (typeof window === 'undefined') return null;
-  const place = parsePlace(window.location);
+  const place = parsePlace(new URLSearchParams(window.location.search).get('next'), window.location.hash);
   if (place || !remembered) return place;
   try {
-    const stored = sessionStorage.getItem(PLACE_KEY);
-    return stored ? parsePlace(new URL(stored, window.location.origin)) : null;
+    return parsePlace(sessionStorage.getItem(PLACE_KEY));
   } catch {
-    return null; // Storage blocked or not an address: the default page.
+    return null; // Storage blocked: the default page.
   }
 }
 
@@ -129,8 +140,8 @@ export function readPlaceSuffix(options: PlaceOptions = {}): string {
 /** Keep this page's place (or none) for the page an emailed link opens in this tab. */
 export function rememberPlace(): void {
   try {
-    const suffix = readPlaceSuffix();
-    if (suffix) sessionStorage.setItem(PLACE_KEY, suffix);
+    const place = readPlace();
+    if (place) sessionStorage.setItem(PLACE_KEY, place.kept);
     else sessionStorage.removeItem(PLACE_KEY);
   } catch {
     // Storage blocked: the customer lands on the default page instead.

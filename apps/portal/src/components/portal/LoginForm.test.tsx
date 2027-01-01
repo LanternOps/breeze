@@ -65,6 +65,51 @@ describe('LoginForm: back to where the person was going', () => {
     await waitFor(() => expect(sessionStorage.getItem('portal-oidc-next')).toBe('/approvals#req-1'));
   });
 
+  it.each([
+    ['%2Fapprovals#a%2526b', '/approvals#a%2526b'],
+    ['%2Fapprovals#100%25', '/approvals#100%25'],
+    ['%2Ftickets%3Fq%3D100%2525', '/tickets?q=100%'],
+    ['%2Fapprovals%23req-1', '/approvals#req-1']
+  ])('next=%s ends on the same page with Microsoft as with a password', async (next, target) => {
+    window.history.replaceState({}, '', `/login?next=${next}`);
+    const start = render(<LoginForm />);
+    fireEvent.click(await screen.findByTestId('portal-login-microsoft'));
+    await waitFor(() => expect(sessionStorage.getItem('portal-oidc-next')).not.toBeNull());
+    start.unmount();
+    window.history.replaceState({}, '', '/login?sso=signed_in');
+    const back = render(<LoginForm />);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(target, { replace: true }));
+    back.unmount();
+
+    vi.mocked(navigateTo).mockClear();
+    window.history.replaceState({}, '', `/login?next=${next}`);
+    render(<LoginForm />);
+    signIn();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(target, { replace: true }));
+  });
+
+  it('a refused Microsoft sign-in keeps the place for the password and the other links', async () => {
+    sessionStorage.setItem('portal-oidc-next', '/approvals#req-1');
+    window.history.replaceState({}, '', '/login?sso=account_exists&p=google');
+    render(<LoginForm />);
+    expect((await screen.findByTestId('portal-login-sso-banner')).textContent).toContain('connect Google');
+    expect(screen.getByRole('link', { name: 'Forgot your password?' }).getAttribute('href')).toMatch(
+      /\/forgot-password\?next=%2Fapprovals#req-1$/
+    );
+    signIn();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/approvals#req-1', { replace: true }));
+  });
+
+  it('a refused sign-in never brings back an address of another site', async () => {
+    sessionStorage.setItem('portal-oidc-next', '//evil.example.com/invoices');
+    window.history.replaceState({}, '', '/login?sso=unavailable');
+    render(<LoginForm />);
+    await screen.findByTestId('portal-login-sso-banner');
+    expect(window.location.search).toBe('?sso=unavailable');
+    signIn();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/', { replace: true }));
+  });
+
   it('takes the place along to "Forgot your password?" and "Request access"', async () => {
     window.history.replaceState({}, '', '/login?next=%2Fapprovals#req-1');
     render(<LoginForm />);
@@ -81,7 +126,7 @@ describe('LoginForm: back to where the person was going', () => {
   });
 
   it('forgets a place kept for a reset once the person is signed in', async () => {
-    sessionStorage.setItem('portal-sign-in-place', '?next=%2Finvoices');
+    sessionStorage.setItem('portal-sign-in-place', '/invoices');
     render(<LoginForm />);
     signIn();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/', { replace: true }));

@@ -16,7 +16,7 @@ import { MicrosoftSignInButton } from './MicrosoftSignInButton';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
-import { forgetPlace, readDestination, safeNextPath, useSignInLink } from '@/lib/nextPath';
+import { forgetPlace, parsePlace, readDestination, readPlace, useSignInLink } from '@/lib/nextPath';
 import { BTN_PRIMARY, INPUT } from './ui';
 
 const loginSchema = z.object({
@@ -78,6 +78,21 @@ export function LoginForm() {
     const { code, provider } = readSsoParams();
     setSsoCode(code);
     setSsoProvider(provider);
+    // A refused Microsoft or Google sign-in comes back without `next`. Put the
+    // place kept for that round trip back into the address, before the links
+    // below read it, so the password or a second try still leads there.
+    if (code && code !== 'signed_in' && !readPlace()) {
+      const place = parsePlace(takeStoredNext());
+      if (place) {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('next');
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${place.suffix.replace('?', `?${params}&`)}`
+        );
+      }
+    }
   }, []);
   const { login } = usePortalAuth();
   const signInLink = useSignInLink();
@@ -99,7 +114,7 @@ export function LoginForm() {
     if (ssoCode !== 'signed_in') return;
     let cancelled = false;
     void (async () => {
-      const next = safeNextPath(takeStoredNext());
+      const next = parsePlace(takeStoredNext())?.destination;
       forgetPlace();
       try {
         const profile = await portalApi.getProfile();
@@ -142,7 +157,7 @@ export function LoginForm() {
   const onMicrosoft = async () => {
     setMsBusy(true);
     setError(null);
-    const next = readDestination();
+    const next = readPlace()?.kept;
     const result = await startMicrosoftSignIn({ purpose: 'login', ...(next ? { next } : {}) });
     if (!result.ok) {
       setError(result.error);
@@ -153,7 +168,7 @@ export function LoginForm() {
   const onGoogle = async () => {
     setGoogleBusy(true);
     setError(null);
-    const next = readDestination();
+    const next = readPlace()?.kept;
     const result = await startGoogleSignIn({ purpose: 'login', ...(next ? { next } : {}) });
     if (!result.ok) {
       setError(result.error);

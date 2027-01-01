@@ -7,7 +7,7 @@ import { buildPortalApiUrl } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { usePortalAuth } from '@/lib/auth';
 import { navigateTo } from '@/lib/navigation';
-import { forgetPlace, readDestination, useSignInLink } from '@/lib/nextPath';
+import { forgetPlace, readDestination, readPlace, useSignInLink } from '@/lib/nextPath';
 import {
   getInviteMethods,
   startGoogleSignIn,
@@ -71,7 +71,7 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
   ) => {
     setBusy(true);
     setError(null);
-    const next = readDestination({ remembered: true });
+    const next = readPlace({ remembered: true })?.kept;
     const result: StartResult = await start({
       purpose: 'invite',
       inviteToken: token,

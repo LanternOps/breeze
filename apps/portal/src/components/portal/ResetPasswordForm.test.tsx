@@ -62,7 +62,7 @@ describe('ResetPasswordForm', () => {
 
 describe('ResetPasswordForm: back to where the person was going', () => {
   beforeEach(() => {
-    sessionStorage.setItem('portal-sign-in-place', '?next=%2Fapprovals#req-1');
+    sessionStorage.setItem('portal-sign-in-place', '/approvals#req-1');
     window.history.replaceState({}, '', '/reset-password?token=reset-token-abc');
   });
   afterEach(() => sessionStorage.clear());
