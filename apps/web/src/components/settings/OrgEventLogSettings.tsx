@@ -137,6 +137,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   };
 
   const handleSave = async () => {
+    if (saving) return;
     setSaving(true);
     onSaving?.();
     setError(undefined);
@@ -270,8 +271,10 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || partnerManaged}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+            disabled={partnerManaged}
+            // `disabled` would drop the focus while it saves.
+            aria-disabled={saving || undefined}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
             {saving ? t('common:states.saving') : t('orgEventLogSettings.save')}
@@ -279,7 +282,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
         </div>
 
         {error ? (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         ) : null}
