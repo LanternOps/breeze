@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { Alert } from '../../services/api';
 import {
   canRebootFromAlert,
-  needsAlertLookup,
   resolveCreatedAt,
   rebootConfirmMessage,
   rebootPlan,
@@ -55,27 +54,6 @@ describe('canRebootFromAlert', () => {
 
   it('hides it when the alert has no device', () => {
     expect(canRebootFromAlert(alert({ deviceId: undefined }))).toBe(false);
-  });
-});
-
-describe('needsAlertLookup', () => {
-  it('re-reads a reboot-pending alert, since its list status may be stale', () => {
-    expect(needsAlertLookup(alert())).toBe(true);
-  });
-
-  it('looks up an alert that arrived without a source, with or without a device', () => {
-    expect(needsAlertLookup(alert({ source: undefined }))).toBe(true);
-    // The server's copy supplies the device a chat payload may leave out.
-    expect(needsAlertLookup(alert({ source: undefined, deviceId: undefined }))).toBe(true);
-  });
-
-  it('skips the lookup for other alerts or when there is no alert id', () => {
-    expect(needsAlertLookup(alert({ source: 'patch-job-finalizer' }))).toBe(false);
-    expect(needsAlertLookup(alert({ id: '' }))).toBe(false);
-  });
-
-  it('looks up any alert missing createdAt, whatever its source (#8891)', () => {
-    expect(needsAlertLookup(alert({ source: 'patch-job-finalizer', createdAt: '' }))).toBe(true);
   });
 });
 

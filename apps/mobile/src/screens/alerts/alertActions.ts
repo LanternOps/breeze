@@ -25,21 +25,6 @@ export function canRebootFromAlert(alert: Alert): boolean {
 }
 
 /**
- * Whether the screen fetches the alert before offering "Reboot now". A
- * reboot-pending alert is always re-read, because the list or search result it
- * came from may be stale and the alert may since have been resolved. An alert
- * with no source (AI chat builds these from tool output, which may also lack
- * the device) is read to learn whether it is a reboot-pending one and which
- * device it belongs to. The button waits for that read.
- */
-export function needsAlertLookup(alert: Alert): boolean {
-  if (!alert.id) return false;
-  // A missing createdAt (chat cards omit it) must be read from the server.
-  if (!alert.createdAt) return true;
-  return alert.source === undefined || alert.source === REBOOT_PENDING_SOURCE;
-}
-
-/**
  * The restart the screen may offer, built only from the alert as fetched from
  * the server. It takes no route or chat input, so the target is always the
  * device the server ties to the alert.

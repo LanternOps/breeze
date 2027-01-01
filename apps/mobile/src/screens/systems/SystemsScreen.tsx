@@ -6,7 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Svg, { Circle, Line } from 'react-native-svg';
 
 import { useApprovalTheme, palette, spacing, type } from '../../theme';
-import type { Alert, Device } from '../../services/api';
+import type { Alert } from '../../services/api';
 import type { SystemsStackParamList, MainTabParamList } from '../../navigation/MainNavigator';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { acknowledgeAlertAsync } from '../../store/alertsSlice';
@@ -22,6 +22,7 @@ import { haptic } from '../../lib/motion';
 import { track } from '../../lib/analytics';
 import { reportInternalError } from '../../lib/errorReporting';
 
+import { nothingToShow } from './components/alertRowCopy';
 import { AlertActionSheet } from './components/AlertActionSheet';
 import {
   beginAck,
@@ -52,6 +53,7 @@ import { RecentRow } from './components/RecentRow';
 import { SectionHeader } from './components/SectionHeader';
 import { SkeletonRow } from './components/SkeletonRow';
 import { deriveHeroState } from './heroCopy';
+import { alertFromSearch, deviceFromSearch } from './searchTargets';
 import { useSystemsData } from './useSystemsData';
 
 type Nav = NativeStackNavigationProp<SystemsStackParamList, 'Systems'>;
@@ -90,54 +92,6 @@ function HeaderSearchIcon({ color, size = 16 }: { color: string; size?: number }
   );
 }
 
-// Builds a mobile Alert object out of a search result so AlertDetailScreen
-// can render with what we have without re-fetching. Fields the screen does
-// not display fall back to safe defaults.
-function alertFromSearch(result: Extract<MobileSearchResult, { kind: 'alert' }>): Alert {
-  const sev = result.meta.severity as Alert['severity'];
-  // The mobile Alert type doesn't include 'info'; map it like services/api does.
-  const severity: Alert['severity'] = sev === 'info' ? 'low' : sev;
-  const triggered = result.meta.triggeredAt ?? new Date().toISOString();
-  return {
-    id: result.id,
-    title: result.title,
-    message: result.meta.message ?? '',
-    severity,
-    type: 'alert',
-    source: result.meta.source ?? undefined,
-    deviceId: result.meta.deviceId ?? undefined,
-    deviceName: result.meta.deviceName ?? undefined,
-    acknowledged:
-      result.meta.status === 'acknowledged' || result.meta.status === 'resolved',
-    createdAt: triggered,
-    updatedAt: triggered,
-    metadata: { orgId: result.meta.orgId, status: result.meta.status },
-  };
-}
-
-function deviceFromSearch(result: Extract<MobileSearchResult, { kind: 'device' }>): Device {
-  const status: Device['status'] =
-    result.meta.status === 'online'
-      ? 'online'
-      : result.meta.status === 'offline' || result.meta.status === 'decommissioned'
-        ? 'offline'
-        : 'warning';
-  const fallbackTime = new Date(0).toISOString();
-  return {
-    id: result.id,
-    name: result.meta.displayName?.trim() || result.meta.hostname || result.id,
-    hostname: result.meta.hostname ?? undefined,
-    os: result.meta.osType ?? undefined,
-    status,
-    lastSeen: result.meta.lastSeenAt ?? undefined,
-    organizationId: result.meta.orgId,
-    siteId: result.meta.siteId ?? undefined,
-    siteName: result.meta.siteName ?? undefined,
-    createdAt: fallbackTime,
-    updatedAt: fallbackTime,
-  };
-}
-
 export function SystemsScreen() {
   const insets = useSafeAreaInsets();
   const theme = useApprovalTheme('dark');
@@ -166,6 +120,7 @@ export function SystemsScreen() {
   const {
     summary,
     activeIssues,
+    lowerAlertsOpen,
     recent,
     orgRollups,
     findingsCount,
@@ -613,6 +568,7 @@ export function SystemsScreen() {
     try {
       await dispatch(acknowledgeAlertAsync(targetId)).unwrap();
       showToast({ kind: 'success', text: 'Acknowledged.' });
+      void refresh();
     } catch (err) {
       const msg =
         err instanceof Error
@@ -621,8 +577,10 @@ export function SystemsScreen() {
             ? err
             : 'Could not acknowledge alert.';
       showToast({ kind: 'error', text: msg });
+      // A colleague may have handled it: show what is true now.
+      void refresh();
     }
-  }, [dispatch, sheetAlert]);
+  }, [dispatch, sheetAlert, refresh]);
 
   const onCopyIdFromSheet = useCallback(() => {
     if (!sheetAlert) return;
@@ -691,6 +649,11 @@ export function SystemsScreen() {
     && !showRecent
     && !showActiveIssues
     && !showActiveSkeleton;
+  const nothingCopy = nothingToShow(filterOrgName, lowerAlertsOpen);
+  // The same for an empty section on a page that has others: without it, a
+  // fleet with low alerts only reads as one without alerts.
+  const showLeftOut =
+    lowerAlertsOpen && !error && !showActiveIssues && !showActiveSkeleton && !showNothingState;
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg0 }}>
@@ -887,6 +850,15 @@ export function SystemsScreen() {
           </>
         ) : null}
 
+        {showLeftOut ? (
+          <>
+            <SectionHeader label="ACTIVE ISSUES" />
+            <Text style={[type.meta, { color: theme.textMd, paddingHorizontal: spacing[6] }]}>
+              {`${nothingCopy.title}. ${nothingCopy.detail}`}
+            </Text>
+          </>
+        ) : null}
+
         {showOrgs ? (
           <>
             <SectionHeader label="ORGANIZATIONS" />
@@ -924,7 +896,7 @@ export function SystemsScreen() {
               style={{ ...type.bodyMd, color: theme.textHi, textAlign: 'center' }}
               accessibilityRole="text"
             >
-              {filterOrgName ? `${filterOrgName} is all clear` : 'Everything is clear'}
+              {nothingCopy.title}
             </Text>
             <Text
               style={{
@@ -934,9 +906,7 @@ export function SystemsScreen() {
                 marginTop: spacing[2],
               }}
             >
-              {filterOrgName
-                ? 'No active issues for this organization. Clear the filter to see the rest of the fleet.'
-                : 'No active issues across your fleet.'}
+              {nothingCopy.detail}
             </Text>
           </View>
         ) : null}
