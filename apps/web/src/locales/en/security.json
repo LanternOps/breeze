@@ -2711,7 +2711,7 @@
       "rejected_other": "{{formatted}} requests rejected.",
       "approvedPart": "{{done}} of {{total}} requests approved and queued.",
       "rejectedPart": "{{done}} of {{total}} requests rejected.",
-      "seeRows": "The rows say why the others were not.",
+      "seeRows": "The reasons are shown in the list.",
       "refused": {
         "notQueued": "Could not be queued. It waits for approval again; try again.",
         "decided": "It no longer waits for approval. Somebody else may have decided it.",

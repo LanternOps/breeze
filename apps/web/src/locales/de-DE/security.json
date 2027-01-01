@@ -2711,7 +2711,7 @@
       "rejected_other": "{{formatted}} Anfragen abgelehnt.",
       "approvedPart": "{{done}} von {{total}} Anfragen genehmigt und eingereiht.",
       "rejectedPart": "{{done}} von {{total}} Anfragen abgelehnt.",
-      "seeRows": "Warum die übrigen es nicht wurden, steht in der jeweiligen Zeile.",
+      "seeRows": "Die Gründe stehen in der Liste.",
       "refused": {
         "notQueued": "Konnte nicht eingereiht werden. Sie wartet wieder auf Genehmigung; versuchen Sie es erneut.",
         "decided": "Wartet nicht mehr auf Genehmigung. Möglicherweise hat jemand anderes bereits entschieden.",

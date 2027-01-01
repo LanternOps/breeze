@@ -2711,7 +2711,7 @@
       "rejected_other": "{{formatted}} istek reddedildi.",
       "approvedPart": "{{total}} istekten {{done}} tanesi onaylandı ve kuyruğa alındı.",
       "rejectedPart": "{{total}} istekten {{done}} tanesi reddedildi.",
-      "seeRows": "Diğerlerinin nedeni kendi satırlarında yazıyor.",
+      "seeRows": "Nedenler listede gösterilir.",
       "refused": {
         "notQueued": "Kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
         "decided": "Artık onay beklemiyor. Başka biri karar vermiş olabilir.",

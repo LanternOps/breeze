@@ -84,14 +84,13 @@ export interface DecisionOutcome {
 /**
  * Approves or rejects requests. The server refuses a whole list when one row in it cannot be decided, and
  * names that row: the others are then sent without it, so that each keeps its own result. Throws, after
- * the message, when a request failed for another reason; for a single one always, as it is refused.
+ * the message, when a request failed for another reason.
  */
 export async function decideRemediations(ids: readonly string[], approved: boolean, note: string, texts: {
   errorFallback: string;
   friendly: (code: string) => string | undefined;
 }): Promise<DecisionOutcome> {
   const refused = new Map<string, RefusalReason>();
-  const several = ids.length > 1;
   let rest = [...ids];
   while (rest.length > 0) {
     let result: DecisionResult;
@@ -102,10 +101,10 @@ export async function decideRemediations(ids: readonly string[], approved: boole
           body: JSON.stringify({ actionIds: rest, approved, ...(note ? { note } : {}) }),
         }),
         ...texts,
-        suppressErrorToast: (_status, _code, body) => several && namedIn(body, rest).size > 0,
+        suppressErrorToast: (_status, _code, body) => namedIn(body, rest).size > 0,
       });
     } catch (err) {
-      const named = several && err instanceof ActionError ? namedIn(err.body, rest) : new Map<string, RefusalReason>();
+      const named = err instanceof ActionError ? namedIn(err.body, rest) : new Map<string, RefusalReason>();
       if (named.size === 0) throw err;
       for (const [id, reason] of named) refused.set(id, reason);
       rest = rest.filter((id) => !named.has(id));

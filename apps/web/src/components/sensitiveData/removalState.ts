@@ -35,14 +35,15 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 /** What was asked for on a finding, and what became of it. Null: nothing that a device carries out. */
 export function removalStateOf({ remediationAction, remediationMetadata }: Finding, now = Date.now()): RemovalState | null {
   if (!isRemoval(remediationAction) || typeof remediationMetadata !== 'object' || remediationMetadata === null) return null;
-  const { source, queuedAt, commandStatus, completedAt } = remediationMetadata;
+  const { queuedAt, commandStatus, completedAt } = remediationMetadata;
   const base = { action: remediationAction, timedOut: false };
   if (commandStatus === 'completed') return { ...base, state: 'done', at: text(completedAt) };
   if (text(commandStatus)) return { ...base, state: 'failed', at: text(completedAt), timedOut: commandStatus === 'timeout' };
-  if (source !== 'queued') return null;
+  // Written by this page's route and by Wisp's tool alike.
   const at = text(queuedAt);
+  if (!at) return null;
   // A time that cannot be read says nothing about how long it waits.
-  const since = at ? now - new Date(at).getTime() : Number.NaN;
+  const since = now - new Date(at).getTime();
   return { ...base, state: since <= MAY_WAIT_MS ? 'waiting' : 'silent', at };
 }
 
@@ -53,6 +54,30 @@ export function removalStateOf({ remediationAction, remediationMetadata }: Findi
 export function notQueuedOf(finding: Finding, known: NotQueued | undefined): NotQueued | null {
   if (!known) return null;
   return known.stamp === undefined || known.stamp === stampOf(finding) ? known : null;
+}
+
+const NOT_QUEUED_KEY = 'breeze.sensitive-data.not-queued';
+
+/** What this browser tab was told could not be queued: the finding itself does not say it. */
+export function readNotQueued(): Record<string, NotQueued> {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(NOT_QUEUED_KEY) ?? '{}');
+    if (typeof stored !== 'object' || stored === null) return {};
+    return Object.fromEntries(Object.entries(stored as Record<string, Partial<NotQueued> | null>).flatMap(([id, known]) =>
+      (known && isRemoval(known.action) && typeof known.reason === 'string'
+        ? [[id, { action: known.action, reason: known.reason, stamp: known.stamp }]]
+        : [])));
+  } catch {
+    return {};
+  }
+}
+
+export function storeNotQueued(known: Record<string, NotQueued>): void {
+  try {
+    sessionStorage.setItem(NOT_QUEUED_KEY, JSON.stringify(known));
+  } catch {
+    // Storage can be full or blocked; the open page still knows it.
+  }
 }
 
 /** When the last request on a finding was made, or null when it holds none that is open. */

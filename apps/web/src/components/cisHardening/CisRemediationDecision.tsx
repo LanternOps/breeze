@@ -49,7 +49,7 @@ export default function CisRemediationDecision({ decision, onClose, onAnswered }
         // The route answers 200 even when the approval was recorded but the job could not be
         // queued: it puts the row back to pending. A success would claim a fix is on its way.
         showToast({
-          type: 'warning',
+          type: reason === 'refused.notQueued' ? 'warning' : 'error',
           message: reason === 'refused.notQueued'
             ? t('cisHardeningCisRemediationsTab.decision.queueFailed')
             : t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.bulk.${reason}`),
@@ -58,10 +58,11 @@ export default function CisRemediationDecision({ decision, onClose, onAnswered }
       return;
     }
     if (refused.size === 0) {
-      const counts = { count: done.length, formatted: formatNumber(done.length) };
+      const count = done.length;
+      const formatted = formatNumber(count);
       showToast({
         type: 'success',
-        message: approved ? t('cisHardeningCisRemediationsTab.bulk.approved', counts) : t('cisHardeningCisRemediationsTab.bulk.rejected', counts),
+        message: approved ? t('cisHardeningCisRemediationsTab.bulk.approved', { count, formatted }) : t('cisHardeningCisRemediationsTab.bulk.rejected', { count, formatted }),
       });
       return;
     }
@@ -101,8 +102,6 @@ export default function CisRemediationDecision({ decision, onClose, onAnswered }
   };
 
   const devicesOf = (rows: Remediation[]) => new Set(rows.map(({ deviceId }) => deviceId)).size;
-  const requests = { count: remediations.length, formatted: formatNumber(remediations.length) };
-  const devices = { count: devicesOf(remediations), formatted: formatNumber(devicesOf(remediations)) };
   const checks = [...new Set(remediations.map(({ checkId }) => checkId))]
     .map((checkId) => ({ checkId, onDevices: devicesOf(remediations.filter((rem) => rem.checkId === checkId)) }));
   const reasons = [...new Set(remediations.flatMap((rem) => requestReason(rem) ?? []))];
@@ -116,10 +115,14 @@ export default function CisRemediationDecision({ decision, onClose, onAnswered }
       ? t('cisHardeningCisRemediationsTab.decision.approveMessage', about)
       : t('cisHardeningCisRemediationsTab.decision.rejectMessage', about);
   } else {
-    title = approved ? t('cisHardeningCisRemediationsTab.bulk.approveTitle', requests) : t('cisHardeningCisRemediationsTab.bulk.rejectTitle', requests);
+    const requests = remediations.length;
+    const devices = devicesOf(remediations);
+    title = approved
+      ? t('cisHardeningCisRemediationsTab.bulk.approveTitle', { count: requests, formatted: formatNumber(requests) })
+      : t('cisHardeningCisRemediationsTab.bulk.rejectTitle', { count: requests, formatted: formatNumber(requests) });
     message = approved
-      ? t('cisHardeningCisRemediationsTab.bulk.approveMessage', devices)
-      : t('cisHardeningCisRemediationsTab.bulk.rejectMessage', devices);
+      ? t('cisHardeningCisRemediationsTab.bulk.approveMessage', { count: devices, formatted: formatNumber(devices) })
+      : t('cisHardeningCisRemediationsTab.bulk.rejectMessage', { count: devices, formatted: formatNumber(devices) });
   }
 
   return (

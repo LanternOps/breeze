@@ -14,7 +14,7 @@ type RemediationModalProps = {
   findingLabels?: Readonly<Record<string, string>>;
   /** The action that a finding waits for already, by its id: it is not sent a second time. */
   waiting?: Readonly<Record<string, RemovalAction>>;
-  /** The dialog closed and nothing went through: the selection is as it was. */
+  /** The dialog closed and nothing was sent, or all of it was refused: the selection is as it was. */
   onClose: () => void;
   /** The dialog closed on a result, however it was closed. `doneIds` went through and must not be sent again; `failed` could not be queued. */
   onComplete: (doneIds: string[], failed: Record<string, NotQueued>) => void;
@@ -55,6 +55,8 @@ export default function RemediationModal({ findingIds, findingLabels, waiting = 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<RemediationResult | null>(null);
+  // No answer came, or the server broke off: some of the files may be queued all the same.
+  const [unsure, setUnsure] = useState(false);
 
   const selectedAction = REMEDIATION_ACTIONS.find((a) => a.value === action);
   const isDestructive = selectedAction?.destructive ?? false;
@@ -73,7 +75,7 @@ export default function RemediationModal({ findingIds, findingLabels, waiting = 
   // request may already have queued files, so it has to answer first.
   const handleClose = () => {
     if (submitting) return;
-    if (!result) return onClose();
+    if (!result) return unsure ? onComplete([], {}) : onClose();
     const removal = REMOVAL_ACTIONS.find((known) => known === action);
     if (removal) {
       return onComplete(
@@ -103,6 +105,7 @@ export default function RemediationModal({ findingIds, findingLabels, waiting = 
   };
 
   const handleSubmit = async (confirmed: boolean) => {
+    let status = 0;
     try {
       setSubmitting(true);
       setError(undefined);
@@ -122,6 +125,7 @@ export default function RemediationModal({ findingIds, findingLabels, waiting = 
         body: JSON.stringify(body),
       });
 
+      status = res.status;
       const json = await res.json().catch(() => ({}));
 
       if (!res.ok) {
@@ -136,6 +140,7 @@ export default function RemediationModal({ findingIds, findingLabels, waiting = 
       setResult(readResult(json.data));
       setStep('result');
     } catch (err) {
+      if (status === 0 || status >= 500) setUnsure(true);
       setError(
         err instanceof Error
           ? err.message

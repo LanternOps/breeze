@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
@@ -91,25 +91,42 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
   const selection = useListSelection<Remediation>({ getRowId: idOf, isSelectable, resetKey: view, presentIds: waitingIds });
   const ticked = canDecide ? (list.rows ?? []).filter((rem) => isDecidable(rem) && selection.isSelected(rem.id)) : [];
 
-  // The question, and why a request was not decided, go with the organization they belong to.
+  // The question goes with the organization it was asked in, and does not come back with it.
   const [asked, setAsked] = useState<{ scopeKey: string; decision: Decision } | null>(null);
+  if (asked && asked.scopeKey !== scopeKey) setAsked(null);
   const question = asked?.scopeKey === scopeKey ? asked.decision : null;
   // An answer that comes after the organization was switched closes its own question only.
   const closeQuestion = () => setAsked((now) => (now === asked ? null : now));
-  const [refused, setRefused] = useState<{ view: string; reasons: ReadonlyMap<string, RefusalReason> } | null>(null);
-  const refusedReasons = refused?.view === view ? refused.reasons : null;
+
+  // Why requests were not decided, for the view of the list they were asked in.
+  const [refused, setRefused] = useState<{ view: string; byId: ReadonlyMap<string, { rem: Remediation; reason: RefusalReason }> } | null>(null);
+  const refusals = refused?.view === view ? refused.byId : null;
+  const viewNow = useRef(view);
+  useEffect(() => { viewNow.current = view; }, [view]);
+  /** The reason to draw on a row: all but one are said of a request that still waits. */
+  const refusalOn = (rem: Remediation) => {
+    const reason = refusals?.get(rem.id)?.reason;
+    return reason && (reason === 'refused.decided' || isDecidable(rem)) ? reason : null;
+  };
+  // Those that the list, read again, no longer holds.
+  const refusedAway = refusals && list.rows && !list.read.loading
+    ? [...refusals.values()].filter(({ rem }) => !list.rows!.some((row) => row.id === rem.id))
+    : [];
 
   const ask = (remediations: Remediation[], approved: boolean) => {
     if (remediations.length > 0) setAsked({ scopeKey, decision: { remediations, approved } });
   };
 
   const afterAnswer = (outcome: DecisionOutcome | null) => {
-    if (outcome) {
+    if (outcome && viewNow.current === view) {
       selection.settle({ rowIds: outcome.done });
-      const reasons = new Map(refusedReasons ?? []);
-      for (const id of outcome.done) reasons.delete(id);
-      for (const [id, reason] of outcome.refused) reasons.set(id, reason);
-      setRefused({ view, reasons });
+      const byId = new Map(refusals ?? []);
+      for (const id of outcome.done) byId.delete(id);
+      for (const rem of question?.remediations ?? []) {
+        const reason = outcome.refused.get(rem.id);
+        if (reason) byId.set(rem.id, { rem, reason });
+      }
+      setRefused({ view, byId });
     }
     // The page's refresh bumps `refreshKey`, which refetches this table too.
     if (onMutate) onMutate();
@@ -184,6 +201,25 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
             unavailable={list.read.loading ? t('cisHardeningCisRemediationsTab.loading') : null}
             testId="cis-remediations-bulk"
           />
+        </div>
+      )}
+
+      {refusedAway.length > 0 && (
+        <div role="status" data-testid="cis-remediations-refused" className="mt-4 flex items-start gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <ul className="max-h-40 min-w-0 flex-1 space-y-1 overflow-y-auto wrap-break-word">
+            {refusedAway.map(({ rem, reason }) => (
+              <li key={rem.id}>{rem.checkId}, {deviceLabel(rem)}: {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.bulk.${reason}`)}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => setRefused({ view, byId: new Map([...refusals!].filter(([id]) => !refusedAway.some(({ rem }) => rem.id === id))) })}
+            aria-label={t('common:actions.close')}
+            title={t('common:actions.close')}
+            className="rounded-md p-1 hover:bg-muted"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -300,9 +336,9 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                   {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.returned.${returnReason(rem)}`)}
                 </p>
               )}
-              {refusedReasons?.has(rem.id) && (
+              {refusalOn(rem) && (
                 <p data-testid={`cis-remediation-refused-${rem.id}`} className="mt-1 max-w-56 text-xs text-destructive">
-                  {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.bulk.${refusedReasons.get(rem.id)}`)}
+                  {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.bulk.${refusalOn(rem)}`)}
                 </p>
               )}
             </td>

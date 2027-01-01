@@ -2711,7 +2711,7 @@
       "rejected_other": "{{formatted}} richieste rifiutate.",
       "approvedPart": "{{done}} richieste su {{total}} approvate e messe in coda.",
       "rejectedPart": "{{done}} richieste su {{total}} rifiutate.",
-      "seeRows": "Ogni riga indica perché le altre non lo sono state.",
+      "seeRows": "I motivi sono indicati nell'elenco.",
       "refused": {
         "notQueued": "Non è stato possibile metterla in coda. È di nuovo in attesa di approvazione; riprova.",
         "decided": "Non è più in attesa di approvazione. Forse ha già deciso qualcun altro.",

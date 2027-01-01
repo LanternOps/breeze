@@ -137,6 +137,50 @@ describe('deciding several CIS requests', () => {
     await waitFor(() => expect(ticked()).toEqual([]));
   });
 
+  it('says it above the list when the re-read leaves that request out', async () => {
+    answers = [() => {
+      server = [request('c', '2.2.2', 'd2')];
+      return json({ approved: true, queued: 1, actionIds: ['a'], skippedIds: ['b'] });
+    }];
+    window.location.hash = '#remediations&status=pending_approval';
+    await open();
+    tick('a', 'b');
+    press('approve');
+    confirm();
+    await settled();
+    await waitFor(() => expect(screen.queryByTestId('cis-remediation-row-b')).toBeNull());
+    const gone = screen.getByTestId('cis-remediations-refused');
+    expect(gone).toHaveTextContent('1.1.1, host-d2: It no longer waits for approval.');
+    fireEvent.click(within(gone).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('cis-remediations-refused')).toBeNull();
+  });
+
+  it('takes a reason away when it is no longer true', async () => {
+    answers = [approve(['a'], { failedActionIds: ['b'] })];
+    const { rerender } = render(<CisRemediationsTab refreshKey={0} />);
+    await screen.findByTestId('cis-remediation-row-a');
+    tick('a', 'b');
+    press('approve');
+    confirm();
+    await settled();
+    expect(row('b')).toHaveTextContent('Could not be queued.');
+    server = server.map((r) => (r.id === 'b' ? { ...r, status: 'queued', approvalStatus: 'approved' } : r));
+    rerender(<CisRemediationsTab refreshKey={1} />);
+    await waitFor(() => expect(row('b')).not.toHaveTextContent('Could not be queued.'));
+  });
+
+  it('gives a single refused request its reason too', async () => {
+    answers = [() => json({ error: 'site', deniedActionIds: ['a'] }, 403)];
+    await open();
+    tick('a');
+    press('approve');
+    confirm();
+    await settled();
+    expect(row('a')).toHaveTextContent('The device is outside your sites.');
+    expect(ticked()).toEqual(['a']);
+    expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'error', message: 'The device is outside your sites.' })]]);
+  });
+
   it('sends the rest when the server refuses the whole list because of one', async () => {
     answers = [() => json({ error: 'not found', missingIds: ['b'] }, 404), approve(['a', 'c'])];
     await open();
@@ -185,5 +229,26 @@ describe('deciding several CIS requests', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-2', organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] } as never));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByTestId('cis-remediations-bulk')).toBeNull();
+    // Back again: the former question, and its rows, do not return.
+    act(() => useOrgStore.setState({ currentOrgId: 'org-1' } as never));
+    await settled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does not bring the question back with the organization, nor what came of it', async () => {
+    let answer!: (r: Response) => void;
+    answers = [() => new Promise<Response>((resolve) => { answer = resolve; })];
+    await open();
+    tick('a', 'b');
+    press('approve');
+    confirm();
+    const go = (currentOrgId: string) => act(() => useOrgStore.setState({ currentOrgId, organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] } as never));
+    go('org-2');
+    await settled();
+    await act(async () => answer(json({ approved: true, queued: 1, actionIds: ['a'], skippedIds: [], failedActionIds: ['b'] })));
+    expect(row('b')).not.toHaveTextContent('Could not be queued.');
+    go('org-1');
+    await settled();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

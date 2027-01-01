@@ -2711,7 +2711,7 @@
       "rejected_other": "{{formatted}} solicitações rejeitadas.",
       "approvedPart": "{{done}} de {{total}} solicitações aprovadas e na fila.",
       "rejectedPart": "{{done}} de {{total}} solicitações rejeitadas.",
-      "seeRows": "Cada linha informa por que as outras não foram.",
+      "seeRows": "Os motivos aparecem na lista.",
       "refused": {
         "notQueued": "Não foi possível colocar na fila. Ela voltou a aguardar aprovação; tente novamente.",
         "decided": "Ela não aguarda mais aprovação. Outra pessoa pode já ter decidido.",

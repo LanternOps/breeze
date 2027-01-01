@@ -2711,7 +2711,7 @@
       "rejected_other": "{{formatted}} demandes refusées.",
       "approvedPart": "{{done}} demandes sur {{total}} approuvées et mises en file.",
       "rejectedPart": "{{done}} demandes sur {{total}} refusées.",
-      "seeRows": "Chaque ligne indique pourquoi les autres ne l’ont pas été.",
+      "seeRows": "Les motifs sont indiqués dans la liste.",
       "refused": {
         "notQueued": "Mise en file impossible. La demande attend de nouveau une approbation; réessayez.",
         "decided": "Elle n’attend plus d’approbation. Quelqu’un d’autre a peut-être déjà décidé.",

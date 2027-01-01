@@ -1,6 +1,6 @@
 // What was asked for on a finding, and what became of it, is on its row; the same is not asked twice (#14905).
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -47,7 +47,7 @@ beforeEach(() => {
     ? remove(JSON.parse(String(init!.body)).findingIds)
     : json({ data: server, pagination: { page: 1, limit: 50, total: server.length, totalPages: 1 } })));
 });
-afterEach(() => { window.location.hash = ''; });
+afterEach(() => { window.location.hash = ''; sessionStorage.clear(); });
 
 describe('the state of a removal on its finding', () => {
   it('says what was asked for and since when while the device has not answered', async () => {
@@ -56,6 +56,11 @@ describe('the state of a removal on its finding', () => {
     expect(line).toHaveAttribute('title');
     expect(within(row('f1')).getByText('Open')).toBeInTheDocument();
     expect(within(row('f2')).queryByText(/requested/)).toBeNull();
+  });
+
+  it('shows one that Wisp asked for as well', async () => {
+    await start(finding('f1', { remediationAction: 'encrypt', remediationMetadata: { source: 'ai_tool', queuedAt: ago(3) } }));
+    expect(row('f1')).toHaveTextContent('Encryption: requested 3 hours ago, waiting for the device');
   });
 
   it('gives the reason of a failure in words', async () => {
@@ -108,28 +113,56 @@ describe('asking again', () => {
     expect(option(/Quarantine/)).not.toHaveTextContent('waits');
   });
 
-  it('does not take a finding that could not be queued for a waiting one', async () => {
-    // The route stamps every finding of the request as queued, also one whose command it could not queue.
+  /** f1 is queued; f2 is not, though the server writes the same on both. */
+  const partly = async () => {
     remove = (ids) => {
       server = server.map((f) => ({ ...f, ...queued('quarantine', 0) }));
       return json({ data: { queued: [{ findingId: 'f1', commandId: 'c' }], failed: [{ findingId: 'f2', error: 'Device is offline' }], updated: ids.length } }, 202);
     };
     await start(finding('f1'), finding('f2'));
     choose('f1', 'f2');
-    fireEvent.click(option(/Quarantine/));
-    fireEvent.click(option(/^Continue/));
-    fireEvent.click(option(/^Confirm/));
+    send();
     await screen.findByTestId('remediation-result');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(row('f1')).toHaveTextContent('waiting for the device'));
+  };
+  const send = () => {
+    fireEvent.click(option(/Quarantine/));
+    fireEvent.click(option(/^Continue/));
+    fireEvent.click(option(/^Confirm/));
+  };
+
+  it('does not take a finding that could not be queued for a waiting one', async () => {
+    await partly();
     expect(row('f2')).toHaveTextContent('Quarantine: not queued. Device is offline');
 
     fireEvent.click(screen.getByRole('button', { name: /^Remediate/ }));
     expect(option(/Quarantine/)).toBeEnabled();
-    fireEvent.click(option(/Quarantine/));
-    fireEvent.click(option(/^Continue/));
-    fireEvent.click(option(/^Confirm/));
+    send();
     await screen.findByTestId('remediation-result');
     expect(sent()[1].findingIds).toEqual(['f2']);
+  });
+
+  it('still knows it after the tab was left and opened again, until a newer request', async () => {
+    await partly();
+    cleanup();
+    render(<FindingsTab />);
+    await screen.findAllByText('/tmp/f1.txt');
+    await waitFor(() => expect(row('f2')).toHaveTextContent('Quarantine: not queued. Device is offline'));
+    cleanup();
+    server = server.map((f) => (f.id === 'f2' ? { ...f, ...queued('quarantine', -0.001) } : f));
+    render(<FindingsTab />);
+    await screen.findAllByText('/tmp/f1.txt');
+    await waitFor(() => expect(row('f2')).toHaveTextContent('waiting for the device'));
+  });
+
+  it('reads the list again when the answer was lost, because the files may be queued', async () => {
+    remove = () => { server = server.map((f) => ({ ...f, ...queued('quarantine', 0) })); throw new Error('connection lost'); };
+    await start(finding('f1'));
+    choose('f1');
+    send();
+    await screen.findByText('connection lost');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(row('f1')).toHaveTextContent('waiting for the device'));
   });
 });
