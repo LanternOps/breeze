@@ -1,6 +1,7 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { formatDate } from '@/lib/dateTimeFormat';
 import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
 import { FilterSelect } from '../shared/FilterSelect';
@@ -78,8 +79,9 @@ export const apiKeyStatusLabelKeys: Record<ApiKeyStatus, string> = {
 
 export function ApiKeyOrganization({ apiKey }: { apiKey: ApiKey }) {
   const { t } = useTranslation('settings');
+  const opens = useOpensRecords();
   return apiKey.orgId && apiKey.orgName
-    ? <EntityLink kind="org" id={apiKey.orgId} name={apiKey.orgName} tone="muted" />
+    ? <EntityLink kind="org" id={opens.org ? apiKey.orgId : ''} name={apiKey.orgName} tone="muted" />
     : <span className="text-muted-foreground">{t('apiKeyList.organizationUnknown')}</span>;
 }
 
