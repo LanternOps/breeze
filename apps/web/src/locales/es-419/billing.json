@@ -949,6 +949,8 @@
       "expiryBlankHint": "Déjalo en blanco para usar tu valor predeterminado de Configuración de facturación → Acuerdos.",
       "label": "Etiqueta (opcional)",
       "labelHint": "Solo interno. Los clientes ven el nombre de la plantilla.",
+      "templatesDraftOnly_one": "{{count}} plantilla solo tiene un borrador. Publícala para enviarla.",
+      "templatesDraftOnly_other": "{{count}} plantillas solo tienen un borrador. Publícalas para enviarlas.",
       "createDraft": "Crear borrador y vista previa",
       "creating": "Creando…",
       "preview": {

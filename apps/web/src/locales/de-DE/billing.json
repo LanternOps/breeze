@@ -949,6 +949,8 @@
       "expiryBlankHint": "Leer lassen, um Ihren Standard aus Abrechnungseinstellungen → Vereinbarungen zu verwenden.",
       "label": "Bezeichnung (optional)",
       "labelHint": "Nur intern. Kunden sehen den Namen der Vorlage.",
+      "templatesDraftOnly_one": "Von {{count}} Vorlage gibt es nur einen Entwurf. Veröffentlichen Sie sie, um sie zu senden.",
+      "templatesDraftOnly_other": "Von {{count}} Vorlagen gibt es nur einen Entwurf. Veröffentlichen Sie sie, um sie zu senden.",
       "createDraft": "Entwurf erstellen und Vorschau anzeigen",
       "creating": "Wird erstellt …",
       "preview": {

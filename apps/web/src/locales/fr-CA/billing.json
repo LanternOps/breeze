@@ -949,6 +949,8 @@
       "expiryBlankHint": "Laissez vide pour utiliser votre valeur par défaut de Paramètres de facturation → Ententes.",
       "label": "Libellé (facultatif)",
       "labelHint": "Usage interne seulement. Les clients voient le nom du modèle.",
+      "templatesDraftOnly_one": "{{count}} modèle n'a qu'un brouillon. Publiez-le pour l'envoyer.",
+      "templatesDraftOnly_other": "{{count}} modèles n'ont qu'un brouillon. Publiez-les pour les envoyer.",
       "createDraft": "Créer le brouillon et prévisualiser",
       "creating": "Création…",
       "preview": {

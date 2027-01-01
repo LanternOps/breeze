@@ -949,6 +949,8 @@
       "expiryBlankHint": "Deixe em branco para usar o padrão de Configurações de faturamento → Acordos.",
       "label": "Rótulo (opcional)",
       "labelHint": "Somente interno. Os clientes veem o nome do modelo.",
+      "templatesDraftOnly_one": "{{count}} modelo tem apenas um rascunho. Publique-o para enviá-lo.",
+      "templatesDraftOnly_other": "{{count}} modelos têm apenas um rascunho. Publique-os para enviá-los.",
       "createDraft": "Criar rascunho e visualizar",
       "creating": "Criando…",
       "preview": {
