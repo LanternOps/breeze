@@ -957,7 +957,8 @@
     "minimum": "Mindestens {{minutes}} Min.",
     "missingRate": "Abrechenbar · Stundensatz nicht konfiguriert",
     "recalculated": "Die Abrechnung wird beim Speichern für diese Tätigkeitsart neu berechnet.",
-    "unavailable": "Abrechnungsergebnis nicht verfügbar"
+    "unavailable": "Abrechnungsergebnis nicht verfügbar",
+    "setByHand": "Abrechnung von Hand gesetzt"
   },
   "ticketApproval": {
     "errors": {
@@ -1037,7 +1038,7 @@
       },
       "cancel": "Anfrage stornieren",
       "cancelConfirmTitle": "Diese Freigabeanfrage stornieren?",
-      "cancelConfirmMessage": "Der Kunde kann nicht mehr antworten. Bereits zurückgehaltene Zeit bleibt zurückgehalten, bis Sie erneut anfragen oder sie abschreiben.",
+      "cancelConfirmMessage": "Der Kunde kann diese Anfrage nicht mehr beantworten. Zurückgehaltene Zeit wird sofort neu geprüft: Was jetzt den Freigaberegeln entspricht, wird zur Abrechnung freigegeben. Der Rest bleibt zurückgehalten, und der Kunde erhält dafür eine neue Anfrage.",
       "cancelled": "Freigabeanfrage storniert",
       "cancelFailed": "Die Anfrage konnte nicht storniert werden",
       "reask": "Erneut anfragen",
@@ -1072,7 +1073,8 @@
       "writeOffFailed": "Die Zeit konnte nicht abgeschrieben werden"
     },
     "timer": {
-      "startNonBillable": "Als nicht abrechenbar starten"
+      "startNonBillable": "Als nicht abrechenbar starten",
+      "openApprovals": "Genehmigungen öffnen"
     },
     "loadError": "Kundenfreigaben konnten nicht geladen werden",
     "retry": "Erneut versuchen"

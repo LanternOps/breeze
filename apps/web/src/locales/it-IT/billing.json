@@ -1128,14 +1128,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "La riga \"{{name}}\" verrà rimossa dal preventivo. L'operazione non può essere annullata.",
+        "removeLineMessage": "La riga \"{{name}}\" verrà rimossa dal preventivo. È possibile annullare per alcuni secondi.",
         "removeLineTitle": "Rimuovi riga",
-        "removeSectionMessage": "Questa sezione verrà rimossa. L'operazione non può essere annullata.",
+        "removeSectionMessage": "Questa sezione verrà rimossa. È possibile annullare per alcuni secondi.",
         "removeSectionTitle": "Rimuovi sezione",
-        "removeSectionWithLines_one": "La tabella prezzi e la sua {{count}} riga verranno rimosse. L'operazione non può essere annullata.",
-        "removeSectionWithLines_other": "La tabella prezzi e le sue {{count}} righe verranno rimosse. L'operazione non può essere annullata.",
+        "removeSectionWithLines_one": "La tabella prezzi e la sua {{count}} riga verranno rimosse. È possibile annullare per alcuni secondi.",
+        "removeSectionWithLines_other": "La tabella prezzi e le sue {{count}} righe verranno rimosse. È possibile annullare per alcuni secondi.",
         "thisLine": "questa riga",
-        "removeSectionWithLines": "La tabella prezzi e le relative righe verranno rimosse. L'operazione non può essere annullata."
+        "removeSectionWithLines": "La tabella prezzi e le relative righe verranno rimosse. È possibile annullare per alcuni secondi."
       },
       "customer": {
         "confirmLabel": "Sposta preventivo",
@@ -1347,7 +1347,7 @@
       "contract": {
         "templateLabel": "Modello di accordo",
         "templatePlaceholder": "Seleziona un modello…",
-        "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Contratti → Modelli di accordo.",
+        "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Accordi → Modelli di accordo.",
         "noPublishedVersion": "Questo modello non ha ancora una versione pubblicata. Pubblicalo prima di aggiungerlo a un preventivo.",
         "pinnedVersion": "Fissato a v{{version}}",
         "autoVariablesTitle": "Compilate automaticamente dal preventivo",
@@ -1501,7 +1501,7 @@
         "paymentNoteNoStripe": "Quando il cliente accetta, non avrà un'opzione di pagamento online. Collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> per offrirne una.",
         "paymentWarningDeposit": "Questa proposta richiede un acconto, ma i clienti non possono ancora pagare online: collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> così l'acconto può essere incassato all'accettazione.",
         "recipientRequired": "Inserisci almeno un destinatario per l'invio.",
-        "signaturePreviewLabel": "Firma (impostata in Impostazioni → Branding):",
+        "signaturePreviewLabel": "Firma (impostata in Impostazioni → Partner → Azienda):",
         "subjectLabel": "Oggetto",
         "subjectPartnerFallback": "parte della tua azienda",
         "subjectPlaceholder": "Proposta {{number}} da {{partner}}",

@@ -18,7 +18,7 @@ This feature is **off until a partner turns it on**. Nothing about timers, time 
 1. A ticket has a **budget** (hours, an amount, or both) and/or a work type marked **after-hours**.
 2. When a billable time entry would cross the budget, or uses an after-hours work type that has no consent covering it, Breeze records the entry and marks it **Awaiting approval**.
 3. A **request** is created for the customer. Designated approvers decide it from the customer portal, or staff record the decision on the customer's behalf.
-4. On approval, the held entries are re-checked against the new ceiling and released to normal billing. On denial, expiry or cancellation they stay held until staff resolve them.
+4. On approval, the held entries are re-checked against the new ceiling and released to normal billing. On denial or expiry they stay held until staff resolve them. When staff cancel the request, they are checked again at once: what fits is released, and the customer is asked again about the rest.
 
 Breeze never refuses to *record* work that already happened. The hold applies to billing, and the server enforces it: a held entry cannot be invoiced.
 
@@ -54,7 +54,7 @@ In the **Work Types** card on the Billing **Rates** tab, tick **After-hours** on
 | Finished entry (manual log, timer stop, edit) crosses the line | Recorded as **Awaiting approval**, linked to a pending request | Same -- past work is never refused |
 | Billable timer **start** at or over the ceiling, or on an uncovered after-hours work type | Allowed; held at stop | Refused with an **Approval required** message |
 
-When a hard-mode start is refused, the technician can retry the start as **non-billable** (this needs the same billing permission as any change to an entry's billable flag; without it they are told to ask someone who has it) or ask for approval. Held entries stay editable; editing one re-runs the check and may release it.
+When a hard-mode start is refused, the technician can retry the start as **non-billable** (this needs the same billing permission as any change to an entry's billable flag; without it they are told to ask someone who has it) or ask for approval: **Open Approvals** in the message opens the ticket's Approvals section. Held entries stay editable; editing one re-runs the check and may release it.
 
 One entry can need both kinds of consent. After-hours is evaluated first, and a release re-runs the budget check.
 
@@ -63,10 +63,10 @@ One entry can need both kinds of consent. After-hours is evaluated first, and a 
 On a ticket, the **Approvals** panel lists every request with its status, the ask, and the figures it was based on. From it, staff can:
 
 - **Request approval** -- raise an ask yourself, optionally with an after-hours coverage window. A staff-raised amount is a floor: automatic recomputation never lowers it.
-- **Cancel** a pending request. Linked entries re-run the check; those that fit are released and the rest stay held on a new request.
+- **Cancel** a pending request. Linked entries re-run the check; those that fit are released and the rest stay held on a new request, which goes to the customer. The question before you cancel says so.
 - **Ask again** -- after a denial or expiry, create a fresh request and move the held entries onto it.
 - **Record on behalf** -- capture the customer's decision when it came by another route. Pick the **method** (verbal, email, signed document or other), enter a **reference** (required, for example an email subject or document id) and the signer's name. This needs the *record approval* ticket permission, which is separate from general ticket write access.
-- **Write off** held time -- sets the entry to no charge, audited. This needs the billing management permission for time entries.
+- **Write off** held time -- sets the entry to no charge, audited. This needs the billing management permission for time entries. **Write off** appears on the entry once its request was denied, has expired or was cancelled; while the customer can still answer, it is not offered.
 
 Held entries show an **Awaiting approval** chip in the ticket time list and the timesheet. If no approver is on file, the panel says so and suggests adding a billing contact or recording the decision on behalf.
 

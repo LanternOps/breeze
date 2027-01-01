@@ -957,7 +957,8 @@
     "minimum": "{{minutes}} min minimum",
     "missingRate": "Billable · rate not configured",
     "recalculated": "Billing is recalculated for this work type when saved.",
-    "unavailable": "Billing outcome unavailable"
+    "unavailable": "Billing outcome unavailable",
+    "setByHand": "Billing set by hand"
   },
   "ticketApproval": {
     "errors": {
@@ -1037,7 +1038,7 @@
       },
       "cancel": "Cancel request",
       "cancelConfirmTitle": "Cancel this approval request?",
-      "cancelConfirmMessage": "The customer will no longer be able to respond. Time already held stays held until you re-ask or write it off.",
+      "cancelConfirmMessage": "The customer can no longer answer this request. Held time is checked again at once: what fits the approval rules now is released for billing. The rest stays held, and the customer gets a new request for it.",
       "cancelled": "Approval request cancelled",
       "cancelFailed": "Failed to cancel the request",
       "reask": "Re-ask",
@@ -1072,7 +1073,8 @@
       "writeOffFailed": "Failed to write off the time"
     },
     "timer": {
-      "startNonBillable": "Start as non-billable"
+      "startNonBillable": "Start as non-billable",
+      "openApprovals": "Open Approvals"
     },
     "loadError": "Couldn't load customer approvals",
     "retry": "Retry"

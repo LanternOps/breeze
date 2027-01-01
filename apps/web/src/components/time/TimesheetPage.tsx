@@ -43,7 +43,7 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './HeldEntryControls';
 import { laborBreakdown } from './laborBreakdown';
 import UnapprovedEntries from './UnapprovedEntries';
-import { FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { BillingByHandMark, FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
@@ -1027,6 +1027,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                               {!entry.isBillable && (
                                 <span className="text-xs text-muted-foreground">{t('longTail.time.TimesheetPage.nonBillable')}</span>
                               )}
+                              <BillingByHandMark entry={entry} />
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -1060,7 +1061,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                               {t('common:actions.edit')}
                             </button>
                             {isAwaitingApproval(entry) && (
-                              <WriteOffHeldButton entryId={entry.id} onDone={() => void loadSheet(week, tech)} />
+                              <WriteOffHeldButton entry={entry} onDone={() => void loadSheet(week, tech)} />
                             )}
                             {canWriteTime && entry.billingStatus !== 'billed' && (
                               <button

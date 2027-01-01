@@ -7416,7 +7416,7 @@
       "notifications": "Notifiche",
       "notificationsDescription": "email, Slack, webhook",
       "ticketing": "Ticketing",
-      "ticketingDescription": "Override SLA e fatturazione",
+      "ticketingDescription": "SLA, orario di lavoro e approvazione del cliente",
       "ai": "IA",
       "aiDescription": "Budget di Breeze AI, limiti di frequenza e modalità di approvazione"
     },

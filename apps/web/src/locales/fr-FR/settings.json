@@ -7360,7 +7360,7 @@
       "notifications": "Notifications",
       "notificationsDescription": "E-mail, Slack, webhooks",
       "ticketing": "Ticketterie",
-      "ticketingDescription": "SLA et les dérogations de facturation",
+      "ticketingDescription": "SLA, heures d'ouverture et approbation du client",
       "ai": "IA",
       "aiDescription": "Budget de Breeze AI, limites de fréquence et mode d’approbation"
     },

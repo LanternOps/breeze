@@ -7421,7 +7421,7 @@
       "notifications": "Notifications",
       "notificationsDescription": "Email, Slack, webhooks",
       "ticketing": "Ticketing",
-      "ticketingDescription": "SLA and billing overrides",
+      "ticketingDescription": "SLA, business hours and customer approval",
       "ai": "AI",
       "aiDescription": "Breeze AI budget, rate limits and approval mode"
     },

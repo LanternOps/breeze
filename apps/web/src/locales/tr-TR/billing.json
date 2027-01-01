@@ -1156,14 +1156,14 @@
         "software": "Yazılım"
       },
       "confirm": {
-        "removeLineMessage": "Bu, \"{{name}}\" ifadesini alıntıdan kaldırır. Bu geri alınamaz.",
+        "removeLineMessage": "Bu, \"{{name}}\" satırını tekliften kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "removeLineTitle": "Satırı kaldır",
-        "removeSectionMessage": "Bu, bu bölümü kaldırır. Bu geri alınamaz.",
+        "removeSectionMessage": "Bu, bu bölümü kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "removeSectionTitle": "Bölümü kaldır",
-        "removeSectionWithLines_one": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğesini kaldırır. Bu geri alınamaz.",
-        "removeSectionWithLines_other": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğelerini kaldırır. Bu geri alınamaz.",
+        "removeSectionWithLines_one": "Bu, fiyatlandırma tablosunu ve {{count}} satır öğesini kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
+        "removeSectionWithLines_other": "Bu, fiyatlandırma tablosunu ve {{count}} satır öğesini kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "thisLine": "bu satır",
-        "removeSectionWithLines": "Bu, fiyatlandırma tablosunu ve satırlarını kaldırır. Bu geri alınamaz."
+        "removeSectionWithLines": "Bu, fiyatlandırma tablosunu ve satırlarını kaldırır. Birkaç saniye boyunca geri alabilirsiniz."
       },
       "customer": {
         "confirmLabel": "Alıntıyı taşı",
@@ -1392,7 +1392,7 @@
       "contract": {
         "templateLabel": "Anlaşma şablonu",
         "templatePlaceholder": "Bir şablon seçin…",
-        "noTemplates": "Henüz anlaşma şablonu yok. Sözleşmeler → Anlaşma şablonları altında <templatesLink>bir tane oluşturun</templatesLink>.",
+        "noTemplates": "Henüz anlaşma şablonu yok. Anlaşmalar → Anlaşma şablonları altında <templatesLink>bir tane oluşturun</templatesLink>.",
         "noPublishedVersion": "Bu şablonun henüz yayınlanmış bir sürümü yok. Bir teklife eklemeden önce yayınlayın.",
         "pinnedVersion": "v{{version}}'ye sabitlendi",
         "autoVariablesTitle": "Alıntıdan otomatik olarak doldurulur",
@@ -1501,7 +1501,7 @@
         "paymentNoteNoStripe": "Müşteri kabul ettiğinde çevrimiçi ödeme seçeneğine sahip olmayacaktır. Bir teklif sunmak için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın.",
         "paymentWarningDeposit": "Bu teklif bir depozito istiyor ancak müşteriler henüz çevrimiçi ödeme yapamıyor — <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın, böylece depozito kabul edildiğinde tahsil edilebilir.",
         "recipientRequired": "Gönderilecek en az bir alıcı girin.",
-        "signaturePreviewLabel": "İmza (Ayarlar → Markalama bölümünde ayarlanır):",
+        "signaturePreviewLabel": "İmza (Ayarlar → Ortak → Şirket bölümünde ayarlanır):",
         "subjectLabel": "Konu",
         "subjectPartnerFallback": "Şirketiniz",
         "subjectPlaceholder": "{{partner}} tarafından {{number}} teklifi",

@@ -7360,7 +7360,7 @@
       "notifications": "Notificaciones",
       "notificationsDescription": "Correo electrónico, Slack, webhooks",
       "ticketing": "Gestión de tickets",
-      "ticketingDescription": "SLA y anulaciones de facturación",
+      "ticketingDescription": "SLA, horario laboral y aprobación del cliente",
       "ai": "IA",
       "aiDescription": "Presupuesto, límites de frecuencia y modo de aprobación de Breeze AI"
     },

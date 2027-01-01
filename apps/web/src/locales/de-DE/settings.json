@@ -7360,7 +7360,7 @@
       "notifications": "Benachrichtigungen",
       "notificationsDescription": "E-Mail, Slack, Webhooks",
       "ticketing": "Ticketverkauf",
-      "ticketingDescription": "SLA und Abrechnungsüberschreibungen",
+      "ticketingDescription": "SLA, Geschäftszeiten und Kundenfreigabe",
       "ai": "KI",
       "aiDescription": "Budget, Ratenlimits und Genehmigungsmodus für Breeze AI"
     },

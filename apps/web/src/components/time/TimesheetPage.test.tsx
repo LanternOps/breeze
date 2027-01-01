@@ -594,6 +594,31 @@ describe('TimesheetPage held time', () => {
     expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
   });
 
+  it('offers no Write off while the customer has not answered', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/billing-profiles/work-types') return { ok: true, json: async () => ({ workTypes: [] }) } as Response;
+      if (url === '/tickets/tk-1/approval-summary') return jsonRes({ requests: [{ id: 'rq-1', status: 'pending' }] });
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ date: '2026-06-08', totalMinutes: 90, billableMinutes: 90, entries: [{ ...heldEntry, ticketId: 'tk-1', approvalRequestId: 'rq-1' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    await screen.findByTestId('time-entry-awaiting-approval-held-1');
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => url === '/tickets/tk-1/approval-summary')).toBe(true));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
+  });
+
+  it('marks an entry whose billing was set by hand, and no other', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ ...week.days[0], entries: [{ ...entry, billingOverridden: true }, { ...entry, id: 'te-plain', billingOverridden: false }, { ...entry, id: 'te-old' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId(`time-entry-billing-by-hand-${entry.id}`)).toHaveTextContent('Billing set by hand');
+    expect(screen.queryByTestId('time-entry-billing-by-hand-te-plain')).toBeNull();
+    expect(screen.queryByTestId('time-entry-billing-by-hand-te-old')).toBeNull();
+  });
+
   it('shows localized copy when the write-off is refused with ENTRY_NOT_RESOLVABLE', async () => {
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return { ok: false, status: 409, json: async () => ({ error: 'x', code: 'ENTRY_NOT_RESOLVABLE' }) } as Response;

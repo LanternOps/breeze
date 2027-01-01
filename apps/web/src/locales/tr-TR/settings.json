@@ -7426,7 +7426,7 @@
       "notifications": "Bildirimler",
       "notificationsDescription": "E-posta, Slack, web kancaları",
       "ticketing": "Biletleme",
-      "ticketingDescription": "SLA ve faturalandırmayı geçersiz kılma",
+      "ticketingDescription": "SLA, çalışma saatleri ve müşteri onayı",
       "ai": "Yapay Zeka",
       "aiDescription": "Breeze AI bütçesi, hız sınırları ve onay modu"
     },

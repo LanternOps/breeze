@@ -1128,14 +1128,14 @@
         "software": "Logiciel"
       },
       "confirm": {
-        "removeLineMessage": "Cette action retire \"{{name}}\" du devis. Elle est irréversible.",
+        "removeLineMessage": "Cette action retire \"{{name}}\" du devis. Vous pourrez l'annuler pendant quelques secondes.",
         "removeLineTitle": "Supprimer la ligne",
-        "removeSectionMessage": "Cette action supprime cette section. Elle est irréversible.",
+        "removeSectionMessage": "Cette action supprime cette section. Vous pourrez l'annuler pendant quelques secondes.",
         "removeSectionTitle": "Supprimer la section",
-        "removeSectionWithLines_one": "Cette action supprime le tableau de prix et son {{count}} ligne. Elle est irréversible.",
-        "removeSectionWithLines_other": "Cette action supprime le tableau de prix et ses {{count}} lignes. Elle est irréversible.",
+        "removeSectionWithLines_one": "Cette action supprime le tableau de prix et sa {{count}} ligne. Vous pourrez l'annuler pendant quelques secondes.",
+        "removeSectionWithLines_other": "Cette action supprime le tableau de prix et ses {{count}} lignes. Vous pourrez l'annuler pendant quelques secondes.",
         "thisLine": "cette ligne",
-        "removeSectionWithLines": "Cette action supprime le tableau de prix et ses lignes. Elle est irréversible."
+        "removeSectionWithLines": "Cette action supprime le tableau de prix et ses lignes. Vous pourrez l'annuler pendant quelques secondes."
       },
       "customer": {
         "confirmLabel": "Déplacer le devis",
@@ -1347,7 +1347,7 @@
       "contract": {
         "templateLabel": "Modèle d'entente",
         "templatePlaceholder": "Sélectionnez un modèle…",
-        "noTemplates": "Aucun modèle d'entente pour le moment. <templatesLink>Créez-en un</templatesLink> dans Contrats → Modèles d'entente.",
+        "noTemplates": "Aucun modèle d'entente pour le moment. <templatesLink>Créez-en un</templatesLink> dans Ententes → Modèles d'entente.",
         "noPublishedVersion": "Ce modèle n'a pas encore de version publiée. Publiez-la avant de l'ajouter à un devis.",
         "pinnedVersion": "Épinglé à v{{version}}",
         "autoVariablesTitle": "Rempli automatiquement à partir du devis",
@@ -1501,7 +1501,7 @@
         "paymentNoteNoStripe": "À l'acceptation, le client n'aura pas d'option de paiement en ligne. Connectez Stripe dans <integrationsLink>Paramètres → Intégrations</integrationsLink> pour en proposer une.",
         "paymentWarningDeposit": "Cette proposition demande un acompte, mais les clients ne peuvent pas encore payer en ligne — connectez Stripe dans <integrationsLink>Paramètres → Intégrations</integrationsLink> pour encaisser l'acompte à l'acceptation.",
         "recipientRequired": "Saisissez au moins un destinataire pour envoyer.",
-        "signaturePreviewLabel": "Signature (définie dans Paramètres → Image de marque) :",
+        "signaturePreviewLabel": "Signature (définie dans Paramètres → Partenaire → Entreprise) :",
         "subjectLabel": "Objet",
         "subjectPartnerFallback": "votre entreprise",
         "subjectPlaceholder": "Proposition {{number}} de {{partner}}",

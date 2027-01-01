@@ -7426,7 +7426,7 @@
       "notifications": "Notificações",
       "notificationsDescription": "E-mail, Slack, webhooks",
       "ticketing": "Chamados",
-      "ticketingDescription": "SLA e substituições de faturamento",
+      "ticketingDescription": "SLA, horário comercial e aprovação do cliente",
       "ai": "IA",
       "aiDescription": "Orçamento do Breeze AI, limites de frequência e modo de aprovação"
     },
