@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Votre partenaire conserve les sorties au plus {{days}} jours.",
     "saved": "Politique de données d'IA enregistrée",
     "failedToSave": "Échec de l'enregistrement de la politique de données d'IA",
+    "failedToLoad": "Impossible de charger la politique de données de l’IA",
     "partnerInheritDefault": "Valeur par défaut de Breeze : {{value}}",
     "readOnly": "Vous n'avez pas l'autorisation de modifier ces valeurs par défaut.",
     "retentionKeepDays": "Conserver pendant (jours)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Activez l’expédition centralisée du journal d’événements",
+    "enable": "Transférer les journaux d’événements de toutes les organisations",
     "endpoint": "URL du point de terminaison des journaux",
     "indexPrefix": "Préfixe d’index",
     "apiKey": "API Clé",
@@ -1021,7 +1022,7 @@
     "notSet": "Non défini — les organisations se configurent individuellement",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "Lorsque cette option est activée, toutes les organisations enfants envoient leurs journaux d’événements au point de terminaison configuré. Fonctionne avec tout stockage compatible Elasticsearch/OpenSearch <bulk>_bulk</bulk> (Elasticsearch, OpenSearch, indexeur Wazuh, AWS OpenSearch Service). Laissez cette option désactivée pour permettre une configuration par organisation."
+    "description": "Lorsque cette option est activée, les journaux d’événements de toutes les organisations sont transférés vers ce point de terminaison. Fonctionne avec tout stockage compatible Elasticsearch/OpenSearch <bulk>_bulk</bulk> (Elasticsearch, OpenSearch, indexeur Wazuh, AWS OpenSearch Service). Laissez-la désactivée pour que chaque organisation définisse le sien."
   },
   "savedSecret": {
     "savedPlaceholder": "Enregistré — laissez vide pour conserver",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Paramètres partenaires",
-    "description": "Configurez les valeurs par défaut MSP, les horaires d’ouverture et les coordonnées."
+    "description": "Configurez les valeurs par défaut MSP et les coordonnées."
   },
   "partnerCompany": {
     "company": "Entreprise",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Régional",
-        "description": "Fuseau horaire, langue, formats, horaires"
+        "description": "Fuseau horaire, langue et formats"
       },
       "defaults": {
         "label": "Défauts",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Sécurité",
-        "description": "Mots de passe, sessions, MFA et liste d’IP autorisées"
+        "description": "Mots de passe, sessions, MFA, liste d’IP autorisées et sécurité de l’approbation"
       },
       "remoteAccess": {
         "label": "Accès à distance",
@@ -1445,6 +1446,7 @@
       "retentionDays": "Saisissez un nombre entier de jours entre 1 et 3650."
     },
     "unsavedConfirm": "Vous avez des modifications non enregistrées. Quitter cette page et les abandonner ?",
+    "approvalOnly": "Dans cet onglet, vous pouvez modifier uniquement {{card}}.",
     "knownGuests": {
       "added": "Invité connu ajouté",
       "removed": "Invité connu supprimé"
@@ -1803,8 +1805,11 @@
     "createASite": "Créer un site",
     "maxUsage": "Utilisation maximale (optionnelle)",
     "defaultDeviceLimit": "{{count}} (valeur par défaut de l’organisation)",
+    "defaultDeviceLimitBreeze": "{{count}} (valeur par défaut de Breeze)",
     "defaultDeviceLimitUnread": "Valeur par défaut de l’organisation, ou 1 appareil",
     "expiresAtHelp": "Laissez vide pour {{duration}} (valeur par défaut de l’organisation).",
+    "expiresAtHelpBreeze": "Laissez vide pour {{duration}} (valeur par défaut de Breeze).",
+    "expiresAtHelpCapped": "Laissez vide pour {{duration}} (limité par le partenaire).",
     "expiresAtHelpUnread": "Laissez vide pour la valeur par défaut de l’organisation ou, à défaut, celle de ce serveur.",
     "usageFromDefault": "par défaut",
     "usageFromDefaultTitle": "La limite d’appareils provient de la valeur par défaut de l’organisation.",
@@ -2146,6 +2151,12 @@
   "orgApprovalSecurityTab": {
     "title": "Sécurité de l’approbation",
     "description": "Exigez que les techniciens vérifient avec un appareil enregistré lors de l’approbation. Vous ne pouvez augmenter le niveau d’assurance que au-dessus du défaut Breeze — ne jamais le baisser.",
+    "inForce": {
+      "device": "Appareil d’approbateur",
+      "required": "Obligatoire pour chaque niveau de risque.",
+      "requiredFrom": "Obligatoire pour chaque niveau de risque à partir du {{date}}.",
+      "levels": "Niveau requis pour une approbation"
+    },
     "riskTiers": {
       "low": "Faible risque",
       "medium": "Risque moyen",
@@ -2176,11 +2187,10 @@
     },
     "errors": {
       "load": "Impossible de charger la politique d’approbation-sécurité.",
-      "save": "Impossible d’enregistrer la politique d’approbation-sécurité.",
-      "unavailable": "Aucune politique disponible."
+      "save": "Impossible d’enregistrer la politique d’approbation-sécurité."
     },
-    "scopeNote": "Ces paramètres s’appliquent à toutes les organisations de votre compte partenaire, pas seulement à celle-ci.",
-    "partnerSettingsLink": "Ouvrir la section Sécurité des paramètres du partenaire"
+    "scopeNote": "Votre compte partenaire définit cette règle pour toutes les organisations. Elle se modifie uniquement dans les paramètres du partenaire.",
+    "partnerSettingsLink": "Ouvrir la sécurité de l’approbation dans les paramètres du partenaire"
   },
   "orgAuditRetentionSettings": {
     "title": "Conservation des journaux d'audit",
@@ -2319,13 +2329,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Redirection de journaux",
+    "title": "Journaux d’événements",
     "description": "Transférez les journaux d’événements collectés vers un magasin externe compatible Elasticsearch ou OpenSearch (Elasticsearch, OpenSearch, indexeur Wazuh, AWS OpenSearch Service) pour un stockage et une analyse à long terme.",
     "save": "Enregistrer les paramètres",
     "managedByPartner": "Géré par un partenaire",
-    "disabledDescription": "Activez le transfert de journal ci-dessus pour configurer les paramètres de connexion.",
+    "partnerInForce": "Les journaux d’événements de cette organisation vont à la destination définie dans les paramètres du partenaire. Elle est affichée ici et se modifie uniquement là-bas.",
+    "providerForwards": "Votre prestataire de services transfère les journaux d’événements de cette organisation. Il n’y a rien à régler ici.",
+    "openPartnerSettings": "Ouvrir Journaux d’événements dans les paramètres du partenaire",
+    "disabledDescription": "Activez le transfert ci-dessus pour configurer la connexion.",
     "enable": {
-      "title": "Activer le transfert de journaux",
+      "title": "Transférer les journaux d’événements",
       "description": "Une fois activés, les journaux d’événements sont transférés vers votre magasin de journaux au fur et à mesure que chaque appareil les signale."
     },
     "connection": {
@@ -2347,6 +2360,8 @@
       "password": "Mot de passe",
       "passwordPlaceholder": "Saisissez le mot de passe",
       "savedSecretPlaceholder": "Enregistré — laissez vide pour conserver",
+      "partnerSecretPlaceholder": "Enregistré dans les paramètres du partenaire",
+      "notSet": "Non défini",
       "credentialsDescription": "Les identifiants sont stockés chiffrés. Les identifiants existants sont masqués lors du chargement."
     },
     "collection": {
@@ -2355,12 +2370,13 @@
       "link": "Aller dans Politiques de configuration"
     },
     "toasts": {
-      "saved": "Paramètres de redirection de journal enregistrés"
+      "saved": "Paramètres des journaux d’événements enregistrés"
     },
     "errors": {
-      "loadForwarding": "Impossible de charger les paramètres de redirection de journaux",
+      "loadForwarding": "Impossible de charger les paramètres des journaux d’événements",
+      "loadPartner": "Breeze n’a pas pu lire si votre partenaire transfère les journaux d’événements",
       "load": "Impossible de charger les paramètres",
-      "saveForwarding": "Impossible d’enregistrer les paramètres de redirection des journaux",
+      "saveForwarding": "Impossible d’enregistrer les paramètres des journaux d’événements",
       "save": "Impossible d’enregistrer les paramètres"
     }
   },
@@ -5717,6 +5733,15 @@
     "organization": "Organisation",
     "selectOrganization": "Sélectionnez une organisation…",
     "organizationRequired": "Choisissez l’organisation à laquelle appartient cette clé",
+    "errors": {
+      "nameRequired": "Saisissez un nom",
+      "nameTooLong": "Le nom peut contenir au plus 100 caractères",
+      "expirationRequired": "Choisissez une date d’expiration ou l’option sans expiration",
+      "expirationInvalid": "Saisissez une date d’expiration valide",
+      "expirationPast": "La date d’expiration doit être aujourd’hui ou plus tard",
+      "rateLimitInvalid": "La limite de requêtes doit être de 1 ou plus",
+      "scopesRequired": "Sélectionnez au moins un champ d’action"
+    },
     "readCustomFieldValues": "Lire les valeurs des champs personnalisés des appareils",
     "writeCustomFieldValues": "Modifier les valeurs des champs personnalisés des appareils",
     "closeWithoutCopying": "Fermer sans copier la clé ?"
@@ -7258,11 +7283,11 @@
       "security": "Sécurité",
       "securityDescription": "Politiques d’accès et MFA",
       "approvalSecurity": "Sécurité de l’approbation",
-      "approvalSecurityDescription": "Vérification par montée en puissance",
+      "approvalSecurityDescription": "La règle de tout le compte partenaire",
       "remoteAccess": "Accès à distance",
       "remoteAccessDescription": "VNC, proxy et tunnels",
       "eventLogs": "Journaux d’événements",
-      "eventLogsDescription": "Transfert et conservation",
+      "eventLogsDescription": "Transfert vers votre magasin de journaux",
       "auditRetention": "Conservation des audits",
       "auditRetentionDescription": "Durée de conservation des journaux d'audit",
       "communications": "Communications",

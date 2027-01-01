@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Your partner keeps outputs for at most {{days}} days.",
     "saved": "AI data policy saved",
     "failedToSave": "Failed to save AI data policy",
+    "failedToLoad": "The AI data policy could not be loaded",
     "partnerInheritDefault": "Breeze default: {{value}}",
     "readOnly": "You do not have permission to change these defaults.",
     "retentionKeepDays": "Keep for (days)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Enable centralized event log shipping",
+    "enable": "Forward the event logs of every organization",
     "endpoint": "Log endpoint URL",
     "indexPrefix": "Index Prefix",
     "apiKey": "API Key",
@@ -1021,7 +1022,7 @@
     "notSet": "Not set — orgs configure individually",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "When enabled, all child organizations will ship event logs to the configured endpoint. Works with any Elasticsearch/OpenSearch-compatible <bulk>_bulk</bulk> store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Leave disabled to let each organization configure individually."
+    "description": "When on, the event logs of every organization are forwarded to this endpoint. Works with any Elasticsearch/OpenSearch-compatible <bulk>_bulk</bulk> store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Leave it off to let each organization set its own."
   },
   "savedSecret": {
     "savedPlaceholder": "Saved — leave blank to keep",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Partner Settings",
-    "description": "Configure MSP defaults, business hours, and contact information."
+    "description": "Configure MSP defaults and contact information."
   },
   "partnerCompany": {
     "company": "Company",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Regional",
-        "description": "Timezone, language, formats, hours"
+        "description": "Timezone, language and formats"
       },
       "defaults": {
         "label": "Defaults",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Security",
-        "description": "Passwords, sessions, MFA and IP allowlist"
+        "description": "Passwords, sessions, MFA, IP allowlist and approval security"
       },
       "remoteAccess": {
         "label": "Remote Access",
@@ -1445,6 +1446,7 @@
       "retentionDays": "Enter a whole number of days from 1 to 3650."
     },
     "unsavedConfirm": "You have unsaved changes. Leave this page and discard them?",
+    "approvalOnly": "On this tab you can change only {{card}}.",
     "knownGuests": {
       "added": "Known guest added",
       "removed": "Known guest removed"
@@ -1803,8 +1805,11 @@
     "createASite": "Create a site",
     "maxUsage": "Max Usage (optional)",
     "defaultDeviceLimit": "{{count}} (org default)",
+    "defaultDeviceLimitBreeze": "{{count}} (Breeze default)",
     "defaultDeviceLimitUnread": "Default of the organization, or 1 device",
     "expiresAtHelp": "Leave blank for {{duration}} (org default).",
+    "expiresAtHelpBreeze": "Leave blank for {{duration}} (Breeze default).",
+    "expiresAtHelpCapped": "Leave blank for {{duration}} (limited by partner).",
     "expiresAtHelpUnread": "Leave blank for the default of the organization, or of this server if it has none.",
     "usageFromDefault": "default",
     "usageFromDefaultTitle": "Device limit came from the organization default.",
@@ -2146,6 +2151,12 @@
   "orgApprovalSecurityTab": {
     "title": "Approval Security",
     "description": "Require technicians to verify with a registered device when approving. You can only raise the assurance level above the Breeze default — never lower it.",
+    "inForce": {
+      "device": "Approver device",
+      "required": "Required for every risk tier.",
+      "requiredFrom": "Required for every risk tier from {{date}}.",
+      "levels": "Level that an approval needs"
+    },
     "riskTiers": {
       "low": "Low risk",
       "medium": "Medium risk",
@@ -2176,11 +2187,10 @@
     },
     "errors": {
       "load": "Failed to load approval-security policy.",
-      "save": "Could not save the approval-security policy.",
-      "unavailable": "No policy available."
+      "save": "Could not save the approval-security policy."
     },
-    "scopeNote": "These settings apply to every organization under your partner account, not only this one.",
-    "partnerSettingsLink": "Open the security section of Partner Settings"
+    "scopeNote": "Your partner account sets this rule for every organization. It can be changed only in Partner settings.",
+    "partnerSettingsLink": "Open approval security in Partner settings"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit Log Retention",
@@ -2319,13 +2329,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Log Forwarding",
+    "title": "Event Logs",
     "description": "Forward collected event logs to an external Elasticsearch- or OpenSearch-compatible store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service) for long-term storage and analysis.",
     "save": "Save settings",
     "managedByPartner": "Managed by partner",
-    "disabledDescription": "Enable log forwarding above to configure connection settings.",
+    "partnerInForce": "Event logs of this organization go to the destination set in Partner settings. It is shown here and can be changed only there.",
+    "providerForwards": "Your service provider forwards the event logs of this organization. There is nothing to set here.",
+    "openPartnerSettings": "Open Event Logs in Partner settings",
+    "disabledDescription": "Turn on forwarding above to set the connection.",
     "enable": {
-      "title": "Enable log forwarding",
+      "title": "Forward event logs",
       "description": "When enabled, event logs are forwarded to your log store as each device reports them."
     },
     "connection": {
@@ -2347,6 +2360,8 @@
       "password": "Password",
       "passwordPlaceholder": "Enter password",
       "savedSecretPlaceholder": "Saved — leave blank to keep",
+      "partnerSecretPlaceholder": "Saved in Partner settings",
+      "notSet": "Not set",
       "credentialsDescription": "Credentials are stored encrypted. Existing credentials are masked when loaded."
     },
     "collection": {
@@ -2355,12 +2370,13 @@
       "link": "Go to Configuration Policies"
     },
     "toasts": {
-      "saved": "Log forwarding settings saved"
+      "saved": "Event log settings saved"
     },
     "errors": {
-      "loadForwarding": "Failed to load log forwarding settings",
+      "loadForwarding": "Failed to load event log settings",
+      "loadPartner": "Breeze could not read whether your partner forwards the event logs",
       "load": "Failed to load settings",
-      "saveForwarding": "Failed to save log forwarding settings",
+      "saveForwarding": "Failed to save event log settings",
       "save": "Failed to save settings"
     }
   },
@@ -5717,6 +5733,15 @@
     "organization": "Organization",
     "selectOrganization": "Select an organization…",
     "organizationRequired": "Pick the organization this key belongs to",
+    "errors": {
+      "nameRequired": "Enter a name",
+      "nameTooLong": "The name can have at most 100 characters",
+      "expirationRequired": "Pick an expiration date, or choose “Never expires”",
+      "expirationInvalid": "Enter a valid expiration date",
+      "expirationPast": "Expiration date must be today or later",
+      "rateLimitInvalid": "The rate limit must be 1 or more",
+      "scopesRequired": "Select at least one scope"
+    },
     "readCustomFieldValues": "Read the custom field values of devices",
     "writeCustomFieldValues": "Change the custom field values of devices",
     "closeWithoutCopying": "Close without copying the key?"
@@ -7319,11 +7344,11 @@
       "security": "Security",
       "securityDescription": "Access policies and MFA",
       "approvalSecurity": "Approval Security",
-      "approvalSecurityDescription": "Step-up verification",
+      "approvalSecurityDescription": "The rule for the whole partner account",
       "remoteAccess": "Remote Access",
       "remoteAccessDescription": "VNC, proxy, tunnels",
       "eventLogs": "Event Logs",
-      "eventLogsDescription": "Forwarding and retention",
+      "eventLogsDescription": "Forwarding to your log store",
       "auditRetention": "Audit Retention",
       "auditRetentionDescription": "How long audit logs are kept",
       "communications": "Communications",

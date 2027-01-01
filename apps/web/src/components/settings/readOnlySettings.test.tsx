@@ -181,12 +181,19 @@ describe('organization settings without the right to change them', () => {
 });
 
 describe('organization settings that could not be read', () => {
-  it.each([['branding', 'branding-load-error'], ['event-logs', 'org-log-forwarding-load-error']])('%s: a reader can try again', async (tab, testId) => {
+  it.each([
+    ['branding', 'branding-load-error', true],
+    ['event-logs', 'org-log-forwarding-load-error', true],
+    // Whose destination is in force is not known then.
+    ['event-logs', 'org-event-logs-partner-error', false],
+  ])('%s: a reader can try again (%s)', async (tab, testId, partnerRead) => {
     signIn(['organizations:read']);
     window.history.replaceState({}, '', `/settings/organizations/org-1#${tab}`);
     fetchWithAuth.mockImplementation(async (url: string) => (/\/orgs\/organizations\/org-1(\?|$)/.test(url)
       ? new Response(JSON.stringify({ id: 'org-1', name: 'Acme', status: 'active', type: 'customer', createdAt: '2026-01-01T00:00:00Z', settings: {} }), { status: 200 })
-      : new Response('{}', { status: 500 })));
+      : partnerRead && url.endsWith('/effective-settings')
+        ? new Response(JSON.stringify({ locked: [], effective: {} }), { status: 200 })
+        : new Response('{}', { status: 500 })));
     render(<OrgSettingsPage orgId="org-1" />);
     expect(within(await screen.findByTestId(testId)).getByRole('button')).toBeEnabled();
   });

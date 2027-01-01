@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Ihr Partner bewahrt Ausgaben höchstens {{days}} Tage auf.",
     "saved": "KI-Datenrichtlinie gespeichert",
     "failedToSave": "KI-Datenrichtlinie konnte nicht gespeichert werden",
+    "failedToLoad": "Die KI-Datenrichtlinie konnte nicht geladen werden",
     "partnerInheritDefault": "Breeze-Standard: {{value}}",
     "readOnly": "Sie haben keine Berechtigung, diese Standardwerte zu ändern.",
     "retentionKeepDays": "Aufbewahren für (Tage)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Aktivieren Sie den zentralen Versand von Ereignisprotokollen",
+    "enable": "Ereignisprotokolle aller Organisationen weiterleiten",
     "endpoint": "Protokoll-Endpunkt URL",
     "indexPrefix": "Indexpräfix",
     "apiKey": "API-Schlüssel",
@@ -1021,7 +1022,7 @@
     "notSet": "Nicht festgelegt – Organisationen werden individuell konfiguriert",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "Wenn diese Option aktiviert ist, senden alle untergeordneten Organisationen Ereignisprotokolle an den konfigurierten Endpunkt. Funktioniert mit jedem Elasticsearch/OpenSearch-kompatiblen <bulk>_bulk</bulk> Store (Elasticsearch, OpenSearch, Wazuh Indexer, AWS OpenSearch Service). Lassen Sie die Option deaktiviert, damit jede Organisation individuell konfiguriert werden kann."
+    "description": "Wenn aktiviert, werden die Ereignisprotokolle aller Organisationen an diesen Endpunkt weitergeleitet. Funktioniert mit jedem Elasticsearch/OpenSearch-kompatiblen <bulk>_bulk</bulk>-Speicher (Elasticsearch, OpenSearch, Wazuh Indexer, AWS OpenSearch Service). Lassen Sie die Option deaktiviert, damit jede Organisation ihr eigenes Ziel festlegen kann."
   },
   "savedSecret": {
     "savedPlaceholder": "Gespeichert – leer lassen, um den Wert beizubehalten",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Partnereinstellungen",
-    "description": "Konfigurieren Sie MSP Standardeinstellungen, Geschäftszeiten und Kontaktinformationen."
+    "description": "Konfigurieren Sie MSP-Standardeinstellungen und Kontaktinformationen."
   },
   "partnerCompany": {
     "company": "Unternehmen",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Regional",
-        "description": "Zeitzone, Sprache, Formate, Stunden"
+        "description": "Zeitzone, Sprache und Formate"
       },
       "defaults": {
         "label": "Standardeinstellungen",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Sicherheit",
-        "description": "Passwörter, Sitzungen, MFA und IP-Zulassungsliste"
+        "description": "Passwörter, Sitzungen, MFA, IP-Zulassungsliste und Genehmigungssicherheit"
       },
       "remoteAccess": {
         "label": "Fernzugriff",
@@ -1445,6 +1446,7 @@
       "retentionDays": "Geben Sie eine ganze Zahl an Tagen von 1 bis 3650 ein."
     },
     "unsavedConfirm": "Sie haben ungespeicherte Änderungen. Diese Seite verlassen und die Änderungen verwerfen?",
+    "approvalOnly": "Auf diesem Tab können Sie nur {{card}} ändern.",
     "knownGuests": {
       "added": "Bekanntes Gastgerät hinzugefügt",
       "removed": "Bekanntes Gastgerät entfernt"
@@ -1803,8 +1805,11 @@
     "createASite": "Standort erstellen",
     "maxUsage": "Maximale Nutzung (optional)",
     "defaultDeviceLimit": "{{count}} (Organisationsstandard)",
+    "defaultDeviceLimitBreeze": "{{count}} (Breeze-Standard)",
     "defaultDeviceLimitUnread": "Standard der Organisation, sonst 1 Gerät",
     "expiresAtHelp": "Leer lassen für {{duration}} (Organisationsstandard).",
+    "expiresAtHelpBreeze": "Leer lassen für {{duration}} (Breeze-Standard).",
+    "expiresAtHelpCapped": "Leer lassen für {{duration}} (vom Partner begrenzt).",
     "expiresAtHelpUnread": "Leer lassen für den Standard der Organisation oder, falls keiner festgelegt ist, den dieses Servers.",
     "usageFromDefault": "Standard",
     "usageFromDefaultTitle": "Das Geräte-Limit stammt aus dem Organisationsstandard.",
@@ -2146,6 +2151,12 @@
   "orgApprovalSecurityTab": {
     "title": "Genehmigungssicherheit",
     "description": "Fordern Sie Techniker auf, bei der Genehmigung die Überprüfung mit einem registrierten Gerät durchzuführen. Sie können die Sicherheitsstufe nur über den Breeze-Standardwert hinaus erhöhen – niemals senken.",
+    "inForce": {
+      "device": "Genehmigergerät",
+      "required": "Für jede Risikostufe erforderlich.",
+      "requiredFrom": "Ab {{date}} für jede Risikostufe erforderlich.",
+      "levels": "Stufe, die eine Genehmigung braucht"
+    },
     "riskTiers": {
       "low": "Geringes Risiko",
       "medium": "Mittleres Risiko",
@@ -2176,11 +2187,10 @@
     },
     "errors": {
       "load": "Die Genehmigungssicherheitsrichtlinie konnte nicht geladen werden.",
-      "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden.",
-      "unavailable": "Keine Richtlinie verfügbar."
+      "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden."
     },
-    "scopeNote": "Diese Einstellungen gelten für alle Organisationen unter Ihrem Partnerkonto, nicht nur für diese.",
-    "partnerSettingsLink": "Sicherheitsbereich der Partnereinstellungen öffnen"
+    "scopeNote": "Ihr Partnerkonto legt diese Regel für alle Organisationen fest. Sie kann nur in den Partnereinstellungen geändert werden.",
+    "partnerSettingsLink": "Genehmigungssicherheit in den Partnereinstellungen öffnen"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit-Protokoll-Aufbewahrung",
@@ -2319,13 +2329,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Protokollweiterleitung",
+    "title": "Ereignisprotokolle",
     "description": "Leiten Sie gesammelte Ereignisprotokolle zur langfristigen Speicherung und Analyse an einen externen Elasticsearch- oder OpenSearch-kompatiblen Speicher (Elasticsearch, OpenSearch, Wazuh Indexer, AWS OpenSearch Service) weiter.",
     "save": "Einstellungen speichern",
     "managedByPartner": "Verwaltet durch Partner",
-    "disabledDescription": "Aktivieren Sie oben die Protokollweiterleitung, um die Verbindungseinstellungen zu konfigurieren.",
+    "partnerInForce": "Die Ereignisprotokolle dieser Organisation gehen an das Ziel aus den Partnereinstellungen. Es wird hier angezeigt und kann nur dort geändert werden.",
+    "providerForwards": "Ihr Dienstleister leitet die Ereignisprotokolle dieser Organisation weiter. Hier ist nichts einzustellen.",
+    "openPartnerSettings": "Ereignisprotokolle in den Partnereinstellungen öffnen",
+    "disabledDescription": "Aktivieren Sie oben die Weiterleitung, um die Verbindung einzurichten.",
     "enable": {
-      "title": "Aktivieren Sie die Protokollweiterleitung",
+      "title": "Ereignisprotokolle weiterleiten",
       "description": "Wenn diese Option aktiviert ist, werden Ereignisprotokolle an Ihren Protokollspeicher weitergeleitet, sobald jedes Gerät sie meldet."
     },
     "connection": {
@@ -2347,6 +2360,8 @@
       "password": "Passwort",
       "passwordPlaceholder": "Passwort eingeben",
       "savedSecretPlaceholder": "Gespeichert – leer lassen, um den Wert beizubehalten",
+      "partnerSecretPlaceholder": "In den Partnereinstellungen gespeichert",
+      "notSet": "Nicht festgelegt",
       "credentialsDescription": "Anmeldeinformationen werden verschlüsselt gespeichert. Vorhandene Anmeldeinformationen werden beim Laden maskiert."
     },
     "collection": {
@@ -2355,12 +2370,13 @@
       "link": "Gehen Sie zu Konfigurationsrichtlinien"
     },
     "toasts": {
-      "saved": "Protokollweiterleitungseinstellungen gespeichert"
+      "saved": "Einstellungen für Ereignisprotokolle gespeichert"
     },
     "errors": {
-      "loadForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht geladen werden",
+      "loadForwarding": "Die Einstellungen für Ereignisprotokolle konnten nicht geladen werden",
+      "loadPartner": "Breeze konnte nicht lesen, ob Ihr Partner die Ereignisprotokolle weiterleitet",
       "load": "Die Einstellungen konnten nicht geladen werden",
-      "saveForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht gespeichert werden",
+      "saveForwarding": "Die Einstellungen für Ereignisprotokolle konnten nicht gespeichert werden",
       "save": "Einstellungen konnten nicht gespeichert werden"
     }
   },
@@ -5717,6 +5733,15 @@
     "organization": "Organisation",
     "selectOrganization": "Organisation auswählen…",
     "organizationRequired": "Wählen Sie die Organisation für diesen Schlüssel",
+    "errors": {
+      "nameRequired": "Geben Sie einen Namen ein",
+      "nameTooLong": "Der Name darf höchstens 100 Zeichen lang sein",
+      "expirationRequired": "Wählen Sie ein Ablaufdatum oder „Läuft nie ab“",
+      "expirationInvalid": "Geben Sie ein gültiges Ablaufdatum ein",
+      "expirationPast": "Das Ablaufdatum muss heute oder später sein",
+      "rateLimitInvalid": "Das Ratenlimit muss mindestens 1 sein",
+      "scopesRequired": "Wählen Sie mindestens eine Berechtigung"
+    },
     "readCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten lesen",
     "writeCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten ändern",
     "closeWithoutCopying": "Schließen, ohne den Schlüssel zu kopieren?"
@@ -7258,11 +7283,11 @@
       "security": "Sicherheit",
       "securityDescription": "Zugriffsrichtlinien und MFA",
       "approvalSecurity": "Genehmigungssicherheit",
-      "approvalSecurityDescription": "Step-up-Verifizierung",
+      "approvalSecurityDescription": "Die Regel für das gesamte Partnerkonto",
       "remoteAccess": "Fernzugriff",
       "remoteAccessDescription": "VNC, Proxy, Tunnel",
       "eventLogs": "Ereignisprotokolle",
-      "eventLogsDescription": "Weitergabe und Aufbewahrung",
+      "eventLogsDescription": "Weiterleitung an Ihren Protokollspeicher",
       "auditRetention": "Audit-Aufbewahrung",
       "auditRetentionDescription": "Wie lange Audit-Protokolle aufbewahrt werden",
       "communications": "Kommunikation",
