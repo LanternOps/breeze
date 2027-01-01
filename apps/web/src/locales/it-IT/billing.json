@@ -2553,7 +2553,9 @@
         "leftOut_one": "{{count}} bozza viene esclusa e non emessa.",
         "leftOut_other": "{{count}} bozze vengono escluse e non emesse.",
         "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di queste bozze. Puoi emettere ora: le bozze con ore corrette vengono escluse e poi indicate per nome.",
-        "changedWhileIssuing": "Le ore sono cambiate durante l'emissione di queste fatture. Fatturano le ore precedenti alla modifica: {{names}}"
+        "changedWhileIssuing": "Le ore sono cambiate durante l'emissione di queste fatture. Fatturano le ore precedenti alla modifica: {{names}}",
+        "takenNotIssued": "Queste bozze ora fatturano le ore del foglio ore, ma non è stato possibile emetterle: {{names}}",
+        "leftOutNamed": "Escluse e non emesse, perché le ore sono state corrette: {{names}}"
       }
     },
     "bulkVoid": {
@@ -3203,7 +3205,7 @@
       "title": "Inviare ora le richieste?",
       "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
       "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:",
-      "linkEnds": "Il link nell'e-mail inviata in precedenza smette di funzionare."
+      "linkEnds": "Qualsiasi link inviato in precedenza smette di funzionare."
     },
     "selectFirst": "Seleziona almeno un'organizzazione."
   },

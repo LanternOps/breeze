@@ -71,6 +71,14 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, opens, 
     fireEvent.click(figure);
     await waitFor(() => expect(lists().at(-1)).toContain(`status=${opens}`));
     expect(screen.getByTestId(card)).toHaveAttribute('aria-pressed', 'true');
+    // A search left in the box would hide rows that the figure counts.
+    fireEvent.change(screen.getByTestId(`${name}-search`), { target: { value: 'north' } });
+    await waitFor(() => expect(lists().at(-1)).toContain('search=north'));
+    expect(screen.getByTestId(card)).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByTestId(card));
+    await waitFor(() => expect(lists().at(-1)).not.toContain('search='));
+    expect(lists().at(-1)).toContain(`status=${opens}`);
+    expect(screen.getByTestId(`${name}-search`)).toHaveValue('');
     page.unmount();
     window.location.hash = `#status=${opens}`;
     fetchWithAuth.mockClear();

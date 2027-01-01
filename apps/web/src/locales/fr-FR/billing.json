@@ -2553,7 +2553,9 @@
         "leftOut_one": "{{count}} brouillon est laissé de côté et n'est pas émis.",
         "leftOut_other": "{{count}} brouillons sont laissés de côté et ne sont pas émis.",
         "notChecked": "Impossible de vérifier si des saisies de temps ont changé depuis la création de ces brouillons. Vous pouvez émettre maintenant : les brouillons aux heures corrigées sont laissés de côté, puis nommés.",
-        "changedWhileIssuing": "Les heures ont changé pendant l'émission de ces factures. Elles facturent les heures d'avant le changement : {{names}}"
+        "changedWhileIssuing": "Les heures ont changé pendant l'émission de ces factures. Elles facturent les heures d'avant le changement : {{names}}",
+        "takenNotIssued": "Ces brouillons facturent maintenant les heures de la feuille de temps, mais n'ont pas pu être émis : {{names}}",
+        "leftOutNamed": "Laissés de côté et non émis, car les heures ont été corrigées : {{names}}"
       }
     },
     "bulkVoid": {
@@ -3203,7 +3205,7 @@
       "title": "Envoyer les demandes maintenant ?",
       "message_one": "{{count}} organisation recevra un e-mail lui demandant le paiement automatique :",
       "message_other": "{{count}} organisations recevront un e-mail leur demandant le paiement automatique :",
-      "linkEnds": "Le lien de l'e-mail envoyé auparavant ne fonctionnera plus."
+      "linkEnds": "Tout lien envoyé auparavant ne fonctionnera plus."
     },
     "selectFirst": "Sélectionnez au moins une organisation."
   },

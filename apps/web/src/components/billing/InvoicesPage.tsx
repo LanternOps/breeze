@@ -35,7 +35,7 @@ import { AskedRecords } from './shared/AskedRecords';
 import { useBillingListFilter } from './shared/useBillingListFilter';
 import { useAskedRows } from './shared/useAskedRows';
 import { SEARCH_MAX_LENGTH } from './shared/usePagedBillingList';
-import { statusChips, withStatus } from './shared/statusFilter';
+import { showsStatusAlone, statusAlone, statusChips } from './shared/statusFilter';
 import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
 import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceName, invoiceStateLabel, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
@@ -67,13 +67,15 @@ interface AssembleResult {
   data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; heldForHourBlock?: HeldForHourBlock };
 }
 
-/** What the bulk actions answer; the two lists come from the issue alone. */
+/** What the bulk actions answer; the lists come from the issue alone. */
 interface BulkAnswer {
   succeeded: number;
   skipped: number;
   failed: number;
   /** Not issued: their hours were corrected and nobody answered for exactly those. */
   leftOutForHours?: string[];
+  /** Still drafts, but with the hours of the timesheet: the issue after the takeover was refused. */
+  hoursTakenNotIssued?: string[];
   hoursChangedWhileIssuing?: string[];
 }
 
@@ -153,8 +155,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const legacyKeys = useMemo(() => invoiceLegacyKeys(hashPrefix ? `${hashPrefix}.` : ''), [hashPrefix]);
   const supports = useMemo(() => invoiceFilterSupports(t('billingUi.listFilter.statusAndDates')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
-  const activeStatus = filterState.held ? undefined : invoiceFilterParams(filterState.filter).status;
-  const showStatus = (status: string) => filterState.setFilter(withStatus(filterState.held ? null : filterState.filter, status));
+  const showStatus = (status: string) => filterState.replace(statusAlone(status));
 
   const pages = useCursorPages<InvoiceSummary, InvoiceQuery>(readInvoices, scope);
   const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<InvoiceQuery> => ({
@@ -380,18 +381,25 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
 
   const scopeNow = useRef(scope);
   useEffect(() => { scopeNow.current = scope; }, [scope]);
-  const issueSelected = (ids: string[], timeChanges: TimeChangesAnswer[]) => void runBulkInvoices(
-    '/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), ids, timeChanges.length > 0 ? { timeChanges } : undefined,
-    ({ leftOutForHours = [], hoursChangedWhileIssuing = [] }) => {
-      if (hoursChangedWhileIssuing.length > 0) {
-        const names = pages.rowsOf(hoursChangedWhileIssuing).map((inv) => `${invoiceName(t, inv)} (${orgName(inv.orgId)})`).join(', ');
-        showToast({ type: 'warning', message: t('invoicesPage.bulkIssue.hours.changedWhileIssuing', { names }) });
-      }
-      // Hours that nobody was asked about: these are still drafts, and are named in a new question.
-      if (leftOutForHours.length > 0 && scopeNow.current === scope) ask('issue', leftOutForHours);
-      return leftOutForHours;
-    },
-  );
+  const issueSelected = (ids: string[], timeChanges: TimeChangesAnswer[]) => {
+    // From the question: after a switch of the organization the list no longer knows these invoices.
+    const names = new Map((asked?.rows ?? []).map((inv) => [inv.id, `${invoiceName(t, inv)} (${orgName(inv.orgId)})`]));
+    const named = (of: string[]) => of.map((id) => names.get(id) ?? id.slice(0, 8)).join(', ');
+    void runBulkInvoices(
+      '/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), ids, timeChanges.length > 0 ? { timeChanges } : undefined,
+      ({ leftOutForHours = [], hoursTakenNotIssued = [], hoursChangedWhileIssuing = [] }) => {
+        const say = (message: string) => showToast({ type: 'warning', message });
+        if (hoursChangedWhileIssuing.length > 0) say(t('invoicesPage.bulkIssue.hours.changedWhileIssuing', { names: named(hoursChangedWhileIssuing) }));
+        if (hoursTakenNotIssued.length > 0) say(t('invoicesPage.bulkIssue.hours.takenNotIssued', { names: named(hoursTakenNotIssued) }));
+        if (leftOutForHours.length > 0) {
+          // Hours that nobody was asked about: these are still drafts, and are named in a new question.
+          if (scopeNow.current === scope) ask('issue', leftOutForHours);
+          else say(t('invoicesPage.bulkIssue.hours.leftOutNamed', { names: named(leftOutForHours) }));
+        }
+        return leftOutForHours;
+      },
+    );
+  };
 
   // Bulk accounting push (Phase C, Task 7). Deliberately NOT routed through
   // `runBulkInvoices`: the accounting route answers a bare
@@ -535,7 +543,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             hint={t('invoicesPage.stats.open', { count: totals.openCount })}
             detail={<ApproximateMoneyLine byCurrency={outstanding} testId="invoices-outstanding-approx" />}
             onClick={() => showStatus('open')}
-            active={activeStatus === 'open'}
+            active={showsStatusAlone(filterState, 'open')}
             testId="invoices-outstanding-card"
           />
           {totals.draftCount > 0 && (
@@ -544,7 +552,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               value={totals.draftCount}
               hint={t('invoicesPage.stats.notYetIssued')}
               onClick={() => showStatus('draft')}
-              active={activeStatus === 'draft'}
+              active={showsStatusAlone(filterState, 'draft')}
               testId="invoices-drafts-card"
             />
           )}
@@ -555,7 +563,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               hint={t('invoicesPage.stats.needsFollowUp')}
               tone="destructive"
               onClick={() => showStatus('overdue')}
-              active={activeStatus === 'overdue'}
+              active={showsStatusAlone(filterState, 'overdue')}
               testId="invoices-overdue-card"
             />
           )}

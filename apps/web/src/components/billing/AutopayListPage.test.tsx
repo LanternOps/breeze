@@ -311,7 +311,7 @@ describe('a question before every request', () => {
     expect(posts()).toHaveLength(0);
     const [first, second] = within(dialog).getAllByRole('listitem');
     expect(first).toHaveTextContent('Asked before');
-    expect(first).toHaveTextContent('The link in the email sent earlier stops working.');
+    expect(first).toHaveTextContent('Any link sent earlier stops working.');
     expect(second).toHaveTextContent('Never asked');
     expect(second).not.toHaveTextContent('link');
     expect(screen.getByTestId('autopay-send-now-confirm')).toHaveTextContent('Send request');
@@ -325,7 +325,7 @@ describe('a question before every request', () => {
     fireEvent.click(await screen.findByTestId(`autopay-resend-${id}`));
     const dialog = await screen.findByTestId('autopay-send-now-dialog');
     expect(dialog).toHaveTextContent('Asked before');
-    expect(dialog).toHaveTextContent('The link in the email sent earlier stops working.');
+    expect(dialog).toHaveTextContent('Any link sent earlier stops working.');
     expect(screen.getByTestId('autopay-send-now-confirm')).toHaveTextContent('Resend request');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByTestId('autopay-send-now-dialog')).toBeNull());

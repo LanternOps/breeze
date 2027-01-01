@@ -2553,7 +2553,9 @@
         "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
         "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
         "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Şimdi düzenleyebilirsiniz: saatleri düzeltilmiş taslaklar dışarıda bırakılır ve ardından adlarıyla gösterilir.",
-        "changedWhileIssuing": "Bu faturalar düzenlenirken saatler değişti. Faturalar değişiklikten önceki saatleri içeriyor: {{names}}"
+        "changedWhileIssuing": "Bu faturalar düzenlenirken saatler değişti. Faturalar değişiklikten önceki saatleri içeriyor: {{names}}",
+        "takenNotIssued": "Bu taslaklar artık zaman çizelgesindeki saatleri faturalıyor, ancak düzenlenemedi: {{names}}",
+        "leftOutNamed": "Saatler düzeltildiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
       }
     },
     "bulkVoid": {
@@ -3203,7 +3205,7 @@
       "title": "İstekler şimdi gönderilsin mi?",
       "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
       "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
-      "linkEnds": "Daha önce gönderilen e-postadaki bağlantı artık çalışmaz."
+      "linkEnds": "Daha önce gönderilen bağlantılar artık çalışmaz."
     },
     "selectFirst": "En az bir kuruluş seçin."
   },

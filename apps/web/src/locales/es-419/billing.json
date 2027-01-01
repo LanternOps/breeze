@@ -2553,7 +2553,9 @@
         "leftOut_one": "{{count}} borrador se deja fuera y no se emite.",
         "leftOut_other": "{{count}} borradores se dejan fuera y no se emiten.",
         "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se crearon estos borradores. Puedes emitir ahora: los borradores con horas corregidas se dejan fuera y se nombran después.",
-        "changedWhileIssuing": "Las horas cambiaron mientras se emitían estas facturas. Facturan las horas anteriores al cambio: {{names}}"
+        "changedWhileIssuing": "Las horas cambiaron mientras se emitían estas facturas. Facturan las horas anteriores al cambio: {{names}}",
+        "takenNotIssued": "Estos borradores ahora facturan las horas de la hoja de horas, pero no se pudieron emitir: {{names}}",
+        "leftOutNamed": "Se dejaron fuera y no se emitieron porque las horas se corrigieron: {{names}}"
       }
     },
     "bulkVoid": {
@@ -3203,7 +3205,7 @@
       "title": "¿Enviar las solicitudes ahora?",
       "message_one": "{{count}} organización recibirá un correo que solicita el pago automático:",
       "message_other": "{{count}} organizaciones recibirán un correo que solicita el pago automático:",
-      "linkEnds": "El enlace del correo enviado antes deja de funcionar."
+      "linkEnds": "Cualquier enlace enviado antes deja de funcionar."
     },
     "selectFirst": "Seleccione al menos una organización."
   },

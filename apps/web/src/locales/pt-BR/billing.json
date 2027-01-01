@@ -2553,7 +2553,9 @@
         "leftOut_one": "{{count}} rascunho fica de fora e não é emitido.",
         "leftOut_other": "{{count}} rascunhos ficam de fora e não são emitidos.",
         "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação destes rascunhos. Você pode emitir agora: rascunhos com horas corrigidas ficam de fora e são informados depois.",
-        "changedWhileIssuing": "As horas mudaram enquanto estas faturas eram emitidas. Elas faturam as horas de antes da mudança: {{names}}"
+        "changedWhileIssuing": "As horas mudaram enquanto estas faturas eram emitidas. Elas faturam as horas de antes da mudança: {{names}}",
+        "takenNotIssued": "Estes rascunhos agora faturam as horas da folha de horas, mas não puderam ser emitidos: {{names}}",
+        "leftOutNamed": "Deixados de fora e não emitidos, porque as horas foram corrigidas: {{names}}"
       }
     },
     "bulkVoid": {
@@ -3203,7 +3205,7 @@
       "title": "Enviar as solicitações agora?",
       "message_one": "{{count}} organização receberá um e-mail que solicita o pagamento automático:",
       "message_other": "{{count}} organizações receberão um e-mail que solicita o pagamento automático:",
-      "linkEnds": "O link do e-mail enviado antes deixa de funcionar."
+      "linkEnds": "Qualquer link enviado antes deixa de funcionar."
     },
     "selectFirst": "Selecione pelo menos uma organização."
   },

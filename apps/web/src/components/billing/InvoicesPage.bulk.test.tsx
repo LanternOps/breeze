@@ -44,6 +44,7 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ can: (r: string, a: string) => canFn(r, a) }),
 }));
 
+import { useOrgStore } from '../../stores/orgStore';
 import { InvoicesPage } from './InvoicesPage';
 
 const json = (payload: unknown, status = 200) =>
@@ -262,6 +263,34 @@ describe('InvoicesPage bulk actions', () => {
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
         type: 'warning', message: expect.stringMatching(/hours changed while these invoices were being issued.*11111111/i),
       })));
+    });
+
+    it('says which drafts took the timesheet hours over but could not be issued', async () => {
+      corrected([I1, ['a']]);
+      await open();
+      await screen.findByTestId('invoices-bulk-issue-hours');
+      click(`invoices-bulk-issue-take-${I1}`);
+      answer(issued({ total: 2, skipped: 1, hoursTakenNotIssued: [I1] }));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'warning', message: expect.stringMatching(/bill the hours of the timesheet, but could not be issued.*11111111/i),
+      })));
+    });
+
+    it('names the invoices also when another organization came into view before the answer', async () => {
+      await ask();
+      let late!: (r: Response) => void;
+      answer(() => new Promise((resolve) => { late = resolve; }));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      const reply = await issued({ total: 2, leftOutForHours: [I1], hoursChangedWhileIssuing: [I2] })();
+      await act(async () => late(reply));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/hours changed while.*22222222/i) })));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/left out and not issued.*11111111/i) }));
+      expect(screen.queryByTestId('invoices-bulk-issue-question')).toBeNull();
+      act(() => useOrgStore.setState({ currentOrgId: null }));
+      expect(screen.queryByTestId('invoices-bulk-issue-question')).toBeNull();
     });
 
     it('asks first and says what becomes of the invoices', async () => {

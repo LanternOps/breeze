@@ -2553,7 +2553,9 @@
         "leftOut_one": "{{count}} Entwurf wird ausgelassen und nicht ausgestellt.",
         "leftOut_other": "{{count}} Entwürfe werden ausgelassen und nicht ausgestellt.",
         "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Sie können trotzdem ausstellen: Entwürfe mit korrigierten Stunden werden ausgelassen und danach genannt.",
-        "changedWhileIssuing": "Die Stunden haben sich geändert, während diese Rechnungen ausgestellt wurden. Sie berechnen die Stunden von vor der Änderung: {{names}}"
+        "changedWhileIssuing": "Die Stunden haben sich geändert, während diese Rechnungen ausgestellt wurden. Sie berechnen die Stunden von vor der Änderung: {{names}}",
+        "takenNotIssued": "Diese Entwürfe berechnen jetzt die Stunden der Zeiterfassung, konnten aber nicht ausgestellt werden: {{names}}",
+        "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil die Stunden korrigiert wurden: {{names}}"
       }
     },
     "bulkVoid": {
@@ -3203,7 +3205,7 @@
       "title": "Anfragen jetzt senden?",
       "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",
       "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:",
-      "linkEnds": "Der Link in der früher gesendeten E-Mail funktioniert dann nicht mehr."
+      "linkEnds": "Ein früher gesendeter Link funktioniert dann nicht mehr."
     },
     "selectFirst": "Wählen Sie mindestens eine Organisation aus."
   },

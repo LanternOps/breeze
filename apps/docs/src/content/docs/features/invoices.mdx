@@ -125,7 +125,7 @@ An API client can read the differences with `GET /invoices/:id/time-changes` and
 
 **Issue** for several invoices in the list asks too. The question names each draft whose hours were corrected. For each one you choose: leave it out, keep the invoice hours, or use the timesheet hours for the lines you tick. A draft you do not answer for is left out and stays a draft; the others are issued. If the hours could not be checked, or change while the question is open, the affected drafts are left out and named afterwards.
 
-An API client reads the differences of up to 50 invoices with `GET /invoices/bulk-time-changes?ids=…` and sends the answers as `timeChanges` with `POST /invoices/bulk-issue`. Drafts with differing hours and no answer are not issued; `leftOutForHours` names them.
+An API client reads the differences of up to 50 invoices with `GET /invoices/bulk-time-changes?ids=…` and sends the answers as `timeChanges` with `POST /invoices/bulk-issue`. Drafts with differing hours and no answer are not issued; `leftOutForHours` names them. `hoursTakenNotIssued` names drafts that took the timesheet hours over but could not be issued for another reason.
 
 When you upgrade to v0.123.0, time-entry lines already on draft invoices are treated as hand-edited, so a refresh never overwrites a description that existed before the upgrade.
 
@@ -193,7 +193,7 @@ Select invoices using the checkboxes in the invoice list to reveal a bulk action
 
 | Action | Permission required | Notes |
 |--------|---------------------|-------|
-| **Issue** | Invoice send | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |
+| **Issue** | Invoice send; also Invoice write to use the timesheet hours | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |
 | **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |
 | **Delete drafts** | Invoice write | Deletes all selected draft invoices |
 

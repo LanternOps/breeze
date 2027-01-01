@@ -2553,7 +2553,9 @@
         "leftOut_one": "{{count}} draft is left out and not issued.",
         "leftOut_other": "{{count}} drafts are left out and not issued.",
         "notChecked": "Could not check whether time entries changed since these drafts were created. You can issue now: drafts with corrected hours are left out and named afterwards.",
-        "changedWhileIssuing": "The hours changed while these invoices were being issued. They bill the hours from before the change: {{names}}"
+        "changedWhileIssuing": "The hours changed while these invoices were being issued. They bill the hours from before the change: {{names}}",
+        "takenNotIssued": "These drafts now bill the hours of the timesheet, but could not be issued: {{names}}",
+        "leftOutNamed": "Left out and not issued, because the hours were corrected: {{names}}"
       }
     },
     "bulkVoid": {
@@ -3203,7 +3205,7 @@
       "title": "Send the requests now?",
       "message_one": "{{count}} organization gets an email that asks for automatic payment:",
       "message_other": "{{count}} organizations get an email that asks for automatic payment:",
-      "linkEnds": "The link in the email sent earlier stops working."
+      "linkEnds": "Any link sent earlier stops working."
     },
     "selectFirst": "Select at least one organization."
   },

@@ -152,6 +152,7 @@ describe('hours corrected since the draft was made', () => {
     ['the timesheet says something else by now', [change(L1, { entryQuantity: '2.50' })]],
     ['the line of the draft was edited meanwhile', [change(L1, { lineQuantity: '3.00' })]],
     ['another line differs by now', [change(L1), change(L2)]],
+    ['the line no longer differs, so the draft may bill other hours than those that were kept', []],
   ])('leaves a draft out when %s', async (_what, now) => {
     changesOf({ [A]: now });
     for (const answer of [{ keep: [seen(L1)] }, { take: [seen(L1)] }]) {
@@ -169,6 +170,21 @@ describe('hours corrected since the draft was made', () => {
     expect(issueInvoice).not.toHaveBeenCalled();
   });
 
+  it('says so when the hours were taken over and the issue was then refused, and keeps the audit entry', async () => {
+    changesOf({ [A]: [change(L1)] });
+    vi.mocked(takeOverTimeHours).mockResolvedValue({ invoiceId: A, orgId: ORG, lines: [change(L1)] });
+    vi.mocked(issueInvoice).mockRejectedValue(new InvoiceServiceError('awaiting approval', 409, 'SOURCE_AWAITING_APPROVAL' as never));
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, take: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 0, skipped: 1, leftOutForHours: [], hoursTakenNotIssued: [A] });
+    expect(vi.mocked(writeRouteAudit).mock.calls.map(([, entry]) => entry.action)).toEqual(['invoice.time_lines.hours_taken_over']);
+  });
+
+  it('names an invoice issued with other hours than those that were kept', async () => {
+    changesOf({ [A]: [change(L1)] });
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 1, hoursChangedWhileIssuing: [A] });
+  });
+
   it('names an invoice whose hours were corrected in the moment it was issued', async () => {
     vi.mocked(issueInvoice).mockResolvedValue({ id: A, orgId: ORG, timeEntryChanges: [change(L1)] } as never);
     const { data } = await (await post('/bulk-issue', { ids: [A] })).json();
@@ -183,8 +199,8 @@ describe('hours corrected since the draft was made', () => {
     expect((await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [seen(L1)] }] })).status).toBe(200);
   });
 
-  it('refuses a line with two answers, and two answers for one draft', async () => {
-    for (const timeChanges of [[{ invoiceId: A, take: [seen(L1)], keep: [seen(L1)] }], [{ invoiceId: A, keep: [seen(L1)] }, { invoiceId: A, keep: [] }]]) {
+  it('refuses a line with two answers, two answers for one draft, and an answer for another invoice', async () => {
+    for (const timeChanges of [[{ invoiceId: A, take: [seen(L1)], keep: [seen(L1)] }], [{ invoiceId: A, keep: [seen(L1)] }, { invoiceId: A, keep: [] }], [{ invoiceId: B, keep: [seen(L1)] }]]) {
       expect((await post('/bulk-issue', { ids: [A], timeChanges })).status).toBe(400);
     }
   });

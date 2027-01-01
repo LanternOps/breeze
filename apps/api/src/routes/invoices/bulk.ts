@@ -48,12 +48,16 @@ const bulkIssueSchema = bulkInvoiceIdsSchema.extend({
       .refine(({ take, keep }) => new Set([...take, ...keep].map((l) => l.lineId)).size === take.length + keep.length, 'a line is named twice'),
   ).max(BULK_ID_LIMIT).default([])
     .refine((answers) => new Set(answers.map((a) => a.invoiceId)).size === answers.length, 'an invoice is named twice'),
-});
+}).refine(({ ids, timeChanges }) => timeChanges.every((a) => ids.includes(a.invoiceId)), { path: ['timeChanges'], message: 'an answer for an invoice that is not in ids' });
 type ShownLine = z.infer<typeof shownLines>[number];
 
-/** Is each of these differences one that was shown, with the same hours on both sides? */
-const allShown = (changes: readonly InvoiceTimeChange[], shown: readonly ShownLine[]): boolean => changes.every((change) =>
-  shown.some((line) => line.lineId === change.lineId
+/**
+ * Are the differences exactly the ones that were shown, with the same hours on
+ * both sides? One that is gone counts too: the draft may bill other hours now
+ * than those the person chose to keep.
+ */
+const sameAsShown = (changes: readonly InvoiceTimeChange[], shown: readonly ShownLine[]): boolean =>
+  changes.length === shown.length && changes.every((change) => shown.some((line) => line.lineId === change.lineId
     && Number(line.lineQuantity) === Number(change.lineQuantity) && Number(line.entryQuantity) === Number(change.entryQuantity)));
 
 // Before the ticked drafts are issued (#15335): those whose time entries were
@@ -87,31 +91,42 @@ invoiceBulkRoutes.post('/bulk-issue', scopes, sendPerm, zValidator('json', bulkI
       throw new HTTPException(403, { message: 'Insufficient permissions' });
     }
     const answers = new Map(timeChanges.map((a) => [a.invoiceId, a]));
-    const leftOutForHours: string[] = [];
+    const leftOutForHours = new Set<string>();
+    const hoursTaken = new Set<string>();
+    const issuedIds = new Set<string>();
     const hoursChangedWhileIssuing: string[] = [];
     const issueOne = async (id: string) => {
       const { take, keep } = answers.get(id) ?? { take: [], keep: [] };
-      if (!allShown(await getInvoiceTimeChanges(id, actor), [...take, ...keep])) {
+      if (!sameAsShown(await getInvoiceTimeChanges(id, actor), [...take, ...keep])) {
         throw new InvoiceServiceError('The hours of a time entry were corrected since this draft was made.', 409, 'TIME_ENTRY_CHANGED');
       }
       if (take.length > 0) {
         // In a transaction of its own, committed before the issue: issueInvoice locks
-        // the same rows on another connection.
-        const taken = await runOutsideDbContext(() => withDbAccessContext(ctx, () => takeOverTimeHours(id, take, actor)));
-        writeRouteAudit(c, {
-          orgId: taken.orgId, action: 'invoice.time_lines.hours_taken_over', resourceType: 'invoice', resourceId: taken.invoiceId,
-          details: { bulk: true, lines: taken.lines.map(({ lineId, timeEntryId, lineQuantity, entryQuantity }) => ({ lineId, timeEntryId, from: lineQuantity, to: entryQuantity })) },
-        });
+        // the same rows on another connection. The audit entry belongs to that
+        // transaction, so it stands also when the issue is then refused.
+        await runOutsideDbContext(() => withDbAccessContext(ctx, async () => {
+          const taken = await takeOverTimeHours(id, take, actor);
+          writeRouteAudit(c, {
+            orgId: taken.orgId, action: 'invoice.time_lines.hours_taken_over', resourceType: 'invoice', resourceId: taken.invoiceId,
+            details: { bulk: true, lines: taken.lines.map(({ lineId, timeEntryId, lineQuantity, entryQuantity }) => ({ lineId, timeEntryId, from: lineQuantity, to: entryQuantity })) },
+          });
+        }));
+        hoursTaken.add(id);
       }
       const issued = await issueInvoice(id, actor);
-      if (!allShown(issued.timeEntryChanges ?? [], keep)) hoursChangedWhileIssuing.push(id);
+      issuedIds.add(id);
+      if (!sameAsShown(issued.timeEntryChanges ?? [], keep)) hoursChangedWhileIssuing.push(id);
       return issued;
     };
     const result = await runBulkIsolated(ctx, ids, (id) => issueOne(id).catch((err: unknown) => {
-      if (err instanceof InvoiceServiceError && err.code === 'TIME_ENTRY_CHANGED') leftOutForHours.push(id);
+      if (err instanceof InvoiceServiceError && err.code === 'TIME_ENTRY_CHANGED') leftOutForHours.add(id);
       throw err;
     }), async (_id, issued) => auditBillingDocument(c, 'invoice', 'issue', issued, { bulk: true }));
-    return c.json({ data: { ...result, leftOutForHours, hoursChangedWhileIssuing } });
+    return c.json({ data: {
+      ...result, leftOutForHours: [...leftOutForHours], hoursChangedWhileIssuing,
+      // These drafts bill other hours now, and are still drafts.
+      hoursTakenNotIssued: [...hoursTaken].filter((id) => !issuedIds.has(id)),
+    } });
   } catch (err) { return handleServiceError(c, err); }
 });
 
