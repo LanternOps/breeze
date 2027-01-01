@@ -14,7 +14,7 @@ vi.mock('../shared/Toast', () => ({ showToast: toast }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: h.canManagePartnerWide } }), { getState: () => ({ user: null }), subscribe: () => () => {} }),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: h.canManagePartnerWide, permissions: [{ resource: 'devices', action: 'execute' }] } }), { getState: () => ({ user: null }), subscribe: () => () => {} }),
 }));
 
 import HeldVersionsTab from './HeldVersionsTab';

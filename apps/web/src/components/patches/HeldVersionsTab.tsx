@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShieldOff } from 'lucide-react';
 import { runAction, ActionError } from '@/lib/runAction';
+import { usePermissions } from '@/lib/permissions';
 import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -18,15 +19,17 @@ export const HELD_VERSIONS_LIST_HASH_PREFIX = 'held';
 
 /**
  * The Held versions tab (#14129, spec §8.6): the versions this partner will not install,
- * with Release per row and Hold a version for the users who may manage partner-wide state.
+ * with Release per row and Hold a version for the users who may write a hold.
  * Hold and Release need a session signed in with two-factor authentication; the server
  * refuses otherwise and the toast says so.
  */
 export default function HeldVersionsTab() {
   const { t } = useTranslation('patches');
-  // Same answer the server gives for writing a hold (/users/me `canManagePartnerWide`).
-  // Absent (not loaded yet) shows the controls; the server still refuses a caller without access.
-  const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  // What `POST /patches/held-versions` asks for: to run actions on devices, and the partner-wide right
+  // (/users/me `canManagePartnerWide`; a session from before that field counts as having it).
+  const { can } = usePermissions();
+  const partnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManage = partnerWide && can('devices', 'execute');
   const [rows, setRows] = useState<HeldVersion[] | null>(null);
   const [failure, setFailure] = useState<LoadError | null>(null);
   const [busy, setBusy] = useState(false);

@@ -182,13 +182,24 @@ describe('the list of held versions', () => {
     expect(within(screen.getByTestId('held-versions-table-row-h1')).getAllByText(/^Only for Contoso/)).toHaveLength(1);
   });
 
-  it('a person who may not manage them gets the rows and no action', async () => {
-    useAuthStore.setState({ user: { id: 'u1', canManagePartnerWide: false, permissions: [{ resource: '*', action: '*' }] } as never });
+  it.each([
+    ['manage partner-wide state', { canManagePartnerWide: false, permissions: [{ resource: '*', action: '*' }] }],
+    ['run anything on devices', { canManagePartnerWide: true, permissions: [{ resource: 'devices', action: 'read' }] }],
+  ])('a person who may not %s gets the rows and no action', async (_right, user) => {
+    useAuthStore.setState({ user: { id: 'u1', ...user } as never });
     render(<HeldVersionsTab />);
     await waitFor(() => expect(rows()).toHaveLength(3));
     expect(screen.queryByRole('button', { name: /^Release/ })).toBeNull();
     expect(menuOf('h1')).toBeUndefined();
     expect(screen.queryByTestId('held-versions-hold-button')).toBeNull();
+  });
+
+  it('a person with exactly the two rights that a hold needs gets its actions', async () => {
+    useAuthStore.setState({ user: { id: 'u1', canManagePartnerWide: true, permissions: [{ resource: 'devices', action: 'execute' }] } as never });
+    render(<HeldVersionsTab />);
+    await releaseButton('Zoom.Zoom 6.4');
+    expect(menuOf('h1')).toBeDefined();
+    expect(screen.getByTestId('held-versions-hold-button')).toBeEnabled();
   });
 
   it('a link with a search opens the page with it, and the address keeps it', async () => {
