@@ -10,7 +10,9 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import FindingsTab from './FindingsTab';
+import ScanDrawer from './ScanDrawer';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 const HOUR = 3_600_000;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
@@ -164,5 +166,20 @@ describe('asking again', () => {
     await screen.findByText('connection lost');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(row('f1')).toHaveTextContent('waiting for the device'));
+  });
+});
+
+describe('the state of a removal in the drawer of a scan', () => {
+  it('says the same under a finding there as on the findings tab', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [] } as never);
+    const found = [finding('f1', queued('secure_delete', 3)), finding('f2', ended('encrypt', 'failed')), finding('f3')];
+    fetchMock.mockImplementation(async (url) => (url.startsWith('/sensitive-data/scans/')
+      ? json({ data: { id: 'scan-1', orgId: 'o1', deviceId: 'dev-1', deviceName: 'pc', policyId: null, status: 'completed', startedAt: ago(5), completedAt: ago(4), createdAt: ago(5), summary: { findings: { total: 3 } } } })
+      : json({ data: found, pagination: { page: 1, limit: 10, total: 3, totalPages: 1 } })));
+    render(<ScanDrawer scanId="scan-1" onClose={vi.fn()} />);
+    const item = async (id: string) => (await screen.findByText(`/tmp/${id}.txt`)).closest('li')!;
+    expect(within(await item('f1')).getByText('Secure deletion: requested 3 hours ago, waiting for the device')).toBeInTheDocument();
+    expect(within(await item('f2')).getByTestId('sensitive-removal-f2')).toHaveTextContent(/^Encryption: failed/);
+    expect(within(await item('f3')).queryByTestId('sensitive-removal-f3')).toBeNull();
   });
 });
