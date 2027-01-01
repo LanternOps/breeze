@@ -7,6 +7,7 @@ const authState = vi.hoisted(() => ({
 }));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: (selector: (s: typeof authState) => unknown) => selector(authState),
 }));
 const showToast = vi.hoisted(() => vi.fn());

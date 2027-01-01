@@ -318,7 +318,6 @@
     "notReported": "Not reported",
     "detailsNotListed": "This device is not on the page of the list that this link opens.",
     "openDevice": "Open the device",
-    "securityReport": "Security report received",
     "totalsFailed": "The totals could not be loaded."
   },
   "securityEdrPage": {
@@ -491,10 +490,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Coverage",
-    "disabled": "Disabled",
     "unknown": "Unknown",
-    "unknownFilterChip": "Firewall is Unknown",
-    "enabled": "Enabled",
     "firewall": "Firewall",
     "firewallStatus": "Firewall Status",
     "linux": "Linux",
@@ -556,8 +552,7 @@
     "totalDevices": "Total Devices",
     "windows": "Windows",
     "details": "Details",
-    "unknown": "Unknown",
-    "unknownFilterChip": "Compliance is Unknown"
+    "unknown": "Unknown"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Could not update the recommendation.",

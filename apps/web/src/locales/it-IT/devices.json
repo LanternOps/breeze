@@ -6005,7 +6005,8 @@
       "network": "Impossibile caricare l’elenco dei dispositivi. Controlla la connessione e riprova."
     },
     "columns": {
-      "organizationHidden": "Nascosta perché è selezionata una sola organizzazione"
+      "organizationHidden": "Nascosta perché è selezionata una sola organizzazione",
+      "factsLimit": "Questo elenco carica già il massimo di dati aggiuntivi possibile."
     },
     "classes": {
       "sortNotForClass": "Questa colonna non può essere ordinata mentre è mostrata questa classe di dispositivo."

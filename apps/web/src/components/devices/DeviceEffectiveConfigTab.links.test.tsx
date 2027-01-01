@@ -123,7 +123,7 @@ describe('DeviceEffectiveConfigTab, where a policy is assigned', () => {
     serve(body);
     show();
     expect(within(await card('Patches')).getByRole('link', { name: 'Customer One' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(await within(await card('Warranty')).findByRole('link', { name: 'Headquarters' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(await within(await card('Warranty')).findByRole('link', { name: 'Headquarters' })).toHaveAttribute('href', '/sites/site-1');
     const group = await within(await card('Breeze Assist')).findByRole('link', { name: 'Front desk' });
     expect(groupOf(group)).toBe('grp-1');
     expect(group.getAttribute('href')).toContain('orgId=org-1');
@@ -133,7 +133,7 @@ describe('DeviceEffectiveConfigTab, where a policy is assigned', () => {
     serve(body);
     show();
     const table = within(await screen.findByRole('table'));
-    expect(await table.findByRole('link', { name: 'Headquarters' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(await table.findByRole('link', { name: 'Headquarters' })).toHaveAttribute('href', '/sites/site-1');
     expect(groupOf(await table.findByRole('link', { name: 'Front desk' }))).toBe('grp-1');
     expect(table.getByRole('link', { name: 'Customer One' })).toHaveAttribute('href', '/organizations/org-1');
     // All organizations is no record of its own: the row links its policy and the one that replaced it.

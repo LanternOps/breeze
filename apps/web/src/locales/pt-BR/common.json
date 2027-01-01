@@ -623,6 +623,8 @@
       "isNotEmpty": "não está vazio",
       "isNull": "é nulo",
       "isNotNull": "não é nulo",
+      "isUnknown": "é desconhecido",
+      "isKnown": "é conhecido",
       "before": "antes de",
       "after": "depois de",
       "between": "entre",

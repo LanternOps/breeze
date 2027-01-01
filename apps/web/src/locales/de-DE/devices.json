@@ -6005,7 +6005,8 @@
       "network": "Die Geräteliste konnte nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
     },
     "columns": {
-      "organizationHidden": "Ausgeblendet, weil eine Organisation ausgewählt ist"
+      "organizationHidden": "Ausgeblendet, weil eine Organisation ausgewählt ist",
+      "factsLimit": "Diese Liste lädt bereits so viele zusätzliche Daten wie möglich."
     },
     "classes": {
       "sortNotForClass": "Nach dieser Spalte kann nicht sortiert werden, solange diese Geräteklasse angezeigt wird."

@@ -106,7 +106,7 @@ describe('what a network asset shows above its tabs', () => {
     for (const text of ['10.0.0.2', 'aa:bb:cc:dd:ee:ff', 'Cisco', 'Cisco Systems']) expect(page).toHaveTextContent(text);
     expect(screen.getByTestId('network-asset-type')).toHaveTextContent('Switch');
     expect(screen.getByTestId('network-device-status')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'HQ' })[0]).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(screen.getAllByRole('link', { name: 'HQ' })[0]).toHaveAttribute('href', '/sites/site-1');
     expect(screen.getByRole('link', { name: 'Devices & Assets' })).toHaveAttribute('href', '/devices#class=network');
     expect(screen.queryByTestId('network-detail-approval-badge')).toBeNull();
   });

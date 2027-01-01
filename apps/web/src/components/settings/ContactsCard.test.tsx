@@ -690,7 +690,7 @@ describe('ContactsCard — every site, and links', () => {
     expect(ada.querySelector('a[href="mailto:ada@acme.test"]')).not.toBeNull();
     expect(ada.querySelector('a[href="tel:555-0100"]')).not.toBeNull();
     expect(screen.getByTestId('org-contacts-row-c-grace').querySelector('a[href="tel:555-0199"]')).not.toBeNull();
-    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toHaveAttribute('href', `/settings/sites/${SITE_HQ}`));
+    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toHaveAttribute('href', `/sites/${SITE_HQ}`));
     expect(screen.getByTestId('org-contacts-row-c-alan').querySelector('a[href^="mailto:"]')).toBeNull();
   });
 

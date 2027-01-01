@@ -60,9 +60,9 @@ describe('SiteOverviewTab', () => {
     render(<SiteOverviewTab site={site} />);
     expect(screen.getByTestId('record-jump-off-devices')).toHaveAttribute(
       'href',
-      expect.stringContaining(`/settings/sites/${SITE_ID}#devices&devices.filters=`),
+      expect.stringContaining(`/sites/${SITE_ID}#devices&devices.filters=`),
     );
-    expect(screen.getByTestId('record-jump-off-policies')).toHaveAttribute('href', `/settings/sites/${SITE_ID}#policies`);
+    expect(screen.getByTestId('record-jump-off-policies')).toHaveAttribute('href', `/sites/${SITE_ID}#policies`);
     const tickets = screen.getByTestId('record-jump-off-tickets');
     expect(tickets).toHaveAttribute('href', `/organizations/${ORG_ID}#tickets`);
     expect(tickets).toHaveTextContent('Tickets for Acme Corp');

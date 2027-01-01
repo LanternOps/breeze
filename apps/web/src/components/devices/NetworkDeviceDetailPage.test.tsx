@@ -949,7 +949,7 @@ describe('NetworkDeviceDetailPage', () => {
       );
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
-      expect(header().getByRole('link', { name: 'HQ Office' })).toHaveAttribute('href', '/settings/sites/site-7');
+      expect(header().getByRole('link', { name: 'HQ Office' })).toHaveAttribute('href', '/sites/site-7');
     });
 
     it('omits the site when the asset endpoint returns no site name', async () => {

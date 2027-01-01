@@ -1,10 +1,14 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ERROR_CODES,
   SOFTWARE_TITLE_BULK_MAX,
+  titleKeyIdentity,
   type BulkItemsResult,
+  type SoftwareApproveFacts,
   type SoftwareTitleApproval,
   type SoftwareTitleApprovalCounts,
+  type SoftwareTitleApproveSkipCode,
   type SoftwareTitleBulkCode,
   type SoftwareTitleCoveringRule,
   type SoftwareTitleStillCovered,
@@ -22,7 +26,7 @@ import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SettledRows } from '../../shared/list/useListSelection';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY, wouldNotApplyMessage } from '../softwarePolicyCompetitors';
 import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, softwarePolicyDisplayName } from '../softwarePolicyName';
-import { noteDefaultListWrite, type DefaultListWriteNotes } from './defaultListNotes';
+import { movedOrganizationLine, noteDefaultListWrite, showApproveAnswer, type DefaultListWriteNotes, type WrittenIn } from './defaultListNotes';
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
 import { useSiteLimited } from './useSiteLimited';
@@ -32,17 +36,18 @@ import { titleKeyFromRowId, titleRowId, type SoftwareTitleKey, type SoftwareTitl
 type ListWrite = 'approve' | 'deny' | 'clear';
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
 
-interface ListWriteResult extends DefaultListWriteNotes {
+interface ListWriteResult extends DefaultListWriteNotes, SoftwareApproveFacts {
   /** Clear and Approve: the queued automatic uninstalls it cancelled (#14794). */
   uninstallsCancelled?: number;
 }
 
 /** `POST /software-inventory/bulk`: the per-title outcomes plus the row action's notes. */
-type BulkWriteResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode> &
+type BulkWriteCode = SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode;
+type BulkWriteResult = BulkItemsResult<SoftwareTitleKey, BulkWriteCode> &
   ListWriteResult & {
     /** Approve: the titles now allowed, and the ones only taken off the Default Blocklist (#14797). */
     approval?: SoftwareTitleApprovalCounts;
-    /** Approve: the titles other rules of the Default Blocklist still cover. */
+    /** Approve: the titles other rules of the default lists still deny. */
     stillCovered?: SoftwareTitleStillCovered[];
   };
 
@@ -54,26 +59,32 @@ function failedText(action: ListWrite, t: Translate): string {
   return t('software.softwareInventory.failedToClearStatus');
 }
 
-/** Approve and Deny put the title on a list; Clear has nothing to note. */
+/** Approve says it in its one toast, and Clear has nothing to note. */
 function noteListWrite(action: ListWrite, result: ListWriteResult | undefined): void {
-  if (action !== 'clear') noteDefaultListWrite(action === 'approve' ? DEFAULT_ALLOWLIST : DEFAULT_BLOCKLIST, result);
+  if (action === 'deny') noteDefaultListWrite(DEFAULT_BLOCKLIST, result);
 }
 
-const friendly = (code: string, _message: string, body?: unknown) =>
-  code === SOFTWARE_POLICY_WOULD_NOT_APPLY ? wouldNotApplyMessage(body) : undefined;
-
-/** The rules as the toast names them, each once: `Zoom*, Zoom (Zoom Inc)`. */
-function ruleNames(rules: SoftwareTitleCoveringRule[]): string {
-  return [...new Set(rules.map((rule) => (rule.vendor ? `${rule.name} (${rule.vendor})` : rule.name)))].join(', ');
+/** An Approve that only a switched-off list could take; undefined when the answer does not name it. */
+function listOffMessage(body: unknown, t: Translate): string | undefined {
+  const lists = (body as { lists?: unknown } | null | undefined)?.lists;
+  if (!Array.isArray(lists) || lists.length === 0) return undefined;
+  return t('software.softwareInventory.approved.listOff', { lists: lists.map((name) => `"${softwarePolicyDisplayName(String(name))}"`).join(', ') });
 }
 
-/** The rules that uninstall the title now, and the ones that only mark it as blocked, each with its message. */
-function coverMessages(rules: SoftwareTitleCoveringRule[]): Array<['stillCovered' | 'stillBlocked', SoftwareTitleCoveringRule[]]> {
-  return [
-    ['stillCovered', rules.filter((rule) => rule.removes)],
-    ['stillBlocked', rules.filter((rule) => !rule.removes)],
-  ];
-}
+/** The refusals with words of their own here; any other shows the text of its code. */
+const friendlyFor = (action: ListWrite, orgId: string, t: Translate) => (code: string, _message: string, body?: unknown) => {
+  if (code === SOFTWARE_POLICY_WOULD_NOT_APPLY) return wouldNotApplyMessage(body);
+  if (action !== 'approve') return undefined;
+  let text: string | undefined;
+  // An Approve that no list can hold: only an organization without a Default Allowlist gets this code.
+  if (code === ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE) {
+    // It says to create a list with this name, and the server finds the list by the stored one.
+    text = t('software.softwareInventory.noDefaultAllowlist', { policy: DEFAULT_ALLOWLIST });
+  } else if (code === ('SOFTWARE_DEFAULT_LIST_OFF' satisfies SoftwareTitleApproveSkipCode)) {
+    text = listOffMessage(body, t);
+  }
+  return text && [text, ...movedOrganizationLine(orgId)].join(' ');
+};
 
 /** #14794: the toast detail for the automatic uninstalls a Clear or an Approve cancelled, or null when it cancelled none. */
 function cancelledDetail(result: ListWriteResult | undefined, t: Translate): string | null {
@@ -81,16 +92,31 @@ function cancelledDetail(result: ListWriteResult | undefined, t: Translate): str
   return cancelled > 0 ? t('software.titleRemoval.cancelled', { formatted: formatNumber(cancelled) }) : null;
 }
 
+/** What the title's status line last counted as queued; 0 when it was not read. */
+const queuedOn = ({ orgId, siteId }: WrittenIn) => (title: SoftwareTitleKey): number =>
+  knownTitleRemovalSummary(orgId, title, siteId)?.counts?.queued ?? 0;
+
+/** The write landed: a fault while describing it must not read as a failed write. */
+function describeSaved(action: ListWrite, t: Translate, describe: () => void): void {
+  try {
+    describe();
+  } catch (err) {
+    console.error(`[software] the "${action}" result could not be shown`, err);
+    showToast({ type: 'success', message: t('software.softwareInventory.bulk.savedNoSummary') });
+  }
+}
+
 /**
  * One title, written in `orgId` whatever the switcher shows by then: Approve /
  * Deny add it to the organization's Default Allowlist / Blocklist; Clear takes
- * it off both. #9635: the API refuses Approve and Deny
+ * it off both. #9635: the API refuses a Deny
  * (409 SOFTWARE_POLICY_WOULD_NOT_APPLY) when that list would govern no device
  * because another software policy wins them; runAction toasts the refusal,
- * naming the winner. Except (#14797): an Approve still takes a denied title
- * off the Default Blocklist, and the toast says that is all it did.
+ * naming the winner. An Approve without an active Default Allowlist still takes
+ * a denied title off the Default Blocklist, and the toast says why that is all.
  */
-async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, orgId: string, t: Translate) {
+async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, where: WrittenIn, t: Translate) {
+  const { orgId } = where;
   const result = await runAction<ListWriteResult & { approval?: SoftwareTitleApproval; stillCoveredBy?: SoftwareTitleCoveringRule[] }>({
     request: () =>
       fetchWithAuth(`/software-inventory/${action}`, {
@@ -100,44 +126,73 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, orgI
       }),
     errorFallback: failedText(action, t),
     // The success is toasted below: its words depend on the answer.
-    friendly,
+    friendly: friendlyFor(action, orgId, t),
   });
+  const stillDenied = (result?.stillCoveredBy ?? []).length > 0;
+  const required = action === 'approve' && result?.approval !== 'taken_off_blocklist' && !stillDenied && (result?.alreadyRequired ?? 0) > 0;
   const message =
     action === 'approve'
       ? result?.approval === 'taken_off_blocklist'
         ? t('software.softwareInventory.takenOffBlocklist', { name: title.name })
-        : t('software.softwareInventory.addedToAllowlist', { name: title.name })
+        : stillDenied
+          ? t('software.softwareInventory.approved.recorded', { name: title.name })
+          : required
+            ? t('software.softwareInventory.approved.required', { name: title.name })
+            : t('software.softwareInventory.addedToAllowlist', { name: title.name })
       : action === 'deny'
         ? t('software.softwareInventory.addedToBlocklist', { name: title.name })
         : t('software.softwareInventory.statusCleared', { name: title.name });
   const detail = cancelledDetail(result, t);
-  showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
-  noteListWrite(action, result);
-  const covering = result?.stillCoveredBy ?? [];
-  for (const [key, rules] of coverMessages(covering)) {
-    if (rules.length === 0) continue;
-    showToast({ type: 'warning', message: t(/* i18n-dynamic */ `software.softwareInventory.${key}`, { name: title.name, rules: ruleNames(rules) }) });
+  if (action === 'approve') {
+    const details = detail ? [detail] : [];
+    describeSaved(action, t, () =>
+      showApproveAnswer({ type: 'success', message, details }, [title], {
+        ...result,
+        // Said in `message`.
+        ...(required ? { alreadyRequired: 0 } : {}),
+        covered: [result?.stillCoveredBy ?? []],
+        answered: [title],
+        queuedOn: queuedOn(where),
+      }, where));
+  } else {
+    showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
   }
+  noteListWrite(action, result);
+}
+
+/** The titles the server recorded an answer for, or undefined when `results` does not tell for every title. */
+function answeredTitles(titles: SoftwareTitleKey[], results: BulkWriteResult['results']): SoftwareTitleKey[] | undefined {
+  // The server's own idea of one title: it trims the names and answers two spellings once.
+  const outcomes = new Map(results.flatMap(({ id, outcome }) => (id ? [[titleKeyIdentity(id), outcome] as const] : [])));
+  if (!titles.every((title) => outcomes.has(titleKeyIdentity(title)))) return undefined;
+  return titles.filter((title) => outcomes.get(titleKeyIdentity(title)) !== 'skipped');
 }
 
 /** The bulk answer as one toast: counts, each skip reason, and the titles another policy still governs. */
-function showBulkWriteResult(action: ListWrite, result: BulkWriteResult, t: Translate): void {
-  const labels: Record<SoftwareTitleBulkCode, string> = {
+function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], result: BulkWriteResult, where: WrittenIn, t: Translate): void {
+  const labels: Record<BulkWriteCode, string> = {
     NOT_FOUND: t('software.softwareInventory.bulk.codeNotFound'),
     GOVERNED_BY_OTHER_POLICY: t('software.softwareInventory.bulk.codeGovernedByOtherPolicy'),
     MOVED_FROM_OTHER_LIST: t('software.softwareInventory.bulk.codeMovedFromOtherList'),
     TAKEN_OFF_BLOCKLIST: t('software.softwareInventory.bulk.codeTakenOffBlocklist'),
     ALLOWLIST_WOULD_NOT_APPLY: t('software.softwareInventory.bulk.codeAllowlistWouldNotApply'),
+    SOFTWARE_ANSWER_NOT_STORABLE: t('software.softwareInventory.approved.codeNoList', { policy: DEFAULT_ALLOWLIST }),
+    SOFTWARE_DEFAULT_LIST_OFF: t('software.softwareInventory.approved.codeListOff'),
   };
-  const { type, message, details } = bulkResultMessage(result, labels);
+  const { type, message, details: counts } = bulkResultMessage(result, labels);
+  const details = action === 'approve' ? [] : counts;
   // These codes ride on titles that changed or were already set: they are
   // not skips, so the shared message does not list them.
   const results = Array.isArray(result.results) ? result.results : [];
   const changedWith = (code: SoftwareTitleBulkCode) =>
     results.filter((r) => r.code === code && (r.outcome === 'succeeded' || r.outcome === 'unchanged')).length;
+  const covered = (result.stillCovered ?? []).map((title) => title.rules);
   const { allowed = 0, takenOffBlocklist = 0 } = result.approval ?? {};
   if (allowed > 0) {
-    details.push(t('software.softwareInventory.bulk.allowedDetail', { formatted: formatNumber(allowed) }));
+    // With a title that a rule still denies among them, they are not all allowed.
+    details.push(covered.some((rules) => rules.length > 0)
+      ? t('software.softwareInventory.approved.recordedMany', { count: allowed, formatted: formatNumber(allowed) })
+      : t('software.softwareInventory.bulk.allowedDetail', { formatted: formatNumber(allowed) }));
   }
   if (takenOffBlocklist > 0) {
     details.push(t('software.softwareInventory.bulk.takenOffBlocklistDetail', { formatted: formatNumber(takenOffBlocklist) }));
@@ -157,11 +212,20 @@ function showBulkWriteResult(action: ListWrite, result: BulkWriteResult, t: Tran
       }),
     );
   }
+  if (action === 'approve') {
+    const listMissing = [labels.SOFTWARE_ANSWER_NOT_STORABLE, labels.SOFTWARE_DEFAULT_LIST_OFF];
+    const isNotSaved = (line: string) => listMissing.some((label) => line.includes(label));
+    const notSaved = counts.filter(isNotSaved);
+    const lead = counts.filter((line) => !isNotSaved(line));
+    showApproveAnswer({ type, message, notSaved, lead, details }, titles, { ...result, covered, answered: answeredTitles(titles, results), queuedOn: queuedOn(where) }, where);
+    return;
+  }
   showToast(details.length > 0 ? { type, message, detail: details.join(' · ') } : { type, message });
 }
 
 /** Many titles in one request, written in `orgId` whatever the switcher shows by then. */
-async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[], orgId: string, t: Translate) {
+async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[], where: WrittenIn, t: Translate) {
+  const { orgId } = where;
   const result = await runAction<BulkWriteResult>({
     request: () =>
       fetchWithAuth('/software-inventory/bulk', {
@@ -171,37 +235,22 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
         orgIdOverride: orgId,
       }),
     errorFallback: failedText(action, t),
-    friendly,
+    friendly: friendlyFor(action, orgId, t),
   });
-  // The write landed: a fault while describing it must not read as a failed write.
-  try {
-    showBulkWriteResult(action, result, t);
+  describeSaved(action, t, () => {
+    showBulkWriteResult(action, titles, result, where, t);
     noteListWrite(action, result);
-    const covered = result.stillCovered ?? [];
-    for (const [key, rules] of coverMessages(covered.flatMap((title) => title.rules))) {
-      if (rules.length === 0) continue;
-      const titles = covered.filter((title) => title.rules.some((rule) => rules.includes(rule))).length;
-      showToast({
-        type: 'warning',
-        message: t(/* i18n-dynamic */ `software.softwareInventory.bulk.${key}`, { formatted: formatNumber(titles), rules: ruleNames(rules) }),
-      });
-    }
-  } catch (err) {
-    console.error(`[software] the "${action}" bulk result could not be shown`, err);
-    showToast({ type: 'success', message: t('software.softwareInventory.bulk.savedNoSummary') });
-  }
+  });
   return notRefused(titles, result);
 }
 
 /** The titles of a bulk change that now are as asked, changed or already so; the others were refused. */
 function notRefused(titles: SoftwareTitleKey[], result: BulkWriteResult): SoftwareTitleKey[] {
-  // The server compares a name and a publisher without their case.
-  const identity = (title: SoftwareTitleKey) => titleRowId(title).toLowerCase();
   const results = Array.isArray(result?.results) ? result.results : [];
   const refused = new Set(
-    results.filter((r) => r.outcome === 'skipped' || r.outcome === 'failed').map((r) => identity(r.id)),
+    results.flatMap(({ id, outcome }) => (id && (outcome === 'skipped' || outcome === 'failed') ? [titleKeyIdentity(id)] : [])),
   );
-  return titles.filter((title) => !refused.has(identity(title)));
+  return titles.filter((title) => !refused.has(titleKeyIdentity(title)));
 }
 
 /** Toasts a failure runAction has not already toasted. */
@@ -307,15 +356,16 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
       if (titles.length === 0) return null;
       try {
         if (!target) throw new Error(t('software.softwareInventory.chooseOrganizationToChange'));
-        if (titles.length > 1) return await writeDefaultListBulk(action, titles, target, t);
-        await writeDefaultList(action, titles[0]!, target, t);
+        const where = { orgId: target, siteId };
+        if (titles.length > 1) return await writeDefaultListBulk(action, titles, where, t);
+        await writeDefaultList(action, titles[0]!, where, t);
       } catch (err) {
         toastUnlessToasted(err, failedText(action, t));
         return null;
       }
       return titles;
     },
-    [t],
+    [t, siteId],
   );
 
   const resolveMatching = useCallback(
@@ -415,12 +465,12 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
 
   const confirm = async () => {
     if (!pending) return;
-    const { action, orgId: target, query, resolution } = pending;
+    const { action, orgId: target, siteId: site, query, resolution } = pending;
     if (resolution.overCap || resolution.eligibleIds.length === 0) return;
     setSubmitting(true);
     let done: SoftwareTitleKey[];
     try {
-      done = await writeDefaultListBulk(action, resolution.eligibleIds, target, t);
+      done = await writeDefaultListBulk(action, resolution.eligibleIds, { orgId: target, siteId: site }, t);
     } catch (err) {
       toastUnlessToasted(err, failedText(action, t));
       setSubmitting(false);

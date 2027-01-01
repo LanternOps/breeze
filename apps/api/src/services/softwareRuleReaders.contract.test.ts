@@ -45,10 +45,11 @@ const READERS: Record<string, Reader> = {
   'apps/api/src/services/configPolicyAutomaticSoftwareChange.ts': one('it hands all rules to softwarePolicyRemovalArming, which reads every list'),
 
   // The inventory
-  'apps/api/src/services/softwareInventoryDefaultLists.ts': one('Approve, Deny and Clear write software and keep the other lists as they are', 'A7'),
-  'apps/api/src/services/softwareInventoryReads.ts': one('the status of a title on the page', 'A7'),
-  'apps/api/src/services/softwareInventoryTargets.ts': one('whether an action is already applied', 'A7'),
-  'apps/api/src/services/softwareRemoval/refusals.ts': one('the skip of an approved or managed title', 'A7'),
+  'apps/api/src/services/softwareInventoryDefaultLists.ts': ALL,
+  'apps/api/src/services/softwareListTakeover.ts': one('it counts the rules that come into force, which are those of the list that denies, by mode'),
+  'apps/api/src/services/softwareInventoryReads.ts': ALL,
+  'apps/api/src/services/softwareInventoryTargets.ts': ALL,
+  'apps/api/src/services/softwareRemoval/refusals.ts': ALL,
   'apps/api/src/services/softwareRemoval/summary.ts': one('"keep removing" is a flag on a blocklist rule', 'A11'),
   'apps/api/src/services/softwareKeepRemoving.ts': one('"keep removing" is a flag on a blocklist rule', 'A11'),
 
@@ -63,6 +64,7 @@ const READERS: Record<string, Reader> = {
   'apps/api/src/services/securityAgents/managedRuleApplicability.ts': one('a managed policy holds only required rules'),
   'apps/api/src/services/securityAgents/coverageRead.ts': one('a managed policy holds only required rules'),
   'apps/api/src/services/securityAgents/coverageReconcileRun.ts': one('a managed policy holds only required rules'),
+  'apps/api/src/services/softwareManagedTitles.ts': one('a managed policy holds only required rules'),
 
   // The policy page. A save without the lists keeps them.
   'apps/web/src/components/software/ComplianceDashboard.tsx': one('the form edits software and does not send the lists it does not show', 'W1'),
