@@ -3451,6 +3451,7 @@
       "pageSelected_one": "A linha ({{formatted}}) desta página está selecionada.",
       "pageSelected_other": "Todas as {{formatted}} linhas desta página estão selecionadas.",
       "clear": "Limpar seleção",
+      "notShown": "Selecionados, não exibidos aqui: {{formatted}}",
       "announceSelected": "{{formatted}} selecionadas",
       "announceSelected_one": "{{formatted}} selecionada",
       "announceSelected_other": "{{formatted}} selecionadas",

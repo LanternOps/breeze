@@ -129,3 +129,78 @@ describe('a list that is not in the address (inAddress={false})', () => {
     expect(names()[0]).toBe('Nut 1');
   });
 });
+
+describe('ticks that stay over a search (keepSelectionOverSearch)', () => {
+  const run = vi.fn<ObjectAction<Fruit, unknown>['run']>().mockResolvedValue(undefined);
+  const actions: ObjectAction<Fruit, unknown>[] = [{ id: 'eat', label: 'Eat', appliesTo: () => true, surfaces: ['bulk'], matching: false, run }];
+  const tick = (n: number) => userEvent.click(screen.getByTestId(`fruit-table-select-f${n}`));
+  beforeEach(() => run.mockClear());
+
+  it('keeps the ticks, says how many are not on screen, and acts on all of them', async () => {
+    render(<List keepSelectionOverSearch actions={actions} />);
+    await tick(1);
+    await tick(30);
+    expect(screen.queryByTestId('fruit-bulk-note')).toBeNull();
+    search('Fruit 30');
+    await waitFor(() => expect(names()).toEqual(['Fruit 30']));
+    expect(screen.getByTestId('fruit-bulk-count')).toHaveTextContent('2 selected');
+    expect(screen.getByTestId('fruit-bulk-note')).toHaveTextContent('Selected, not shown here: 1');
+    await userEvent.click(screen.getByTestId('fruit-bulk-action-eat'));
+    expect(run.mock.calls[0]![0]).toMatchObject({ mode: 'ids', ids: ['f1', 'f30'] });
+    search('');
+    await waitFor(() => expect(names()).toHaveLength(50));
+    expect(screen.queryByTestId('fruit-bulk-note')).toBeNull();
+    expect(screen.getByTestId('fruit-table-select-f1')).toBeChecked();
+  });
+
+  it('counts a ticked row of another page as not shown', async () => {
+    render(<List keepSelectionOverSearch actions={actions} />);
+    await tick(1);
+    await nextPage();
+    expect(screen.getByTestId('fruit-bulk-note')).toHaveTextContent('Selected, not shown here: 1');
+  });
+
+  it('offers what it kept when nothing matches the search', async () => {
+    render(<List keepSelectionOverSearch actions={actions} />);
+    await tick(1);
+    search('pear');
+    await waitFor(() => expect(screen.queryByTestId('fruit-table')).toBeNull());
+    expect(screen.getByTestId('fruit-bulk-note')).toHaveTextContent('Selected, not shown here: 1');
+  });
+
+  it('unticks a row that left the source, and every row with another set of rows', async () => {
+    const { rerender } = render(<List keepSelectionOverSearch actions={actions} sourceKey="a" />);
+    await tick(1);
+    await tick(2);
+    search('Fruit 30');
+    rerender(<List keepSelectionOverSearch actions={actions} sourceKey="a" rows={fruits(60).slice(1)} />);
+    await waitFor(() => expect(screen.getByTestId('fruit-bulk-count')).toHaveTextContent('1 selected'));
+    rerender(<List keepSelectionOverSearch actions={actions} sourceKey="b" rows={fruits(60)} />);
+    expect(screen.queryByTestId('fruit-bulk')).toBeNull();
+  });
+
+  it('without it a search takes the ticks away, as before', async () => {
+    render(<List actions={actions} />);
+    await tick(1);
+    search('Fruit 30');
+    await waitFor(() => expect(names()).toEqual(['Fruit 30']));
+    expect(screen.queryByTestId('fruit-bulk')).toBeNull();
+  });
+
+  it('on a server source "all matching" ends with its search', async () => {
+    const load = vi.fn(async (): Promise<Page<Fruit>> => ({ rows: fruits(50), total: 200 }));
+    render(
+      <List
+        keepSelectionOverSearch
+        actions={[{ ...actions[0]!, matching: true }]}
+        source={{ kind: 'server', supports: () => ({ ok: true }), toServerQuery: (state) => state, load }}
+      />,
+    );
+    await userEvent.click(await screen.findByTestId('fruit-table-select-page'));
+    await userEvent.click(screen.getByTestId('fruit-select-all-matching'));
+    expect(screen.getByTestId('fruit-bulk-count')).toHaveTextContent('All 200 matching selected');
+    search('x');
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('fruit-bulk')).toBeNull());
+  });
+});

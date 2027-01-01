@@ -3451,6 +3451,7 @@
       "pageSelected_one": "La fila ({{formatted}}) de esta página está seleccionada.",
       "pageSelected_other": "Las {{formatted}} filas de esta página están seleccionadas.",
       "clear": "Borrar selección",
+      "notShown": "Seleccionados, no se muestran aquí: {{formatted}}",
       "announceSelected": "{{formatted}} seleccionadas",
       "announceSelected_one": "{{formatted}} seleccionada",
       "announceSelected_other": "{{formatted}} seleccionadas",

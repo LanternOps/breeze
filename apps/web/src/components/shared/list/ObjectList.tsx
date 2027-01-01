@@ -144,6 +144,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    * does not offer "select all matching". Ticks still stay over pages. Absent: true.
    */
   allMatching?: boolean;
+  /**
+   * Ticks stay when the search or the filter changes, and the bulk bar says how many ticked rows are not on
+   * screen. For a static source: "all matching" is a choice of one search, so on a server source this does nothing.
+   */
+  keepSelectionOverSearch?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
   /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
@@ -348,6 +353,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     isSelectable,
     rowSelection = true,
     allMatching = true,
+    keepSelectionOverSearch = false,
     bulkEmptyHint,
     bulkInlineCount,
     bulkBarInList,
@@ -541,7 +547,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const userFiltered =
     ownConditions(hash.filter, impliedConditions).length > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
-  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey, hash.unreadableFilter ?? null, held]);
+  const keepsTicks = keepSelectionOverSearch && source.kind === 'static';
+  const narrowedBy = keepsTicks ? null : [hash.filter, hash.search, hash.unreadableFilter ?? null, held];
+  const resetKey = JSON.stringify([narrowedBy, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey]);
   // Rows of an earlier filter stay on screen until the new ones arrive; nothing may be chosen among them.
   const rowsCurrent = data.current;
   const staleReason = t('list.bulk.unavailable');
@@ -549,8 +557,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     (row: Row) => (rowsCurrent ? (isSelectable?.(row) ?? true) : { reason: staleReason }),
     [rowsCurrent, isSelectable, staleReason],
   );
-  const staticRows = data.matching;
-  // A static source holds every row, so a tick on a row that left it (or stopped matching) is dropped.
+  const staticRows = keepsTicks ? source.rows : data.matching;
+  // A static source holds every row, so a tick on a row that left it (or stopped matching, unless ticks stay over a search) is dropped.
   const presentIds = useMemo(
     () => (staticRows ? new Set(staticRows.map((row) => getRowIdRef.current(row))) : undefined),
     [staticRows],
@@ -885,6 +893,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       ? t('list.selection.announceAllMatching', { formatted: formatNumber(selection.selectedCount) })
       : t('list.selection.announceSelected', { count: selection.selectedCount, formatted: formatNumber(selection.selectedCount) });
 
+  const drawnIds = new Set(view ? [] : drawnRows.map(getRowId));
+  const notShown = keepsTicks ? [...selection.tickedRows().keys()].filter((id) => !drawnIds.has(id)).length : 0;
+  const keptNote = notShown > 0 ? t('list.selection.notShown', { formatted: formatNumber(notShown) }) : undefined;
+
   const runBulk = async (action: ObjectAction<Row, Q>) => {
     await action.run(selection.targets());
   };
@@ -949,7 +961,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
-          note={selection.selection.mode === 'matching' ? matchingNote : undefined}
+          note={selection.selection.mode === 'matching' ? matchingNote : keptNote}
           inlineCount={bulkInlineCount}
           inList={bulkBarInList}
           testId={`${testId}-bulk`}

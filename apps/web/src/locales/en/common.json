@@ -3451,6 +3451,7 @@
       "pageSelected_one": "The {{formatted}} row on this page is selected.",
       "pageSelected_other": "All {{formatted}} on this page are selected.",
       "clear": "Clear selection",
+      "notShown": "Selected, not shown here: {{formatted}}",
       "announceSelected": "{{formatted}} selected",
       "announceSelected_one": "{{formatted}} selected",
       "announceSelected_other": "{{formatted}} selected",
