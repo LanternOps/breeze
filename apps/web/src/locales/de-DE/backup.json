@@ -2040,6 +2040,7 @@
     "backupTab": "Registerkarte „Sicherung“",
     "backupTabOf": "Registerkarte „Sicherung“: {{device}}",
     "empty": "Kein Gerät passt zu diesen Filtern.",
+    "stillLooking": "Es wird noch nach passenden Geräten gesucht. Die Liste ist lang.",
     "loadMore": "Mehr laden",
     "notAllLoaded": "Es ist noch nicht alles geladen (Zeilen bisher: {{shown}}). Sortieren lassen sich die Zeilen, sobald alle geladen sind.",
     "sortNeedsAll": "Laden Sie alle Zeilen, um sie zu sortieren.",

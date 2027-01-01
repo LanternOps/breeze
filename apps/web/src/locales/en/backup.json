@@ -2040,6 +2040,7 @@
     "backupTab": "Backup tab",
     "backupTabOf": "Backup tab: {{device}}",
     "empty": "No devices match these filters.",
+    "stillLooking": "Still looking for matching devices. The list is long.",
     "loadMore": "Load more",
     "notAllLoaded": "Not everything is loaded yet (rows so far: {{shown}}). The rows can be sorted once all are loaded.",
     "sortNeedsAll": "Load all rows to sort them.",

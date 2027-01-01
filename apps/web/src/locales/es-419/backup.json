@@ -2040,6 +2040,7 @@
     "backupTab": "Pestaña Respaldo",
     "backupTabOf": "Pestaña Respaldo: {{device}}",
     "empty": "Ningún dispositivo coincide con estos filtros.",
+    "stillLooking": "Todavía se están buscando dispositivos que coincidan. La lista es larga.",
     "loadMore": "Cargar más",
     "notAllLoaded": "Aún no se ha cargado todo (filas hasta ahora: {{shown}}). Las filas se pueden ordenar cuando estén todas cargadas.",
     "sortNeedsAll": "Cargue todas las filas para ordenarlas.",

@@ -2040,6 +2040,7 @@
     "backupTab": "Scheda Backup",
     "backupTabOf": "Scheda Backup: {{device}}",
     "empty": "Nessun dispositivo corrisponde a questi filtri.",
+    "stillLooking": "La ricerca di dispositivi corrispondenti è ancora in corso. L’elenco è lungo.",
     "loadMore": "Carica altri",
     "notAllLoaded": "Non è ancora stato caricato tutto (righe finora: {{shown}}). Le righe si possono ordinare quando sono tutte caricate.",
     "sortNeedsAll": "Carica tutte le righe per ordinarle.",

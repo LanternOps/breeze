@@ -2040,6 +2040,7 @@
     "backupTab": "Aba Backup",
     "backupTabOf": "Aba Backup: {{device}}",
     "empty": "Nenhum dispositivo corresponde a esses filtros.",
+    "stillLooking": "Ainda procurando dispositivos correspondentes. A lista é longa.",
     "loadMore": "Carregar mais",
     "notAllLoaded": "Nem tudo foi carregado ainda (linhas até agora: {{shown}}). As linhas podem ser ordenadas quando todas estiverem carregadas.",
     "sortNeedsAll": "Carregue todas as linhas para ordená-las.",

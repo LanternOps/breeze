@@ -154,6 +154,13 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   // for; only the newest read is shown.
   const shown = useRef<{ of: string; pages: number }>({ of: '', pages: 0 });
   const latest = useRef(0);
+  // A list of which nothing matched so far, while the server goes through the rest of it.
+  const [looking, setLooking] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   const load = useCallback(
     /** False when a newer read took its place. */
     async (cursor: string | null, { quiet = false }: { quiet?: boolean } = {}): Promise<boolean> => {
@@ -168,6 +175,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       let pages = cursor ? 1 : same ? shown.current.pages
         : Math.min(MAX_READS, Math.ceil(healthRowsNeeded(window.location.hash) / PAGE_ROWS));
       if (!quiet) setLoading(true);
+      setLooking(false);
       const params = new URLSearchParams();
       if (orgId) params.set('orgId', orgId);
       if (health !== 'all') params.set('health', health);
@@ -180,46 +188,21 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       params.set('sort', by.sort);
       params.set('order', by.order);
       if (cursor) params.set('cursor', cursor);
-      try {
-        let read: BackupHealthRow[] = [];
-        let data;
-        let restarted = false;
-        let reads = 0;
-        let anyStale = false;
-        do {
-          const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
-          if (response.status === 400 && params.has('cursor')) {
-            const refused = await response.json().catch(() => null);
-            if (mine !== latest.current) return false;
-            if (refused?.code !== BACKUP_HEALTH_CURSOR_MISMATCH) throw new Error(`${response.status}`);
-            // The cursor is of another order (the server was updated meanwhile): the first page again.
-            params.delete('cursor');
-            read = [];
-            anyStale = false;
-            pages = 1;
-            reads = 0;
-            restarted = true;
-            data = { nextCursor: true };
-            continue;
-          }
-          if (!response.ok) throw new Error(`${response.status}`);
-          const payload = await response.json();
-          if (mine !== latest.current) return false;
-          data = payload?.data ?? {};
-          // An older server leaves these filters out of account: its rows are not the ones the address names.
-          if ((lastStatus || recency) && !data.barFilters) throw new Error('The server does not know the filters of the bars');
-          read.push(...(data.rows ?? []));
-          if (data.nextCursor) params.set('cursor', data.nextCursor);
-          anyStale ||= Boolean(data.stale);
-          reads += 1;
-        } while (reads < pages && data.nextCursor);
+      let read: BackupHealthRow[] = [];
+      let data;
+      let restarted = false;
+      let reads = 0;
+      let anyStale = false;
+      /** Puts what was read on the screen. False when the rows are not in the order that is asked for now. */
+      const show = (): boolean => {
         // The person chose another order meanwhile. Nothing else asks for it when the server did not sort before.
         const now = healthOrderOfHash(window.location.hash);
-        if (data.orderedBy && !sameOrder(data.orderedBy, now) && !sameOrder(by, now)) return load(null, { quiet });
+        if (data.orderedBy && !sameOrder(data.orderedBy, now) && !sameOrder(by, now)) return false;
         sorts.current = Boolean(data.orderedBy);
         setServerOrder(sorts.current);
         const added = cursor !== null && !restarted;
-        shown.current = { of: wanted(), pages: same && !restarted ? shown.current.pages : reads };
+        // One page of "Load more" was counted when it was asked for.
+        shown.current = { of: wanted(), pages: !same || restarted ? reads : cursor ? shown.current.pages + reads - 1 : shown.current.pages };
         if (restarted) {
           // The page that a link named is one of the list that was given up.
           setHashParams({ [`${HEALTH_HASH_PREFIX}.page`]: '' });
@@ -234,11 +217,52 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         // One page of old data is enough for the notice.
         setStale((before) => anyStale || (added && before));
         setUnmappedDevices(Number(data.unmappedDevices ?? 0));
+        return true;
+      };
+      try {
+        for (;;) {
+          const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
+          if (response.status === 400 && params.has('cursor')) {
+            const refused = await response.json().catch(() => null);
+            if (mine !== latest.current) return false;
+            if (refused?.code !== BACKUP_HEALTH_CURSOR_MISMATCH) throw new Error(`${response.status}`);
+            // The cursor is of another order (the server was updated meanwhile): the first page again.
+            params.delete('cursor');
+            read = [];
+            anyStale = false;
+            pages = 1;
+            reads = 0;
+            restarted = true;
+            continue;
+          }
+          if (!response.ok) throw new Error(`${response.status}`);
+          const payload = await response.json();
+          if (mine !== latest.current || !here.current) return false;
+          data = payload?.data ?? {};
+          // An older server leaves these filters out of account: its rows are not the ones the address names.
+          if ((lastStatus || recency) && !data.barFilters) throw new Error('The server does not know the filters of the bars');
+          read.push(...(data.rows ?? []));
+          anyStale ||= Boolean(data.stale);
+          reads += 1;
+          if (!data.nextCursor) break;
+          // In a long list a match can lie behind what the server reads for one answer: no row yet is not "no device matches".
+          if (read.length === 0) setLooking(true);
+          else if (reads >= pages) break;
+          if (data.nextCursor === params.get('cursor')) throw new Error('The server gave the same cursor twice');
+          params.set('cursor', data.nextCursor);
+        }
+        if (!show()) return load(null, { quiet });
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
         if (mine !== latest.current) return false;
         // Nobody asked for a quiet read: the rows stay as they were, when they are of this list.
         if (quiet && same) return true;
+        // What was found before the failure stays, and Retry goes on behind it.
+        if (reads > 0) {
+          if (!show()) return load(null, { quiet });
+          setFailed({ cursor: data.nextCursor });
+          return true;
+        }
         if (cursor) shown.current.pages -= 1;
         // What is on screen is of another organization or of other filters.
         if (!same) {
@@ -254,7 +278,10 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         setAnswerOf(list);
         setFailed({ cursor });
       } finally {
-        if (mine === latest.current) setLoading(false);
+        if (mine === latest.current) {
+          setLoading(false);
+          setLooking(false);
+        }
       }
       return true;
     },
@@ -473,7 +500,12 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         </div>
       )}
 
-      {current && nextCursor && (
+      <p role="status" className={looking ? 'text-sm text-muted-foreground' : 'sr-only'}>
+        {looking && <span data-testid="backup-health-looking">{t('backupHealth.stillLooking')}</span>}
+      </p>
+
+      {/* Without a row there is nothing that more could be added to: the list says what is under way or failed. */}
+      {current && nextCursor && shownRows.length > 0 && (
         <div data-testid="backup-health-cut" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
           <p>
             {serverOrder
