@@ -332,7 +332,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     return () => { cancelled = true; };
   }, [open, inReach]);
 
-  const { usable, draftOnly } = useMemo(() => {
+  const { usable, unpublished } = useMemo(() => {
     const offered: { id: string; name: string; versionNumber: number }[] = [];
     let without = 0;
     for (const tpl of inReach) {
@@ -342,7 +342,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       // Undefined: a later draft whose older versions are not read (yet).
       else if (published === null || !newest || newest.versionNumber <= 1) without += 1;
     }
-    return { usable: offered, draftOnly: without };
+    return { usable: offered, unpublished: without };
   }, [inReach, publishedBefore]);
   useEffect(() => {
     if (templateId && !usable.some((tpl) => tpl.id === templateId)) setTemplateId('');
@@ -625,9 +625,9 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                       {t('agreements.recordSigned.templatesError')}
                     </span>
                   )}
-                  {draftOnly > 0 && (
+                  {unpublished > 0 && (
                     <span className="mt-1 block text-xs text-muted-foreground" data-testid="agreements-send-templates-unpublished">
-                      {t('agreements.send.templatesDraftOnly', { count: draftOnly })}
+                      {t('agreements.send.templatesUnpublished', { count: unpublished })}
                     </span>
                   )}
                 </div>

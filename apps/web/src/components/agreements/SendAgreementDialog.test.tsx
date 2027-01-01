@@ -246,7 +246,7 @@ describe('SendAgreementDialog', () => {
       templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [TEMPLATE, NDA] }));
       const { unmount } = render(<SendAgreementDialog open onClose={vi.fn()} onSent={vi.fn()} lockedOrgId="org-1" />);
       const reason = await screen.findByTestId('agreements-send-templates-unpublished');
-      expect(reason).toHaveTextContent('1 template has only a draft. Publish it to send it.');
+      expect(reason).toHaveTextContent('1 template has no published version. It can be sent once it is published.');
       expect(screen.getByTestId('agreements-send-template')).toHaveAccessibleDescription(reason.textContent!);
       expect(screen.getByTestId('agreements-send-template')).toHaveAccessibleName('Agreement template');
       expect(offered()).toEqual(['MSA — v3']);
@@ -254,11 +254,12 @@ describe('SendAgreementDialog', () => {
       expect(templatesApi.getContractTemplate).not.toHaveBeenCalled();
       unmount();
 
-      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [NDA, MORE_DRAFTS] }));
+      // The last one has no version at all.
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [NDA, MORE_DRAFTS, template('t-6', 'New', null)] }));
       templatesApi.getContractTemplate.mockResolvedValue(detail(MORE_DRAFTS, version('t-4', 2, 'draft'), version('t-4', 1, 'draft')));
       renderDialog();
       await waitFor(() => expect(screen.getByTestId('agreements-send-templates-unpublished'))
-        .toHaveTextContent('2 templates have only a draft. Publish them to send them.'));
+        .toHaveTextContent('3 templates have no published version. They can be sent once they are published.'));
       expect(offered()).toEqual([]);
     });
 

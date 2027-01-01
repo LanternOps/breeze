@@ -77,6 +77,16 @@ describe('IP history', () => {
         for (const chip of chips) expectReadable(text, chip.className, [], QUEUE_BASES);
       }
     });
+
+  it.each([['ipv4', true], ['ipv6', false]])('a link-local %s address is marked as a fault: %s', async (ipType, marked) => {
+    fetchWithAuth.mockResolvedValue(answer({ data: [{
+      id: 'ip-1', interfaceName: 'eth0', ipAddress: 'the address', ipType, assignmentType: 'link-local', isActive: true,
+    }] }));
+    render(<DeviceIpHistoryTab deviceId="d-1" />);
+    await screen.findAllByText('the address');
+    const chip = screen.getAllByText('Link-local').find((el) => el.tagName === 'SPAN')!;
+    expect(/text-warning-ink/.test(chip.className)).toBe(marked);
+  });
 });
 
 it.each(['DeviceEventLogViewer.tsx', 'DeviceIpHistoryTab.tsx'])('%s paints with tokens, never with a palette colour or a bright fill as text', (file) => {

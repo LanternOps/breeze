@@ -102,7 +102,7 @@ export function ListPager({
       aria-label={t('list.pager.label')}
       className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-sm"
     >
-      {/* Always there, so that a change of page is read out and the first drawing is not. */}
+      {/* Always there: a region that comes together with its words is not read out, a change in it is. */}
       <span role="status">
         {rangeText !== null && (
           <span className="text-muted-foreground tabular-nums" data-testid={`${testId}-range`}>

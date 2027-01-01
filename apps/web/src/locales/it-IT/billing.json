@@ -949,8 +949,8 @@
       "expiryBlankHint": "Lascia vuoto per usare il predefinito da Impostazioni di fatturazione → Accordi.",
       "label": "Etichetta (facoltativo)",
       "labelHint": "Solo interno. I clienti vedono il nome del modello.",
-      "templatesDraftOnly_one": "{{count}} modello ha solo una bozza. Pubblicalo per inviarlo.",
-      "templatesDraftOnly_other": "{{count}} modelli hanno solo una bozza. Pubblicali per inviarli.",
+      "templatesUnpublished_one": "{{count}} modello non ha una versione pubblicata. Potrà essere inviato una volta pubblicato.",
+      "templatesUnpublished_other": "{{count}} modelli non hanno una versione pubblicata. Potranno essere inviati una volta pubblicati.",
       "createDraft": "Crea bozza e anteprima",
       "creating": "Creazione…",
       "preview": {

@@ -949,8 +949,8 @@
       "expiryBlankHint": "Leave blank to use your default from Billing settings → Agreements.",
       "label": "Label (optional)",
       "labelHint": "Internal only. Customers see the template name.",
-      "templatesDraftOnly_one": "{{count}} template has only a draft. Publish it to send it.",
-      "templatesDraftOnly_other": "{{count}} templates have only a draft. Publish them to send them.",
+      "templatesUnpublished_one": "{{count}} template has no published version. It can be sent once it is published.",
+      "templatesUnpublished_other": "{{count}} templates have no published version. They can be sent once they are published.",
       "createDraft": "Create draft & preview",
       "creating": "Creating…",
       "preview": {

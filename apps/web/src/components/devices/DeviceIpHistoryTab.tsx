@@ -88,9 +88,12 @@ function formatAssignment(value: string | undefined, t: TFunction): string {
   return t(/* i18n-dynamic */ `recordWords.ipAssignment.${word}`);
 }
 
-/** How an address is assigned is no state, so its chip is neutral (DESIGN.md). Link-local stands out: no DHCP server answered. */
-const assignmentTone = (value?: string): string =>
-  value === "link-local" ? CHIP_TONE.warning : CHIP_TONE.neutral;
+/**
+ * How an address is assigned is no state, so its chip is neutral (DESIGN.md). An IPv4 link-local one stands out:
+ * no DHCP server answered. Every IPv6 interface has such an address.
+ */
+const assignmentTone = ({ assignmentType, ipType }: DeviceIpHistoryEntry): string =>
+  assignmentType === "link-local" && ipType !== "ipv6" ? CHIP_TONE.warning : CHIP_TONE.neutral;
 
 const NO_FILTERS = {
   search: "",
@@ -254,7 +257,7 @@ export default function DeviceIpHistoryTab({
       label: t("deviceIpHistoryTab.assignment"),
       cell: (row) => (
         <span
-          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${assignmentTone(row.assignmentType)}`}
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${assignmentTone(row)}`}
         >
           {formatAssignment(row.assignmentType, t)}
         </span>
