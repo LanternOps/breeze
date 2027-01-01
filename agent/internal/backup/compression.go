@@ -83,8 +83,7 @@ func DecompressFile(srcPath, destPath string) error {
 		return fmt.Errorf("failed to create destination file: %w", err)
 	}
 
-	const maxDecompressSize = 2 * 1024 * 1024 * 1024 // 2GB limit
-	_, err = io.Copy(destFile, io.LimitReader(gzipReader, maxDecompressSize))
+	_, err = io.Copy(destFile, gzipReader)
 	closeErr := destFile.Close()
 	if err == nil {
 		err = closeErr

@@ -32,6 +32,21 @@ type Stored struct {
 	WrapReader func(io.Reader) io.Reader `json:"-"`
 }
 
+// InexactSizeAllowance is how far an object may pass the recorded size of a
+// Volatile entry, which need not match. A local store used to cut every object
+// at 2 GiB, so none that far over ever came back whole from it.
+const InexactSizeAllowance = 2 << 30
+
+// DownloadLimit is the most bytes the object may have: exactly want.Size where
+// CheckStoredBytes refuses any other size. An overflow is negative: no limit.
+func (want Stored) DownloadLimit(e *Expectation) int64 {
+	size := max(want.Size, 0)
+	if want.Volatile && !e.Attested() {
+		return size + InexactSizeAllowance
+	}
+	return size
+}
+
 // CheckResult is a passed check. Warning is non-empty when the bytes differ
 // from a Volatile entry outside attested mode; SizeOnly when the entry had no
 // checksum and only its size could be checked (outside attested mode).
