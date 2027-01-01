@@ -1403,7 +1403,7 @@
       "streamCorrupted": "Die Antwort kam beschädigt an. Bitte versuchen Sie es erneut.",
       "send": "Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es erneut.",
       "editorNotReady": "Die Änderungen konnten nicht übernommen werden: Der Skripteditor ist nicht bereit. Bitte versuchen Sie es erneut.",
-      "nothingToApply": "Der Assistent wollte Änderungen übernehmen, hat aber keine geliefert. Bitte versuchen Sie es erneut.",
+      "nothingToApply": "Breeze AI wollte Änderungen übernehmen, hat aber keine geliefert. Bitte versuchen Sie es erneut.",
       "applyFailed": "Die erzeugten Änderungen konnten nicht in den Editor übernommen werden."
     }
   },

@@ -1403,7 +1403,7 @@
       "streamCorrupted": "La risposta è arrivata danneggiata. Riprova.",
       "send": "Impossibile inviare il messaggio. Riprova.",
       "editorNotReady": "Impossibile applicare le modifiche: l’editor di script non è pronto. Riprova.",
-      "nothingToApply": "L’assistente ha avviato l’applicazione delle modifiche ma non ne ha prodotta nessuna. Riprova.",
+      "nothingToApply": "Breeze AI ha avviato l’applicazione delle modifiche ma non ne ha prodotta nessuna. Riprova.",
       "applyFailed": "Impossibile applicare all’editor le modifiche generate."
     }
   },

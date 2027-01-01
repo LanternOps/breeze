@@ -1403,7 +1403,7 @@
       "streamCorrupted": "Yanıt bozuk geldi. Lütfen tekrar deneyin.",
       "send": "Mesaj gönderilemedi. Lütfen tekrar deneyin.",
       "editorNotReady": "Değişiklikler uygulanamadı: komut dosyası düzenleyicisi hazır değil. Lütfen tekrar deneyin.",
-      "nothingToApply": "Asistan uygulama adımını çalıştırdı ancak eklenecek bir değişiklik üretmedi. Lütfen tekrar deneyin.",
+      "nothingToApply": "Breeze AI uygulama adımını çalıştırdı ancak eklenecek bir değişiklik üretmedi. Lütfen tekrar deneyin.",
       "applyFailed": "Oluşturulan değişiklikler düzenleyiciye uygulanamadı."
     }
   },

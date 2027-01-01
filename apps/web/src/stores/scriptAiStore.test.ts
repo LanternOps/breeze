@@ -270,7 +270,7 @@ describe('the script assistant, in another language', () => {
 
   it.each([
     ['no editor', null, { code: 'x' }, /^Die Änderungen konnten nicht übernommen werden: Der Skripteditor ist nicht bereit/],
-    ['nothing to insert', makeBridge(), {}, /^Der Assistent wollte Änderungen übernehmen, hat aber keine geliefert/],
+    ['nothing to insert', makeBridge(), {}, /^Breeze AI wollte Änderungen übernehmen, hat aber keine geliefert/],
     ['an editor that throws', makeBridge({ setFormValues: () => { throw new Error('x'); } }), { code: 'x' }, /^Die erzeugten Änderungen konnten nicht in den Editor/],
   ])('changes with %s', (_name, bridge, output, text) => {
     const { state, set, get } = harness({ _bridge: bridge, messages: [toolUseMsg('apply_script_code')] });
