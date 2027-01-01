@@ -390,6 +390,7 @@ const ROUTE_WRITERS: Record<string, RouteWriterSpec> = {
     exempt: { 'DELETE /orgs/:orgId/tenant-mapping': REMOVES },
   },
   // Mounted by routes/clientAi/admin.ts.
+  'routes/clientAi/adminAddins.ts': { guarded: [] },
   'routes/clientAi/adminOrgs.ts': { guarded: [] },
   'routes/clientAi/adminUsage.ts': { guarded: [] },
   'routes/clientAi/adminSessions.ts': {
