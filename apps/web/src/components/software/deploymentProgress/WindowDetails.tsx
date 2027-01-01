@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { CalendarClock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orgConfigPolicies } from "@/lib/orgLinks";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { cn } from "@/lib/utils";
 import { ENTITY_LINK_CLASS } from "../../shared/EntityLink";
 import { openingText, windowTime, type PolicyWindowResultFields, type WindowState } from "../deploymentPolicyWindow";
@@ -21,7 +22,11 @@ export const windowStateStyles: Record<WindowState, { labelKey: string; color: s
 export function SetWindowLink({ orgId }: { orgId: string | undefined }) {
   const { t } = useTranslation("policies");
   return (
-    <a href={orgConfigPolicies(orgId ?? "") ?? "/configuration-policies"} className={cn(ENTITY_LINK_CLASS, "text-xs")}>
+    <a
+      href={orgConfigPolicies(orgId ?? "") ?? "/configuration-policies"}
+      onClick={(event) => claimSamePageHashClick(event)}
+      className={cn(ENTITY_LINK_CLASS, "text-xs")}
+    >
       {t("software.deploymentProgress.policyWindow.setWindow")}
     </a>
   );
