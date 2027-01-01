@@ -77,7 +77,7 @@ export function AttentionItemsDialog({ orgId, onClose }: { orgId: string | undef
                 </p>
               </>
             )}
-            <div className="grid gap-3">
+            <div className="grid grid-cols-1 gap-3">
               {rows.map((item) => <AttentionEntry key={item.id ?? item.title} item={item} />)}
             </div>
           </>
@@ -90,6 +90,8 @@ export function AttentionItemsDialog({ orgId, onClose }: { orgId: string | undef
           pageSize={view.size}
           total={total}
           pageRowCount={rows.length}
+          // A range says "of N", which only a whole list may.
+          rowsShown={state !== 'failed' && !incomplete}
           pageSizes={PAGE_SIZES}
           onPageChange={(page) => setView((v) => ({ ...v, page }))}
           onPageSizeChange={(size) => setView({ page: 1, size })}

@@ -147,11 +147,14 @@ describe('all alerts', () => {
     await waitFor(() => expect(titles(list)).toHaveLength(25));
     expect(within(list).getByRole('alert')).toHaveTextContent('There may be more problems than this list shows.');
     expect(list).toHaveTextContent('Showing 25 of at least 60 alerts.');
+    // The pager does not call it exact either.
+    expect(screen.getByTestId('backup-attention-pages-range')).toHaveTextContent(/^Page 1$/);
     facts = { attentionTotalIsMinimum: false, attentionError: false };
     fireEvent.click(within(list).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(titles(list)).toHaveLength(25));
     expect(within(list).queryByRole('alert')).toBeNull();
     expect(list).not.toHaveTextContent('at least');
+    expect(screen.getByTestId('backup-attention-pages-range')).toHaveTextContent('60');
   });
 
   it('say the same, without a Retry that changes nothing, when the server stopped counting', async () => {
@@ -178,10 +181,14 @@ describe('all alerts', () => {
     const { rerender } = render(<BackupDashboard />);
     const list = await seeAll();
     await waitFor(() => expect(titles(list)).toHaveLength(25));
+    next();
+    await waitFor(() => expect(titles(list)[0]).toBe('PC-24: Last backup failed'));
     page = () => new Promise<Response>(() => {});
     scope.orgId = 'org-2';
     rerender(<BackupDashboard />);
-    await waitFor(() => expect(reads().at(-1)?.[1]).toEqual({ orgIdOverride: 'org-2' }));
+    // From the first page on, and without the number of the former one.
+    await waitFor(() => expect(reads().at(-1)).toEqual(['/backup/attention-items?limit=25&offset=0', { orgIdOverride: 'org-2' }]));
+    expect(screen.queryByTestId('backup-attention-pages-range')?.textContent ?? '').not.toContain('60');
     expect(screen.queryByTestId('backup-attention-dialog')?.textContent ?? '').not.toContain('PC-');
   });
 

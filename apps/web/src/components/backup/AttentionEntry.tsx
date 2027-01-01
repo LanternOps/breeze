@@ -96,7 +96,7 @@ export function AttentionEntry({ item }: { item: AttentionItem }) {
         </p>
       ) : (
         item.description && (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 break-words text-xs text-muted-foreground">
             {backupFailingText(item, t)?.description ?? localizeIsoTimestamps(item.description)}
           </p>
         )
