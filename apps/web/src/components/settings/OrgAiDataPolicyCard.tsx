@@ -1,4 +1,4 @@
-import { type ChangeEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck } from 'lucide-react';
@@ -200,6 +200,12 @@ export default function OrgAiDataPolicyCard({ orgId, onDirty }: {
   };
 
   const setLevel = (level: Level | '') => setEdits((prev) => ({ ...prev, deviceFileReadLevel: level }));
+  const editDays = (field: RetentionField) => (e: SyntheticEvent<HTMLInputElement>) => {
+    const { value, validity } = e.currentTarget;
+    setEdits((prev) => ({ ...prev, [field]: value }));
+    setUnreadable((prev) => ({ ...prev, [field]: validity.badInput }));
+    setErrors(({ [field]: answered, ...rest }) => rest);
+  };
   const dayField = (field: RetentionField) => ({
     id: `${id}-${field}`,
     ref: (input: HTMLInputElement | null) => { dayInputs.current[field] = input; },
@@ -210,12 +216,9 @@ export default function OrgAiDataPolicyCard({ orgId, onDirty }: {
     value: shown[field],
     'aria-invalid': errors[field] ? true : undefined,
     'aria-describedby': `${errors[field] ? `${id}-${field}-error ` : ''}${id}-${field}-help`,
-    onChange: (e: ChangeEvent<HTMLInputElement>) => {
-      const { value, validity } = e.currentTarget;
-      setEdits((prev) => ({ ...prev, [field]: value }));
-      setUnreadable((prev) => ({ ...prev, [field]: validity.badInput }));
-      setErrors(({ [field]: answered, ...rest }) => rest);
-    },
+    onChange: editDays(field),
+    // React leaves `onChange` out while the value stays '': "e" typed in an empty field, or "1e" removed.
+    onInput: editDays(field),
     className: `mt-1 w-full max-w-xs rounded-md border bg-background px-3 py-2 text-sm ${errors[field] ? 'border-destructive' : ''}`,
   });
   const dayReason = (field: RetentionField) =>
@@ -278,8 +281,9 @@ export default function OrgAiDataPolicyCard({ orgId, onDirty }: {
           key={resets}
           data-testid="org-ai-data-policy-retention"
           placeholder={t('aiDataPolicy.retentionInherit', {
-            value: effective.toolOutputRetentionDays ?? t('aiDataPolicy.keepForever'),
-            source: sourceLabel(effective.source.toolOutputRetentionDays),
+            // Blank clears the org override, so it resolves to the ceiling (partner value or Breeze default).
+            value: ceiling.toolOutputRetentionDays ?? t('aiDataPolicy.keepForever'),
+            source: sourceLabel(ceiling.source.toolOutputRetentionDays),
           })} />
         {dayReason('toolOutputRetentionDays')}
         <p id={`${id}-toolOutputRetentionDays-help`} className="mt-1 text-xs text-muted-foreground">{t('aiDataPolicy.retentionHelp')}</p>
@@ -291,7 +295,6 @@ export default function OrgAiDataPolicyCard({ orgId, onDirty }: {
           key={resets}
           data-testid="org-ai-data-policy-transcript-retention"
           placeholder={t('aiDataPolicy.retentionInherit', {
-            // Blank clears the org override, so it resolves to the ceiling (partner value or Breeze default).
             value: ceiling.transcriptRetentionDays ?? t('aiDataPolicy.keepForever'),
             source: sourceLabel(ceiling.source.transcriptRetentionDays),
           })} />

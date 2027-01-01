@@ -287,6 +287,37 @@ describe('OrgAiDataPolicyCard', () => {
       expect(discard()).toHaveAttribute('aria-disabled', 'true');
     });
 
+    it('reads text that is no number also when the value stays empty, and forgets it when it is removed', async () => {
+      currentPolicy = { deviceFileReadLevel: null, toolOutputRetentionDays: 90, transcriptRetentionDays: null };
+      render(<OrgAiDataPolicyCard orgId="org-1" />);
+      const input = (await screen.findByTestId('org-ai-data-policy-retention')) as HTMLInputElement;
+      let badInput = false;
+      Object.defineProperty(input, 'validity', { configurable: true, get: () => ({ badInput }) });
+      fireEvent.change(input, { target: { value: '' } });
+      // "e" in an empty field: the browser sends `input`, but the value is '' as before.
+      badInput = true;
+      fireEvent.input(input);
+      fireEvent.click(save());
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('aiDataPolicy.invalidDays'));
+      expect(runAction).not.toHaveBeenCalled();
+      badInput = false;
+      fireEvent.input(input);
+      expect(screen.queryByRole('alert')).toBeNull();
+      fireEvent.click(save());
+      await waitFor(() => expect(runAction).toHaveBeenCalledTimes(1));
+      expect(putBody()).toEqual({ toolOutputRetentionDays: null });
+    });
+
+    it('names what a cleared tool output field inherits, not the own value', async () => {
+      currentPolicy = { deviceFileReadLevel: null, toolOutputRetentionDays: 10, transcriptRetentionDays: null };
+      currentEffective = { ...resolved, toolOutputRetentionDays: 10, source: { ...resolved.source, toolOutputRetentionDays: 'org' } };
+      render(<OrgAiDataPolicyCard orgId="org-1" />);
+      const input = (await screen.findByTestId('org-ai-data-policy-retention')) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '' } });
+      expect(input.placeholder).not.toContain('"value":10');
+      expect(input.placeholder).not.toContain('sourceOrg');
+    });
+
     it('does not preview an out-of-range window', async () => {
       render(<OrgAiDataPolicyCard orgId="org-1" />);
       await waitFor(() => expect(previewUrls()).toHaveLength(1));
