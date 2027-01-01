@@ -197,7 +197,8 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
         }
       }
       setRowErrors(errors);
-      setSelected(new Set());
+      // Ticks set while the decision ran stay.
+      setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
       if (succeeded === ids.length) {
         showToast({ type: 'success', message: t('portalAccessRequests.toasts.bulkDone', { count: succeeded }) });
       } else {

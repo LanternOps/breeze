@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction } from "../../lib/runAction";
 import { usePermissions } from "@/lib/permissions";
@@ -8,7 +8,6 @@ import { showToast } from "../shared/Toast";
 import { EntityLink } from "../shared/EntityLink";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
-import { useBulkSelection } from "../billing/bulk/useBulkSelection";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import {
@@ -49,7 +48,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
   const [importing, setImporting] = useState(false);
   const [failures, setFailures] = useState<ImportSummary["errors"]>([]);
   const [showAll, setShowAll] = useState(false);
-  const selection = useBulkSelection();
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
   const { can } = usePermissions();
   // What POST /accounting/:provider/customers/import asks for besides what the list itself needs.
   const canImport = can("organizations", "write") && can("sites", "write");
@@ -59,6 +58,8 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
   const supplierOnlyCount = all.filter((c) => c.supplierOnly).length;
   const visible = showAll ? all : all.filter((c) => !c.supplierOnly);
   const importable = visible.filter((c) => !c.alreadyImported);
+  // What is counted and sent: a customer that is gone or imported by now is neither.
+  const selected = new Set(importable.filter((c) => ticked.has(c.id)).map((c) => c.id));
   const list = useSortedPages({
     rows: visible,
     testId: `${provider}-customers`,
@@ -72,11 +73,14 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
     },
   });
   const onPage = new Set(list.pageRows.map((c) => c.id));
-  const selectedElsewhere = [...selection.selectedIds].filter((id) => !onPage.has(id)).length;
+  const selectedElsewhere = [...selected].filter((id) => !onPage.has(id)).length;
 
+  // Reads may overlap (a refresh while an import runs, and the read after it): only the newest counts.
+  const seq = useRef(0);
   async function load() {
+    const mine = ++seq.current;
+    const superseded = () => mine !== seq.current;
     setLoading(true);
-    selection.clear();
     setFailures([]);
     try {
       const data = await runAction<{ data: AnnotatedCustomer[] }>({
@@ -84,18 +88,19 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
         errorFallback: t(
           "accountingCustomerImport.failedToLoadProviderCustomers", { provider: providerName },
         ),
+        suppressErrorToast: superseded,
         onUnauthorized,
       });
-      setCustomers(data.data);
+      if (!superseded()) setCustomers(data.data);
     } catch {
       // runAction already toasted; leave the list as-is.
     } finally {
-      setLoading(false);
+      if (!superseded()) setLoading(false);
     }
   }
 
   async function importSelected() {
-    const customerIds = Array.from(selection.selectedIds);
+    const customerIds = [...selected];
     if (customerIds.length === 0) return;
     setImporting(true);
     try {
@@ -123,6 +128,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
       } else {
         showToast({ type: "success", message: `${message}.` });
       }
+      setTicked((prev) => new Set([...prev].filter((id) => !customerIds.includes(id))));
       await load(); // refresh so imported rows flip to "already imported" (clears failures)
       setFailures(s.errors); // re-set after the refresh so they stay visible
     } catch {
@@ -132,13 +138,13 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
     }
   }
 
-  function toggleSelectAll() {
-    if (importable.length > 0 && importable.every((c) => selection.has(c.id))) {
-      selection.clear();
-    } else {
-      selection.selectAll(importable.map((c) => c.id));
-    }
-  }
+  const allSelected = importable.length > 0 && selected.size === importable.length;
+  const toggleSelectAll = () => setTicked(new Set(allSelected ? [] : importable.map((c) => c.id)));
+  const toggle = (id: string) => setTicked((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
 
   return (
     <div
@@ -183,7 +189,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                 checked={showAll}
                 onChange={(e) => {
                   setShowAll(e.target.checked);
-                  selection.clear();
+                  setTicked(new Set());
                   list.resetPage();
                 }}
               />
@@ -203,10 +209,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                     type="checkbox"
                     data-testid={`${provider}-import-select-all`}
                     aria-label={t("accountingCustomerImport.selectAll", { provider: providerName })}
-                    checked={
-                      importable.length > 0 &&
-                      importable.every((c) => selection.has(c.id))
-                    }
+                    checked={allSelected}
                     onChange={toggleSelectAll}
                   />
                 </th>}
@@ -227,9 +230,9 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                       type="checkbox"
                       aria-label={c.displayName}
                       data-testid={`${provider}-import-select-${c.id}`}
-                      checked={selection.has(c.id)}
+                      checked={selected.has(c.id)}
                       disabled={c.alreadyImported}
-                      onChange={() => selection.toggle(c.id)}
+                      onChange={() => toggle(c.id)}
                     />
                   </td>}
                   <td className="py-1.5 pr-4 text-gray-900">
@@ -268,13 +271,13 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
               type="button"
               data-testid={`${provider}-import-submit`}
               onClick={importSelected}
-              disabled={importing || selection.size === 0}
+              disabled={importing || selected.size === 0}
               className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {importing
                 ? t("accountingCustomerImport.importing", { provider: providerName })
                 : t("accountingCustomerImport.importSelected", { provider: providerName,
-                    count: selection.size,
+                    count: selected.size,
                   })}
             </button>
             {selectedElsewhere > 0 && (

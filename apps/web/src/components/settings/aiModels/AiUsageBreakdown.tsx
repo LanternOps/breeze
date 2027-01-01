@@ -81,12 +81,18 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
   const [tab, setTab] = useHashState<Tab>(DEFAULT_TAB, tabFromHash);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [data, setData] = useState<AiUsageBreakdownDto | null>(null);
+  const [answer, setAnswer] = useState<{ url: string; body: AiUsageBreakdownDto } | null>(null);
   const [qualityRange, setQualityRange] = useState<{ from: string; to: string } | null>(null);
-  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const opens = useOpensRecords();
   const spendGroup: SpendGroupBy = tab.view === 'spend' ? tab.groupBy : 'model';
+  const params = new URLSearchParams({ groupBy: spendGroup });
+  if (orgId) params.set('orgId', orgId);
+  // The API requires both ends or neither; neither = month-to-date.
+  if (from && to) { params.set('from', from); params.set('to', to); }
+  const url = `/ai/models/usage?${params.toString()}`;
+  // Rows and totals of another grouping, organization or range are no answer to this one.
+  const data = answer?.url === url ? answer.body : null;
 
   useEffect(() => {
     if (tab.view !== 'spend') return;
@@ -95,29 +101,22 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
     const linked = tabFromHash(window.location.hash.replace(/^#/, '')) ?? DEFAULT_TAB;
     if (linked.view !== tab.view || linked.groupBy !== tab.groupBy) return;
     let cancelled = false;
-    const params = new URLSearchParams({ groupBy: tab.groupBy });
-    if (orgId) params.set('orgId', orgId);
-    // The API requires both ends or neither; neither = month-to-date.
-    if (from && to) { params.set('from', from); params.set('to', to); }
-    setLoading(true);
     setFailed(false);
     (async () => {
       try {
-        const res = await fetchWithAuth(`/ai/models/usage?${params.toString()}`);
+        const res = await fetchWithAuth(url);
         if (res.status === 401) { void navigateTo('/login', { replace: true }); return; }
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as AiUsageBreakdownDto;
         if (!Array.isArray(body.rows) || !body.totals) throw new Error('malformed');
-        if (!cancelled) setData(body);
+        if (!cancelled) setAnswer({ url, body });
       } catch (err) {
         console.error('[AiUsageBreakdown] failed to load /ai/models/usage', err);
-        if (!cancelled) { setFailed(true); setData(null); }
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) { setFailed(true); setAnswer(null); }
       }
     })();
     return () => { cancelled = true; };
-  }, [tab.view, tab.groupBy, orgId, from, to]);
+  }, [tab.view, tab.groupBy, url]);
 
   const select = (next: Tab) => {
     setTab(next);
@@ -128,7 +127,7 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
     select(view === 'spend' ? { view: 'spend', groupBy: 'model' } : { view: 'quality', groupBy: 'model' });
   };
 
-  const shown = tab.view === 'spend' ? (data ? { from: data.from, to: data.to } : null) : qualityRange;
+  const shown = tab.view === 'spend' ? (answer ? { from: answer.body.from, to: answer.body.to } : null) : qualityRange;
   // Choosing one end pins the other to what is currently shown, so a range is always complete.
   const setRange = (next: { from?: string; to?: string }) => {
     setFrom(next.from ?? (from || shown?.from || ''));
@@ -144,9 +143,8 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
     return row.label || row.key;
   };
 
-  /** The name opens the record it stands for. While another grouping loads, the former rows are still here. */
+  /** The name opens the record it stands for. */
   const nameOf = (row: AiUsageRowDto) => {
-    if (data?.groupBy !== spendGroup) return labelOf(row);
     if (spendGroup === 'org') return <EntityLink kind="org" id={opens.org ? row.key : ''} name={labelOf(row)} />;
     // A user that is gone or out of sight comes with the id for a name, and has no row to open.
     if (spendGroup === 'user' && row.key !== 'system' && row.label !== row.key) return <UserLink id={row.key} name={labelOf(row)} />;
@@ -174,7 +172,7 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
   });
   // Other rows start on the first page, also when Back or a link chose them.
   const { resetPage } = list;
-  useEffect(() => resetPage(), [spendGroup, orgId, from, to]);
+  useEffect(() => resetPage(), [url]);
   const head = (key: Parameters<typeof list.column>[0], label: string, className: string) => {
     const align = key === 'name' ? 'left' : 'right';
     const testId = key === 'failovers' ? 'ai-usage-col-failovers' : undefined;
@@ -270,11 +268,11 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
         <AiQualityTable groupBy={tab.groupBy} orgId={orgId} from={from} to={to} onRange={setQualityRange} />
       ) : failed ? (
         <p className="px-6 py-6 text-sm text-destructive" data-testid="ai-usage-breakdown-error">{t('aiModels.usage.error')}</p>
-      ) : loading && !data ? (
+      ) : !data ? (
         <p className="px-6 py-6 text-sm text-muted-foreground">{t('aiModels.usage.loading')}</p>
-      ) : data && data.rows.length === 0 ? (
+      ) : data.rows.length === 0 ? (
         <p className="px-6 py-6 text-sm text-muted-foreground" data-testid="ai-usage-breakdown-empty">{t('aiModels.usage.empty')}</p>
-      ) : data ? (
+      ) : (
         <>
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="ai-usage-breakdown-table">
@@ -331,7 +329,7 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
         </div>
         {list.pager && <div className="border-t px-6 py-2"><ListPager {...list.pager} /></div>}
         </>
-      ) : null}
+      )}
       <p className="border-t px-6 py-3 text-xs text-muted-foreground">{quality ? t('aiModels.quality.footnote') : t('aiModels.usage.footnote')}</p>
     </div>
   );

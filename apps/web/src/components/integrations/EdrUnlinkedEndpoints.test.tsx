@@ -49,7 +49,7 @@ beforeEach(() => {
 
 describe("EdrUnlinkedEndpoints", () => {
   it("queries the unlinked state for the connection and renders rows", async () => {
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     expect(await screen.findByTestId("edr-endpoint-row-ep-1")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/edr/endpoints?connectionId=conn-1&state=unlinked");
   });
@@ -58,7 +58,7 @@ describe("EdrUnlinkedEndpoints", () => {
     // A null last-seen means the provider gave no usable time (for GravityZone, also when the
     // account timezone could not be read), not that the endpoint was never seen.
     route([{ ...endpoint, lastSeenAt: null }]);
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     const cell = await screen.findByTestId("edr-endpoint-last-seen-ep-1");
     expect(cell).toHaveTextContent("Unknown");
     expect(cell).not.toHaveTextContent("Never");
@@ -71,7 +71,7 @@ describe("EdrUnlinkedEndpoints", () => {
       { ...endpoint, id: "ep-stale", stateStale: true, vendorDetailSyncedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() },
       { ...endpoint, id: "ep-fresh", stateStale: false, vendorDetailSyncedAt: hourAgo },
     ]);
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     const stale = await screen.findByTestId("edr-endpoint-health-ep-stale");
     expect(stale).toHaveTextContent("Not recently verified");
     expect(stale).not.toHaveTextContent("Healthy");
@@ -88,7 +88,7 @@ describe("EdrUnlinkedEndpoints", () => {
       { ...endpoint, id: "a", hostname: "a-01", tenantName: "South", osName: "Ubuntu", health: "degraded", lastSeenAt: null },
       { ...endpoint, id: "c", hostname: "c-01", tenantName: "East", osName: "macOS", health: "healthy", stateStale: true, lastSeenAt: "2026-09-14T11:50:00.000Z" },
     ]);
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Sort by Hostname" }));
     expect(shown()).toEqual(["a", "b", "c"]);
     fireEvent.click(screen.getByTestId("edr-endpoints-conn-1-sort-tenant"));
@@ -104,7 +104,7 @@ describe("EdrUnlinkedEndpoints", () => {
 
   it("has pages, and another filter starts on the first one", async () => {
     route(Array.from({ length: 60 }, (_, i) => ({ ...endpoint, id: `e${i}` })));
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     fireEvent.click(await screen.findByTestId("edr-endpoints-conn-1-pager-next"));
     expect(shown()).toHaveLength(10);
     fireEvent.change(screen.getByTestId("edr-endpoints-state"), { target: { value: "ambiguous" } });
@@ -117,7 +117,7 @@ describe("EdrUnlinkedEndpoints", () => {
     fetchMock.mockImplementation((input) => new Promise((resolve) => {
       answers[new URL(String(input), "http://x").searchParams.get("state")!] = (rows) => resolve(res({ data: rows }));
     }));
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     fireEvent.change(screen.getByTestId("edr-endpoints-state"), { target: { value: "ambiguous" } });
     await act(async () => answers.ambiguous!([{ ...endpoint, id: "now" }]));
     await act(async () => answers.unlinked!([{ ...endpoint, id: "late" }]));
@@ -126,13 +126,13 @@ describe("EdrUnlinkedEndpoints", () => {
 
   it("offers no Link device without devices:write", async () => {
     session.grants = ["devices:read"];
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     await screen.findByTestId("edr-endpoint-row-ep-1");
     expect(screen.queryByTestId("edr-endpoint-link-ep-1")).toBeNull();
   });
 
   it("switches to the ambiguous filter", async () => {
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     await screen.findByTestId("edr-endpoint-row-ep-1");
     fireEvent.change(screen.getByTestId("edr-endpoints-state"), { target: { value: "ambiguous" } });
     await waitFor(() =>
@@ -141,7 +141,7 @@ describe("EdrUnlinkedEndpoints", () => {
   });
 
   it("finds a device beyond the first page by searching on the server, and links it", async () => {
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     fireEvent.click(await screen.findByTestId("edr-endpoint-link-ep-1"));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Link ws-01 to a device");
@@ -166,13 +166,13 @@ describe("EdrUnlinkedEndpoints", () => {
   });
 
   it("reads no devices until somebody links an endpoint", async () => {
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     await screen.findByTestId("edr-endpoint-row-ep-1");
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/devices"))).toBe(false);
   });
 
   it("keeps the dialog open when the server refuses the link", async () => {
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     fireEvent.click(await screen.findByTestId("edr-endpoint-link-ep-1"));
     fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "ZZ-450" } });
     fireEvent.click(await screen.findByRole("radio", { name: /ZZ-450/ }));
@@ -184,15 +184,44 @@ describe("EdrUnlinkedEndpoints", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("renders a read-only list without link controls when canManage is false", async () => {
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage={false} />);
-    await screen.findByTestId("edr-endpoint-row-ep-1");
-    expect(screen.queryByTestId("edr-endpoint-link-ep-1")).toBeNull();
+  it("the question stays open while it saves, and the reload after it asks for the filter on screen", async () => {
+    let saved: (value: Response) => void = () => {};
+    const rows: Record<string, unknown[]> = {
+      unlinked: [endpoint],
+      ambiguous: [{ ...endpoint, id: "ep-2", hostname: "ws-02" }],
+    };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.startsWith("/devices/options?")) return deviceOptions(url);
+      if ((init as RequestInit | undefined)?.method === "PUT") return new Promise<Response>((resolve) => { saved = resolve; });
+      return res({ data: rows[new URL(url, "http://x").searchParams.get("state")!] });
+    });
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
+    fireEvent.click(await screen.findByTestId("edr-endpoint-link-ep-1"));
+    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "ZZ-450" } });
+    fireEvent.click(await screen.findByRole("radio", { name: /ZZ-450/ }));
+    await waitFor(() => expect(screen.getByTestId("edr-endpoint-link-confirm")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("edr-endpoint-link-confirm"));
+
+    // Read before the question is tried, so that a red run names which of the two it is.
+    fireEvent.change(screen.getByTestId("edr-endpoints-state"), { target: { value: "ambiguous" } });
+    await screen.findByTestId("edr-endpoint-row-ep-2");
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    const wasOff = (cancel as HTMLButtonElement).disabled;
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    const stayed = screen.queryByRole("dialog") !== null;
+    await act(async () => { saved(res({ data: {} })); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/edr/endpoints?"));
+    expect.soft(reads.map((url) => url.split("state=")[1])).toEqual(["unlinked", "ambiguous", "ambiguous"]);
+    expect.soft(screen.queryByTestId("edr-endpoint-row-ep-2")).not.toBeNull();
+    expect.soft({ wasOff, stayed }).toEqual({ wasOff: true, stayed: true });
   });
 
   it("shows an error banner, not the empty state, when the load fails", async () => {
     fetchMock.mockResolvedValue(res({ error: "x" }, false, 500));
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" />);
     expect(await screen.findByTestId("edr-endpoints-error")).toBeInTheDocument();
     expect(screen.queryByTestId("edr-endpoints-empty")).toBeNull();
   });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import AccountingCustomerImport from "./AccountingCustomerImport";
 
 const fetchWithAuthMock = vi.fn();
@@ -102,6 +102,58 @@ describe("AccountingCustomerImport", () => {
     fireEvent.click(screen.getByTestId("quickbooks-import-submit"));
     await waitFor(() => expect(fetchWithAuthMock.mock.calls.length).toBeGreaterThan(1));
     expect(JSON.parse((fetchWithAuthMock.mock.calls[1]![1] as RequestInit).body as string)).toEqual({ customerIds: ["c3"] });
+  });
+
+  /** Answers each request by hand, in any order. */
+  const deferred = () => {
+    const calls: Array<{ url: string; body?: string; answer: (body: unknown, status?: number) => Promise<void> }> = [];
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => new Promise((resolve) => {
+      calls.push({ url, body: init?.body as string | undefined, answer: async (body, status) => { const res = await jsonResponse(body, status); await act(async () => { resolve(res); }); } });
+    }));
+    return calls;
+  };
+  const open = (id: string, over: Record<string, unknown> = {}) => ({ id, displayName: id, alreadyImported: false, organizationId: null, ...over });
+
+  it("a refresh that runs while an import runs does not put its older list over the newer one", async () => {
+    await show([open("a"), open("b")]);
+    fireEvent.click(screen.getByTestId("quickbooks-import-select-a"));
+    const calls = deferred();
+    fireEvent.click(screen.getByTestId("quickbooks-import-submit"));
+    fireEvent.click(screen.getByTestId("quickbooks-import-load"));
+    expect(calls.map((c) => c.url.endsWith("/import"))).toEqual([true, false]);
+    await calls[0]!.answer({ data: { imported: [{ customerId: "a" }], skipped: [], errors: [] } });
+    await waitFor(() => expect(calls).toHaveLength(3));
+    await calls[2]!.answer({ data: [open("a", { alreadyImported: true }), open("b")] });
+    expect(await screen.findByTestId("quickbooks-import-badge-a")).toBeInTheDocument();
+    await calls[1]!.answer({ data: [open("a"), open("b")] });
+    expect(screen.getByTestId("quickbooks-import-badge-a")).toBeInTheDocument();
+    expect(screen.getByTestId("quickbooks-import-load")).toBeEnabled();
+  });
+
+  it("the older refresh ending first does not end the loading of the newer one", async () => {
+    await show([open("a")]);
+    fireEvent.click(screen.getByTestId("quickbooks-import-select-a"));
+    const calls = deferred();
+    fireEvent.click(screen.getByTestId("quickbooks-import-submit"));
+    fireEvent.click(screen.getByTestId("quickbooks-import-load"));
+    await calls[0]!.answer({ data: { imported: [{ customerId: "a" }], skipped: [], errors: [] } });
+    await waitFor(() => expect(calls).toHaveLength(3));
+    await calls[1]!.answer({ data: [] });
+    expect(screen.queryByTestId("quickbooks-import-empty")).toBeNull();
+    expect(screen.getByTestId("quickbooks-import-load")).toBeDisabled();
+  });
+
+  it("a customer ticked while the list is read, and gone or imported in the answer, is neither counted nor sent", async () => {
+    await show([open("a"), open("b"), open("c")]);
+    const calls = deferred();
+    fireEvent.click(screen.getByTestId("quickbooks-import-load"));
+    for (const id of ["a", "b", "c"]) fireEvent.click(screen.getByTestId(`quickbooks-import-select-${id}`));
+    await calls[0]!.answer({ data: [open("b", { alreadyImported: true }), open("c")] });
+    await waitFor(() => expect(screen.queryByTestId("quickbooks-import-row-a")).toBeNull());
+    expect(screen.queryByTestId("quickbooks-import-selected-elsewhere")).toBeNull();
+    expect(screen.getByTestId("quickbooks-import-submit")).toHaveTextContent(/\b1\b/);
+    fireEvent.click(screen.getByTestId("quickbooks-import-submit"));
+    expect(JSON.parse(calls[1]!.body!)).toEqual({ customerIds: ["c"] });
   });
 
   it("an imported customer opens its organization, and is text for a reader who may not open it", async () => {

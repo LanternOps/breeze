@@ -2634,6 +2634,7 @@
     "invitePending": "Convidar pendentes ({{count}})",
     "inviteUser": "Convidar usuário",
     "empty": "Ainda não há usuários do portal.",
+    "refreshFailed": "Não foi possível atualizar os usuários do portal, então esta lista pode estar desatualizada. Nada pode ser alterado nela até que seja atualizada.",
     "columns": {
       "email": "E-mail",
       "lastLogin": "Último acesso"

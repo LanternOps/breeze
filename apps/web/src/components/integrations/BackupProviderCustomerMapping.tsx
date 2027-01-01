@@ -2,12 +2,15 @@ import { useCallback, useMemo, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
+import { usePermissions } from "@/lib/permissions";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import "@/lib/i18n";
 import { useSortedPages } from "../settings/useSortedPages";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { EntityLink } from "../shared/EntityLink";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
 import { showToast } from "../shared/Toast";
@@ -27,8 +30,8 @@ export type BackupProviderCustomer = {
   orgId: string | null;
   orgName?: string | null;
   mappingSource: "manual" | "auto_name" | "auto_external_code" | "manual_unmapped" | null;
+  /** All devices of the account, mapped or not; the sum over the unmapped ones is only in the answer's summary. */
   deviceCount: number;
-  unmappedDeviceCount: number;
   /** `ready` is a real count (including 0); the others mean the count is not current. Optional so an older API reads as ready. */
   countState?: "ready" | "pending_sync" | "last_sync_failed";
   lastSeenAt: string | null;
@@ -68,6 +71,10 @@ export default function BackupProviderCustomerMapping({
 }) {
   const { t } = useTranslation("integrations");
   const organizations = useOrgStore((s) => s.organizations);
+  // What both changes ask for: PUT …/mapping and POST …/accept-suggestions.
+  const mayManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManage = usePermissions().can("organizations", "write") && mayManagePartnerWide;
+  const opens = useOpensRecords();
   const [saving, setSaving] = useState<Record<string, boolean>>({});
   const [reviewOpen, setReviewOpen] = useState(false);
   // A mapped account about to move: the server deletes its stored devices and
@@ -78,7 +85,7 @@ export default function BackupProviderCustomerMapping({
     const unmappedCustomers = customers.filter((c) => !c.orgId);
     return {
       customers: unmappedCustomers.length,
-      devices: unmappedCustomers.reduce((sum, c) => sum + (c.unmappedDeviceCount ?? 0), 0),
+      devices: unmappedCustomers.reduce((sum, c) => sum + (c.deviceCount ?? 0), 0),
     };
   }, [customers]);
 
@@ -180,7 +187,7 @@ export default function BackupProviderCustomerMapping({
 
   const renderSuggestion = (row: BackupProviderCustomer) => {
     const s = row.suggestion;
-    if (!s || row.orgId) return null;
+    if (!canManage || !s || row.orgId) return null;
     const testId = `backup-mapping-suggestion-${row.id}`;
     const detail = t("externalMatch.matchedOn", { key: s.matchKey });
     let chip;
@@ -234,7 +241,7 @@ export default function BackupProviderCustomerMapping({
     <div data-testid={`backup-mapping-${connectionId}`} className="mt-6 rounded-lg border bg-card p-5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-foreground">{t("backupProviders.mappingTitle")}</h4>
-        {reviewItems.length > 0 && (
+        {canManage && reviewItems.length > 0 && (
           <button
             type="button"
             data-testid="backup-mapping-review-suggestions"
@@ -251,7 +258,7 @@ export default function BackupProviderCustomerMapping({
       </p>
 
       <SuggestedMatchReviewModal
-        open={reviewOpen}
+        open={canManage && reviewOpen}
         items={reviewItems}
         blocked={reviewBlocked}
         onConfirm={acceptSuggestions}
@@ -322,7 +329,7 @@ export default function BackupProviderCustomerMapping({
                   <td className="py-3 pr-4">
                     {renderSuggestion(row)}
                     <div className="flex items-center gap-2">
-                      <select
+                      {canManage ? <select
                         data-testid={`backup-mapping-select-${row.id}`}
                         aria-label={`${t("common:labels.organization")}: ${row.vendorCustomerName}`}
                         value={row.orgId ?? (row.mappingSource === "manual_unmapped" ? UNMAPPED : "")}
@@ -340,7 +347,9 @@ export default function BackupProviderCustomerMapping({
                             {org.name}
                           </option>
                         ))}
-                      </select>
+                      </select> : row.orgId
+                        ? <EntityLink kind="org" id={opens.org ? row.orgId : ""} name={row.orgName ?? orgName(row.orgId)} />
+                        : <span className="text-muted-foreground">--</span>}
                       {(row.mappingSource === "auto_name" || row.mappingSource === "auto_external_code") && (
                         <span
                           data-testid={`backup-mapping-auto-${row.id}`}

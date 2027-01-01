@@ -83,6 +83,35 @@ describe('AiUsageBreakdown', () => {
     await waitFor(() => expect(shown()).toHaveLength(50));
   });
 
+  it('shows rows and totals only for what is asked now: another grouping, organization or range takes the former ones away', async () => {
+    const answers: Array<(rows: unknown[]) => void> = [];
+    fetchWithAuth.mockImplementation((url: string) => new Promise((resolve) => {
+      const groupBy = new URL(url, 'http://x').searchParams.get('groupBy')!;
+      answers.push((rows) => resolve(jsonRes({ ...emptyBreakdown(groupBy), rows, totals })));
+    }));
+    const { rerender } = render(<AiUsageBreakdown orgId={null} />);
+    const gone = () => {
+      expect(screen.queryByTestId('ai-usage-breakdown-table')).toBeNull();
+      expect(screen.queryByTestId('ai-usage-breakdown-totals')).toBeNull();
+      expect(screen.getByText('Loading usage…')).toBeInTheDocument();
+    };
+    answers[0]!([row('m1')]);
+    expect(await screen.findByTestId('ai-usage-breakdown-row-m1')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ai-usage-groupby-surface'));
+    gone();
+    answers[1]!([row('chat')]);
+    expect(await screen.findByTestId('ai-usage-breakdown-row-chat')).toBeInTheDocument();
+    rerender(<AiUsageBreakdown orgId={ORG} />);
+    gone();
+    answers[2]!([row('chat')]);
+    expect(await screen.findByTestId('ai-usage-breakdown-row-chat')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('ai-usage-range-from'), { target: { value: '2026-09-01' } });
+    gone();
+    // The range on screen is the one asked for: the end that was shown stays.
+    expect(screen.getByTestId('ai-usage-range-to')).toHaveValue('2026-10-17');
+    expect(fetchWithAuth.mock.calls[3]![0]).toContain('from=2026-09-01&to=2026-10-17');
+  });
+
   it('a list that may be cut by the server is not sorted here', async () => {
     answer('org', Array.from({ length: 200 }, (_, i) => row(`o${i}`)));
     render(<AiUsageBreakdown orgId={null} />);

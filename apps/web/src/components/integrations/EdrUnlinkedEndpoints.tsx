@@ -16,16 +16,11 @@ import "@/lib/i18n";
 
 type EndpointFilter = "unlinked" | "ambiguous";
 
-export default function EdrUnlinkedEndpoints({
-  connectionId,
-  canManage: managesProviders,
-}: {
-  connectionId: string;
-  canManage: boolean;
-}) {
+export default function EdrUnlinkedEndpoints({ connectionId }: { connectionId: string }) {
   const { t } = useTranslation("integrations");
-  // PUT /edr/endpoints/:id/link asks for devices:write.
-  const canManage = usePermissions().can("devices", "write") && managesProviders;
+  // What PUT /edr/endpoints/:id/link asks for. The endpoints are the organization's own, so
+  // the management of the whole partner, which the connection asks for, is not needed here.
+  const canLink = usePermissions().can("devices", "write");
   const [filter, setFilter] = useState<EndpointFilter>("unlinked");
   const [rows, setRows] = useState<EdrEndpoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +44,10 @@ export default function EdrUnlinkedEndpoints({
     }
   }, [connectionId, filter]);
 
+  // For a save that ends after the filter changed: it reads what is on screen then.
+  const latestLoad = useRef(load);
   useEffect(() => {
+    latestLoad.current = load;
     setLoading(true);
     void load();
   }, [load]);
@@ -116,7 +114,7 @@ export default function EdrUnlinkedEndpoints({
                 <SortableTh {...list.column("os", t("edrProviders.os"))} className="px-0 pb-2 pr-4 pt-0" />
                 <SortableTh {...list.column("seen", t("edrProviders.lastSeen"))} className="px-0 pb-2 pr-4 pt-0" />
                 <SortableTh {...list.column("health", t("edrProviders.health"))} className="px-0 pb-2 pr-4 pt-0" />
-                {canManage && <th className="sticky right-0 bg-card pb-2 pl-2 font-medium">{t("edrProviders.device")}</th>}
+                {canLink && <th className="sticky right-0 bg-card pb-2 pl-2 font-medium">{t("edrProviders.device")}</th>}
               </tr>
             </thead>
             <tbody>
@@ -141,7 +139,7 @@ export default function EdrUnlinkedEndpoints({
                         </div>
                       )}
                     </td>
-                    {canManage && (
+                    {canLink && (
                       <td className="sticky right-0 bg-card py-3 pl-2">
                         <button
                           type="button"
@@ -168,7 +166,7 @@ export default function EdrUnlinkedEndpoints({
           onClose={() => setLinking(null)}
           onLinked={() => {
             setLinking(null);
-            void load();
+            void latestLoad.current();
           }}
         />
       )}
@@ -211,8 +209,11 @@ function LinkDeviceDialog({
     }
   };
 
+  // Once it is sent, the question stays until the answer is known.
+  const close = () => { if (!saving) onClose(); };
+
   return (
-    <Dialog open onClose={onClose} title={t("edrProviders.linkDevice")} labelledBy={titleId} className="p-6">
+    <Dialog open onClose={close} title={t("edrProviders.linkDevice")} labelledBy={titleId} className="p-6">
       <h2 id={titleId} className="text-lg font-semibold">
         {t("edrProviders.linkEndpointTitle", { name: endpoint.hostname ?? endpoint.vendorEndpointId })}
       </h2>
@@ -227,7 +228,7 @@ function LinkDeviceDialog({
         disabled={saving}
       />
       <div className="mt-6 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+        <button type="button" disabled={saving} onClick={close} className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50">
           {t("common:actions.cancel")}
         </button>
         <button

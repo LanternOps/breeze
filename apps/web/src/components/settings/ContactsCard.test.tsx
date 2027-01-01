@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
@@ -1064,6 +1064,29 @@ describe('ContactsCard search', () => {
     expect(await screen.findByTestId('org-contacts-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('org-contacts-table')).toBeNull();
     expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+  });
+
+  it('shows the notes and both numbers to a person who may not change them', async () => {
+    canMock.mockImplementation((resource: string, action: string) => !(resource === 'organizations' && action === 'write'));
+    try {
+      const both = { ...CONTACTS[0], phone: '555-0100', mobile: '555-0142', notes: 'Call before noon.\nSpeaks French.' };
+      mockApi({ contacts: { data: [both, CONTACTS[1]], pagination: { page: 1, limit: 25, total: 2 } } });
+      await renderCard();
+      const ada = within(screen.getByTestId('org-contacts-row-c-ada'));
+      expect(ada.getByRole('link', { name: '555-0100' })).toHaveAttribute('href', 'tel:555-0100');
+      expect(ada.getByRole('link', { name: '555-0142' })).toHaveAttribute('href', 'tel:555-0142');
+      expect(ada.getByText(/Mobile/)).toBeInTheDocument();
+      const notes = ada.getByText(/Call before noon/);
+      expect(notes).not.toBeVisible();
+      fireEvent.click(ada.getByText('Notes'));
+      expect(notes).toBeVisible();
+      expect(notes).toHaveTextContent('Speaks French.');
+      expect(ada.queryByRole('textbox')).toBeNull();
+      // Nothing to open where nothing was written.
+      expect(screen.queryByTestId('org-contacts-notes-c-grace')).toBeNull();
+    } finally {
+      canMock.mockImplementation(() => true);
+    }
   });
 
   it('offers no import, add, edit, delete or portal access without organizations:write, and still lists the contacts', async () => {

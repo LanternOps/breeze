@@ -75,11 +75,15 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  // A change went through and the reading after it did not: the rows are from before it.
+  const [stale, setStale] = useState(false);
+  const canAct = canWrite && !stale;
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
   const [invitingPending, setInvitingPending] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<PortalUser | null>(null);
   const [pendingDisable, setPendingDisable] = useState<PortalUser | null>(null);
@@ -94,8 +98,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
 
   // `silent` reloads (after a change) keep the section mounted, so that the
   // request list with its ticks and the page on screen stay. A failed silent reload
-  // keeps the users already shown and says so in a toast, instead of swapping
-  // the section (and the request queue with its selection) for the error panel.
+  // keeps the users already shown, says that they are old and offers nothing on them.
   const seq = useRef(0);
   const load = useCallback(async (silent = false) => {
     const mine = (seq.current += 1);
@@ -113,10 +116,11 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       if (mine !== seq.current) return;
       setUsers(body.data ?? []);
       setLoadError(false);
+      setStale(false);
     } catch (err) {
       if (mine !== seq.current) return;
       console.warn('[OrgPortalUsersEditor] load failed', err);
-      if (silent) showToast({ type: 'error', message: t('orgPortalUsersEditor.errors.load') });
+      if (silent) setStale(true);
       else setLoadError(true);
     } finally {
       if (mine === seq.current) setLoading(false);
@@ -129,7 +133,8 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   }, [load]);
 
   const invite = async () => {
-    if (!emailValid) return;
+    if (!emailValid || inviting) return;
+    setInviting(true);
     try {
       const result = await runAction<{ data: { contactLink?: string }; emailSent: boolean }>({
         request: () => fetchWithAuth(`${base(orgId)}/invite`, {
@@ -159,9 +164,11 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
         showToast({ message: t('orgPortalUsersEditor.toasts.inviteSent'), type: 'success' });
       }
       setInviteOpen(false); setEmail(''); setName(''); setMessage('');
-      await load(true);
+      void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
+    } finally {
+      setInviting(false);
     }
   };
 
@@ -218,6 +225,17 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       release(userId);
     }
   };
+
+  // A question about a row that turned out to be old closes, unless its answer is on the way.
+  useEffect(() => {
+    if (!stale) return;
+    const keepBusy = <T,>(idOf: (target: T) => string) => (target: T | null) => (target && idOf(target) === busyId ? target : null);
+    setPendingDisable(keepBusy((u) => u.id));
+    setPendingRemove(keepBusy((u) => u.id));
+    setRestoreTarget(keepBusy((target) => target.user.id));
+    setRemoveIdentityTarget(keepBusy((target) => target.user.id));
+    // Only at the moment the list turns old: a question that fails later keeps its reason.
+  }, [stale]);
 
   /** Opens a question without the reason of an earlier one. */
   const ask = <T,>(open: (target: T) => void, target: T) => { setQuestionError(null); open(target); };
@@ -337,7 +355,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
           <p className="mt-1 text-sm text-muted-foreground">{t('orgPortalUsersEditor.description')}</p>
         </div>
         {canWrite && <div className="flex flex-wrap gap-2">
-          {pendingCount > 0 && (
+          {canAct && pendingCount > 0 && (
             <button
               type="button"
               data-testid="portal-users-bulk-invite"
@@ -361,6 +379,15 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
 
       <PortalAccessRequestsList orgId={orgId} onChanged={() => void load(true)} />
 
+      {stale && (
+        <p role="alert" data-testid="portal-users-refresh-error" className="text-sm text-destructive">
+          {t('orgPortalUsersEditor.refreshFailed')}{' '}
+          <button type="button" onClick={() => void load(true)} className="underline hover:text-foreground">
+            {t('common:actions.retry')}
+          </button>
+        </p>
+      )}
+
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -369,7 +396,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
               <SortableTh {...list.column('name', t('common:labels.name'))} className="py-2 pr-4" />
               <SortableTh {...list.column('status', t('common:labels.status'))} className="py-2 pr-4" />
               <SortableTh {...list.column('lastLogin', t('orgPortalUsersEditor.columns.lastLogin'))} className="py-2 pr-4" />
-              {canWrite && <th className="sticky right-0 bg-card py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>}
+              {canAct && <th className="sticky right-0 bg-card py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -402,8 +429,8 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
                       key={identity.id}
                       identity={identity}
                       busy={busyId === u.id}
-                      onRestore={canWrite ? () => ask(setRestoreTarget, { user: u, identity }) : undefined}
-                      onRemove={canWrite ? () => ask(setRemoveIdentityTarget, { user: u, identity }) : undefined}
+                      onRestore={canAct ? () => ask(setRestoreTarget, { user: u, identity }) : undefined}
+                      onRemove={canAct ? () => ask(setRemoveIdentityTarget, { user: u, identity }) : undefined}
                     />
                   ))}
                   {u.browserAccess === 'none' && (
@@ -416,7 +443,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
                   )}
                 </td>
                 <td className="whitespace-nowrap py-2 pr-4">{u.lastLoginAt ? formatDate(u.lastLoginAt) : '—'}</td>
-                {canWrite && <td className="sticky right-0 bg-card py-2 pl-2">
+                {canAct && <td className="sticky right-0 bg-card py-2 pl-2">
                   <div className="flex flex-col items-end justify-end gap-2 sm:flex-row">
                     {/* W4 (#11381): an add-in account gets browser access without
                         losing its add-in session (the API does not bump its epoch). */}
@@ -478,7 +505,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
             ))}
             {users.length === 0 && (
               <tr>
-                <td colSpan={canWrite ? 5 : 4} className="py-4 text-center text-muted-foreground">
+                <td colSpan={canAct ? 5 : 4} className="py-4 text-center text-muted-foreground">
                   {t('orgPortalUsersEditor.empty')}
                 </td>
               </tr>
@@ -489,7 +516,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       {list.pager && <ListPager {...list.pager} />}
 
       {inviteOpen && (
-        <div data-testid="portal-users-invite-modal" className="space-y-3 rounded-md border bg-muted/30 p-4">
+        <fieldset disabled={inviting} data-testid="portal-users-invite-modal" className="min-w-0 space-y-3 rounded-md border bg-muted/30 p-4">
           <div>
             <label className="text-sm font-medium" htmlFor="portal-users-invite-email">{t('orgPortalUsersEditor.columns.email')}</label>
             <input
@@ -535,7 +562,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
             <button
               type="button"
               onClick={() => setInviteOpen(false)}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50"
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
@@ -549,7 +576,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
               {t('orgPortalUsersEditor.actions.sendInvite')}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       <ConfirmDialog

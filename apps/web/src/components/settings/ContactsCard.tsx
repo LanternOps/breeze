@@ -929,7 +929,6 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               {contacts.map((c) => {
                 const pinned = siteName(c.siteId);
                 const missingSite = sitesSettled ? t('contactsCard.unknownSite') : '…';
-                const phone = c.phone ?? c.mobile;
                 const portalState = portal.available ? portal.statusFor(c) : null;
                 return (
                   <tr
@@ -970,10 +969,17 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                               })}
                         </span>
                       )}
+                      {c.notes && (
+                        <details data-testid={`org-contacts-notes-${c.id}`} className="mt-1 max-w-xs text-xs text-muted-foreground">
+                          <summary className="cursor-pointer">{t('contactsCard.form.fields.notes')}</summary>
+                          <p className="mt-1 whitespace-pre-wrap break-words">{c.notes}</p>
+                        </details>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
                       <div>{c.email ? <a href={`mailto:${c.email}`} className={CONTACT_LINK}>{c.email}</a> : '—'}</div>
-                      <div>{phone ? <a href={`tel:${phone}`} className={CONTACT_LINK}>{phone}</a> : '—'}</div>
+                      {(c.phone || !c.mobile) && <div>{c.phone ? <a href={`tel:${c.phone}`} className={CONTACT_LINK}>{c.phone}</a> : '—'}</div>}
+                      {c.mobile && <div>{t('contactsCard.form.fields.mobile')}: <a href={`tel:${c.mobile}`} className={CONTACT_LINK}>{c.mobile}</a></div>}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{c.title ?? '—'}</td>
                     <td className="px-3 py-2" data-testid={`org-contacts-roles-${c.id}`}>

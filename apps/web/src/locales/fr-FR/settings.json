@@ -2634,6 +2634,7 @@
     "invitePending": "Invitation en attente ({{count}})",
     "inviteUser": "Inviter l’utilisateur",
     "empty": "Aucun utilisateur du portail pour l’instant.",
+    "refreshFailed": "Impossible d’actualiser les utilisateurs du portail : cette liste n’est peut-être plus à jour. Rien ne peut y être modifié tant qu’elle n’est pas actualisée.",
     "columns": {
       "email": "E-mail",
       "lastLogin": "Dernière connexion"

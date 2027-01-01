@@ -2634,6 +2634,7 @@
     "invitePending": "Invito in sospeso ({{count}})",
     "inviteUser": "Invita utente",
     "empty": "Ancora nessun utente del portale.",
+    "refreshFailed": "Impossibile aggiornare gli utenti del portale: questo elenco potrebbe non essere aggiornato. Non è possibile modificarvi nulla finché non viene aggiornato.",
     "columns": {
       "email": "email",
       "lastLogin": "Ultimo accesso"

@@ -60,6 +60,24 @@ describe('PortalAccessRequestsList', () => {
     const people = () => screen.getAllByTestId(/^portal-access-request-row-/).map((row) => row.getAttribute('data-testid')!.replace('portal-access-request-row-', ''));
     const sixty = () => Array.from({ length: 60 }, (_, i) => req(`r${String(i).padStart(2, '0')}`));
 
+    it('a tick set while a decision on others runs is still there when it ends; what was sent is not', async () => {
+      let answer: (value: Response) => void = () => {};
+      mockApi([sixty()], () => new Promise<Response>((resolve) => { answer = resolve; }));
+      render(<PortalAccessRequestsList orgId={ORG} />);
+      fireEvent.click(await screen.findByLabelText('Select the request from r00@acme.test'));
+      fireEvent.click(screen.getByLabelText('Select the request from r01@acme.test'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      fireEvent.click(screen.getByTestId('portal-access-requests-pager-next'));
+      fireEvent.click(screen.getByLabelText('Select the request from r55@acme.test'));
+      const result = await res({ data: [{ requestId: 'r00', result: 'approved' }, { requestId: 'r01', result: 'PORTAL_ACCESS_REQUEST_NOT_PENDING' }] });
+      await act(async () => { answer(result); });
+      await waitFor(() => expect(screen.getByTestId('portal-access-requests-bulk-approve')).toBeEnabled());
+      expect(screen.getByLabelText('Select the request from r55@acme.test')).toBeChecked();
+      expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('1');
+      expect(screen.queryByTestId('portal-access-requests-selected-elsewhere')).toBeNull();
+    });
+
     it('sorts by person, way of asking and date', async () => {
       mockApi([[
         req('b', { source: 'self', lastRequestedAt: '2026-11-03T00:00:00.000Z' }),

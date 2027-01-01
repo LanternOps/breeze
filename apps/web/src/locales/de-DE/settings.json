@@ -2634,6 +2634,7 @@
     "invitePending": "Einladung ausstehend ({{count}})",
     "inviteUser": "Benutzer einladen",
     "empty": "Noch keine Portalbenutzer.",
+    "refreshFailed": "Die Portalbenutzer konnten nicht aktualisiert werden. Diese Liste ist möglicherweise veraltet, und bis zur Aktualisierung lässt sich darin nichts ändern.",
     "columns": {
       "email": "E-Mail",
       "lastLogin": "Letzter Login"
