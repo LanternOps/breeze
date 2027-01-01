@@ -163,14 +163,19 @@ describe('NetworkMonitorList — a read that failed', () => {
     const state = await screen.findByTestId('network-monitors-load-error');
     expect(within(state).queryByRole('button', { name: 'Retry' })).toBeNull();
   });
-  it('a failed refresh keeps the rows below the failure', async () => {
+  it('a failed refresh keeps the rows and says once that they may be old', async () => {
     answering();
     render(<NetworkMonitorList />);
     await screen.findAllByText('Gateway');
     failing();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByTestId('network-monitors-load-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('network-checks-stale')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getAllByText('Gateway')).not.toHaveLength(0);
+    answering([row({ name: 'Core' })]);
+    fireEvent.click(screen.getByTestId('network-checks-stale-retry'));
+    expect(await screen.findAllByText('Core')).not.toHaveLength(0);
+    expect(screen.queryByTestId('network-checks-stale')).toBeNull();
   });
   it('a failed read under another filter does not leave the rows of the first', async () => {
     answering();

@@ -89,7 +89,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
     const res = await fetchWithAuth("/client-ai/admin/orgs");
     if (res.status === 401) void navigateTo("/login", { replace: true });
     return (await readBody<{ data?: OrgStatusRow[] }>(res)).data ?? [];
-  }, "ai-office-orgs");
+  });
   const { rows } = list.source;
 
   const unmap = async (org: OrgStatusRow): Promise<boolean> => {
@@ -232,7 +232,6 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
         <h2 className="text-lg font-semibold">{t("orgsTab.title")}</h2>
         <p className="text-sm text-muted-foreground">{t("orgsTab.description")}</p>
       </div>
-      {list.staleNotice}
       <ObjectList<OrgStatusRow, never>
         listId="ai-office-orgs"
         hashPrefix="orgs"

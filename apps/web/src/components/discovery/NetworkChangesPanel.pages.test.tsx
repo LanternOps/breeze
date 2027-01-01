@@ -243,8 +243,11 @@ describe('network changes that could not be read', () => {
     await screen.findByText('2 events loaded');
     failReads = [{ status: 500 }];
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-    expect(await screen.findByTestId('changes-load-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('network-changes-stale')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(rowCount()).toBe(2);
+    await act(async () => { fireEvent.click(screen.getByTestId('network-changes-stale-retry')); });
+    expect(screen.queryByTestId('network-changes-stale')).toBeNull();
   });
 
   it('does not leave the rows of the earlier filter under a new one that failed', async () => {

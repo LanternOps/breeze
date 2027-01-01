@@ -433,6 +433,47 @@ describe('a re-read that the server refuses', () => {
   });
 });
 
+describe('a list whose page holds all rows, read again in vain', () => {
+  const held = (more: object) => ({ kind: 'static' as const, rows: pears(2), ...more });
+  const offline = { kind: 'error', retryable: true } as const;
+
+  it('keeps the rows and says above them that they may be old, with Retry', async () => {
+    let done = () => {};
+    const onRetry = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+    const { change } = renderList({ source: held({ staleError: offline, onRetry }) });
+    expect(stale()).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByTestId('pears-table-row-p1')).toBeInTheDocument();
+    const retry = screen.getByTestId('pears-stale-retry');
+    fireEvent.click(retry);
+    // One press, one read.
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await act(async () => done());
+    change({ source: held({ staleError: null, onRetry }) });
+    expect(stale()).toBeNull();
+  });
+
+  it('Retry waits while the page says that it is reading', () => {
+    renderList({ source: held({ staleError: offline, loading: true }) });
+    expect(screen.getByTestId('pears-stale-retry')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('a list that was read empty says so too', () => {
+    renderList({ source: { ...held({ staleError: offline }), rows: [] } });
+    expect(stale()).toBeInTheDocument();
+    expect(screen.getByTestId('pears-state-empty')).toBeInTheDocument();
+  });
+
+  it('a refusal takes the rows away, as it does from a list that the server pages', () => {
+    renderList({ source: held({ staleError: { kind: 'forbidden', retryable: false } }) });
+    expect(screen.queryByTestId('pears-table-row-p1')).toBeNull();
+    expect(screen.getByTestId('pears-state-forbidden')).toBeInTheDocument();
+    expect(stale()).toBeNull();
+  });
+});
+
 describe('the box that ticks a whole page', () => {
   it.each(['pears-table-select-page', 'pears-cards-select-page'])('%s waits while the next page is read: the rows are still those before', async (box) => {
     const { source, calls } = serverSource();

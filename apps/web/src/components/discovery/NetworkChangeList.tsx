@@ -28,7 +28,9 @@ interface NetworkChangeListProps {
   /** Nothing could be read. */
   error: LoadError | null;
   errorState: ReactNode;
-  onRetry: () => void;
+  /** Reading the rows again failed: they may be old. */
+  staleError: LoadError | null;
+  onRetry: () => unknown;
   /** The rows are still those of the former filter: to be looked at only. */
   outdated: boolean;
   /** Which organization and site are listed: another one starts at its first page. */
@@ -122,7 +124,7 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
 
 /** The network changes that are loaded, newest first as the server gives them. */
 export default function NetworkChangeList({
-  changes, more, countText, loading, error, errorState, onRetry, outdated, listKey, filterState, supports, asked, onClearFilters,
+  changes, more, countText, loading, error, errorState, staleError, onRetry, outdated, listKey, filterState, supports, asked, onClearFilters,
   siteId, siteOptions, onSite, profiles, profileNamesState, devices, timezone, mayAcknowledge, mayLink, acknowledgeOff, linkOff,
   onDetails, onAcknowledge, onLink, onAcknowledgeTicked, empty,
 }: NetworkChangeListProps) {
@@ -187,7 +189,7 @@ export default function NetworkChangeList({
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{
-        kind: 'static', rows: changes, whole: !more, supports, loading, error, onRetry,
+        kind: 'static', rows: changes, whole: !more, supports, loading, error, staleError, onRetry,
         // The server has filtered them, and put the newest first.
         matches: () => true,
       }}

@@ -223,6 +223,7 @@ export default function DiscoveryPage() {
   const profiles = profilesKnown ? loadedProfiles.rows : NO_PROFILES;
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [profilesError, setProfilesError] = useState<string>();
+  const [profilesReadError, setProfilesReadError] = useState<string>();
   const [profilesFailed, setProfilesFailed] = useState(false);
   const [profilesDenied, setProfilesDenied] = useState(false);
   const [profileFormError, setProfileFormError] = useState<string>();
@@ -294,6 +295,7 @@ export default function DiscoveryPage() {
     // `currentOrgId` resolves.
     if (currentOrgId === null) {
       setProfilesError(undefined);
+      setProfilesReadError(undefined);
       if (allOrgsMode) {
         setLoadedProfiles(null);
         setProfilesFailed(false);
@@ -311,17 +313,21 @@ export default function DiscoveryPage() {
       if (seq !== profilesSeq.current) return;
       setProfilesDenied(response.status === 403);
       setProfilesFailed(response.status === 403);
-      if (response.status === 403) return;
+      if (response.status === 403) {
+        setProfilesReadError(undefined);
+        return;
+      }
       if (!response.ok) {
         throw new Error(stableT('discoveryPage.errors.fetchProfiles'));
       }
       const data = await response.json();
       if (seq !== profilesSeq.current) return;
       setLoadedProfiles({ orgId: currentOrgId, rows: asList(data, 'profiles') });
+      setProfilesReadError(undefined);
     } catch (err) {
       if (seq !== profilesSeq.current) return;
       setProfilesFailed(true);
-      setProfilesError(err instanceof Error ? err.message : stableT('discoveryPage.errors.generic'));
+      setProfilesReadError(err instanceof Error ? err.message : stableT('discoveryPage.errors.generic'));
     } finally {
       if (seq === profilesSeq.current) setProfilesLoading(false);
     }
@@ -683,6 +689,7 @@ export default function DiscoveryPage() {
           profiles={displayProfiles}
           otherSites={profiles.length > displayProfiles.length}
           loading={profilesLoading || !(readsAllowed && (profilesKnown || profilesFailed))}
+          readError={profilesReadError}
           error={profilesError}
           denied={profilesDenied}
           onRetry={fetchProfiles}

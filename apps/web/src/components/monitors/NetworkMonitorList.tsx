@@ -10,7 +10,7 @@ import { usePermissions } from '@/lib/permissions';
 import { runAction } from '../../lib/runAction';
 import MonitorDetailModal from './MonitorDetailModal';
 import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
-import { LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, LoadingState, NoMatchState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { EmptyState } from '../shared/EmptyState';
 import { FilterBar, useListFilterHash } from '../shared/filter';
 import { ObjectList, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
@@ -78,10 +78,13 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
   // Only the newest read may answer, and rows read for another organization,
   // site or filter never stand in for these.
   const readSeq = useRef(0);
+  const loadedQuestion = useRef<string | null>(null);
+  loadedQuestion.current = loaded?.question ?? null;
   const fetchMonitors = useCallback(async () => {
     const seq = ++readSeq.current;
     if (!reads) return;
-    setFailed(null);
+    // Rows that could not be read again say so until they could.
+    if (loadedQuestion.current !== question) setFailed(null);
     try {
       // No page and no limit: the API sends every check that matches.
       const response = await fetchWithAuth(`/monitors?${query}`);
@@ -90,6 +93,7 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
       if (!response.ok) throw loadErrorFromStatus(response.status, data);
       if (!Array.isArray(data?.data)) throw new Error('No list in the answer of /monitors');
       setLoaded({ question, rows: data.data });
+      setFailed(null);
     } catch (err) {
       if (seq !== readSeq.current) return;
       const error = loadErrorFromThrown(err);
@@ -234,7 +238,8 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
     kind: 'static', whole: true, rows: monitors, supports, matches,
     loading: !answered,
     error: answered ? null : loadError,
-    onRetry: () => void fetchMonitors(),
+    staleError: answered ? loadError : null,
+    onRetry: fetchMonitors,
   };
 
   return (
@@ -280,8 +285,6 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
         )}
       </div>
 
-      {/* A failed refresh keeps the rows under it. */}
-      {answered && failure && <StateRegion label={t('longTail.monitors.NetworkMonitorList.regionLabel')}>{failure}</StateRegion>}
       <ObjectList<NetworkMonitor, never>
         listId="network-checks"
         hashPrefix={CHECKS_HASH_PREFIX}

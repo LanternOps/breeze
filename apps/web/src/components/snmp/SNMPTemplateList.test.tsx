@@ -260,7 +260,8 @@ describe('SNMPTemplateList — reads that failed', () => {
     expect(customRow().getByText('0')).toBeInTheDocument();
     wire(fails(), ok(USAGE));
     rerender(<SNMPTemplateList refreshToken={1} />);
-    await screen.findByTestId('snmp-templates-load-error');
+    await screen.findByTestId('snmp-templates-stale');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(customRow().getByText('4')).toBeInTheDocument();
   });
 
@@ -270,7 +271,8 @@ describe('SNMPTemplateList — reads that failed', () => {
     await screen.findAllByText('Edge Custom');
     wire(fails(), fails());
     rerender(<SNMPTemplateList refreshToken={1} />);
-    await screen.findByTestId('snmp-templates-load-error');
+    await screen.findByTestId('snmp-templates-stale');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(await deleteItem()).toHaveAttribute('aria-disabled', 'true');
   });
 });

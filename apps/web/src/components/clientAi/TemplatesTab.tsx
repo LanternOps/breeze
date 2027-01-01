@@ -165,7 +165,7 @@ export default function TemplatesTab() {
     const res = await fetchWithAuth("/client-ai/admin/templates");
     if (res.status === 401) void navigateTo("/login", { replace: true });
     return (await readBody<{ data?: TemplateRow[] }>(res)).data ?? [];
-  }, "ai-office-templates");
+  });
   const { rows } = list.source;
   const { isBusy } = list;
 
@@ -278,7 +278,6 @@ export default function TemplatesTab() {
           </button>
         )}
       </div>
-      {list.staleNotice}
       <ObjectList<TemplateRow, never>
         listId="ai-office-templates"
         hashPrefix="templates"

@@ -141,7 +141,13 @@ export type ListSource<Row, Q> =
       loading?: boolean;
       /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
       error?: ListLoadError | LoadError | null;
-      onRetry?(): void;
+      /**
+       * Reading `rows` again failed: they stay, and the list says above them that
+       * they may be old, with Retry. After a refusal it shows that in their place.
+       */
+      staleError?: ListLoadError | LoadError | null;
+      /** Return the read's promise, and the Retry above old rows takes no second press until it settles. */
+      onRetry?(): unknown;
     });
 
 /** The facts actions gate on, kept for a ticked row after its page is gone. */

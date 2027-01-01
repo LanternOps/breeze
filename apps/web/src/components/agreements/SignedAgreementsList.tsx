@@ -57,7 +57,7 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
     if (!res.ok) throw loadErrorFromStatus(res.status, body);
     if (!body) throw new Error('the signed agreements came without a body');
     return body.data ?? [];
-  }, 'contract-documents');
+  });
   const { reload } = list.read;
   const seenReload = useRef(reloadKey);
   useEffect(() => {
@@ -275,7 +275,6 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
 
   return (
     <>
-      {list.staleNotice}
       <ObjectList<ContractDocument, never>
         listId={lockedContractId ? 'signed-agreements-contract' : lockedOrgId ? 'signed-agreements-org' : 'signed-agreements'}
         hashPrefix={lockedOrgId || lockedContractId ? 'agreements' : undefined}

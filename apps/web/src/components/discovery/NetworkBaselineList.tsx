@@ -8,7 +8,7 @@ import { SearchBox } from '../shared/filter/SearchBox';
 import HashLink from '../shared/HashLink';
 import { ObjectList, type ListColumn, type ObjectAction } from '../shared/list';
 import { RowActions } from '../shared/list/RowActions';
-import { EmptyState, MissingValue } from '../shared/states';
+import { EmptyState, MissingValue, type LoadError } from '../shared/states';
 import { formatDiscoveryHash } from './discoveryHash';
 import { flatFilterSupports } from './discoveryListFilter';
 import { formatDateTime, type NetworkBaseline } from './networkTypes';
@@ -18,6 +18,9 @@ interface NetworkBaselineListProps {
   /** The server has more than these. */
   cut: boolean;
   loading: boolean;
+  /** Reading the rows again failed: they may be old. */
+  staleError: LoadError | null;
+  onRetry: () => unknown;
   /** Which organization and site are listed: another one starts at its first page. */
   listKey: string;
   siteNames: ReadonlyMap<string, string>;
@@ -107,7 +110,7 @@ function columnsOf(t: TFunction, siteNames: ReadonlyMap<string, string>, timezon
 
 /** The baselines that are loaded, with the way to the changes of each. */
 export default function NetworkBaselineList({
-  baselines, cut, loading, listKey, siteNames, currentSiteId, timezone, mayManage, refused, onRunNow, onEdit, onDelete,
+  baselines, cut, loading, staleError, onRetry, listKey, siteNames, currentSiteId, timezone, mayManage, refused, onRunNow, onEdit, onDelete,
 }: NetworkBaselineListProps) {
   const { t } = useTranslation(['discovery', 'common']);
   const supports = useMemo(() => flatFilterSupports({}, t('discovery:networkBaselinesPanel.filterNotHere')), [t]);
@@ -140,7 +143,7 @@ export default function NetworkBaselineList({
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{
-        kind: 'static', rows: baselines, whole: !cut, supports, loading,
+        kind: 'static', rows: baselines, whole: !cut, supports, loading, staleError, onRetry,
         matches: (baseline, { search }) => {
           const needle = search.trim().toLowerCase();
           return needle === '' || [baseline.subnet, siteNames.get(baseline.siteId) ?? ''].some((text) => text.toLowerCase().includes(needle));

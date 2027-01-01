@@ -136,6 +136,8 @@ export default function SNMPTemplateList({
   const mayWrite = can('devices', 'write');
   // Null until a read of the templates answered.
   const [templates, setTemplates] = useState<TemplateRow[] | null>(null);
+  const templatesRef = useRef(templates);
+  templatesRef.current = templates;
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [usageError, setUsageError] = useState<LoadError | null>(null);
   // Without the usage the delete waits: it was not read, or it is counted for one organization and none is chosen.
@@ -155,9 +157,11 @@ export default function SNMPTemplateList({
     // The usage is counted per organization: another organization's numbers do not stand in.
     if (rowsOrg.current !== currentOrgId) {
       rowsOrg.current = currentOrgId;
+      templatesRef.current = null;
       setTemplates(null);
     }
-    setLoadError(null);
+    // Rows that could not be read again say so until they could.
+    if (!templatesRef.current) setLoadError(null);
     setUsageError(null);
 
     const [rows, usage] = await Promise.all([
@@ -174,10 +178,15 @@ export default function SNMPTemplateList({
     const usageMap = usage?.ok ? usage.value : null;
     if (!rows.ok) {
       setLoadError(rows.error);
+      if (rows.error && !rows.error.retryable) {
+        setTemplates(null);
+        return;
+      }
       // The rows stay, but not their old usage: it must not free a delete.
       setTemplates((prev) => prev && prev.map((row) => ({ ...row, usageCount: usageMap ? usageMap.get(row.id) ?? 0 : null })));
       return;
     }
+    setLoadError(null);
     if (usage && !usage.ok) setUsageError(usage.error);
     setTemplates(rows.value.map((row) => normalizeTemplate(row, usageMap)).filter((row) => row.id));
   }, [currentOrgId, live]);
@@ -320,7 +329,8 @@ export default function SNMPTemplateList({
     kind: 'static', whole: true, rows, supports, matches: matchesTemplate,
     loading: templates === null,
     error: templates === null ? loadError : null,
-    onRetry: () => void fetchTemplates(),
+    staleError: templates === null ? null : loadError,
+    onRetry: fetchTemplates,
   };
 
   return (
@@ -348,19 +358,16 @@ export default function SNMPTemplateList({
         )}
       </div>
 
-      {/* Without one of the two reads the rows stay, and say what is missing. */}
-      {templates && (loadError || usageError) && (
-        <StateRegion label={t('longTail.snmp.SNMPTemplateList.title')} className="mt-6 space-y-4">
-          {failure}
-          {usageError && (
-            <LoadErrorState
-              error={usageError}
-              onRetry={() => void fetchTemplates()}
-              title={t('longTail.snmp.SNMPTemplateList.errors.loadUsage')}
-              size="sm"
-              testId="snmp-templates-usage-error"
-            />
-          )}
+      {/* Without the usage the rows stay, and say what is missing. */}
+      {templates && usageError && (
+        <StateRegion label={t('longTail.snmp.SNMPTemplateList.title')} className="mt-6">
+          <LoadErrorState
+            error={usageError}
+            onRetry={() => void fetchTemplates()}
+            title={t('longTail.snmp.SNMPTemplateList.errors.loadUsage')}
+            size="sm"
+            testId="snmp-templates-usage-error"
+          />
         </StateRegion>
       )}
       <div className="mt-6">

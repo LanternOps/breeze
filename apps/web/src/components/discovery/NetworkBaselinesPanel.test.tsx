@@ -143,7 +143,8 @@ describe('baselines that could not be read', () => {
     panel();
     await screen.findAllByText('192.0.2.0/24');
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByTestId('baselines-load-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('network-baselines-stale-retry')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getAllByText('192.0.2.0/24')).not.toHaveLength(0);
   });
 

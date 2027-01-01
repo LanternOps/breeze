@@ -73,7 +73,7 @@ export default function AgreementRequestsTable({
     if (!res.ok) throw loadErrorFromStatus(res.status, body);
     if (!body) throw new Error('the agreement requests came without a body');
     return body.data ?? [];
-  }, 'agreement-requests');
+  });
   const { rows } = list.source;
   const { reload } = list.read;
   const seenReload = useRef(reloadKey);
@@ -300,7 +300,6 @@ export default function AgreementRequestsTable({
 
   return (
     <>
-      {list.staleNotice}
       <ObjectList<AgreementRequestRow, never>
         listId={lockedContractId ? 'agreement-requests-contract' : lockedOrgId ? 'agreement-requests-org' : 'agreement-requests'}
         hashPrefix={lockedOrgId || lockedContractId ? 'agreements' : undefined}

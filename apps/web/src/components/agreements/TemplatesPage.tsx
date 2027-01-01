@@ -91,7 +91,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
     if (!res.ok) throw loadErrorFromStatus(res.status, body);
     if (!body?.data) throw new Error('the agreement templates came without a body');
     return body.data;
-  }, 'contract-templates');
+  });
 
   const loadOrgs = useCallback(async () => {
     setOrgsStatus('loading');
@@ -313,7 +313,6 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         )}
       />
 
-      {list.staleNotice}
       <ObjectList<ContractTemplateWithLatest, never>
         listId="agreement-templates"
         label={t('agreements.tabs.templates')}
