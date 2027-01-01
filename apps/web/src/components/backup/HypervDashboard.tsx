@@ -305,7 +305,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
         <button
           type="button"
           onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('hypervDashboard.tryAgain')} </button>
         {linkNotice && <div className="mt-4">{linkNotice}</div>}
@@ -344,7 +344,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
             {singleEligibleDiscoveryTarget ? (
               <div className="min-w-64 rounded-md border bg-background px-3 py-2 text-left text-sm">
                 <div className="font-medium text-foreground">
-                  {singleEligibleDiscoveryTarget.displayName ?? singleEligibleDiscoveryTarget.hostname ?? singleEligibleDiscoveryTarget.id}
+                  <EntityLink kind="device" id={singleEligibleDiscoveryTarget.id} name={singleEligibleDiscoveryTarget.displayName ?? singleEligibleDiscoveryTarget.hostname ?? singleEligibleDiscoveryTarget.id} />
                 </div>
                 <div className="text-xs text-muted-foreground">{t('hypervDashboard.protectedHyperVHost')}</div>
               </div>
@@ -401,7 +401,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
           {discoveryTargets.length > 0 ? (
             singleEligibleDiscoveryTarget ? (
               <div className="hidden h-9 min-w-56 items-center rounded-md border bg-background px-3 text-xs text-foreground md:flex">
-                {singleEligibleDiscoveryTarget.displayName ?? singleEligibleDiscoveryTarget.hostname ?? singleEligibleDiscoveryTarget.id}
+                <EntityLink kind="device" id={singleEligibleDiscoveryTarget.id} name={singleEligibleDiscoveryTarget.displayName ?? singleEligibleDiscoveryTarget.hostname ?? singleEligibleDiscoveryTarget.id} />
               </div>
             ) : (
               <select

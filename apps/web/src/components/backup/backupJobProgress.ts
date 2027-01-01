@@ -4,6 +4,7 @@
  * compute speed, ETA and stall state the same way (#11027).
  */
 import { formatNumber } from '@/lib/i18n/format';
+import { hoursText, unit } from './durationUnits';
 import type { TFunction } from 'i18next';
 import type { ActiveBackupJob } from '@breeze/shared';
 
@@ -220,10 +221,10 @@ const DAY_MS = 24 * HOUR_MS;
 
 /** Compact duration for an ETA: "<1m", "45m", "3h 10m", "2d 4h". */
 export function formatEta(ms: number): string {
-  if (!(ms >= MINUTE_MS)) return '<1m';
-  if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)}m`;
-  if (ms < DAY_MS) return `${Math.floor(ms / HOUR_MS)}h ${Math.floor((ms % HOUR_MS) / MINUTE_MS)}m`;
-  return `${Math.floor(ms / DAY_MS)}d ${Math.floor((ms % DAY_MS) / HOUR_MS)}h`;
+  if (!(ms >= MINUTE_MS)) return `<${unit(1, 'minute')}`;
+  if (ms < HOUR_MS) return unit(Math.floor(ms / MINUTE_MS), 'minute');
+  if (ms < DAY_MS) return hoursText(Math.floor(ms / MINUTE_MS));
+  return `${unit(Math.floor(ms / DAY_MS), 'day')} ${unit(Math.floor((ms % DAY_MS) / HOUR_MS), 'hour')}`;
 }
 
 // Only translate whole diagnostic lines. An arbitrary file name or message

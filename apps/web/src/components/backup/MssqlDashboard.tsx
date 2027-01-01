@@ -435,7 +435,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
         <button
           type="button"
           onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('mssqlDashboard.tryAgain')} </button>
         {chainsWithoutInstances}
@@ -462,7 +462,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
             {singleEligibleDiscoveryTarget ? (
               <div className="min-w-64 rounded-md border bg-background px-3 py-2 text-left text-sm">
                 <div className="font-medium text-foreground">
-                  {singleEligibleDiscoveryTarget.displayName ?? singleEligibleDiscoveryTarget.hostname ?? singleEligibleDiscoveryTarget.id}
+                  <EntityLink kind="device" id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
                 </div>
                 <div className="text-xs text-muted-foreground">{t('mssqlDashboard.protectedWindowsDevice')}</div>
               </div>
@@ -515,7 +515,9 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
               {t('mssqlDashboard.noProtectedDevices')}
             </div>
           ) : singleEligibleDiscoveryTarget ? (
-            <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs">{deviceName(singleEligibleDiscoveryTarget)}</div>
+            <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs">
+              <EntityLink kind="device" id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
+            </div>
           ) : (
             <select
               aria-label={t('mssqlDashboard.deviceToDiscover')}

@@ -33,6 +33,8 @@ import VMRestoreConfirmStep from './VMRestoreConfirmStep';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
+import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
+import { setHashParams, useHashParam } from '@/lib/useHashParam';
 import { groupSnapshotsByDevice, snapshotDeviceKey } from './RestoreSnapshotStep';
 import { ShowMoreSnapshots, snapshotTitle, useShownSnapshots } from './snapshotCards';
 import { isIncomplete } from './snapshotCoverage';
@@ -162,6 +164,10 @@ const canBecomeMachine = (snapshot: Snapshot): boolean =>
 
 type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
+/** The step and the snapshot, in the address. What is typed and the host are not: a link never fills those in. */
+const STEP_KEY = 'vmstep';
+const SNAPSHOT_KEY = 'vmsnapshot';
+
 const STEP_LABELS = {
   snapshot: 'vMRestoreConfirmStep.snapshot',
   mode: 'vMRestoreConfirmStep.mode',
@@ -282,7 +288,9 @@ function RestoreModeOptions({
 
 export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
-  const [stepId, setStepId] = useState<StepId>('snapshot');
+  const [stepParam, setStepParam] = useHashParam(STEP_KEY);
+  const stepId: StepId = Object.hasOwn(STEP_LABELS, stepParam) ? stepParam as StepId : 'snapshot';
+  const setStepId = (next: StepId) => setStepParam(next === 'snapshot' ? '' : next);
   const [allSnapshots, setSnapshots] = useState<Snapshot[]>([]);
   const snapshots = useMemo(() => allSnapshots.filter(canBecomeMachine), [allSnapshots]);
   const unsuitableCount = allSnapshots.length - snapshots.length;
@@ -294,7 +302,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
     () => (deviceKey ? snapshots.filter((s) => snapshotDeviceKey(s) === deviceKey) : snapshots),
     [deviceKey, snapshots],
   );
-  const [snapshotId, setSnapshotId] = useState('');
+  const [linkedSnapshotId, setSnapshotId] = useHashParam(SNAPSHOT_KEY);
+  // Only one that the first step would let a person choose.
+  const snapshotId = snapshots.some((s) => s.id === linkedSnapshotId && !isIncomplete(s)) ? linkedSnapshotId : '';
   const { shown, total, showMore } = useShownSnapshots(listed, snapshotId, deviceKey);
   const [targetDeviceId, setTargetDeviceId] = useState('');
   const [memoryMB, setMemoryMB] = useState(SUGGESTED_SPECS.memoryMB);
@@ -323,6 +333,10 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
     includeIds: targetDeviceId ? [targetDeviceId] : [],
   });
   const selectedSnapshot = snapshots.find((s) => s.id === snapshotId);
+  const forgetLink = useCallback(() => setHashParams({ [SNAPSHOT_KEY]: '', [STEP_KEY]: '' }), []);
+  const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
+    id: linkedSnapshotId, found: snapshotId !== '', listed: !loading && !snapshotsFailed, clear: forgetLink,
+  });
   const rebuildPlatform = snapshotRebuildPlatform(selectedSnapshot);
   const rebuildEngineAvailable = rebuildPlatform !== null;
   const hypervEngineAvailable = !selectedSnapshot || fitsHypervEngine(selectedSnapshot);
@@ -634,6 +648,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
         </p>
       </div>
 
+      {linkNotFound && (
+        <LinkNotFound text={t('vMRestoreWizard.linkedSnapshotNotFound')} onClose={dismissLinkNotFound} testId="vm-restore-snapshot-not-found" />
+      )}
       {unattestedStepUp.prompt}
       {unanswered && !restoring && <RestoreStartUnknown start={unanswered} />}
       {restoreError && (

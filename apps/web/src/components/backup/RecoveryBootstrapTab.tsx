@@ -34,12 +34,16 @@ import { LoadingState } from '../shared/states/LoadingState';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
 import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
+import { buildSnapshotHash } from './snapshotAddress';
+import { EntityLink } from '../shared/EntityLink';
+import HashLink from '../shared/HashLink';
 import { useTokenRequests } from './useTokenRequests';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import '@/lib/i18n';
 import {
-  bundleBlockReason, formatStatusLabel, isRecord, previewBlockReason, renderJson, restoreTypeLabel, signedInToken, statusClassName,
+  bundleBlockReason, bundleStatusLabel, isRecord, previewBlockReason, renderJson, restoreStatusLabel, restoreTypeLabel, sessionStatusLabel,
+  signedInToken, statusClassName,
   tokenStatus, tokenStatusLabel, toText,
   type BootstrapConfig, type BootstrapDownload, type BootstrapSnapshot, type LinkedRestoreJob, type PreviewBlockReason,
   type RecoveryBootstrapPreview, type RecoveryTokenRecord, type RecoveryTokenRestoreType, type TokenBlockReason,
@@ -154,22 +158,24 @@ function toMaybeRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
 }
 
-function renderTrustMetadata(metadata: Record<string, unknown> | null | undefined, keys: string[]) {
-  if (!metadata) return null;
-  const rows = keys
-    .map((key) => {
-      const value = metadata[key];
-      if (value == null || value === '') return null;
-      return { key, value: typeof value === 'string' ? value : JSON.stringify(value) };
-    })
-    .filter(Boolean) as Array<{ key: string; value: string }>;
-  if (rows.length === 0) return null;
+function TrustMetadata({ metadata }: { metadata: Record<string, unknown> | null | undefined }) {
+  const { t } = useTranslation('backup');
+  const yesOrNo = (value: unknown) => (value === true ? t('recoveryBootstrapTab.helper.yes') : value === false ? t('recoveryBootstrapTab.helper.no') : value);
+  const rows: Array<[label: string, value: unknown]> = [
+    [t('recoveryBootstrapTab.helper.version'), metadata?.helperBinaryVersion],
+    [t('recoveryBootstrapTab.helper.digestVerified'), yesOrNo(metadata?.helperBinaryDigestVerified)],
+    [t('recoveryBootstrapTab.helper.sourceType'), metadata?.helperBinarySourceType],
+    [t('recoveryBootstrapTab.helper.source'), metadata?.helperBinarySourceRef],
+    [t('recoveryBootstrapTab.helper.manifestVersion'), metadata?.helperBinaryManifestVersion],
+  ];
+  const known = rows.filter(([, value]) => value != null && value !== '');
+  if (known.length === 0) return null;
 
   return (
     <div className="mt-2 space-y-1 chart-legend-xs text-muted-foreground">
-      {rows.map((row) => (
-        <p key={row.key}>
-          {row.key}: <span className="break-all font-mono">{row.value}</span>
+      {known.map(([label, value]) => (
+        <p key={label}>
+          {label}: <span className="break-all font-mono">{typeof value === 'string' ? value : JSON.stringify(value)}</span>
         </p>
       ))}
     </div>
@@ -640,28 +646,30 @@ function RecoveryBootstrap() {
     setTokenMessage(undefined);
 
     if (!createSnapshotId || !snapshots.some((s) => s.id === createSnapshotId && !isIncomplete(s))) {
-      setError('Select a snapshot first.');
+      setError(t('recoveryBootstrapTab.selectSnapshotFirst'));
       return false;
     }
 
     const expiresInHours = Number(createExpiresInHours);
     if (!Number.isFinite(expiresInHours) || expiresInHours < 1) {
-      setError('Expiration must be at least 1 hour.');
+      setError(t('recoveryBootstrapTab.expiryTooShort'));
       return false;
     }
 
     let parsedTargetConfig: Record<string, unknown> | undefined;
     if (createTargetConfig.trim()) {
+      let parsed: unknown;
       try {
-        const parsed = JSON.parse(createTargetConfig);
-        if (!isRecord(parsed)) {
-          throw new Error('Target config must be a JSON object.');
-        }
-        parsedTargetConfig = parsed;
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Target config must be valid JSON.');
+        parsed = JSON.parse(createTargetConfig);
+      } catch {
+        setError(t('recoveryBootstrapTab.targetConfigNotJson'));
         return false;
       }
+      if (!isRecord(parsed)) {
+        setError(t('recoveryBootstrapTab.targetConfigNotObject'));
+        return false;
+      }
+      parsedTargetConfig = parsed;
     }
 
     const openAtEnd = openLater();
@@ -681,7 +689,7 @@ function RecoveryBootstrap() {
             }),
           }),
         errorFallback: t('recoveryBootstrapTab.failedToCreateRecoveryToken'),
-        successMessage: 'Recovery token created.',
+        successMessage: t('recoveryBootstrapTab.tokenCreated'),
         suppressErrorToast: (status, code) =>
           suppressUnattestedRestoreStepUpToast(status, code) || suppressSecondFactorStepUpToast(status, code),
       }));
@@ -703,7 +711,7 @@ function RecoveryBootstrap() {
       // The new token is the first of the server's list and moves all others by one.
       setTokenPaging((prev) => ({ ...prev, next: prev.next + 1, total: prev.total === null ? null : prev.total + 1 }));
       setTokenMessage(isOpen
-        ? 'Recovery token created. Copy the CLI command before you leave this page.'
+        ? t('recoveryBootstrapTab.createdCopyNow')
         : t('recoveryBootstrapTab.createdNotOpened', { id: createdToken.id }));
       setCreateTargetConfig('');
       setCreateExpiresInHours('24');
@@ -717,7 +725,7 @@ function RecoveryBootstrap() {
       if (isUnattestedRestoreStepUp(err)) throw err;
       const body = err instanceof ActionError ? err.body : undefined;
       if (isRecord(body) && body.error === 'snapshot_not_bare_metal_restorable') {
-        setError("This snapshot can't be used for a bare-metal restore.");
+        setError(t('recoveryBootstrapTab.notBareMetalRestorable'));
         setErrorReasons(
           Array.isArray(body.reasons) ? body.reasons.filter((r): r is string => typeof r === 'string') : []
         );
@@ -728,7 +736,7 @@ function RecoveryBootstrap() {
     } finally {
       setCreating(false);
     }
-  }, [snapshots, createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken, openLater, runWithSecondFactor, requests.changed]);
+  }, [t, snapshots, createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken, openLater, runWithSecondFactor, requests.changed]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreateToken = useCallback(
@@ -741,7 +749,7 @@ function RecoveryBootstrap() {
   const handleLoadToken = useCallback(async () => {
     const tokenId = loadTokenId.trim();
     if (!tokenId) {
-      setError('Enter a token ID to load.');
+      setError(t('recoveryBootstrapTab.enterTokenId'));
       return;
     }
 
@@ -764,13 +772,13 @@ function RecoveryBootstrap() {
         if (requests.takes(token.id, asked)) upsertToken(token);
         openAtEnd(token.id);
         setLoadTokenId((typed) => (typed.trim() === tokenId ? '' : typed));
-        setTokenMessage('Recovery token metadata loaded.');
+        setTokenMessage(t('recoveryBootstrapTab.tokenLoaded'));
       } catch (err) {
         if (mine !== newestLookup.current) return;
         setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToLoadToken'));
       }
     });
-  }, [loadTokenId, upsertToken, openLater, requests.ask, requests.run, requests.takes]);
+  }, [t, loadTokenId, upsertToken, openLater, requests.ask, requests.run, requests.takes]);
 
   // Once the organization in view has changed, an action of the former one says nothing more.
   const say = useCallback((toast: Parameters<typeof showToast>[0]) => {
@@ -998,7 +1006,7 @@ function RecoveryBootstrap() {
 
   const handleCreateBundle = useCallback(async () => {
     if (!selectedToken) {
-      setError('Select a recovery token first.');
+      setError(t('recoveryBootstrapTab.selectTokenFirst'));
       return;
     }
 
@@ -1373,7 +1381,7 @@ function RecoveryBootstrap() {
                 onClick={() => void handleCreateToken()}
                 disabled={creating || !createSnapshotId || createBlocked !== null}
                 aria-describedby={createBlocked ? 'recovery-create-blocked' : undefined}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
               >
                 {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 {t('recoveryBootstrapTab.createToken')} </button>
@@ -1463,16 +1471,24 @@ function RecoveryBootstrap() {
             {selectedToken ? (
               <div className="mt-4 space-y-4">
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  <DetailLine label="Token ID" value={<span className="font-mono text-xs">{selectedToken.id}</span>} />
-                  <DetailLine label="Status" value={<span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', statusClassName(tokenStatus(selectedToken)))}>{tokenStatusLabel(tokenStatus(selectedToken))}</span>} />
-                  <DetailLine label="Session" value={selectedToken.sessionStatus ? formatStatusLabel(selectedToken.sessionStatus) : '-'} />
-                  <DetailLine label="Restore type" value={restoreTypeLabel(selectedToken.restoreType)} />
-                  <DetailLine label="Snapshot" value={<span className="text-xs">{selectedTokenSnapshotLabel ?? <span className="font-mono">{selectedToken.snapshotId ?? '-'}</span>}</span>} />
-                  <DetailLine label="Device" value={<span className="font-mono text-xs">{selectedToken.deviceName ?? selectedToken.deviceId ?? '-'}</span>} />
-                  <DetailLine label="Expiry" value={selectedToken.expiresAt ? formatTime(selectedToken.expiresAt) : '-'} />
-                  <DetailLine label="Authenticated" value={selectedToken.authenticatedAt ? formatTime(selectedToken.authenticatedAt) : '-'} />
-                  <DetailLine label="Completed" value={selectedToken.completedAt ? formatTime(selectedToken.completedAt) : '-'} />
-                  <DetailLine label="Used" value={selectedToken.usedAt ? formatTime(selectedToken.usedAt) : '-'} />
+                  <DetailLine label={t('recoveryBootstrapTab.tokenId')} value={<span className="font-mono text-xs">{selectedToken.id}</span>} />
+                  <DetailLine label={t('recoveryBootstrapTab.status')} value={<span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', statusClassName(tokenStatus(selectedToken)))}>{tokenStatusLabel(tokenStatus(selectedToken))}</span>} />
+                  <DetailLine label={t('recoveryBootstrapTab.detail.session')} value={selectedToken.sessionStatus ? sessionStatusLabel(selectedToken.sessionStatus) : '-'} />
+                  <DetailLine label={t('recoveryBootstrapTab.restoreType')} value={restoreTypeLabel(selectedToken.restoreType)} />
+                  <DetailLine label={t('recoveryBootstrapTab.snapshot')} value={selectedToken.snapshotId && snapshotLabelById.has(selectedToken.snapshotId)
+                    ? (
+                      <HashLink data-testid="recovery-token-snapshot-link" hash={buildSnapshotHash(selectedToken.snapshotId)} className="break-all text-xs font-medium text-primary hover:underline">
+                        {selectedTokenSnapshotLabel ?? selectedToken.snapshotId}
+                      </HashLink>
+                    )
+                    : <span className="break-all font-mono text-xs">{selectedToken.snapshotId ?? '-'}</span>} />
+                  <DetailLine label={t('recoveryBootstrapTab.detail.device')} value={selectedToken.deviceId && selectedToken.deviceName
+                    ? <EntityLink kind="device" id={selectedToken.deviceId} name={selectedToken.deviceName} className="text-xs" />
+                    : <span className="break-all font-mono text-xs">{selectedToken.deviceName ?? selectedToken.deviceId ?? '-'}</span>} />
+                  <DetailLine label={t('recoveryBootstrapTab.expires')} value={selectedToken.expiresAt ? formatTime(selectedToken.expiresAt) : '-'} />
+                  <DetailLine label={t('recoveryBootstrapTab.detail.authenticated')} value={selectedToken.authenticatedAt ? formatTime(selectedToken.authenticatedAt) : '-'} />
+                  <DetailLine label={t('recordStatus.completed')} value={selectedToken.completedAt ? formatTime(selectedToken.completedAt) : '-'} />
+                  <DetailLine label={t('recoveryBootstrapTab.used')} value={selectedToken.usedAt ? formatTime(selectedToken.usedAt) : '-'} />
                 </div>
 
                 <div className="rounded-lg border bg-muted/20 p-4">
@@ -1507,7 +1523,7 @@ function RecoveryBootstrap() {
                           onClick={() => void handlePreviewBootstrap(selectedToken.id)}
                           disabled={requests.isRunning('preview', selectedToken.id) || selectedPreviewBlock !== null}
                           title={selectedPreviewBlock ? previewBlockMessage(selectedPreviewBlock) : undefined}
-                          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+                          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
                         >
                           {requests.isRunning('preview', selectedToken.id) ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1582,7 +1598,7 @@ function RecoveryBootstrap() {
                         onClick={() => void handleCreateBundle()}
                         disabled={requests.isRunning('bundle', selectedToken.id) || Boolean(bundleBlocked)}
                         aria-describedby={bundleBlocked ? 'recovery-bundle-blocked' : undefined}
-                        className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+                        className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
                       >
                         {requests.isRunning('bundle', selectedToken.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                         {t('recoveryBootstrapTab.createBundle')} </button>
@@ -1603,7 +1619,7 @@ function RecoveryBootstrap() {
                             <div>
                               <p className="text-sm font-medium text-foreground">{artifact.platform} / {artifact.architecture}</p>
                               <p className="text-xs text-muted-foreground">
-                                {formatStatusLabel(artifact.status)}
+                                {bundleStatusLabel(artifact.status)}
                                 {artifact.completedAt ? ` • ${formatTime(artifact.completedAt)}` : ''}
                               </p>
                             </div>
@@ -1652,21 +1668,15 @@ function RecoveryBootstrap() {
                             <div className="mt-2 space-y-1 chart-legend-xs text-muted-foreground">
                               <p>
                                 {t('recoveryBootstrapTab.signing')} {artifact.status === 'legacy_unsigned'
-                                  ? 'Unsigned legacy bundle'
+                                  ? t('recoveryBootstrapTab.bundleStatus.unsigned')
                                   : artifact.signatureFormat
-                                    ? `${artifact.signatureFormat} via ${artifact.signingKeyId ?? 'unknown key'}`
-                                    : 'Pending'}
+                                    ? t('recoveryBootstrapTab.signedWith', { format: artifact.signatureFormat, key: artifact.signingKeyId ?? t('recoveryBootstrapTab.unknownKey') })
+                                    : t('recordStatus.pending')}
                               </p>
                               {artifact.signedAt ? <p>{t('recoveryBootstrapTab.signedAt')} {formatTime(artifact.signedAt)}</p> : null}
                             </div>
                           ) : null}
-                          {renderTrustMetadata(artifact.metadata, [
-                            'helperBinaryVersion',
-                            'helperBinaryDigestVerified',
-                            'helperBinarySourceType',
-                            'helperBinarySourceRef',
-                            'helperBinaryManifestVersion',
-                          ])}
+                          <TrustMetadata metadata={artifact.metadata} />
                         </div>
                       ))}
                     </div>
@@ -1696,26 +1706,26 @@ function RecoveryBootstrap() {
                       className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink"
                       data-testid="recovery-restore-failure-reason"
                     >
-                      <span className="font-semibold">Failure reason: </span>
+                      <span className="font-semibold">{t('recoveryBootstrapTab.failureReason')} </span>
                       {restoreFailureReason(selectedToken.restoreResult)}
                     </p>
                   ) : null}
                   <RestoreResultNotices result={selectedToken.restoreResult} />
                   {selectedToken.restoreJobId || selectedToken.restoreResult || selectedToken.linkedRestoreJob?.status ? (
                     <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                      <DetailLine label="Restore job ID" value={selectedToken.restoreJobId ?? '-'} />
-                      <DetailLine label="Restore status" value={selectedToken.linkedRestoreJob?.status ? formatStatusLabel(selectedToken.linkedRestoreJob.status) : '-'} />
-                      <DetailLine label="Restored files" value={selectedToken.linkedRestoreJob?.restoredFiles ?? '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.restoreJobId')} value={selectedToken.restoreJobId ?? '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.restoreStatus')} value={selectedToken.linkedRestoreJob?.status ? restoreStatusLabel(selectedToken.linkedRestoreJob.status) : '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.restoredFiles')} value={selectedToken.linkedRestoreJob?.restoredFiles ?? '-'} />
                       <DetailLine
-                        label="Restored size"
+                        label={t('recoveryBootstrapTab.detail.restoredSize')}
                         value={
                           typeof selectedToken.linkedRestoreJob?.restoredSize === 'number'
                             ? formatBytes(selectedToken.linkedRestoreJob.restoredSize)
                             : '-'
                         }
                       />
-                      <DetailLine label="Completed" value={selectedToken.linkedRestoreJob?.completedAt ? formatTime(selectedToken.linkedRestoreJob.completedAt) : '-'} />
-                      <DetailLine label="Restore result" value={<pre className="whitespace-pre-wrap wrap-break-word text-xs text-foreground">{renderJson(selectedToken.restoreResult)}</pre>} />
+                      <DetailLine label={t('recordStatus.completed')} value={selectedToken.linkedRestoreJob?.completedAt ? formatTime(selectedToken.linkedRestoreJob.completedAt) : '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.restoreResult')} value={<pre className="whitespace-pre-wrap wrap-break-word text-xs text-foreground">{renderJson(selectedToken.restoreResult)}</pre>} />
                     </div>
                   ) : (
                     <p className="mt-3 text-sm text-muted-foreground">{t('recoveryBootstrapTab.noLinkedRestoreJobOrResultHasBeen')}</p>
@@ -1740,19 +1750,19 @@ function RecoveryBootstrap() {
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
-                        {copyStatusId === `${selectedToken.id}-bootstrap` ? 'Copied' : 'Copy bundle JSON'}
+                        {copyStatusId === `${selectedToken.id}-bootstrap` ? t('recoveryBootstrapTab.copied') : t('recoveryBootstrapTab.copyBundleJson')}
                       </button>
                     </div>
 
                     <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                      <DetailLine label="Provider type" value={selectedBootstrap.providerType ?? '-'} />
-                      <DetailLine label="Target config" value={<pre className="whitespace-pre-wrap wrap-break-word text-xs">{renderJson(selectedBootstrap.targetConfig)}</pre>} />
-                      <DetailLine label="Backup config" value={selectedBootstrap.backupConfig?.name ?? selectedBootstrap.backupConfig?.id ?? '-'} />
-                      <DetailLine label="Snapshot label" value={selectedBootstrap.snapshot?.label ?? selectedBootstrap.snapshot?.id ?? '-'} />
-                      <DetailLine label="Snapshot time" value={selectedBootstrap.snapshot?.timestamp ? formatTime(selectedBootstrap.snapshot.timestamp) : '-'} />
-                      <DetailLine label="Download mode" value={selectedBootstrap.download?.type ?? '-'} />
-                      <DetailLine label="Download scope" value={selectedBootstrap.download?.pathPrefix ?? '-'} />
-                      <DetailLine label="Access expires" value={selectedBootstrap.download?.expiresAt ? formatTime(selectedBootstrap.download.expiresAt) : 'Requires re-authentication'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.providerType')} value={selectedBootstrap.providerType ?? '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.targetConfig')} value={<pre className="whitespace-pre-wrap wrap-break-word text-xs">{renderJson(selectedBootstrap.targetConfig)}</pre>} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.backupConfig')} value={selectedBootstrap.backupConfig?.name ?? selectedBootstrap.backupConfig?.id ?? '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.snapshotLabel')} value={selectedBootstrap.snapshot?.label ?? selectedBootstrap.snapshot?.id ?? '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.snapshotTime')} value={selectedBootstrap.snapshot?.timestamp ? formatTime(selectedBootstrap.snapshot.timestamp) : '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.downloadMode')} value={selectedBootstrap.download?.type ?? '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.downloadScope')} value={selectedBootstrap.download?.pathPrefix ?? '-'} />
+                      <DetailLine label={t('recoveryBootstrapTab.detail.accessExpires')} value={selectedBootstrap.download?.expiresAt ? formatTime(selectedBootstrap.download.expiresAt) : t('recoveryBootstrapTab.detail.signInAgain')} />
                     </div>
                   </div>
                 )}

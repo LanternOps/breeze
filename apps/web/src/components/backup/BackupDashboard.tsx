@@ -488,7 +488,7 @@ function BackupDashboardInner() {
           <button
             type="button"
             onClick={fetchOverview}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             {t('backupDashboard.tryAgain')} </button>
         </div>
@@ -579,7 +579,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'sla' && (
         <Suspense fallback={<TabFallback />}>
-          <SLADashboard />
+          <SLADashboard key={orgId ?? 'none'} />
         </Suspense>
       )}
 

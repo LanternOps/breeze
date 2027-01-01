@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
+import { secondsText } from './durationUnits';
 import { formatBytes, laterPartLabel, type LaterPartFields } from './backupDashboardHelpers';
 import BackupJobDataSummary from './BackupJobDataSummary';
 import { useTranslation } from 'react-i18next';
@@ -215,15 +216,7 @@ function formatDuration(startedAt?: string | null, completedAt?: string | null):
   const end = completedAt ? new Date(completedAt).getTime() : Date.now();
   if (Number.isNaN(end)) return '--';
 
-  const diffMs = Math.max(0, end - start);
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  if (minutes < 60) return `${minutes}m ${remainingSeconds}s`;
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
-  return `${hours}h ${remainingMinutes}m`;
+  return secondsText(Math.max(0, end - start) / 1000);
 }
 
 function formatTime(iso?: string | null): string {
