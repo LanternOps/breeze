@@ -181,3 +181,122 @@ Not verified:
 
 https://claude.ai/code/session_01JTrnXCGaWMLsrcUws74wSS
 ```
+
+# Round 2
+
+Tip of the branch: `c4c33c9d8d`. This section replaces what the first round says about the same points, and its pull request text. No pull request was opened and no branch was merged.
+
+## What changed
+
+1. **Nothing in the form changes while a save is on its way.** From the press until the answer, the read before the save included, the fields, the mode, adding and removing are disabled. They are disabled on the surrounding fieldsets, so the values stay in the form and in sight. The focus waits on the save button, which stays focusable (`aria-disabled`) and sends nothing more. After a refusal it goes to the refused row, or stays on the button. Search and pages of the list still work. Cancel is unchanged.
+2. **A newer version with another mode and executable rules** can only be loaded. The question has "Load newer version" and "Keep editing"; the second keeps what was typed, and the next save asks again. Loading replaces what was typed.
+3. **Titles dropped by a change of mode are compared by content.** A changed reason counts too, because it would be lost in the same way.
+4. **The row of `SOFTWARE_TITLE_REQUIRED`** is found by name and vendor from `titles`, without letter case. Only an answer without `titles` is read by the start of its text. A title that the form does not hold stands at no row. The message names both, in the person's language: `Nothing was saved. "X" cannot be denied, because the rule "Y" requires it. ...` It is in `requiredMessage`, so a Deny of one title on the titles page says the same. With several titles that page keeps its earlier sentence. This settles decision 2 of round 1.
+5. **A server that kept only a part** is noticed by the number of titles. The text now says "not all of its approved or denied titles".
+6. **"Denied since"** stays after a change of letter case or outer spaces. The comparison is `ruleIdentity` in `policyRuleRows.ts`; its comment names `softwareRuleIdentity` of the API as its partner.
+
+New texts in all 8 locales, in `software.oppositeRules`: `requiredBoth`, `newerExecutable`, `loadNewer`; `savedWithout` was changed. One more file than in round 1: `titles/listQuestions.ts`, with a case in `policyListActions.test.tsx`.
+
+## Seen red
+
+15 tests failed before the change: 14 of 74 in `ComplianceDashboard.oppositeRules.test.tsx` and `PolicyOppositeRules.test.tsx`, and 1 in `policyListActions.test.tsx`. Point 1: 3, point 2: 2, point 3: 1, point 4: 5, point 5: 3 (one of them only for the changed text), point 6: 1. The reasons were enabled fields, a missing button, a missing note, the wrong row or none, no warning, and a date that was gone.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| The web tests that the brief names, in one run | **457 of 457 files, 8,285 tests passed, 1 todo** |
+| ESLint on the changed files | clean |
+| `pnpm pre-pr` | 64 passed, 0 failed, 0 skipped; the type checks of the API, the web app and the shared package are in it |
+| Browser with made-up answers | 45 of 45: the 36 of round 1 again, and 9 new ones for points 1, 2 and 4 |
+
+Not verified: a real server; the new translations by a native speaker; the rest of the web suite and the API suites, which are left to CI. There was no second reviewer subagent in this round.
+
+## Look at this in a browser
+
+11. Slow the network down. Change the name of a policy, press Enter in the field and type on: nothing is added, the focus is on the button, and one request goes out.
+12. Two browsers, one blocklist with an executable rule (set through the API). The second changes it to an allowlist. The first changes the name and saves: only "Load newer version" and "Keep editing" are offered.
+13. (A10) An allowlist that requires "Torrent Pro", with two denials of the same name from different vendors, one of which meets it: the refusal stands at the right one of the two and names both.
+
+## Decision for the owner
+
+- **Executable rules that somebody else added without changing the mode.** The form was opened as a blocklist and its mode is changed here to an allowlist; meanwhile somebody adds the first executable rule and keeps the mode. Point 2 asks for another mode in the newer version, so "Save anyway" is still offered, and that rule then follows the new mode unseen. Should this case offer only to load too? Taken: as the point is written. The change would be one condition, `mustLoadNewer` in `ComplianceDashboard.tsx`, and a second text.
+
+## Pull request text (round 2, replaces the one above)
+
+Title: `feat(web): approved and denied titles in the software policy editor`
+
+```markdown
+**Merge only after a release that carries wave A9 is tagged. Tag: `<release tag>`**
+
+## Summary
+
+- The editor of a software policy shows the second list of its mode: approved titles on a blocklist, denied titles on an allowlist, none on audit. Rows can be added, changed and taken out.
+- A save sends only what was edited. A change of mode sends every list in one request, names the titles that the new mode cannot hold, and asks before they are left out.
+- What a policy uninstalls by itself counts the denied titles of an allowlist. "Uninstall when found" on a denial needs `devices.execute` to be turned on.
+- A refusal that belongs to a title stands at its row and has the focus. A title that is required and denied at once is named together with the rule that requires it.
+- Nothing in the form changes while a save is on its way.
+- When somebody else gave the policy another mode meanwhile and it has executable rules, the form offers to load that version and not to replace it.
+- When a server stored fewer titles than it was sent, the page says so and keeps the form open.
+- The software tab of a configuration policy names the approved and denied titles.
+
+## Linked Issues
+
+Closes #15445
+Refs #15430
+
+## Merge Danger
+
+**Door:** two-way: revert the PR. No schema, no API change.
+
+**Blast radius:** the software policy page and the software tab of a configuration policy.
+
+## Type of Change
+
+- [x] New feature
+
+## Files beyond the plan's list
+
+- `PolicyRuleRow.tsx` and `policyRuleRows.ts`: the row and the save logic that the three lists share.
+- `softwarePolicies.ts`: the types of the two lists.
+- `titles/listQuestions.ts`: the one text of a required title now names the title too. The titles page shows it as well.
+- `SwitchOnPolicyDialog.tsx`: says what denied titles add to what a policy does.
+- `PolicyForm.keptRules.test.tsx` is deleted; its cases that still apply are in `PolicyOppositeRules.test.tsx`.
+
+## UI statement
+
+- Page type: unchanged; this is a section in the existing policy form.
+- Shared parts: `Dialog`, `ConfirmDialog`, `SearchBox`, `ListPager`, and one rule row for all three lists.
+- Hand-written tables, overlays, tab strips, search boxes and formatters added: 0.
+- New nouns: none. The copy says "violation", as the page does.
+
+## Testing
+
+- [x] Added new tests
+- [x] Manual testing: the real component in a browser with made-up answers, 45 of 45 checks (create, edit and change of mode in all three modes, 300 titles, refusals, a slow save, a newer version, keyboard, permission, 390 px in light and dark)
+
+Evidence:
+
+- Vitest, 457 of 457 files, 8,285 passed, 1 todo: every web test that reads the source from disk, `src/locales`, `src/lib/__tests__`, `src/lib/i18n`, `components/software`, `components/configurationPolicies`
+- `npx astro check`: 0 errors
+- ESLint on the changed files: clean
+- `pnpm pre-pr`: 64 passed, 0 failed, 0 skipped; the type checks of the API, the web app and the shared package are in it
+- Review run: in-session reviewer subagent. 7 findings, all fixed, each with a test that was red first. An independent review found 6 more points; they are fixed in the same way.
+
+Not verified:
+
+- against a real server or database
+- the configuration policy tab in a browser
+- the translations by a native speaker
+- the rest of the web suite and the API suites: left to CI
+
+## Checklist
+
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] UI statement (`docs/agents/ui-coherence.md`, section 6): above
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01JTrnXCGaWMLsrcUws74wSS
+```
