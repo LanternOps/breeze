@@ -4196,7 +4196,7 @@
     "csvMetric": "Metric",
     "csvFresh": "Fresh scans (within {{days}} days)",
     "loading": "Loading fleet posture…",
-    "retry": "Retry",
+    "loadFailed": "The posture report could not be loaded",
     "totalDevices": "Enrolled devices",
     "detected": "Competing product detected",
     "cleanFresh": "Scanned, none detected",
@@ -4602,6 +4602,9 @@
     "loadFailed": "Could not load deploy keys.",
     "onlyNamed": "Shows only the keys named “{{name}}”.",
     "showAll": "Show all keys",
+    "cut": "There are more keys than the {{shown}} listed here. Every key that still works is listed; only the oldest revoked or expired ones are left out. Order and search look only through the listed keys.",
+    "object": "deploy keys",
+    "search": "Search by name or image label",
     "showParked_one": "Show the {{count}} waiting device enrolled with “{{name}}”",
     "showParked_other": "Show the {{count}} waiting devices enrolled with “{{name}}”",
     "rotatedSuccessor": "Rotation successor",
@@ -4620,8 +4623,7 @@
       "uses": "Enrollments",
       "parked": "Waiting",
       "lastUsed": "Last used",
-      "sources": "Source networks",
-      "actions": "Actions"
+      "sources": "Source networks"
     },
     "actions": {
       "mint": "New deploy key",

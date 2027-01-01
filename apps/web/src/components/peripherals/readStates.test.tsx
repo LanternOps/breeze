@@ -33,6 +33,18 @@ describeFailedReads(fetchWithAuth, [
   { name: 'Activity', el: () => <PeripheralActivityLog />, url: ACTIVITY, id: 'peripheral-activity', full: activity(1, 'WS-1'), shown: 'WS-1', empty: /No peripheral activity/ },
 ]);
 
+describe('a read that took too long', () => {
+  it.each([
+    ['policies', <PeripheralPoliciesList key="p" />, POLICIES, 'peripheral-policies-error', 'Failed to fetch policies'],
+    ['activity', <PeripheralActivityLog key="a" />, ACTIVITY, 'peripheral-activity-error', 'Failed to fetch activity'],
+  ])('%s: says what was read', async (_name, page, url, id, title) => {
+    serve(fetchWithAuth, { [url]: () => answer({}, 504) });
+    render(page);
+    expect(await screen.findByTestId(id)).toHaveTextContent(title);
+    expect(screen.getByTestId(id)).toHaveTextContent('Try again in a moment.');
+  });
+});
+
 describe('Policies: none and none that match', () => {
   it('offers to create the first policy when there is none', async () => {
     serve(fetchWithAuth, { [POLICIES]: policies() });

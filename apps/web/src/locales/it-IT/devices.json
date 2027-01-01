@@ -4176,7 +4176,7 @@
     "csvMetric": "Metrica",
     "csvFresh": "Scansioni recenti (entro {{days}} giorni)",
     "loading": "Caricamento postura della flotta…",
-    "retry": "Riprova",
+    "loadFailed": "Impossibile caricare il report della postura",
     "totalDevices": "Dispositivi registrati",
     "detected": "Prodotto concorrente rilevato",
     "cleanFresh": "Scansionato, nulla rilevato",
@@ -4602,6 +4602,9 @@
     "loadFailed": "Impossibile caricare le chiavi di distribuzione.",
     "onlyNamed": "Sono mostrate solo le chiavi con il nome “{{name}}”.",
     "showAll": "Mostra tutte le chiavi",
+    "cut": "Ci sono più chiavi delle {{shown}} elencate qui. Tutte quelle ancora valide sono presenti; mancano solo le più vecchie revocate o scadute. Ordinamento e ricerca considerano solo le chiavi elencate.",
+    "object": "chiavi di distribuzione",
+    "search": "Cerca per nome o etichetta immagine",
     "showParked_one": "Mostra {{count}} dispositivo in attesa registrato con “{{name}}”",
     "showParked_other": "Mostra i {{count}} dispositivi in attesa registrati con “{{name}}”",
     "rotatedSuccessor": "Successore di rotazione",
@@ -4620,8 +4623,7 @@
       "uses": "Registrazioni",
       "parked": "In attesa",
       "lastUsed": "Ultimo utilizzo",
-      "sources": "Reti di origine",
-      "actions": "Azioni"
+      "sources": "Reti di origine"
     },
     "actions": {
       "mint": "Nuova chiave di distribuzione",

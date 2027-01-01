@@ -4176,7 +4176,7 @@
     "csvMetric": "Messgröße",
     "csvFresh": "Aktuelle Scans (innerhalb von {{days}} Tagen)",
     "loading": "Flottenstatus wird geladen…",
-    "retry": "Erneut versuchen",
+    "loadFailed": "Der Statusbericht konnte nicht geladen werden",
     "totalDevices": "Registrierte Geräte",
     "detected": "Konkurrenzprodukt erkannt",
     "cleanFresh": "Gescannt, nichts erkannt",
@@ -4602,6 +4602,9 @@
     "loadFailed": "Bereitstellungsschlüssel konnten nicht geladen werden.",
     "onlyNamed": "Es werden nur die Schlüssel mit dem Namen „{{name}}“ angezeigt.",
     "showAll": "Alle Schlüssel anzeigen",
+    "cut": "Es gibt mehr Schlüssel als die {{shown}} hier aufgeführten. Jeder noch gültige Schlüssel ist aufgeführt; nur die ältesten widerrufenen oder abgelaufenen fehlen. Sortierung und Suche berücksichtigen nur die aufgeführten Schlüssel.",
+    "object": "Bereitstellungsschlüssel",
+    "search": "Nach Name oder Image-Kennung suchen",
     "showParked_one": "{{count}} wartendes Gerät anzeigen, das mit „{{name}}“ registriert wurde",
     "showParked_other": "{{count}} wartende Geräte anzeigen, die mit „{{name}}“ registriert wurden",
     "rotatedSuccessor": "Rotationsnachfolger",
@@ -4620,8 +4623,7 @@
       "uses": "Registrierungen",
       "parked": "Wartend",
       "lastUsed": "Zuletzt verwendet",
-      "sources": "Quellnetzwerke",
-      "actions": "Aktionen"
+      "sources": "Quellnetzwerke"
     },
     "actions": {
       "mint": "Neuer Bereitstellungsschlüssel",

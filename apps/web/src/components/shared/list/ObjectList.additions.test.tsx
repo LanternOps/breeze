@@ -62,7 +62,7 @@ const matches = (row: Fruit, state: ListQueryState) => {
   const first = state.filter?.conditions[0];
   return (!first || !('field' in first) || row.kind === first.value) && row.name.includes(state.search);
 };
-const staticSource = (rows: Fruit[], more: { whole?: true; loading?: boolean } = {}) => ({ kind: 'static' as const, rows, supports, matches, ...more });
+const staticSource = (rows: Fruit[], more: { whole?: boolean; loading?: boolean } = {}) => ({ kind: 'static' as const, rows, supports, matches, ...more });
 
 function action(overrides: Partial<ObjectAction<Fruit, Query>> & { id: string }): ObjectAction<Fruit, Query> {
   return {
@@ -182,11 +182,30 @@ describe('ObjectList: a static source that is whole on purpose', () => {
   it.each([
     ['says nothing about a long one', { whole: true } as const, 0],
     ['warns about a long one that does not say so', {}, 1],
+    ['warns about a long one that says it is not whole', { whole: false }, 1],
   ])('%s', (_name, more, times) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     renderList({ source: staticSource(fruits(1500), more) });
     expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–50 of 1,500');
     expect(warn).toHaveBeenCalledTimes(times);
+  });
+});
+
+describe('ObjectList: the row whose record is open', () => {
+  it('is marked in the table and on its card, over the tint of a ticked row, and no other one is', () => {
+    const { rerender, props } = renderList({ source: staticSource(fruits(3)), actions: [action({ id: 'Peel' })], isCurrentRow: (row) => row.id === 'f1' });
+    const current = [screen.getByTestId('fruit-list-table-row-f1'), screen.getByTestId('fruit-list-cards-card-f1')];
+    for (const row of current) expect(row).toHaveAttribute('aria-current', 'true');
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    expect(current[0]).toHaveClass('bg-primary/10', 'hover:bg-primary/15');
+    expect(current[0]).not.toHaveClass('bg-primary/5');
+    // The cell of the row menu stands over the scrolled cells: it stays opaque.
+    expect(current[0]!.lastElementChild).toHaveClass('bg-card', 'from-primary/10');
+    expect(current[1]!.firstElementChild).toHaveClass('bg-card', 'from-primary/10');
+
+    rerender(<ObjectList {...props} isCurrentRow={() => false} />);
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
   });
 });
 

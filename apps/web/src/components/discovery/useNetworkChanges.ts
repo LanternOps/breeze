@@ -97,9 +97,9 @@ export function useNetworkChanges({ query, scope }: ChangesToRead) {
     // (another site) must not land after the filter moved on.
     const request = ++latest.current;
     setLoading(true);
-    setError(null);
     setMoreError(null);
     if (query === null) {
+      setError(null);
       show(null);
       return;
     }
@@ -109,14 +109,19 @@ export function useNetworkChanges({ query, scope }: ChangesToRead) {
     }
     // The same list again (a refresh, or after an action) comes back as long as it was.
     const same = loadedRef.current?.key === query ? loadedRef.current : null;
+    // Rows that could not be read again say so until they could.
+    if (!same) setError(null);
     try {
       const next = await readChanges(query, same?.read);
-      if (request === latest.current) show(next);
+      if (request !== latest.current) return;
+      show(next);
+      setError(null);
     } catch (failure) {
       if (request !== latest.current) return;
-      // Rows read with other filters never stand in for the ones that failed.
-      if (!same) show(null);
-      setError(loadErrorFromThrown(failure));
+      const reason = loadErrorFromThrown(failure);
+      // Rows read with other filters never stand in for the ones that failed, and none stay after a refusal.
+      if (!same || (reason && !reason.retryable)) show(null);
+      setError(reason);
     } finally {
       if (request === latest.current) setLoading(false);
     }

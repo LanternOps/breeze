@@ -2,9 +2,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SnapshotBrowser from './SnapshotBrowser';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -37,7 +38,9 @@ describe('SnapshotBrowser', () => {
   });
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never });
     vi.clearAllMocks();
+    window.location.hash = '';
 
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -656,6 +659,94 @@ describe('SnapshotBrowser', () => {
     expect(screen.queryByText(/may still be processing/i)).toBeNull();
   });
 
+  describe('the address', () => {
+    const two = (input: unknown) => {
+      const url = String(input);
+      if (url === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'snap-1', jobId: 'job-1', label: 'Newest', createdAt: '2026-03-31T00:00:00Z' },
+        { id: 'snap-2', jobId: 'job-2', deviceId: 'dev-2', deviceName: 'SRV-2', label: 'Older', createdAt: '2026-03-30T00:00:00Z' },
+      ] });
+      if (url.includes('dir=%2FDocs')) return makeJsonResponse({ data: [{ name: 'plan.txt', path: '/Docs/plan.txt', type: 'file' }], nextCursor: null });
+      if (url.includes('/search')) return makeJsonResponse({ data: [{ name: 'found.txt', path: '/Docs/found.txt', type: 'file' }], nextCursor: null });
+      return makeJsonResponse({ data: [{ name: 'Docs', path: '/Docs', type: 'directory' }], nextCursor: null });
+    };
+    beforeEach(() => { fetchMock.mockImplementation(async (input) => two(input)); });
+    afterEach(() => { window.location.hash = ''; });
+    const picker = () => screen.findByLabelText('Snapshot') as Promise<HTMLSelectElement>;
+
+    it.each(['snap-2', 'job-2'])('opens the snapshot that the link names (%s), not the newest', async (id) => {
+      window.location.hash = `#snapshots&snapshot=${id}`;
+      render(<SnapshotBrowser />);
+      await waitFor(async () => expect(await picker()).toHaveValue('snap-2'));
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('snap-1/browse'))).toBe(false);
+      expect(screen.getByRole('link', { name: 'SRV-2' })).toHaveAttribute('href', '/devices/dev-2');
+    });
+
+    it('keeps the chosen snapshot, its folder and the search for a reload', async () => {
+      window.location.hash = '#snapshots';
+      const { unmount } = render(<SnapshotBrowser />);
+      fireEvent.change(await picker(), { target: { value: 'snap-2' } });
+      fireEvent.click((await screen.findAllByRole('button', { name: /Docs/ }))[0]!);
+      expect(await screen.findByText('plan.txt')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#snapshots&snapshot=snap-2&folder=%2FDocs');
+      unmount();
+
+      const again = render(<SnapshotBrowser />);
+      expect(await screen.findByText('plan.txt')).toBeInTheDocument();
+      expect(await picker()).toHaveValue('snap-2');
+      fireEvent.change(screen.getByTestId('snapshot-search-input'), { target: { value: 'found' } });
+      expect(await screen.findByText('found.txt')).toBeInTheDocument();
+      expect(window.location.hash).toContain('q=found');
+      again.unmount();
+
+      render(<SnapshotBrowser />);
+      expect(await screen.findByText('found.txt')).toBeInTheDocument();
+    });
+
+    it('names the newest snapshot too once a folder of it is open', async () => {
+      window.location.hash = '#snapshots';
+      render(<SnapshotBrowser />);
+      fireEvent.click((await screen.findAllByRole('button', { name: /Docs/ }))[0]!);
+      expect(await screen.findByText('plan.txt')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#snapshots&snapshot=snap-1&folder=%2FDocs');
+    });
+
+    it('reads every folder on the way again after one Retry', async () => {
+      let broken = true;
+      fetchMock.mockImplementation(async (input) => (broken && String(input).includes('/browse') ? makeJsonResponse({}, false, 500) : two(input)));
+      window.location.hash = '#snapshots&snapshot=snap-2&folder=%2FDocs';
+      render(<SnapshotBrowser />);
+      await screen.findByTestId('snapshot-files-error');
+      broken = false;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('plan.txt')).toBeInTheDocument();
+      expect((await screen.findAllByRole('button', { name: /Docs/ })).length).toBeGreaterThan(0);
+      expect(screen.queryByText('No file tree available.')).toBeNull();
+    });
+
+    it('shows the device as text to a person who may not open devices', async () => {
+      useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'backup', action: 'read' }] } as never });
+      window.location.hash = '#snapshots&snapshot=snap-2';
+      render(<SnapshotBrowser />);
+      await waitFor(async () => expect(await picker()).toHaveValue('snap-2'));
+      expect(screen.queryByRole('link', { name: 'SRV-2' })).toBeNull();
+    });
+
+    it('says so when the snapshot of the link is not there, and opens the newest', async () => {
+      window.location.hash = '#snapshots&snapshot=gone&folder=%2FDocs';
+      render(<SnapshotBrowser />);
+      expect(await screen.findByTestId('snapshot-link-not-found')).toHaveTextContent('was not found');
+      expect(await picker()).toHaveValue('snap-1');
+      expect(window.location.hash).toBe('#snapshots');
+    });
+  });
+
+  it('says what went wrong in the words of the page, not in those of the code', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse({}, false, 500));
+    render(<SnapshotBrowser />);
+    expect(await screen.findByText('The snapshots could not be loaded.')).toBeInTheDocument();
+  });
+
   describe('#11026 file list states', () => {
     const withBrowse = (browse: (url: string) => unknown) => {
       const base = fetchMock.getMockImplementation()!;
@@ -840,7 +931,7 @@ describe('SnapshotBrowser', () => {
         restore();
         expect(await dialog()).toHaveTextContent('Restore the folder Finance?');
         expect(await dialog()).toHaveTextContent('about 2,500 files');
-        expect(window.location.hash).toBe('');
+        expect(window.location.hash).toBe('#snapshot=snap-1&q=fin');
         confirm();
         expect(window.location.hash).toBe(target);
       });
@@ -877,7 +968,7 @@ describe('SnapshotBrowser', () => {
         await type('other');
         await waitFor(() => expect(searchUrls()).toHaveLength(2));
         await act(async () => { give(holding(3)()); await new Promise((r) => setTimeout(r, 0)); });
-        expect(window.location.hash).toBe('');
+        expect(window.location.hash).toBe('#snapshot=snap-1&q=other');
         expect(screen.queryByTestId('snapshot-large-folder-dialog')).toBeNull();
       });
     });

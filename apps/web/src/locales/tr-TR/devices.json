@@ -4176,7 +4176,7 @@
     "csvMetric": "Ölçüt",
     "csvFresh": "Yeni taramalar (son {{days}} gün içinde)",
     "loading": "Filo duruşu yükleniyor…",
-    "retry": "Tekrar dene",
+    "loadFailed": "Duruş raporu yüklenemedi",
     "totalDevices": "Kayıtlı cihazlar",
     "detected": "Rakip ürün algılandı",
     "cleanFresh": "Tarandı, hiçbiri algılanmadı",
@@ -4602,6 +4602,9 @@
     "loadFailed": "Dağıtım anahtarları yüklenemedi.",
     "onlyNamed": "Yalnızca “{{name}}” adlı anahtarlar gösteriliyor.",
     "showAll": "Tüm anahtarları göster",
+    "cut": "Burada listelenen {{shown}} anahtardan daha fazlası var. Hâlâ çalışan her anahtar listede; yalnızca iptal edilmiş veya süresi dolmuş en eski anahtarlar eksik. Sıralama ve arama yalnızca listelenen anahtarlara bakar.",
+    "object": "dağıtım anahtarları",
+    "search": "Ada veya imaj etiketine göre ara",
     "showParked_one": "“{{name}}” ile kaydolan {{count}} bekleyen cihazı göster",
     "showParked_other": "“{{name}}” ile kaydolan {{count}} bekleyen cihazı göster",
     "rotatedSuccessor": "Rotasyon halefi",
@@ -4620,8 +4623,7 @@
       "uses": "Kayıtlar",
       "parked": "Bekleyen",
       "lastUsed": "Son kullanım",
-      "sources": "Kaynak ağlar",
-      "actions": "İşlemler"
+      "sources": "Kaynak ağlar"
     },
     "actions": {
       "mint": "Yeni dağıtım anahtarı",

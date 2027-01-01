@@ -4176,7 +4176,7 @@
     "csvMetric": "Mesure",
     "csvFresh": "Analyses récentes (depuis {{days}} jours au plus)",
     "loading": "Chargement de la posture du parc…",
-    "retry": "Réessayer",
+    "loadFailed": "Impossible de charger le rapport de posture",
     "totalDevices": "Appareils inscrits",
     "detected": "Produit concurrent détecté",
     "cleanFresh": "Analysé, rien détecté",
@@ -4602,6 +4602,9 @@
     "loadFailed": "Impossible de charger les clés de déploiement.",
     "onlyNamed": "Seules les clés nommées « {{name}} » sont affichées.",
     "showAll": "Afficher toutes les clés",
+    "cut": "Il existe plus de clés que les {{shown}} affichées ici. Toutes celles qui fonctionnent encore y figurent ; seules les plus anciennes, révoquées ou expirées, manquent. Le tri et la recherche ne portent que sur les clés affichées.",
+    "object": "clés de déploiement",
+    "search": "Rechercher par nom ou libellé d'image",
     "showParked_one": "Afficher {{count}} appareil en attente inscrit avec « {{name}} »",
     "showParked_other": "Afficher les {{count}} appareils en attente inscrits avec « {{name}} »",
     "rotatedSuccessor": "Successeur de rotation",
@@ -4620,8 +4623,7 @@
       "uses": "Inscriptions",
       "parked": "En attente",
       "lastUsed": "Dernière utilisation",
-      "sources": "Réseaux d'origine",
-      "actions": "Actions disponibles"
+      "sources": "Réseaux d'origine"
     },
     "actions": {
       "mint": "Nouvelle clé de déploiement",

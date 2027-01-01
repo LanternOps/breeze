@@ -4176,7 +4176,7 @@
     "csvMetric": "Métrica",
     "csvFresh": "Escaneos vigentes (en los últimos {{days}} días)",
     "loading": "Cargando postura de la flota…",
-    "retry": "Reintentar",
+    "loadFailed": "No se pudo cargar el informe de postura",
     "totalDevices": "Dispositivos inscritos",
     "detected": "Producto de la competencia detectado",
     "cleanFresh": "Escaneado, nada detectado",
@@ -4602,6 +4602,9 @@
     "loadFailed": "No se pudieron cargar las claves de implementación.",
     "onlyNamed": "Solo se muestran las claves con el nombre «{{name}}».",
     "showAll": "Mostrar todas las claves",
+    "cut": "Hay más claves que las {{shown}} que aparecen aquí. Están todas las que aún funcionan; solo faltan las más antiguas revocadas o vencidas. El orden y la búsqueda solo consideran las claves de esta lista.",
+    "object": "claves de implementación",
+    "search": "Buscar por nombre o etiqueta de imagen",
     "showParked_one": "Mostrar el {{count}} dispositivo en espera inscrito con «{{name}}»",
     "showParked_other": "Mostrar los {{count}} dispositivos en espera inscritos con «{{name}}»",
     "rotatedSuccessor": "Sucesora de rotación",
@@ -4620,8 +4623,7 @@
       "uses": "Inscripciones",
       "parked": "En espera",
       "lastUsed": "Último uso",
-      "sources": "Redes de origen",
-      "actions": "Acciones"
+      "sources": "Redes de origen"
     },
     "actions": {
       "mint": "Nueva clave de implementación",

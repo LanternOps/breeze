@@ -22,8 +22,7 @@ import OpenPolicy, { readStoredPolicy, storedPolicyUrl } from "./OpenPolicy";
 import { POLICY_COLUMNS, peripheralPolicyColumns } from "./peripheralPolicyColumns";
 import { POLICIES_HASH_PREFIX, POLICY_FILTER_VALUES, POLICY_LEGACY_KEYS, deviceClassLabel, policyActionLabel, peripheralPolicyFilterFields } from "./peripheralPolicyFilter";
 import { PERIPHERAL_TABS, useMayChangePolicy, viewOf, type PeripheralPolicy } from "./peripheralView";
-import ReadFailed from "../shared/ReadFailed";
-import { LoadErrorState, NoMatchState, StateRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
+import { LoadErrorState, NoMatchState, loadErrorFromThrown, readBody, useRead } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
 
@@ -191,8 +190,12 @@ export default function PeripheralPoliciesList() {
     kind: "static", whole: true, rows: policies, supports, matches: matchesSearch,
     loading: read.loading,
     error: read.data === null ? read.error : null,
+    staleError: read.data === null ? null : read.error,
     onRetry: read.reload,
   };
+  const failure = read.error && (
+    <LoadErrorState error={read.error} onRetry={read.reload} title={t("peripheralPoliciesList.errors.fetch")} testId="peripheral-policies-error" />
+  );
   const noMatch = (
     <NoMatchState object={t("common:stateParts.objects.peripheralPolicies")} onClearFilters={filterState.clearFilters} testId="peripheral-policies-no-match" />
   );
@@ -228,19 +231,6 @@ export default function PeripheralPoliciesList() {
           : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
       </UnsavedFormsContext.Provider>
 
-      {/* A failed refresh keeps the rows under it. */}
-      {read.data && read.error && (
-        <StateRegion label={t("peripheralPage.tabs.policies")}>
-          <ReadFailed
-            variant="warning"
-            message={t("common:stateParts.error.refreshFailed")}
-            onRetry={read.reload}
-            retrying={read.loading}
-            testId="peripheral-policies-stale"
-            retryTestId="peripheral-policies-stale-retry"
-          />
-        </StateRegion>
-      )}
       {cut && (
         <p className="text-sm text-warning-ink" data-testid="peripheral-policies-cut">
           {t("peripheralPoliciesList.more", { shown: formatNumber(policies.length), total: formatNumber(total) })}
@@ -290,9 +280,8 @@ export default function PeripheralPoliciesList() {
             />
           ),
           noMatch,
-          error: read.error && (
-            <LoadErrorState error={read.error} onRetry={read.reload} title={t("peripheralPoliciesList.errors.fetch")} testId="peripheral-policies-error" />
-          ),
+          error: failure,
+          timeout: failure,
           forbidden: <AccessDenied testId="peripheral-policies-denied" />,
         }}
         testId="peripheral-policies"

@@ -68,6 +68,16 @@ describe('DiscoveryProfileList', () => {
     expect(shown()).toHaveLength(2);
   });
 
+  it('says that the rows may be old when they could not be read again, apart from a refused action', () => {
+    const onRetry = vi.fn();
+    render(<DiscoveryProfileList profiles={profiles} readError="Failed to fetch" error="Scan queue is full" onRetry={onRetry} />);
+    expect(screen.getByTestId('discovery-profiles-stale')).toHaveTextContent('could not be refreshed');
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(shown()).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('discovery-profiles-stale-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('a list read again keeps its rows, its search and the open menu', () => {
     window.history.replaceState(null, '', '/discovery#profiles&profiles.q=HQ');
     const { rerender } = render(<DiscoveryProfileList profiles={profiles} onEdit={vi.fn()} />);

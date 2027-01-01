@@ -4176,7 +4176,7 @@
     "csvMetric": "Métrica",
     "csvFresh": "Verificações recentes (nos últimos {{days}} dias)",
     "loading": "Carregando postura da frota…",
-    "retry": "Tentar novamente",
+    "loadFailed": "Não foi possível carregar o relatório de postura",
     "totalDevices": "Dispositivos inscritos",
     "detected": "Produto concorrente detectado",
     "cleanFresh": "Verificado, nada detectado",
@@ -4602,6 +4602,9 @@
     "loadFailed": "Não foi possível carregar as chaves de implantação.",
     "onlyNamed": "Mostrando apenas as chaves com o nome “{{name}}”.",
     "showAll": "Mostrar todas as chaves",
+    "cut": "Há mais chaves do que as {{shown}} listadas aqui. Todas as que ainda funcionam estão na lista; faltam apenas as mais antigas revogadas ou expiradas. A ordenação e a pesquisa consideram apenas as chaves listadas.",
+    "object": "chaves de implantação",
+    "search": "Pesquisar por nome ou rótulo da imagem",
     "showParked_one": "Mostrar {{count}} dispositivo em espera registrado com “{{name}}”",
     "showParked_other": "Mostrar os {{count}} dispositivos em espera registrados com “{{name}}”",
     "rotatedSuccessor": "Sucessora de rotação",
@@ -4620,8 +4623,7 @@
       "uses": "Registros",
       "parked": "Em espera",
       "lastUsed": "Último uso",
-      "sources": "Redes de origem",
-      "actions": "Ações"
+      "sources": "Redes de origem"
     },
     "actions": {
       "mint": "Nova chave de implantação",

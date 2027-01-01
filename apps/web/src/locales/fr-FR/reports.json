@@ -44,7 +44,8 @@
       "title": "Analytique",
       "trend": {
         "operationalHealth": "Santé opérationnelle",
-        "weekOf": "Semaine du {{date}}"
+        "weekOf": "Semaine du {{date}}",
+        "weeklyEnrollments": "Inscriptions par semaine"
       },
       "widgets": {
         "alertTable": {
