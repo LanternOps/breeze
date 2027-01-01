@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../../stores/auth';
 import { ActionError, runAction } from '../../../lib/runAction';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../../shared/Toast';
@@ -78,13 +79,18 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
   const [switchBusy, setSwitchBusy] = useState(false);
   const switchStepUp = useDeployKeyStepUp('deploy-key-switch');
 
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const load = useCallback(async () => {
+    const read = ++readRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const response = await fetchWithAuth(preAssignmentPath('/pre-assignment/deploy-keys', partnerId));
+      if (read !== readRef.current) return;
       if (response.status === 403) {
-        setDenial(await readPreAssignmentDenial(response));
+        const refused = await readPreAssignmentDenial(response);
+        if (read === readRef.current) setDenial(refused);
         return;
       }
       setDenial(null);
@@ -92,11 +98,12 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.error === 'string' ? body.error : t('deployKeys.loadFailed'));
       }
-      setListing(await response.json() as DeployKeyListing);
+      const next = await response.json() as DeployKeyListing;
+      if (read === readRef.current) setListing(next);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : t('deployKeys.loadFailed'));
+      if (read === readRef.current) setLoadError(err instanceof Error ? err.message : t('deployKeys.loadFailed'));
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, [partnerId, t]);
 
@@ -152,8 +159,19 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
       if (data.expiry.failed > 0) {
         showToast({ type: 'warning', message: t('deployKeys.revoke.partial', { count: data.expiry.failed }) });
       }
+      // The question goes and the key reads as revoked at once; the list is read behind them.
       setRevoking(null);
-      await load();
+      setListing((shown) => shown && {
+        ...shown,
+        deployKeys: shown.deployKeys.map((key) => (key.id === revoking.id
+          ? { ...key, status: 'revoked', parkedCount: data.expiry.failed }
+          : key)),
+        holdingArea: {
+          ...shown.holdingArea,
+          parkedCount: Math.max(0, shown.holdingArea.parkedCount - data.expiry.expired),
+        },
+      });
+      void load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('deployKeys.revoke.failed') });
@@ -209,10 +227,13 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
     && !keys.some((other) => other.id !== key.id && other.name === key.name && other.parkedCount > 0);
   const activeCount = useMemo(() => keys.filter((k) => deployKeyState(k) === 'active').length, [keys]);
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const notePressed = useDialogReturnFocus(revoking !== null, revoking !== null, headingRef);
+
   if (denial) return <PreAssignmentDenied denial={denial} testId="deploy-keys-denied" />;
 
   return (
-    <div className="space-y-4" data-testid="deploy-keys-panel">
+    <div className="space-y-4" data-testid="deploy-keys-panel" onClickCapture={notePressed}>
       {loading && !listing ? (
         <p className="text-sm text-muted-foreground" data-testid="deploy-keys-loading">{t('deployKeys.loading')}</p>
       ) : loadError && !listing ? (
@@ -272,7 +293,7 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold">{t('deployKeys.title')}</h2>
+              <h2 ref={headingRef} className="text-base font-semibold">{t('deployKeys.title')}</h2>
               <p className="mt-1 max-w-prose text-sm text-muted-foreground" data-testid="deploy-keys-description">
                 <Trans
                   t={t}

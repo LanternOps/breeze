@@ -8,6 +8,7 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { focusLost } from '../../shared/overlayFocus';
 import { ListPager } from '../../shared/list/ListPager';
 import { SortableTh } from '../../shared/SortableTh';
 import { useSortedPages } from '../useSortedPages';
@@ -124,6 +125,20 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
     },
   });
 
+  /** Decided requests go at once; the list is read behind them. */
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const tookOut = useRef(false);
+  const takeOut = (ids: string[]) => {
+    tookOut.current = true;
+    setRequests((shown) => shown && shown.filter((r) => !ids.includes(r.id)));
+  };
+  useEffect(() => {
+    if (!tookOut.current) return;
+    tookOut.current = false;
+    // The pressed button went with its row, or waited disabled for the answer.
+    if (focusLost()) headingRef.current?.focus({ preventScroll: true });
+  }, [requests]);
+
   const friendly = (code: string): string | undefined => {
     const key = RESULT_LABEL_KEYS[code];
     return key ? t(/* i18n-dynamic */ key) : undefined;
@@ -141,7 +156,8 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
         friendly,
         onUnauthorized: unauthorized,
       });
-      await load();
+      takeOut([request.id]);
+      void load();
       if (action === 'approve') onChanged?.();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -207,7 +223,8 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
           message: t('portalAccessRequests.toasts.bulkPartial', { succeeded, total: ids.length }),
         });
       }
-      await load();
+      takeOut(ids.filter((id) => results.get(id) === done));
+      void load();
       if (decision === 'approve' && succeeded > 0) onChanged?.();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -249,7 +266,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
   return (
     <section id="portal-access-requests" data-testid="portal-access-requests" className="space-y-3 rounded-md border bg-muted/20 p-4">
       <div>
-        <h3 className="text-base font-semibold">{t('portalAccessRequests.title')}</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold">{t('portalAccessRequests.title')}</h3>
         <p className="mt-1 text-sm text-muted-foreground">{t('portalAccessRequests.description')}</p>
       </div>
 

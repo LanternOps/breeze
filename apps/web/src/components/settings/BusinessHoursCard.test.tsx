@@ -235,6 +235,27 @@ describe('BusinessHoursCard', () => {
       expect(screen.getByTestId('business-hours-apply-confirm')).toBeInTheDocument();
     });
 
+    it.each([
+      ['some tickets were held', () => json({ data: { updated: 10, skippedLocked: 2 } }), 'warning'],
+      ['the hours changed meanwhile', () => json({ error: 'changed', code: 'REVISION_CHANGED' }, 409), 'error'],
+    ])('when %s, it stays open to say so, and can be closed though the new counts do not come', async (_why, answer, type) => {
+      handlers[`GET ${PREVIEW_URL}`] = () => preview('rev-1');
+      handlers[`POST ${APPLY_URL}`] = answer;
+      await renderCard();
+      fireEvent.click(screen.getByTestId(`business-hours-select-${CAL_ALL}`));
+      fireEvent.click(screen.getByTestId('business-hours-apply-open'));
+      await screen.findByTestId('business-hours-apply-eligible');
+      const answered = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => (String(input) === PREVIEW_URL ? new Promise(() => {}) : answered(input, init)));
+      fireEvent.click(screen.getByTestId('business-hours-apply-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type })));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(screen.getByTestId('business-hours-apply-confirm'));
+      expect(calls('POST', APPLY_URL)).toHaveLength(1);
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
     it('on REVISION_CHANGED tells the user and reloads the preview', async () => {
       let previews = 0;
       handlers[`GET ${PREVIEW_URL}`] = () => preview(`rev-${++previews}`);
