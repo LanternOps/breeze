@@ -1574,7 +1574,6 @@
         "empty": "Aún no hay intentos de entrega.",
         "emptyAfterRetention": "No hay intentos de entrega para mostrar. Los intentos finalizados se eliminan después de un tiempo (90 días de forma predeterminada), por lo que los recuentos de la lista pueden incluir intentos que ya no se conservan.",
         "headers": {
-          "action": "Acción",
           "event": "Evento",
           "response": "Respuesta",
           "timestamp": "Marca de tiempo"

@@ -1574,7 +1574,6 @@
         "empty": "Ainda não há tentativas de entrega.",
         "emptyAfterRetention": "Nenhuma tentativa de entrega para mostrar. As tentativas concluídas são excluídas depois de um tempo (90 dias por padrão), portanto as contagens da lista podem incluir tentativas que não são mais mantidas.",
         "headers": {
-          "action": "Ação",
           "event": "Evento",
           "response": "Resposta",
           "timestamp": "Carimbo de data/hora"

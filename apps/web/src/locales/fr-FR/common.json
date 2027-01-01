@@ -1574,7 +1574,6 @@
         "empty": "Aucune tentative de livraison pour l’instant.",
         "emptyAfterRetention": "Aucune tentative de livraison à afficher. Les tentatives terminées sont supprimées après un certain temps (90 jours par défaut) ; les totaux de la liste peuvent donc inclure des tentatives qui ne sont plus conservées.",
         "headers": {
-          "action": "Action",
           "event": "Événement",
           "response": "Réponse",
           "timestamp": "Horodatage"

@@ -1574,7 +1574,6 @@
         "empty": "Nessun tentativo di consegna ancora.",
         "emptyAfterRetention": "Nessun tentativo di consegna da mostrare. I tentativi conclusi vengono eliminati dopo un certo periodo (90 giorni per impostazione predefinita), quindi i conteggi nell'elenco possono includere tentativi non più conservati.",
         "headers": {
-          "action": "Azione",
           "event": "Evento",
           "response": "Risposta",
           "timestamp": "Timestamp"

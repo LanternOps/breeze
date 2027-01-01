@@ -17,6 +17,7 @@ import { pax8CompanyFilterFields } from '../integrations/Pax8CompanyList';
 import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
+import { jobFilterFields } from '../automations/AutomationList';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
@@ -30,6 +31,7 @@ import { networkCheckFilterFields } from '../monitors/networkCheckFilter';
 import { peripheralEventFilterFields } from '../peripherals/peripheralEvents';
 import { peripheralPolicyFilterFields } from '../peripherals/peripheralPolicyFilter';
 import { snmpTemplateFilterFields } from '../snmp/SNMPTemplateList';
+import { ruleFilterFields } from '../monitoring/ruleListFilter';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
 import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
@@ -116,6 +118,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   peripheralEventFilterFields: { factory: (t) => peripheralEventFilterFields(t, null), ns: 'peripherals' },
   peripheralPolicyFilterFields: { factory: peripheralPolicyFilterFields, ns: 'peripherals' },
   snmpTemplateFilterFields: { factory: snmpTemplateFilterFields, ns: 'common' },
+  ruleFilterFields: { factory: ruleFilterFields, ns: 'monitoring' },
+  jobFilterFields: { factory: jobFilterFields, ns: 'scripts' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
   policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },

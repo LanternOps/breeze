@@ -1574,7 +1574,6 @@
         "empty": "Henüz teslimat girişimi yok.",
         "emptyAfterRetention": "Gösterilecek teslimat denemesi yok. Tamamlanan denemeler bir süre sonra silinir (varsayılan olarak 90 gün); bu nedenle listedeki sayılar artık saklanmayan denemeleri içerebilir.",
         "headers": {
-          "action": "Eylem",
           "event": "Etkinlik",
           "response": "Yanıt",
           "timestamp": "Zaman Damgası"
