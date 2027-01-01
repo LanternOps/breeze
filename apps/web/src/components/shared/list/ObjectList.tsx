@@ -938,7 +938,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       )}
 
       <StateRegion label={label}>
-        {data.stale && !view && (
+        {data.stale && (!view || view.kind === 'empty' || view.kind === 'noMatch') && (
           <div className="mb-3">
             <ReadFailed
               variant="warning"
