@@ -113,6 +113,8 @@ vi.mock('../../db/schema', () => ({
   },
 }));
 
+vi.mock('../../services/patchCompliance/store', () => ({ recordPatchReport: vi.fn(async () => undefined) }));
+
 vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
 }));
