@@ -130,27 +130,26 @@ Refs #15447
 
 - **`onDeviceError: 'return_to_caller'`.** Each device runs in its own savepoint, one after the other. An error undoes the command, the restore point and the row change of that device together, and the next device goes on. `fail` is the default and is what happens today.
 - **The caller is told.** `deviceFailures` names every device without a command: `refusal` (the row has ended with its reason) or `error` (nothing was written). The text of an error goes to the log, never into a row.
-- **A refusal is a decision.** A storage that does not answer, or a refusal that cannot be written, is an error.
+- **A refusal is a row that was ended.** A storage that does not answer, a refusal that cannot be written and a row that is gone are errors.
+- **Every device by itself,** also one that is gone or moved, and also when the call ends before the first device: one row that cannot be written holds back no other.
+- **`status`** is `failed` when every device of the call was refused, and `pending` when one of them had an error.
 - **The restore point** is written in the caller's transaction in this mode, so it is undone with the command and waits for no lock of its own caller.
 - **Failures before the devices** are written only for the devices of the call.
 - The mode needs a held transaction and `deferDelivery`, and throws before it writes anything if one is missing.
 
-No caller passes the new field, and none of their tests changed. The first commit records the payload, the deadline and the row for 8 kinds of package and 5 ways to start, and stays green. The deadline per device came with the wave before.
+No caller passes the new field, and none of their tests changed. The first commit records the payload, the deadline and the row for 8 kinds of package and 5 ways to start, and stays green. The deadline per device came with the wave before. It also records the order of the writes for one device.
+
+**The audit entry and the count of a queued command** (`auditAfterCommit` in `commandQueue.ts`) are written only when the savepoint of the command was not rolled back. Without a transaction, and after a released savepoint, they are written as before.
 
 `.github/scripts/integration-suites.txt` gets one source line, which its own test asks for.
 
-## Known limit
-
-The audit entry of a queued install is written after the commit, also when the device's savepoint was rolled back. Nothing uses the mode yet; the next wave needs a decision on it.
-
 ## Evidence
 
-- Integration, real database: 17 files, 341 passed. 46 tests are new for the mode, 42 for the baseline
-- All contract tests, and the unit suites of the fan-out, the scheduler, the software routes and the agent commands route: 327 files, 10796 passed, 3 skipped
-- `integration-suites.test.mjs`: 26 passed
-- `pnpm pre-pr`: 60 of 61 passed; the tests half of the API typecheck did not finish
-- API typecheck: the source half, and the new test files with the two unit test files of the fan-out as a program of their own, passed
-- Red before the change: one device's error ended the whole transaction, a rollback left a restore point, and the restore point waited for the locks of its own caller
+- Integration, real database: 54 files, 1023 passed. They cover the fan-out, the installs, the command queue and its audit entries. 72 tests are new for the mode, 48 for the baseline, 4 for the audit entry
+- All contract tests, and the unit suites of the fan-out, the command queue, the scheduler, the software routes and the agent commands route: 335 files, 11149 passed, 3 skipped
+- `integration-suites.test.mjs`: 26 passed; eslint on the changed files passed
+- API typecheck: the source half, and the changed test files with the two unit test files of the fan-out as a program of their own, passed
+- Red before the change: one device's error ended the whole transaction, a rollback left a restore point, and the restore point waited for the locks of its own caller. In the second round: an undone command left an audit entry, a lock on the row of a missing device ended the call, and a row that was gone was reported as refused
 
 ## Not verified
 
@@ -161,3 +160,30 @@ The audit entry of a queued install is written after the commit, also when the d
 
 https://claude.ai/code/session_01PmtbuuvyDwFnjE7cCkeTYa
 ~~~
+
+## Round 2
+
+Tip of the branch: `f32b1b5ea2`, one commit on top of `41d06f10bc`. Where the sections above say something else (the audit entry, decisions 1 and 2, the comment in `restorePointRequest.ts`, the checks, the refusals that were only injected), this section is right. The pull request text above is corrected.
+
+- **1. Audit entry of an undone command:** `queueCommand` takes `currentFrame()` at the registration and skips the entry and the count when that frame, or one around it, was rolled back. Test: `commandQueueUndoneAudit` (new, 4), and one in the fan-out per builder.
+- **2. A missing device:** in both builders each one runs through `runForDevice`, and so does each device when the call ends before the first one. A row that another connection holds makes only its own device an `error`.
+- **3. `refusal` only for a row that was ended:** every refusal of this mode is now written by one function, `endDeviceRow`, which reads `returning`. No row means `error`. Tested for 8 ways to refuse one device and 2 ways to end the call before the devices, each with a row that is gone and with a row that is held.
+- **4. All refused:** `status` is `failed`, with the message "Every target device was refused (see each device)" when no other common reason applies. With an error among them it is `pending`. Without the field it is as before.
+- **Tests asked for:** the real queue refuses a tenant that became inactive after the checks of the dispatch, in both builders. The baseline records the order of the writes of one device, for a package manager and an installer, 3 ways to start each.
+- **Decided:** `return_to_caller` still throws without `deferDelivery`. The comment in `restorePointRequest.ts` is corrected, one line.
+
+**For 2b:** a missing device is ended only when its row is still open, as before. If its row has already ended in another way, it comes back as `error`. So put back only rows that are still open, or an ended row would start again.
+
+Seen red first, 18 tests on the code of round 1: audit entry 4, a held row of a missing device 2, a row that is gone 8, the call that ends before the devices 2, all refused 2. Green from the start: a held row for the other six refusals, the refusal of the real queue, an error among the refusals, a released savepoint and no transaction, and the order of the writes. That order is also green on `softwareDeployment.ts` as it was before this wave.
+
+| Check, on `f32b1b5ea2` | Result |
+|---|---|
+| Integration: 54 of the 2340 files. Both new fan-out files, every `softwareDeployment*` and `softwareInstall*`, and the files that name `commandQueue`, `auditAfterCommit` or an `agent.command.` entry | 54 of 54 files passed, 1023 tests |
+| Of these: `softwareDeploymentPartialFanOut` 72, `softwareDeploymentFanOutBaseline` 48, `commandQueueUndoneAudit` 4 | passed |
+| All contract tests, and the unit tests of `commandQueue`, `dispatchDeviceCommand`, `softwareDeployment`, the scheduler, the software routes and the agent commands route | 335 of 335 files passed, 11149 tests, 3 skipped |
+| `integration-suites.test.mjs` | 26 passed |
+| API typecheck, source half | passed |
+| The 3 changed test files and 2 unit test files of the fan-out as a program of their own | passed |
+| eslint on the changed files | passed |
+
+Not run in this round: `pnpm pre-pr`, a second review, the rest of the API suites, the web suite. No browser check.
