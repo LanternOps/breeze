@@ -212,3 +212,110 @@ Review run: in-session reviewer subagent (six findings, all fixed)
 
 https://claude.ai/code/session_01PmtburhkQZnrHrb5BxSscA
 ````
+
+## Round 2
+
+Eight points of an independent review, on the same branch, one commit per point, plus one commit that adds a new text to the list of proposal texts that a locale test reads. Nothing merged, no pull request opened.
+
+| point | result | what was done | commit |
+|---|---|---|---|
+| 1. A save that ends while the question is open | fixed | The question closes and the link that was clicked is followed, after Save and after the save before a test run. Edits typed after the save began, or a save that failed, leave the question open. | `b1f27c37` |
+| 2. A departure that does not happen | fixed | The edits are guarded again: at once when the person chose to stay, after one second when the next page was stopped. | `3d62d389` |
+| 3. Columns that can be hidden | fixed | The version column is locked. The one organization stands in the cell of the package. | `6c852497` |
+| 4. A click on the open tab | fixed | The address and the list stay as they are, on every tab. | `d80113e0` |
+| 5. Who is offered Hold, Hold for all and Release | fixed | A person with `devices:execute` and the right for partner-wide settings. | `98b67984` |
+| 6. Refusals of a test run | fixed | The sentence for the kind of refusal; an unknown code stands behind it in brackets. Two new sentences in all 8 languages. | `eb6a6a72` |
+| 7. Facts of a proposal that the web does not know | fixed on the web, one part needs the API | Risk, recommendation and severity are shown as sent, in amber, on the page and on the card. | `def82483` |
+| 8. Badge without a name yet | fixed | Text until the name is known, then the link; the same on the flow pages, which use this badge. | `0d5f52c3` |
+
+Tests that were missing: Ctrl click, Cmd click, the middle button and a link to a place on the same page are in `ScriptEditPage.leaving.test.tsx`. The rows after Release, Hold a version and Hold for all are in `HeldVersionsTab.list.test.tsx`, against a server that changes its list with each write. They were green at once: they pin what was right.
+
+### Decided otherwise, and why
+
+- **1, more than asked.** A save that ends after Discard no longer sends the person to `/scripts` while the chosen page is loading. And a link clicked while a copy is made, by a person who already gave up the edits, is followed instead of the copy.
+- **2, one second.** The browser may be loading the next page by itself. Guarded at once, it would ask a second time. `lib/unsavedWork.ts` waits as long; that file did not change.
+- **3, always and only there.** A cell does not know which columns are shown, so the sentence is always in the cell of the package. It is no longer under "Why", or each row would say it twice. The words are the same, and the search still finds the organization.
+- **4, every tab.** Patch jobs had the same fault, and so did Missing apps. Update rings did not. One rule for all tabs replaces the two exceptions.
+- **6, the test run only.** The run dialog and the device pages keep their sentences: the dialog has the kind of refusal beside the name and the code as a tooltip. An unknown code stands behind the sentence for its kind and not behind the general one, which says "refused" also for a device that was skipped.
+- **7, a severity that is missing** reads "Warning".
+- **Middle button.** Browsers send `auxclick` for it and not `click`, so the test sends that.
+
+### Needs the API
+
+`projectFindings` in `apps/api/src/services/scriptProposals/reviewFindings.ts` (line 19) sends a severity that it does not know as `info`. The web cannot tell such a finding from an informational one, so for severities point 7 takes effect only when the server sends the value as it is. Recommendation: send it unchanged.
+
+### Checks of round 2
+
+| check | result |
+|---|---|
+| tests of `components/scripts` (65 files), `patches` (58), `ai` (54), `approvals` (20), `src/lib/__tests__` (61), `src/lib/i18n` (24), `src/locales` (32), and `flows` (51) because of point 8 | 365 of 365 files ran: 6984 passed, 1 todo, 8 failed. All 8 were `scriptProposalKeys.test.ts`, which did not know the new text. Fixed there; then `src/locales` (32 files, 769 tests) and `src/lib/i18n` (24 files, 374 tests) ran again: all passed |
+| types and lint: `pnpm pre-pr` after the last change | 67 passed, 0 failed, 0 skipped (contracts, lint, typecheck, `astro check`) |
+| docs | read again: the page on patches already names both rights of point 5 and stays right |
+
+Seen red first: point 1 (3 tests), 2 (2), 3 (2), 4 (3), 5 (1), 6 (8), 7 (2), 8 (1). Not seen red: the test for the link clicked during a copy, which was written after its fix.
+
+Not verified: nothing was looked at in a browser, no Playwright spec was run, and `components/shared`, `components/software` and the other tests that read the source from disk did not run again. No second reviewer ran.
+
+### To look at in a browser, in addition
+
+14. `/scripts/<id>` on a slow connection: change the text, press Save, click Execution History: the question opens, then closes by itself, and the history opens. The same with text typed after Save: the question stays.
+15. The same page: change the text, click "Scripts", Discard, and stop the loading with Back: the page asks again before it is left.
+16. `/patches#held-versions` with a version held for one organization: hide every column that can be hidden. At 390, 1024 and 1280 px the sentence wraps in the cell of the package and pushes nothing sideways.
+17. `/patches`, Held versions, Jobs and Missing apps with a search or a second page: a click on the open tab changes nothing, and a reload shows the same.
+
+### Corrected pull request text
+
+It replaces the text above. Title: `fix(web): finish the script, flow and patch pages`
+
+````markdown
+## Summary
+
+- Script and flow lists and records name the organization and link to it; flow and script pages no longer show names from the code, fixed English or the browser's error text.
+- The page of a script proposal and its approval card are built from the same parts, so a person who decides reads the same facts in the same words. A risk, recommendation or severity that the web does not know is shown as it was sent, as a warning. Each still sends one request.
+- The links of the script editor ask about unsaved edits in the page. Once the edits are saved the question closes and the link is followed; when a departure does not happen, the edits are guarded again. The side menu, Back and closing the tab keep the browser's question.
+- The patch and software pages use the shared page header and tabs; a click on the open tab keeps the address of its list. Held versions are a shared list with search, order, pages, an address of their own and cards on a phone. A row always says the version and the one organization it is held for. Hold and Release are offered to a person with `devices:execute` and the right for partner-wide settings. The requests are pinned by tests and did not change.
+- A refused test run says how the device was judged.
+
+## Linked Issues
+
+Refs #14970, #14968, #14905
+
+Still open, and why: the runs of one script and the page of a proposal cannot name the organization until the server sends it; the server sends an unknown severity of a finding as `info`; explanations of dangerous patterns come in English from `packages/shared`; four pages of `components/software` still draw their own heading.
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** script, flow, patch and software pages, and the approval card of a script proposal
+
+## Type of Change
+
+- [x] Bug fix
+
+## Testing
+
+- [x] Existing tests pass: 365 of 365 files of `components/{scripts,flows,patches,ai,approvals}`, `lib/__tests__`, `lib/i18n` and `locales` ran after the last code change; 8 tests of one locale file failed there for a text missing in its list, and pass since it was added. Before the last round: `components/software` (105 files), `components/shared` (124 files) and every test that reads the source from disk; one test of a page that this branch does not change ran out of time under load and passes alone.
+- [x] Added new tests: organization names, words in German, both views of a proposal, leaving the editor and a save that ends meanwhile, the list of held versions, its requests and its rows after a write, refused test runs
+- [ ] Manual testing
+- `pnpm pre-pr`: 67 passed, 0 failed, 0 skipped (contracts, lint, typecheck, `astro check`)
+
+Not verified:
+
+- no page was looked at in a browser
+- `patch-held-versions.spec.ts` and `dashboard-clickthrough.spec.ts` were adapted to the new controls, not run
+- integration and API suites are left to CI
+
+Review run: in-session reviewer subagent (six findings, all fixed), then an independent review (eight points; one part of one needs the API)
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [ ] I have tested on the relevant platforms
+- [x] No secrets, credentials, or personal data included
+- [x] Pages and lists: no new page. Held versions is a list page on `ObjectList`, `SearchBox` and `PageHeader`; the patch and software pages use `OverflowTabs`; the editor asks with `ConfirmDialog`. Hand-written tables: one less. Tab strips: two less. Overlays, search boxes and formatters: none added.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01PmtburhkQZnrHrb5BxSscA
+````
