@@ -106,6 +106,75 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 ---
 
+## The Threats Page
+
+**Security → Threats** (`/security/threats`) has the threats of every source in one list. You need permission to view devices (`devices:read`).
+
+On a device, **Threats on this device** on the **Security** tab is the same list for that device alone. **Review threats** on the status card at the top of the tab leads to it. **Quick scan** is on that card too, for people with `devices:execute`, when the web image is built with the antivirus features on.
+
+### Sources
+
+| Source | What it reports |
+|--------|-----------------|
+| **Breeze** | What [Breeze scans](#security-scans) and [IOC sweeps](#ioc-sweeps) found |
+| **SentinelOne** | The threats of the [SentinelOne integration](/features/edr-integrations/) |
+| **Huntress** | The incidents of the [Huntress integration](/features/edr-integrations/) |
+| **Bitdefender GravityZone** | The detections of a [GravityZone connection](/features/edr-provider-framework/#bitdefender-gravityzone) |
+| **Emsisoft** | The detections of an [Emsisoft connection](/features/edr-provider-framework/) |
+
+### States
+
+Each source has words of its own. The list turns them into four states, and shows the source's word under the state when it says something else:
+
+| State | Breeze | SentinelOne | Huntress | Bitdefender GravityZone, Emsisoft |
+|-------|--------|-------------|----------|-----------------------------------|
+| **Open** | detected, failed | active | open, and any word Breeze does not know | open, unknown |
+| **In progress** | – | in progress | in progress | in progress |
+| **Contained** | quarantined | quarantined | – | mitigated |
+| **Closed** | removed, restored | resolved | resolved, closed, dismissed | resolved, false positive, dismissed |
+
+The page opens on the threats that are open or in progress, the most severe first. The quick filters are **Open**, **Contained**, **Critical** and **No incident**, each with its number. **Add filter** also takes the source, the word of the source, the day a threat was found, the device, the organization and, when **Breeze** is the only source chosen, the category. The filter, the search, the order and the page are in the address, so you can share it.
+
+Click the name of a threat to read its details beside the list.
+
+### What you can do with each source
+
+| Action | Breeze | SentinelOne | Huntress | Bitdefender GravityZone, Emsisoft | Needs |
+|--------|--------|-------------|----------|-----------------------------------|-------|
+| **Quarantine** | Yes | Yes | No | No | `devices:execute` |
+| **Remove**, **Restore** | Yes | No | No | No | `devices:execute` |
+| **Kill**, **Roll back** | No | Yes | No | No | `devices:execute` |
+| **Create incident** | Yes | Yes | Yes | Yes | `alerts:write` |
+| **Open in** the product | No | No | When the finding has a link | When the finding has a link | – |
+
+An action that a source has, but that is not possible for this threat now, stays in the menu with the reason, for example **Already quarantined** or **This threat already has an incident**. Tick several threats to quarantine, remove, restore, kill or roll back in one step; **Create incident** is for one threat at a time.
+
+The actions on the findings of SentinelOne, Huntress, Bitdefender GravityZone and Emsisoft, **Create incident** among them, need a web image built with the EDR interface on (see [EDR Integrations](/features/edr-integrations/)). Without it you can read those findings, and links to the product and to an incident stay.
+
+### When the list cannot show everything
+
+Lines above the list say what is missing from it:
+
+- **A source Breeze has not read lately.** The line names the source and the time of the last read, because newer threats can be missing.
+- **Access to some sites only.** You see the threats of the devices in your sites. Threats without a device are not shown to you, and the line says so.
+
+An empty list names the sources it looked at. It says **No open threats** only when every one of them could have shown some, and **No open threats to show** otherwise, with the reason.
+
+#### A disconnected source
+
+When an integration is disconnected, its findings stay in Breeze but are left out of the list. The line above the list says how many there are, and **Show them** adds them to the rest, each marked **Disconnected**. The same is the filter **Include disconnected sources** set to yes. Breeze cannot act on those findings in the product until it is connected again.
+
+### Old addresses
+
+Bookmarks and links to the former lists go on working and open the same threats here, with their filter and search:
+
+| Old address | Opens |
+|-------------|-------|
+| `/security/vulnerabilities` | The Threats page; a filter or search in the address shows the threats of Breeze |
+| `/security/edr` | The findings of all sources but Breeze that are open or in progress. An address of its SentinelOne or Huntress tab shows that source in every state, with disconnected integrations included |
+| `/security/scans#threats` | The Threats page; a filter, search or threat in the address is kept |
+| `/incidents#kind=finding` | The findings of all sources but Breeze that have no incident, with disconnected integrations included |
+
 ## The IOC Scans Page
 
 **Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and sweeps without leaving the browser. It has two tabs:
@@ -113,7 +182,7 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 - **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open, and **Refresh** reads them at once. **Cancel scan** withdraws a scan that the device has not started yet, after a question; it needs `devices:execute`. A scan that is part of a sweep is cancelled with its sweep; **Part of a sweep** opens the group of that sweep. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
-Threats that the scans find are on the **Threats** page (`/security/threats`), together with those of your connected security products. In **Scan History**, a scan that found threats has the link **Threats on this device**: it opens that list for the device of the scan, with the threats that are already contained or closed. Links to the former Threats tab of this page open the same threats there.
+Threats that the scans find are on the [**Threats** page](#the-threats-page) (`/security/threats`), together with those of your connected security products. In **Scan History**, a scan that found threats has the link **Threats on this device**: it opens that list for the device of the scan, with the threats that are already contained or closed. Links to the former Threats tab of this page open the same threats there.
 
 On the Threats page you can **Quarantine**, **Remove** and **Restore** the threats that Breeze scans found, which needs `devices:execute`. See also [Threat Actions](#threat-actions) below.
 
