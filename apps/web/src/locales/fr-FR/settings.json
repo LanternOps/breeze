@@ -6263,6 +6263,7 @@
     "phoneNumber": "Numéro de téléphone",
     "currentPassword": "Mot de passe actuel",
     "currentMfaCode": "Code MFA actuel",
+    "digitOfCode": "Chiffre {{number}} sur {{total}}",
     "currentMfaCodeRequired": "Un code MFA actuel est requis",
     "currentPasskeyRequired": "Votre clé d’accès actuelle sera demandée",
     "sendVerificationCode": "Envoyer le code de vérification",

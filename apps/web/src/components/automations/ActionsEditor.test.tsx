@@ -161,3 +161,21 @@ describe('ActionsEditor stored values that are not in the list (#14905)', () => 
     expect(screen.getByTestId('values')).toHaveTextContent('"catalogId":"c-far"');
   });
 });
+
+describe('ActionsEditor: the labels name their fields', () => {
+  it.each([
+    ['create_alert', 'Message'],
+    ['execute_command', 'Command'],
+  ])('%s', (type, label) => {
+    function ActionHost() {
+      const form = useForm({ defaultValues: { actions: [{ type }] } });
+      return (
+        <FormProvider {...form}>
+          <ActionsEditor name="actions" />
+        </FormProvider>
+      );
+    }
+    render(<ActionHost />);
+    expect(screen.getByRole('textbox', { name: label })).toBeInTheDocument();
+  });
+});

@@ -6261,6 +6261,7 @@
     "phoneNumber": "Phone number",
     "currentPassword": "Current password",
     "currentMfaCode": "Current MFA code",
+    "digitOfCode": "Digit {{number}} of {{total}}",
     "currentMfaCodeRequired": "A current MFA code is required",
     "currentPasskeyRequired": "Your current passkey will be requested",
     "sendVerificationCode": "Send verification code",

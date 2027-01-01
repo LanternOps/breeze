@@ -108,6 +108,7 @@ export function LinkManuallyControl({
       ) : (
         <select
           data-testid="network-detail-link-manually-select"
+          aria-label={t('networkDeviceDetailPage.linkManuallySelectDevice')}
           value={deviceId}
           onChange={(e) => setDeviceId(e.target.value)}
           className="h-8 w-full rounded-md border bg-background px-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"

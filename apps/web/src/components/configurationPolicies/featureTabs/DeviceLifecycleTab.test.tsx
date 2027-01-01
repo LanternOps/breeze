@@ -193,3 +193,10 @@ describe('DeviceLifecycleTab', () => {
     });
   });
 });
+
+describe('DeviceLifecycleTab: names', () => {
+  it('names the switch', () => {
+    render(<DeviceLifecycleTab {...baseProps} />);
+    expect(screen.getByRole('switch')).toHaveAccessibleName('Permanently delete removed devices');
+  });
+});

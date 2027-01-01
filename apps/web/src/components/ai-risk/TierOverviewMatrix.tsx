@@ -44,6 +44,7 @@ export function TierOverviewMatrix() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("aiRiskTierOverviewMatrix.filterTools")}
+            aria-label={t("aiRiskTierOverviewMatrix.filterTools")}
             className="h-8 w-56 rounded-lg border bg-card pl-8 pr-3 text-xs focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>

@@ -81,6 +81,7 @@ export default function TicketPushoverSettings() {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={t('ticketPushover.placeholder')}
+          aria-label={t('ticketPushover.placeholder')}
           maxLength={30}
           className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           data-testid="ticket-pushover-key"

@@ -6253,6 +6253,7 @@
     "phoneNumber": "Numero di telefono",
     "currentPassword": "Password attuale",
     "currentMfaCode": "Codice MFA attuale",
+    "digitOfCode": "Cifra {{number}} di {{total}}",
     "currentMfaCodeRequired": "È richiesto un codice MFA attuale",
     "currentPasskeyRequired": "Verrà richiesta la passkey attuale",
     "sendVerificationCode": "Invia codice di verifica",

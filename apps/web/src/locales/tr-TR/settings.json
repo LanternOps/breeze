@@ -6263,6 +6263,7 @@
     "phoneNumber": "Telefon numarası",
     "currentPassword": "Mevcut şifre",
     "currentMfaCode": "Mevcut MFA kodu",
+    "digitOfCode": "Hane {{number}}/{{total}}",
     "currentMfaCodeRequired": "Mevcut bir MFA kodu gerekli",
     "currentPasskeyRequired": "Mevcut geçiş anahtarınız istenecek",
     "sendVerificationCode": "Doğrulama kodu gönder",

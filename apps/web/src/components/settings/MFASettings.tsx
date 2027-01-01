@@ -629,6 +629,7 @@ export default function MFASettings({
           ref={element => {
             inputRefs.current[index] = element;
           }}
+          aria-label={t('mFASettings.digitOfCode', { number: index + 1, total: DIGIT_COUNT })}
           autoFocus={index === 0}
           inputMode="numeric"
           autoComplete={index === 0 ? 'one-time-code' : 'off'}
@@ -652,6 +653,7 @@ export default function MFASettings({
           ref={element => {
             phoneInputRefs.current[index] = element;
           }}
+          aria-label={t('mFASettings.digitOfCode', { number: index + 1, total: DIGIT_COUNT })}
           autoFocus={index === 0}
           inputMode="numeric"
           autoComplete={index === 0 ? 'one-time-code' : 'off'}
@@ -696,8 +698,9 @@ export default function MFASettings({
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">{t('mFASettings.phoneNumber')}</label>
+          <label className="text-sm font-medium" htmlFor="mfa-phone-number">{t('mFASettings.phoneNumber')}</label>
           <input
+            id="mfa-phone-number"
             type="tel"
             value={phoneInput}
             onChange={e => setPhoneInput(e.target.value)}
