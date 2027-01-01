@@ -57,19 +57,34 @@ const KIT_CONTROLS: Record<string, { file: string; names: string[] }> = {
 /** Folders of the shared kit that lay out a page: what they are given never stands inside a label of theirs. */
 const LAYOUT_PARTS = /^components\/shared\/(?:list|record|states)\//;
 
+/** Components outside the shared kit that hand their properties on to one field: their uses are checked. */
+const DRAFT_INPUTS = 'components/configurationPolicies/featureTabs/DraftInputs.tsx';
+const FIELD_PARTS: Record<string, string> = { NumberInput: DRAFT_INPUTS, CommaListInput: DRAFT_INPUTS };
+
 const FIELD_TAGS = new Set(['input', 'select', 'textarea']);
 const MAX_DEPTH = 6;
 /** Components and constants to go through on the way up from a field; circles are cut before this. */
 const MAX_CLIMB = 40;
 
-/** Words that are the same in every language: names of products and formats. */
-const NOT_A_WORD = /^(?:Breeze|Wisp|Microsoft(?: 365)?|Windows|Linux|macOS|GitHub|Google|PowerShell|Python|Bash|Markdown|webhook)$/i;
+/** Names of products and units, the same in every language. A missing one is added here, not to the list of places. */
+const NOT_A_WORD = new RegExp(
+  `^(?:${[
+    'Breeze', 'Wisp', 'Microsoft(?: 365)?', 'Windows', 'Linux', 'macOS', 'Android', 'Ubuntu', 'Docker', 'Hyper-V', 'VMware',
+    'GitHub', 'GitLab', 'Google(?: Workspace)?', 'Azure', 'Entra(?: ID)?', 'Cloudflare', 'Okta', 'Duo', 'Slack', 'Teams',
+    'Discord', 'Telegram', 'PagerDuty', 'Pushover', 'Twilio', 'Outlook', 'Gmail', 'OneDrive', 'SharePoint', 'Dropbox',
+    'Huntress', 'SentinelOne', 'CrowdStrike', 'Bitdefender', 'Sophos', 'Defender', 'UniFi', 'Veeam', 'Datto', 'Pax8',
+    'TD Synnex', 'QuickBooks', 'Xero', 'Stripe', 'ConnectWise', 'Autotask', 'HaloPSA', 'NinjaOne', 'Atera', 'Jira',
+    'Zendesk', 'Freshdesk', 'PowerShell', 'Python', 'Bash', 'Markdown', 'webhook', 'min', 'sec', 'ms', 'px', '[kMG]bps',
+  ].join('|')})$`,
+  'i',
+);
 
 type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
 type FunctionNode = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 /** `some`: always has a name. `none`: never has one. `maybe`: not decided here. */
 type Content = 'some' | 'none' | 'maybe';
-type Around = 'label' | 'none' | 'maybe';
+/** `some`: a label in some places and none in others. `maybe`: cannot be followed. */
+type Around = 'label' | 'some' | 'maybe' | 'none';
 interface Definition {
   rel: string;
   fn: FunctionNode;
@@ -216,10 +231,11 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
   }
 
   /** The function behind a component, also inside `memo(…)` and `forwardRef(…)`. */
-  function functionIn(node: ts.Node | undefined): FunctionNode | null {
-    if (!node) return null;
+  function functionIn(node: ts.Node | undefined, depth = 0): FunctionNode | null {
+    if (!node || depth > MAX_DEPTH) return null;
     if (isFunctionNode(node)) return node;
-    if (ts.isCallExpression(node) && /(?:^|\.)(?:memo|forwardRef)$/.test(node.expression.getText())) return functionIn(node.arguments[0]);
+    if (depth && ts.isIdentifier(node)) return functionIn(namesOf(relOf(node)).local.get(node.text), depth + 1);
+    if (ts.isCallExpression(node) && /(?:^|\.)(?:memo|forwardRef)$/.test(node.expression.getText())) return functionIn(node.arguments[0], depth + 1);
     return null;
   }
 
@@ -413,22 +429,24 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
 
   // ── The label around an element ────────────────────────────────────────────
 
-  /** Every place where a tag of this name stands. */
-  let uses: Map<string, Opening[]> | null = null;
-  function usesOf(target: Definition, name: string): Opening[] {
+  /** Every place where a component is used, under whatever name it was imported. */
+  let uses: Map<FunctionNode, Opening[]> | null = null;
+  function usesOf(fn: FunctionNode): Opening[] {
     if (!uses) {
       uses = new Map();
       for (const rel of sources.keys()) {
         if (!rel.endsWith('.tsx')) continue;
         visitOpenings(parse(rel), (opening) => {
           const tag = opening.tagName.getText();
-          if (!isComponentName(tag)) return;
-          if (!uses!.has(tag)) uses!.set(tag, []);
-          uses!.get(tag)!.push(opening);
+          const used = isComponentName(tag) ? definition(rel, tag)?.fn : undefined;
+          if (!used) return;
+          const known = uses!.get(used);
+          if (known) known.push(opening);
+          else uses!.set(used, [opening]);
         });
       }
     }
-    return (uses.get(name) ?? []).filter((use) => definition(relOf(use), name)?.fn === target.fn);
+    return uses.get(fn) ?? [];
   }
 
   const wrapping = new Map<string, Around>();
@@ -479,8 +497,11 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
     visit(fn.body);
     return combine(found);
   }
-  const combine = (found: Around[]): Around =>
-    found.length === 0 || found.includes('maybe') ? 'maybe' : found.every((f) => f === 'none') ? 'none' : found.every((f) => f === 'label') ? 'label' : 'maybe';
+  const combine = (found: Around[]): Around => {
+    if (found.length === 0) return 'maybe';
+    if (found.every((f) => f === found[0])) return found[0];
+    return found.includes('label') || found.includes('some') ? 'some' : 'maybe';
+  };
 
   function isReference(id: ts.Identifier): boolean {
     const p = id.parent;
@@ -528,13 +549,19 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
       if (ts.isBinaryExpression(node)) {
         const kind = operatorOf(node);
         if (kind === ts.SyntaxKind.EqualsToken && node.right === child && ts.isIdentifier(node.left)) {
-          return worse(result, climbUses(node.left, depth));
+          return nearer(result, climbUses(node.left, depth));
         }
         if (kind === ts.SyntaxKind.AmpersandAmpersandToken ? node.left === child : !isEither(kind)) return null;
       }
       if (ts.isPrefixUnaryExpression(node) || ts.isTypeOfExpression(node)) return null;
       if (ts.isIfStatement(node) && node.expression === child) return null;
-      if (ts.isCallExpression(node) && node.expression !== child && isReadOnlyCall(node, child)) return null;
+      if (ts.isCallExpression(node) && node.expression !== child) {
+        if (isReadOnlyCall(node, child)) return null;
+        // `row(label, <input />)`: what the function does with it is not known.
+        if (ts.isExpression(child) && !isFunctionNode(child) && !/(?:^|\.)(?:createPortal|memo|forwardRef|map|flatMap)$/.test(node.expression.getText())) result = nearer(result, 'maybe');
+      }
+      // `[{ label, control: <input /> }].map(…)`: taken out again somewhere else.
+      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(child) === false && node.expression === child) result = nearer(result, 'maybe');
       if (ts.isJsxElement(node) && child !== node.openingElement) {
         const tag = node.openingElement.tagName.getText();
         if (tag === 'label') {
@@ -546,7 +573,7 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
         } else if (isComponentName(tag)) {
           const here = aroundTag(node.openingElement, tag, 'children', depth);
           if (here === 'label') return 'label';
-          if (here === 'maybe') result = 'maybe';
+          result = nearer(result, here);
         }
       }
       if (ts.isJsxAttribute(node)) {
@@ -555,23 +582,24 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
         if (isComponentName(tag)) {
           const here = aroundTag(opening, tag, node.name.getText(), depth);
           if (here === 'label') return 'label';
-          if (here === 'maybe') result = 'maybe';
+          result = nearer(result, here);
         } else return null; // an attribute of a plain element draws nothing
         // The element itself stands inside whatever is around the component.
       }
       if (node === within) return result;
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && !isComponentName(node.name.text)) {
-        return worse(result, climbUses(node.name, depth));
+        return nearer(result, climbUses(node.name, depth));
       }
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) return worse(result, aroundComponent(node.name.text, functionIn(node.initializer), depth));
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) return nearer(result, aroundComponent(functionIn(node.initializer), depth));
       if (ts.isFunctionDeclaration(node)) {
         if (!node.name) return result;
-        return worse(result, isComponentName(node.name.text) ? aroundComponent(node.name.text, node, depth) : climbUses(node.name, depth));
+        return nearer(result, isComponentName(node.name.text) ? aroundComponent(node, depth) : climbUses(node.name, depth));
       }
     }
     return result;
   }
-  const worse = (a: Around, b: Around): Around => (b === 'label' ? 'label' : a === 'maybe' || b === 'maybe' ? 'maybe' : 'none');
+  const ORDER: Around[] = ['none', 'maybe', 'some', 'label'];
+  const nearer = (a: Around, b: Around): Around => (ORDER.indexOf(a) > ORDER.indexOf(b) ? a : b);
 
   /** The rest of the label's child that holds the element, for `<label><span>Name <input /></span></label>`. */
   function contentBeside(top: ts.Node, start: ts.Node): Content {
@@ -596,20 +624,30 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
   }
 
   const componentUse = new Map<FunctionNode, Around>();
+  /** Components being looked at, and those of them that were met again on the way. */
+  const open = new Set<FunctionNode>();
+  const metAgain = new Set<FunctionNode>();
   /** Whether the component itself is put inside a label where it is used: always, never, or now and then. */
-  function aroundComponent(name: string, fn: FunctionNode | null, depth: number): Around {
+  function aroundComponent(fn: FunctionNode | null, depth: number): Around {
     if (!fn) return 'maybe';
     const known = componentUse.get(fn);
     if (known) return known;
-    componentUse.set(fn, 'none'); // a component that draws itself adds nothing
+    if (open.has(fn)) {
+      metAgain.add(fn);
+      return 'none'; // a component that draws itself adds nothing
+    }
+    open.add(fn);
     // Only a label there counts, or a wrapper that is given one. A page somewhere above that
     // cannot be followed must not hide the field, or a change there would bring it up here.
-    const places = usesOf({ rel: relOf(fn), fn }, name).map((use): Around => {
+    const places = usesOf(fn).map((use): Around => {
       const here = climb(ts.isJsxOpeningElement(use) ? use.parent : use, depth + 1) ?? 'none';
       return here === 'maybe' && !insideLabelLike(use) ? 'none' : here;
     });
     const result = places.length ? combine(places) : 'none';
-    componentUse.set(fn, result);
+    open.delete(fn);
+    metAgain.delete(fn);
+    // Half an answer, from within a circle, is not kept.
+    if (metAgain.size === 0) componentUse.set(fn, result);
     return result;
   }
 
@@ -671,6 +709,7 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
           const isLoop = ts.isCallExpression(call) && /\.(?:map|flatMap)$/.test(call.expression.getText());
           if (!isLoop) outside = true;
         } else if (found && ts.isExpression(found.node)) visit(found.node, depth + 1);
+        else if (!(ts.isCallExpression(node.parent) && node.parent.expression === node)) outside = true;
       }
       ts.forEachChild(node, (child) => visit(child, depth));
     };
@@ -729,7 +768,8 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
     const type = attribute(opening, 'type');
     const typeText = literal(type);
     const isButtonInput = tag === 'input' && (typeText === 'button' || typeText === 'image');
-    const isField = FIELD_TAGS.has(tag) && !isButtonInput;
+    const isFieldPart = !!FIELD_PARTS[tag] && definition(rel, tag)?.rel === FIELD_PARTS[tag];
+    const isField = (FIELD_TAGS.has(tag) && !isButtonInput) || isFieldPart;
     if (!isKit && !isField && !isButtonInput && tag !== 'button' && tag !== 'a') return;
     // A place to jump to, not a link.
     if (tag === 'a' && !attribute(opening, 'href') && !attribute(opening, 'onClick') && spreadOf(opening) === 'plain') return;
@@ -757,13 +797,13 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
       if (englishName(opening, nameAttrs, isField)) report('english');
       return;
     }
+    const byId = isKit ? 'none' : labelById(opening);
+    if (byId === 'label') return;
     if (isField) {
-      const byId = labelById(opening);
-      if (byId === 'label') return;
       if (spreadOf(opening) !== 'plain') return leave('spread');
       const labelled = climb(ts.isJsxOpeningElement(opening) ? opening.parent : opening, 0) ?? 'maybe';
       if (labelled === 'label') return;
-      if (labelled === 'maybe') return leave('wrapper');
+      if (labelled !== 'none') return leave('wrapper');
       if (byId === 'id') return leave('id');
       return report('field');
     }
@@ -772,7 +812,8 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
     if (content === 'maybe') return leave('content');
     const labelled = climb(ts.isJsxOpeningElement(opening) ? opening.parent : opening, 0) ?? 'maybe';
     if (labelled === 'label') return;
-    if (labelled === 'maybe' && insideLabelLike(opening)) return leave('wrapper');
+    if (labelled === 'some' || (labelled === 'maybe' && insideLabelLike(opening))) return leave('wrapper');
+    if (byId === 'id') return leave('id');
     report('control');
   }
 

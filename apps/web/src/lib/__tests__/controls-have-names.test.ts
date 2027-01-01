@@ -123,6 +123,7 @@ describe('controls-have-names', () => {
       ['a button that is hidden', '<button aria-hidden="true" tabIndex={-1} />'],
       ['a place to jump to', '<a id="top" />'],
       ['a label around a switch', '<label>{t("on")}<button role="switch" /></label>'],
+      ['a label that names the id of a switch', '<label htmlFor="on">{t("on")}</label><button id="on" role="switch" />'],
     ])('passes %s', (_what, jsx) => {
       expect(scan(jsx)).toMatchObject({ places: [], undecided: [] });
     });
@@ -175,6 +176,30 @@ describe('controls-have-names', () => {
       expect(kinds(own('<div><Money /></div>'))).toEqual(['field']);
     });
 
+    it('finds the use of a component under another name and behind memo', () => {
+      const own = (money: string) => scanControlNames(new Map([
+        ['money.tsx', `import { memo } from 'react'; function Money() { return <input />; } ${money}`],
+        ['page.tsx', `import Price from './money'; export function Page() { return <label>{t("price")}<Price /></label>; }`],
+      ])).places;
+      expect(own('export default Money;')).toEqual([]);
+      expect(own('export default memo(Money);')).toEqual([]);
+    });
+
+    it('gives the same answer for components that draw each other, whatever comes first', () => {
+      const a = ['a.tsx', `import { B } from './b'; export function A() { return <div><input /><B /></div>; }`] as const;
+      const b = ['b.tsx', `import { A } from './a'; export function B() { return <div><input /><A /></div>; }`] as const;
+      const page = ['page.tsx', `import { A } from './a'; export function Page() { return <label>{t("price")}<A /></label>; }`] as const;
+      for (const order of [[a, b, page], [b, a, page], [page, b, a]]) expect(scanControlNames(new Map(order)).places).toEqual([]);
+    });
+
+    it('checks a field that a component of the policy tabs draws', () => {
+      const before = "import { NumberInput } from '@/components/configurationPolicies/featureTabs/DraftInputs';";
+      const files = { 'components/configurationPolicies/featureTabs/DraftInputs.tsx': 'export function NumberInput({ value, ...rest }) { return <input {...rest} />; }' };
+      expect(kinds(scan('<label>{t("days")}</label><NumberInput value={v} />', { before, files }))).toEqual(['field']);
+      expect(scan('<label htmlFor="d">{t("days")}</label><NumberInput id="d" value={v} />', { before, files }).places).toEqual([]);
+      expect(scan('<label>{t("days")}<NumberInput value={v} /></label>', { before, files }).places).toEqual([]);
+    });
+
     it('follows a constant and a helper into the label', () => {
       const own = (body: string) => kinds(scanControlNames(new Map([['page.tsx', `export function Page() { ${body} }`]])));
       expect(own('const box = <input />; return <label>{t("name")}{box}</label>;')).toEqual([]);
@@ -199,6 +224,8 @@ describe('controls-have-names', () => {
 
     it.each([
       ['a name of a product', '<button>PowerShell</button>'],
+      ['a name of an integration', '<button>QuickBooks</button>'],
+      ['a unit', '<label>ms<input /></label>'],
       ['an abbreviation', '<button>CSV</button>'],
       ['an address', '<a href="https://docs.example.com">docs.example.com</a>'],
       ['a key', '<button aria-label={t("actions.close")}><X /></button>'],
@@ -216,7 +243,10 @@ describe('controls-have-names', () => {
       ['content', '<button>{open && t("close")}</button>'],
       ['content', '<Trans components={{ link: <a href="/x" /> }} />'],
       ['id', '<input id={id} />'],
+      ['id', '{fields.map((f) => { const { id: own } = useField(f); return <input id={own} />; })}'],
       ['wrapper', '<Unknown label={label}><input /></Unknown>'],
+      ['wrapper', '{row(t("name"), <input />)}'],
+      ['wrapper', '{[{ label, control: <input /> }].map((f) => <label>{f.label}{f.control}</label>)}'],
     ])('leaves it out and says why: %s', (reason, jsx) => {
       const result = scan(jsx);
       expect(result.places).toEqual([]);
