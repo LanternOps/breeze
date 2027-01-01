@@ -42,7 +42,7 @@
     "module": "Mesa de ayuda",
     "modulesFailed": "No se pudieron cargar las mesas de ayuda compatibles.",
     "label": "Nombre",
-    "labelPlaceholder": "p. ej., Zammad",
+    "labelPlaceholder": "p. ej. Zammad",
     "baseUrl": "URL base",
     "baseUrlHelp": "La dirección con la que abre la mesa de ayuda, por HTTPS.",
     "token": "Token de API",

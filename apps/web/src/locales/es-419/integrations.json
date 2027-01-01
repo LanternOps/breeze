@@ -298,7 +298,7 @@
     "since": "desde {{time}}",
     "fix": "Corregir",
     "remedy": {
-      "reconnect": "Vuelva a conectarse desde la aplicación cliente (p. ej., agregue de nuevo el servidor MCP). No requiere acción en Breeze."
+      "reconnect": "Vuelva a conectarse desde la aplicación cliente (p. ej. agregue de nuevo el servidor MCP). No requiere acción en Breeze."
     },
     "truncated": "Se muestran los primeros {{count}}",
     "recentlyResolved": "Resueltas recientemente ({{count}})",
@@ -672,7 +672,7 @@
     "selectALine": "Seleccione una línea...",
     "newManualLine": "+ Nueva línea manual",
     "lineDescription": "Descripción de línea",
-    "unitPriceEG3600": "Precio unitario (p. ej., 36.00)",
+    "unitPriceEG3600": "Precio unitario (p. ej. 36.00)",
     "billingQuantity": "Cantidad de facturación de Breeze",
     "billingQuantityHelp": "Ingrese la cantidad que Breeze usará para facturar. La cantidad informada por Pax8 es solo una observación.",
     "billingQuantityRequired": "Ingrese una cantidad de facturación de Breeze.",

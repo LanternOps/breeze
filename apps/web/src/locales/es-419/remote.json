@@ -167,7 +167,7 @@
     "dateRange": "Rango de fechas",
     "detailsTitle": "Detalles del evento",
     "eventCount": "Recuento de eventos",
-    "eventIdPlaceholder": "p. ej., 7036",
+    "eventIdPlaceholder": "p. ej. 7036",
     "eventLogs": "Registros de eventos",
     "eventsTitle": "Eventos de {{name}}",
     "fields": {
@@ -354,7 +354,7 @@
     },
     "details": {
       "commandLine": "Línea de comandos",
-      "parentPid": "PID del proceso principal",
+      "parentPid": "PID del proceso padre",
       "priority": "Prioridad",
       "startTime": "Hora de inicio",
       "threads": "Hilos"
@@ -475,7 +475,7 @@
     "device": "Dispositivo: {{id}}",
     "editValue": "Editar valor",
     "enterDecimalValue": "Ingrese el valor decimal",
-    "enterHexBytes": "Ingrese bytes hexadecimales separados por espacios (p. ej., 00 01 02 03)",
+    "enterHexBytes": "Ingrese bytes hexadecimales separados por espacios (p. ej. 00 01 02 03)",
     "enterHexValue": "Ingrese el valor hexadecimal",
     "enterKeyName": "Ingrese el nombre de la clave",
     "enterStringValue": "Ingrese el valor de la cadena",

@@ -391,7 +391,7 @@
     "displayName": "Nombre para mostrar",
     "mspNamePlaceholder": "Nombre de su MSP",
     "logoUrl": "URL del logotipo",
-    "dlpDescription": "Se escanea cada carga útil que sale de Breeze hacia el modelo (especificación §6). Los valores ocultados se almacenan ocultados: el registro de auditoría nunca conserva la forma confidencial.",
+    "dlpDescription": "Se escanea cada carga útil que sale de Breeze para el modelo (especificación §6). Los valores redactados se almacenan redactados: el registro de auditoría nunca mantiene el formato confidencial.",
     "builtins": {
       "creditCard": "Números de tarjetas de crédito (validados por Luhn)",
       "ssn": "SSN / identificaciones nacionales",
@@ -521,7 +521,7 @@
     "editTemplate": "Editar plantilla",
     "viewTemplate": "Ver plantilla",
     "linkFailed": "No se pudo abrir la plantilla de este enlace. Es posible que ya no exista o que no tenga acceso a ella.",
-    "categoryPlaceholder": "p.ej. finanzas",
+    "categoryPlaceholder": "p. ej. finanzas",
     "promptBody": "Cuerpo del prompt",
     "partnerWide": "Todas las organizaciones (en todo el socio)",
     "scopeImmutable": "El alcance no se puede cambiar después de la creación; elimine la plantilla y vuelva a crearla para moverla.",

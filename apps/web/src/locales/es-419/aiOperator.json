@@ -248,7 +248,7 @@
     "person": {
       "label": "Persona que se va",
       "hintLabel": "Nombre o correo electrónico",
-      "hintPlaceholder": "p. ej., Dana Smith o dana@example.com",
+      "hintPlaceholder": "p. ej. Dana Smith o dana@example.com",
       "contactChosen": "Contacto: {{name}}",
       "useHint": "Usar un nombre o correo electrónico",
       "requesterSuggestion": "Solicitante del ticket: {{name}}. Suele ser un responsable que informa de la salida de otra persona.",

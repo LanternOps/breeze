@@ -76,7 +76,7 @@
     "autoEvidenceReport": "Adjuntar ejecuciones de informe como evidencia",
     "autoEvidenceNone": "Ninguno",
     "autoEvidenceHelp": "La evidencia se genera el día de vencimiento y se vuelve visible para el cliente cuando se entrega la ocurrencia.",
-    "autoEvidenceEmpty": "Todavía no hay tipos de informes de evidencia gestionados disponibles.",
+    "autoEvidenceEmpty": "Todavía no hay tipos de informes de evidencia administrados disponibles.",
     "autoEvidenceTypes": "Tipos de informe",
     "autoEvidenceOwnReports": "Informes de esta organización",
     "autoEvidenceTarget": "Ejecuta “{{name}}”, que esta organización ya tiene.",

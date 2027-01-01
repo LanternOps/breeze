@@ -505,7 +505,7 @@
       },
       "permanentDelete": {
         "title": "¿Eliminar {{hostname}} de forma permanente?",
-        "message": "Esto elimina todo el historial de este dispositivo: tickets, alertas y registros de parches y copias de seguridad. No se puede deshacer.",
+        "message": "Esto elimina todo el historial de este dispositivo: tickets, alertas y registros de parches y respaldos. No se puede deshacer.",
         "confirm": "Eliminar permanentemente"
       },
       "clearSessions": {
@@ -2596,7 +2596,7 @@
       "blocked": "Bloqueado",
       "connected": "Conectado",
       "disconnected": "Desconectado",
-      "mounted_read_only": "Montado sólo lectura",
+      "mounted_read_only": "Montado solo lectura",
       "policy_override": "Anulación de política"
     },
     "recentEvents": "Eventos de las últimas 24 horas",
@@ -4466,14 +4466,14 @@
       "site": "Sitio",
       "selectSite": "Seleccione un sitio…",
       "name": "Nombre",
-      "namePlaceholder": "p. ej., laptop de repuesto, teléfono de recepción",
+      "namePlaceholder": "p. ej. laptop de repuesto, teléfono de recepción",
       "assetType": "Tipo de activo",
       "manufacturer": "Fabricante",
       "model": "Modelo",
       "serialNumber": "Número de serie",
       "assetTag": "Etiqueta de activo",
       "location": "Ubicación",
-      "locationPlaceholder": "p. ej., armario B, estante 2",
+      "locationPlaceholder": "p. ej. armario B, estante 2",
       "assignedContact": "Asignado a",
       "assignedContactPlaceholder": "Buscar contactos…",
       "tags": "Etiquetas",
@@ -4505,9 +4505,9 @@
       "notes": "Notas"
     },
     "placeholders": {
-      "label": "p. ej., Impresora del almacén",
+      "label": "p. ej. Impresora del almacén",
       "selectSite": "Seleccione un sitio",
-      "tags": "Separadas por comas, p. ej., lobby, piso-2"
+      "tags": "Separadas por comas, p. ej. lobby, piso-2"
     },
     "toasts": {
       "created": "Activo de red creado",
@@ -4667,7 +4667,7 @@
       "retryTitle": "¿Marcar como vencidos los dispositivos que {{name}} aún retiene?",
       "messageNone": "La clave deja de funcionar de inmediato. Ninguno de los dispositivos que puso en espera sigue esperando. Los equipos cuya imagen contiene esta clave ya no podrán inscribirse. Esta acción no se puede deshacer.",
       "message_one": "La clave deja de funcionar de inmediato, y el dispositivo que puso en espera y que aún espera se marca como vencido y recibe la orden de desinstalar el agente. Los equipos cuya imagen contiene esta clave ya no podrán inscribirse. Esta acción no se puede deshacer.",
-      "message_other": "La clave deja de funcionar de inmediato, y los {{count}} dispositivos que puso en espera y que aún esperan se marcan como vencidos y reciben la orden de desinstalar el agente. Los equipos cuya imagen contiene esta clave ya no podrán inscribirse. Esta acción no se puede deshacer.",
+      "message_other": "La clave deja de funcionar de inmediato, y los {{count}} dispositivos que estacionó y siguen en espera se vencen y reciben la orden de desinstalar el agente. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
       "done_one": "{{name}} revocada; {{count}} dispositivo en espera vencido.",
       "done_other": "{{name}} revocada; {{count}} dispositivos en espera vencidos.",
       "partial_one": "No se pudo marcar como vencido {{count}} dispositivo. Revoque la clave otra vez para reintentar.",
@@ -4737,7 +4737,7 @@
       "failed": "No se pudo cambiar la clasificación por técnicos.",
       "loadFailed": "No se pudo cargar la configuración de clasificación por técnicos.",
       "description": "Mientras esté activada, los técnicos limitados a organizaciones seleccionadas pueden abrir esta área de espera y asignar o volver a vincular dispositivos en espera a las organizaciones que administran. Las claves de implementación, el vencimiento y ambos interruptores siguen a cargo de los administradores completos del socio. Activarla requiere un segundo factor; desactivarla surte efecto de inmediato.",
-      "exposure": "Cada uno de esos técnicos ve todos los dispositivos en espera del socio, incluido el nombre de host y el número de serie de dispositivos que pueden pertenecer a clientes que no administra.",
+      "exposure": "Cada uno de esos técnicos ve todos los dispositivos en espera del partner, incluido el nombre de host y el número de serie de dispositivos que pueden pertenecer a clientes que no administra.",
       "stepUpIntro": "Esto permite que los técnicos limitados a organizaciones seleccionadas vean todos los dispositivos en espera del socio, por eso requiere su segundo factor.",
       "roleNeeded": "Los técnicos también necesitan un rol con devices:write para listar y asignar dispositivos en espera, y además devices:delete para revincularlos. El rol integrado Partner Technician no tiene ninguno de los dos."
     }

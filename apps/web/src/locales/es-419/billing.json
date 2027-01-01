@@ -223,7 +223,7 @@
       "schedule": {
         "title": "Programación",
         "selectOrganization": "Seleccione una organización…",
-        "namePlaceholder": "p.ej. Servicios gestionados - Acme Co",
+        "namePlaceholder": "p. ej. Servicios administrados - Acme Co",
         "billingTiming": "Momento de facturación",
         "billingCadence": "Cadencia de facturación",
         "customCadence": "Personalizado…",
@@ -243,7 +243,7 @@
         "title": "Contenido",
         "notesOptional": "Notas internas (nunca se muestran al cliente)",
         "termsOptional": "Nota en la factura (opcional, se imprime en cada factura generada)",
-        "termsPlaceholder": "p.ej. Neto 30. Se renueva automáticamente a menos que se cancele 30 días antes."
+        "termsPlaceholder": "p. ej. Neto 30. Se renueva automáticamente a menos que se cancele 30 días antes."
       },
       "lines": {
         "unitPrice": "Precio unitario",
@@ -272,7 +272,7 @@
         "selectGroup": "Seleccione un grupo",
         "deviceGroupRequired": "Elija un grupo.",
         "deviceGroupsLoadFailed": "No se pudieron cargar los grupos de dispositivos de esta organización.",
-        "descriptionPlaceholder": "p.ej. Gestión de estaciones de trabajo",
+        "descriptionPlaceholder": "p. ej. Gestión de estaciones de trabajo",
         "unitPrice": "Precio unitario",
         "quantity": "Cantidad",
         "quantityInvalid": "Ingrese una cantidad (hasta 2 decimales).",
@@ -1365,7 +1365,7 @@
       },
       "title": {
         "label": "Título de la cotización",
-        "placeholder": "p.ej. Actualización de la red de la oficina"
+        "placeholder": "p. ej. Actualización de la red de la oficina"
       },
       "units": {
         "perMonth": "/mes",
@@ -1382,7 +1382,7 @@
         "autoHint": "Estos valores se resuelven desde la cotización al enviar la propuesta.",
         "manualVariablesTitle": "Complete para esta propuesta",
         "labelFieldLabel": "Etiqueta de la sección",
-        "labelPlaceholder": "Etiqueta opcional (p. ej., Acuerdo maestro de servicios)",
+        "labelPlaceholder": "Etiqueta opcional (p. ej. Acuerdo maestro de servicios)",
         "variableRequired": "Ingrese un valor",
         "variableUnresolved": "Esta variable aún no está resuelta",
         "untitledTemplate": "Acuerdo",
@@ -1400,7 +1400,7 @@
         "summaryOn": "Se muestra como la primera página de la propuesta.",
         "summaryOff": "Sin portada: la propuesta comienza con su contenido.",
         "titleLabel": "Título de la portada",
-        "titlePlaceholder": "p. ej., Propuesta de servicios de TI administrados",
+        "titlePlaceholder": "p. ej. Propuesta de servicios de TI administrados",
         "preparedForLabel": "Preparado para",
         "preparedForPlaceholder": "Reemplazar el nombre del cliente",
         "showPreparedBy": "Mostrar “preparado por” (su empresa)",
@@ -1444,7 +1444,7 @@
         "expiryPast": "Esta fecha ya pasó — el cliente no puede aceptar una propuesta vencida.",
         "notesLabel": "Notas de introducción",
         "notesHelper": "Se imprimen encima de la primera sección de la propuesta.",
-        "notesPlaceholder": "Una nota breve para el cliente, p. ej., qué cubre esta propuesta."
+        "notesPlaceholder": "Una nota breve para el cliente, p. ej. qué cubre esta propuesta."
       }
     },
     "actions": {
@@ -1890,7 +1890,7 @@
         "success": "Borrador de cotización creado",
         "title": "Nueva cotización",
         "titleOptional": "Título (opcional)",
-        "titlePlaceholder": "p.ej. Actualización de la red de la oficina",
+        "titlePlaceholder": "p. ej. Actualización de la red de la oficina",
         "working": "Procesando…",
         "sourceSearch": "Buscar por número, título o cliente…",
         "sourceSearching": "Buscando…",

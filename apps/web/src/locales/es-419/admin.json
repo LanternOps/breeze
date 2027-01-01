@@ -291,7 +291,7 @@
         "notes": "Notas"
       },
       "placeholders": {
-        "packageId": "p.ej. Mozilla.Firefox",
+        "packageId": "p. ej. Mozilla.Firefox",
         "vendor": "Mozilla",
         "friendlyName": "Mozilla Firefox",
         "homepageUrl": "https://example.com"
@@ -980,7 +980,7 @@
         "suspend": "No se pudo suspender el socio",
         "restore": "No se pudo restaurar el socio"
       },
-      "partialSuspend": "{{name}} está suspendido, pero no se pudieron cerrar todas las sesiones. Suspéndalo de nuevo para cerrar las restantes.",
+      "partialSuspend": "{{name}} está suspendido, pero no se pudieron cerrar todos los inicios de sesión. Suspéndalo de nuevo para cerrar los restantes.",
       "leftovers": {
         "subscription": "Su suscripción no se pudo cancelar y es posible que se siga cobrando. Cancélela en Stripe.",
         "checkouts": "Sus pagos abiertos no se pudieron cerrar. Ciérrelos en Stripe.",

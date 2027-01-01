@@ -1049,7 +1049,7 @@
     "thisActionCannotBeUndoneAnyAlert": "? Esta acción no se puede deshacer. Cualquier regla de alerta que utilice este canal ya no le enviará notificaciones.",
     "partnerWideRule": "(regla en todo el socio)",
     "name": "Nombre",
-    "eGCriticalToPagerduty": "p. ej., Crítica a PagerDuty",
+    "eGCriticalToPagerduty": "p. ej. Crítica a PagerDuty",
     "priorityLowerHigher": "Prioridad (número menor = más alta)",
     "matchSeverities": "Gravedades que coinciden",
     "leaveEmptyToMatchAllSeverities": "Déjelo vacío para que coincida con todas las gravedades.",

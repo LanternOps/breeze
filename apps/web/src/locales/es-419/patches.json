@@ -404,7 +404,7 @@
     "bulkApprove": {
       "title_one": "¿Aprobar {{count}} parche?",
       "title_other": "¿Aprobar {{count}} parches?",
-      "ringMessage": "La aprobación vale para los dispositivos del anillo {{ring}}, en todas las organizaciones. También permite la instalación manual en todos los dispositivos de su socio, aunque otro anillo haya rechazado el parche.",
+      "ringMessage": "La aprobación vale para los dispositivos del anillo {{ring}}, en todas las organizaciones. También permite la instalación manual en todos los dispositivos de su partner, aunque otro anillo haya rechazado el parche.",
       "partnerMessage": "La aprobación vale para todas las organizaciones de su socio. También reemplaza un rechazo anterior en un anillo individual.",
       "deferredUntil_one": "{{count}} de estos parches está aplazado, a más tardar hasta {{date}}. Al aprobarlo termina el aplazamiento.",
       "deferredUntil_other": "{{count}} de estos parches están aplazados, a más tardar hasta {{date}}. Al aprobarlos termina el aplazamiento.",
@@ -722,7 +722,7 @@
       "category": "Categoría"
     },
     "placeholders": {
-      "name": "p. ej., Piloto, General",
+      "name": "p. ej. Piloto, General",
       "description": "Opcional: para qué sirve este anillo",
       "noDeadline": "Sin plazo"
     },
@@ -845,7 +845,7 @@
     "linuxPackage": "Paquete de Linux",
     "appPackage": "Paquete de app",
     "manualRuleType": "Tipo de regla",
-    "linuxPinHint": "Ingrese la versión completa de la lista de parches, incluida la época si la hay (p. ej., 5:24.0.7-1)."
+    "linuxPinHint": "Ingrese la versión completa de la lista de parches, incluida la época si la hay (p. ej. 5:24.0.7-1)."
   },
   "patchDetails": {
     "unknown": "Desconocido",

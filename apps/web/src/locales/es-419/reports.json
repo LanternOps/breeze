@@ -479,8 +479,8 @@
         "breezeDevices": "Dispositivos que Breeze gestiona",
         "carriedIn": "Arrastradas, aún abiertas",
         "coverage": "Límites de este informe",
-        "devicesWithAgent": "Dispositivos gestionados con agente de detección",
-        "devicesWithoutAgent": "Dispositivos gestionados sin agente de detección",
+        "devicesWithAgent": "Dispositivos administrados con agente de detección",
+        "devicesWithoutAgent": "Dispositivos administrados sin agente de detección",
         "notMeasured": "N/D",
         "opened": "Detecciones registradas",
         "resolved": "Detecciones resueltas"
@@ -550,7 +550,7 @@
       },
       "adhocReport": "Informe ad hoc",
       "aiNarrative": {
-        "managedBySchedule": "Gestionado por la programación de IA",
+        "managedBySchedule": "Administrado por la programación de IA",
         "openLatest": "Abrir el más reciente"
       },
       "createReport": "Crear informe",

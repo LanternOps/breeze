@@ -1056,7 +1056,7 @@
       "deny": "Rechazada",
       "method": "¿Cómo se comunicó?",
       "reference": "Referencia",
-      "referencePlaceholder": "p. ej., llamada del 12 de oct., asunto del correo, número de documento",
+      "referencePlaceholder": "p. ej. llamada del 12 de oct., asunto del correo, número de documento",
       "signerName": "Nombre del cliente",
       "signerEmail": "Correo del cliente (opcional)",
       "note": "Nota (opcional)",

@@ -800,7 +800,7 @@
         "evidenceNoPrefix": "Informó la red de {{site}} en {{days}} días entre {{from}} y {{to}}. No hubo observaciones de la red de {{assigned}} durante ese tiempo.",
         "move": "Mover a {{site}}",
         "keep": "Mantener en {{site}}",
-        "confirmMove": "Al mover el dispositivo, cambia el sitio cuyas políticas de configuración, ventanas de mantenimiento, enrutamiento de alertas e informes se aplican a {{device}}. Breeze no lo devolverá automáticamente al sitio anterior.",
+        "confirmMove": "Mover cambia qué políticas de configuración, ventanas de mantenimiento, enrutamiento de alertas e informes del sitio se aplican a {{device}}. Breeze no lo volverá a mover automáticamente.",
         "cancel": "Cancelar",
         "moved": "Se movió {{device}} a {{site}}.",
         "kept": "{{device}} se queda en {{site}}. Las sugerencias están desactivadas para este dispositivo.",

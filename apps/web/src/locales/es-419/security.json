@@ -3411,7 +3411,7 @@
       "nameHelp": "Letras, dígitos y guiones bajos; debe empezar con una letra o un guion bajo (máx. 128).",
       "severity": "Gravedad",
       "tags": "Etiquetas",
-      "tagsHelp": "Separadas por comas, p. ej., ransomware, advisory-42",
+      "tagsHelp": "Separadas por comas, p. ej. ransomware, advisory-42",
       "enabled": "Habilitada",
       "source": "Código fuente YARA",
       "sourceTooLarge": "El código fuente de la regla supera los {{max}} KB.",
