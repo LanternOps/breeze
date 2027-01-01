@@ -27,7 +27,7 @@ A standalone maintenance window can also be created **partner-wide** so it cover
 |--------|---------|
 | **`scheduled`** | The status of every new window and occurrence, until its end time |
 | **`active`** | An occurrence that someone [started by hand](#manual-start-and-end) |
-| **`completed`** | An occurrence whose end time has passed, or that someone ended by hand. A window, once its end time has passed and none of its occurrences is open or still to come |
+| **`completed`** | An occurrence whose end time has passed, or that someone ended by hand. A one-time window whose end time has passed, and a recurring window when none of its occurrences is open or still to come |
 | **`cancelled`** | The window was cancelled, with its future occurrences |
 
 These statuses belong to standalone windows. They are worked out from the times when a window or occurrence is read, so a window that is over reads `completed` and the `status` filters find it as that. A recurring window stays `scheduled` while one of its occurrences is still to come. A cancelled window stays `cancelled`. A configuration policy window has no status; it is open or not.
