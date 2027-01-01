@@ -762,6 +762,8 @@ export const slaEventsQuerySchema = z.object({
   configId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
   eventType: z.string().optional(),
+  /** Not resolved yet, or resolved. Without it: both. */
+  state: z.enum(['open', 'resolved']).optional(),
   from: z.string().optional(),
   to: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
