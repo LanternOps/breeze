@@ -1,3 +1,35 @@
 {
-  "title": "Ameaças"
+  "title": "Ameaças",
+  "description": "O que as verificações do Breeze e seus produtos de segurança encontraram, em uma única lista.",
+  "search": "Buscar ameaças por nome, arquivo ou dispositivo",
+  "columns": {
+    "process": "Processo",
+    "site": "Local",
+    "closed": "Fechamento"
+  },
+  "incident": {
+    "column": "Incidente",
+    "view": "Ver incidente",
+    "exists": "Tem um incidente"
+  },
+  "sent": {
+    "quarantine": "Quarentena enviada",
+    "remove": "Remoção enviada",
+    "restore": "Restauração enviada",
+    "kill": "Encerramento enviado",
+    "rollback": "Reversão enviada",
+    "create_incident": "O incidente está sendo criado"
+  },
+  "disconnected": "Desconectada",
+  "filter": {
+    "open": "Aberta ou em andamento",
+    "critical": "Críticas",
+    "noIncident": "Sem incidente",
+    "allStates": "Todas as situações",
+    "showAllStates": "Mostrar todas as situações",
+    "organizationIs": "A organização é {{name}}",
+    "oneOrganization": "Uma organização",
+    "deviceIs": "O dispositivo é {{name}}",
+    "oneDevice": "Um dispositivo"
+  }
 }

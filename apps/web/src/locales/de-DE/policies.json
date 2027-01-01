@@ -637,7 +637,8 @@
           "certificate": "Das Zertifikat des Speicherservers konnte nicht überprüft werden.",
           "access_denied": "Der Speicher hat den Zugriffsschlüssel abgelehnt. Prüfen Sie den Schlüssel, das Geheimnis und die Rechte für den Bucket.",
           "bucket_not_found": "Der Bucket wurde nicht gefunden. Prüfen Sie Name und Region."
-        }
+        },
+        "pathCovered": "{{path}} liegt in {{outer}}, daher werden die Dateien darin für jeden der beiden Pfade einmal gelesen und hochgeladen. Behalten Sie beide nur, wenn {{outer}} einige davon auslässt."
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",
@@ -851,7 +852,10 @@
         "brandingErrorTooLong": "Maximal {{max}} Zeichen verwenden.",
         "brandingErrorControl": "Steuerzeichen oder unsichtbare Formatierungszeichen entfernen.",
         "brandingErrorColor": "Eine Farbe im Format #RRGGBB verwenden, z. B. #1A3C8F.",
-        "brandingErrorContrast": "Diese Farbe ist auf dem Assist-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe."
+        "brandingErrorContrast": "Diese Farbe ist auf dem Assist-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe.",
+        "deployOffWins": "Breeze Assist ist auf den Geräten ausgeschaltet, für die diese Richtlinie entscheidet, auch wenn eine übergeordnete oder allgemeinere Richtlinie es bereitstellt. Ein von Breeze installiertes Assist wird entfernt.",
+        "messagingWithoutAssist": "Ohne Breeze Assist funktioniert „Chat starten“ nicht, und eine Nachricht erscheint höchstens als Systembenachrichtigung.",
+        "brandingOnlyInherits": "Nur das Branding wird Feld für Feld übernommen. Alle anderen Einstellungen auf dieser Registerkarte, auch die Bereitstellung, kommen aus der einen Richtlinie, die für das Gerät entscheidet."
       },
       "hardwareMonitoringTab": {
         "intro": "Fragt installierte RAID-Tools und Quellen für den Festplattenzustand ab. Die Erfassung ist standardmäßig aktiviert. Fügen Sie Hardware-Monitore gesondert hinzu, um Alarme zu erhalten.",

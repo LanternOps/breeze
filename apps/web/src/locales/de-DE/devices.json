@@ -180,6 +180,10 @@
         "label": "Zeitkorrektur wurde abgelehnt",
         "hint": "Die Uhr weicht zu stark ab, als dass Windows sie selbst korrigieren könnte; synchronisieren Sie erneut oder korrigieren Sie sie manuell."
       },
+      "clock_offset": {
+        "label": "Die Geräteuhr geht falsch",
+        "hint": "Die Uhr weicht um {offset} vom Breeze-Server ab (+ geht vor, - geht nach). Prüfen Sie Datum und Uhrzeit auf {device} und synchronisieren Sie erneut."
+      },
       "timezone_mismatch": {
         "label": "Zeitzone weicht von der erwarteten Zeitzone ab",
         "hint": "Die Zeitzone ist {actual}, erwartet wird {expected} (aus {site or policy})."
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Sie sehen ein Gerät von {{org}}",
       "switch": "Zu {{org}} wechseln"
+    },
+    "cancelRestart": {
+      "action": "Neustart abbrechen",
+      "keep": "Beibehalten",
+      "title": "Geplanten Neustart abbrechen?",
+      "message": "Der Neustart von {{device}} um {{time}} findet nicht statt. Updates, die einen Neustart brauchen, warten weiter darauf, und Breeze kann später einen neuen planen, zum Beispiel nach dem nächsten Patch-Lauf.",
+      "sent": "{{device}} wurde angewiesen, den Neustart abzubrechen. Die Anzeige verschwindet mit der nächsten Meldung des Geräts.",
+      "offline": "Das Gerät ist nicht online, daher kann der Neustart jetzt nicht abgebrochen werden.",
+      "error": "Der Neustart konnte nicht abgebrochen werden"
     }
   },
   "deviceEdrPanel": {
@@ -2303,6 +2316,10 @@
   "devicePatchStatusTab": {
     "released": "Veröffentlicht am {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} ausgeschlossen",
+      "excluded_other": "{{count}} ausgeschlossen",
+      "excludedHidden_one": "{{count}} ausgeschlossen (ausgeblendet)",
+      "excludedHidden_other": "{{count}} ausgeschlossen (ausgeblendet)",
       "compliant": "{{percent}} % konform",
       "description": "Ausstehende vs. installierte Updates",
       "installed": "{{count}} installiert",
@@ -2323,6 +2340,7 @@
       "message_other": "Installation von {{count}} Patches auf diesem Gerät einreihen? Möglicherweise ist ein Neustart erforderlich."
     },
     "controls": {
+      "hideExcluded": "Ausgeschlossene ausblenden",
       "description": "Scans und Installationen für dieses Gerät einreihen",
       "installOsPatches": "Ausstehende Betriebssystem-Patches installieren ({{count}})",
       "installThirdPartyPatches": "Installieren Sie Patches von Drittanbietern ({{count}})",
@@ -5933,9 +5951,9 @@
     "listShowsGroup": "Die Liste zeigt eine Gruppe. Um daraus eine neue Gruppe zu erstellen, bearbeiten Sie zuerst die Regel der Gruppe.",
     "waitForList": "Warten Sie, bis die Liste diesen Filter anzeigt, und speichern Sie ihn dann in einer Gruppe.",
     "notSaved": {
-      "search": "Suchtext",
+      "maintenance": "Wartung: Die Gruppe kann auch Geräte enthalten, die diese Liste als in Wartung anzeigt",
+      "acknowledgedAlerts": "Anerkannte kritische Warnungen: Die Gruppe zählt nur aktive",
       "vpn": "VPN-Filter",
-      "deviceClass": "Geräteklasse",
       "sort": "Sortierreihenfolge",
       "columns": "Spaltenauswahl",
       "pageSize": "Seitengröße"
@@ -5959,7 +5977,11 @@
     "updateConfirm": "Gruppe aktualisieren",
     "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
     "updateFailed": "Die Gruppe konnte nicht aktualisiert werden",
-    "saveAsGroupPageFields": "Dieser Filter verwendet Felder, die nur diese Liste lesen kann, und kann daher keine Gerätegruppe sein"
+    "saveAsGroupPageFields": "Dieser Filter verwendet Felder, die nur diese Liste lesen kann, und kann daher keine Gerätegruppe sein",
+    "saveAsGroupPageFilter": "Der eigene Filter dieser Seite „{{name}}“ kann nicht in einer Gruppe gespeichert werden.",
+    "saveAsGroupSearch": "Entfernen Sie den Suchtext, um diesen Filter als Gruppe zu speichern.",
+    "saveAsGroupClass": "Eine Gruppe enthält nur Agent-Geräte. Wechseln Sie die Geräteklasse von „{{name}}“ zu Agent oder Alle, um diesen Filter als Gruppe zu speichern.",
+    "updateGroupPageFilter": "Diese Seite filtert auch nach „{{name}}“. Speichern Sie eine neue Gruppe, oder aktualisieren Sie die Regel der Gruppe auf der Seite „Geräte“."
   },
   "deviceListV2": {
     "label": "Geräte",

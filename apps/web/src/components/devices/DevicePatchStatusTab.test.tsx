@@ -1120,11 +1120,12 @@ describe('DevicePatchStatusTab', () => {
     // Only the patch nothing will approve counts as awaiting approval.
     expect(screen.getByText('(1 pending approval)')).toBeInTheDocument();
     expect(screen.getByText(/Workstations Ring/, { selector: '[data-testid="device-patch-approval-ring"]' })).toBeInTheDocument();
-    // The per-row Install action is still gated on a manual approval; its
-    // title says the ring installs it on schedule.
-    const installAuto = screen.getByRole('button', { name: /Auto Update \(KB1\)/ });
-    expect(installAuto).toBeDisabled();
-    expect(installAuto.getAttribute('aria-label')).toContain('next scheduled patch run');
+    // Install takes what the ring approves now, and nothing else (#15180).
+    expect(screen.getByRole('button', { name: /Auto Update \(KB1\)/ })).toBeEnabled();
+    const installHeld = screen.getByRole('button', { name: /Held Update \(KB2\)/ });
+    expect(installHeld).toBeDisabled();
+    expect(installHeld.getAttribute('aria-label')).toContain('next scheduled patch run');
+    for (const name of [/Manual Update \(KB3\)/, /Excluded Update \(KB4\)/]) expect(screen.getByRole('button', { name })).toBeDisabled();
   });
 
   it('a patch somebody deferred says so, not that the ring approves it on that date', async () => {
@@ -1737,5 +1738,87 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     await screen.findByTestId('held-install-agent-too-old');
     expect(screen.queryByTestId('held-install-dialog')).toBeNull();
     expect(installBodies()).toHaveLength(2);
+  });
+});
+
+describe('DevicePatchStatusTab excluded patches (#15995)', () => {
+  const pendingRow = (id: string, state: string | null, extra: Record<string, unknown> = {}) => ({
+    id, title: `Update ${id}`, source: 'microsoft', category: 'security', status: 'pending', approvalStatus: 'pending',
+    effectiveApproval: state ? { state, reason: state === 'excluded' ? 'explicitly_declined' : 'manual', holdUntil: null } : null,
+    ...extra,
+  });
+  const rows = (count: number, prefix: string, state: string | null, extra?: Record<string, unknown>) =>
+    Array.from({ length: count }, (_, i) => pendingRow(`${prefix}-${i}`, state, extra));
+  const show = async (pending: unknown[], firstTitle: string) => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: { compliancePercent: 0, approvalEvaluation: { available: true, ring: null }, pending, installed: [] },
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+    await screen.findByText(firstTitle);
+  };
+  const total = () => screen.getByTestId('device-patch-pending-total').textContent;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('counts 20 rows with 8 excluded as 12 pending and 8 excluded, in the total and per section', async () => {
+    await show([
+      ...rows(9, 'os', 'needs_approval'),
+      ...rows(1, 'deferred', 'deferred'),
+      ...rows(5, 'driver', 'excluded'),
+      ...rows(2, 'app', 'auto_approved', { source: 'third_party' }),
+      ...rows(3, 'app-out', 'excluded', { source: 'third_party' }),
+    ], 'Update os-0');
+
+    expect(total()).toBe('12 pending, 8 excluded');
+    expect(screen.getByTestId('device-patch-native-pending-count')).toHaveTextContent('10');
+    expect(screen.getByTestId('device-patch-native-excluded-count')).toHaveTextContent('5 excluded');
+    expect(screen.getByTestId('device-patch-third-party-pending-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('device-patch-third-party-excluded-count')).toHaveTextContent('3 excluded');
+    // Off by default: every row is listed.
+    expect(screen.getAllByText(/^Update /)).toHaveLength(20);
+  });
+
+  it('hides the excluded rows, says how many, and brings them back', async () => {
+    await show([
+      ...rows(2, 'os', 'needs_approval'),
+      ...rows(1, 'driver', 'excluded'),
+      ...rows(2, 'app-out', 'excluded', { source: 'third_party' }),
+    ], 'Update os-0');
+    const toggle = screen.getByRole('checkbox', { name: 'Hide excluded' });
+
+    fireEvent.click(toggle);
+    expect(screen.getAllByText(/^Update /).map(el => el.textContent)).toEqual(['Update os-0', 'Update os-1']);
+    expect(total()).toBe('2 pending, 3 excluded (hidden)');
+    expect(screen.getByTestId('device-patch-native-excluded-count')).toHaveTextContent('1 excluded (hidden)');
+    // A list that holds only excluded patches does not claim there is nothing.
+    expect(screen.queryByTestId('device-patch-third-party-pending-count')).toBeNull();
+    expect(screen.getAllByText('2 excluded (hidden)')).toHaveLength(2);
+
+    fireEvent.click(toggle);
+    expect(screen.getAllByText(/^Update /)).toHaveLength(5);
+  });
+
+  it('keeps an excluded patch that failed to install or waits for a restart in the total and in the list', async () => {
+    await show([
+      pendingRow('failed', 'excluded', { installFailure: { deviceCount: 1, failedAt: '2026-12-30T10:00:00.000Z', error: 'on battery' } }),
+      pendingRow('restart', 'excluded', { awaitingRestart: { installedAt: '2026-12-30T10:00:00.000Z' } }),
+      pendingRow('out', 'excluded'),
+    ], 'Update out');
+
+    expect(total()).toBe('2 pending, 1 excluded');
+    fireEvent.click(screen.getByTestId('device-patch-hide-excluded'));
+    expect(screen.getByText('Update failed')).toBeInTheDocument();
+    expect(screen.getByText('Update restart')).toBeInTheDocument();
+    expect(screen.queryByText('Update out')).toBeNull();
+  });
+
+  it('counts every row and offers no switch without a verdict', async () => {
+    await show(rows(3, 'os', null, { approvalStatus: 'rejected' }), 'Update os-0');
+
+    expect(total()).toBe('3 pending');
+    expect(screen.queryByTestId('device-patch-hide-excluded')).toBeNull();
+    expect(screen.queryByTestId('device-patch-native-excluded-count')).toBeNull();
   });
 });

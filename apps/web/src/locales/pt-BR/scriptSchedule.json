@@ -8,7 +8,8 @@
     "partner_forbidden": "Somente quem gerencia itens de todo o parceiro pode agendar neste grupo.",
     "partner_script": "Um agendamento de todo o parceiro aceita somente scripts de todo o parceiro e integrados.",
     "script_other_owner": "Este script pertence a uma organização diferente da dos dispositivos ou grupos escolhidos.",
-    "elevated": "Um agendamento não pode executar um script com privilégios elevados. Escolha outra identidade."
+    "elevated": "Um agendamento não pode executar um script com privilégios elevados. Escolha outra identidade.",
+    "identity": "Você não pode mais escolher a identidade. Use a do próprio script."
   },
   "limitPerOrganization": "O limite de 500 vale para cada organização no momento da execução.",
   "checking": "Lendo a organização dos dispositivos…",

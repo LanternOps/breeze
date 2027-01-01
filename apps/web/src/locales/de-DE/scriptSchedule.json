@@ -8,7 +8,8 @@
     "partner_forbidden": "Nur Personen, die partnerweite Elemente verwalten, können für diese Gruppe planen.",
     "partner_script": "Ein partnerweiter Zeitplan nimmt nur partnerweite und integrierte Skripte auf.",
     "script_other_owner": "Dieses Skript gehört zu einer anderen Organisation als die ausgewählten Geräte oder Gruppen.",
-    "elevated": "Ein Zeitplan kann kein Skript mit erhöhten Rechten ausführen. Wählen Sie eine andere Identität."
+    "elevated": "Ein Zeitplan kann kein Skript mit erhöhten Rechten ausführen. Wählen Sie eine andere Identität.",
+    "identity": "Sie können die Identität nicht mehr auswählen. Nehmen Sie die des Skripts."
   },
   "limitPerOrganization": "Die Grenze von 500 gilt bei der Ausführung für jede Organisation einzeln.",
   "checking": "Die Organisation der Geräte wird gelesen…",

@@ -844,7 +844,7 @@
         "noneOnline": "aucun en ligne",
         "openCount": "{{count}} ouverts",
         "criticalCount": "{{count}} critiques",
-        "noCritical": "aucune",
+        "noCritical": "aucune critique",
         "hint": "Cliquez sur un nom pour changer · cliquez sur une page pour changer et y aller"
       }
     },
@@ -2987,7 +2987,8 @@
           "timestamp": "Horodatage",
           "level": "Niveau",
           "category": "Catégorie",
-          "message": "Message"
+          "message": "Message",
+          "eventId": "ID de l'événement"
         },
         "unknownSite": "Site inconnu",
         "empty": "Aucun journal ne correspondait aux filtres actuels.",

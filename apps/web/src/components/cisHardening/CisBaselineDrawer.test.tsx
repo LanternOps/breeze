@@ -177,7 +177,7 @@ describe('the devices that fail a check', () => {
     expect(question).toHaveTextContent('Request remediation of 1.1?');
     expect(question).toHaveTextContent('Title of 1.1');
     expect(question).toHaveTextContent('2 devices');
-    expect(question).toHaveTextContent('until another person approves the request');
+    expect(question).toHaveTextContent('until the request is approved');
     expect(within(question).getByTestId('cis-remediation-request-devices')).toHaveTextContent(/host-1.*host-2 \(Offline\)/);
     expect(sent()).toEqual([]);
   });

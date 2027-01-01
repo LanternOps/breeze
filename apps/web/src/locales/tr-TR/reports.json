@@ -28,6 +28,16 @@
         "failedToLoadAnalytics": "Analiz verileri yüklenemedi",
         "unableToLoad": "Yüklenemiyor: {{sources}}"
       },
+      "sources": {
+        "metrics": "Temel değerler",
+        "analytics": "Eğilimler",
+        "performance": "Performans geçmişi",
+        "os": "İşletim sistemleri",
+        "alerts": "Uyarılar",
+        "compliance": "Uyumluluk",
+        "sla": "Hizmet düzeyleri",
+        "devices": "Cihazlar"
+      },
       "lastUpdated": "Güncellendi {{time}}",
       "subtitle": "Filonuz ve hizmetleriniz hakkında bilgiler",
       "tilesAsOfNow": "Yalnızca uzaktan oturumlar tarih aralığını izler. Diğer sayılar şu anki durumu gösterir.",
@@ -966,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "son 30 gün",
       "previewAlt": "{{name}} önizleme",
       "reportTypes": {
         "ai_fleet_design": "Filo Tasarımı",
@@ -1088,6 +1097,8 @@
       "title": "Rapor Şablonları",
       "useTemplate": "Şablonu kullan",
       "useTemplateTitle": "{{name}} kullanın",
+      "savedReport": "Kayıtlı rapor",
+      "linkGone": "Bu bağlantıdaki şablon açılamadı. Silinmiş, başka bir kuruluşa ait veya sizin için kullanılamıyor olabilir.",
       "groups": {
         "business": "İş",
         "general": "Genel",

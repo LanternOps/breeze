@@ -1,3 +1,20 @@
 {
-  "title": "Provider status"
+  "title": "Provider status",
+  "endpoints": "Endpoints",
+  "unhealthy": "Unhealthy",
+  "unmapped": "Customers without a mapping",
+  "stale": "Customers with an old sync",
+  "failed": "Customers with a failed sync",
+  "pending": "Customers waiting for a first sync",
+  "lastSync": "Last sync",
+  "never": "Never",
+  "connection": {
+    "connected": "Connected",
+    "error": "Error",
+    "reauth_required": "Sign in again"
+  },
+  "partial": "Breeze may not have everything that these providers found.",
+  "denied": "You do not have access to the status of the other EDR providers.",
+  "loadFailed": "The status of the other EDR providers could not be loaded.",
+  "open": "Open these providers on the EDR page"
 }

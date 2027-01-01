@@ -24,16 +24,19 @@ type principalOwnerAttempt struct {
 type principalOwnerState struct {
 	attempts                       []principalOwnerAttempt
 	failures                       int
+	unavailable                    bool // the last failure was the server not answering
 	retryAt, serverUntil, lastUsed time.Time
 }
 
 func (s *principalOwnerState) resetFailures() {
 	s.failures = 0
+	s.unavailable = false
 	s.retryAt = time.Time{}
 }
 
 func (s *principalOwnerState) recordFailure(now time.Time) {
 	s.failures++
+	s.unavailable = false
 	s.retryAt = now.Add(doublingBackoff(s.failures, principalMintRetryMin, principalMintRetryMax))
 }
 
@@ -143,7 +146,8 @@ func (m *principalTokenManager) reserveAttemptLocked(l *principalLease, now time
 	return s
 }
 
-// A route-level deferral returned before HTTP. Release this owner's single
+// The API did not take the attempt: a route-level deferral returned before
+// HTTP, or the server did not answer. Release this owner's single
 // in-flight reservation and one matching timestamp from the device window.
 func (m *principalTokenManager) refundAttemptLocked(s *principalOwnerState, start time.Time) {
 	if n := len(s.attempts); n > 0 && s.attempts[n-1].at.Equal(start) {

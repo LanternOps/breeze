@@ -180,6 +180,10 @@
         "label": "La correction de l’heure a été refusée",
         "hint": "Le décalage de l’horloge est trop important pour que Windows le corrige automatiquement ; resynchronisez-la ou corrigez-la manuellement."
       },
+      "clock_offset": {
+        "label": "L’horloge de l’appareil est inexacte",
+        "hint": "L’horloge diffère du serveur Breeze de {offset} (+ en avance, - en retard). Vérifiez la date et l’heure sur {device}, puis resynchronisez."
+      },
       "timezone_mismatch": {
         "label": "Le fuseau horaire diffère de celui attendu",
         "hint": "Le fuseau horaire est {actual}, mais {expected} est attendu (selon {site or policy})."
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Vous consultez un appareil de {{org}}",
       "switch": "Passer à {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Annuler le redémarrage",
+      "keep": "Le garder",
+      "title": "Annuler le redémarrage programmé ?",
+      "message": "Le redémarrage de {{device}} prévu à {{time}} n’aura pas lieu. Les mises à jour qui en ont besoin continuent de l’attendre, et Breeze peut en programmer un autre plus tard, par exemple après la prochaine exécution des correctifs.",
+      "sent": "{{device}} a reçu l’ordre d’annuler son redémarrage. L’indication disparaît avec son prochain rapport.",
+      "offline": "L’appareil n’est pas en ligne, son redémarrage ne peut donc pas être annulé maintenant.",
+      "error": "Impossible d’annuler le redémarrage"
     }
   },
   "deviceEdrPanel": {
@@ -2303,6 +2316,10 @@
   "devicePatchStatusTab": {
     "released": "Publié le {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} exclu",
+      "excluded_other": "{{count}} exclus",
+      "excludedHidden_one": "{{count}} exclu (masqué)",
+      "excludedHidden_other": "{{count}} exclus (masqués)",
       "compliant": "{{percent}} % conforme",
       "description": "Mises à jour en attente vs installées",
       "installed": "{{count}} installé",
@@ -2323,6 +2340,7 @@
       "message_other": "Mettre en file d’attente l’installation de {{count}} correctifs sur cet appareil ? Un redémarrage peut être nécessaire."
     },
     "controls": {
+      "hideExcluded": "Masquer les exclus",
       "description": "Les scans et installations de file d’attente pour cet appareil",
       "installOsPatches": "Installer les correctifs du système d’exploitation en attente ({{count}})",
       "installThirdPartyPatches": "Installer des correctifs tiers ({{count}})",
@@ -5933,9 +5951,9 @@
     "listShowsGroup": "La liste affiche un groupe. Pour créer un nouveau groupe à partir de celui-ci, modifiez d’abord la règle du groupe.",
     "waitForList": "Attendez que la liste affiche ce filtre, puis enregistrez-le dans un groupe.",
     "notSaved": {
-      "search": "Texte de recherche",
+      "maintenance": "Maintenance : le groupe peut aussi contenir des appareils que cette liste affiche en maintenance",
+      "acknowledgedAlerts": "Alertes critiques acquittées : le groupe ne compte que les alertes actives",
       "vpn": "Filtre VPN",
-      "deviceClass": "Classe d’appareil",
       "sort": "Ordre de tri",
       "columns": "Choix des colonnes",
       "pageSize": "Taille de la page"
@@ -5959,7 +5977,11 @@
     "updateConfirm": "Mettre à jour le groupe",
     "updated": "La règle du groupe « {{name}} » a été mise à jour",
     "updateFailed": "Impossible de mettre à jour le groupe",
-    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire ; il ne peut donc pas devenir un groupe d’appareils"
+    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire ; il ne peut donc pas devenir un groupe d’appareils",
+    "saveAsGroupPageFilter": "Le filtre propre à cette page « {{name}} » ne peut pas être enregistré dans un groupe.",
+    "saveAsGroupSearch": "Retirez le texte de recherche pour enregistrer ce filtre en tant que groupe.",
+    "saveAsGroupClass": "Un groupe ne contient que des appareils avec agent. Passez la classe d’appareil de « {{name}} » à Agent ou Tous pour enregistrer ce filtre en tant que groupe.",
+    "updateGroupPageFilter": "Cette page filtre aussi par « {{name}} ». Enregistrez un nouveau groupe ou mettez à jour la règle du groupe sur la page Appareils."
   },
   "deviceListV2": {
     "label": "Appareils",

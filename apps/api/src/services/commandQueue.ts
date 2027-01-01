@@ -1170,6 +1170,9 @@ export type ObservedCommand = QueuedCommand & {
   neverSent?: true;
 };
 
+/** The first poll delay, which then backs off to `pollIntervalMs`: an agent often answers within milliseconds. */
+const FIRST_POLL_DELAY_MS = 10;
+
 /**
  * Wait for a command to complete with polling.
  *
@@ -1210,6 +1213,7 @@ async function observeCommandResult(
 ): Promise<ObservedCommand> {
   const startTime = Date.now();
   let lastObservedCommand: QueuedCommand | null = null;
+  let delayMs = FIRST_POLL_DELAY_MS;
 
   while (Date.now() - startTime < timeoutMs) {
     const [command] = await db
@@ -1235,7 +1239,8 @@ async function observeCommandResult(
     if (command.status === 'pending') await whilePending?.();
 
     // Wait before next poll
-    await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
+    await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, pollIntervalMs)));
+    delayMs *= 1.5;
   }
 
   // Timeout - update command status. device_commands is system-scoped and this
