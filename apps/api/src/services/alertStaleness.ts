@@ -18,11 +18,11 @@
  * the built-in anchor rules (patch, policy compliance). Anything unknown is
  * therefore not stale, the safe side for a bulk resolve.
  */
-import { and, eq, exists, inArray, not, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, inArray, not, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { alertRules, alerts, devices, monitorDefinitions } from '../db/schema';
-import { STALE_WHILE_OFFLINE_MONITOR_KINDS } from './monitors/monitorEvaluationPass';
+import { OFFLINE_BACKUP_CHECK, OFFLINE_BACKUP_DEVICE_ROLE, STALE_WHILE_OFFLINE_MONITOR_KINDS } from './monitors/monitorEvaluationPass';
 
 /** Only an open alert can be stale; a suppressed one is already out of the way. */
 export const STALE_ALERT_STATUSES = ['active', 'acknowledged'] as const;
@@ -55,7 +55,18 @@ export function staleAlertCondition(): SQL {
         .innerJoin(staleMonitor, eq(staleMonitor.id, staleRule.managedByMonitorId))
         .where(and(
           eq(staleRule.id, alerts.ruleId),
-          inArray(staleMonitor.kind, STALE_WHILE_OFFLINE_MONITOR_KINDS),
+          or(
+            inArray(staleMonitor.kind, STALE_WHILE_OFFLINE_MONITOR_KINDS),
+            // What the offline sweep of the backup monitors (#13899) leaves out.
+            and(
+              eq(staleMonitor.kind, 'backup_continuity'),
+              or(
+                sql`${staleMonitor.condition}->>'check' IS DISTINCT FROM ${OFFLINE_BACKUP_CHECK}`,
+                not(exists(db.select({ one: sql`1` }).from(staleDevice)
+                  .where(and(eq(staleDevice.id, alerts.deviceId), eq(staleDevice.deviceRole, OFFLINE_BACKUP_DEVICE_ROLE))))),
+              ),
+            ),
+          ),
           // "All/any of" with an "offline" child is about the device being away.
           sql`NOT (${staleMonitor.condition} @> '{"children":[{"kind":"offline"}]}'::jsonb)`,
         )),

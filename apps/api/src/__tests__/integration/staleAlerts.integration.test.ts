@@ -138,15 +138,33 @@ describe('which alerts are stale (#13532)', () => {
     expect(rows).toHaveLength(MONITOR_KINDS.length * 2);
     const stale = rows.filter((row) => row.stale);
     const notStaleOffline = [...kindOf].filter(([id]) => !stale.some((row) => row.id === id)).map(([, kind]) => kind);
-    expect(notStaleOffline.sort()).toEqual(['backup_continuity', 'disk_runway', 'network_check', 'offline']);
+    expect(notStaleOffline.sort()).toEqual(['disk_runway', 'network_check', 'offline']);
     // None from the online device.
     expect(stale.every((row) => kindOf.has(row.id))).toBe(true);
-    expect(stale).toHaveLength(MONITOR_KINDS.length - 4);
+    expect(stale).toHaveLength(MONITOR_KINDS.length - 3);
     for (const row of rows) expect(row.deviceOfflineSince).toBe(row.stale ? LAST_SEEN.toISOString() : null);
 
     expect(idsOf(await list(client, 'stale=true&limit=100'))).toEqual(idsOf(stale));
     expect(idsOf(await list(client, 'stale=false&limit=100'))).toEqual(idsOf(rows.filter((row) => !row.stale)));
     expect(await staleSummary(client)).toBe(stale.length);
+  });
+
+  // #13899: the offline sweep evaluates the age check, and servers only.
+  it('a backup alert is stale unless the offline sweep evaluates it', async () => {
+    const client = await orgClient();
+    const { organization: org, site } = client.env;
+    const owner: Owner = { orgId: org.id, partnerId: null };
+    const server = await insertDevice(org.id, site.id);
+    await getTestDb().update(devices).set({ deviceRole: 'server' }).where(eq(devices.id, server));
+    const laptop = await insertDevice(org.id, site.id);
+    const age = await insertMonitor(owner, 'backup_continuity', { check: 'no_successful_backup', maxAgeHours: 48 });
+    const failures = await insertMonitor(owner, 'backup_continuity', { check: 'consecutive_failures', failureCount: 2 });
+    await insertAlert({ orgId: org.id, deviceId: server, ...age });
+    const stale = [
+      await insertAlert({ orgId: org.id, deviceId: server, ...failures }),
+      await insertAlert({ orgId: org.id, deviceId: laptop, ...age }),
+    ];
+    expect(idsOf(await list(client, 'stale=true'))).toEqual(stale.sort());
   });
 
   it('a composite with an "offline" child is not stale; one without is', async () => {

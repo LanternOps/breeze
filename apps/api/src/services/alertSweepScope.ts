@@ -46,6 +46,7 @@ import { and, asc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, not, or,
 import { db } from '../db';
 import { alertRules, configPolicyMonitors, devices, monitorDefinitions, monitorDeviceState, organizations } from '../db/schema';
 import { alertEligibleDeviceCondition, alertEligibleOrgCondition } from './alertSweepEligibility';
+import { OFFLINE_BACKUP_DEVICE_ROLE } from './monitors/monitorEvaluationPass';
 
 /**
  * #2128 — a rule governs a device when its own org owns it, or it is
@@ -114,9 +115,10 @@ export function sweptOnlineDeviceCondition(recentThreshold: Date): SQL {
 }
 
 /**
- * #13899 — one page (by id) of the devices the per-minute sweep leaves out and
+ * #13899 — one page (by id) of the servers the per-minute sweep leaves out and
  * that a backup monitor may watch: a live `backup_continuity` monitor of the
- * device's org or partner that some policy attaches. Coarse like
+ * device's org or partner that some policy attaches. Also those with an open
+ * episode of such a monitor, which may have to be detached. Coarse like
  * {@link selectDevicesWithAlertWork}; the evaluation decides whether the
  * monitor applies and whether backups are configured. Out of service devices
  * (decommissioned, quarantined, not yet approved) are not watched.
@@ -138,6 +140,15 @@ export async function selectOfflineDevicesWithBackupMonitor(
         ),
       )),
   );
+  const hasOpenBackupEpisode = exists(
+    db.select({ one: sql`1` }).from(monitorDeviceState)
+      .innerJoin(monitorDefinitions, eq(monitorDefinitions.id, monitorDeviceState.monitorId))
+      .where(and(
+        eq(monitorDeviceState.deviceId, devices.id),
+        isNotNull(monitorDeviceState.currentEpisodeId),
+        eq(monitorDefinitions.kind, 'backup_continuity'),
+      )),
+  );
   return db
     .select({ id: devices.id, orgId: devices.orgId })
     .from(devices)
@@ -145,10 +156,11 @@ export async function selectOfflineDevicesWithBackupMonitor(
     .where(and(
       alertEligibleOrgCondition(),
       alertEligibleDeviceCondition(),
+      eq(devices.deviceRole, OFFLINE_BACKUP_DEVICE_ROLE),
       inArray(devices.status, ['online', 'offline', 'maintenance', 'updating']),
       // Never seen (NULL) is not online either.
       not(sql`COALESCE(${sweptOnlineDeviceCondition(recentThreshold)}, false)`),
-      hasBackupMonitor,
+      or(hasBackupMonitor, hasOpenBackupEpisode),
       page.after ? gt(devices.id, page.after) : undefined,
     ))
     .orderBy(asc(devices.id))

@@ -20,12 +20,11 @@ vi.mock('../../../db/schema', () => ({
     startedAt: 'backupJobs.startedAt',
     completedAt: 'backupJobs.completedAt',
   },
-  devices: { id: 'devices.id', enrolledAt: 'devices.enrolledAt' },
 }));
 
-/** The device's backup policy; none unless a test sets one. */
-const policy = vi.hoisted(() => ({ resolve: vi.fn() }));
-vi.mock('../../featureConfigResolver', () => ({ resolveBackupConfigForDevice: policy.resolve }));
+/** Since when a backup schedule covers the device; not at all unless a test sets it. */
+const coverage = vi.hoisted(() => ({ since: vi.fn() }));
+vi.mock('../../backupCoverage', () => ({ backupCoveredSince: coverage.since }));
 
 import { backupContinuityHandler } from './backupContinuity';
 
@@ -59,7 +58,7 @@ function hoursAgo(h: number): Date {
 describe('backupContinuityHandler', () => {
   beforeEach(() => {
     mockDb.select.mockReset();
-    policy.resolve.mockReset().mockResolvedValue(null);
+    coverage.since.mockReset().mockResolvedValue(null);
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
   });
@@ -126,48 +125,14 @@ describe('backupContinuityHandler', () => {
     });
 
     // #13899: covered by a schedule, and still no job at all.
-    describe('a device without any job that a backup schedule covers', () => {
-      const covered = (over: Record<string, unknown> = {}) => ({
-        configId: 'config-1', settings: { schedule: { frequency: 'daily', time: '03:00' } }, coveredSince: hoursAgo(100), ...over,
-      });
-      const evaluate = async (enrolledHoursAgo: number) => {
-        const answer = (rows: unknown[]) => ({
-          from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => rows }), limit: async () => rows }) }),
-        });
-        mockDb.select
-          .mockReturnValueOnce(answer([])) // jobs
-          .mockReturnValueOnce(answer([])) // deliberately stopped ones
-          .mockReturnValueOnce(answer([{ enrolledAt: hoursAgo(enrolledHoursAgo) }]));
-        return backupContinuityHandler.evaluate(
-          { type: 'backup_continuity', check: 'no_successful_backup', maxAgeHours: 48 }, DEVICE_ID,
-        );
-      };
-
-      it('breaches once it was covered for longer than the threshold', async () => {
-        policy.resolve.mockResolvedValue(covered());
-        const result = await evaluate(500);
-        expect(result).toMatchObject({ passed: true, actualValue: 100 });
-        expect(result.description).toMatch(/^No backup has run although a backup schedule has covered this device for 100h/);
-      });
-
-      it('does not breach at the threshold itself', async () => {
-        policy.resolve.mockResolvedValue(covered({ coveredSince: hoursAgo(48) }));
-        expect((await evaluate(500)).passed).toBe(false);
-      });
-
-      it('counts from the enrollment when that is later than the policy', async () => {
-        policy.resolve.mockResolvedValue(covered());
-        expect(await evaluate(10)).toMatchObject({ passed: false, actualValue: 10 });
-      });
-
-      it.each([
-        ['no destination', { configId: null }],
-        ['no settings', { settings: null }],
-        ['no schedule', { settings: { schedule: {} } }],
-      ])('does not breach with %s', async (_what, over) => {
-        policy.resolve.mockResolvedValue(covered(over));
-        expect(await evaluate(500)).toMatchObject({ passed: false, description: expect.stringMatching(/no backup configured/i) });
-      });
+    it.each([[100, true], [48, false], [0, false]])('a device without any job, covered for %ih, breaches 48h: %s', async (hours, passed) => {
+      setJobs([]);
+      coverage.since.mockResolvedValue(hoursAgo(hours));
+      const result = await backupContinuityHandler.evaluate(
+        { type: 'backup_continuity', check: 'no_successful_backup', maxAgeHours: 48 }, DEVICE_ID,
+      );
+      expect(result).toMatchObject({ passed, actualValue: hours });
+      expect(result.description).toContain(`a backup schedule has covered this device for ${hours}h`);
     });
 
     it('passes when jobs exist but none of them ever succeeded (distinct from never-backed-up)', async () => {

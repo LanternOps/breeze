@@ -480,7 +480,7 @@ const EXEMPT: Record<string, string> = {
   'services/aiToolsSLABackup.ts': 'org-pinned: writes require an explicit real org id; reads are org-scoped compliance views',
   'services/aiToolsSentinelOne.ts': 'org-pinned: actions require an active integration row for the org, which a person configures for real orgs only',
   'services/alertConditions/handlers/networkCheck.ts': 'derived: evaluates only the device the guarded alert sweep selected',
-  'services/alertConditions/handlers/backupContinuity.ts': 'derived (#13899): reads when the ONE device that a guarded alert sweep selected was enrolled',
+  'services/backupCoverage.ts': 'derived (#13899): notes on ONE device that a guarded alert sweep selected since when a backup schedule covers it; the sweep over the noted devices only clears that note',
   'services/alertConditions/utils.ts': 'derived: per-device lookups keyed on a device handed in by a guarded sweep',
   'services/alertService.ts': 'derived: alert creation keyed on a device from guarded worker fan-out; auto-resolve only closes existing rows',
   'services/approvals/decideApprovalRequest.ts': 'request path: human approve/deny handler; device resolved from the approval\'s own intent/org scope',

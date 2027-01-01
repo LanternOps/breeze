@@ -31,6 +31,7 @@ import { recoverAlertNotices } from '../services/alertNotices/recovery';
 import { drainSubjectAlertOutbox } from '../services/subjectAlertOutbox';
 import { alertEligibleDeviceCondition, alertEligibleOrgCondition } from '../services/alertSweepEligibility';
 import { selectDevicesWithAlertWork, selectOfflineDevicesWithBackupMonitor, sweptOnlineDeviceCondition } from '../services/alertSweepScope';
+import { clearEndedBackupCoverage } from '../services/backupCoverage';
 import { trackAlertOutboxStaging } from '../services/alertOutboxStaging';
 
 const { db } = dbModule;
@@ -522,7 +523,7 @@ export async function processEvaluateAll(_data: EvaluateAllJobData): Promise<{
 
 /**
  * #13899 — a backup monitor is about what did NOT happen, so it must also hold
- * for a device that is switched off. Pages through the devices the per-minute
+ * for a server that is switched off. Pages through the servers the per-minute
  * sweep leaves out and queues a backup-only evaluation for each. Same #1105
  * contract as `processEvaluateAll`: no context is held across the enqueue.
  */
@@ -530,6 +531,11 @@ export async function processEvaluateOfflineBackups(): Promise<{ queued: number 
   const recentThreshold = new Date(Date.now() - RECENT_CONTACT_MS);
   const limit = Math.max(1, envInt('ALERT_WORKER_CHUNK_SIZE', 500));
   const queue = getAlertQueue();
+  // The evaluations below and the per-minute sweep read what this clears.
+  await clearEndedBackupCoverage().catch((error) => {
+    console.error('[AlertWorker] Clearing ended backup coverage failed:', error);
+    captureException(error, undefined, { errorId: 'backup-coverage-clear-failed' });
+  });
   let queued = 0;
   let after: string | null = null;
   for (;;) {

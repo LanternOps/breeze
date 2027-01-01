@@ -168,6 +168,9 @@ vi.mock('../services/alertService', () => ({
   checkAllAutoResolve: vi.fn(),
 }));
 
+const clearCoverage = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../services/backupCoverage', () => ({ clearEndedBackupCoverage: clearCoverage }));
+
 vi.mock('../services/bullmqUtils', () => ({
   isReusableState: vi.fn(() => false),
   bullmqJobId: (...parts: Array<string | number>) => parts.map((part) => String(part).replace(/:/g, '-')).join('-'),
@@ -650,6 +653,13 @@ describe('alertWorker offline backup sweep (#13899)', () => {
       opts: { jobId: 'alert-offline-backup-d1', removeOnComplete: true, removeOnFail: true },
     });
     for (const job of jobs) expect(job.opts.delay).toBeLessThan(10 * 60 * 1000);
+  });
+
+  it('still queues the devices when the coverage could not be cleared', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+    clearCoverage.mockRejectedValueOnce(new Error('db down'));
+    offlineBackups.select.mockResolvedValueOnce([{ id: 'd1', orgId: 'o' }]);
+    expect(await processEvaluateOfflineBackups()).toEqual({ queued: 1 });
   });
 
   it('runs only the backup evaluation for the device, with no context held', async () => {

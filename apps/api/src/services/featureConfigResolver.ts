@@ -1090,8 +1090,6 @@ export async function resolveBackupConfigForDevice(
   selectionError: string | null;
   inlineSettings: Record<string, unknown> | null;
   resolvedTimezone: string;
-  /** Since when this policy has covered its targets; the device itself may have enrolled later. */
-  coveredSince: Date;
 } | null> {
   const hierarchy = await loadDeviceHierarchy(deviceId);
   if (!hierarchy) return null;
@@ -1115,7 +1113,6 @@ export async function resolveBackupConfigForDevice(
     .select({
       backupSettings: configPolicyBackupSettings,
       featureLinkId: configPolicyEffectiveFeatureLinks.id,
-      featureLinkCreatedAt: configPolicyEffectiveFeatureLinks.createdAt,
       featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       profileSelections: backupProfiles.selections,
@@ -1195,9 +1192,6 @@ export async function resolveBackupConfigForDevice(
     selectionError,
     inlineSettings: winner.inlineSettings as Record<string, unknown> | null,
     resolvedTimezone: await resolveDeviceTimezone(deviceId),
-    coveredSince: winner.assignmentCreatedAt > winner.featureLinkCreatedAt
-      ? winner.assignmentCreatedAt
-      : winner.featureLinkCreatedAt,
   };
 }
 
