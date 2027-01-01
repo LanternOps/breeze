@@ -129,7 +129,7 @@ describe('LoginForm — Microsoft', () => {
     window.history.replaceState({}, '', '/login?sso=account_exists');
     const b = render(<LoginForm />);
     expect((await screen.findByTestId('portal-login-sso-banner')).textContent).toContain(
-      'You already have an account. Sign in with your password and connect Microsoft, or ask your IT provider to re-invite you.'
+      'You already have an account. Sign in with your password and connect Microsoft, or ask your IT team to re-invite you.'
     );
     b.unmount();
 

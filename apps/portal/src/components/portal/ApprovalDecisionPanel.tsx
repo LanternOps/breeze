@@ -11,7 +11,7 @@ export const REQUEST_CHANGED_TEXT = 'This request was updated, please review aga
 const ERROR_TEXT_BY_CODE: Record<string, string> = {
   REQUEST_CHANGED: REQUEST_CHANGED_TEXT,
   REQUEST_NOT_PENDING: 'This request has already been decided, possibly by your earlier attempt. Check its status below.',
-  REQUEST_EXPIRED: 'This request has expired. Contact your service provider.',
+  REQUEST_EXPIRED: 'This request has expired. Ask your IT team.',
 };
 
 /** Codes after which what the customer is looking at is stale: refetch. */
@@ -61,7 +61,7 @@ function readOnlyText(approval: PortalApproval): string {
   const when = approval.decidedAt ? ` on ${formatDateTime(approval.decidedAt)}` : '';
   switch (approval.status) {
     case 'pending':
-      if (hasExpired(approval)) return 'This request has expired. Contact your service provider.';
+      if (hasExpired(approval)) return 'This request has expired. Ask your IT team.';
       return approval.role === 'notify'
         ? 'Waiting for your billing contact to decide'
         : 'No action is needed from you right now.';
@@ -70,7 +70,7 @@ function readOnlyText(approval: PortalApproval): string {
     case 'denied':
       return `This request was declined${when}.`;
     case 'expired':
-      return 'This request has expired. Contact your service provider.';
+      return 'This request has expired. Ask your IT team.';
     case 'cancelled':
       return 'This request was cancelled.';
   }

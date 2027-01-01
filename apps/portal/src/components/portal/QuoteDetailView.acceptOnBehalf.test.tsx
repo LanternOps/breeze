@@ -61,12 +61,12 @@ describe('portal on-behalf notice', () => {
   // Both values are nullable in the serializer. Rendering them raw printed
   // "Accepted on your behalf by  on ." — a blank that reads as a broken record
   // on the one screen whose whole job is to be credible to the customer.
-  it('falls back to "your provider" and drops the date when both are missing', () => {
+  it('falls back to "your IT team" and drops the date when both are missing', () => {
     render(<QuoteDetailView detail={converted({
       acceptanceOrigin: 'on_behalf', acceptedAt: null, omitBranding: true,
     })} />);
     const text = screen.getByTestId('quote-accepted-on-behalf').textContent ?? '';
-    expect(text).toBe('Accepted on your behalf by your provider.');
+    expect(text).toBe('Accepted on your behalf by your IT team.');
     expect(text).not.toMatch(/\bon\s*\.|by\s{2,}/);
   });
 

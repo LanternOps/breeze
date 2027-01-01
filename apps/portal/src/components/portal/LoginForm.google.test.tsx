@@ -113,13 +113,13 @@ describe('LoginForm — Google (W7)', () => {
       ['/login?sso=bogus&p=google', "Google sign-in isn't set up for this account here."],
       [
         '/login?sso=account_exists&p=google',
-        'You already have an account. Sign in with your password and connect Google, or ask your IT provider to re-invite you.',
+        'You already have an account. Sign in with your password and connect Google, or ask your IT team to re-invite you.',
       ],
       ['/login?sso=request_sent&p=google', "Your request was sent. You'll get an email when you can sign in."],
       ['/login?sso=unavailable', "Microsoft sign-in isn't set up for this account here."],
       [
         '/login?sso=account_exists',
-        'You already have an account. Sign in with your password and connect Microsoft, or ask your IT provider to re-invite you.',
+        'You already have an account. Sign in with your password and connect Microsoft, or ask your IT team to re-invite you.',
       ],
       // Any other p value is not Google.
       ['/login?sso=unavailable&p=GOOGLE', "Microsoft sign-in isn't set up for this account here."],
@@ -138,7 +138,7 @@ describe('LoginForm — Google (W7)', () => {
       const view = render(<LoginForm />);
       const banner = await screen.findByTestId('portal-login-sso-banner');
       expect(banner.textContent, url).toBe(
-        'An access request for your email address is already waiting for your IT provider. Ask them to review it, then sign in again.'
+        'An access request for your email address is already waiting for your IT team. Ask them to review it, then sign in again.'
       );
       view.unmount();
     }

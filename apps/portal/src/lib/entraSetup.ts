@@ -16,15 +16,15 @@ export const ENTRA_SETUP_COPY: Record<EntraSetupStatus, { title: string; body: s
   },
   consent_done: {
     title: 'All set',
-    body: "All set. Your organization's people can now sign in to the portal with Microsoft once your IT provider turns it on."
+    body: "All set. Your organization's people can now sign in to the portal with Microsoft once your IT team turns it on."
   },
   invalid: {
     title: 'Link not valid',
-    body: 'This link is invalid or has expired. Ask your IT provider for a new one.'
+    body: 'This link is invalid or has expired. Ask your IT team for a new one.'
   },
   failed: {
     title: "We couldn't verify this tenant",
-    body: "We couldn't verify this tenant. Make sure you sign in as a Global Administrator or Privileged Role Administrator of the tenant, then ask your IT provider for a new link if this one no longer works."
+    body: "We couldn't verify this tenant. Make sure you sign in as a Global Administrator or Privileged Role Administrator of the tenant, then ask your IT team for a new link if this one no longer works."
   }
 };
 

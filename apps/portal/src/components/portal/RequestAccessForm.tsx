@@ -29,7 +29,7 @@ type RequestAccessFormData = z.infer<typeof requestAccessSchema>;
 const ERROR_COPY: Record<Exclude<RequestAccessResult['status'], 'sent'>, string> = {
   throttled: 'Too many requests. Please try again later.',
   invalid: 'Check your name and email and try again.',
-  not_available: "Requesting access isn't available here. Contact your IT provider.",
+  not_available: "Requesting access isn't available here. Contact your IT team.",
   failed: "We couldn't send your request. Try again in a few minutes."
 };
 

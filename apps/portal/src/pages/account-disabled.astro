@@ -22,7 +22,7 @@ const supportEmail = (await loadPortalBranding(Astro.request)).supportEmail;
   <PageHeader title="Account disabled" />
   <ErrorNotice>
     <span data-testid="portal-account-disabled">
-      Your portal access has been disabled. Contact your IT provider.
+      Your portal access has been disabled. Contact your IT team.
     </span>
     {supportEmail && (
       <a

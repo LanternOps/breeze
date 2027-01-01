@@ -16,6 +16,6 @@ describe('account-disabled page', () => {
 
   it('states plainly that access was disabled and to contact IT', () => {
     expect(pageSource).toContain('Your portal access has been disabled');
-    expect(pageSource).toContain('Contact your IT provider');
+    expect(pageSource).toContain('Contact your IT team');
   });
 });

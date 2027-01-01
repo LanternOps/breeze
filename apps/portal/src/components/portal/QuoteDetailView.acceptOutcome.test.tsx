@@ -220,7 +220,7 @@ describe('who may accept', () => {
   it('names no address when the provider published none', () => {
     render(<QuoteDetailView detail={detail({ status: 'expired' }, { branding: undefined })} />);
     const notice = screen.getByTestId('quote-expired');
-    expect(notice.textContent).toContain('Contact your provider');
+    expect(notice.textContent).toContain('Contact your IT team');
     expect(notice.querySelector('a')).toBeNull();
   });
 

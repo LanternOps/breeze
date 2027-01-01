@@ -103,13 +103,13 @@ export function VerifyAccessRequest() {
 
       {phase.kind === 'request_sent' && (
         <div role="status" data-testid="request-access-request-sent" className="text-center text-sm text-foreground">
-          Your request was sent. You'll get an email when your IT provider decides.
+          Your request was sent. You'll get an email when your IT team decides.
         </div>
       )}
 
       {phase.kind === 'request_unavailable' && (
         <div role="status" data-testid="request-access-unavailable" className="text-center text-sm text-foreground">
-          We couldn't record your request right now. Contact your IT provider.
+          We couldn't record your request right now. Contact your IT team.
         </div>
       )}
 
@@ -144,7 +144,7 @@ export function VerifyAccessRequest() {
 
       {phase.kind === 'not_available' && (
         <div role="alert" data-testid="request-access-error" className="text-center text-sm text-foreground">
-          Requesting access isn't available here. Contact your IT provider.
+          Requesting access isn't available here. Contact your IT team.
         </div>
       )}
 

@@ -275,7 +275,7 @@ describe('ApprovalDecisionPanel — errors', () => {
     approveApproval.mockResolvedValueOnce(fail(409, 'REQUEST_EXPIRED'));
     press('Approve');
     press('Yes, approve');
-    expect(await screen.findByText('This request has expired. Contact your service provider.')).toBeTruthy();
+    expect(await screen.findByText('This request has expired. Ask your IT team.')).toBeTruthy();
   });
 
   it('falls back to the API error text for other failures', async () => {

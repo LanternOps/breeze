@@ -39,16 +39,16 @@ const SSO_COPY: Record<SsoProvider, Record<string, string>> = {
   microsoft: {
     request_sent: "Your request was sent. You'll get an email when you can sign in.",
     account_exists:
-      'You already have an account. Sign in with your password and connect Microsoft, or ask your IT provider to re-invite you.',
+      'You already have an account. Sign in with your password and connect Microsoft, or ask your IT team to re-invite you.',
     request_pending:
-      'An access request for your email address is already waiting for your IT provider. Ask them to review it, then sign in again.'
+      'An access request for your email address is already waiting for your IT team. Ask them to review it, then sign in again.'
   },
   google: {
     request_sent: "Your request was sent. You'll get an email when you can sign in.",
     account_exists:
-      'You already have an account. Sign in with your password and connect Google, or ask your IT provider to re-invite you.',
+      'You already have an account. Sign in with your password and connect Google, or ask your IT team to re-invite you.',
     request_pending:
-      'An access request for your email address is already waiting for your IT provider. Ask them to review it, then sign in again.'
+      'An access request for your email address is already waiting for your IT team. Ask them to review it, then sign in again.'
   }
 };
 const SSO_GENERIC_COPY: Record<SsoProvider, string> = {

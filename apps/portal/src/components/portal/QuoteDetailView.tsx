@@ -89,7 +89,7 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   const dueOnAcceptance = quote.dueOnAcceptanceTotal ?? quote.oneTimeTotal ?? quote.total;
   const currency = quote.currencyCode;
 
-  const provider = branding?.partnerName || 'your provider';
+  const provider = branding?.partnerName || 'your IT team';
 
   /**
    * Accept or decline was refused, or its answer was lost: no status at all
@@ -189,7 +189,7 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
     }
     setBusy(false);
     setStatus('declined');
-    setMsg('Proposal declined — your provider has been notified.');
+    setMsg('Proposal declined — your IT team has been notified.');
   };
 
   const pay = async () => {
