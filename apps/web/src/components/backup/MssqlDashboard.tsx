@@ -247,7 +247,7 @@ function MssqlPage({ orgId, onSeeJobs, root }: MssqlDashboardProps & { root: Ref
   const discovering = discoveringDeviceId !== null;
   // Off for want of a device. While one is asked the button stays, and `handleDiscover` sends nothing again.
   const cannotDiscover = !discovering && !selectedDiscoveryTarget?.eligible;
-  useDiscoveryFocus(root, t('mssqlDashboard.sqlServerBackup'), discovering);
+  useDiscoveryFocus(root, discovering);
   const discoverSelected = () => {
     if (selectedDiscoveryTarget) void handleDiscover(selectedDiscoveryTarget.id);
   };

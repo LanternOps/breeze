@@ -37,6 +37,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { useHashParam } from '@/lib/useHashParam';
 import { DeviceNameLink } from './DeviceNameLink';
 import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
+import { useKeptFocus } from './useKeptFocus';
 import { foldersDownTo } from './snapshotAddress';
 import {
   SnapshotProtectionQuestion,
@@ -229,9 +230,11 @@ export default function SnapshotBrowser() {
   const [immutabilityMode, setImmutabilityMode] = useState<'application' | 'provider'>('application');
   const [actionLoading, setActionLoading] = useState(false);
   const actionInFlight = useRef(false);
-  /** The button whose change was made: it can be off afterwards, and would take the focus with it. */
-  const changedBy = useRef<HTMLElement | null>(null);
-  const protectionButton = useRef<HTMLElement | null>(null);
+  /** A change was under way at the last render. */
+  const changed = useRef(false);
+  const { hold: holdChange, land: landChange } = useKeptFocus();
+  const { hold: holdRead, land: landRead } = useKeptFocus();
+  const readButton = useRef<HTMLButtonElement>(null);
   const reasonField = useRef<HTMLInputElement>(null);
   const [actionMessage, setActionMessage] = useState<string>();
   const [actionError, setActionError] = useState<string>();
@@ -491,7 +494,6 @@ export default function SnapshotBrowser() {
   /** Checks the form, then asks first about everything but adding a hold. */
   const requestProtectionAction = (action: ProtectionAction, button: HTMLElement) => {
     if (actionInFlight.current) return;
-    protectionButton.current = button;
     if (!reason.trim()) {
       setActionError(t('deviceBackupTab.protectionWords.reasonRequired'));
       return;
@@ -501,6 +503,7 @@ export default function SnapshotBrowser() {
       return;
     }
     setActionError(undefined);
+    holdChange(button);
     if (action === 'apply-hold') void handleProtectionAction(action);
     else setPendingProtection(action);
   };
@@ -565,7 +568,6 @@ export default function SnapshotBrowser() {
       )));
       setActionMessage(protectionDoneText(t, action, enforcement, selectedSnapshot?.isImmutable === true));
       setReason('');
-      changedBy.current = protectionButton.current;
     } catch (err) {
       handleActionError(err, t('snapshotBrowser.protectionChangeFailed'));
     } finally {
@@ -575,12 +577,13 @@ export default function SnapshotBrowser() {
   }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots, t]);
   // A hold that is set cannot be set again: the focus goes to the reason, where the next change begins.
   useEffect(() => {
-    const button = changedBy.current;
-    if (actionLoading || !button) return;
-    changedBy.current = null;
-    const active = document.activeElement;
-    if (button.matches(':disabled') && (active === button || active === document.body)) reasonField.current?.focus({ preventScroll: true });
-  }, [actionLoading]);
+    if (!actionLoading && changed.current) landChange(() => reasonField.current);
+    changed.current = actionLoading;
+  }, [actionLoading, landChange]);
+  // A read that fails with nothing to show replaces the page, and the next one brings it back.
+  useEffect(() => {
+    if (!loading) landRead(() => readButton.current);
+  }, [loading, landRead]);
 
   const selectedSnapshot = useMemo(
     () => snapshots.find((snapshot) => snapshot.id === selectedSnapshotId),
@@ -826,7 +829,11 @@ export default function SnapshotBrowser() {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchSnapshots}
+          ref={readButton}
+          onClick={(event) => {
+            holdRead(event.currentTarget);
+            void fetchSnapshots();
+          }}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('snapshotBrowser.tryAgain')} </button>
@@ -899,9 +906,12 @@ export default function SnapshotBrowser() {
           )}
           <button
             type="button"
+            ref={readButton}
             aria-disabled={loading || undefined}
-            onClick={() => {
-              if (!loading) void fetchSnapshots();
+            onClick={(event) => {
+              if (loading) return;
+              holdRead(event.currentTarget);
+              void fetchSnapshots();
             }}
             className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
@@ -1261,7 +1271,7 @@ export default function SnapshotBrowser() {
             ) : (
             <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 ref={pathRef} tabIndex={-1} data-testid="snapshot-path" className="min-w-0 break-words text-sm text-muted-foreground">
+              <h3 ref={pathRef} tabIndex={-1} data-testid="snapshot-path" className="min-w-0 break-words text-sm font-normal text-muted-foreground">
                 <span className="font-semibold text-foreground">{t('snapshotBrowser.path')}</span>
                 <span className="ml-2 text-muted-foreground">/</span>
                 {breadcrumbs.map((crumb, index) => (

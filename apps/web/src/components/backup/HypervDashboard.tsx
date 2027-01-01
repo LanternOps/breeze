@@ -250,7 +250,7 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
 
   const discovering = discoveringDeviceId !== null;
   const discoveringSelected = discovering && discoveringDeviceId === discoverTargetDeviceId;
-  useDiscoveryFocus(root, t('hypervDashboard.hyperVBackup'), discovering);
+  useDiscoveryFocus(root, discovering || refreshingHosts.length > 0);
 
   const eligibleDiscoveryTargets = useMemo(
     () => discoveryTargets.filter((device) => device.eligible),

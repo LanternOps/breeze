@@ -767,6 +767,41 @@ describe('HypervDashboard: the focus stays while a host is asked', () => {
     expect(refresh).toHaveFocus();
   });
 
+  it('leaves the list its own rule: the search has the focus after the last filter was cleared', async () => {
+    window.location.hash = '#hyperv&q=nothing';
+    render(<HypervDashboard orgId="org-1" />);
+    const clear = await screen.findByTestId('hyperv-vms-state-clear-filters');
+    act(() => clear.focus());
+    fireEvent.click(clear);
+    await waitFor(() => expect(clear).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText(/^Search by VM/i)).toHaveFocus());
+  });
+
+  it('"ask the host again": the answer takes the question away, and the focus goes to the heading', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/hyperv/vms') return json({ vms });
+      if (url === '/backup/hyperv/discovery-targets') return targets();
+      if (url.includes('/discover/')) return asked().length === 1 ? noAnswer() : answer.promise;
+      throw new TypeError('Failed to fetch');
+    });
+    window.location.hash = '#hyperv&vm=vm-a';
+    render(<HypervDashboard orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Start/ }));
+    await screen.findByTestId('hyperv-outcome-unknown');
+    fireEvent.click(within(screen.getByTestId('hyperv-vm-details')).getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(screen.queryByTestId('hyperv-vm-details')).toBeNull());
+    const button = within(screen.getByTestId('hyperv-outcome-unknown')).getByRole('button');
+    await waitFor(() => expectReady(button));
+    act(() => button.focus());
+    fireEvent.click(button);
+    await act(async () => answer.answer(json({
+      vms: [{ id: 'GUID-a', name: 'Alpha', state: 'Running', checkpoints: [] }], total: 1, discovery: { outcome: 'stored', found: 1 },
+    })));
+    await waitFor(() => expect(screen.queryByTestId('hyperv-outcome-unknown')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Hyper-V Backup' })).toHaveFocus());
+  });
+
   it('"ask the host again": two presses ask once, and the button keeps the focus', async () => {
     window.location.hash = '#hyperv&vm=vm-a';
     fetchMock.mockImplementation(async (input) => {

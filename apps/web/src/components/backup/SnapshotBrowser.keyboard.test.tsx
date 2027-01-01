@@ -95,6 +95,20 @@ describe.each(protectedBy)('%s', (_title, before, name, asks, after) => {
   });
 });
 
+it('leaves a person alone who pressed on an empty place while the hold was set', async () => {
+  render(<SnapshotBrowser />);
+  await screen.findByText(/Protection Controls/i);
+  fireEvent.change(screen.getByLabelText(/^Reason/i), { target: { value: 'Audit' } });
+  const button = screen.getByRole('button', { name: 'Apply legal hold' });
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.pointerDown(document.body);
+  button.blur();
+  await act(async () => change.answer(json({ ...snapshot, legalHold: true })));
+  expect(button).toBeDisabled();
+  expect(document.body).toHaveFocus();
+});
+
 it('leaves the focus alone when the person went on while the hold was set', async () => {
   render(<SnapshotBrowser />);
   await screen.findByText(/Protection Controls/i);
@@ -125,6 +139,22 @@ describe('Refresh', () => {
     await act(async () => again.answer(json({ data })));
     expectReady(button);
     expect(button).toHaveFocus();
+  });
+
+  it('a failed one without any snapshot hands the focus to Try again, and that one back to Refresh', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    list = () => json({ data: [] });
+    render(<SnapshotBrowser />);
+    const button = await screen.findByRole('button', { name: 'Refresh' });
+    list = () => json({ error: 'no' }, false);
+    button.focus();
+    fireEvent.click(button);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(retry).toHaveFocus();
+    list = () => json({ data: [snapshot] });
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus());
+    spy.mockRestore();
   });
 });
 
