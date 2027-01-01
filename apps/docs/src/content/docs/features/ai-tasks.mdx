@@ -13,7 +13,8 @@ An AI task is not a separate actor. It is **handled by** an [agent](/features/ai
   AI tasks ship **disabled**, behind flags of their own *and* the main
   `BREEZE_AI_AGENTS_ENABLED` kill switch. **AI Tasks** and the start buttons
   appear when both `AI_OPERATOR_TASKS_ENABLED` and
-  `AI_OPERATOR_RECIPE_SERVICE_RECOVERY_ENABLED` are on. The two recipes for
+  `AI_OPERATOR_RECIPE_SERVICE_RECOVERY_ENABLED` are on. The kill switch does not
+  hide them, but no agent run starts while it is off. The two recipes for
   people, **Offboard a person** and **Onboard a person**, are previews and each
   has one more flag. See
   [Environment Variables](/deploy/environment/#ai-operator-preview-off-by-default).
