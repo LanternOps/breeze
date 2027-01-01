@@ -15,7 +15,6 @@ import reducer, {
   deny,
   fetchOne,
   hydrateFromCache,
-  markExpired,
   pruneExpired,
   refreshPending,
   reportSuspicious,
@@ -52,18 +51,6 @@ describe('approvalsSlice — synchronous reducers', () => {
     expect(s.focusId).toBe('abc');
     const cleared = reducer(s, setFocus(null));
     expect(cleared.focusId).toBeNull();
-  });
-
-  it('markExpired flips status on a matching pending entry', () => {
-    let s = reducer(initial, upsert(makeApproval({ id: 'a' })));
-    s = reducer(s, markExpired('a'));
-    expect(s.pending[0].status).toBe('expired');
-  });
-
-  it('markExpired is a no-op when id is unknown', () => {
-    const s = reducer(initial, upsert(makeApproval({ id: 'a' })));
-    const next = reducer(s, markExpired('does-not-exist'));
-    expect(next.pending[0].status).toBe('pending');
   });
 
   it('upsert pushes a new approval and seeds focusId when empty', () => {
@@ -455,14 +442,6 @@ describe('approvalsSlice — decisions made elsewhere', () => {
 });
 
 describe('approvalsSlice — expiry sweep', () => {
-  it('markExpired rolls focus forward off the expired request', () => {
-    let s = reducer(initial, upsert(makeApproval({ id: 'a' })));
-    s = reducer(s, upsert(makeApproval({ id: 'b' })));
-    s = reducer(s, setFocus('a'));
-    const next = reducer(s, markExpired('a'));
-    expect(next.focusId).toBe('b');
-  });
-
   it('pruneExpired ages out queued requests, not just the focused one', () => {
     const stale = makeApproval({
       id: 'b',

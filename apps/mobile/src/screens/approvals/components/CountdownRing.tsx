@@ -7,17 +7,18 @@ import Animated, {
   withTiming,
   Easing,
   cancelAnimation,
-  runOnJS,
 } from 'react-native-reanimated';
 import { useApprovalTheme } from '../../../theme';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 interface Props {
-  expiresAt: string;
+  /** What is left of the request's whole window, 1 to 0. The caller updates it every second. */
+  fraction?: number;
+  /** Without `fraction` (the onboarding picture): runs from full to empty until this time. */
+  expiresAt?: string;
   size?: number;
   stroke?: number;
-  onExpire?: () => void;
   /**
    * Content centered inside the ring (#5115). Previously this component
    * rendered as a bare outline with nothing inside it — reported as looking
@@ -28,28 +29,23 @@ interface Props {
   children?: ReactNode;
 }
 
-export function CountdownRing({ expiresAt, size = 56, stroke = 3, onExpire, children }: Props) {
+export function CountdownRing({ fraction, expiresAt, size = 56, stroke = 3, children }: Props) {
   const theme = useApprovalTheme('dark');
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
 
-  const totalMs = Math.max(1, new Date(expiresAt).getTime() - Date.now());
-  const progress = useSharedValue(1);
+  const progress = useSharedValue(fraction ?? 1);
 
+  // Glides to the next value, so the ring moves evenly between two readings.
   useEffect(() => {
-    const remaining = Math.max(0, new Date(expiresAt).getTime() - Date.now());
-    progress.value = remaining / totalMs;
-    progress.value = withTiming(
-      0,
-      { duration: remaining, easing: Easing.linear },
-      (finished) => {
-        if (finished && onExpire) {
-          runOnJS(onExpire)();
-        }
-      }
-    );
+    if (fraction !== undefined) {
+      progress.value = withTiming(fraction, { duration: 1_000, easing: Easing.linear });
+    } else if (expiresAt !== undefined) {
+      const left = Math.max(0, new Date(expiresAt).getTime() - Date.now());
+      progress.value = withTiming(0, { duration: left, easing: Easing.linear });
+    }
     return () => cancelAnimation(progress);
-  }, [expiresAt]);
+  }, [fraction, expiresAt]);
 
   const animatedProps = useAnimatedProps(() => ({
     strokeDashoffset: circumference * (1 - progress.value),

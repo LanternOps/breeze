@@ -4,6 +4,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { pruneExpired, refreshPending } from '../../store/approvalsSlice';
 import { reconcileApprovalNotifications } from '../../services/notifications';
+import { serverNowMs } from '../../services/serverClock';
 
 /**
  * How often to re-poll `/pending` while the takeover screen is up.
@@ -16,7 +17,7 @@ import { reconcileApprovalNotifications } from '../../services/notifications';
  */
 export const TAKEOVER_POLL_MS = 5_000;
 
-/** Wall-clock expiry sweep cadence. Local-only; costs nothing. */
+/** Expiry sweep cadence, by the server's clock. Local-only; costs nothing. */
 const EXPIRY_SWEEP_MS = 1_000;
 
 /**
@@ -75,7 +76,7 @@ export function useApprovalQueueSync(): void {
 
   useEffect(() => {
     const id = setInterval(() => {
-      dispatch(pruneExpired(Date.now()));
+      dispatch(pruneExpired(serverNowMs().ms));
     }, EXPIRY_SWEEP_MS);
     return () => clearInterval(id);
   }, [dispatch]);

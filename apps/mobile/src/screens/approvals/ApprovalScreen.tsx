@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, Text, View } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -14,13 +14,16 @@ import {
   approve,
   deferFocused,
   deny,
+  dismissNotice,
+  dismissOpening,
   focusNext,
   focusPrev,
-  markExpired,
+  openApproval,
   reportSuspicious,
+  setFocus,
 } from '../../store/approvalsSlice';
 import { selectFocusedApproval, selectQueuePosition } from '../../navigation/approvalTakeover';
-import { useApprovalTheme, type, spacing, palette } from '../../theme';
+import { useApprovalTheme, type, spacing } from '../../theme';
 import { duration, ease, haptic } from '../../lib/motion';
 import { track } from '../../lib/analytics';
 
@@ -30,7 +33,10 @@ import {
   isDecisionToastVisible,
   shouldShowEmptyApprovalState,
 } from './approvalDecidedTransition';
-import { CountdownRing } from './components/CountdownRing';
+import { ApprovalExpiry } from './components/ApprovalExpiry';
+import { ApprovedWash } from './components/ApprovedWash';
+import { ApprovalNoticeLine } from './components/ApprovalNoticeLine';
+import { focusAnnouncement, noticeText, openingLine } from './queueMessages';
 import { RequesterAvatar } from './components/RequesterAvatar';
 import { RequesterRow } from './components/RequesterRow';
 import { ActionHeadline } from './components/ActionHeadline';
@@ -81,8 +87,14 @@ export function ApprovalScreen() {
     focused ? (s.approvals.decisionInFlight[focused.id] ?? null) : null
   );
 
+  // What happened to a request that is not (or no longer) the one on screen.
+  const notice = useAppSelector((s) => s.approvals.notice);
+  const opening = useAppSelector((s) => s.approvals.opening);
+  const openingWaits = useAppSelector((s) =>
+    s.approvals.pending.some((a) => a.id === s.approvals.opening?.id && a.status === 'pending')
+  );
+
   const enter = useSharedValue(0);
-  const successWash = useSharedValue(0);
   const denyShake = useSharedValue(0);
 
   // Scoped by approval id: ApprovalGate keeps this ONE instance mounted while
@@ -105,7 +117,7 @@ export function ApprovalScreen() {
   const { current: toast, show: showToast, dismiss: dismissToast } = useToast();
   const [reportSheetOpen, setReportSheetOpen] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
-  const expiredHandledRef = useRef<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
   // W03 (#5612): STRICT patterns the approver has ticked on a script_proposal's
   // checklist, threaded into the approve POST body. ScriptProposalDetails
   // reports its own reset (to []) whenever the focused proposal changes, so
@@ -158,38 +170,40 @@ export function ApprovalScreen() {
     return Math.round((Date.now() - stamp.ts) / 1000);
   }
 
-  // Data lifecycle lives in ApprovalGate; this mount owns entrance animation + arrival haptic.
+  // Data lifecycle lives in ApprovalGate; this mount owns the arrival haptic.
   useEffect(() => {
-    enter.value = withTiming(1, { duration: duration.enter, easing: ease });
     haptic.arrive();
   }, []);
 
-  // Wall-clock expiry backup — Reanimated timing may not fire after background→resume.
+  // Another request under the same buttons has to look like one: it enters as
+  // the first did, from its top, and a screen reader hears its title.
+  const headline = focused ? getApprovalCopy(focused).headline : null;
+  const noticeLine = notice && focusedId !== null && notice.shownFor === focusedId ? noticeText(notice) : null;
+  const shownIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!focused) return;
-    expiredHandledRef.current = null;
-    const expiresMs = new Date(focused.expiresAt).getTime();
-    const id = setInterval(() => {
-      if (Date.now() < expiresMs) return;
-      if (expiredHandledRef.current === focused.id) return;
-      if (focused.status !== 'pending') return;
-      expiredHandledRef.current = focused.id;
-      dispatch(markExpired(focused.id));
-      // Screen-global: markExpired rolls focus to the next request in the
-      // same tick, and the user still needs to hear that this one lapsed.
-      showToast({ owner: APPROVAL_TOAST_OWNER, kind: 'error', text: 'This request expired before you could respond.' });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [focused?.id, focused?.expiresAt, focused?.status]);
+    if (focusedId === null) return;
+    enter.value = 0;
+    enter.value = withTiming(1, { duration: duration.enter, easing: ease });
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    // Opened for the request before; a confirm would report this one.
+    setReportSheetOpen(false);
+  }, [focusedId]);
+  useEffect(() => {
+    if (focusedId === null || headline === null) return;
+    const changed = shownIdRef.current !== null && shownIdRef.current !== focusedId;
+    shownIdRef.current = focusedId;
+    if (changed || noticeLine) AccessibilityInfo.announceForAccessibility(focusAnnouncement(headline, noticeLine));
+  }, [focusedId, noticeLine]);
+
+  const line = openingLine(opening, openingWaits);
+  const lineText = focusedId === null ? null : (line?.text ?? null);
+  useEffect(() => {
+    if (lineText) AccessibilityInfo.announceForAccessibility(lineText);
+  }, [lineText]);
 
   const enterStyle = useAnimatedStyle(() => ({
     opacity: enter.value,
     transform: [{ translateY: (1 - enter.value) * 24 }],
-  }));
-
-  const washStyle = useAnimatedStyle(() => ({
-    opacity: successWash.value,
-    transform: [{ translateY: (1 - successWash.value) * 200 }],
   }));
 
   const shakeStyle = useAnimatedStyle(() => ({
@@ -219,11 +233,6 @@ export function ApprovalScreen() {
       showToast({ owner: APPROVAL_TOAST_OWNER, kind: 'error', text: reauthErrorMessage(missing)! });
       return;
     }
-    successWash.value = withSequence(
-      withTiming(1, { duration: 200, easing: ease }),
-      withTiming(0, { duration: 600, easing: ease })
-    );
-    haptic.approve();
     const approvalSnap = target;
     const decideSeconds = secondsToDecide(approvalSnap.id);
     // Recomputed from the captured snapshot (not the outer `flowType`) so the
@@ -253,6 +262,8 @@ export function ApprovalScreen() {
         // Read from the returned row: an approve the server refused comes
         // back `denied` and must not be confirmed as approved.
         const outcome = approveOutcomeToast(decided, approvalSnap.actionLabel);
+        // Like the green flash (ApprovedWash): only once the server has confirmed it.
+        if (outcome.kind === 'success') haptic.approve();
         showToast({ owner: APPROVAL_TOAST_OWNER, sourceId: approvalSnap.id, kind: outcome.kind, text: outcome.text });
       })
       .catch(async (err: Error) => {
@@ -330,13 +341,6 @@ export function ApprovalScreen() {
       });
   }
 
-  function handleExpire() {
-    if (!focused) return;
-    if (expiredHandledRef.current === focused.id) return;
-    expiredHandledRef.current = focused.id;
-    dispatch(markExpired(focused.id));
-  }
-
   // `decisionToastFor` first drops anything this screen did not post — the
   // host is app-wide and the navigator keeps running underneath the takeover,
   // so background toasts arrive here too (#5368). Of what remains, a toast
@@ -412,12 +416,9 @@ export function ApprovalScreen() {
             justifyContent: 'space-between',
           }}
         >
-          <CountdownRing
-            expiresAt={focused.expiresAt}
-            onExpire={handleExpire}
-          >
+          <ApprovalExpiry key={focused.id} createdAt={focused.createdAt} expiresAt={focused.expiresAt}>
             <RequesterAvatar clientLabel={focused.requestingClientLabel} />
-          </CountdownRing>
+          </ApprovalExpiry>
           <Pressable
             onPress={() => setReportSheetOpen(true)}
             hitSlop={12}
@@ -428,6 +429,23 @@ export function ApprovalScreen() {
             <Text style={[type.meta, { color: theme.textMd }]}>Report</Text>
           </Pressable>
         </View>
+
+        {noticeLine ? (
+          <ApprovalNoticeLine testID="approval-notice" text={noticeLine} onDismiss={() => dispatch(dismissNotice())} />
+        ) : null}
+        {line && opening ? (
+          <ApprovalNoticeLine
+            testID="approval-opening"
+            text={line.text}
+            actionLabel={line.action === 'show' ? 'Show it' : 'Try again'}
+            onAction={
+              line.action === null || inFlight !== null
+                ? undefined
+                : () => void dispatch(line.action === 'show' ? setFocus(opening.id) : openApproval(opening.id))
+            }
+            onDismiss={opening.phase === 'loading' ? undefined : () => dispatch(dismissOpening())}
+          />
+        ) : null}
 
         {queueTotal > 1 ? (
           <View
@@ -480,12 +498,14 @@ export function ApprovalScreen() {
         ) : null}
 
         <ScrollView
+          ref={scrollRef}
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: spacing[16] }}
           keyboardShouldPersistTaps="handled"
         >
           <RequesterRow
             clientLabel={focused.requestingClientLabel}
+            orgName={focused.orgName ?? null}
             machineLabel={focused.requestingMachineLabel}
             createdAt={focused.createdAt}
           />
@@ -545,20 +565,7 @@ export function ApprovalScreen() {
         </View>
       </Animated.View>
 
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          {
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            top: 0,
-            backgroundColor: palette.approve.wash,
-          },
-          washStyle,
-        ]}
-      />
+      <ApprovedWash />
 
       <SuspiciousReportSheet
         visible={reportSheetOpen}
