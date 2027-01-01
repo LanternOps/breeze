@@ -10,11 +10,6 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
 }));
 
-const perms = vi.hoisted(() => ({ granted: new Set<string>(['devices:read', 'devices:execute']) }));
-vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => perms.granted.has(`${r}:${a}`) }),
-}));
-
 const seriesNames = vi.hoisted(() => vi.fn());
 // recharts measures its container; jsdom has no layout.
 vi.mock('recharts', async (importOriginal) => {
@@ -48,30 +43,22 @@ const BOOT = {
   ],
 };
 
-describe('DeviceBootPerformanceTab — Collect now needs devices:execute', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    perms.granted = new Set(['devices:read', 'devices:execute']);
-  });
+describe('DeviceBootPerformanceTab — when the next record comes', () => {
+  beforeEach(() => vi.clearAllMocks());
 
-  // Collect now sends a live command to the device (POST
-  // /devices/:id/collect-boot-metrics, devices.execute on the API). The stored
-  // boot history stays readable with devices.read.
+  // The command behind "Collect Now" returned its result to the click alone:
+  // nothing stored it and the tab never showed it (the agent itself records a
+  // start once, 2 to 10 minutes after it). So there is no button, for anyone.
   it.each([
-    ['with boot history', { boots: [BOOT], summary: null }],
-    ['with no boot history yet', { boots: [], summary: null }],
-  ])('hides Collect now from read-only roles (%s)', async (_label, payload) => {
+    ['with boot history', { boots: [BOOT], summary: null }, 'boot-performance-refresh'],
+    ['with no boot history yet', { boots: [], summary: null }, 'boot-performance-empty'],
+  ])('offers no collection and says when a start is recorded (%s)', async (_label, payload, ready) => {
     fetchWithAuthMock.mockResolvedValue(jsonResponse(payload));
-
-    perms.granted = new Set(['devices:read']);
-    const { unmount } = render(<DeviceBootPerformanceTab deviceId={DEVICE_ID} />);
-    await screen.findByTestId(payload.boots.length > 0 ? 'boot-performance-refresh' : 'boot-performance-empty');
-    expect(screen.queryByTestId('boot-performance-collect')).toBeNull();
-    unmount();
-
-    perms.granted = new Set(['devices:read', 'devices:execute']);
     render(<DeviceBootPerformanceTab deviceId={DEVICE_ID} />);
-    expect(await screen.findByTestId('boot-performance-collect')).toBeInTheDocument();
+    await screen.findByTestId(ready);
+    expect(screen.queryByTestId('boot-performance-collect')).toBeNull();
+    expect(screen.queryByRole('button', { name: /collect/i })).toBeNull();
+    expect(screen.getByText(/2 to 10 minutes after/i)).toBeInTheDocument();
   });
 });
 
