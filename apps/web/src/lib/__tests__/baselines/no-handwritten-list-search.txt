@@ -6,7 +6,6 @@ components/integrations/AccountingMappingWorkbench.tsx
 components/integrations/HuntressIntegration.tsx
 components/integrations/Pax8Integration.tsx
 components/logs/LogSearch.tsx
-components/patches/UpdateRingList.tsx
 components/remote/EventViewer.tsx
 components/remote/ProcessManager.tsx
 components/remote/RegistryEditor.tsx

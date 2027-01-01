@@ -433,6 +433,7 @@ const TARGET_GLOBS = [
   'src/components/monitors/NetworkCheckConversionBanner.tsx',
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
+  'src/components/snmp/SNMPTemplateList.tsx',
   'src/components/sites/record/SiteDetailsTab.tsx',
   'src/components/sites/record/SitePoliciesTab.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an

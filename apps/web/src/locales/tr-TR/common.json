@@ -1184,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Şimdi kontrolü çalıştır",
+          "runCheckNowNamed": "Şimdi kontrolü çalıştır: {{name}}",
           "viewDetails": "Ayrıntıları görüntüle",
           "newCheck": "Yeni denetim"
         },
         "assetFilter": "Monitörler seçilen varlığa göre filtreleniyor.",
+        "searchPlaceholder": "Ad, hedef veya varlığa göre arayın",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir türe ve bir duruma göre filtrelenebilir.",
         "empty": {
           "action": "Monitör oluştur.",
           "prefix": "Henüz ağ denetimi yok."
@@ -1200,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
           "triggerCheck": "Denetim tetiklenemedi"
-        },
-        "filters": {
-          "allStatus": "Tüm Durumlar",
-          "allTypes": "Tüm Türler"
         },
         "headers": {
           "interval": "Aralık",
@@ -2330,7 +2329,12 @@
           "templateDeleted": "\"{{name}}\" şablonu silindi"
         },
         "builtIn": "Dahili",
-        "loading": "SNMP şablonları yükleniyor...",
+        "custom": "Özel",
+        "source": "Kaynak",
+        "builtInNote": "Yerleşik şablonlar değiştirilemez ve silinemez. Ne okuduğunu görmek için birini açın.",
+        "object": "SNMP şablonları",
+        "searchPlaceholder": "Ad, satıcı veya cihaz türüne göre arayın",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir kaynağa göre filtrelenebilir.",
         "title": "SNMP Şablonlar",
         "templatesAvailable": "{{count}} şablonları mevcut",
         "addTemplate": "Şablon ekle",
