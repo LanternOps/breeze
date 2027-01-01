@@ -333,10 +333,10 @@ export type ClaimReleaseContext = 'same_transaction' | 'later';
 
 /**
  * An install that was claimed for a `policy_window` row which does not want it
- * any more: a person cancelled, or the row has ended, waits, or has a newer
- * attempt. `row` is locked. The command is closed instead of queued again, so no
- * claim finds it, and a row with a cancel request ends as cancelled. Returns
- * whether it took the release over.
+ * any more: a person cancelled, or the row has ended or has a newer attempt.
+ * `row` is locked. The command is closed instead of queued again, so no claim
+ * finds it, and a row with a cancel request ends as cancelled. Returns whether
+ * it took the release over.
  */
 async function closeUnwantedInstall(
   row: LockedInstallRow,
@@ -350,10 +350,9 @@ async function closeUnwantedInstall(
     .where(claim)
     .for('update');
   if (!command) return false;
-  // By the attempt, not by the link: each retry and each return raises it, and a
-  // row whose link is not written still wants its install.
-  const isCurrent = row.status === 'pending' && row.windowNextCheckAt === null
-    && row.retryCount === attemptOf(command.payload);
+  // By the attempt alone: each retry and each return to waiting raises it. A row
+  // at this attempt wants its install, also while the start still writes the rest.
+  const isCurrent = row.status === 'pending' && row.retryCount === attemptOf(command.payload);
   if (isCurrent && row.cancelRequestedAt === null) return false;
 
   const now = new Date();
