@@ -59,12 +59,12 @@ const TAB_ICONS: Record<DiscoveryTab, typeof Network> = {
 
 // The site key in `#<tab>/site/<id>` (network map, assets, changes), resolved
 // before any read and before the organization gate (#14519). Taking the site off
-// keeps the tab's filters; another organization does not have their profiles.
+// keeps the tab's filters, and not its page, a place in the rows of that site; another organization does not have their profiles.
 const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: (hash) => parseDiscoveryHash(hash).siteId,
   withoutSite: (hash) => {
     const { tab } = parseDiscoveryHash(hash);
-    return formatDiscoveryHash({ tab, filters: readDiscoveryFilters(hash, tab) });
+    return formatDiscoveryHash({ tab, filters: { ...readDiscoveryFilters(hash, tab), page: '' } });
   },
   keepAcrossOrgSwitch: (hash) => formatDiscoveryHash(parseDiscoveryHash(hash)),
   // A tab that asks for an organization leads back to itself.

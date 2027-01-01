@@ -183,6 +183,18 @@ describe('NetworkMonitorList — a read that failed', () => {
     expect(await screen.findAllByText('Core')).not.toHaveLength(0);
     expect(screen.queryByTestId('network-checks-stale')).toBeNull();
   });
+  it('rows that a refusal took away do not come back with the next failure', async () => {
+    answering();
+    render(<NetworkMonitorList />);
+    await screen.findAllByText('Gateway');
+    failing(403);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText('Gateway')).toBeNull());
+    failing();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText('Gateway')).toBeNull();
+  });
   it('a failed read under another filter does not leave the rows of the first', async () => {
     answering();
     render(<NetworkMonitorList />);

@@ -98,6 +98,8 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
       if (seq !== readSeq.current) return;
       const error = loadErrorFromThrown(err);
       if (error) setFailed({ question, error });
+      // After a refusal nothing that was read before stays.
+      if (error && !error.retryable) setLoaded(null);
     }
   }, [reads, query, question]);
   // A refresh after an action reads the list as it is by then, not as it was when the action started.
