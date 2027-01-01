@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { managedEvidenceReportTypeSchema } from './deliverableTemplates';
 import { optionalQueryBoolean } from './queryParams';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
@@ -9,6 +10,12 @@ export const deliverableCompletionModeSchema = z.enum(['explicit', 'on_ticket_re
 const effectiveRange = (d: { effectiveFrom?: string; effectiveUntil?: string | null }) =>
   d.effectiveUntil == null || d.effectiveFrom == null || d.effectiveUntil >= d.effectiveFrom;
 const effectiveRangeMessage = { message: 'effectiveUntil must be on or after effectiveFrom', path: ['effectiveUntil'] };
+
+const oneEvidenceSource = (d: { autoEvidenceReportId?: string | null; autoEvidenceReportType?: string }) =>
+  d.autoEvidenceReportType === undefined || d.autoEvidenceReportId === undefined;
+const oneEvidenceSourceMessage = {
+  message: 'Send either autoEvidenceReportId or autoEvidenceReportType, not both', path: ['autoEvidenceReportType'],
+};
 
 export const createDeliverableSchema = z
   .object({
@@ -24,6 +31,9 @@ export const createDeliverableSchema = z
     artifactRequired: z.boolean().default(true),
     completionMode: deliverableCompletionModeSchema.default('on_ticket_resolve'),
     autoEvidenceReportId: z.string().guid().nullable().optional(),
+    // #11566. Instead of a report id: the server links the organization's
+    // managed definition of this type and creates it when it is missing.
+    autoEvidenceReportType: managedEvidenceReportTypeSchema.optional(),
     ownerUserId: z.string().guid().nullable().optional(),
     ticketCategoryId: z.string().guid().nullable().optional(),
     // #5808 W03. Internal runbook prose for the technician — NEVER shown to the
@@ -35,7 +45,8 @@ export const createDeliverableSchema = z
     portalVisible: z.boolean().default(true),
     sortOrder: z.number().int().min(0).default(0),
   })
-  .refine(effectiveRange, effectiveRangeMessage);
+  .refine(effectiveRange, effectiveRangeMessage)
+  .refine(oneEvidenceSource, oneEvidenceSourceMessage);
 
 // Written out longhand rather than derived from the create fields: cadence and
 // anchorDueDate are deliberately absent (spec §16 — history is not rewritten),
@@ -52,6 +63,9 @@ export const updateDeliverableSchema = z
     artifactRequired: z.boolean().optional(),
     completionMode: deliverableCompletionModeSchema.optional(),
     autoEvidenceReportId: z.string().guid().nullable().optional(),
+    // #11566. Instead of a report id: the server links the organization's
+    // managed definition of this type and creates it when it is missing.
+    autoEvidenceReportType: managedEvidenceReportTypeSchema.optional(),
     ownerUserId: z.string().guid().nullable().optional(),
     ticketCategoryId: z.string().guid().nullable().optional(),
     // #5808 W03. Internal runbook prose for the technician — NEVER shown to the
@@ -65,7 +79,8 @@ export const updateDeliverableSchema = z
     active: z.boolean().optional(),
   })
   .strict()
-  .refine(effectiveRange, effectiveRangeMessage);
+  .refine(effectiveRange, effectiveRangeMessage)
+  .refine(oneEvidenceSource, oneEvidenceSourceMessage);
 
 export const listDeliverablesQuerySchema = z.object({
   contractId: z.string().guid().optional(),

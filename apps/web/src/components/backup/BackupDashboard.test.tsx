@@ -252,6 +252,45 @@ describe('BackupDashboard usage history chart', () => {
     await expectSamePageClick(screen.getByTestId('backup-destination-attention-link'));
   });
 
+  it('covers both answers when devices were refused or found nothing (#11781)', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            latestJobs: [],
+            storageProviders: [],
+            attentionItems: [
+              {
+                id: 'backup-destination-cfg-1',
+                kind: 'destination_failing',
+                // Server fallback text must not be what the user sees.
+                title: 'SERVER FALLBACK TITLE',
+                description: 'SERVER FALLBACK DESCRIPTION',
+                severity: 'critical',
+                configId: 'cfg-1',
+                destinationName: 'Primary S3',
+                failureCategory: 'storage',
+                failureCause: null,
+                destinationRefusing: true,
+                failingDevices: 3,
+                totalDevices: 3,
+              },
+            ],
+          },
+        });
+      }
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    expect(await screen.findByText(/refuses requests, or says that the bucket or its objects are missing/)).toBeTruthy();
+  });
+
   it.each([[true, /stopped making progress in parts/], [false, /saves them in parts/]] as const)(
     'names a large backup in parts in the attention list (stalled %s)', async (stalled, text) => {
       fetchWithAuthMock.mockImplementation(async (input) => {
@@ -424,8 +463,8 @@ describe('BackupDashboard usage history chart', () => {
     const overviewReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/dashboard').length;
     window.location.hash = 'mssql';
     render(<BackupDashboard />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Show the databases of/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Backup Now/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Show the databases of/ }))[0]!);
+    fireEvent.click((await screen.findAllByRole('button', { name: /Backup Now/ }))[0]!);
     const link = await screen.findByRole('link', { name: 'View backup jobs' });
     expect(overviewReads()).toBe(1);
 
@@ -923,10 +962,14 @@ describe('BackupDashboard usage history chart', () => {
       recentJobs: [
         { id: 'j1', deviceName: 'Alpha', status: 'failed', errorLog: '[stale-backup-reaper] No progress for 30 minutes' },
         { id: 'j2', deviceName: 'Beta', status: 'cancelled', errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)' },
+        { id: 'j3', deviceName: 'Gamma', status: 'failed', errorLog: 'backup stopped because the agent was updated or restarted', failureCategory: 'cancelled', failureCause: 'agent_restarted' },
       ],
     });
     render(<BackupDashboard />);
     expect(await screen.findByText('No progress for 30 minutes')).toBeTruthy();
+    // #14315: an agent restart is no failure.
+    expect(screen.getByText('Interrupted')).toBeTruthy();
+    expect(screen.getByText(/agent was updated or restarted/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);
     expect(screen.queryByText(/stale-backup-reaper/)).toBeNull();
     expect(screen.queryByText(/2026-12-08T06/)).toBeNull();
     expect(screen.getByText(/Skipped: previous run still running/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);

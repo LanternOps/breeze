@@ -180,6 +180,10 @@
         "label": "La correction de l’heure a été refusée",
         "hint": "Le décalage de l’horloge est trop important pour que Windows le corrige automatiquement ; resynchronisez-la ou corrigez-la manuellement."
       },
+      "clock_offset": {
+        "label": "L’horloge de l’appareil est inexacte",
+        "hint": "L’horloge diffère du serveur Breeze de {offset} (+ en avance, - en retard). Vérifiez la date et l’heure sur {device}, puis resynchronisez."
+      },
       "timezone_mismatch": {
         "label": "Le fuseau horaire diffère de celui attendu",
         "hint": "Le fuseau horaire est {actual}, mais {expected} est attendu (selon {site or policy})."
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Vous consultez un appareil de {{org}}",
       "switch": "Passer à {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Annuler le redémarrage",
+      "keep": "Le garder",
+      "title": "Annuler le redémarrage programmé ?",
+      "message": "Le redémarrage de {{device}} prévu à {{time}} n’aura pas lieu. Les mises à jour qui en ont besoin continuent de l’attendre, et Breeze peut en programmer un autre plus tard, par exemple après la prochaine exécution des correctifs.",
+      "sent": "{{device}} a reçu l’ordre d’annuler son redémarrage. L’indication disparaît avec son prochain rapport.",
+      "offline": "L’appareil n’est pas en ligne, son redémarrage ne peut donc pas être annulé maintenant.",
+      "error": "Impossible d’annuler le redémarrage"
     }
   },
   "deviceEdrPanel": {
@@ -1111,6 +1124,7 @@
         "enableProxy": "Proxy réseau",
         "clipboardHostToViewer": "Presse-papiers depuis l’appareil",
         "clipboardViewerToHost": "Presse-papiers vers l’appareil",
+        "blankWallpaper": "Noircir le fond d'écran",
         "sessionPromptMode": "Invite de session",
         "consentUnavailableBehavior": "Quand personne ne répond",
         "requireSignedReleaseToken": "Jeton de libération signé requis",
@@ -1535,6 +1549,12 @@
     "reportUsageMore": "et {{count}} de plus",
     "reportUsageNextRun": "Vous pouvez quand même le supprimer. Chacun échouera à sa prochaine exécution jusqu’à ce qu’un autre groupe soit choisi.",
     "reportUsageUnavailable": "Impossible de vérifier quels rapports utilisent ce groupe.",
+    "policiesUsingGroup": "Stratégies affectées à ce groupe ({{count}}) :",
+    "automationsUsingGroup": "Automatisations qui utilisent ce groupe ({{count}}) :",
+    "groupRulesUsingGroup": "Autres groupes dont une règle utilise ce groupe ({{count}}) :",
+    "usagePolicyRemoved": "La suppression du groupe le retire de ces stratégies.",
+    "usageKeepsGroup": "Les automatisations et les règles de groupe continuent de désigner le groupe supprimé tant que vous ne les modifiez pas.",
+    "usageUnavailable": "Impossible de vérifier quelles stratégies, automatisations et quels groupes utilisent ce groupe.",
     "failedToRunScriptOnGroups": "Impossible d’exécuter un script sur les groupes",
     "bulkScriptNoDevices": "Les groupes sélectionnés ne contiennent aucun appareil sur lequel vous pouvez exécuter un script.",
     "bulkScriptTooManyDevices": "Les groupes sélectionnés contiennent {{count}} appareils ; un script peut s’exécuter sur {{max}} appareils au maximum à la fois. Sélectionnez moins de groupes.",
@@ -2296,6 +2316,10 @@
   "devicePatchStatusTab": {
     "released": "Publié le {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} exclu",
+      "excluded_other": "{{count}} exclus",
+      "excludedHidden_one": "{{count}} exclu (masqué)",
+      "excludedHidden_other": "{{count}} exclus (masqués)",
       "compliant": "{{percent}} % conforme",
       "description": "Mises à jour en attente vs installées",
       "installed": "{{count}} installé",
@@ -2316,6 +2340,7 @@
       "message_other": "Mettre en file d’attente l’installation de {{count}} correctifs sur cet appareil ? Un redémarrage peut être nécessaire."
     },
     "controls": {
+      "hideExcluded": "Masquer les exclus",
       "description": "Les scans et installations de file d’attente pour cet appareil",
       "installOsPatches": "Installer les correctifs du système d’exploitation en attente ({{count}})",
       "installThirdPartyPatches": "Installer des correctifs tiers ({{count}})",
@@ -2448,7 +2473,17 @@
       "decisionDeferredUntil": "Reporté jusqu'au {{date}}",
       "decisionDeferredUntilTitle": "Quelqu'un a reporté ce correctif. Aucune exécution planifiée ne l'installe avant le {{date}}; ensuite, les règles de l'anneau de mise à jour s'appliquent de nouveau.",
       "decisionDeferredNoDate": "Reporté jusqu'à ce que quelqu'un décide",
-      "decisionDeferredNoDateTitle": "Quelqu'un a reporté ce correctif sans date: les exécutions planifiées l'ignorent jusqu'à ce qu'il soit approuvé ou refusé."
+      "decisionDeferredNoDateTitle": "Quelqu'un a reporté ce correctif sans date: les exécutions planifiées l'ignorent jusqu'à ce qu'il soit approuvé ou refusé.",
+      "advisory": "Avis Breeze",
+      "advisoryUntil": "Avis Breeze jusqu'au {{date}}",
+      "excludedAdvisoryTitle": "Breeze déconseille cette version : les installations planifiées l'ignorent jusqu'à l'expiration de l'avis ou à la levée de la suspension.",
+      "heldWhy": {
+        "removesApp": "A supprimé l'application sur des appareils",
+        "failsToInstall": "Échec de l'installation sur des appareils",
+        "manual": "Suspendue manuellement",
+        "advisoryRemovesApp": "Signalée comme supprimant l'application",
+        "advisoryFailsToInstall": "Signalée comme échouant à l'installation"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} est géré par l'anneau de mise à jour {{ring}} et s'installe lors de la prochaine exécution planifiée des correctifs. L'installer maintenant nécessite une approbation manuelle.",
     "heldInstall": {
@@ -2461,8 +2496,11 @@
       "why": {
         "removesApp": "elle a supprimé l'application sur des appareils",
         "failsToInstall": "son installation a échoué sur des appareils",
-        "manual": "elle a été suspendue manuellement"
-      }
+        "manual": "elle a été suspendue manuellement",
+        "advisoryRemovesApp": "un avis Breeze signale qu'elle supprime l'application",
+        "advisoryFailsToInstall": "un avis Breeze signale que son installation échoue"
+      },
+      "leftOut": "Les éléments suivants sont exclus, car l'agent de cet appareil est trop ancien pour vérifier leurs versions suspendues. Mettez l'agent à jour pour les installer :"
     }
   },
   "devicePerformanceGraphs": {
@@ -2888,6 +2926,11 @@
       "noReason": "L'appareil n'a signalé aucun motif.",
       "running": "Désinstallation en cours…",
       "succeeded": "Désinstallé"
+    },
+    "heldUpdate": {
+      "title": "Mettre à jour un paquet dont une version est suspendue ?",
+      "confirm": "Mettre à jour quand même",
+      "question": "La mise à jour installe la version proposée par le gestionnaire de paquets, qui peut être une version suspendue. Mettre à jour quand même sur cet appareil ?"
     }
   },
   "deviceUserIdleStat": {
@@ -3193,6 +3236,7 @@
       "bulkWakeAllBlockedByPolicy": "Aucun réveil envoyé : {{count}} bloqués par la politique Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} n'ont pas pu être vérifiés, réessayez",
       "bulkWakeAllLookupFailed": "Aucun réveil envoyé : {{count}} n'ont pas pu être vérifiés, réessayez",
+      "scriptDeliveryUnknownOne": "La connexion a été interrompue pendant l’envoi du script à {{hostname}}. On ne sait pas s’il s’y exécute, et il n’est pas renvoyé",
       "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera si l'appareil se reconnecte avant l'expiration de l'exécution",
       "matchingOrgUnknown": "Impossible de déterminer l’organisation des appareils correspondants. Cochez plutôt les appareils de la page.",
       "matchingBusy": "Une autre action est encore en cours. Réessayez lorsqu’elle sera terminée."
@@ -4409,6 +4453,8 @@
     "addTitle": "Ajouter un actif manuel",
     "editTitle": "Modifier l'actif manuel",
     "cancel": "Annuler",
+    "viewTitle": "Actif manuel",
+    "close": "Fermer",
     "create": "Créer",
     "save": "Enregistrer",
     "unlink": "Dissocier",
@@ -5927,9 +5973,9 @@
     "listShowsGroup": "La liste affiche un groupe. Pour créer un nouveau groupe à partir de celui-ci, modifiez d’abord la règle du groupe.",
     "waitForList": "Attendez que la liste affiche ce filtre, puis enregistrez-le dans un groupe.",
     "notSaved": {
-      "search": "Texte de recherche",
+      "maintenance": "Maintenance : le groupe peut aussi contenir des appareils que cette liste affiche en maintenance",
+      "acknowledgedAlerts": "Alertes critiques acquittées : le groupe ne compte que les alertes actives",
       "vpn": "Filtre VPN",
-      "deviceClass": "Classe d’appareil",
       "sort": "Ordre de tri",
       "columns": "Choix des colonnes",
       "pageSize": "Taille de la page"
@@ -5953,7 +5999,11 @@
     "updateConfirm": "Mettre à jour le groupe",
     "updated": "La règle du groupe « {{name}} » a été mise à jour",
     "updateFailed": "Impossible de mettre à jour le groupe",
-    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire; il ne peut donc pas devenir un groupe d’appareils"
+    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire; il ne peut donc pas devenir un groupe d’appareils",
+    "saveAsGroupPageFilter": "Le filtre propre à cette page « {{name}} » ne peut pas être enregistré dans un groupe.",
+    "saveAsGroupSearch": "Retirez le texte de recherche pour enregistrer ce filtre en tant que groupe.",
+    "saveAsGroupClass": "Un groupe ne contient que des appareils avec agent. Passez la classe d’appareil de « {{name}} » à Agent ou Tous pour enregistrer ce filtre en tant que groupe.",
+    "updateGroupPageFilter": "Cette page filtre aussi par « {{name}} ». Enregistrez un nouveau groupe ou mettez à jour la règle du groupe sur la page Appareils."
   },
   "deviceListV2": {
     "label": "Appareils",

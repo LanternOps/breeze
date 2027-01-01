@@ -14,7 +14,10 @@ vi.mock('drizzle-orm', () => ({
   gte: (left: unknown, right: unknown) => ({ op: 'gte', left, right }),
   inArray: (left: unknown, right: unknown) => ({ op: 'inArray', left, right }),
   desc: (value: unknown) => ({ op: 'desc', value }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values })
+  sql: Object.assign(
+    (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
+    { param: (value: unknown) => value },
+  )
 }));
 
 vi.mock('../../db', () => ({
@@ -1113,7 +1116,7 @@ describe('device patch routes', () => {
       expect(await res.json()).toEqual({
         error: 'A version of a package in this install is held',
         code: 'held_version',
-        held: [{ patchId: PATCH_ID, packageId: 'Zoom.Zoom', version: '6.4.1', reasonCode: 'removes_app', expiresAt: EXPIRES }],
+        held: [{ patchId: PATCH_ID, reason: 'held_version', packageId: 'Zoom.Zoom', version: '6.4.1', reasonCode: 'removes_app', origin: 'auto', expiresAt: EXPIRES }],
       });
       expect(queueCommandForExecution).not.toHaveBeenCalled();
       // Installs outside a ring use the defaults: automatic holds count.
@@ -1124,7 +1127,10 @@ describe('device patch routes', () => {
       zoomHeld('6.5.0');
       const res = await install({ patchIds: [PATCH_ID] }, '0.1.0');
       expect(res.status).toBe(409);
-      expect((await res.json()).code).toBe('agent_too_old_for_held_package');
+      const body = await res.json();
+      expect(body.code).toBe('agent_too_old_for_held_package');
+      // #14627: each item says why it is refused, so a client never offers to confirm this one.
+      expect(body.held).toEqual([expect.objectContaining({ patchId: PATCH_ID, reason: 'agent_too_old_for_held_package' })]);
       expect(queueCommandForExecution).not.toHaveBeenCalled();
     });
 
@@ -1435,6 +1441,45 @@ describe('device patch routes', () => {
     ]);
     expect(res.status).toBe(200);
     expect(queueCommandForExecution).toHaveBeenCalled();
+  });
+
+  describe('a patch nobody approved by hand (#15180)', () => {
+    const ringSays = (state: string, reason: string) => vi.mocked(loadDevicePatchApprovalView).mockResolvedValueOnce({
+      evaluation: { available: true, ring: { id: 'ring-1', name: 'Ring' } },
+      byPatchId: new Map([[PATCH_ID, { state, reason, holdUntil: null }]]),
+    } as any);
+
+    it('installs when the ring of the device approves it now, and the audit entry says so', async () => {
+      ringSays('auto_approved', 'ring_auto_approve');
+      const res = await installWithApprovalRows([]);
+      expect(res.status).toBe(200);
+      expect(loadDevicePatchApprovalView).toHaveBeenCalledWith(DEVICE_ID, '11111111-1111-1111-1111-111111111111');
+      expect(queueCommandForExecution).toHaveBeenCalled();
+      expect(routeAuditMock.mock.calls.at(-1)![1]).toMatchObject({
+        action: 'device.patch.install.queue', details: { ringApprovedPatchIds: [PATCH_ID] },
+      });
+    });
+
+    it.each([
+      ['deferred', 'held_by_deferral'],
+      ['deferred', 'deferred_by_decision'],
+      ['excluded', 'explicitly_declined'],
+      ['excluded', 'held_version'],
+      ['needs_approval', 'awaiting_manual_approval'],
+    ])('stays blocked when the ring says %s (%s)', async (state, reason) => {
+      ringSays(state, reason);
+      const res = await installWithApprovalRows([]);
+      expect(res.status).toBe(409);
+      expect((await res.json()).unapprovedPatchIds).toEqual([PATCH_ID]);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    });
+
+    it('installs nothing when the ring cannot be evaluated', async () => {
+      vi.mocked(loadDevicePatchApprovalView).mockRejectedValueOnce(new Error('boom'));
+      const res = await installWithApprovalRows([]);
+      expect(res.status).toBe(503);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    });
   });
 
   it('returns 409 and does not queue when resolvePartnerIdForOrg returns null (orphaned org fail-safe)', async () => {

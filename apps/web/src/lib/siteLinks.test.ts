@@ -1,6 +1,11 @@
 import { parseTopologyHash } from '@/components/topology/topologyHash';
 import { formatDiscoveryHash, parseDiscoveryHash } from '@/components/discovery/discoveryHash';
-import { discoveredAssets, networkChanges, networkMap } from './siteLinks';
+import { parseMonitoringHash, parseMonitoringSite } from '@/components/monitoring/monitoringHash';
+import { parsePrintersHash, parsePrintersSite } from '@/components/monitoring/printers/printersHash';
+import { DISCOVERY_LEGACY_KEYS, MONITORING_LEGACY_KEYS } from '@/components/networkAssets/legacyAssetKeys';
+import { PRINTER_LEGACY_KEYS } from '@/components/networkAssets/legacyPrinterKeys';
+import { translateLegacyFilterKeys } from '@/components/shared/filter/legacyFilterKeys';
+import { discoveredAssets, networkChanges, networkMap, siteNetworkMonitoring, sitePrinters } from './siteLinks';
 import { describe, expect, it } from 'vitest';
 import { parseListHash } from '@/components/shared/list/useListHashState';
 import { parseListHash as parsePolicyListHash } from '@/components/configurationPolicies/policyListQuery';
@@ -131,5 +136,43 @@ describe('siteLinks — Discovery destinations (#14519)', () => {
     expect(networkMap('not-a-uuid')).toBeNull();
     expect(discoveredAssets('not-a-uuid')).toBeNull();
     expect(networkChanges('not-a-uuid')).toBeNull();
+  });
+});
+
+describe('siteLinks — the network asset lists (#15691)', () => {
+  it('sitePrinters opens the supplies of the site, with no filter', () => {
+    const href = sitePrinters(SITE);
+    expect(href?.startsWith('/monitoring/printers#')).toBe(true);
+    const hash = hashOf(href);
+    expect(parsePrintersHash(hash).tab).toBe('supplies');
+    expect(parsePrintersSite(hash)).toBe(SITE);
+    expect(parseListHash(hash)).toMatchObject({ filter: null, search: '', sort: null, page: 1 });
+  });
+
+  it('siteNetworkMonitoring opens the monitored assets of the site, with no filter', () => {
+    const href = siteNetworkMonitoring(SITE);
+    expect(href?.startsWith('/monitoring#')).toBe(true);
+    const hash = hashOf(href);
+    expect(parseMonitoringHash(hash)).toEqual({ tab: 'assets', addingAsset: false });
+    expect(parseMonitoringSite(hash)).toBe(SITE);
+    expect(parseListHash(hash)).toMatchObject({ filter: null, search: '', sort: null, page: 1 });
+  });
+
+  it('discoveredAssets sets no filter', () => {
+    expect(parseListHash(hashOf(discoveredAssets(SITE)), { hashPrefix: 'assets' })).toMatchObject({ filter: null, search: '', sort: null, page: 1 });
+  });
+
+  it('none of them writes an old key, so the page has nothing to rewrite', () => {
+    const links = [
+      [discoveredAssets(SITE), { hashPrefix: 'assets', legacyKeys: DISCOVERY_LEGACY_KEYS }],
+      [siteNetworkMonitoring(SITE), { legacyKeys: MONITORING_LEGACY_KEYS }],
+      [sitePrinters(SITE), { legacyKeys: PRINTER_LEGACY_KEYS }],
+    ] as const;
+    for (const [href, opts] of links) expect(translateLegacyFilterKeys(hashOf(href), opts)).toBe(hashOf(href));
+  });
+
+  it('returns null for a non-uuid id', () => {
+    expect(sitePrinters('not-a-uuid')).toBeNull();
+    expect(siteNetworkMonitoring('not-a-uuid')).toBeNull();
   });
 });

@@ -87,6 +87,64 @@ describe('DeviceSoftwareInventory action buttons', () => {
     );
   });
 
+  // #14627: the server refuses an update of a package that has a held version.
+  describe('an update refused for a held version', () => {
+    const refusal = {
+      error: 'A version of this package is held',
+      code: 'held_version',
+      held: [
+        { packageId: 'Google.Chrome', version: '131.0.6778.86', reasonCode: 'removes_app', origin: 'auto', expiresAt: null },
+        { packageId: 'Google.Chrome', version: '130.0.1', reasonCode: 'fails_to_install', origin: 'advisory', expiresAt: null },
+      ],
+    };
+    const answer = (posts: Response[]) =>
+      fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return posts.shift()!;
+        return makeJsonResponse(String(url).includes('/commands?status=') ? { data: [] } : SOFTWARE_FIXTURE);
+      });
+    const bodies = () => postCalls().map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+    it('names the held versions and why, with no error toast, and repeats the update once confirmed', async () => {
+      answer([makeJsonResponse(refusal, false, 409), makeJsonResponse({ commandId: 'c1' })]);
+      render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+      fireEvent.click(await screen.findByTestId('software-update-sw-chrome'));
+
+      const dialog = await screen.findByTestId('held-install-dialog');
+      expect(dialog).toHaveTextContent('Google Chrome 131.0.6778.86 is held: it removed the app on devices.');
+      expect(dialog).toHaveTextContent('Google Chrome 130.0.1 is held: a Breeze advisory reports that it fails to install.');
+      expect(showToastMock).not.toHaveBeenCalled();
+      expect(bodies()).toEqual([{ name: 'Google Chrome', packageId: 'Google.Chrome' }]);
+
+      fireEvent.click(screen.getByTestId('held-install-confirm'));
+      await waitFor(() => expect(bodies()).toHaveLength(2));
+      expect(bodies()[1]).toEqual({
+        name: 'Google Chrome',
+        packageId: 'Google.Chrome',
+        confirmHeld: [{ version: '131.0.6778.86' }, { version: '130.0.1' }],
+      });
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+      expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    });
+
+    it('cancelling sends nothing', async () => {
+      answer([makeJsonResponse(refusal, false, 409)]);
+      render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+      fireEvent.click(await screen.findByTestId('software-update-sw-chrome'));
+      await screen.findByTestId('held-install-dialog');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('held-install-dialog')).toBeNull());
+      expect(postCalls()).toHaveLength(1);
+    });
+
+    it('a refusal that names no version is an error toast, not a dialog that can never pass', async () => {
+      answer([makeJsonResponse({ ...refusal, held: [] }, false, 409)]);
+      render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+      fireEvent.click(await screen.findByTestId('software-update-sw-chrome'));
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    });
+  });
+
   it('renders Update and Uninstall buttons enabled on Windows', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(SOFTWARE_FIXTURE));
 
