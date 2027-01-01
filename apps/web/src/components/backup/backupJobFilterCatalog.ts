@@ -20,7 +20,7 @@ export const jobStatusLabels = (t: T): Record<JobStatus, string> => ({
   cancelled: t('backup:backupJobList.cancelled'),
 });
 
-/** What a backup job can be filtered by. `BackupJobFilterBar` gives the configurations to choose from. */
+/** What a backup job can be filtered by. `BackupJobFilterBar` gives the devices and configurations to choose from. */
 export function backupJobFilterFields(t: T): FilterFieldDefinition[] {
   const own = { category: 'backupJob', categoryLabel: t('backup:backupJobFilters.category') };
   return [
@@ -28,7 +28,8 @@ export function backupJobFilterFields(t: T): FilterFieldDefinition[] {
       ...own, key: 'status', label: t('backup:backupJobList.status'), type: 'enum', operators: ['equals', 'in'],
       enumValues: [...JOB_STATUSES], enumLabels: jobStatusLabels(t),
     },
-    // A text field, so that adding it waits for a choice instead of taking the first name. Its value is the name itself.
+    // Text fields, so that adding one waits for a choice instead of taking the first. The value of a device is its id, that of a configuration its name.
+    { ...own, key: 'device', label: t('backup:backupJobList.device'), type: 'string', operators: ['equals'] },
     { ...own, key: 'config', label: t('backup:backupJobList.config'), type: 'string', operators: ['equals'] },
   ];
 }

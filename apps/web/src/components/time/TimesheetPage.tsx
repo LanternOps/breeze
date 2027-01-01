@@ -48,7 +48,8 @@ import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePageHistory } from '../../lib/usePageHistory';
-import { useUnsavedForms } from '../settings/unsavedForms';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -167,8 +168,14 @@ const timesTyped = (edit: TimesEdit): boolean => {
 // ---------------------------------------------------------------------------
 
 type TimesheetView = 'week' | 'unapproved';
+/** Names one week of one technician. */
+const viewKeyOf = (week: string, tech: string | null) => `${week}|${tech ?? ''}`;
+
 const viewFromHash = (hash: string): TimesheetView =>
   parseHashGrammar(hash, []).params.view?.[0] === 'unapproved' ? 'unapproved' : 'week';
+
+/** Closes the entry being changed, and with `closesLog` (the default) Log time too. */
+type LeaveEntry = (change: () => void, closesLog?: boolean) => void;
 
 /** The frame: the views of the timesheet, one of which is on screen. */
 export default function TimesheetPage() {
@@ -251,6 +258,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
     [canLogTime],
   );
   const [logOpen, setLogOpen] = useState(false);
+  // Whether something is typed in the Log time form.
+  const [logTyped, setLogTyped] = useState(false);
   // The day an entry was just logged on: marked, and brought into view once its
   // week has been read.
   const [loggedDay, setLoggedDay] = useState<string | null>(null);
@@ -267,7 +276,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   // #14909: the sheet, its ticks, an open edit and an open delete confirm
   // (#8133) belong to one week and technician. Dropped during render, not in an
   // effect, so no frame shows them under the heading of another choice.
-  const viewKey = `${week}|${tech ?? ''}`;
+  const viewKey = viewKeyOf(week, tech);
   const [shownView, setShownView] = useState(viewKey);
   if (shownView !== viewKey) {
     setShownView(viewKey);
@@ -277,6 +286,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
     setLoading(true);
     setLoadError(false);
     setDenied(false);
+  }
+  // Leaving the view was asked about, so what is typed in Log time goes with it.
+  // Only a move to the day of its own entry (`showEntryDay`) keeps the form.
+  const [logView, setLogView] = useState(viewKey);
+  if (logView !== viewKey) {
+    setLogView(viewKey);
+    if (logTyped) setLogOpen(false);
   }
   const selection = useListSelection<TsEntry>({
     getRowId: entryId,
@@ -404,8 +420,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
     scrollWithinNearest(el, { block: 'center' });
   }, [sheet, linkedEntry]);
 
+  // Whether an entry on screen is being changed.
+  const editDirtyRef = useRef(false);
+  const logTypedRef = useRef(false);
+  // The entry whose change is being sent.
+  const savingEdit = useRef<string | null>(null);
   // The latest `leaveEntry` (below): an answer calls it long after its render.
-  const leaveEntryRef = useRef<(change: () => void) => void>((change) => change());
+  const leaveEntryRef = useRef<LeaveEntry>((change) => change());
 
   // Show the week and day an entry stands on. Not when the person has moved on
   // to somebody else's sheet meanwhile.
@@ -424,13 +445,27 @@ function WeekTimesheet({ active }: { active: boolean }) {
       show();
       void loadSheet(now.week, now.tech);
     } else {
-      leaveEntryRef.current(() => {
+      // Not away from an entry that is being changed: the message says where to
+      // look. While that change is being sent, the move waits for its answer.
+      if (editDirtyRef.current && savingEdit.current !== editingRef.current) return;
+      const go = () => {
         show();
         setWeek(entryWeek);
+        setLogView(viewKeyOf(entryWeek, now.tech));
         writeHash(entryWeek, now.tech);
-      });
+      };
+      // What was just saved is still "typed" until the next render: no question.
+      if (editDirtyRef.current) leaveEntryRef.current(go, false); else go();
     }
   }, [isMine, loadSheet]);
+
+  // The sheet stays with an entry that is being changed: say where the new one is.
+  const loggedElsewhere = ({ startedAt }: LoggedTime): string | undefined => {
+    const day = timesheetDayOf(startedAt);
+    const entryWeek = timesheetWeekOf(day);
+    if (!editDirtyRef.current || entryWeek === viewRef.current.week) return undefined;
+    return t('longTail.time.TimesheetPage.toasts.timeLoggedIn', { day: dayLabel(day), week: weekName(entryWeek) });
+  };
 
   // Navigation helpers
   const leaveLoggedDay = () => { setLoggedDay(null); dayToShow.current = null; setLinkedEntry(null); };
@@ -491,36 +526,50 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const openedForm = useRef(editForm);
   const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
+  editDirtyRef.current = editDirty;
+  logTypedRef.current = logTyped;
   // Another week or technician closes the form, whether a control or the
   // address (Open in week, Back) asks for it: asked first.
   const { register: registerForm, leaveView, leaveViewDialog } = useUnsavedForms({
     view: viewKey,
     viewOf: (hash) => {
       const next = parseHash(hash);
-      return `${next.week}|${next.tech ?? tech ?? ''}`;
+      return viewKeyOf(next.week, next.tech ?? tech);
     },
   });
   useEffect(() => { registerForm('entry', editDirty); }, [registerForm, editDirty]);
-  // The entry whose change is being sent.
-  const savingEdit = useRef<string | null>(null);
+  // Log time is the only form below that signs on itself.
+  const registerLog = useCallback((id: string, dirty: boolean) => { registerForm(id, dirty); setLogTyped(dirty); }, [registerForm]);
+  // Closing it loses nothing of an entry that is being changed, so it asks for itself only.
+  const { requestClose: closeLog, discardDialog: closeLogDialog } = useDiscardGuard({ dirty: logTyped, onClose: () => setLogOpen(false) });
   const [saving, setSaving] = useState(false);
   // What the person asked for while the form's own change was being sent. That
   // change is not lost, so nothing is asked; but it may be refused, so the form
   // stays until the answer is there.
-  const afterSave = useRef<{ week: string; tech: string | null; change: () => void } | null>(null);
+  // `closesLog`: text typed in Log time since then is asked about before the move.
+  const afterSave = useRef<{ week: string; tech: string | null; change: () => void; closesLog: boolean } | null>(null);
   const [moveWaiting, setMoveWaiting] = useState(false);
   // Going anywhere else is a later wish: coming back does not bring the move back.
   useEffect(() => () => {
     afterSave.current = null;
     setMoveWaiting(false);
   }, [active, viewKey]);
-  const leaveEntry = (change: () => void) => {
-    if (editDirty && savingEdit.current !== null && savingEdit.current === editingId) {
-      afterSave.current = { week, tech, change };
-      setMoveWaiting(true);
-    } else {
-      leaveView(change);
+  const leaveEntry: LeaveEntry = (change, closesLog = true) => {
+    const losesLog = closesLog && logTyped;
+    if (!editDirty || savingEdit.current === null || savingEdit.current !== editingId) {
+      if (editDirty || losesLog) leaveView(change); else change();
+      return;
     }
+    const waitForAnswer = () => {
+      if (savingEdit.current !== null) {
+        afterSave.current = { week, tech, change, closesLog: closesLog && !losesLog };
+        setMoveWaiting(true);
+      } else if (!editDirtyRef.current) {
+        change();
+      }
+      // Refused while the question stood: the entry keeps its text.
+    };
+    if (losesLog) leaveView(waitForAnswer); else waitForAnswer();
   };
   leaveEntryRef.current = leaveEntry;
   const startEdit = useCallback((entry: TsEntry) => {
@@ -666,8 +715,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
       const now = viewRef.current;
       if (isSaved && asked && onPage.current && asked.week === now.week && asked.tech === now.tech) {
         // Another form may have been opened meanwhile, with text of its own.
-        if (editingRef.current === null || editingRef.current === entry.id) asked.change();
-        else leaveEntryRef.current(asked.change);
+        const isOtherForm = editingRef.current !== null && editingRef.current !== entry.id;
+        if (isOtherForm || (asked.closesLog && logTypedRef.current)) leaveEntryRef.current(asked.change, asked.closesLog);
+        else asked.change();
       }
     }
   }, [editForm, timesEdit, canEditTimes, week, tech, loadSheet, canManageBilling, friendly, t]);
@@ -717,6 +767,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   return (
     <>
     {leaveViewDialog}
+    {closeLogDialog}
     <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
       <div className="flex flex-wrap items-center gap-2">
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
@@ -772,7 +823,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         {canLogTime && (
           <button
             type="button"
-            onClick={() => setLogOpen((open) => !open)}
+            onClick={() => (logOpen ? closeLog() : setLogOpen(true))}
             aria-expanded={logOpen}
             data-testid="timesheet-log-time"
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -784,12 +835,15 @@ function WeekTimesheet({ active }: { active: boolean }) {
 
       {canLogTime && logOpen && (
         <section className="w-full max-w-md rounded-lg border bg-card p-4" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
-          <TicketQuickTimeEntry
-            chooseTicket
-            testIdPrefix="timesheet-log"
-            onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
-            onNotKnown={(logged) => showEntryDay(logged, false)}
-          />
+          <UnsavedFormsContext.Provider value={registerLog}>
+            <TicketQuickTimeEntry
+              chooseTicket
+              testIdPrefix="timesheet-log"
+              onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
+              onNotKnown={(logged) => showEntryDay(logged, false)}
+              savedMessage={loggedElsewhere}
+            />
+          </UnsavedFormsContext.Provider>
         </section>
       )}
 
@@ -1049,7 +1103,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 in "h × rate = amount"; a bare rate after the amount read as money. */}
                             <button
                               type="button"
-                              onClick={() => leaveEntry(() => startEdit(entry))}
+                              onClick={() => leaveEntry(() => startEdit(entry), false)}
                               disabled={entry.isApproved && !canApprove}
                               title={entry.isApproved && !canApprove ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : undefined}
                               data-focus-first=""

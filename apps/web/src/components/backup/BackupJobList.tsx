@@ -817,7 +817,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
         selectionKey={String(bulkStops)}
         toolbar={(api) => (
           <>
-            <BackupJobFilterBar state={api} supports={supports} configs={availableConfigs} />
+            <BackupJobFilterBar state={api} supports={supports} jobs={listError || (loading && jobs.length === 0) ? null : jobs} configs={availableConfigs} />
             {/* The list says only that it is held then, not that the read behind it failed. */}
             {api.held && listError && (
               <div className="order-last w-full">

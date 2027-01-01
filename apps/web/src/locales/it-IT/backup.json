@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Processo di backup",
     "search": "Cerca per dispositivo o configurazione",
-    "notHere": "L’elenco dei processi di backup non può essere filtrato in base a questo"
+    "notHere": "L’elenco dei processi di backup non può essere filtrato in base a questo",
+    "unknownDevice": "Dispositivo sconosciuto"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nessuna cronologia provider ancora disponibile.",
@@ -475,7 +476,7 @@
     "jobHistory": "Cronologia processi",
     "jobsLoadFailed": "Impossibile leggere la cronologia dei processi.",
     "jobsLimit": "Questi sono i {{count}} processi più recenti; quelli precedenti non sono mostrati.",
-    "searchAllJobs": "Cerca {{device}} in tutti i processi di backup",
+    "allDeviceJobs": "Tutti i processi di backup di {{device}}",
     "type": "Tipo",
     "status": "Stato",
     "started": "Avviato",

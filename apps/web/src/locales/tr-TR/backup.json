@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Yedekleme işi",
     "search": "Cihaza veya yapılandırmaya göre ara",
-    "notHere": "Yedekleme işleri listesi buna göre filtrelenemez"
+    "notHere": "Yedekleme işleri listesi buna göre filtrelenemez",
+    "unknownDevice": "Bilinmeyen cihaz"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Henüz sağlayıcı zaman çizelgesi mevcut değil.",
@@ -475,7 +476,7 @@
     "jobHistory": "İş Geçmişi",
     "jobsLoadFailed": "İş geçmişi okunamadı.",
     "jobsLimit": "Bunlar en yeni {{count}} iş; daha eskileri gösterilmiyor.",
-    "searchAllJobs": "Tüm yedekleme işlerinde {{device}} ara",
+    "allDeviceJobs": "{{device}} için tüm yedekleme işleri",
     "type": "Tür",
     "status": "Durum",
     "started": "Başlatıldı",
