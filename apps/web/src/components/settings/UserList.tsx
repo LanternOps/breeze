@@ -8,6 +8,9 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import { STATUS_CHIP, userStatusChip, userStatusLabel } from './statusChip';
 import type { AccessOption } from './AccessPicker';
 import OrgAccessCell from './OrgAccessCell';
+import { useSortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
 
 export type UserStatus = 'active' | 'invited' | 'disabled';
 
@@ -32,6 +35,8 @@ export type User = {
   role: string;
   status: UserStatus | string;
   lastLogin: string;
+  /** The time behind `lastLogin`, which the column sorts by. */
+  lastLoginAt?: string | null;
   mfaEnabled?: boolean;
   /**
    * RMM-QA-166: true when the account holds ANY second factor (mfa_enabled OR a
@@ -109,6 +114,11 @@ const mfaStatusLabelKeys: Record<MfaStatus, string> = {
   not_required: 'userList.mfaStatus.notRequired',
 };
 
+/** What needs attention first. */
+const MFA_ORDER: MfaStatus[] = ['overdue', 'pending', 'not_required', 'enrolled'];
+/** Above every number of sites or organizations. */
+const EVERY = Number.MAX_SAFE_INTEGER;
+
 /** The API answers in no fixed order. The id settles two people with one name and address. */
 const byName = (a: User, b: User) =>
   a.name.localeCompare(b.name) || a.email.localeCompare(b.email) || a.id.localeCompare(b.id);
@@ -145,13 +155,6 @@ export default function UserList({
     if (highlightedUserId) setQuery('');
   }
 
-  useEffect(() => {
-    if (!highlightedVisible || !highlightedRowRef.current) return;
-    if (scrolledRef.current === highlightedUserId) return;
-    scrollWithinNearest(highlightedRowRef.current, { block: 'center' });
-    scrolledRef.current = highlightedUserId ?? null;
-  }, [highlightedUserId, highlightedVisible, scrolledRef]);
-
   const filteredUsers = useMemo(() => {
     const sorted = [...users].sort(byName);
     const normalized = query.trim().toLowerCase();
@@ -165,6 +168,38 @@ export default function UserList({
       );
     });
   }, [query, users]);
+
+  const list = useSortedPages({
+    rows: filteredUsers,
+    testId: 'users',
+    // The hash names one user here, and a tab on the organization record.
+    inAddress: false,
+    valueOf: {
+      name: (user) => user.name,
+      email: (user) => user.email,
+      role: (user) => user.role,
+      sites: (user) => user.siteIds?.length ?? EVERY,
+      orgs: (user) => (user.orgAccess === 'all' ? EVERY : user.orgAccess === 'selected' ? (user.orgIds?.length ?? 0) : 0),
+      status: (user) => userStatusLabel(t, user.status),
+      mfa: (user) => (user.mfaStatus ? MFA_ORDER.indexOf(user.mfaStatus) : null),
+      lastLogin: (user) => (user.lastLoginAt ? Date.parse(user.lastLoginAt) : null),
+    },
+  });
+  const linkedRowOnPage = list.pageRows.some((user) => user.id === highlightedUserId);
+
+  // Once per link: the page that holds the row, then the row itself.
+  const { showRow } = list;
+  useEffect(() => {
+    if (!highlightedVisible || scrolledRef.current === highlightedUserId) return;
+    if (!linkedRowOnPage) {
+      showRow((user) => user.id === highlightedUserId);
+      return;
+    }
+    if (!highlightedRowRef.current) return;
+    scrollWithinNearest(highlightedRowRef.current, { block: 'center' });
+    scrolledRef.current = highlightedUserId ?? null;
+    // `showRow` is a new function with every render and reads the rows of this one.
+  }, [highlightedUserId, highlightedVisible, linkedRowOnPage, scrolledRef]);
 
   const showSiteAccess = users.some(user => user.siteIds !== undefined);
   const showOrgAccess = users.some(user => user.orgAccess !== undefined);
@@ -252,7 +287,10 @@ export default function UserList({
             type="search"
             placeholder={t('userList.searchPlaceholder')}
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => {
+              setQuery(event.target.value);
+              list.resetPage();
+            }}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -264,20 +302,20 @@ export default function UserList({
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full border-collapse text-left text-sm">
           <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('common:labels.name')}</th>
-              <th className="px-4 py-3">{t('userList.columns.email')}</th>
-              <th className="px-4 py-3">{t('userList.columns.role')}</th>
-              {showSiteAccess && <th className="px-4 py-3">{t('userList.columns.siteAccess')}</th>}
-              {showOrgAccess && <th className="px-4 py-3">{t('userInviteForm.orgAccess.title')}</th>}
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3">{t('userList.columns.mfaStatus')}</th>
-              <th className="px-4 py-3">{t('userList.columns.lastLogin')}</th>
-              <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
+            <tr className="text-left text-xs text-muted-foreground">
+              <SortableTh {...list.column('name', t('common:labels.name'))} className="px-4" />
+              <SortableTh {...list.column('email', t('userList.columns.email'))} className="px-4" />
+              <SortableTh {...list.column('role', t('userList.columns.role'))} className="px-4" />
+              {showSiteAccess && <SortableTh {...list.column('sites', t('userList.columns.siteAccess'))} className="px-4" />}
+              {showOrgAccess && <SortableTh {...list.column('orgs', t('userInviteForm.orgAccess.title'))} className="px-4" />}
+              <SortableTh {...list.column('status', t('common:labels.status'))} className="px-4" />
+              <SortableTh {...list.column('mfa', t('userList.columns.mfaStatus'))} className="px-4" />
+              <SortableTh {...list.column('lastLogin', t('userList.columns.lastLogin'))} className="px-4" />
+              <th className="sticky right-0 bg-card px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody>
-            {filteredUsers.map(user => {
+            {list.pageRows.map(user => {
               const highlighted = user.id === highlightedUserId;
               return (
               <tr
@@ -332,7 +370,7 @@ export default function UserList({
                   )}
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{user.lastLogin}</td>
-                <td className="px-4 py-3 text-right">
+                <td className="sticky right-0 bg-card px-4 py-3 text-right">
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     {rowActions(user).map(({ key, node }, index, { length }) => (
                       // The separator stays with the action before it when the row wraps.
@@ -356,6 +394,7 @@ export default function UserList({
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
     </div>
   );
 }

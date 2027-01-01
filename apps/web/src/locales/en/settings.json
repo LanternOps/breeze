@@ -2633,6 +2633,7 @@
     "invitePending": "Invite pending ({{count}})",
     "inviteUser": "Invite user",
     "empty": "No portal users yet.",
+    "refreshFailed": "Couldn't refresh the portal users, so this list may be out of date. Nothing can be changed on it until it is refreshed.",
     "columns": {
       "email": "Email",
       "lastLogin": "Last login"
@@ -2998,7 +2999,9 @@
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
     "noFlaggedSessions": "No flagged AI sessions",
     "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
+    "sessionsTruncatedSorted": "The first {{count}} conversations in this order are listed.",
     "loadOlder": "Load older",
+    "loadMore": "Load more",
     "olderLoadFailed": "The older conversations could not be loaded.",
     "sessionStatus": {
       "active": "Active",
@@ -9864,6 +9867,8 @@
     },
     "selectAll": "Select all requests",
     "selectOne": "Select the request from {{email}}",
+    "selectedElsewhere": "Selected on other pages: {{count}}",
+    "failedElsewhere": "Not decided, on other pages: {{people}}",
     "accountExists": "Already has an account — Deny to dismiss",
     "domainUnverified": "Domain no longer verified",
     "domainUnverifiedReason": "Approve is unavailable: invite this person directly if they should have access.",

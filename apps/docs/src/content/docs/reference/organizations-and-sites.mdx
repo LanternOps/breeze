@@ -701,7 +701,7 @@ These endpoints allow partner-scoped users to view and update their own partner 
 
 | Method | Path | Scope | Description |
 |---|---|---|---|
-| `GET` | `/orgs/organizations/:id/contacts` | `organization`, `partner`, `system` | List an organisation's contacts. Supports `siteId` (a site UUID, or the literal `none` for organisation-level contacts only), `role`, `page`, and `limit`. |
+| `GET` | `/orgs/organizations/:id/contacts` | `organization`, `partner`, `system` | List an organisation's contacts. Supports `siteId` (a site UUID, or the literal `none` for organisation-level contacts only), `role`, `page`, `limit`, `sort` (`name`, `email`, or `title`), and `order` (`asc`, the default, or `desc`). Contacts without a value come last in both directions. |
 | `POST` | `/orgs/organizations/:id/contacts` | `organization`, `partner`, `system` | Create a contact. Returns the created record with a `201` status. |
 | `PATCH` | `/orgs/contacts/:contactId` | `organization`, `partner`, `system` | Update a contact. No organisation in the path. An explicit `null` clears a field; an omitted key leaves it alone. |
 | `DELETE` | `/orgs/contacts/:contactId` | `organization`, `partner`, `system` | Delete a contact. Returns `{ success: true }`. |

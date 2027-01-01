@@ -2633,6 +2633,7 @@
     "invitePending": "Invitación pendiente ({{count}})",
     "inviteUser": "Invitar usuario",
     "empty": "Aún no hay usuarios del portal.",
+    "refreshFailed": "No se pudieron actualizar los usuarios del portal, por lo que esta lista puede estar desactualizada. No se puede cambiar nada en ella hasta que se actualice.",
     "columns": {
       "email": "Correo electrónico",
       "lastLogin": "Último inicio de sesión"
@@ -2998,7 +2999,9 @@
     "selectOrgForSessions": "Las sesiones se muestran para una organización a la vez. Las cifras de arriba abarcan todas.",
     "noFlaggedSessions": "No hay sesiones de IA marcadas",
     "sessionsTruncated": "Solo se muestran las {{count}} conversaciones más recientes.",
+    "sessionsTruncatedSorted": "Se muestran las primeras {{count}} conversaciones en este orden.",
     "loadOlder": "Cargar anteriores",
+    "loadMore": "Cargar más",
     "olderLoadFailed": "No se pudieron cargar las conversaciones anteriores.",
     "sessionStatus": {
       "active": "Activa",
@@ -9864,6 +9867,8 @@
     },
     "selectAll": "Seleccionar todas las solicitudes",
     "selectOne": "Seleccionar la solicitud de {{email}}",
+    "selectedElsewhere": "Seleccionadas en otras páginas: {{count}}",
+    "failedElsewhere": "Sin resolver, en otras páginas: {{people}}",
     "accountExists": "Ya tiene una cuenta — Deniegue para descartar",
     "domainUnverified": "Dominio ya no verificado",
     "domainUnverifiedReason": "No se puede aprobar: invite a esta persona directamente si debe tener acceso.",

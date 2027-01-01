@@ -1506,6 +1506,7 @@
     "importCustomers": "Importar clientes",
     "noCustomersFoundInProvider": "No se encontraron clientes en {{provider}}.",
     "selectAll": "Seleccionar todo",
+    "selectedElsewhere": "Seleccionados en otras páginas: {{count}}",
     "email": "Correo electrónico",
     "alreadyImported": "Ya importado",
     "customer": "cliente",

@@ -2633,6 +2633,7 @@
     "invitePending": "Invitation en attente ({{count}})",
     "inviteUser": "Inviter l’utilisateur",
     "empty": "Aucun utilisateur du portail pour l’instant.",
+    "refreshFailed": "Impossible d’actualiser les utilisateurs du portail : cette liste n’est peut-être plus à jour. Rien ne peut y être modifié tant qu’elle n’est pas actualisée.",
     "columns": {
       "email": "E-mail",
       "lastLogin": "Dernière connexion"
@@ -2998,7 +2999,9 @@
     "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
     "noFlaggedSessions": "Aucune session d’IA signalée",
     "sessionsTruncated": "Seules les {{count}} conversations les plus récentes sont affichées.",
+    "sessionsTruncatedSorted": "Les {{count}} premières conversations dans cet ordre sont affichées.",
     "loadOlder": "Charger les plus anciennes",
+    "loadMore": "Charger la suite",
     "olderLoadFailed": "Impossible de charger les conversations plus anciennes.",
     "sessionStatus": {
       "active": "En cours",
@@ -9864,6 +9867,8 @@
     },
     "selectAll": "Sélectionner toutes les demandes",
     "selectOne": "Sélectionner la demande de {{email}}",
+    "selectedElsewhere": "Sélectionnées sur d'autres pages : {{count}}",
+    "failedElsewhere": "Non traitées, sur d'autres pages : {{people}}",
     "accountExists": "Possède déjà un compte — Refusez pour fermer la demande",
     "domainUnverified": "Le domaine n’est plus vérifié",
     "domainUnverifiedReason": "Approbation impossible : invitez directement cette personne si elle doit avoir accès.",
