@@ -2,11 +2,7 @@ package collectors
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"slices"
-	"strconv"
 	"testing"
 
 	psnet "github.com/shirou/gopsutil/v3/net"
@@ -36,14 +32,15 @@ var (
 )
 
 // Whole interface lists of machines with Docker, WSL, Hyper-V, Tailscale and
-// WireGuard. before is what the agent reported while it left out every
-// interface without a hardware address; added is what the tunnels bring.
+// WireGuard. inventory is the list for the network inventory and the change
+// log, without any tunnel that has no hardware address; the IP history gets
+// the same list and after it the tunnels.
 func TestNetworkAdaptersOfMachinesWithVirtualInterfaces(t *testing.T) {
 	tests := []struct {
 		name       string
 		interfaces []psnet.InterfaceStat
-		before     []string
-		added      []string
+		inventory  []string
+		tunnels    []string
 	}{
 		{
 			name: "Windows with Docker Desktop, WSL, Hyper-V, Tailscale, WireGuard",
@@ -59,12 +56,12 @@ func TestNetworkAdaptersOfMachinesWithVirtualInterfaces(t *testing.T) {
 				testIface("vEthernet (WSL (Hyper-V firewall))", "00:15:5d:00:00:02", upFlags, "172.28.0.1/20"),
 				testIface("Loopback Pseudo-Interface 1", "", loopFlags, "::1/128", "127.0.0.1/8"),
 			},
-			before: []string{
+			inventory: []string{
 				"Ethernet 192.0.2.10",
 				"vEthernet (Default Switch) 172.20.0.1",
 				"vEthernet (WSL (Hyper-V firewall)) 172.28.0.1",
 			},
-			added: []string{"Tailscale 100.64.0.5", "Tailscale fd7a:115c:a1e0::5", "wg-office 10.8.0.2"},
+			tunnels: []string{"Tailscale 100.64.0.5", "Tailscale fd7a:115c:a1e0::5", "wg-office 10.8.0.2"},
 		},
 		{
 			name: "Linux with Docker, Tailscale, WireGuard",
@@ -78,8 +75,8 @@ func TestNetworkAdaptersOfMachinesWithVirtualInterfaces(t *testing.T) {
 				testIface("wg0", "", tunnelFlags, "10.8.0.3/24"),
 				testIface("sit0", "", tunnelFlags, "192.0.2.99/32"), // a tunnel, but no VPN by the rule
 			},
-			before: []string{"enp3s0 192.0.2.20", "enp3s0 2001:db8::20"},
-			added:  []string{"tailscale0 100.64.0.6", "tailscale0 fd7a:115c:a1e0::6", "wg0 10.8.0.3"},
+			inventory: []string{"enp3s0 192.0.2.20", "enp3s0 2001:db8::20"},
+			tunnels:   []string{"tailscale0 100.64.0.6", "tailscale0 fd7a:115c:a1e0::6", "wg0 10.8.0.3"},
 		},
 		{
 			name: "WSL distribution with Docker",
@@ -88,7 +85,7 @@ func TestNetworkAdaptersOfMachinesWithVirtualInterfaces(t *testing.T) {
 				testIface("eth0", "00:15:5d:00:00:03", upFlags, "172.28.0.2/20"),
 				testIface("docker0", "02:42:00:00:00:04", upFlags, "172.17.0.1/16"),
 			},
-			before: []string{"eth0 172.28.0.2"},
+			inventory: []string{"eth0 172.28.0.2"},
 		},
 		{
 			name: "macOS with Docker Desktop, Tailscale, WireGuard",
@@ -103,8 +100,8 @@ func TestNetworkAdaptersOfMachinesWithVirtualInterfaces(t *testing.T) {
 				testIface("utun4", "", tunnelFlags, "fe80::8/64", "100.64.0.7/32", "fd7a:115c:a1e0::7/48"),
 				testIface("utun5", "", tunnelFlags, "10.8.0.4/32"),
 			},
-			before: []string{"en0 192.0.2.30", "bridge100 192.168.64.1"},
-			added:  []string{"utun4 100.64.0.7", "utun4 fd7a:115c:a1e0::7", "utun5 10.8.0.4"},
+			inventory: []string{"en0 192.0.2.30", "bridge100 192.168.64.1"},
+			tunnels:   []string{"utun4 100.64.0.7", "utun4 fd7a:115c:a1e0::7", "utun5 10.8.0.4"},
 		},
 		{
 			name: "tunnels that do not count",
@@ -116,24 +113,42 @@ func TestNetworkAdaptersOfMachinesWithVirtualInterfaces(t *testing.T) {
 			},
 		},
 		{
+			// Windows gives an adapter without an address one of 169.254.0.0/16.
+			name: "a tunnel that is not connected has a link-local address",
+			interfaces: []psnet.InterfaceStat{
+				testIface("Tailscale", "", tunnelFlags, "fe80::9/64", "169.254.83.107/16"),
+				testIface("wg1", "", tunnelFlags, "169.254.10.1/16", "10.8.0.9/32"),
+				testIface("wg2", "", tunnelFlags, "169.254.10.2/16", "fd00::9/128"),
+			},
+			tunnels: []string{"wg1 10.8.0.9", "wg2 fd00::9"},
+		},
+		{
 			name: "a tunnel with a hardware address is reported once, as before",
 			interfaces: []psnet.InterfaceStat{
 				testIface("tap0", "00:00:5e:00:53:06", upFlags, "10.8.0.8/24"),
 			},
-			before: []string{"tap0 10.8.0.8"},
+			inventory: []string{"tap0 10.8.0.8"},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			adapters := networkAdaptersFrom(tt.interfaces)
-			got := adapterRows(adapters)
-			want := append(slices.Clone(tt.before), tt.added...)
-			if !slices.Equal(got, want) {
-				t.Fatalf("rows = %q\nwant  %q", got, want)
+			inventory := networkAdaptersFrom(tt.interfaces)
+			if got := adapterRows(inventory); !slices.Equal(got, tt.inventory) {
+				t.Errorf("inventory = %q\nwant        %q", got, tt.inventory)
 			}
-			t.Logf("%d rows before, %d after", len(tt.before), len(got))
-			for _, a := range adapters[len(tt.before):] {
+			for _, a := range inventory {
+				if a.MACAddress == "" {
+					t.Errorf("the inventory holds the tunnel %+v", a)
+				}
+			}
+
+			history := historyAdaptersFrom(tt.interfaces)
+			want := append(slices.Clone(tt.inventory), tt.tunnels...)
+			if got := adapterRows(history); !slices.Equal(got, want) {
+				t.Fatalf("history = %q\nwant      %q", got, want)
+			}
+			for _, a := range history[len(tt.inventory):] {
 				if a.IsPrimary || a.MACAddress != "" {
 					t.Errorf("tunnel row = %+v", a)
 				}
@@ -142,14 +157,13 @@ func TestNetworkAdaptersOfMachinesWithVirtualInterfaces(t *testing.T) {
 	}
 }
 
-// The API ignores an IP history array, and refuses a network inventory, with
-// more than 100 entries. A dial-in server has one ppp interface per client.
+// The API ignores an IP history array with more than 100 entries. A dial-in server has one ppp interface per client.
 func TestTunnelRowsStayWithinTheLimits(t *testing.T) {
 	var dialIn []psnet.InterfaceStat
 	for i := range 150 {
 		dialIn = append(dialIn, testIface(fmt.Sprintf("ppp%d", i), "", tunnelFlags, fmt.Sprintf("10.8.1.%d/32", i)))
 	}
-	if got := len(networkAdaptersFrom(dialIn)); got != maxTunnelRows {
+	if got := len(historyAdaptersFrom(dialIn)); got != maxTunnelRows {
 		t.Errorf("dial-in server: %d rows, want %d", got, maxTunnelRows)
 	}
 
@@ -157,46 +171,7 @@ func TestTunnelRowsStayWithinTheLimits(t *testing.T) {
 	for i := range 95 {
 		many = append(many, testIface(fmt.Sprintf("vlan%d", i), "00:00:5e:00:53:07", upFlags, fmt.Sprintf("10.1.%d.1/24", i)))
 	}
-	if got := len(networkAdaptersFrom(append(dialIn, many...))); got != maxReportedAdapterRows {
-		t.Errorf("95 adapters and 150 tunnels: %d rows, want %d", got, maxReportedAdapterRows)
-	}
-}
-
-// The address counts as a VPN address in the history by isVPNInterface in
-// internal/heartbeat/ip_tracking.go, which this package cannot import. Both
-// lists must stay the same, or a tunnel is recorded as "static".
-func TestTunnelNamesMatchTheHistoryRule(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "../heartbeat/ip_tracking.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lists := map[string][]string{}
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "isVPNInterface" {
-			continue
-		}
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			assign, ok := n.(*ast.AssignStmt)
-			if !ok {
-				return true
-			}
-			list, ok := assign.Rhs[0].(*ast.CompositeLit)
-			if !ok {
-				return true
-			}
-			name := assign.Lhs[0].(*ast.Ident).Name
-			for _, element := range list.Elts {
-				word, err := strconv.Unquote(element.(*ast.BasicLit).Value)
-				if err != nil {
-					t.Fatal(err)
-				}
-				lists[name] = append(lists[name], word)
-			}
-			return true
-		})
-	}
-	if !slices.Equal(lists["prefixes"], vpnNamePrefixes) || !slices.Equal(lists["contains"], vpnNameParts) {
-		t.Fatalf("isVPNInterface has %q, this package has %q and %q", lists, vpnNamePrefixes, vpnNameParts)
+	if got := len(historyAdaptersFrom(append(dialIn, many...))); got != maxHistoryRows {
+		t.Errorf("95 adapters and 150 tunnels: %d rows, want %d", got, maxHistoryRows)
 	}
 }

@@ -125,7 +125,8 @@ func windowsOSVolume(systemDrive, mountPoint string) *bool {
 	return &matches
 }
 
-// CollectNetworkAdapters collects information about network interfaces
+// CollectNetworkAdapters collects information about network interfaces.
+// It leaves out VPN tunnels without a MAC address; CollectHistoryAdapters has them.
 func (c *InventoryCollector) CollectNetworkAdapters() ([]NetworkAdapterInfo, error) {
 	interfaces, err := psnet.Interfaces()
 	if err != nil {
@@ -134,23 +135,27 @@ func (c *InventoryCollector) CollectNetworkAdapters() ([]NetworkAdapterInfo, err
 	return networkAdaptersFrom(interfaces), nil
 }
 
+// isSkippedInterface reports whether the name is that of a loopback or container interface.
+func isSkippedInterface(name string) bool {
+	return name == "lo" || name == "lo0" ||
+		strings.HasPrefix(name, "veth") ||
+		strings.HasPrefix(name, "docker") ||
+		strings.HasPrefix(name, "br-")
+}
+
 // networkAdaptersFrom selects the adapters to report, one entry for the IPv4
-// and one for the IPv6 address of each. VPN tunnels come after the adapters.
+// and one for the IPv6 address of each.
 func networkAdaptersFrom(interfaces []psnet.InterfaceStat) []NetworkAdapterInfo {
-	var adapters, tunnels []NetworkAdapterInfo
+	var adapters []NetworkAdapterInfo
 
 	for _, iface := range interfaces {
 		// Skip loopback and virtual interfaces
-		if iface.Name == "lo" || iface.Name == "lo0" ||
-			strings.HasPrefix(iface.Name, "veth") ||
-			strings.HasPrefix(iface.Name, "docker") ||
-			strings.HasPrefix(iface.Name, "br-") {
+		if isSkippedInterface(iface.Name) {
 			continue
 		}
 
-		// Without a MAC address only a VPN tunnel counts
+		// Skip interfaces without MAC address (virtual interfaces)
 		if iface.HardwareAddr == "" {
-			tunnels = append(tunnels, tunnelRows(iface)...)
 			continue
 		}
 
@@ -191,7 +196,7 @@ func networkAdaptersFrom(interfaces []psnet.InterfaceStat) []NetworkAdapterInfo 
 		}
 	}
 
-	return appendTunnelRows(adapters, tunnels)
+	return adapters
 }
 
 // isPrimaryInterface checks if an interface is likely the primary network interface
