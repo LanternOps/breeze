@@ -1,7 +1,7 @@
 # Handoff: wave 1b-5, back to waiting, and which answer counts
 
 PR number and URL: none, as the brief asks. Title and text are under "Pull request text".
-Branch: `feature/15447-deployment-policy-windows/wave-15455`, tip `4cbf312181`, on top of `…/wave-15452` (`8c991a87c6`).
+Branch: `feature/15447-deployment-policy-windows/wave-15455`, tip `d9fd023ddd` (round 2, see the end), on top of `…/waves-1b-and-1c` (`d1c192b2c1`). Where a section differs from "Round 2", round 2 is newer.
 
 ## Read first
 
@@ -53,7 +53,7 @@ It does not compare the command's attempt with the row; it has no payload. Calle
 
 ## For the next waves
 
-- **1b-3 (`…/wave-15451`) is not in this branch.** A trial merge had no conflict. Merge it before or together with this one: until then a move and a decommission take commands before rows, and the success that closes command 2 takes the row first, so the two can deadlock.
+- **1b-3 and 1c are in this branch since round 2.**
 - **1b-6:**
   - If a return fails, its savepoint undoes the return only. What stays is a closed command and a row that is pending and not waiting. The sweep must take it.
   - `errorCode` is not stored in the command's `result`. The sweep cannot tell a stored `window_passed` from a failure.
@@ -160,32 +160,33 @@ For deployments in each device's own maintenance window (`policy_window`). Nothi
 - **An old command cannot reach a newer attempt.** A timeout, a refusal or a cancel changes a row only if the row names that command, is at its attempt and does not wait.
 - **Which answer counts.** A success of this attempt or an earlier one completes the row: the software is on the device. A failure counts only for the current attempt. When an earlier attempt succeeds, the next command is closed if it is queued. If it was handed over, its delivery ends, so a failed send is not tried again.
 - **`window_passed`.** A new error code of the agent for "the window was over before I began". It sends the device back to waiting. No agent sends it yet.
-- **A cancel after a send was tried.** The command is closed as a server timeout, so a late success still counts. The row reads as cancelled.
+- **A cancel after a send was tried.** The command is closed as a server timeout, so a late success still counts. The row reads as cancelled, says that the device may have the install all the same, and keeps the reason of a refusal.
 - **A new install of the agent.** A waiting device stays. A queued install waits again. One that the old agent had, or may have had, fails with its own text.
 - **No automation action is settled** for these rows. No automation creates such a deployment.
 
-Every path locks the row before the command.
+Every path locks the row before the command. The lock finds the row whatever the case of the id that an agent sends. The end of the 35 days is decided with a time read after that lock.
 
 ## Changed tests and other files
 
-Three integration files used a `policy_window` row to pin the outcome of before:
+Four integration files used a `policy_window` row to pin the outcome of before:
 
 - `softwareInstallLockOrderWaiting`: a success after a timeout or after "Mark as failed" completes the row.
 - `softwareInstallLockOrder`: an install that nobody took waits again.
 - `softwareInstallDeadline`: the fixture is a row of another schedule; its assertions are unchanged.
+- `softwareDeploymentDeviceExit`: after a new install of the agent a queued install waits again, and one that the old agent had fails.
 
 The compiler or a repository test asks for the entry in `fileBrowserHelpers.ts` with its test, the new argument in `softwareDeploymentResult.test.ts`, and one line in `.github/scripts/integration-suites.txt`.
 
 ## Evidence
 
-- New integration file, real Postgres, both transports: 101 passed. Each named pair of paths runs in both arrivals
-- 103 more integration files about the reaper, the cancel, the claim, the answers and the agent boundary on the final code: 2642 passed, 1 skipped. 24 further neighbours passed before the last commit
-- Unit suites of the changed files and their neighbours, 46 files: 1193 passed
+- On the final code, real Postgres: 20 integration files, 680 tests passed. Among them the new file (115 tests), the lock order, the deadline, the device paths and the partial fan-out
+- A late success of an earlier attempt beside a move, a decommission, a deletion and a new install of the agent: both arrivals, both transports, no deadlock
+- Before the last changes: 127 more integration files about the reaper, the cancel, the claim, the answers and the agent boundary passed
+- Unit suites of the changed files and their neighbours, 84 files: 2307 passed
 - All contract tests, 292 files: 9652 passed, 3 skipped
-- `go test ./internal/wire/...`, golangci-lint, eslint on the changed files and `integration-suites.test.mjs` (26): passed
-- API typecheck: the source half, and the 7 changed test files as a program of their own, passed
-- `pnpm pre-pr`: 60 of 62 passed. The tests half of the API typecheck ran out of memory; golangci-lint missed a system header and passed once it was there
-- Red before the change: 52 tests of the new file, and the two for a send that fails after an earlier success
+- `go test ./internal/wire/...` and golangci-lint before the last changes, which touch no Go code; eslint on the changed files and `integration-suites.test.mjs` (26): passed
+- API typecheck: the source half, and 139 test files with all that import a changed module, passed
+- Red before the change: 52 tests of the new file, two for a send that fails after an earlier success, and 14 for the last changes
 
 ## Not verified
 
@@ -196,3 +197,65 @@ The compiler or a repository test asks for the entry in `fileBrowserHelpers.ts` 
 
 https://claude.ai/code/session_01PmtbuvBxNJyCJbjfBvkdyw
 ```
+
+## Round 2
+
+New tip: `d9fd023ddd`, one commit on `d1c192b2c1` (your joined branch, taken by fast-forward). Still no pull request. The pull request text above is up to date.
+
+**Names and signatures.** Every exported name is still there. Three things changed:
+
+- `endInstallsOfOldAgent`: its `commands` also need `payload` (point 2). Its only caller is the handler of a new install.
+- `lockPolicyWindowRowsOfDevice`: same signature and same answer, but it now locks **every** pending row of the device, also those of other schedules (point 5).
+- `returnRowToWaiting`: same signature. `now` must be read after the row lock is held (point 4).
+
+New and optional: `cancelledAfterSending(why?)`, a second argument of `cancelledMessage`, and `sentOnce` on a cancelled command that is passed on to its records.
+
+**The joined branch was red before this round.** 11 of the 71 tests in 1b-3's `softwareDeploymentDeviceExit` failed: they said that a new install of the agent cancels the install, and task 8 of this wave changed that. The file now states §2.8: a queued install waits again, one that the old agent had fails. A cancel of the deployment that comes after it ends that wait.
+
+### The points
+
+| Point | What I did | Seen red |
+|---|---|---|
+| 1. The command's own id | The lock functions no longer depend on the case, and answer under the id exactly as it was given. This covers every caller | 5: a success of an earlier attempt and a `window_passed`, each on REST and on the websocket, and the lock function itself |
+| 2. The attempt at a new install of the agent | `endInstallsOfOldAgent` compares it. At another attempt the row stays as it is; its command is closed all the same | 3: queued, handed over, sent once |
+| 3. What a cancel says | "Cancelled after it was sent to the device once. The device may have it all the same.", in `cancelDeviceCommands` and in the claim. A refusal keeps its reason in the middle of it. Other schedules keep their text. The loose assertion now compares the whole text | 4: the three cancel paths and the refusal with its reason |
+| 4. The time of the decision | The handler of a new install and `propagateTimedOutDeviceCommand` read the time after the lock. The answer already did. The comment names the clock: the one of this process | 2: a new install, and an end that the caller timed earlier. `window_passed` on both transports was green from the start |
+| 5. Pairs that need 1b-3 | 16 tests: move, decommission, deletion and new install, each in both arrivals and on both transports. The handler locks the rows once | None for a deadlock: no pair had one. See below for the two that failed at first |
+
+**The ends of point 5:**
+
+| First | Row | Command 1 | Command 2 |
+|---|---|---|---|
+| The success, then any path but the deletion | completed | completed | cancelled, `earlier_attempt_succeeded` |
+| The decommission | completed by the success | completed | cancelled by the decommission |
+| The new install of the agent | waits for its third attempt | stays failed: the old agent is not listened to any more | cancelled by the new install |
+| The move | cancelled by the move | stays failed | cancelled by the move |
+| The deletion, in either order | gone | gone | gone |
+
+**The move first is the one to know.** I had expected "completed", so these two tests failed at first. An answer that was on its way while the move committed is not taken. The end is clear and nothing is installed twice, but the row reads as cancelled although the software is on the device. When the device sends the answer after the move, the row is completed; the test checks that too. I changed the expectation, not the code.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The files you named: `softwareDeploymentWaiting`, `softwareInstallDeadline`, `softwareInstallLockOrder`, `softwareInstallLockOrderWaiting`, and the four of 1b-3 and 1c (`softwareDeploymentDeviceExit`, `softwareDeploymentFanOutBaseline`, `softwareDeploymentPartialFanOut`, `commandQueueUndoneAudit`) | 8 of 8 files passed, 448 tests |
+| 12 more integration files about the boundary, the claim, late answers and the re-attach | 12 of 12 files passed, 232 tests |
+| Unit suites beside the files changed in this round | 37 of 37 files passed, 705 tests |
+| Unit suites beside the files of 1b-3 and 1c, and the two answer routes | 47 of 47 files passed, 1602 tests |
+| All contract tests | 292 of 292 files passed: 9652 tests, 3 skipped |
+| `integration-suites.test.mjs` | 26 passed |
+| eslint on the changed files | passed |
+| API typecheck, source half | passed |
+| API typecheck, tests half | did not finish, ended for lack of memory in two tries |
+| API typecheck, 139 test files as a program of their own, with every one that imports a changed module | passed |
+
+### Did not run
+
+- The tests half of the API typecheck as a whole, and `pnpm pre-pr`, which contains it.
+- The other integration files: this round ran 20 of 2463. The rest of the API unit suite and the web suite. All left to the CI.
+- No browser check, and no new review, as you asked.
+
+### Decisions for the owner
+
+1. **A move, a decommission or a deletion of an install that was sent once** still writes "Cancelled before the device received it" on the row where the row stays. You named the two cancel paths, and the plan says that these paths close as today. Recommended: a small follow-up that passes `sentOnce` there too.
+2. **An answer that a move overtakes** is lost unless the device sends it again. Recommended: accept it.
