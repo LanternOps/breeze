@@ -2409,6 +2409,7 @@
         "cards": {
           "policies": "Politikalar",
           "deployments": "Dağıtımlar",
+          "activeDeployments": "Etkin dağıtımlar",
           "failedCount": "{{count}} başarısız oldu",
           "patches": "Yamalar",
           "alerts": "Uyarılar",

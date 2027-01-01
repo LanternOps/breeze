@@ -2409,6 +2409,7 @@
         "cards": {
           "policies": "Políticas",
           "deployments": "Implantações",
+          "activeDeployments": "Implantações ativas",
           "failedCount": "{{count}} com falha",
           "patches": "Correções",
           "alerts": "Alertas",

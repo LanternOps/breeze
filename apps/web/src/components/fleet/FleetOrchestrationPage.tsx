@@ -387,7 +387,7 @@ export default function FleetOrchestrationPage() {
             href={POLICIES_HREF}
           />
           <StatChip
-            title={t('longTail.fleet.FleetOrchestrationPage.cards.deployments')}
+            title={t('longTail.fleet.FleetOrchestrationPage.cards.activeDeployments')}
             testId="deployments"
             icon={Rocket}
             value={s.deployments.active}

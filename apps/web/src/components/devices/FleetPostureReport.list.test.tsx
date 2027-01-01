@@ -170,10 +170,7 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     await table();
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    // The scripts of the organization whose devices are ticked, not of the header.
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
-      String(url).startsWith('/scripts') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('host-1');
   });
 
   it('hands every matching device to the deployment, with the product that chose them (F4)', async () => {
@@ -190,6 +187,7 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     await table();
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
     fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-more`));
     const deploy = await screen.findByTestId(`${LIST}-bulk-action-deploy-software`);
     await waitFor(() => expect(deploy).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(deploy);

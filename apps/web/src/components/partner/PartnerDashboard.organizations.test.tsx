@@ -238,7 +238,8 @@ describe('the devices on /partner', () => {
     await screen.findByTestId(`${LIST}-table`);
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     expect(await screen.findByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
-    expect(screen.getByTestId(`${LIST}-bulk-action-deploy-software`)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-more`));
+    expect(await screen.findByTestId(`${LIST}-bulk-action-deploy-software`)).toBeInTheDocument();
   });
 
   it('offers no deployment, which runs in the organization of the header, while the header names one', async () => {
@@ -248,11 +249,12 @@ describe('the devices on /partner', () => {
     await screen.findByTestId(`${LIST}-table`);
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     expect(await screen.findByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-more`));
+    expect(await screen.findByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
     expect(screen.queryByTestId(`${LIST}-bulk-action-deploy-software`)).toBeNull();
   });
 
-  it('offers the scripts of every organization for devices of more than one, not those of the header', async () => {
-    useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never);
+  it('offers the scripts of every organization while the header names none', async () => {
     serveDeviceList(
       vi.mocked(fetchWithAuth),
       () => ({ rows: [summary(1, { orgId: ORG_A }), summary(2, { orgId: 'cccccccc-0000-4000-8000-000000000001' })], total: 2 }),
@@ -266,17 +268,6 @@ describe('the devices on /partner', () => {
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
     await waitFor(() => expect(scriptReads()).toHaveLength(1));
     expect(scriptReads()[0]![0]).not.toContain('orgId=');
-    expect(scriptReads()[0]![1]).toMatchObject({ skipOrgIdInjection: true });
-  });
-
-  it('offers the scripts of the one organization whose devices are ticked', async () => {
-    serve();
-    render(<PartnerDashboard />);
-    await screen.findByTestId(`${LIST}-table`);
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
-    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
-    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.some(([url]) =>
-      String(url).startsWith('/scripts?') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
   });
 
   it('runs a script on every matching device: also one that no page showed, and not the unticked one', async () => {

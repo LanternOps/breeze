@@ -23,6 +23,7 @@ import {
 import { useFindingsList } from './useFindingsList';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
 import ReadFailed from '../shared/ReadFailed';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
@@ -387,6 +388,7 @@ function FindingRow({ finding, onSelect, box }: {
 }) {
   const { t } = useTranslation('common');
   const SeverityIcon = SEVERITY_ICONS[finding.severity] ?? Info;
+  const contentId = `finding-${finding.id}-content`;
 
   return (
     <div className={cn('flex items-start', box?.ticked && 'bg-primary/5')}>
@@ -404,46 +406,49 @@ function FindingRow({ finding, onSelect, box }: {
           className="ml-4 mt-4.5 h-4 w-4 shrink-0 disabled:opacity-50 max-sm:h-5 max-sm:w-5"
         />
       )}
-      <button
-        type="button"
-        onClick={() => onSelect(finding)}
-        data-focus-first=""
-        data-testid={`finding-row-${finding.id}`}
-        className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left transition-colors hover:bg-muted/50"
-      >
-        <SeverityIcon
-          className={cn('mt-0.5 h-5 w-5 shrink-0', SEVERITY_ICON_CLASSES[finding.severity])}
-          aria-label={t(/* i18n-dynamic */ SEVERITY_LABEL_KEYS[finding.severity])}
+      <div className="relative min-w-0 flex-1">
+        {/* Under what the row says, which is its name: the organization is a link, and none stands inside a button. */}
+        <button
+          type="button"
+          onClick={() => onSelect(finding)}
+          aria-labelledby={contentId}
+          data-focus-first=""
+          data-testid={`finding-row-${finding.id}`}
+          className="absolute inset-0 transition-colors hover:bg-muted/50"
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-medium">{finding.title}</span>
-            <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-              {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
-            </span>
-            {finding.orgName && (
-              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
-                {finding.orgName}
+        <div id={contentId} className="pointer-events-none relative flex items-start gap-3 p-4">
+          <SeverityIcon
+            className={cn('mt-0.5 h-5 w-5 shrink-0', SEVERITY_ICON_CLASSES[finding.severity])}
+            aria-label={t(/* i18n-dynamic */ SEVERITY_LABEL_KEYS[finding.severity])}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-sm font-medium">{finding.title}</span>
+              <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+                {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
               </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {finding.orgName && (
+                <EntityLink kind="org" id={finding.orgId} name={finding.orgName} tone="muted" className="pointer-events-auto" />
+              )}
+              <span>
+                {t('longTail.fleet.FindingsFeed.deviceCount', { count: finding.deviceCount })}
+              </span>
+              <span>{formatRelativeTime(new Date(finding.lastSeenAt))}</span>
+            </div>
+          </div>
+          <span
+            className={cn(
+              'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
+              STATUS_CHIP_CLASSES[finding.status]
             )}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span>
-              {t('longTail.fleet.FindingsFeed.deviceCount', { count: finding.deviceCount })}
-            </span>
-            <span>{formatRelativeTime(new Date(finding.lastSeenAt))}</span>
-          </div>
+          >
+            {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
+          </span>
+          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" aria-hidden="true" />
         </div>
-        <span
-          className={cn(
-            'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
-            STATUS_CHIP_CLASSES[finding.status]
-          )}
-        >
-          {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
-        </span>
-        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" />
-      </button>
+      </div>
     </div>
   );
 }
