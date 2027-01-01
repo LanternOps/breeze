@@ -416,6 +416,7 @@ describe('PartnerServicePrincipalsPage', () => {
       fireEvent.change(screen.getByText('partnerServicePrincipals.name').querySelector('input')!, {
         target: { value: 'Weavestream sync' },
       });
+      expect(leavingAsks()).toBe(true);
       fireEvent.click(screen.getByTestId('save-principal'));
 
       await waitFor(() => expect(patchBody()).toEqual({ name: 'Weavestream sync' }));

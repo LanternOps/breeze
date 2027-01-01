@@ -258,7 +258,7 @@ export default function UsersPage() {
     !forbidden && modalMode === 'edit' &&
     selectedUser !== null &&
     ((editRoleId !== null && editRoleId !== currentRoleId) || orgAccessChanged(selectedUser));
-  const { requestClose, discardDialog } = useDiscardGuard({
+  const { requestClose, discardDialog, release } = useDiscardGuard({
     dirty: editDirty,
     busy: submitting,
     onClose: handleCloseModal,
@@ -366,8 +366,9 @@ export default function UsersPage() {
         });
       }
 
+      release();
+      await fetchUsers(true);
       handleCloseModal();
-      void fetchUsers(true);
     } catch (err) {
       // The page `error` banner renders behind this z-50 modal (#3531), so the
       // failure is toasted by runAction and the edit modal stays open.

@@ -440,7 +440,7 @@ export default function LlmProviderCatalog() {
     setVerifyApiKey('');
     setVerifyResult(null);
   };
-  const verifyGuard = useDiscardGuard({ dirty: verifyApiKey !== '', busy: verifyRunning, onClose: closeVerifyForm });
+  const verifyGuard = useDiscardGuard({ dirty: verifyApiKey !== '' && !requiresPlatformAdmin, busy: verifyRunning, onClose: closeVerifyForm });
 
   const handleRunVerification = async () => {
     if (!verifyTarget || !verifyApiKey.trim() || verifyRunning) return;

@@ -98,11 +98,13 @@ export function useMayStartIdentityRecipe(): boolean {
 function useFormClose({ onClose, onUnsaved }: StartRecipeFormProps, dirty: boolean, busy: boolean) {
   const report = useRef(onUnsaved);
   report.current = onUnsaved;
-  useEffect(() => { report.current?.({ dirty, busy }); }, [dirty, busy]);
+  const started = useRef(false);
+  if (!dirty) started.current = false;
+  useEffect(() => { report.current?.({ dirty: dirty && !started.current, busy }); }, [dirty, busy]);
   useEffect(() => () => report.current?.(NOTHING_UNSAVED), []);
   const guard = useDiscardGuard({ dirty: dirty && !onUnsaved, busy: busy && !onUnsaved, onClose: () => onClose?.() });
   // Whoever asks for the form, it or the window around it, has nothing to ask about a task that was started.
-  return { ...guard, release: () => { guard.release(); flushSync(() => report.current?.(NOTHING_UNSAVED)); } };
+  return { ...guard, release: () => { started.current = true; guard.release(); flushSync(() => report.current?.(NOTHING_UNSAVED)); } };
 }
 
 export interface StartRecipeFormProps {

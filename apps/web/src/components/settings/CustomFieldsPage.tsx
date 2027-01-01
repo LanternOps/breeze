@@ -27,7 +27,6 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
-import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { useDiscardGuard } from './useDiscardGuard';
 
 interface CustomField extends Omit<CustomFieldDefinition, 'createdAt' | 'updatedAt'> {
@@ -209,8 +208,7 @@ export default function CustomFieldsPage() {
   const formOpen = modalMode === 'create' || modalMode === 'edit';
   useEffect(() => { setOpenedForm(formOpen ? latestForm.current : null); }, [formOpen]);
   const formDirty = formOpen && openedForm !== null && formState !== openedForm;
-  useUnsavedGuard(formDirty, t('partnerSettingsPage.unsavedConfirm'));
-  const { requestClose, discardDialog } = useDiscardGuard({
+  const { requestClose, discardDialog, release } = useDiscardGuard({
     dirty: formDirty,
     busy: submitting,
     onClose: handleCloseModal,
@@ -396,8 +394,9 @@ export default function CustomFieldsPage() {
           : t('customFieldsPage.toasts.created'),
       });
 
-      handleCloseModal();
+      release();
       await fetchFields();
+      handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {

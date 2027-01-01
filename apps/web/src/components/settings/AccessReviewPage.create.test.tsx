@@ -82,6 +82,10 @@ describe('creating an access review', () => {
     answers['GET /access-reviews'] = () => new Promise<Response>((done) => { list = () => done(json({ data: [REVIEW] })); }) as unknown as Response;
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith({ type: 'success', message: 'Access review created' }));
     expect(leavingAsks()).toBe(false);
+    // The page takes the next review meanwhile.
+    fireEvent.click(screen.getByRole('button', { name: 'New Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Review Name')).toBeNull();
     await act(async () => list());
   });
 

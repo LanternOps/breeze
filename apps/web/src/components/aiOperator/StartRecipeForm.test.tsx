@@ -472,6 +472,9 @@ describe('StartRecipeDialog', () => {
     fireEvent.click(screen.getByTestId('start-recipe-submit'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
     expect(asked).toEqual([false]);
+    // A full load of the next page begins later, when the form takes presses again.
+    await waitFor(() => expect(screen.getByTestId('start-recipe-submit')).toBeEnabled());
+    expect(leavingAsks()).toBe(false);
   });
 });
 
