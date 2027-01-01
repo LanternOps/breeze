@@ -13,6 +13,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
 import { formatMoney } from '../billing/shared/format';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 interface PartRow {
   id: string;
@@ -300,6 +301,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     const part = pendingDelete;
     if (!part || readOnly) return;
     setDeletingId(part.id);
+    let answered = true;
     const outcome = watchOutcome(messageText());
     try {
       await runAction({
@@ -310,22 +312,30 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
         parseSuccess: requireApiAnswer,
         suppressErrorToast: outcome.suppressErrorToast,
       });
+      // The question and the part go at once; the list is read behind them.
+      setParts((shown) => shown.filter((p) => p.id !== part.id));
       broadcastBillingChanged();
     } catch (err) {
       if (outcome.saidNotKnown()) broadcastBillingChanged();
-      else handleActionError(err, t('ticketPartsCard.toast.deleteFailedSentence'));
+      else {
+        handleActionError(err, t('ticketPartsCard.toast.deleteFailedSentence'));
+        // Refused: the question stays, unless there is no such part any more.
+        answered = err instanceof ActionError && err.status === 404;
+      }
     }
     // By id: a question about a part of the next ticket stays open.
     setDeletingId((cur) => (cur === part.id ? null : cur));
-    setPendingDelete((cur) => (cur?.id === part.id ? null : cur));
+    if (answered) setPendingDelete((cur) => (cur?.id === part.id ? null : cur));
     // Read again also after a refusal: the part may be invoiced or gone.
     await refresh();
   };
 
+  const notePressed = useDialogReturnFocus(pendingDelete !== null, pendingDelete !== null);
+
   if (orgScope) return null;
 
   return (
-    <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-parts-card">
+    <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-parts-card" onClickCapture={notePressed}>
       {!embedded && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketPartsCard.title')}</p>}
 
       {!partsLoaded && !loadFailed && (

@@ -134,7 +134,8 @@ const TAB_BY_KEY = Object.fromEntries(ALL_TABS.map(t => [t.key, t])) as Record<T
 function getTabFromHash(): TabKey | null {
   if (typeof window === 'undefined') return null;
   const hash = window.location.hash.replace('#', '');
-  const key = hash.split('/')[0] ?? '';
+  // Behind the tab stand a selection (`/<id>`) and the state of a list on it (`&<key>=…`).
+  const key = hash.split(/[/&]/)[0] ?? '';
   // 'contracts' has no nav entry (see TAB_GROUPS above) so it's absent from
   // TAB_BY_KEY, but an old `#contracts` link must still resolve to the
   // redirect effect rather than silently falling through to the default tab.

@@ -107,7 +107,7 @@ export interface RecordHeaderSpec<T> {
   /** What a technician copies: hostname, ticket number, slug. `testId` is on the value. */
   identity?: Array<{ label: string; value: string; mono?: boolean; testId?: string }>;
   /** Left out for an object with no lifecycle, and when it has nothing to say. */
-  status?: { label: string; role: StatusPillRole; testId?: string };
+  status?: { label: string; role: StatusPillRole; testId?: string; className?: string; title?: string };
   /** Whose record this is. Without `orgName` the name comes from the organization store. */
   scope: { orgId: string | null; orgName?: string; siteId?: string; siteName?: string; partnerWide?: boolean; line?: RecordScopeLine };
   /** Chips under the title. */
@@ -132,6 +132,11 @@ export interface RecordTab<T> extends OverflowTab {
    * they leave the hash with it. A hosted list's keys need no mention, they carry its prefix.
    */
   hashKeys?: readonly string[];
+  /**
+   * Its panel is there as long as the tab is, hidden while another one is open: for
+   * an editor whose typed text, and whose saves under way, a switch must not end.
+   */
+  keepMounted?: boolean;
   render(record: T, ctx: RecordContext<T>): ReactNode;
 }
 
@@ -205,6 +210,11 @@ export interface RecordPageBase<T> {
   contentClassName?: string;
   /** Added around the breadcrumbs and the header. */
   headerClassName?: string;
+  /**
+   * For a long document: header and tabs stay in view while it scrolls, drawn
+   * without the card to stay low, and another tab starts at its top.
+   */
+  pinned?: boolean;
   testId: string;
 }
 

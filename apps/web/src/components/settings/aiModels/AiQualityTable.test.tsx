@@ -55,4 +55,21 @@ describe('AiQualityTable', () => {
     expect(screen.getByTestId('ai-quality-refused-batch-minimal').textContent).toMatch(/30%.*3 refused/);
     expect(screen.getByTestId('ai-quality-refused-batch-unrecorded').textContent).toBe('0%');
   });
+  it('says a rate with nothing to divide by does not apply, and keeps 0%', async () => {
+    const m = {
+      invocations: 0, costCents: 0, refusals: 0, refusalRate: 0, refusedToolBatches: 0, refusedToolBatchRate: 0,
+      failovers: 0, failoverRate: null, conversations: 0, costPerConversationCents: null, sessions: 0, flagged: 0, autoFlagged: 0,
+      flagRate: null, switchedAway: 0, continued: 0, leftRate: null, resolvedSessions: 0, medianTurnsToResolution: null,
+      agentRuns: 0, agentRunsCompleted: 0, agentCompletionRate: null,
+    };
+    fetchWithAuth.mockResolvedValue(jsonRes({
+      groupBy: 'surface', from: '2026-10-01', to: '2026-10-17', orgId: null,
+      rows: [{ ...m, key: 'chat', label: null, connectionName: null }], totals: { ...m, flagRate: 0 }, sources: { failovers: true, continuations: true },
+    }));
+    render(<AiQualityTable groupBy="surface" orgId={null} from="" to="" onRange={vi.fn()} />);
+    const cells = [...(await screen.findByTestId('ai-quality-row-chat')).querySelectorAll('td')].slice(1).map((c) => c.textContent);
+    const no = '—Not applicable';
+    expect(cells).toEqual(['0', no, '0%', '0%', no, no, no, no, no]);
+    expect(screen.getByTestId('ai-quality-flag-total').textContent).toBe('0%');
+  });
 });

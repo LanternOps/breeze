@@ -87,7 +87,10 @@ export interface KeepRemovingResult {
     configPolicyName: string | null;
     deviceCount: number;
   }[];
-  /** Keep removing: the list could not be linked to the organization's default configuration policy, as Approve and Deny answer. */
+  /**
+   * Sent by servers before the approve-and-deny change only (#15430): the list could not be linked to the organization's
+   * default configuration policy. Now nothing is saved then, and the request is refused.
+   */
   defaultConfigPolicyLink?: { linked: boolean; error?: string };
 }
 

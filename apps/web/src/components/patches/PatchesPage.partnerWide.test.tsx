@@ -39,6 +39,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 import PatchesPage from './PatchesPage';
+import { deleteItem, editButton } from './ringListTestKit';
 import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -132,15 +133,16 @@ describe('PatchesPage without full organization access (canManagePartnerWide: fa
   it('keeps the Update Rings list readable but disables new, edit and delete with the reason', async () => {
     window.history.replaceState({}, '', '/#rings');
     render(<PatchesPage />);
-    expect(await screen.findByText('Pilot')).toBeInTheDocument();
+    const edit = await editButton('ring-1');
+    expect(edit).toHaveAccessibleName('Edit Pilot');
+    const del = await deleteItem('ring-1');
 
     const newRing = screen.getByTestId('patch-new-ring');
-    const edit = screen.getByRole('button', { name: /Edit Pilot/i });
-    const del = screen.getByRole('button', { name: /Delete Pilot/i });
-    for (const control of [newRing, edit, del]) {
-      expect(control).toBeDisabled();
-      expect(control).toHaveAttribute('title', RINGS_HINT);
-    }
+    expect(newRing).toBeDisabled();
+    expect(newRing).toHaveAttribute('title', RINGS_HINT);
+    for (const control of [edit, del]) expect(control).toHaveAttribute('aria-disabled', 'true');
+    expect(edit).toHaveAccessibleDescription(RINGS_HINT);
+    expect(del).toHaveTextContent(RINGS_HINT);
     expect(screen.getByTestId('rings-partner-wide-notice')).toHaveTextContent(RINGS_HINT);
 
     fireEvent.click(newRing);
@@ -178,13 +180,12 @@ describe.each([
   it('keeps the ring controls enabled', async () => {
     window.history.replaceState({}, '', '/#rings');
     render(<PatchesPage />);
-    expect(await screen.findByText('Pilot')).toBeInTheDocument();
+    expect(await editButton('ring-1')).not.toHaveAttribute('aria-disabled');
 
     expect(screen.queryByTestId('rings-partner-wide-notice')).toBeNull();
     expect(screen.getByTestId('patch-new-ring')).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Edit Pilot/i })).toBeEnabled();
-    const del = screen.getByRole('button', { name: /Delete Pilot/i });
-    expect(del).toBeEnabled();
+    const del = await deleteItem('ring-1');
+    expect(del).not.toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(del);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/linked-policies'));
   });

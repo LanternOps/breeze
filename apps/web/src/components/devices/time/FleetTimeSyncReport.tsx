@@ -344,17 +344,16 @@ export default function FleetTimeSyncReport() {
     <div className="space-y-4" data-testid="fleet-time-sync">
       <PageHeader title={t('timeFleet.title')} description={t('timeFleet.subtitle')} />
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex h-10 items-center rounded-md border bg-background px-3">
-          <SearchBox
-            key={switches}
-            value={state.q}
-            // In place: each pause while typing would add a Back step.
-            onChange={(q) => change({ q, page: 1 }, { inPlace: true })}
-            scope={t('timeFleet.searchPlaceholder')}
-            maxLength={SEARCH_MAX_LENGTH}
-            testId="time-search"
-          />
-        </div>
+        <SearchBox
+          key={switches}
+          value={state.q}
+          // In place: each pause while typing would add a Back step.
+          onChange={(q) => change({ q, page: 1 }, { inPlace: true })}
+          scope={t('timeFleet.searchPlaceholder')}
+          maxLength={SEARCH_MAX_LENGTH}
+          testId="time-search"
+          framed
+        />
         <label className="text-sm">
           {t('timeFleet.view')}
           <select
