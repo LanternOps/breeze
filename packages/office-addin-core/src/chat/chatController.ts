@@ -293,6 +293,8 @@ export class ChatController {
   private epoch = 0;
   /** Events may have been missed: read the history once the answer is complete. */
   private missed = false;
+  /** The chat whose answer is over and whose history is being read for it (see endTurnAfterGap). */
+  private endingChat: number | null = null;
   /** Questions marked "Not sent" that may have arrived (only the confirmation was lost). */
   private maybeSent = new Set<number>();
   /** Why the history could not be read the last time. */
@@ -826,6 +828,12 @@ export class ChatController {
       return;
     }
     const chat = this.chat;
+    if (this.endingChat === chat) {
+      // Breeze sends an error and then the end for one failed answer. The read under way serves both.
+      this.update(patch);
+      return;
+    }
+    this.endingChat = chat;
     const rest = this.state.streamingText;
     this.epoch += 1;
     this.stopLooking();
@@ -833,6 +841,7 @@ export class ChatController {
     this.closeCards(patch.banner?.text);
     await this.resync();
     if (chat !== this.chat) return;
+    this.endingChat = null;
     // The history came, but not with the answer: the rest is better than nothing.
     const last = this.state.thread.filter((m) => m.kind !== 'tool').at(-1);
     if (rest && !this.state.streamingText && last?.kind === 'user') {

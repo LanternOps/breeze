@@ -243,6 +243,28 @@ describe('a connection lost in the middle of an answer', () => {
     expect(controller.getState()).toMatchObject({ busy: false, waiting: null, streamingText: '' });
   });
 
+  it.each([
+    ['the error first', ['session_error', 'turn_complete']],
+    ['the end first', ['turn_complete', 'session_error']],
+  ])('error and end of one failed answer after a gap read the history once, and the whole answer stands there: %s', async (_name, order) => {
+    const late = deferred<ReturnType<typeof historyOf>>();
+    const getSession = vi.fn(async () => historyOf([question()], { running: true }));
+    const { controller, streams } = setup({ api: { getSession } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    controller.handleEvent({ type: 'message_delta', text: 'second half' });
+    getSession.mockClear();
+    getSession.mockImplementation(() => late.promise);
+    for (const type of order)
+      controller.handleEvent(type === 'session_error' ? { type, message: 'The assistant stopped.' } : { type: 'turn_complete', usage: null });
+    expect(controller.getState().busy).toBe(true);
+    late.resolve(historyOf([question(), answer('First half, second half')], { running: false }));
+    await flush();
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'First half, second half']);
+    expect(controller.getState()).toMatchObject({ busy: false, streamingText: '', banner: { kind: 'error', text: 'The assistant stopped.' } });
+  });
+
   it('the sign-in was lost, the same person is back, the answer still runs: its card and Send stay as they are', async () => {
     const getSession = vi.fn(async () => historyOf([question()], { running: true }));
     const { controller, streams, execute } = setup({ api: { getSession } });
