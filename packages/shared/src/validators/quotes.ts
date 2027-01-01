@@ -482,9 +482,12 @@ export const declineQuoteOnBehalfSchema = z.object({
   reason: z.string().trim().max(5000).optional(),
 });
 
+/** What the quote list takes as `status`: a stored status, or `awaiting`, the quotes behind the "Out for signature" figure. */
+export const QUOTE_LIST_STATUSES = [...quoteStatusSchema.options, 'awaiting'] as const;
+
 export const listQuotesQuerySchema = z.object({
   orgId: z.string().guid().optional(),
-  status: quoteStatusSchema.optional(),
+  status: z.enum(QUOTE_LIST_STATUSES).optional(),
   ...billingListSearchFields,
   sort: z.enum(['total', 'created']).optional(),
   from: isoDate.optional(),

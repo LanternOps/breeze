@@ -247,6 +247,20 @@ describe('autopay mounted in the production Hono application',()=>{
     expect((await app.request(`/api/v1/orgs/${f.org.id}/autopay`,{headers:f.headers})).status).toBe(200);
     expect((await app.request(`/api/v1/orgs/${f.otherOrg.id}/autopay`,{headers:f.headers})).status).toBe(404);
   });
+  it('GET list holds only the organization in view, and refuses one of another partner',async()=>{
+    const f=await fixture();
+    const sibling=await createOrganization({partnerId:f.partner.id});
+    const read=async(query:string)=>{
+      const res=await app.request(`/api/v1/billing/autopay${query}`,{headers:f.headers});
+      return {status:res.status,body:await res.json() as {data?:{orgId:string}[];notRequestedCount?:number;code?:string}};
+    };
+    expect((await read('')).body.data!.map(row=>row.orgId).sort()).toEqual([f.org.id,sibling.id].sort());
+    const one=await read(`?orgId=${sibling.id}`);
+    expect(one.body.data!.map(row=>row.orgId)).toEqual([sibling.id]);
+    expect(one.body.notRequestedCount).toBe(1);
+    const foreign=await read(`?orgId=${f.otherOrg.id}`);
+    expect({status:foreign.status,code:foreign.body.code}).toEqual({status:403,code:'ORG_DENIED'});
+  });
   it.each(['all','selected'] as const)('%s read authority returns only permitted clients and safe projections',async access=>{
     const f=await fixture();
     const sibling=await createOrganization({partnerId:f.partner.id});
