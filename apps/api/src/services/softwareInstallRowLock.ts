@@ -9,6 +9,7 @@
  * stays in the old one.
  */
 import { asc, inArray, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { db } from '../db';
 import { deploymentResults, deviceCommands } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
@@ -130,6 +131,14 @@ export async function lockInstallRowsWhere(
     // Postgres sorts first, then locks row by row in this order.
     .orderBy(asc(deploymentResults.id))
     .for('update', opts.skipLocked ? { skipLocked: true } : {});
+}
+
+/**
+ * `column` is one of these ids. One parameter, however many there are: a
+ * statement takes at most 65,535.
+ */
+export function isOneOf(column: AnyPgColumn, ids: readonly string[]): SQL {
+  return sql`${column} IN (SELECT wanted.id::uuid FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) AS wanted(id))`;
 }
 
 const pairKey = (deploymentId: string, deviceId: string): string => `${deploymentId}:${deviceId}`;

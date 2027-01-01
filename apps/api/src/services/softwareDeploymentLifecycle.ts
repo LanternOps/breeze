@@ -37,7 +37,7 @@ import type { PendingInstallDeliveries, SoftwareOpResult } from './softwareDeplo
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 import { isPolicyWindowScheduleType } from './softwareDeploymentScheduleTypes';
 import { closedAfterSending, wasSentOnce } from './softwareDeploymentWaiting';
-import { lockInstallRowsWhere, type InstallRow } from './softwareInstallRowLock';
+import { isOneOf, lockInstallRowsWhere, type InstallRow } from './softwareInstallRowLock';
 import { tightenLockTimeout } from '../db/lockTimeout';
 import { pgErrorCode } from '../utils/pgErrors';
 
@@ -463,6 +463,8 @@ class DeviceBusy extends Error {
     super('device busy');
   }
 }
+const deploymentNotFound = (): ActionRefused =>
+  new ActionRefused({ status: 404, body: { error: 'Deployment not found' } });
 const deviceBeingChanged = (): ActionRefused =>
   new ActionRefused({ status: 409, body: { error: 'A device of this deployment is being changed. Try again in a moment.' } });
 
@@ -490,16 +492,19 @@ async function withPolicyWindowLocks(
   const wanted = and(
     eq(deploymentResults.deploymentId, deploymentId),
     eq(deploymentResults.status, rows.status),
-    rows.deviceIds && inArray(deploymentResults.deviceId, rows.deviceIds),
+    rows.deviceIds && isOneOf(deploymentResults.deviceId, rows.deviceIds),
   );
   try {
     for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
       try {
         return await withDbTransaction(async () => {
-          // Read again with each attempt: a device can have gone to another site meanwhile.
           const deployment = await loadScopedSoftwareDeployment({ permissions, orgId, deploymentId, lock: true });
-          if (!deployment) throw new ActionRefused({ status: 404, body: { error: 'Deployment not found' } });
-          return action(deployment, await lockDevicesOfRows(wanted, permissions));
+          if (!deployment) throw deploymentNotFound();
+          const lockedDevices = await lockDevicesOfRows(wanted);
+          // That read saw the sites from before it waited for the deployment. Asked
+          // once more with a new statement: now no locked device can change its site.
+          if (permissions?.allowedSiteIds && !await loadScopedSoftwareDeployment({ permissions, orgId, deploymentId })) throw deploymentNotFound();
+          return action(deployment, lockedDevices);
         });
       } catch (err) {
         if (!(err instanceof DeviceBusy)) throw err;
@@ -519,11 +524,11 @@ interface LockedDevice {
   status: string;
 }
 
-/** The devices of these rows that the caller may work on, locked without waiting. Throws {@link DeviceBusy} when one is held. */
-async function lockDevicesOfRows(rows: SQL | undefined, permissions: UserPermissions | undefined): Promise<LockedDevice[]> {
+/** The devices of these rows, locked without waiting. Throws {@link DeviceBusy} when one is held. */
+async function lockDevicesOfRows(rows: SQL | undefined): Promise<LockedDevice[]> {
   const ofRows = inArray(devices.id, db.select({ id: deploymentResults.deviceId }).from(deploymentResults).where(rows));
   const locked = await db
-    .select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, status: devices.status })
+    .select({ id: devices.id, orgId: devices.orgId, status: devices.status })
     .from(devices)
     .where(ofRows)
     .orderBy(asc(devices.id))
@@ -533,8 +538,7 @@ async function lockDevicesOfRows(rows: SQL | undefined, permissions: UserPermiss
   const all = await db.select({ id: devices.id }).from(devices).where(ofRows);
   const busy = all.find(({ id }) => !lockedIds.has(id));
   if (busy) throw new DeviceBusy(busy.id);
-  // Site is an app-layer concept only: row security does not defend it.
-  return permissions?.allowedSiteIds ? locked.filter(({ siteId }) => canAccessSite(permissions, siteId)) : locked;
+  return locked;
 }
 
 /** Waits until nobody else holds the device, for a bounded time, and keeps nothing. */
@@ -563,6 +567,42 @@ function wasAnswered(command: { status: string; result: unknown }): boolean {
 }
 
 /**
+ * The commands that these rows name, locked by id. The rows are locked before.
+ * Waits for a claim that holds one, and then sees it as handed over.
+ */
+async function lockCommandsOfRows(rows: readonly InstallRow[]) {
+  return db
+    .select({ id: deviceCommands.id, status: deviceCommands.status, executedAt: deviceCommands.executedAt, result: deviceCommands.result })
+    .from(deviceCommands)
+    .where(isOneOf(deviceCommands.id, rows.flatMap(({ deviceCommandId }) => deviceCommandId ?? [])))
+    .orderBy(asc(deviceCommands.id))
+    .for('update');
+}
+
+/**
+ * Closes those of these locked commands that could still be handed over. One
+ * that was sent once ends as a server timeout, which still accepts a late
+ * answer. Returns how many it closed.
+ */
+async function closeQueuedCommands(
+  commands: Awaited<ReturnType<typeof lockCommandsOfRows>>,
+  end: { neverSent: Record<string, unknown>; sentOnce: Record<string, unknown> },
+  now: Date,
+): Promise<number> {
+  const queued = commands.filter(({ status }) => status === 'pending');
+  const close = async (sent: boolean, set: { status: 'cancelled' | 'failed'; result: Record<string, unknown> }) => (await db
+    .update(deviceCommands)
+    .set({ ...set, completedAt: now, ...terminalPayloadErasureSet() })
+    .where(and(
+      isOneOf(deviceCommands.id, queued.filter(({ result }) => wasSentOnce(result) === sent).map(({ id }) => id)),
+      eq(deviceCommands.status, 'pending'),
+    ))
+    .returning({ id: deviceCommands.id })).length;
+  return await close(false, { status: 'cancelled', result: { status: 'cancelled', ...end.neverSent } })
+    + await close(true, closedAfterSending(end.sentOnce));
+}
+
+/**
  * Cancel (§2.6 of the spec). Decided for each row under the locks:
  * - it waits: cancelled;
  * - its command is queued, or ended without ever being handed over: row and
@@ -580,16 +620,9 @@ function cancelPolicyWindowDeployment(params: Parameters<typeof cancelSoftwareDe
     const rows = await lockInstallRowsWhere(db, and(
       eq(deploymentResults.deploymentId, id),
       eq(deploymentResults.status, 'pending'),
-      inArray(deploymentResults.deviceId, lockedDevices.map((device) => device.id)),
+      isOneOf(deploymentResults.deviceId, lockedDevices.map((device) => device.id)),
     ));
-    const commandIds = rows.flatMap(({ deviceCommandId }) => deviceCommandId ?? []);
-    // Waits for a claim that holds one, and then sees it as handed over.
-    const commands = new Map((await db
-      .select({ id: deviceCommands.id, status: deviceCommands.status, executedAt: deviceCommands.executedAt, result: deviceCommands.result })
-      .from(deviceCommands)
-      .where(inArray(deviceCommands.id, commandIds))
-      .orderBy(asc(deviceCommands.id))
-      .for('update')).map((command) => [command.id, command]));
+    const commands = new Map((await lockCommandsOfRows(rows)).map((command) => [command.id, command]));
 
     const waiting: string[] = [];
     const queued: string[] = [];
@@ -606,33 +639,22 @@ function cancelPolicyWindowDeployment(params: Parameters<typeof cancelSoftwareDe
     const cancelRows = async (ids: string[]) => (await db
       .update(deploymentResults)
       .set({ status: 'cancelled', completedAt: now, windowNextCheckAt: null })
-      .where(and(inArray(deploymentResults.id, ids), eq(deploymentResults.status, 'pending')))
+      .where(and(isOneOf(deploymentResults.id, ids), eq(deploymentResults.status, 'pending')))
       .returning({ id: deploymentResults.id })).length;
     const cancelledWaiting = await cancelRows(waiting);
     const cancelledQueued = await cancelRows(queued);
     const alreadyHandedOver = (await db
       .update(deploymentResults)
       .set({ cancelRequestedAt: sql`clock_timestamp()` })
-      .where(and(inArray(deploymentResults.id, handedOver), isNull(deploymentResults.cancelRequestedAt)))
+      .where(and(isOneOf(deploymentResults.id, handedOver), isNull(deploymentResults.cancelRequestedAt)))
       .returning({ id: deploymentResults.id })).length;
 
     // Every command that could still be handed over, also an old one of a waiting row.
-    const open = [...commands.values()].filter(({ status }) => status === 'pending');
     const cancelledBy = auth.user?.id ?? 'software-deployment-cancel';
-    const closeCommands = async (ids: string[], end: { status: 'cancelled' | 'failed'; result: Record<string, unknown> }) => (await db
-      .update(deviceCommands)
-      .set({ ...end, completedAt: now, ...terminalPayloadErasureSet() })
-      .where(and(inArray(deviceCommands.id, ids), eq(deviceCommands.status, 'pending')))
-      .returning({ id: deviceCommands.id })).length;
-    const cancelledQueuedCommands =
-      await closeCommands(open.filter(({ result }) => !wasSentOnce(result)).map((command) => command.id), {
-        status: 'cancelled',
-        result: { status: 'cancelled', error: 'Deployment cancelled before delivery', cancelledBy },
-      })
-      + await closeCommands(
-        open.filter(({ result }) => wasSentOnce(result)).map((command) => command.id),
-        closedAfterSending({ reason: 'cancelled_after_sending', cancelledBy }),
-      );
+    const cancelledQueuedCommands = await closeQueuedCommands([...commands.values()], {
+      neverSent: { error: 'Deployment cancelled before delivery', cancelledBy },
+      sentOnce: { reason: 'cancelled_after_sending', cancelledBy },
+    }, now);
 
     const counted = { cancelledQueuedCommands, cancelledWaiting, cancelledQueued, alreadyHandedOver };
     audit({
@@ -658,7 +680,8 @@ function cancelPolicyWindowDeployment(params: Parameters<typeof cancelSoftwareDe
  * Retry (§2.7 of the spec). The failed devices wait for a window again, with a
  * new end of the wait and the next attempt number. It queues nothing: the
  * scheduler starts them, and asks {@link earliestSafeStart} first. For that the
- * link to the last command stays until the next start replaces it.
+ * link to the last command stays until the next start replaces it. A command that
+ * is still queued is closed: it must not start while the device waits.
  *
  * A device that was decommissioned or is in another organization is left out:
  * nothing can start on it. The lock on the device holds off a decommission and a
@@ -671,12 +694,16 @@ function retryPolicyWindowDeployment(params: Parameters<typeof retrySoftwareDepl
   const deviceIds = [...new Set((params.payload.deviceIds ?? []).map((deviceId) => deviceId.toLowerCase()))];
   const named = deviceIds.length > 0 ? { deviceIds } : {};
   return withPolicyWindowLocks(params, { status: 'failed', ...named }, async (deployment, lockedDevices) => {
-    const startable = lockedDevices.filter((device) => device.orgId === orgId && device.status !== 'decommissioned');
+    const startable = lockedDevices.filter((device) => device.orgId === deployment.orgId && device.status !== 'decommissioned');
     const rows = await lockInstallRowsWhere(db, and(
       eq(deploymentResults.deploymentId, id),
       eq(deploymentResults.status, 'failed'),
-      inArray(deploymentResults.deviceId, startable.map((device) => device.id)),
+      isOneOf(deploymentResults.deviceId, startable.map((device) => device.id)),
     ));
+    await closeQueuedCommands(await lockCommandsOfRows(rows), {
+      neverSent: { reason: 'attempt_ended', error: 'Its attempt was over when a person retried the install. It was never sent to the device.' },
+      sentOnce: { reason: 'attempt_ended' },
+    }, new Date());
     const retried = await db
       .update(deploymentResults)
       .set({
@@ -693,7 +720,7 @@ function retryPolicyWindowDeployment(params: Parameters<typeof retrySoftwareDepl
         output: null,
         errorMessage: null,
       })
-      .where(and(inArray(deploymentResults.id, rows.map((row) => row.id)), eq(deploymentResults.status, 'failed')))
+      .where(and(isOneOf(deploymentResults.id, rows.map((row) => row.id)), eq(deploymentResults.status, 'failed')))
       .returning({ deviceId: deploymentResults.deviceId });
 
     const retriedSet = new Set(retried.map((row) => row.deviceId));

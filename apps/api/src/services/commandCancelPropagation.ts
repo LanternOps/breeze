@@ -1,4 +1,4 @@
-import { and, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans, securityThreats } from '../db/schema';
 import { failSensitiveDataScanWithoutResult } from './sensitiveDataScanClose';
@@ -191,6 +191,8 @@ export async function cancelDeviceCommands(params: {
     .select({ id: deviceCommands.id, type: deviceCommands.type, payload: deviceCommands.payload, result: deviceCommands.result })
     .from(deviceCommands)
     .where(params.where)
+    // Several commands by id, like every other path that takes more than one.
+    .orderBy(asc(deviceCommands.id))
     .for('update');
   // An install queued since the first read: its command is held now, so its row
   // is taken without waiting. A busy one keeps its command.

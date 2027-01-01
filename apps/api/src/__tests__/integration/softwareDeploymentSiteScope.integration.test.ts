@@ -167,6 +167,23 @@ describe('cancel and retry of a policy window deployment by a person limited to 
   });
 
   for (const action of ['cancel', 'retry'] as const) {
+    for (const which of ['it would change', 'that has finished'] as const) {
+      runDb(`a device ${which} goes to another site while the ${action} waits for the deployment: 404, and nothing is changed`, async () => {
+        const { first } = await seedWindowOrganizations();
+        const state = action === 'cancel' ? 'waiting' : 'failed';
+        const { deploymentId, rows } = await createPolicyWindowDeployment({ org: first, rows: [which === 'it would change' ? state : 'completed', state] });
+        const before = await rowsOf(deploymentId);
+        const held = await holdOpen(() => db.select().from(softwareDeployments).where(eq(softwareDeployments.id, deploymentId)).for('update'));
+        const { cancel, retry } = person(first, first.siteIds[0]);
+        const [running] = await startUntilItWaits(() => (action === 'cancel' ? cancel(deploymentId) : retry(deploymentId)));
+        // The action has read the sites already, and the device goes only now.
+        await getTestDb().update(devices).set({ siteId: first.siteIds[1] }).where(eq(devices.id, rows[0]!.deviceId));
+        await held.release();
+        expect(await running).toEqual({ status: 404, body: { error: 'Deployment not found' } });
+        expect(await rowsOf(deploymentId)).toEqual(before);
+      });
+    }
+
     runDb(`a device that goes to another site while the ${action} waits: 404, and its row is left alone`, async () => {
       const { first } = await seedWindowOrganizations();
       const state = action === 'cancel' ? 'waiting' : 'failed';

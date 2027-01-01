@@ -13,7 +13,9 @@
  *     src/__tests__/integration/softwareDeploymentCancelRetry.integration.test.ts
  */
 import './setup';
+import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stops = vi.hoisted(() => ({
@@ -537,6 +539,73 @@ describe('retry of a policy window deployment', () => {
     expect(((await retry(id, [])).body.retriedDeviceIds as string[]).sort()).toEqual([rows[0]!.deviceId, rows[2]!.deviceId].sort());
   });
 
+  /** A failed row whose command is still queued. Nothing makes one on purpose. */
+  async function failedWithQueuedCommand(state: 'queued' | 'sent_once'): Promise<Install> {
+    const install = await installOf(state);
+    await setRow(install.resultId, { status: 'failed', completedAt: new Date() });
+    return install;
+  }
+
+  runDb('a command that is still queued is closed, so it never starts while the device waits', async () => {
+    const install = await failedWithQueuedCommand('queued');
+    expect((await retry(install.deploymentId)).body.retriedDeviceIds).toEqual([install.deviceId]);
+    expect(await command(install.commandId)).toMatchObject({
+      status: 'cancelled', executedAt: null, completedAt: expect.any(Date), result: { status: 'cancelled', reason: 'attempt_ended' },
+    });
+    expect(await result(install.resultId)).toMatchObject({ status: 'pending', retryCount: 1, windowNextCheckAt: expect.any(Date), deviceCommandId: install.commandId });
+    await neverAgain(install);
+  });
+
+  runDb('a queued command that was sent once is closed as a server timeout, and a late success completes the row', async () => {
+    const install = await failedWithQueuedCommand('sent_once');
+    await retry(install.deploymentId);
+    expect(await command(install.commandId)).toMatchObject({ status: 'failed', result: { status: 'timeout', timedOutBy: 'server', reason: 'attempt_ended' } });
+    await neverAgain(install);
+    await answer(install, SUCCESS);
+    expect((await result(install.resultId)).status).toBe('completed');
+  });
+
+  runDb('a command that is with the device or has ended stays as it is', async () => {
+    const { id, rows } = await deploy('handed_over', 'failed');
+    await setRow(rows[0]!.resultId, { status: 'failed', completedAt: new Date() });
+    const before = await Promise.all(rows.map(({ commandId }) => command(commandId!)));
+    expect((await retry(id)).body.retriedDeviceIds).toHaveLength(2);
+    expect(await Promise.all(rows.map(({ commandId }) => command(commandId!)))).toEqual(before);
+  });
+
+  runDb('it waits for the row and holds no command', async () => {
+    for (const held of [0, 1]) {
+      const { id, rows } = await deploy('queued', 'queued');
+      for (const { resultId } of rows) await setRow(resultId, { status: 'failed', completedAt: new Date() });
+      await expectRowLockedBeforeCommand({ resultId: rows[held]!.resultId, commandIds: rows.map(({ commandId }) => commandId!) }, () => retry(id));
+    }
+  });
+
+  runDb('a claim of the queued command first: it is with the device and stays', async () => {
+    const install = await failedWithQueuedCommand('queued');
+    const [claim, retried] = await oneAfterTheOther(() => claimPendingCommandForDelivery(install.commandId), () => retry(install.deploymentId));
+    expect(claim.status).toBe('claimed');
+    expect(retried.body.retriedDeviceIds).toEqual([install.deviceId]);
+    expect(await command(install.commandId)).toMatchObject({ status: 'sent', executedAt: expect.any(Date) });
+  });
+
+  runDb('the retry first: no claim hands the queued command over', async () => {
+    const install = await failedWithQueuedCommand('queued');
+    const one = await holdOpen(() => retryHere(install.deploymentId));
+    expect(await endsWithoutWaiting(() => push(install.commandId))).toMatchObject({ status: 'not_claimable' });
+    expect(await endsWithoutWaiting(() => heartbeat(install.deviceId))).toEqual([]);
+    await one.release();
+    await neverAgain(install);
+  });
+
+  runDb('the organization is compared as the database writes it', async () => {
+    const { id, rows } = await deploy('failed');
+    const retried = await inOrg(() => retrySoftwareDeployment({
+      ...call(id), orgId: first.orgId.toUpperCase(), payload: {}, createdBy: actorId, deliveries: [],
+    }));
+    expect(retried.body).toEqual({ retriedDeviceIds: [rows[0]!.deviceId], skippedDeviceIds: [] });
+  });
+
   runDb('an id in capitals or named twice counts once', async () => {
     const { id, rows } = await deploy('failed', 'waiting');
     const [failed, waiting] = rows.map(({ deviceId }) => deviceId) as [string, string];
@@ -562,6 +631,39 @@ describe('retry of a policy window deployment', () => {
     );
     expect(both.body).toEqual({ retriedDeviceIds: [rows[2]!.deviceId], skippedDeviceIds: [rows[0]!.deviceId, rows[1]!.deviceId] });
     expect(await snapshot(rows.slice(0, 2))).toEqual(before);
+  });
+});
+
+// ── Many devices ────────────────────────────────────────────────────────────
+
+describe('a deployment with many devices', () => {
+  /** The most parameters that one statement of `action` has. */
+  async function mostParameters(action: () => Promise<unknown>): Promise<number> {
+    const build = vi.spyOn(PgDialect.prototype, 'sqlToQuery');
+    await action();
+    const most = Math.max(...build.mock.results.map(({ value }) => (value as { params: unknown[] }).params.length));
+    build.mockRestore();
+    return most;
+  }
+
+  for (const name of ['cancel', 'retry'] as const) {
+    runDb(`${name}: no statement grows with the number of devices`, async () => {
+      const states = name === 'cancel' ? ['waiting', 'queued', 'sent_once', 'handed_over'] as const : ['failed', 'failed'] as const;
+      const most = [];
+      for (const times of [1, 15]) {
+        const { id, rows } = await deploy(...Array.from({ length: times }, () => states).flat());
+        most.push(await mostParameters(() => (name === 'cancel' ? cancel(id) : retry(id, rows.map(({ deviceId }) => deviceId)))));
+      }
+      expect(most[1]).toBe(most[0]);
+    });
+  }
+
+  runDb('a retry that names more devices than a statement has parameters', async () => {
+    const { id, rows } = await deploy('failed');
+    const others = Array.from({ length: 66_000 }, () => randomUUID());
+    const { body } = await retry(id, [...others, rows[0]!.deviceId]);
+    expect(body.retriedDeviceIds).toEqual([rows[0]!.deviceId]);
+    expect(body.skippedDeviceIds).toHaveLength(others.length);
   });
 });
 
