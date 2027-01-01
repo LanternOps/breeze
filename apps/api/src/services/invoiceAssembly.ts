@@ -44,6 +44,8 @@ export interface MissingRateSpec {
   /** Hours, 2dp (the numeric(10,2) quantity schema). */
   quantity: string;
   currencyCode: string | null;
+  /** An approved entry is changed only by a person who may change every entry. */
+  isApproved: boolean;
   /** `YYYY-MM-DD`, the day the timesheet lists the entry under: the UTC day of
    *  `started_at`, as `getTimesheet` buckets it. Not the partner-local work
    *  date, so a link built from it opens the week that holds the entry. */
@@ -181,6 +183,7 @@ export function partitionTimeEntries(rows: TimeEntryRow[], headerCurrency: strin
       missingRate.push({
         sourceType: 'time_entry', sourceId: r.id, ticketId: r.ticketId,
         description: entryDescription(r), quantity: entryHours(r), currencyCode: r.currencyCode ?? null,
+        isApproved: r.isApproved,
         ...(r.startedAt ? { day: r.startedAt.toISOString().slice(0, 10) } : {}),
         ...(r.userId ? { technicianId: r.userId } : {})
       });

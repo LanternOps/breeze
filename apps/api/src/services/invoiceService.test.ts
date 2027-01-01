@@ -1940,7 +1940,7 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
   });
   const empty = () => ({ included: [], blockedByCurrency: {}, missingRate: [], heldForHourBlock: { count: 0, hours: 0 } });
   const gap = (sourceId: string, quantity = '1.50') => ({
-    sourceType: 'time_entry' as const, sourceId, ticketId: 'tk1', description: 'Work', quantity, currencyCode: 'USD'
+    sourceType: 'time_entry' as const, sourceId, ticketId: 'tk1', description: 'Work', quantity, currencyCode: 'USD', isApproved: false
   });
   const draftRow = (currencyCode = 'USD') => ({
     id: 'inv1', partnerId: 'p1', orgId: 'org1', siteId: null, status: 'draft', currencyCode,
@@ -2139,7 +2139,7 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
     expect(err).toBeInstanceOf(InvoiceServiceError);
     expect(err).toMatchObject({
       code: 'ALL_MISSING_RATE', status: 409,
-      details: { missingRate: [{ timeEntryId: 'te-norate', ticketId: 'tk1', description: 'Work', hours: '1.50' }] }
+      details: { missingRate: [{ timeEntryId: 'te-norate', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: false }] }
     });
     expect(err.message).toContain('no hourly rate in USD');
     const insertMock = (db as unknown as { insert: Mock }).insert;
@@ -2150,11 +2150,11 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
 
   it('(h2) a rate-less entry answers its day and technician when they are known, and nothing else', () => {
     expect(svc.summarizeMissingRate([
-      { ...gap('te-known'), day: '2026-06-03', technicianId: 'u-tech' },
+      { ...gap('te-known'), isApproved: true, day: '2026-06-03', technicianId: 'u-tech' },
       gap('te-unknown')
     ])).toEqual([
-      { timeEntryId: 'te-known', ticketId: 'tk1', description: 'Work', hours: '1.50', day: '2026-06-03', technicianId: 'u-tech' },
-      { timeEntryId: 'te-unknown', ticketId: 'tk1', description: 'Work', hours: '1.50' }
+      { timeEntryId: 'te-known', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: true, day: '2026-06-03', technicianId: 'u-tech' },
+      { timeEntryId: 'te-unknown', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: false }
     ]);
     expect(svc.summarizeMissingRate([gap('te-unknown')])[0]).not.toHaveProperty('day');
   });
@@ -2169,7 +2169,7 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
     });
     (gatherOrgParts as Mock).mockResolvedValue(empty());
     const out = await svc.assembleDraftFromOrg({ orgId: 'org1', from: '2026-06-01', to: '2026-06-30' }, actor);
-    expect(out.missingRate).toEqual([{ timeEntryId: 'te-norate', ticketId: 'tk1', description: 'Work', hours: '0.25' }]);
+    expect(out.missingRate).toEqual([{ timeEntryId: 'te-norate', ticketId: 'tk1', description: 'Work', hours: '0.25', isApproved: false }]);
     expect(out.blockedByCurrency).toEqual([]);
     const valuesMock = (db as unknown as { values: Mock }).values;
     const lines = valuesMock.mock.calls[1]![0] as Array<{ sourceId: string }>;
@@ -2189,7 +2189,7 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
       code: 'ALL_BLOCKED_BY_CURRENCY', status: 409,
       details: {
         blockedByCurrency: [{ currencyCode: 'EUR', count: 1, amount: '100.00' }],
-        missingRate: [{ timeEntryId: 'te-norate', ticketId: 'tk1', description: 'Work', hours: '1.50' }]
+        missingRate: [{ timeEntryId: 'te-norate', ticketId: 'tk1', description: 'Work', hours: '1.50', isApproved: false }]
       }
     });
   });

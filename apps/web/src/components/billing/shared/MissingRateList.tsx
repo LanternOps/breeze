@@ -19,7 +19,7 @@ function timesheetHref({ day, technicianId, timeEntryId }: MissingRateEntry): st
  * Whose rate this person may set, by the rules of `PATCH /time-entries/:id`: it
  * is not open to an organization's own users, billing terms need their own
  * right, and the entry of a colleague needs an administrator. So does an approved
- * entry, but the answer does not say whether an entry is approved.
+ * entry; an older API does not say whether an entry is approved.
  */
 function useMaySetRate(): (entry: MissingRateEntry) => boolean {
   const { can } = usePermissions();
@@ -29,7 +29,7 @@ function useMaySetRate(): (entry: MissingRateEntry) => boolean {
   const mayPrice = can('time_entries', 'write') && can('time_entries', 'manage_billing')
     && !(claims.status === 'resolved' && claims.claims.scope === 'organization');
   const mayEditAll = isPlatformAdmin || can('*', '*');
-  return ({ technicianId }) => mayPrice && (mayEditAll || !technicianId || technicianId === myId);
+  return ({ technicianId, isApproved }) => mayPrice && (mayEditAll || (!isApproved && (!technicianId || technicianId === myId)));
 }
 
 /** Billable time entries that an invoice left out because they have no hourly rate, each with the way to set one. */

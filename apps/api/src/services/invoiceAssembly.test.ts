@@ -171,7 +171,7 @@ describe('partitionTimeEntries — null rate is a structured gap, never zero (re
     expect(result.included.map((s) => s.sourceId)).toEqual(['a']);
     expect(result.blockedByCurrency).toEqual({});
     expect(result.missingRate).toEqual([
-      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR' }
+      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', isApproved: true }
     ]);
   });
 
@@ -181,8 +181,13 @@ describe('partitionTimeEntries — null rate is a structured gap, never zero (re
     const startedAt = new Date('2026-07-04T03:30:00Z');
     const result = partitionTimeEntries([{ ...row('b', null), startedAt, userId: 'u1' }], 'EUR', 'America/New_York');
     expect(result.missingRate).toEqual([
-      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', day: '2026-07-04', technicianId: 'u1' }
+      { sourceType: 'time_entry', sourceId: 'b', ticketId: 'tk1', description: 'Work', quantity: '1.50', currencyCode: 'EUR', isApproved: true, day: '2026-07-04', technicianId: 'u1' }
     ]);
+  });
+
+  it('says of each entry whether it is approved', () => {
+    const { missingRate } = partitionTimeEntries([row('a', null), { ...row('b', null), isApproved: false }], 'EUR');
+    expect(missingRate.map((m) => [m.sourceId, m.isApproved])).toEqual([['a', true], ['b', false]]);
   });
 
   it('leaves day and technician out when the row does not carry them', () => {

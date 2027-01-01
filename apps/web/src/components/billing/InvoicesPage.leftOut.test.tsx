@@ -192,6 +192,24 @@ describe('InvoicesPage — work that the draft left out', () => {
       expect(screen.getByTestId('invoices-left-out-rate-rights')).toBeInTheDocument();
     });
 
+    it('may not set the rate of their own entry once it is approved', async () => {
+      state.user.permissions = [...INVOICES, ...TIME, { resource: 'time_entries', action: 'manage_billing' }];
+      const open = { ...MINE, timeEntryId: 'te-3', description: 'Phone call', isApproved: false };
+      assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [{ ...MINE, isApproved: true }, open] } });
+      await openAndAssemble();
+      await screen.findByTestId('invoices-left-out');
+      expect(screen.queryByTestId('invoices-left-out-set-rate-te-1')).toBeNull();
+      expect(screen.getByTestId('invoices-left-out-set-rate-te-3')).toBeInTheDocument();
+      expect(screen.getByTestId('invoices-left-out-rate-rights')).toHaveTextContent(/until those are approved/);
+    });
+
+    it('an administrator sets the rate of an approved entry too', async () => {
+      assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [{ ...THEIRS, isApproved: true }] } });
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-left-out-set-rate-te-2')).toBeInTheDocument();
+      expect(screen.queryByTestId('invoices-left-out-rate-rights')).toBeNull();
+    });
+
     it('an administrator is told nothing about rights', async () => {
       await openAndAssemble();
       await screen.findByTestId('invoices-left-out');
