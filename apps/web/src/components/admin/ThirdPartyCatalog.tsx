@@ -19,6 +19,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 import { getSafeExternalHref } from '@/lib/safeHref';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import ThirdPartyCatalogEditor, { type CatalogEditorInitial } from './ThirdPartyCatalogEditor';
 import ThirdPartyCatalogTestDialog from './ThirdPartyCatalogTestDialog';
 import { TESTED, packageCatalogFilterFields, testedOf } from './packageCatalogFilter';
@@ -89,8 +90,8 @@ const toServerQuery = ({ page, pageSize, search, filter }: ListQueryState): Cata
   search: searchOf(search),
   breezeTested: testedOf(filter) ?? undefined,
 });
-/** Which entries a read is about, on whatever page. */
-const entriesKey = (search: string, tested: boolean | null | undefined) => JSON.stringify([search, tested ?? null]);
+/** Which entries a read is about, on whatever page. The list reads anew for another organization in view. */
+const entriesKey = (scope: string, search: string, tested: boolean | null | undefined) => JSON.stringify([scope, search, tested ?? null]);
 
 async function readCatalog({ limit, offset, search, breezeTested }: CatalogQuery, signal?: AbortSignal): Promise<{ rows: CatalogEntry[]; total: number }> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
@@ -174,8 +175,11 @@ export default function ThirdPartyCatalog() {
   const { t } = useTranslation('admin');
   /** The page on screen, and which entries it is a page of; null until a read succeeds. */
   const [shown, setShown] = useState<{ rows: CatalogEntry[]; total: number; of: string } | null>(null);
-  /** The read on screen failed, so there are no rows. A failed refresh keeps them, and the list says so. */
-  const [failed, setFailed] = useState(false);
+  /**
+   * The read on screen failed, so there are no rows. A failed refresh keeps them, and the list says so.
+   * `refused`: the same read fails again, and the list has no Retry.
+   */
+  const [failed, setFailed] = useState<'error' | 'refused' | null>(null);
   const [reading, setReading] = useState(false);
   const shownRead = useRef<string | null>(null);
   /** Another number reads the page on screen again, in place. */
@@ -208,10 +212,11 @@ export default function ThirdPartyCatalog() {
   const { held } = hash;
   const fields = useMemo(() => packageCatalogFilterFields(t), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => [{ id: 'tested', label: t('admin.thirdPartyCatalog.breezeTestedOnly'), condition: TESTED }], [t]);
-  const current = shown?.of === entriesKey(searchOf(hash.search), testedOf(hash.filter)) && !held ? shown : null;
+  const scope = orgScopeKey(useOrgScope());
+  const current = shown?.of === entriesKey(scope, searchOf(hash.search), testedOf(hash.filter)) && !held ? shown : null;
 
   const load = useCallback(async (query: CatalogQuery, signal: AbortSignal) => {
-    const read = JSON.stringify(query);
+    const read = JSON.stringify([scope, query]);
     const isRefresh = shownRead.current === read;
     if (!isRefresh) shownRead.current = null;
     setReading(true);
@@ -219,8 +224,8 @@ export default function ThirdPartyCatalog() {
       const page = await readCatalog(query, signal);
       if (!signal.aborted) {
         shownRead.current = read;
-        setShown({ ...page, of: entriesKey(query.search, query.breezeTested) });
-        setFailed(false);
+        setShown({ ...page, of: entriesKey(scope, query.search, query.breezeTested) });
+        setFailed(null);
       }
       return page;
     } catch (err) {
@@ -230,14 +235,18 @@ export default function ThirdPartyCatalog() {
         // (`apps/api/src/routes/thirdPartyCatalog/list.ts`), so any 403 is that
         // denial, whatever its text. (#721 Case 1)
         if (failure?.kind === 'forbidden') setRequiresPlatformAdmin(true);
-        if (!isRefresh) setShown(null);
-        setFailed(!isRefresh);
+        const refused = failure?.retryable === false;
+        if (!isRefresh || refused) {
+          shownRead.current = null;
+          setShown(null);
+          setFailed(refused ? 'refused' : 'error');
+        }
       }
       throw failure && { ...failure, message: failure.message || t('admin.thirdPartyCatalog.errors.load') };
     } finally {
       if (!signal.aborted) setReading(false);
     }
-  }, [t]);
+  }, [t, scope]);
 
   const readAgain = useCallback(() => setRefreshToken((n) => n + 1), []);
 
@@ -386,14 +395,14 @@ export default function ThirdPartyCatalog() {
             {t('admin.thirdPartyCatalog.description')}{' '}
             {t('admin.thirdPartyCatalog.totalEntries')}{' '}
             <span data-testid="catalog-total">
-              {current ? current.total - current.rows.filter((row) => gone.has(row.id)).length : failed && <MissingValue reason="unknown" />}
+              {current ? current.total - current.rows.filter((row) => gone.has(row.id)).length : failed !== null && <MissingValue reason="unknown" />}
             </span>
           </>
         )}
         actions={(
           <>
             {/* A list that could not be read has its own Retry, which keeps the page. */}
-            {!failed && (
+            {failed !== 'error' && (
               <button
                 type="button"
                 data-testid="catalog-refresh"

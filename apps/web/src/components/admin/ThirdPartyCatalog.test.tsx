@@ -128,6 +128,19 @@ describe('ThirdPartyCatalog', () => {
     expect(screen.getByTestId('catalog-table-row-1')).toBeInTheDocument();
   });
 
+  it('a Refresh that the server refuses leaves no old total, and Refresh is the way back', async () => {
+    render(<ThirdPartyCatalog />);
+    await listRow('catalog', '1');
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ error: 'Bad request' }, false, 400));
+    fireEvent.click(screen.getByTestId('catalog-refresh'));
+    expect(await screen.findByTestId('catalog-state-error')).toHaveTextContent('Bad request');
+    expect(screen.queryByTestId('catalog-table-row-1')).toBeNull();
+    expect(screen.getByTestId('catalog-total')).not.toHaveTextContent(/\d/);
+    fireEvent.click(screen.getByTestId('catalog-refresh'));
+    expect(await listRow('catalog', '1')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-total')).toHaveTextContent('3');
+  });
+
   it('the test window starts with the version of the last test, or empty, and needs one', async () => {
     render(<ThirdPartyCatalog />);
     await listRow('catalog', '1');
