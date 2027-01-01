@@ -45,9 +45,9 @@ export default function DeviceFilesystemTab({
   onOpenFiles,
 }: DeviceFilesystemTabProps) {
   const { t } = useTranslation('devices');
-  // Analyze now, the native cleaner check and the file manager each send a
-  // live command to the device (devices.execute on the API); the recorded
-  // snapshot here needs only read.
+  // Analyze now, the file cleanup with its preview, the native cleaners and the
+  // file manager need devices.execute on the API; the recorded snapshot here
+  // needs only read.
   const { can } = usePermissions();
   const canReachDevice = can('devices', 'execute');
   const isOffline = deviceStatus != null && deviceStatus !== 'online';
@@ -218,7 +218,7 @@ export default function DeviceFilesystemTab({
                 {t('deviceFilesystemTab.analyzeNow')}
               </button>
             )}
-            <button
+            {canReachDevice && <button
               type="button"
               data-testid="filesystem-preview-button"
               onClick={() => { void runCleanupPreview(); }}
@@ -228,7 +228,7 @@ export default function DeviceFilesystemTab({
             >
               {busy === 'preview' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               {t('deviceFilesystemTab.cleanupPreview')}
-            </button>
+            </button>}
             <button
               type="button"
               data-testid="filesystem-refresh"
@@ -252,6 +252,12 @@ export default function DeviceFilesystemTab({
             )}
           </div>
         </div>
+
+        {!canReachDevice && (
+          <p data-testid="filesystem-needs-permission" className="mt-2 text-sm text-muted-foreground">
+            {t('deviceFilesystemTab.needsPermission')}
+          </p>
+        )}
 
         <div className="mt-4">
           <VolumePicker
@@ -321,17 +327,19 @@ export default function DeviceFilesystemTab({
             data-testid="filesystem-empty-state"
             className="mt-4 rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground"
           >
-            {t('deviceFilesystemTab.noFilesystemSnapshotYetRunAnalyze')}
+            {canReachDevice ? t('deviceFilesystemTab.noFilesystemSnapshotYetRunAnalyze') : t('deviceFilesystemTab.noSnapshotYet')}
           </div>
         )}
       </div>
 
-      <CleanupPanel
-        deviceId={deviceId}
-        volumeLabel={selectedVolume?.mountPoint ?? scanPath}
-        preview={preview}
-        onExecuted={onExecuted}
-      />
+      {canReachDevice && (
+        <CleanupPanel
+          deviceId={deviceId}
+          volumeLabel={selectedVolume?.mountPoint ?? scanPath}
+          preview={preview}
+          onExecuted={onExecuted}
+        />
+      )}
 
       {/* OS-native cleaners (Disk Cleanup v2 §8). A SECOND engine on the same
           surface: it is not path-scoped, so it deliberately sits below the

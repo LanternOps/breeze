@@ -238,7 +238,8 @@
       "noExpected": "Ignorado — nenhum fuso horário esperado",
       "otherOrganization": "Não enviado: o dispositivo não está mais na organização deste relatório.",
       "outcomes": "Resultados dos comandos",
-      "checking": "Verificando o fuso horário esperado atual"
+      "checking": "Verificando o fuso horário esperado atual",
+      "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para sincronizar o relógio ou definir o fuso horário aqui."
     },
     "enforcement": {
       "title": "Último resultado da política de horário",
@@ -1510,7 +1511,9 @@
     "filesystemScanFinished": "Análise do sistema de arquivos concluída",
     "storageHistoryLink": "Histórico de armazenamento",
     "confirmMessage_one": "Excluir {{count}} item somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
-    "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito."
+    "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
+    "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para verificar ou limpar este disco. A última varredura aparece abaixo.",
+    "noSnapshotYet": "Ainda não há snapshot deste volume."
   },
   "deviceFilterToolbar": {
     "searchDevices": "Pesquisar dispositivos"
@@ -2066,6 +2069,12 @@
       "added_one": "{{count}} dispositivo adicionado ao grupo.",
       "added_other": "{{count}} dispositivos adicionados ao grupo.",
       "addFailed": "Não foi possível adicionar dispositivos a este grupo"
+    },
+    "groupName": {
+      "edit": "Editar o nome do grupo",
+      "label": "Nome do grupo",
+      "saved": "Nome do grupo salvo.",
+      "failed": "Não foi possível salvar o nome do grupo."
     }
   },
   "deviceList": {

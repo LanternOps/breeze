@@ -238,7 +238,8 @@
       "noExpected": "Omitido — no hay zona horaria esperada",
       "otherOrganization": "No enviado: el dispositivo ya no está en la organización de este informe.",
       "outcomes": "Resultados de los comandos",
-      "checking": "Verificando la zona horaria esperada actual"
+      "checking": "Verificando la zona horaria esperada actual",
+      "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para sincronizar el reloj o definir la zona horaria aquí."
     },
     "enforcement": {
       "title": "Último resultado de la política de hora",
@@ -1510,7 +1511,9 @@
     "filesystemScanFinished": "Análisis del sistema de archivos finalizado",
     "storageHistoryLink": "Historial de almacenamiento",
     "confirmMessage_one": "¿Eliminar {{count}} elemento que suma {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
-    "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer."
+    "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
+    "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para escanear o limpiar este disco. Abajo se muestra el último escaneo.",
+    "noSnapshotYet": "Aún no hay una instantánea de este volumen."
   },
   "deviceFilterToolbar": {
     "searchDevices": "Buscar dispositivos"
@@ -2066,6 +2069,12 @@
       "added_one": "Se agregó {{count}} dispositivo al grupo.",
       "added_other": "Se agregaron {{count}} dispositivos al grupo.",
       "addFailed": "No se pudieron agregar dispositivos a este grupo"
+    },
+    "groupName": {
+      "edit": "Editar el nombre del grupo",
+      "label": "Nombre del grupo",
+      "saved": "Nombre del grupo guardado.",
+      "failed": "No se pudo guardar el nombre del grupo."
     }
   },
   "deviceList": {

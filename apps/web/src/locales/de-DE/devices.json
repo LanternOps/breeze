@@ -238,7 +238,8 @@
       "noExpected": "Übersprungen — keine erwartete Zeitzone",
       "otherOrganization": "Nicht gesendet: Das Gerät gehört nicht mehr zur Organisation dieses Berichts.",
       "outcomes": "Befehlsergebnisse",
-      "checking": "Aktuell erwartete Zeitzone wird geprüft"
+      "checking": "Aktuell erwartete Zeitzone wird geprüft",
+      "needsPermission": "Um hier die Uhr abzugleichen oder die Zeitzone zu setzen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen."
     },
     "enforcement": {
       "title": "Letztes Ergebnis der Zeitrichtlinie",
@@ -1510,7 +1511,9 @@
     "filesystemScanFinished": "Dateisystem-Scan abgeschlossen",
     "storageHistoryLink": "Speicherverlauf",
     "confirmMessage_one": "{{count}} Element mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
-    "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden."
+    "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
+    "needsPermission": "Um diesen Datenträger zu scannen oder zu bereinigen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen. Der letzte Scan steht unten.",
+    "noSnapshotYet": "Noch kein Snapshot für diesen Datenträger."
   },
   "deviceFilterToolbar": {
     "searchDevices": "Geräte suchen"
@@ -2066,6 +2069,12 @@
       "added_one": "{{count}} Gerät zur Gruppe hinzugefügt.",
       "added_other": "{{count}} Geräte zur Gruppe hinzugefügt.",
       "addFailed": "Geräte konnten dieser Gruppe nicht hinzugefügt werden"
+    },
+    "groupName": {
+      "edit": "Gruppennamen bearbeiten",
+      "label": "Gruppenname",
+      "saved": "Gruppenname gespeichert.",
+      "failed": "Der Gruppenname konnte nicht gespeichert werden."
     }
   },
   "deviceList": {

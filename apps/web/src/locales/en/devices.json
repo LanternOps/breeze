@@ -238,7 +238,8 @@
       "noExpected": "Skipped — no expected timezone",
       "otherOrganization": "Not sent: the device is no longer in the organization of this report.",
       "outcomes": "Command outcomes",
-      "checking": "Checking current expected timezone"
+      "checking": "Checking current expected timezone",
+      "needsPermission": "You need permission to run commands on devices to synchronize the clock or set the timezone here."
     },
     "enforcement": {
       "title": "Latest time policy result",
@@ -1510,7 +1511,9 @@
     "filesystemScanFinished": "Filesystem scan finished",
     "storageHistoryLink": "Storage history",
     "confirmMessage_one": "Delete {{count}} item totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
-    "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone."
+    "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
+    "needsPermission": "You need permission to run commands on devices to scan or clean up this disk. The last scan is shown below.",
+    "noSnapshotYet": "No snapshot for this volume yet."
   },
   "deviceFilterToolbar": {
     "searchDevices": "Search devices"
@@ -2066,6 +2069,12 @@
       "added_one": "Added {{count}} device to the group.",
       "added_other": "Added {{count}} devices to the group.",
       "addFailed": "Could not add devices to this group"
+    },
+    "groupName": {
+      "edit": "Edit group name",
+      "label": "Group name",
+      "saved": "Group name saved.",
+      "failed": "The group name could not be saved."
     }
   },
   "deviceList": {

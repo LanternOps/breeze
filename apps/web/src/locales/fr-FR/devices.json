@@ -238,7 +238,8 @@
       "noExpected": "Ignorée — aucun fuseau horaire attendu",
       "otherOrganization": "Non envoyée : l’appareil ne fait plus partie de l’organisation de ce rapport.",
       "outcomes": "Résultats des commandes",
-      "checking": "Vérification du fuseau horaire attendu actuel"
+      "checking": "Vérification du fuseau horaire attendu actuel",
+      "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour synchroniser l'horloge ou définir le fuseau horaire ici."
     },
     "enforcement": {
       "title": "Dernier résultat de la stratégie d’heure",
@@ -1510,7 +1511,9 @@
     "filesystemScanFinished": "Analyse du système de fichiers terminée",
     "storageHistoryLink": "Historique de stockage",
     "confirmMessage_one": "Supprimer {{count}} élément totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
-    "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible."
+    "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
+    "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour analyser ou nettoyer ce disque. Le dernier scan figure ci-dessous.",
+    "noSnapshotYet": "Aucun instantané pour ce volume."
   },
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils"
@@ -2066,6 +2069,12 @@
       "added_one": "{{count}} appareil ajouté au groupe.",
       "added_other": "{{count}} appareils ajoutés au groupe.",
       "addFailed": "Impossible d’ajouter des appareils à ce groupe"
+    },
+    "groupName": {
+      "edit": "Modifier le nom du groupe",
+      "label": "Nom du groupe",
+      "saved": "Nom du groupe enregistré.",
+      "failed": "Impossible d'enregistrer le nom du groupe."
     }
   },
   "deviceList": {

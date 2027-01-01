@@ -238,7 +238,8 @@
       "noExpected": "Atlandı — beklenen saat dilimi yok",
       "otherOrganization": "Gönderilmedi: cihaz artık bu raporun kuruluşunda değil.",
       "outcomes": "Komut sonuçları",
-      "checking": "Geçerli beklenen saat dilimi denetleniyor"
+      "checking": "Geçerli beklenen saat dilimi denetleniyor",
+      "needsPermission": "Burada saati eşitlemek veya saat dilimini ayarlamak için cihazlarda komut çalıştırma izniniz olmalıdır."
     },
     "enforcement": {
       "title": "En son saat ilkesi sonucu",
@@ -1510,7 +1511,9 @@
     "filesystemScanFinished": "Dosya sistemi taraması tamamlandı",
     "storageHistoryLink": "Depolama geçmişi",
     "confirmMessage_one": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
-    "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz."
+    "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
+    "needsPermission": "Bu diski taramak veya temizlemek için cihazlarda komut çalıştırma izniniz olmalıdır. Son tarama aşağıda gösterilir.",
+    "noSnapshotYet": "Bu birim için henüz anlık görüntü yok."
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın"
@@ -2066,6 +2069,12 @@
       "added_one": "Gruba {{count}} cihaz eklendi.",
       "added_other": "Gruba {{count}} cihaz eklendi.",
       "addFailed": "Bu gruba cihaz eklenemedi"
+    },
+    "groupName": {
+      "edit": "Grup adını düzenle",
+      "label": "Grup adı",
+      "saved": "Grup adı kaydedildi.",
+      "failed": "Grup adı kaydedilemedi."
     }
   },
   "deviceList": {

@@ -13,6 +13,7 @@ import {
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { LinkedProfilesList } from "./LinkedProfilesList";
+import { LinkGroupName } from "./LinkGroupName";
 import {
   linkedProfileRow,
   orderedMembers,
@@ -127,6 +128,10 @@ export default function DeviceLinkedProfilesTab({
     // reload problem must never read as "add failed" after a PATCH succeeded.
     await load();
   };
+
+  // A late answer names only the group it was for.
+  const renamed = (groupId: string, name: string | null) =>
+    setData((current) => (current?.group?.id === groupId ? { ...current, group: { ...current.group, name } } : current));
 
   // This device is in no group now: shown at once, and read again behind that.
   const showUnlinked = () => {
@@ -253,15 +258,18 @@ export default function DeviceLinkedProfilesTab({
   return (
     <div className="space-y-4" data-testid="linked-profiles-tab" onClickCapture={notePressed}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Link2 className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">
-            {group.name ||
-              (isVmHost
-                ? t("deviceLinkedProfilesTab.vmHostTitle")
-                : t("deviceLinkedProfilesTab.multibootTitle"))}
-          </h3>
-          <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <LinkGroupName
+            key={group.id}
+            groupId={group.id}
+            name={group.name ?? null}
+            fallback={isVmHost
+              ? t("deviceLinkedProfilesTab.vmHostTitle")
+              : t("deviceLinkedProfilesTab.multibootTitle")}
+            onRenamed={renamed}
+          />
+          <span className="shrink-0 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
             {isVmHost
               ? t("deviceLinkedProfilesTab.guests", { count: members.filter((m) => m.role === "guest").length })
               : `${members.length} ${t("deviceLinkedProfilesTab.profiles")}`}
