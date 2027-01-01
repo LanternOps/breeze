@@ -31,8 +31,9 @@ type ModalMode = 'closed' | 'invite' | 'edit' | 'remove' | 'resetMfa' | 'move';
  * is persisted on Wisp link rows, so this page owns resolving it.
  */
 function userIdFromHash(hash: string): string | null {
-  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
-  if (!raw) return null;
+  // The keys of the list (`users.size=50`) stand behind it.
+  const raw = hash.replace(/^#/, '').split('&')[0]!;
+  if (!raw || raw.includes('=')) return null;
   try {
     return decodeURIComponent(raw);
   } catch {
@@ -93,11 +94,13 @@ export default function UsersPage() {
   // Scroll to the linked row once per navigation, not again after each
   // refetch remounts the list. A hash navigation re-arms it.
   const scrolledToUserIdRef = useRef<string | null>(null);
+  const [linkCount, setLinkCount] = useState(0);
 
   useEffect(() => {
     const applyHash = () => {
       scrolledToUserIdRef.current = null;
       setLinkedUserId(userIdFromHash(window.location.hash));
+      setLinkCount((n) => n + 1);
     };
     applyHash();
     window.addEventListener('hashchange', applyHash);
@@ -480,6 +483,7 @@ export default function UsersPage() {
         owner={listOwner}
         highlightedUserId={linkedUserId}
         scrolledToUserIdRef={scrolledToUserIdRef}
+        linkCount={linkCount}
         currentUserId={currentUser?.id}
         onInvite={canInvite ? handleInvite : undefined}
         onEdit={canWrite || (canInvite && listOwner === 'partner') ? handleEdit : undefined}

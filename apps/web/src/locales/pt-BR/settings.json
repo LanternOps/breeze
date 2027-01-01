@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Carregando usuários do portal…",
     "title": "Usuários do portal",
     "description": "Contatos de clientes com acesso ao portal desta organização.",
+    "object": "usuários do portal",
+    "searchPlaceholder": "Pesquisar por e-mail ou nome",
     "invitePending": "Convidar pendentes ({{count}})",
     "inviteUser": "Convidar usuário",
     "empty": "Ainda não há usuários do portal.",
@@ -5716,8 +5717,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "Chaves de API",
-    "countSummary": "{{shown}} de {{total}} chaves",
-    "pageSummary": "Página {{current}} de {{total}}",
+    "object": "chaves de API",
     "searchByName": "Pesquisar por nome",
     "name": "Nome",
     "keyPrefix": "Prefixo chave",
@@ -5725,16 +5725,12 @@
     "created": "Criado",
     "lastUsed": "Último uso",
     "status": "Status",
-    "actions": "Ações",
     "noAPIKeysFound": "Nenhuma chave de API encontrada",
     "mintedByTheMCPAgentBootstrapFlow": "Criado pelo fluxo de inicialização do agente MCP",
     "mCPProvisioning": "Provisionamento MCP",
     "view": "Visualizar",
     "rotate": "Rotacionar",
     "revoke": "Revogar",
-    "previous": "Anterior",
-    "next": "Próximo",
-    "allStatuses": "Todos os status",
     "createYourFirstAPIKeyToGetStarted": "Crie sua primeira chave de API para começar.",
     "active": "Ativo",
     "revoked": "Revogado",
@@ -5745,8 +5741,6 @@
     "organizationUnknown": "Nome da organização não disponível"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "Carregando chaves de API...",
-    "tryAgain": "Tente novamente",
     "aPIKeys": "Chaves de API",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Gerencie chaves de API para acesso programático à sua conta.",
     "createKey": "Criar chave",
@@ -5776,7 +5770,6 @@
     "noOrganizationSelected": "Nenhuma organização selecionada",
     "failedToRotateAPIKey": "Falha ao rotacionar a chave de API",
     "failedToRevokeAPIKey": "Falha ao revogar a chave de API",
-    "anErrorOccurred": "Ocorreu um erro",
     "failedToCreateAPIKey": "Falha ao criar chave de API",
     "createANewAPIKeyWithSpecificPermissions": "Crie uma nova chave de API com permissões específicas.",
     "never": "Nunca",
@@ -6100,9 +6093,11 @@
     "idpVerifyFailed": "O Breeze não conseguiu verificar o login retornado pelo seu provedor de identidade. Tente novamente."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Carregando aplicativos conectados…",
     "redirectingToSignIn": "Redirecionando para fazer login…",
     "noConnectedAppsYet": "Nenhum aplicativo conectado ainda",
+    "listLabel": "Aplicativos conectados",
+    "object": "aplicativos conectados",
+    "searchPlaceholder": "Pesquisar por aplicativo ou pessoa",
     "emptyHint": "Quando alguém autorizar um cliente MCP (Claude.ai, ChatGPT, Cursor, …) a acessar os dados do seu parceiro, ele aparecerá aqui para que você possa revogar o acesso a qualquer momento.",
     "app": "Aplicativo",
     "registered": "Registrado",
@@ -6115,7 +6110,6 @@
     "peopleNotNamed_other": "e mais {{count}} pessoas",
     "lastUsed": "Usado pela última vez",
     "never": "Nunca",
-    "actions": "Ações",
     "requestFailed": "Falha na solicitação ({{status}})",
     "notEnabledTitle": "Os apps conectados não estão ativados neste servidor",
     "notEnabledBody": "O MCP OAuth está desativado neste servidor. Defina MCP_OAUTH_ENABLED=true e reinicie a API para permitir apps conectados.",
@@ -8457,6 +8451,7 @@
   },
   "userList": {
     "title": "Usuários",
+    "object": "usuários",
     "description": "Gerencie acessos e funções.",
     "actions": {
       "invite": "Convidar usuário",
@@ -8465,9 +8460,7 @@
       "mobileDevices": "Dispositivos móveis",
       "resetMfa": "Redefinir MFA"
     },
-    "searchLabel": "Pesquisar usuários",
     "searchPlaceholder": "Pesquise por nome, e-mail ou função",
-    "count": "{{filtered}} de usuários {{total}}",
     "siteAccess": {
       "all": "Todos os locais",
       "count_one": "{{count}} local",
@@ -8498,7 +8491,6 @@
       "invited": "Convidado",
       "disabled": "Desativado"
     },
-    "empty": "Nenhum usuário corresponde à sua pesquisa.",
     "partnerTitle": "Equipe do parceiro",
     "partnerDescription": "As pessoas da sua própria equipe, seja qual for o cliente selecionado. Os usuários de um cliente não aparecem aqui.",
     "organizationTitle": "Usuários da organização",
@@ -8625,6 +8617,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "As variáveis de cada organização são listadas na respectiva organização.",
     "title": "Variáveis",
+    "object": "variáveis",
     "description": "Defina um valor uma única vez — um token de site de fornecedor, a URL de um repositório interno — e faça referência a ele nos scripts em vez de fixá-lo para cada cliente.",
     "loading": "Carregando variáveis…",
     "valueUnreadable": "Não é possível ler o valor armazenado. Insira-o novamente.",
@@ -8632,9 +8625,7 @@
     "actions": {
       "add": "Nova variável",
       "save": "Salvar",
-      "cancel": "Cancelar",
-      "edit": "Editar variável",
-      "delete": "Excluir variável"
+      "cancel": "Cancelar"
     },
     "fields": {
       "key": "Chave",
@@ -8667,14 +8658,7 @@
       "description": "Crie uma para parar de colar o mesmo token nos scripts de cada cliente."
     },
     "filters": {
-      "searchLabel": "Pesquisar variáveis",
-      "searchPlaceholder": "Pesquisar por chave ou descrição",
-      "scopeGroupLabel": "Filtrar por escopo",
-      "scopeAll": "Todos os escopos"
-    },
-    "noMatches": {
-      "title": "Nenhuma variável corresponde aos seus filtros",
-      "description": "Tente um termo de pesquisa diferente ou limpe o filtro de escopo."
+      "searchPlaceholder": "Pesquisar por chave ou descrição"
     },
     "errors": {
       "load": "Não foi possível carregar as variáveis."

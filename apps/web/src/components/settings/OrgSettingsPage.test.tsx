@@ -14,7 +14,9 @@ import { navigateTo } from '@/lib/navigation';
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  waitForPendingRefresh: vi.fn().mockResolvedValue(undefined)
+  waitForPendingRefresh: vi.fn().mockResolvedValue(undefined),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: null }), { getState: () => ({ user: null }) }),
 }));
 
 const storeFetchOrganizations = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -625,6 +627,14 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       expect(result).toBe(true);
       expect(orgPatches()).toHaveLength(0);
     });
+  });
+
+  it.each(['#portal', '#portal&portal-users.page=2&portal-users.size=50'])('%s opens the portal tab', async (hash) => {
+    window.location.hash = hash;
+    render(<OrgSettingsPage orgId="org-1" />);
+    const link = await screen.findByRole('link', { name: /portal/i, current: 'page' });
+    expect(link).toBeInTheDocument();
+    expect(window.location.hash).toBe(hash);
   });
 
   it('deep-links the hash to the right section on mount', async () => {

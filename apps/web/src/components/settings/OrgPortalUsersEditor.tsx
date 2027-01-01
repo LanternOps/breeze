@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -10,9 +10,12 @@ import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { isValidEmail } from '@/lib/email';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { ListPager } from '../shared/list/ListPager';
-import { SortableTh } from '../shared/SortableTh';
-import { useSortedPages } from './useSortedPages';
+import { EmptyState } from '../shared/EmptyState';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { STATUS_CHIP } from './statusChip';
 import { PortalAccessRequestsList } from './portalAccess/PortalAccessRequestsList';
 import {
   AccountDisabledBy,
@@ -51,15 +54,24 @@ const PROVIDER_BADGE_KEYS: Record<'entra' | 'google', string> = {
 };
 
 const STATUS_BADGE_CLASS: Record<PortalUser['effectiveStatus'], string> = {
-  active: 'bg-emerald-500/10 text-emerald-600',
-  disabled: 'bg-muted text-muted-foreground',
-  pending_setup: 'bg-amber-500/10 text-amber-600'
+  active: STATUS_CHIP.success,
+  disabled: STATUS_CHIP.neutral,
+  pending_setup: STATUS_CHIP.warning,
 };
 const STATUS_LABEL_KEYS: Record<PortalUser['effectiveStatus'], string> = {
   active: 'orgPortalUsersEditor.status.active',
   disabled: 'orgPortalUsersEditor.status.disabled',
   pending_setup: 'orgPortalUsersEditor.status.pending_setup',
 };
+
+const COLUMNS = ['email', 'name', 'status', 'lastLogin'];
+const portalUserId = (u: PortalUser) => u.id;
+const portalUserEmail = (u: PortalUser) => u.email;
+
+function matchesPortalUser(u: PortalUser, { search }: ListQueryState): boolean {
+  const wanted = search.trim().toLowerCase();
+  return u.email.toLowerCase().includes(wanted) || (u.name ?? '').toLowerCase().includes(wanted);
+}
 
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;
 
@@ -302,18 +314,107 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
     }
   };
 
-  const list = useSortedPages({
-    rows: users,
-    testId: 'portal-users',
-    // The address of Organization settings names the open tab and nothing else.
-    inAddress: false,
-    valueOf: {
-      email: (u) => u.email,
-      name: (u) => u.name,
-      status: (u) => t(/* i18n-dynamic */ STATUS_LABEL_KEYS[u.effectiveStatus]),
-      lastLogin: (u) => (u.lastLoginAt ? Date.parse(u.lastLoginAt) : null),
+  const source = useMemo<ListSource<PortalUser, never>>(
+    () => ({ kind: 'static', whole: true, rows: users, matches: matchesPortalUser }),
+    [users],
+  );
+  const columns: ListColumn<PortalUser>[] = [
+    {
+      id: 'email',
+      label: t('orgPortalUsersEditor.columns.email'),
+      locked: true,
+      card: 'title',
+      sortKey: 'email',
+      exportValue: portalUserEmail,
+      cell: (u) => <span className="break-all">{u.email}</span>,
     },
+    { id: 'name', label: t('common:labels.name'), card: 'subtitle', sortKey: 'name', exportValue: (u) => u.name, cell: (u) => u.name ?? '—' },
+    {
+      id: 'status',
+      label: t('common:labels.status'),
+      sortKey: 'status',
+      exportValue: (u) => t(/* i18n-dynamic */ STATUS_LABEL_KEYS[u.effectiveStatus]),
+      cell: (u) => (
+        <div>
+          <span
+            data-testid={`portal-user-status-${u.id}`}
+            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${STATUS_BADGE_CLASS[u.effectiveStatus]}`}
+          >
+            {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[u.effectiveStatus])}
+          </span>
+          <InviteMailChip state={u.inviteMail} testId={`portal-user-invite-mail-${u.id}`} className="ml-1" />
+          {u.effectiveStatus === 'disabled' && u.disabledBy && (
+            <AccountDisabledBy userId={u.id} disabledBy={u.disabledBy} />
+          )}
+          {enabledProviders(u).map((provider) => (
+            <span
+              key={provider}
+              data-testid={`portal-user-badge-${provider}-${u.id}`}
+              className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+            >
+              {t(/* i18n-dynamic */ PROVIDER_BADGE_KEYS[provider])}
+            </span>
+          ))}
+          {(u.identities ?? []).filter((i) => i.disabledAt !== null).map((identity) => (
+            <DisabledIdentityBadge
+              key={identity.id}
+              identity={identity}
+              busy={busyId === u.id}
+              onRestore={canAct ? () => ask(setRestoreTarget, { user: u, identity }) : undefined}
+              onRemove={canAct ? () => ask(setRemoveIdentityTarget, { user: u, identity }) : undefined}
+            />
+          ))}
+          {u.browserAccess === 'none' && (
+            <span
+              data-testid={`portal-user-badge-no-browser-${u.id}`}
+              className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+            >
+              {t('orgPortalUsersEditor.badges.noBrowserAccess')}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'lastLogin',
+      label: t('orgPortalUsersEditor.columns.lastLogin'),
+      sortKey: 'lastLogin',
+      exportValue: (u) => (u.lastLoginAt ? Date.parse(u.lastLoginAt) : null),
+      cell: (u) => <span className="whitespace-nowrap">{u.lastLoginAt ? formatDate(u.lastLoginAt) : '—'}</span>,
+    },
+  ];
+
+  const action = (
+    id: string,
+    label: string,
+    act: (u: PortalUser) => void,
+    more?: Pick<ObjectAction<PortalUser, never>, 'visibleFor' | 'primary' | 'confirm'>,
+  ): ObjectAction<PortalUser, never> => ({
+    id,
+    label,
+    surfaces: ['row'],
+    // One request for a row at a time.
+    appliesTo: (u) => (busyId === u.id ? { reason: t('common:states.processing') } : true),
+    run: async (targets) => {
+      const target = targets.mode === 'ids' ? users.find((u) => u.id === targets.ids[0]) : undefined;
+      if (target) act(target);
+    },
+    ...more,
   });
+  const actions: ObjectAction<PortalUser, never>[] = !canAct ? [] : [
+    // W4 (#11381): an add-in account gets browser access without
+    // losing its add-in session (the API does not bump its epoch).
+    action('grant-browser', t('orgPortalUsersEditor.actions.grantBrowserAccess'),
+      (u) => void mutate(u.id, `/${u.id}/browser-access`, 'POST', undefined, t('orgPortalUsersEditor.toasts.browserAccessGranted')),
+      { primary: true, visibleFor: (u) => u.browserAccess === 'none' && u.effectiveStatus === 'active' }),
+    action('resend', t('orgPortalUsersEditor.actions.resend'), (u) => void resendInvite(u.id),
+      { primary: true, visibleFor: (u) => u.effectiveStatus === 'pending_setup' }),
+    action('enable', t('orgPortalUsersEditor.actions.reactivate'),
+      (u) => void mutate(u.id, `/${u.id}`, 'PATCH', { status: 'active' }, t('orgPortalUsersEditor.toasts.reactivated')),
+      { primary: true, visibleFor: (u) => u.effectiveStatus === 'disabled' }),
+    action('disable', t('common:actions.disable'), (u) => ask(setPendingDisable, u), { visibleFor: (u) => u.effectiveStatus !== 'disabled' }),
+    action('delete', t('common:actions.remove'), (u) => ask(setPendingRemove, u), { confirm: 'destructive' }),
+  ];
 
   const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
 
@@ -333,22 +434,15 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
     });
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">{t('orgPortalUsersEditor.loading')}</p>;
+    return <LoadingState layout="rows" columns={COLUMNS.length} testId="portal-users-loading" />;
   }
 
   if (loadError) {
-    return (
-      <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="portal-users-load-error">
-        {t('orgPortalUsersEditor.errors.load')}{' '}
-        <button type="button" onClick={() => void load()} className="underline hover:text-foreground">
-          {t('common:actions.retry')}
-        </button>
-      </div>
-    );
+    return <ErrorState title={t('orgPortalUsersEditor.errors.load')} onRetry={() => void load()} testId="portal-users-load-error" />;
   }
 
   return (
-    <section className="rounded-lg border bg-card p-6 shadow-xs space-y-4" data-testid="portal-users-editor">
+    <section className="space-y-4 rounded-lg border bg-card p-4 shadow-xs sm:p-6" data-testid="portal-users-editor">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('orgPortalUsersEditor.title')}</h2>
@@ -388,132 +482,32 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
         </p>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <SortableTh {...list.column('email', t('orgPortalUsersEditor.columns.email'))} className="py-2 pr-4" />
-              <SortableTh {...list.column('name', t('common:labels.name'))} className="py-2 pr-4" />
-              <SortableTh {...list.column('status', t('common:labels.status'))} className="py-2 pr-4" />
-              <SortableTh {...list.column('lastLogin', t('orgPortalUsersEditor.columns.lastLogin'))} className="py-2 pr-4" />
-              {canAct && <th className="sticky right-0 bg-card py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {list.pageRows.map((u) => (
-              <tr key={u.id} data-testid={`portal-user-row-${u.id}`} className="border-b last:border-0">
-                <td className="py-2 pr-4">{u.email}</td>
-                <td className="py-2 pr-4">{u.name ?? '—'}</td>
-                <td className="py-2 pr-4">
-                  <span
-                    data-testid={`portal-user-status-${u.id}`}
-                    className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASS[u.effectiveStatus]}`}
-                  >
-                    {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[u.effectiveStatus])}
-                  </span>
-                  <InviteMailChip state={u.inviteMail} testId={`portal-user-invite-mail-${u.id}`} className="ml-1" />
-                  {u.effectiveStatus === 'disabled' && u.disabledBy && (
-                    <AccountDisabledBy userId={u.id} disabledBy={u.disabledBy} />
-                  )}
-                  {enabledProviders(u).map((provider) => (
-                    <span
-                      key={provider}
-                      data-testid={`portal-user-badge-${provider}-${u.id}`}
-                      className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                    >
-                      {t(/* i18n-dynamic */ PROVIDER_BADGE_KEYS[provider])}
-                    </span>
-                  ))}
-                  {(u.identities ?? []).filter((i) => i.disabledAt !== null).map((identity) => (
-                    <DisabledIdentityBadge
-                      key={identity.id}
-                      identity={identity}
-                      busy={busyId === u.id}
-                      onRestore={canAct ? () => ask(setRestoreTarget, { user: u, identity }) : undefined}
-                      onRemove={canAct ? () => ask(setRemoveIdentityTarget, { user: u, identity }) : undefined}
-                    />
-                  ))}
-                  {u.browserAccess === 'none' && (
-                    <span
-                      data-testid={`portal-user-badge-no-browser-${u.id}`}
-                      className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                    >
-                      {t('orgPortalUsersEditor.badges.noBrowserAccess')}
-                    </span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap py-2 pr-4">{u.lastLoginAt ? formatDate(u.lastLoginAt) : '—'}</td>
-                {canAct && <td className="sticky right-0 bg-card py-2 pl-2">
-                  <div className="flex flex-col items-end justify-end gap-2 sm:flex-row">
-                    {/* W4 (#11381): an add-in account gets browser access without
-                        losing its add-in session (the API does not bump its epoch). */}
-                    {u.browserAccess === 'none' && u.effectiveStatus === 'active' && (
-                      <button
-                        type="button"
-                        data-testid={`portal-user-grant-browser-${u.id}`}
-                        disabled={busyId === u.id}
-                        onClick={() => void mutate(u.id, `/${u.id}/browser-access`, 'POST', undefined, t('orgPortalUsersEditor.toasts.browserAccessGranted'))}
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
-                      >
-                        {t('orgPortalUsersEditor.actions.grantBrowserAccess')}
-                      </button>
-                    )}
-                    {u.effectiveStatus === 'pending_setup' && (
-                      <button
-                        type="button"
-                        data-testid={`portal-user-resend-${u.id}`}
-                        disabled={busyId === u.id}
-                        onClick={() => void resendInvite(u.id)}
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
-                      >
-                        {t('orgPortalUsersEditor.actions.resend')}
-                      </button>
-                    )}
-                    {u.effectiveStatus === 'disabled' ? (
-                      <button
-                        type="button"
-                        data-testid={`portal-user-enable-${u.id}`}
-                        disabled={busyId === u.id}
-                        onClick={() => void mutate(u.id, `/${u.id}`, 'PATCH', { status: 'active' }, t('orgPortalUsersEditor.toasts.reactivated'))}
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
-                      >
-                        {t('orgPortalUsersEditor.actions.reactivate')}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid={`portal-user-disable-${u.id}`}
-                        disabled={busyId === u.id}
-                        onClick={() => ask(setPendingDisable, u)}
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
-                      >
-                        {t('common:actions.disable')}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      data-testid={`portal-user-delete-${u.id}`}
-                      disabled={busyId === u.id}
-                      onClick={() => ask(setPendingRemove, u)}
-                      className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
-                    >
-                      {t('common:actions.remove')}
-                    </button>
-                  </div>
-                </td>}
-              </tr>
-            ))}
-            {users.length === 0 && (
-              <tr>
-                <td colSpan={canAct ? 5 : 4} className="py-4 text-center text-muted-foreground">
-                  {t('orgPortalUsersEditor.empty')}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {list.pager && <ListPager {...list.pager} />}
+      <ObjectList<PortalUser, never>
+        listId="organization.portal-users"
+        hashPrefix="portal-users"
+        label={t('orgPortalUsersEditor.title')}
+        object={t('orgPortalUsersEditor.object')}
+        columns={columns}
+        defaultColumns={COLUMNS}
+        source={source}
+        getRowId={portalUserId}
+        getRowLabel={portalUserEmail}
+        rowSelection={false}
+        actions={actions}
+        toolbar={(api) => (
+          <SearchBox
+            value={api.search}
+            onChange={api.setSearch}
+            scope={t('orgPortalUsersEditor.searchPlaceholder')}
+            wait={false}
+            testId="portal-users-search"
+            framed
+            className="sm:w-80"
+          />
+        )}
+        states={{ empty: <EmptyState title={t('orgPortalUsersEditor.empty')} testId="portal-users-empty" /> }}
+        testId="portal-users"
+      />
 
       {inviteOpen && (
         <fieldset disabled={inviting} data-testid="portal-users-invite-modal" className="min-w-0 space-y-3 rounded-md border bg-muted/30 p-4">

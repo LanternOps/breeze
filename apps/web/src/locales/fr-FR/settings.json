@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Utilisateurs du portail de chargement...",
     "title": "Utilisateurs du portail",
     "description": "Contacts clients ayant accès au portail de cette organisation.",
+    "object": "utilisateurs du portail",
+    "searchPlaceholder": "Rechercher par e-mail ou nom",
     "invitePending": "Invitation en attente ({{count}})",
     "inviteUser": "Inviter l’utilisateur",
     "empty": "Aucun utilisateur du portail pour l’instant.",
@@ -5716,8 +5717,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "API Clés",
-    "countSummary": "{{shown}} sur {{total}} clés",
-    "pageSummary": "Page {{current}} sur {{total}}",
+    "object": "clés d’API",
     "searchByName": "Rechercher par nom",
     "name": "Nom",
     "keyPrefix": "Préfixe de tonalité",
@@ -5725,16 +5725,12 @@
     "created": "Création",
     "lastUsed": "Dernière utilisation",
     "status": "Statut",
-    "actions": "Actions",
     "noAPIKeysFound": "Aucune clé API trouvée",
     "mintedByTheMCPAgentBootstrapFlow": "Émise par le flux d’amorçage de l’agent MCP",
     "mCPProvisioning": "Approvisionnement MCP",
     "view": "Afficher",
     "rotate": "Renouveler",
     "revoke": "Révoquer",
-    "previous": "Précédent",
-    "next": "Suivant",
-    "allStatuses": "Tous les statuts",
     "createYourFirstAPIKeyToGetStarted": "Créez votre première clé API pour commencer.",
     "active": "Active",
     "revoked": "Révoquée",
@@ -5745,8 +5741,6 @@
     "organizationUnknown": "Nom de l'organisation non disponible"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "Chargement des API des clés...",
-    "tryAgain": "Réessayer",
     "aPIKeys": "API Clés",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Gérez API les clés pour l’accès programmatique à votre compte.",
     "createKey": "Créer une clé",
@@ -5776,7 +5770,6 @@
     "noOrganizationSelected": "Aucune organisation sélectionnée",
     "failedToRotateAPIKey": "Impossible de faire pivoter clé API",
     "failedToRevokeAPIKey": "Impossible de révoquer API clé",
-    "anErrorOccurred": "Une erreur s’est produite",
     "failedToCreateAPIKey": "Impossible de créer API clé",
     "createANewAPIKeyWithSpecificPermissions": "Créez une nouvelle clé API avec des permissions spécifiques.",
     "never": "Jamais",
@@ -6100,9 +6093,11 @@
     "idpVerifyFailed": "Breeze n’a pas pu vérifier la connexion renvoyée par votre fournisseur d’identité. Veuillez réessayer."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Chargement des applications connectées...",
     "redirectingToSignIn": "Redirection pour se connecter...",
     "noConnectedAppsYet": "Aucune application connectée pour l’instant",
+    "listLabel": "Applications connectées",
+    "object": "applications connectées",
+    "searchPlaceholder": "Rechercher par application ou personne",
     "emptyHint": "Lorsque quelqu’un autorise un client MCP (Claude.ai, ChatGPT, Cursor, …) à accéder aux données de votre partenaire, il apparaît ici afin que vous puissiez révoquer l’accès à tout moment.",
     "app": "Application",
     "registered": "Enregistré",
@@ -6115,7 +6110,6 @@
     "peopleNotNamed_other": "et {{count}} autres personnes",
     "lastUsed": "Dernière utilisation",
     "never": "Jamais",
-    "actions": "Actions",
     "requestFailed": "Demande échouée ({{status}})",
     "notEnabledTitle": "Les applications connectées ne sont pas activées sur ce serveur",
     "notEnabledBody": "MCP OAuth est désactivé sur ce serveur. Définissez MCP_OAUTH_ENABLED=true et redémarrez l'API pour autoriser les applications connectées.",
@@ -8391,6 +8385,7 @@
   },
   "userList": {
     "title": "Utilisateurs",
+    "object": "utilisateurs",
     "description": "Gérez les accès et les rôles.",
     "actions": {
       "invite": "Inviter l’utilisateur",
@@ -8399,9 +8394,7 @@
       "mobileDevices": "Appareils mobiles",
       "resetMfa": "Réinitialiser la MFA"
     },
-    "searchLabel": "Rechercher des utilisateurs",
     "searchPlaceholder": "Rechercher par nom, e-mail ou rôle",
-    "count": "{{filtered}} d’utilisateurs {{total}}",
     "siteAccess": {
       "all": "Tous les sites",
       "count_one": "{{count}} site",
@@ -8432,7 +8425,6 @@
       "invited": "Invité",
       "disabled": "Désactivé"
     },
-    "empty": "Aucun utilisateur ne correspond à votre recherche.",
     "partnerTitle": "Personnel du partenaire",
     "partnerDescription": "Les personnes de votre propre équipe, quel que soit le client sélectionné. Les utilisateurs d'un client ne figurent pas ici.",
     "organizationTitle": "Utilisateurs de l'organisation",
@@ -8625,6 +8617,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Les variables propres à une organisation sont répertoriées sous celle-ci.",
     "title": "Variables",
+    "object": "variables",
     "description": "Définissez une valeur une seule fois — jeton de site d'un fournisseur, URL d'un dépôt interne — et référencez-la dans vos scripts au lieu de la coder en dur pour chaque client.",
     "loading": "Chargement des variables…",
     "valueUnreadable": "La valeur enregistrée est illisible. Saisissez-la à nouveau.",
@@ -8632,9 +8625,7 @@
     "actions": {
       "add": "Nouvelle variable",
       "save": "Enregistrer",
-      "cancel": "Annuler",
-      "edit": "Modifier la variable",
-      "delete": "Supprimer la variable"
+      "cancel": "Annuler"
     },
     "fields": {
       "key": "Clé",
@@ -8667,14 +8658,7 @@
       "description": "Créez-en une pour ne plus coller le même jeton dans les scripts de chaque client."
     },
     "filters": {
-      "searchLabel": "Rechercher des variables",
-      "searchPlaceholder": "Rechercher par clé ou description",
-      "scopeGroupLabel": "Filtrer par portée",
-      "scopeAll": "Toutes les portées"
-    },
-    "noMatches": {
-      "title": "Aucune variable ne correspond à vos filtres",
-      "description": "Essayez un autre terme de recherche ou effacez le filtre de portée."
+      "searchPlaceholder": "Rechercher par clé ou description"
     },
     "errors": {
       "load": "Impossible de charger les variables."

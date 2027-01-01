@@ -55,6 +55,8 @@ import { factFamilyLabel } from './facts';
 import { factFilterFields } from './facts/factRequest';
 import { SECURITY_FACT_COLUMNS } from './facts/security';
 import { postureFilterFields } from './fleetPostureList';
+import { apiKeyFilterFields } from '../settings/ApiKeyList';
+import { tenantVariableFilterFields } from '../settings/TenantVariablesPage';
 import { psaConnectionFilterFields } from '../psa/PsaConnectionList';
 import { psaTicketFilterFields } from '../psa/PsaTicketList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
@@ -87,6 +89,7 @@ const securityFactFilterFields: Factory = (t) =>
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
+  apiKeyFilterFields: { factory: apiKeyFilterFields, ns: 'settings' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
@@ -159,6 +162,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   psaTicketFilterFields: { factory: psaTicketFilterFields as Factory, ns: 'common' },
   runFilterFields: { factory: runFilterFields, ns: 'settings' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
+  tenantVariableFilterFields: { factory: tenantVariableFilterFields, ns: 'settings' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
   softwareTitleFilterFields: { factory: softwareTitleFilterFields, ns: 'policies' },
 };

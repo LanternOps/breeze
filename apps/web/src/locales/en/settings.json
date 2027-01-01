@@ -2627,9 +2627,10 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Loading portal users…",
     "title": "Portal users",
     "description": "Customer contacts with access to this organization's portal.",
+    "object": "portal users",
+    "searchPlaceholder": "Search by email or name",
     "invitePending": "Invite pending ({{count}})",
     "inviteUser": "Invite user",
     "empty": "No portal users yet.",
@@ -5716,8 +5717,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "API Keys",
-    "countSummary": "{{shown}} of {{total}} keys",
-    "pageSummary": "Page {{current}} of {{total}}",
+    "object": "API keys",
     "searchByName": "Search by name",
     "name": "Name",
     "keyPrefix": "Key Prefix",
@@ -5725,16 +5725,12 @@
     "created": "Created",
     "lastUsed": "Last Used",
     "status": "Status",
-    "actions": "Actions",
     "noAPIKeysFound": "No API keys found",
     "mintedByTheMCPAgentBootstrapFlow": "Minted by the MCP agent-bootstrap flow",
     "mCPProvisioning": "MCP Provisioning",
     "view": "View",
     "rotate": "Rotate",
     "revoke": "Revoke",
-    "previous": "Previous",
-    "next": "Next",
-    "allStatuses": "All statuses",
     "createYourFirstAPIKeyToGetStarted": "Create your first API key to get started.",
     "active": "Active",
     "revoked": "Revoked",
@@ -5745,8 +5741,6 @@
     "organizationUnknown": "Organization name not available"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "Loading API keys...",
-    "tryAgain": "Try again",
     "aPIKeys": "API Keys",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Manage API keys for programmatic access to your account.",
     "createKey": "Create Key",
@@ -5776,7 +5770,6 @@
     "noOrganizationSelected": "No organization selected",
     "failedToRotateAPIKey": "Failed to rotate API key",
     "failedToRevokeAPIKey": "Failed to revoke API key",
-    "anErrorOccurred": "An error occurred",
     "failedToCreateAPIKey": "Failed to create API key",
     "createANewAPIKeyWithSpecificPermissions": "Create a new API key with specific permissions.",
     "never": "Never",
@@ -6100,9 +6093,11 @@
     "idpVerifyFailed": "Breeze could not verify the sign-in your identity provider returned. Please try again."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Loading connected apps…",
     "redirectingToSignIn": "Redirecting to sign in…",
     "noConnectedAppsYet": "No connected apps yet",
+    "listLabel": "Connected apps",
+    "object": "connected apps",
+    "searchPlaceholder": "Search by app or person",
     "emptyHint": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) to access your partner's data, it will appear here so you can revoke access at any time.",
     "app": "App",
     "registered": "Registered",
@@ -6115,7 +6110,6 @@
     "peopleNotNamed_other": "and {{count}} more people",
     "lastUsed": "Last used",
     "never": "Never",
-    "actions": "Actions",
     "requestFailed": "Request failed ({{status}})",
     "notEnabledTitle": "Connected apps are not enabled on this server",
     "notEnabledBody": "MCP OAuth is disabled on this server. Set MCP_OAUTH_ENABLED=true and restart the API to allow connected apps.",
@@ -8452,6 +8446,7 @@
   },
   "userList": {
     "title": "Users",
+    "object": "users",
     "description": "Manage access and roles.",
     "actions": {
       "invite": "Invite user",
@@ -8460,9 +8455,7 @@
       "mobileDevices": "Mobile devices",
       "resetMfa": "Reset MFA"
     },
-    "searchLabel": "Search users",
     "searchPlaceholder": "Search by name, email, or role",
-    "count": "{{filtered}} of {{total}} users",
     "siteAccess": {
       "all": "All sites",
       "count_one": "{{count}} site",
@@ -8493,7 +8486,6 @@
       "overdue": "Overdue",
       "notRequired": "Not required"
     },
-    "empty": "No users match your search.",
     "partnerTitle": "Partner staff",
     "partnerDescription": "The people of your own team, whichever customer is selected. Users of a customer are not listed here.",
     "organizationTitle": "Organization users",
@@ -8620,6 +8612,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Organization-owned variables are listed under each organization.",
     "title": "Variables",
+    "object": "variables",
     "description": "Define a value once — a vendor site token, an internal repo URL — and reference it from scripts instead of hardcoding it per customer.",
     "loading": "Loading variables…",
     "valueUnreadable": "The stored value cannot be read. Enter it again.",
@@ -8627,9 +8620,7 @@
     "actions": {
       "add": "New variable",
       "save": "Save",
-      "cancel": "Cancel",
-      "edit": "Edit variable",
-      "delete": "Delete variable"
+      "cancel": "Cancel"
     },
     "fields": {
       "key": "Key",
@@ -8662,14 +8653,7 @@
       "description": "Create one to stop pasting the same token into every customer's scripts."
     },
     "filters": {
-      "searchLabel": "Search variables",
-      "searchPlaceholder": "Search by key or description",
-      "scopeGroupLabel": "Filter by scope",
-      "scopeAll": "All scopes"
-    },
-    "noMatches": {
-      "title": "No variables match your filters",
-      "description": "Try a different search term or clear the scope filter."
+      "searchPlaceholder": "Search by key or description"
     },
     "errors": {
       "load": "Could not load variables."
