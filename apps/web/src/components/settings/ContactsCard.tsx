@@ -197,7 +197,10 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const [sites, setSites] = useState<SiteOption[]>([]);
   /** False until the sites answered once: no name is missing before that. */
   const [sitesSettled, setSitesSettled] = useState(false);
-  const canOpenSites = usePermissions().can('sites', 'read');
+  const { can } = usePermissions();
+  const canOpenSites = can('sites', 'read');
+  // Every change to a contact and to its portal access asks for this grant.
+  const canWrite = can('organizations', 'write');
   // In the address, so a reload and a copied link show the same contacts.
   const [pageParam, setPageParam] = useHashParam('contacts.page');
   const [siteParam, setSiteFilter] = useHashParam('contacts.site');
@@ -588,22 +591,22 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               source="org"
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             />
-            <button
+            {canWrite && <button
               type="button"
               data-testid="org-contacts-import-button"
               onClick={() => setShowImport((v) => !v)}
               className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
               {t('contactsCard.actions.import')}
-            </button>
-            <button
+            </button>}
+            {canWrite && <button
               type="button"
               data-testid="org-contacts-add-button"
               onClick={openCreate}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
             >
               {t('contactsCard.actions.add')}
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -902,7 +905,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
           <table className="w-full text-sm" data-testid="org-contacts-table">
             <thead>
               <tr className="border-b bg-muted/50 text-left text-xs text-muted-foreground">
-                {portal.available && (
+                {portal.available && canWrite && (
                   <th className="w-8 px-3 py-2">
                     <input
                       type="checkbox"
@@ -934,7 +937,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     data-testid={`org-contacts-row-${c.id}`}
                     className="border-b border-border/50 last:border-0"
                   >
-                    {portal.available && (
+                    {portal.available && canWrite && (
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
@@ -1003,7 +1006,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           : missingSite}
                     </td>
                     <td className="px-3 py-2 text-right">
-                      {portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited') && (
+                      {canWrite && portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited') && (
                         <button
                           type="button"
                           data-testid={`org-contacts-portal-${portalState.status === 'none' ? 'give' : 'resend'}-${c.id}`}
@@ -1016,7 +1019,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                             : t('contactsCard.portal.actions.resend')}
                         </button>
                       )}
-                      {requesterUnconfirmed(c) && (
+                      {canWrite && requesterUnconfirmed(c) && (
                         <button
                           type="button"
                           data-testid="contact-requester-confirm"
@@ -1040,15 +1043,15 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       )}
                       {/* An action, not a setting; renders nothing unless the Operator flag is on and the org can run offboarding. */}
                       <OffboardPersonLauncher orgId={orgId} source="contact" contactId={c.id} label={c.name ?? c.email ?? c.id} testId={`offboard-launcher-contact-${c.id}`} />
-                      <button
+                      {canWrite && <button
                         type="button"
                         data-testid={`org-contacts-edit-${c.id}`}
                         onClick={() => openEdit(c)}
                         className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
                       >
                         {t('contactsCard.actions.edit')}
-                      </button>
-                      <button
+                      </button>}
+                      {canWrite && <button
                         type="button"
                         data-testid={`org-contacts-delete-${c.id}`}
                         onClick={() => setDeleting({ id: c.id, label: c.name ?? c.email ?? c.phone ?? c.mobile ?? '' })}
@@ -1056,7 +1059,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                         className="ml-1 rounded-md px-2 py-1 text-xs text-destructive underline hover:bg-muted disabled:opacity-50"
                       >
                         {t('contactsCard.actions.delete')}
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 );

@@ -3,7 +3,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { jsonRes } from './testFixtures';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+const session = vi.hoisted(() => ({ users: true, org: true }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: (resource: string) => resource !== 'users' || session.users }) }));
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: session.org, site: true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import { navigateTo } from '@/lib/navigation';
@@ -20,6 +23,8 @@ const emptyBreakdown = (groupBy: string) => ({
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
+  session.users = true;
+  session.org = true;
   window.location.hash = '';
 });
 
@@ -40,6 +45,75 @@ describe('AiUsageBreakdown', () => {
     expect((screen.getByTestId('ai-usage-range-from') as HTMLInputElement).value).toBe('2026-10-01');
     expect(screen.getByTestId('ai-usage-col-failovers')).toBeTruthy();
     expect(screen.getByTestId(`ai-usage-breakdown-failovers-${A}`).textContent).toBe('2');
+  });
+
+  const row = (key: string, over: Record<string, unknown> = {}) => ({
+    key, label: key, invocations: 1, costCents: 10, inputTokens: 1, outputTokens: 1, refusals: 0, refusalRate: 0, fallbacks: 0, failovers: 0, ...over,
+  });
+  const shown = () => screen.getAllByTestId(/^ai-usage-breakdown-row-/).map((el) => el.getAttribute('data-testid')!.replace('ai-usage-breakdown-row-', ''));
+  const answer = (groupBy: string, rows: unknown[]) => fetchWithAuth.mockResolvedValue(jsonRes({ ...emptyBreakdown(groupBy), rows, totals }));
+
+  it('sorts by every column', async () => {
+    answer('model', [
+      row('b', { invocations: 2, costCents: 30, inputTokens: 1, outputTokens: 3, refusals: 2, fallbacks: 1, failovers: 3 }),
+      row('a', { invocations: 1, costCents: 20, inputTokens: 3, outputTokens: 2, refusals: 1, fallbacks: 3, failovers: 2 }),
+      row('c', { invocations: 3, costCents: 10, inputTokens: 2, outputTokens: 1, refusals: 3, fallbacks: 2, failovers: 1 }),
+    ]);
+    render(<AiUsageBreakdown orgId={null} />);
+    const expected: Record<string, string[]> = {
+      name: ['a', 'b', 'c'], calls: ['a', 'b', 'c'], cost: ['c', 'a', 'b'], input: ['b', 'c', 'a'],
+      output: ['c', 'a', 'b'], refusals: ['a', 'b', 'c'], fallbacks: ['b', 'c', 'a'], failovers: ['c', 'a', 'b'],
+    };
+    await screen.findByTestId('ai-usage-sort-name');
+    expect(shown()).toEqual(['b', 'a', 'c']);
+    for (const [key, order] of Object.entries(expected)) {
+      fireEvent.click(screen.getByTestId(key === 'failovers' ? 'ai-usage-col-failovers' : `ai-usage-sort-${key}`));
+      expect(shown(), key).toEqual(order);
+    }
+    expect(window.location.hash).toBe('');
+  });
+
+  it('has pages under one total of everything, and another grouping starts on the first page', async () => {
+    answer('model', Array.from({ length: 60 }, (_, i) => row(`m${i}`)));
+    render(<AiUsageBreakdown orgId={null} />);
+    fireEvent.click(await screen.findByTestId('ai-usage-pager-next'));
+    expect(shown()).toHaveLength(10);
+    expect(screen.getByTestId('ai-usage-breakdown-totals')).toHaveTextContent('$12.34');
+    fireEvent.click(screen.getByTestId('ai-usage-groupby-surface'));
+    await waitFor(() => expect(shown()).toHaveLength(50));
+  });
+
+  it('a list that may be cut by the server is not sorted here', async () => {
+    answer('org', Array.from({ length: 200 }, (_, i) => row(`o${i}`)));
+    render(<AiUsageBreakdown orgId={null} />);
+    await screen.findByTestId('ai-usage-breakdown-table');
+    expect(screen.queryByTestId('ai-usage-sort-name')).toBeNull();
+    expect(shown()).toHaveLength(200);
+  });
+
+  it('an organization opens its record, for who may open it', async () => {
+    window.location.hash = '#usage-by-org';
+    answer('org', [row(ORG, { label: 'Acme' })]);
+    const { unmount } = render(<AiUsageBreakdown orgId={null} />);
+    expect(await screen.findByRole('link', { name: 'Acme' })).toHaveAttribute('href', `/organizations/${ORG}`);
+    unmount();
+    session.org = false;
+    render(<AiUsageBreakdown orgId={null} />);
+    expect(await screen.findByText('Acme')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('a technician opens their user row, for who may open it; the system does not', async () => {
+    window.location.hash = '#usage-by-user';
+    answer('user', [row('u-1', { label: 'Pat' }), row('system')]);
+    const { unmount } = render(<AiUsageBreakdown orgId={null} />);
+    expect(await screen.findByRole('link', { name: 'Pat' })).toHaveAttribute('href', '/settings/users#u-1');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    unmount();
+    session.users = false;
+    render(<AiUsageBreakdown orgId={null} />);
+    expect(await screen.findByText('Pat')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('switches grouping, passes the org filter, and writes the hash', async () => {

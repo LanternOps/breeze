@@ -5,11 +5,21 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
 import { useHashState } from '@/lib/useHashState';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { UserLink } from '../../remote/UserLink';
+import { EntityLink } from '../../shared/EntityLink';
+import { ListPager } from '../../shared/list/ListPager';
+import { SortableTh } from '../../shared/SortableTh';
+import { useSortedPages } from '../useSortedPages';
 import { SURFACE_LABEL_KEYS } from './surfaceLabels';
 import AiQualityTable from './AiQualityTable';
 
 type SpendGroupBy = (typeof AI_USAGE_GROUP_BYS)[number];
 type QualityGroupBy = (typeof AI_QUALITY_GROUP_BYS)[number];
+/** The server sends its most expensive groups, at most this many. A full answer may be cut. */
+const SERVER_MAX = 200;
+const NO_ROWS: AiUsageRowDto[] = [];
+
 type View = 'spend' | 'quality';
 type Tab = { view: 'spend'; groupBy: SpendGroupBy } | { view: 'quality'; groupBy: QualityGroupBy };
 
@@ -75,6 +85,7 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
   const [qualityRange, setQualityRange] = useState<{ from: string; to: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const opens = useOpensRecords();
   const spendGroup: SpendGroupBy = tab.view === 'spend' ? tab.groupBy : 'model';
 
   useEffect(() => {
@@ -131,6 +142,44 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
     }
     if (spendGroup === 'user' && row.key === 'system') return t('aiModels.usage.system');
     return row.label || row.key;
+  };
+
+  /** The name opens the record it stands for. While another grouping loads, the former rows are still here. */
+  const nameOf = (row: AiUsageRowDto) => {
+    if (data?.groupBy !== spendGroup) return labelOf(row);
+    if (spendGroup === 'org') return <EntityLink kind="org" id={opens.org ? row.key : ''} name={labelOf(row)} />;
+    if (spendGroup === 'user' && row.key !== 'system') return <UserLink id={row.key} name={labelOf(row)} />;
+    return labelOf(row);
+  };
+
+  const rows = data?.rows ?? NO_ROWS;
+  const complete = rows.length < SERVER_MAX;
+  const list = useSortedPages({
+    rows,
+    complete,
+    testId: 'ai-usage',
+    // The address names the view and the grouping, and nothing beside them.
+    inAddress: false,
+    valueOf: {
+      name: labelOf,
+      calls: (row) => row.invocations,
+      cost: (row) => row.costCents,
+      input: (row) => row.inputTokens,
+      output: (row) => row.outputTokens,
+      refusals: (row) => row.refusals,
+      fallbacks: (row) => row.fallbacks,
+      failovers: (row) => row.failovers,
+    },
+  });
+  // Other rows start on the first page, also when Back or a link chose them.
+  const { resetPage } = list;
+  useEffect(() => resetPage(), [spendGroup, orgId, from, to]);
+  const head = (key: Parameters<typeof list.column>[0], label: string, className: string) => {
+    const align = key === 'name' ? 'left' : 'right';
+    const testId = key === 'failovers' ? 'ai-usage-col-failovers' : undefined;
+    return complete
+      ? <SortableTh {...list.column(key, label)} {...(testId && { testId })} align={align} className={className} />
+      : <th data-testid={testId} className={`${className} font-medium${align === 'right' ? ' text-right' : ''}`}>{label}</th>;
   };
 
   const quality = tab.view === 'quality';
@@ -225,27 +274,26 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
       ) : data && data.rows.length === 0 ? (
         <p className="px-6 py-6 text-sm text-muted-foreground" data-testid="ai-usage-breakdown-empty">{t('aiModels.usage.empty')}</p>
       ) : data ? (
+        <>
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="ai-usage-breakdown-table">
             <thead>
-              <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                <th className="px-6 py-2 font-medium">{t(/* i18n-dynamic */ GROUP_LABEL_KEYS[spendGroup])}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('aiModels.usage.calls')}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('aiModels.usage.cost')}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('aiModels.usage.inputTokens')}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('aiModels.usage.outputTokens')}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('aiModels.usage.refusals')}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('aiModels.usage.fallbacks')}</th>
-                <th className="px-6 py-2 text-right font-medium" data-testid="ai-usage-col-failovers" title={t('aiModels.usage.failoversHelp')}>
-                  {t('aiModels.usage.failovers')}
-                </th>
+              <tr className="border-b text-left text-xs text-muted-foreground">
+                {head('name', t(/* i18n-dynamic */ GROUP_LABEL_KEYS[spendGroup]), 'px-6 py-2')}
+                {head('calls', t('aiModels.usage.calls'), 'px-3 py-2')}
+                {head('cost', t('aiModels.usage.cost'), 'px-3 py-2')}
+                {head('input', t('aiModels.usage.inputTokens'), 'px-3 py-2')}
+                {head('output', t('aiModels.usage.outputTokens'), 'px-3 py-2')}
+                {head('refusals', t('aiModels.usage.refusals'), 'px-3 py-2')}
+                {head('fallbacks', t('aiModels.usage.fallbacks'), 'px-3 py-2')}
+                {head('failovers', t('aiModels.usage.failovers'), 'px-6 py-2')}
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((r) => (
+              {list.pageRows.map((r) => (
                 <tr key={r.key} className="border-b last:border-0" data-testid={`ai-usage-breakdown-row-${r.key}`}>
                   <td className="px-6 py-2">
-                    {labelOf(r)}
+                    {nameOf(r)}
                     {spendGroup === 'model' && r.connectionDisconnected && (
                       <span
                         data-testid={`ai-usage-breakdown-disconnected-${r.key}`}
@@ -262,7 +310,7 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
                   <td className="px-3 py-2 text-right tabular-nums">{formatNumber(r.outputTokens)}</td>
                   <td className="px-3 py-2 text-right tabular-nums" data-testid={`ai-usage-breakdown-refusals-${r.key}`}>{formatRefusals(r)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatNumber(r.fallbacks)}</td>
-                  <td className="px-6 py-2 text-right tabular-nums" data-testid={`ai-usage-breakdown-failovers-${r.key}`}>{formatNumber(r.failovers)}</td>
+                  <td className="px-6 py-2 text-right tabular-nums" title={t('aiModels.usage.failoversHelp')} data-testid={`ai-usage-breakdown-failovers-${r.key}`}>{formatNumber(r.failovers)}</td>
                 </tr>
               ))}
             </tbody>
@@ -275,11 +323,13 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
                 <td className="px-3 py-2 text-right tabular-nums">{formatNumber(data.totals.outputTokens)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatRefusals(data.totals)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatNumber(data.totals.fallbacks)}</td>
-                <td className="px-6 py-2 text-right tabular-nums">{formatNumber(data.totals.failovers)}</td>
+                <td className="px-6 py-2 text-right tabular-nums" title={t('aiModels.usage.failoversHelp')}>{formatNumber(data.totals.failovers)}</td>
               </tr>
             </tfoot>
           </table>
         </div>
+        {list.pager && <div className="border-t px-6 py-2"><ListPager {...list.pager} /></div>}
+        </>
       ) : null}
       <p className="border-t px-6 py-3 text-xs text-muted-foreground">{quality ? t('aiModels.quality.footnote') : t('aiModels.usage.footnote')}</p>
     </div>

@@ -61,6 +61,11 @@ export function useSortedPages<T, K extends string>({ rows, complete = true, val
     pageRows: complete ? sorted.slice((page - 1) * size, page * size) : sorted,
     /** Back to the first page, for a search or a filter that changes the rows. */
     resetPage,
+    /** Turns to the page that holds this row, for a link to one row. */
+    showRow: (isRow: (row: T) => boolean) => {
+      const index = sorted.findIndex(isRow);
+      if (complete && index >= 0) setPageParam(pageToHash(Math.floor(index / size) + 1));
+    },
     /** Props of a `SortableTh`. */
     column: (key: K, label: string) => ({
       label,

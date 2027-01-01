@@ -1065,4 +1065,22 @@ describe('ContactsCard search', () => {
     expect(screen.queryByTestId('org-contacts-table')).toBeNull();
     expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
   });
+
+  it('offers no import, add, edit, delete or portal access without organizations:write, and still lists the contacts', async () => {
+    canMock.mockImplementation((resource: string, action: string) => !(resource === 'organizations' && action === 'write'));
+    try {
+      mockApi({ portalUsers: [] });
+      render(<ContactsCard orgId={ORG_ID} />);
+      await screen.findByText('Ada Byron');
+      await screen.findByTestId('org-contacts-portal-status-c-ada');
+      for (const id of [
+        'org-contacts-import-button', 'org-contacts-add-button', 'org-contacts-edit-c-ada', 'org-contacts-delete-c-ada',
+        'org-contacts-portal-give-c-ada', 'org-contacts-select-all', 'org-contacts-select-c-ada', 'contact-requester-confirm',
+      ]) {
+        expect(screen.queryByTestId(id), id).toBeNull();
+      }
+    } finally {
+      canMock.mockImplementation(() => true);
+    }
+  });
 });
