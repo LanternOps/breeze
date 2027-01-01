@@ -200,13 +200,13 @@ The Pushover sender delivers alert notifications to a user's phone via the [Push
 
 \* Either the channel config or the partner default must supply both `token` and `user`. Saving a channel with both blank and no partner default returns a validation error.
 
-**Partner-level inheritance:** MSPs can set default Pushover credentials once at the partner level (`pushoverAppToken` and `pushoverDefaultUser` under the partner's notification settings). Any organization channel that leaves `token` and/or `user` blank inherits the partner default, so customers don't each need their own Pushover application. Like the channel values, the partner defaults are stored encrypted and returned masked: the settings page shows a saved value as saved, leaving the field blank keeps it, and **Remove** clears it.
+**Partner-level inheritance:** MSPs can set default Pushover credentials once at the partner level under **Settings > Partner > Pushover** (`pushoverAppToken` and `pushoverDefaultUser` in the partner's notification settings). Any organization channel that leaves `token` and/or `user` blank inherits the partner default, so customers don't each need their own Pushover application. Like the channel values, the partner defaults are stored encrypted and returned masked: the settings page shows a saved value as saved, leaving the field blank keeps it, and **Remove** clears it.
 
 **Security:** The `token` and `user` values are encrypted at rest, the same as PagerDuty credentials.
 
 #### Ticket assignments over Pushover
 
-Technicians can also get a Pushover push when a ticket is **assigned to them** (v0.122.1). This uses the partner's Pushover application token from **Pushover Defaults**, so that token must be set first.
+Technicians can also get a Pushover push when a ticket is **assigned to them** (v0.122.1). This uses the partner's Pushover application token from **Settings > Partner > Pushover**, so that token must be set first.
 
 <Steps>
 
@@ -216,7 +216,7 @@ Technicians can also get a Pushover push when a ticket is **assigned to them** (
 
 </Steps>
 
-By default, a technician without a personal key gets no Pushover push for assignments. To send those assignments to the partner's default user or group key instead, turn on **Send ticket assignments to the default key when the assignee has no Pushover key** under **Pushover Defaults**. It is off by default. A Pushover failure never blocks or fails the assignment email.
+By default, a technician without a personal key gets no Pushover push for assignments. To send those assignments to the partner's default user or group key instead, turn on **Send ticket assignments to the default key when the assignee has no Pushover key** under **Settings > Partner > Pushover**. It is off by default. A Pushover failure never blocks or fails the assignment email.
 
 ### In-App
 
