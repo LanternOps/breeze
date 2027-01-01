@@ -106,7 +106,7 @@ export function UnsavedDraft({ question, children }: { question: string; childre
 
 /** Whether any of these holds text. An empty rich text is tags around nothing. */
 export const hasText = (...values: (string | null | undefined)[]): boolean =>
-  values.some((value) => !!value && value.replace(/<[^>]*>|&nbsp;/g, '').trim() !== '');
+  values.some((value) => !!value && value.split(/<[^>]*>|&nbsp;/).some((part) => part.trim() !== ''));
 
 /** Whether a number field of a new line holds another number than the one that it starts with. */
 export const isTyped = (value: string, start: number): boolean => value.trim() !== '' && Number(value) !== start;

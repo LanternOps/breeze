@@ -136,7 +136,8 @@ describe('requests for a signature: requests, actions and questions', () => {
     const question = await screen.findByTestId('agreement-request-remind-question');
     expect(question).toHaveTextContent('Send a reminder?');
     expect(question).toHaveTextContent('These people are emailed now, with a link to sign “NDA — v2”:');
-    expect(question).toHaveTextContent('a@acme.testb@acme.test');
+    expect(question).toHaveTextContent('a@acme.test');
+    expect(question).toHaveTextContent('b@acme.test');
     fireEvent.click(screen.getByTestId('agreement-request-remind-confirm'));
     await waitFor(() => expect(listReads()).toHaveLength(2));
     expect(requests()).toContain(`POST ${REQUESTS}/r-1/remind`);
