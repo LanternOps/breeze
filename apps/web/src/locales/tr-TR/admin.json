@@ -1029,6 +1029,7 @@
         },
         "reason": "Neden",
         "least": "En az {{least}} karakter.",
+        "reasonLost": "Ardından nedeni yeniden yazmanız gerekir.",
         "email": "Kendi hesabınızın e-postası",
         "emailWhy": "Oturum açtığınız e-posta adresi; askıya almayı onaylamak için istenir.",
         "continue": "Devam"

@@ -1029,6 +1029,7 @@
         },
         "reason": "Motif",
         "least": "Au moins {{least}} caractères.",
+        "reasonLost": "Vous devrez ensuite saisir à nouveau le motif.",
         "email": "L’e-mail de votre propre compte",
         "emailWhy": "L’e-mail avec lequel vous êtes connecté, pour confirmer la suspension.",
         "continue": "Continuer"

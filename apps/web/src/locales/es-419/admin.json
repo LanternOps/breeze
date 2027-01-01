@@ -1029,6 +1029,7 @@
         },
         "reason": "Motivo",
         "least": "Al menos {{least}} caracteres.",
+        "reasonLost": "Después tendrá que escribir el motivo de nuevo.",
         "email": "Correo de su propia cuenta",
         "emailWhy": "El correo con el que inició sesión, para confirmar la suspensión.",
         "continue": "Continuar"
