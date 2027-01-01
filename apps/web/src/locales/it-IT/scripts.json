@@ -252,12 +252,14 @@
     },
     "title": "Attività",
     "summary": "{{shown}} di {{total}} attività",
+    "object": "attività",
+    "sortCut": "È stata letta solo una parte delle attività, quindi non possono essere ordinate.",
     "searchPlaceholder": "Cerca attività...",
     "filters": {
       "allTriggers": "Tutti i trigger",
-      "allStatus": "Tutti gli stati",
       "triggerLabel": "Tipo di trigger",
-      "statusLabel": "Stato"
+      "statusLabel": "Stato",
+      "notHere": "Questo elenco può essere filtrato solo per uno stato alla volta."
     },
     "trigger": {
       "schedule": "Pianificazione",
@@ -269,7 +271,7 @@
       "trigger": "Trigger",
       "lastRun": "Ultima esecuzione"
     },
-    "empty": "Nessuna attività trovata. Prova a modificare la ricerca o i filtri.",
+    "empty": "Qui non ci sono ancora attività.",
     "read": {
       "reading": "Lettura delle attività: finora {{read}} di {{total}}.",
       "limit": "Le {{read}} attività modificate più di recente, su {{total}}. Ricerca, schede e filtri cercano solo in queste.",
@@ -282,21 +284,16 @@
       "emptyPart": "Nessun risultato nelle {{read}} attività lette. Può essercene uno nelle altre."
     },
     "partnerWideTitle": "Attività a livello di partner: si applica a ogni organizzazione",
+    "partnerWideLocked": "Questa attività si applica a ogni organizzazione. Solo una persona con accesso a tutte può modificarla o eseguirla.",
     "allOrgs": "A livello di partner",
     "managedByAgent": "Gestita da un agente AI",
     "managedByAgentHint": "Questa attività è gestita dal suo agente AI. Configura invece l’agente.",
+    "runDisabled": "Questa attività è disattivata. Attivala per eseguirla.",
     "never": "Mai",
     "actions": {
-      "runNow": "Esegui ora",
       "runHistory": "Cronologia esecuzioni",
       "runNowNamed": "Esegui «{{name}}» ora",
-      "editNamed": "Modifica «{{name}}»",
-      "moreNamed": "Altre azioni per «{{name}}»",
       "enabledNamed": "«{{name}}» è abilitata"
-    },
-    "pagination": {
-      "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
-      "page": "Pagina {{page}} di {{total}}"
     },
     "movedToFlows": "{{formatted}} altre spostate in Flussi",
     "movedToFlows_one": "{{formatted}} altra spostata in Flussi",

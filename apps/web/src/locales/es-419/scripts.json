@@ -252,12 +252,14 @@
     },
     "title": "Trabajos",
     "summary": "{{shown}} de {{total}} trabajos",
+    "object": "trabajos",
+    "sortCut": "Solo se leyó una parte de los trabajos, por lo que no se pueden ordenar.",
     "searchPlaceholder": "Buscar trabajos...",
     "filters": {
       "allTriggers": "Todos los desencadenantes",
-      "allStatus": "Todo el estado",
       "triggerLabel": "Disparador",
-      "statusLabel": "Estado"
+      "statusLabel": "Estado",
+      "notHere": "Esta lista solo se puede filtrar por un estado a la vez."
     },
     "trigger": {
       "schedule": "Cronograma",
@@ -269,7 +271,7 @@
       "trigger": "Desencadenador",
       "lastRun": "Última ejecución"
     },
-    "empty": "No se encontraron trabajos. Intente ajustar su búsqueda o filtros.",
+    "empty": "Aquí todavía no hay trabajos.",
     "read": {
       "reading": "Leyendo los trabajos: {{read}} de {{total}} hasta ahora.",
       "limit": "Los {{read}} trabajos modificados más recientemente, de {{total}}. La búsqueda, las pestañas y los filtros solo miran en estos.",
@@ -282,21 +284,16 @@
       "emptyPart": "No hay coincidencias en los {{read}} trabajos leídos. Puede haber alguna en los demás."
     },
     "partnerWideTitle": "Trabajo de todo el socio: se aplica a todas las organizaciones",
+    "partnerWideLocked": "Este trabajo se aplica a todas las organizaciones. Solo una persona con acceso a todas puede cambiarlo o ejecutarlo.",
     "allOrgs": "En todo el socio",
     "managedByAgent": "Gestionada por un agente de IA",
     "managedByAgentHint": "Este trabajo lo mantiene su agente de IA. Configure el agente en su lugar.",
+    "runDisabled": "Este trabajo está deshabilitado. Habilítelo para ejecutarlo.",
     "never": "Nunca",
     "actions": {
-      "runNow": "Ejecutar ahora",
       "runHistory": "Historial de ejecución",
       "runNowNamed": "Ejecutar «{{name}}» ahora",
-      "editNamed": "Editar «{{name}}»",
-      "moreNamed": "Más acciones para «{{name}}»",
       "enabledNamed": "«{{name}}» está habilitado"
-    },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
     },
     "movedToFlows": "{{formatted}} más movidos a Flujos",
     "movedToFlows_one": "{{formatted}} más movido a Flujos",

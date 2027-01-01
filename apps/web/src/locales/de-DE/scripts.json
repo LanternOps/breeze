@@ -252,12 +252,14 @@
     },
     "title": "Aufträge",
     "summary": "{{shown}} von {{total}} Aufträgen",
+    "object": "Aufträge",
+    "sortCut": "Es wurde nur ein Teil der Aufträge gelesen, deshalb lassen sie sich nicht sortieren.",
     "searchPlaceholder": "Aufträge suchen...",
     "filters": {
       "allTriggers": "Alle Auslöser",
-      "allStatus": "Alle Status",
       "triggerLabel": "Auslöser",
-      "statusLabel": "Aktivierungsstatus"
+      "statusLabel": "Aktivierungsstatus",
+      "notHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern."
     },
     "trigger": {
       "schedule": "Zeitplan",
@@ -269,7 +271,7 @@
       "trigger": "Auslöser",
       "lastRun": "Letzter Lauf"
     },
-    "empty": "Keine Aufträge gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
+    "empty": "Hier gibt es noch keine Aufträge.",
     "read": {
       "reading": "Aufträge werden gelesen: bisher {{read}} von {{total}}.",
       "limit": "Die {{read}} zuletzt geänderten von {{total}} Aufträgen. Suche, Tabs und Filter suchen nur in diesen.",
@@ -282,21 +284,16 @@
       "emptyPart": "Kein Treffer in den {{read}} gelesenen Aufträgen. In den übrigen kann es einen geben."
     },
     "partnerWideTitle": "Partnerweiter Auftrag: gilt für jedes Unternehmen",
+    "partnerWideLocked": "Dieser Auftrag gilt für jedes Unternehmen. Nur eine Person mit Zugriff auf alle kann ihn ändern oder ausführen.",
     "allOrgs": "Partnerweit",
     "managedByAgent": "Von KI-Agent verwaltet",
     "managedByAgentHint": "Dieser Auftrag wird von seinem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
+    "runDisabled": "Dieser Auftrag ist deaktiviert. Aktivieren Sie ihn, um ihn auszuführen.",
     "never": "Niemals",
     "actions": {
-      "runNow": "Jetzt ausführen",
       "runHistory": "Ausführungsverlauf",
       "runNowNamed": "„{{name}}“ jetzt ausführen",
-      "editNamed": "„{{name}}“ bearbeiten",
-      "moreNamed": "Weitere Aktionen für „{{name}}“",
       "enabledNamed": "„{{name}}“ ist aktiviert"
-    },
-    "pagination": {
-      "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
-      "page": "Seite {{page}} von {{total}}"
     },
     "movedToFlows": "{{formatted}} weitere nach Abläufe verschoben",
     "movedToFlows_one": "{{formatted}} weiterer nach Abläufe verschoben",

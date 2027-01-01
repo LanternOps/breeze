@@ -3,7 +3,7 @@ import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
-import AutomationList, { type Automation, type JobListRead } from './AutomationList';
+import AutomationList, { JOBS_HASH_PREFIX, type Automation, type JobListRead } from './AutomationList';
 import AutomationRunHistory from './AutomationRunHistory';
 export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
@@ -160,6 +160,18 @@ function parseRunsHash(hash: string): HistoryAddress | undefined {
   return automationId ? { automationId, runId: runId || null } : undefined;
 }
 
+/** What the address names before the keys of the list: a tab, a run history or the "Move to Flows" panel. */
+const leadingPart = (hash: string): string => {
+  const first = hash.split('&')[0]!;
+  return first.includes('=') ? '' : first;
+};
+/** The address of `part` over the list as it is; `firstPage` for other rows of it. */
+function hashFor(part: string, firstPage = false): string {
+  const kept = window.location.hash.replace(/^#/, '').split('&')
+    .filter((key) => key.includes('=') && !(firstPage && key.startsWith(`${JOBS_HASH_PREFIX}.page=`)));
+  return [part, ...kept].join('&');
+}
+
 /** Nothing came back, or a gateway answered in place of the API: the run may have started. */
 const gaveNoAnswer = (status: number, body: unknown): boolean =>
   status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
@@ -182,33 +194,34 @@ export default function AutomationsPage() {
   const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
-  const [history, setHistory] = useHashState<HistoryAddress | null>(null, parseRunsHash);
+  const [history, setHistory] = useHashState<HistoryAddress | null>(null, (hash) => parseRunsHash(leadingPart(hash)));
   const [submitting, setSubmitting] = useState(false);
   // The jobs whose "Run now" request is open.
   const runningRef = useRef(new Set<string>());
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   // The address of a run history or of the "Move to Flows" panel names no tab: the one from before stays.
   const lastTab = useRef<JobTab>('all');
-  const [tab, setTab] = useHashState<JobTab>('all', (hash) => (
-    parseRunsHash(hash) || parseConvertHash(hash) ? lastTab.current : JOB_TABS.find((id) => id === hash)
-  ));
+  const [tab, setTab] = useHashState<JobTab>('all', (hash) => {
+    const part = leadingPart(hash);
+    return parseRunsHash(part) || parseConvertHash(part) ? lastTab.current : JOB_TABS.find((id) => id === part);
+  });
   lastTab.current = tab;
   const switchTab = (next: JobTab) => {
-    window.location.hash = next;
+    window.location.hash = hashFor(next, true);
     setTab(next);
   };
   // #5221 W06: "Move to Flows". The panel follows `#convert-<automationId>`.
   const canWrite = can('automations', 'write');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { enabled: flowsOn } = useFlowsGate();
-  const [convertId, setConvertId] = useHashState<string | null>(null, parseConvertHash);
+  const [convertId, setConvertId] = useHashState<string | null>(null, (hash) => parseConvertHash(leadingPart(hash)));
   const [liveConversions, setLiveConversions] = useState<FlowConversionDto[]>([]);
   const openConversion = (automation: Automation) => {
-    window.location.hash = `${CONVERT_HASH_PREFIX}${automation.id}`;
+    window.location.hash = hashFor(`${CONVERT_HASH_PREFIX}${automation.id}`);
     setConvertId(automation.id);
   };
   const closeConversion = () => {
-    window.location.hash = tab;
+    window.location.hash = hashFor(tab);
     setConvertId(null);
   };
 
@@ -407,12 +420,12 @@ export default function AutomationsPage() {
 
   const handleViewHistory = (automation: Automation) => {
     const address = { automationId: automation.id, runId: null };
-    window.location.hash = runsHash(address);
+    window.location.hash = hashFor(runsHash(address));
     setHistory(address);
   };
 
   const closeHistory = () => {
-    window.location.hash = tab;
+    window.location.hash = hashFor(tab);
     setHistory(null);
   };
 
@@ -522,7 +535,7 @@ export default function AutomationsPage() {
 
   return (
     <div className="space-y-6">
-      <TabIntro actions={(
+      <TabIntro actions={canWrite && (
         /* #12310: always the Job form. A flow can only be drafted in AI chat, so
             sending "New job" to Flows left people with nowhere to create one. */
         <a
@@ -594,11 +607,12 @@ export default function AutomationsPage() {
         automations={automations}
         read={read}
         onReadAgain={() => void fetchAutomations()}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onRun={handleRun}
+        onEdit={canWrite ? handleEdit : undefined}
+        onDelete={canWrite ? handleDelete : undefined}
+        onRun={canWrite ? handleRun : undefined}
         running={running}
-        onToggle={handleToggle}
+        onToggle={canWrite ? handleToggle : undefined}
+        managesPartnerWide={canManagePartnerWide !== false}
         onViewHistory={(automation) => handleViewHistory(automation)}
         triggerFilter={triggerFilterForTab(tab)}
         onTriggerFilterChange={(value) => switchTab(FILTER_TO_TAB[value])}

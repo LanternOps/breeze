@@ -252,12 +252,14 @@
     },
     "title": "Jobs",
     "summary": "{{shown}} de {{total}} jobs",
+    "object": "jobs",
+    "sortCut": "Só uma parte dos jobs foi lida, por isso eles não podem ser ordenados.",
     "searchPlaceholder": "Pesquisar jobs...",
     "filters": {
       "allTriggers": "Todos os gatilhos",
-      "allStatus": "Todos os status",
       "triggerLabel": "Gatilho",
-      "statusLabel": "Status de ativação"
+      "statusLabel": "Status de ativação",
+      "notHere": "Esta lista só pode ser filtrada por um status de cada vez."
     },
     "trigger": {
       "schedule": "Agendamento",
@@ -269,7 +271,7 @@
       "trigger": "Gatilho",
       "lastRun": "Última execução"
     },
-    "empty": "Nenhum job encontrado. Tente ajustar a busca ou os filtros.",
+    "empty": "Ainda não há jobs aqui.",
     "read": {
       "reading": "Lendo os jobs: {{read}} de {{total}} até agora.",
       "limit": "Os {{read}} jobs alterados mais recentemente, de {{total}}. A busca, as abas e os filtros procuram só nestes.",
@@ -282,21 +284,16 @@
       "emptyPart": "Nenhum resultado nos {{read}} jobs lidos. Pode haver um nos demais."
     },
     "partnerWideTitle": "Job de todo o parceiro: aplica-se a todas as organizações",
+    "partnerWideLocked": "Este job se aplica a todas as organizações. Só uma pessoa com acesso a todas pode alterá-lo ou executá-lo.",
     "allOrgs": "Todo o parceiro",
     "managedByAgent": "Gerenciada por um agente de IA",
     "managedByAgentHint": "Este job é mantido pelo seu agente de IA. Configure o agente em vez dele.",
+    "runDisabled": "Este job está desativado. Ative-o para executá-lo.",
     "never": "Nunca",
     "actions": {
-      "runNow": "Executar agora",
       "runHistory": "Histórico de execução",
       "runNowNamed": "Executar “{{name}}” agora",
-      "editNamed": "Editar “{{name}}”",
-      "moreNamed": "Mais ações para “{{name}}”",
       "enabledNamed": "“{{name}}” está ativado"
-    },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
     },
     "movedToFlows": "Mais {{formatted}} movidos para Fluxos",
     "movedToFlows_one": "Mais {{formatted}} movido para Fluxos",

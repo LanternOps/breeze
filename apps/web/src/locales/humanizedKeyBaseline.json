@@ -2620,8 +2620,6 @@
   "scripts.automationForm.operators.isNot",
   "scripts.automationForm.scope.allOrganizations",
   "scripts.automationList.actions.runHistory",
-  "scripts.automationList.actions.runNow",
-  "scripts.automationList.filters.allStatus",
   "scripts.automationList.filters.allTriggers",
   "scripts.automationList.headers.lastRun",
   "scripts.automationList.relativeTime.justNow",

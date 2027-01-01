@@ -7,6 +7,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./AutomationRunHistory', () => ({
@@ -15,6 +16,7 @@ vi.mock('./AutomationRunHistory', () => ({
 
 import AutomationsPage from './AutomationsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { jobAction, jobRow, jobSwitch, listsJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -55,7 +57,7 @@ beforeEach(() => {
   });
 });
 
-const search = (text: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
+const search = (text: string) => fireEvent.change(screen.getByRole('textbox', { name: 'Search jobs...' }), { target: { value: text } });
 
 describe('AutomationsPage reads every job', () => {
   it('finds a job of the third page, and counts all of them', async () => {
@@ -64,7 +66,7 @@ describe('AutomationsPage reads every job', () => {
     await screen.findByText('240 of 240 jobs');
     expect(listReads()).toEqual([1, 2, 3].map((p) => `/automations?page=${p}&limit=100`));
     search('Job 231');
-    expect(screen.getByText('Job 231')).toBeInTheDocument();
+    expect(listsJob('Job 231')).toBe(true);
   });
 
   it('shows the first page at once, and calls neither the count nor "no results" certain until everything is read', async () => {
@@ -72,13 +74,13 @@ describe('AutomationsPage reads every job', () => {
     const second = deferred();
     gate[2] = second.wait;
     render(<AutomationsPage />);
-    expect(await screen.findByText('Job 1')).toBeInTheDocument();
+    expect(await jobRow('Job 1')).toBeInTheDocument();
     expect(screen.getByTestId('automations-reading')).toHaveTextContent('100 of 240');
     expect(screen.queryByText(/of 100 automations/)).toBeNull();
     search('Job 231');
     expect(screen.getByTestId('automations-empty')).toHaveTextContent('so far');
     await act(async () => second.open());
-    expect(await screen.findByText('Job 231')).toBeInTheDocument();
+    expect(await jobRow('Job 231')).toBeInTheDocument();
     expect(screen.queryByTestId('automations-reading')).toBeNull();
   });
 
@@ -97,7 +99,7 @@ describe('AutomationsPage reads every job', () => {
     render(<AutomationsPage />);
     const failed = await screen.findByTestId('automations-read-failed');
     expect(failed).toHaveTextContent('100 of 240');
-    expect(screen.getByText('Job 1')).toBeInTheDocument();
+    expect(listsJob('Job 1')).toBe(true);
     status = {};
     fireEvent.click(screen.getByTestId('automations-read-failed-retry'));
     expect(await screen.findByText('240 of 240 jobs')).toBeInTheDocument();
@@ -111,12 +113,12 @@ describe('AutomationsPage reads every job', () => {
     const second = deferred();
     gate[2] = second.wait;
     list = [job(1, { name: 'Renamed' }), ...jobs(230).slice(1)];
-    fireEvent.click(screen.getByTestId('automation-run-job-1'));
+    fireEvent.click(jobAction(await jobRow('Job 1'), 'run')!);
     await waitFor(() => expect(listReads()).toHaveLength(5));
-    expect(screen.getByText('Job 1')).toBeInTheDocument();
+    expect(listsJob('Job 1')).toBe(true);
     expect(screen.getByText('240 of 240 jobs')).toBeInTheDocument();
     await act(async () => second.open());
-    expect(await screen.findByText('Renamed')).toBeInTheDocument();
+    expect(await jobRow('Renamed')).toBeInTheDocument();
     expect(screen.getByText('230 of 230 jobs')).toBeInTheDocument();
   });
 
@@ -132,9 +134,9 @@ describe('AutomationsPage reads every job', () => {
         return normal(input, init);
       });
     }
-    fireEvent.click(screen.getByTestId('automation-run-job-1'));
+    fireEvent.click(jobAction(await jobRow('Job 1'), 'run')!);
     expect(await screen.findByTestId('automations-refresh-failed')).toBeInTheDocument();
-    expect(screen.getByText('Job 1')).toBeInTheDocument();
+    expect(listsJob('Job 1')).toBe(true);
     expect(screen.getByText('240 of 240 jobs')).toBeInTheDocument();
   });
 
@@ -153,15 +155,15 @@ describe('AutomationsPage reads every job', () => {
     const slow = deferred();
     gate[1] = slow.wait;
     list = [job(1, { name: 'Older answer' })];
-    fireEvent.click(screen.getByTestId('automation-run-job-1'));
+    fireEvent.click(jobAction(await jobRow('Job 1'), 'run')!);
     await waitFor(() => expect(listReads()).toHaveLength(2));
     gate = {};
     list = [job(1, { name: 'Newer answer' }), job(2)];
-    fireEvent.click(screen.getByTestId('automation-run-job-2'));
-    expect(await screen.findByText('Newer answer')).toBeInTheDocument();
+    fireEvent.click(jobAction(await jobRow('Job 2'), 'run')!);
+    expect(await jobRow('Newer answer')).toBeInTheDocument();
     await act(async () => slow.open());
-    expect(screen.getByText('Newer answer')).toBeInTheDocument();
-    expect(screen.queryByText('Older answer')).toBeNull();
+    expect(listsJob('Newer answer')).toBe(true);
+    expect(listsJob('Older answer')).toBe(false);
   });
 
   it('does not take back a switch that was changed while the list was being read', async () => {
@@ -169,13 +171,13 @@ describe('AutomationsPage reads every job', () => {
     const second = deferred();
     gate[2] = second.wait;
     render(<AutomationsPage />);
-    await screen.findByText('Job 1');
+    await jobRow('Job 1');
     list = [job(1, { enabled: false }), ...jobs(150).slice(1)];
-    fireEvent.click(screen.getByTestId('automation-toggle-job-1'));
-    await waitFor(() => expect(screen.getByTestId('automation-toggle-job-1')).not.toBeChecked());
+    fireEvent.click(jobSwitch(await jobRow('Job 1'))!);
+    await waitFor(async () => expect(jobSwitch(await jobRow('Job 1'))).not.toBeChecked());
     await act(async () => second.open());
     await screen.findByText('150 of 150 jobs');
-    expect(screen.getByTestId('automation-toggle-job-1')).not.toBeChecked();
+    expect(jobSwitch(await jobRow('Job 1'))).not.toBeChecked();
   });
 
   it('opens a link to a job that no page read so far holds', async () => {
