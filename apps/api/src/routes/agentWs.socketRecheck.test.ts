@@ -5,6 +5,7 @@
  * real lock, are in __tests__/integration/agentRoutingFanout.integration.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { PartnerTrustState } from '../db/schema/orgs';
 
 interface Batch {
   lane: string | undefined;
@@ -18,10 +19,14 @@ const dbSeam = vi.hoisted(() => ({
   /** Holds the connection back (a full pool) before the batch's own work runs. */
   acquire: null as null | (() => Promise<void>),
   context: undefined as undefined | { scope: string; options?: { statementTimeoutMs?: number } },
+  /** The answer to the read of the partners' trust. */
+  trust: (async () => []) as () => Promise<unknown[]>,
+  trustReads: 0,
 }));
 vi.mock('../db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../db')>();
   const { effectivePoolLane, getPoolLaneStore } = await import('../db/poolLane');
+  const { partners } = await import('../db/schema/orgs');
   const open = async (scope: string, fn: () => Promise<unknown>, options?: { statementTimeoutMs?: number }) => {
     if (dbSeam.acquire) await dbSeam.acquire();
     dbSeam.context = { scope, options };
@@ -34,8 +39,12 @@ vi.mock('../db', async (importOriginal) => {
     withSystemDbAccessContext: vi.fn((fn: () => Promise<unknown>) => open('system', fn)),
     db: {
       select: vi.fn(() => ({
-        from: () => ({
+        from: (table: unknown) => ({
           where: () => {
+            if (table === partners) {
+              dbSeam.trustReads += 1;
+              return dbSeam.trust();
+            }
             const index = dbSeam.batches.length;
             dbSeam.batches.push({
               lane: effectivePoolLane(getPoolLaneStore()),
@@ -55,7 +64,18 @@ vi.mock('../services/redis', async (importOriginal) => ({
   isRedisAvailable: vi.fn(() => false),
 }));
 
-import { AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS, AGENT_SOCKET_REVALIDATE_BATCH, registerConnection, revalidateLocalAgentSockets } from './agentWs';
+import {
+  AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS,
+  AGENT_SOCKET_REVALIDATE_BATCH,
+  AGENT_SOCKET_REVALIDATE_CONCURRENCY,
+  createAgentWsHandlers,
+  handleTrustChanged,
+  isAgentConnected,
+  registerConnection,
+  revalidateLocalAgentSockets,
+  sendCommandToAgent,
+} from './agentWs';
+import { getRedis } from '../services/redis';
 
 const HASH = 'a'.repeat(64);
 type FakeWs = { readyState: number; send: Mock; close: Mock<(code?: number, reason?: string) => void> };
@@ -210,5 +230,184 @@ describe('the batched socket re-check: what it closes', () => {
     expect((await revalidateLocalAgentSockets()).closed).toBe(0);
     expect(replacement.close).not.toHaveBeenCalled();
     expect(old.ws.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('the socket re-check: the trust of the partner', () => {
+  const PARTNER = 'partner-1';
+  beforeEach(() => {
+    vi.stubEnv('IS_HOSTED', 'true');
+    vi.stubEnv('PARTNER_TRUST_MODE', 'enforce');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    dbSeam.trustReads = 0;
+    dbSeam.trust = async () => [{ id: PARTNER, trustState: 'trusted' }];
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  /** `knownPartner` null: the partner was not read at the handshake; the identity still names it. */
+  function device(trustState: PartnerTrustState, partnerId = PARTNER, knownPartner: string | null = partnerId) {
+    const agentId = `trust-${seq += 1}`;
+    const ws: FakeWs = { readyState: 1, send: vi.fn(), close: vi.fn<(code?: number, reason?: string) => void>() };
+    opened.push(ws);
+    registerConnection(agentId, ws, { partnerId: knownPartner, trustState, credentialTokenHash: HASH, identity: { ...identityOf(agentId), partnerId } });
+    return { agentId, takesCommands: () => sendCommandToAgent(agentId, { id: 'c', type: 'script', payload: {} }) };
+  }
+  /** The device rows answer that every socket is still authorized. */
+  const check = (devices: Array<{ agentId: string }>, partnerId = PARTNER) => {
+    dbSeam.answers = [async () => devices.map(({ agentId }) => row(agentId, { partnerId }))];
+    return revalidateLocalAgentSockets();
+  };
+
+  it('finds a restriction whose message was lost, with one read for all sockets', async () => {
+    const devices = [device('trusted'), device('trusted'), device('trusted')];
+    expect(devices[0]!.takesCommands()).toBe(true);
+    dbSeam.trust = async () => [{ id: PARTNER, trustState: 'restricted' }];
+    expect(await check(devices)).toEqual({ closed: 0, batches: { checked: 1, timeout: 0, failed: 0 } });
+    expect(devices.map((entry) => entry.takesCommands())).toEqual([false, false, false]);
+    expect(dbSeam.trustReads).toBe(1);
+  });
+
+  it('trusts a device again when the database says so', async () => {
+    const entry = device('restricted');
+    await check([entry]);
+    expect(entry.takesCommands()).toBe(true);
+  });
+
+  it.each([
+    ['fails', async () => { throw new Error('connection refused'); }],
+    ['does not answer', never],
+  ] as const)('a read that %s changes no socket, and the check of the credentials still runs', async (_name, answer) => {
+    const [trusted, restricted] = [device('trusted'), device('restricted')];
+    dbSeam.trust = answer;
+    const pass = check([trusted, restricted]);
+    await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS);
+    expect((await pass).batches.checked).toBe(1);
+    expect([trusted.takesCommands(), restricted.takesCommands()]).toEqual([true, false]);
+  });
+
+  it('a partner that the database does not know is restricted', async () => {
+    const entry = device('trusted');
+    dbSeam.trust = async () => [];
+    await check([entry]);
+    expect(entry.takesCommands()).toBe(false);
+  });
+
+  it('keeps a change that arrived while the read ran', async () => {
+    const entry = device('trusted');
+    dbSeam.trust = async () => {
+      await handleTrustChanged({ partnerId: PARTNER, trustState: 'restricted' });
+      return [{ id: PARTNER, trustState: 'trusted' }];
+    };
+    await check([entry]);
+    expect(entry.takesCommands()).toBe(false);
+  });
+
+  it('keeps a change that arrived while the read ran and names the state the socket already had', async () => {
+    const entry = device('restricted');
+    dbSeam.trust = async () => {
+      await handleTrustChanged({ partnerId: PARTNER, trustState: 'restricted' });
+      return [{ id: PARTNER, trustState: 'trusted' }];
+    };
+    await check([entry]);
+    expect(entry.takesCommands()).toBe(false);
+  });
+
+  it('keeps a change that arrived while the read ran, for a socket whose partner was not read at the handshake', async () => {
+    const entry = device('restricted', PARTNER, null);
+    dbSeam.trust = async () => {
+      await handleTrustChanged({ partnerId: PARTNER, trustState: 'restricted' });
+      return [{ id: PARTNER, trustState: 'trusted' }];
+    };
+    await check([entry]);
+    expect(entry.takesCommands()).toBe(false);
+  });
+
+  it('a change reaches a socket whose partner was not read at the handshake, and no other partner', async () => {
+    const [own, other] = [device('restricted', PARTNER, null), device('restricted', 'partner-2', null)];
+    await handleTrustChanged({ partnerId: PARTNER, trustState: 'trusted' });
+    expect([own.takesCommands(), other.takesCommands()]).toEqual([true, false]);
+  });
+
+  it('reads nothing with the trust mode off', async () => {
+    vi.stubEnv('PARTNER_TRUST_MODE', 'off');
+    await check([device('trusted')]);
+    expect(dbSeam.trustReads).toBe(0);
+  });
+});
+
+describe('the batched socket re-check: how long a pass takes (#14299)', () => {
+  it('two batches run side by side, never more, and a pass where every batch times out ends in half the time', async () => {
+    for (let i = 0; i < 3 * AGENT_SOCKET_REVALIDATE_BATCH + 1; i += 1) connect();
+    dbSeam.answers = [never];
+    let ended = false;
+    const pass = revalidateLocalAgentSockets().finally(() => { ended = true; });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(AGENT_SOCKET_REVALIDATE_CONCURRENCY).toBe(2);
+    expect(dbSeam.batches).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS - 1);
+    expect(dbSeam.batches).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dbSeam.batches).toHaveLength(4);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS);
+    expect((await pass).batches).toEqual({ checked: 0, timeout: 4, failed: 0 });
+  });
+
+  it('a pass that is told to stop starts no further batch', async () => {
+    for (let i = 0; i < 3 * AGENT_SOCKET_REVALIDATE_BATCH; i += 1) connect();
+    dbSeam.answers = [never];
+    let stopped = false;
+    const pass = revalidateLocalAgentSockets(() => stopped);
+    await vi.advanceTimersByTimeAsync(0);
+    stopped = true;
+    await vi.advanceTimersByTimeAsync(AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS);
+    expect((await pass).batches.timeout).toBe(2);
+    expect(dbSeam.batches).toHaveLength(2);
+  });
+});
+
+describe('the batched socket re-check: a socket it could not close, or that is not installed yet (#14299)', () => {
+  it('a denied socket whose close throws stays open, so the next pass closes it', async () => {
+    const { agentId, ws } = connect();
+    dbSeam.answers = [async () => [row(agentId, { status: 'decommissioned' })]];
+    ws.close.mockImplementationOnce(() => { throw new Error('socket fault'); });
+
+    expect((await revalidateLocalAgentSockets()).closed).toBe(0);
+    ws.close.mockImplementationOnce(() => { ws.readyState = 2; });
+    expect((await revalidateLocalAgentSockets()).closed).toBe(1);
+    expect(ws.close).toHaveBeenCalledTimes(2);
+    expect(ws.close).toHaveBeenLastCalledWith(4001, 'Device no longer authorized');
+    // Closing: no third close.
+    expect((await revalidateLocalAgentSockets()).closed).toBe(0);
+    expect(ws.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('a socket that still waits for a subscription is re-checked, and is not installed after its close', async () => {
+    let subscribed!: () => void;
+    const waiting = new Promise<void>((resolve) => { subscribed = resolve; });
+    vi.mocked(getRedis).mockReturnValue({
+      duplicate: () => ({ on: vi.fn(), subscribe: () => waiting, disconnect: vi.fn() }),
+    } as unknown as ReturnType<typeof getRedis>);
+    const agentId = 'recheck-opening';
+    const ws: FakeWs = { readyState: 1, send: vi.fn(), close: vi.fn<(code?: number, reason?: string) => void>() };
+    const handlers = createAgentWsHandlers(agentId, { ...identityOf(agentId), credentialTokenHash: HASH } as Parameters<typeof createAgentWsHandlers>[1]);
+    const open = handlers.onOpen({}, ws as never);
+    await vi.advanceTimersByTimeAsync(0);
+
+    dbSeam.answers = [async () => [row(agentId)]];
+    expect(await revalidateLocalAgentSockets()).toEqual({ closed: 0, batches: { checked: 1, timeout: 0, failed: 0 } });
+    dbSeam.answers = [async () => [row(agentId, { status: 'decommissioned' })]];
+    dbSeam.batches = [];
+    ws.close.mockImplementation(() => { ws.readyState = 3; });
+    expect((await revalidateLocalAgentSockets()).closed).toBe(1);
+    expect(ws.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
+
+    subscribed();
+    await open;
+    expect(isAgentConnected(agentId)).toBe(false);
+    dbSeam.batches = [];
+    await revalidateLocalAgentSockets();
+    expect(dbSeam.batches).toEqual([]);
   });
 });

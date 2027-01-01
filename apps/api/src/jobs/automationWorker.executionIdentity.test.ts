@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -21,6 +23,7 @@ const queueGetJob = vi.fn(async () => null);
 vi.mock('../db', () => ({
   db: { select: vi.fn() },
   withSystemDbAccessContext: <T>(fn: () => Promise<T>) => fn(),
+  withDbTransaction: <T>(fn: () => Promise<T>) => fn(),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -76,6 +79,10 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
+vi.mock('../services/maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn(),
+  resolveMaintenanceSettingsForDevices: vi.fn(async () => new Map()),
+}));
 vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../services/automationQuietPeriod', async () =>
@@ -102,6 +109,7 @@ import {
   resolveMaintenanceConfigForDevice,
   scanScheduledAutomations,
 } from '../services/featureConfigResolver';
+import { resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
 
 // Schedule triggers accept a scan time only near the current time; pin the
 // clock to this file's fixture slot.
@@ -428,6 +436,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
+    vi.mocked(resolveMaintenanceSettingsForDevices).mockRejectedValueOnce(new Error('lookup down'));
     vi.mocked(resolveMaintenanceConfigForDevice).mockRejectedValueOnce(new Error('lookup down'))
       .mockRejectedValueOnce(new Error('lookup down'));
 
@@ -453,7 +462,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
-    vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValueOnce({} as any);
+    vi.mocked(resolveMaintenanceSettingsForDevices).mockResolvedValueOnce(new Map([['dev-1', {} as any]]));
     vi.mocked(isInMaintenanceWindow).mockReturnValueOnce({ active: true, suppressAutomations: true } as any);
 
     expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'all_devices_in_maintenance' });

@@ -18,7 +18,7 @@ vi.mock('../services/email', () => emailMock);
 
 vi.mock('../db/schema', () => ({
   partners: {
-    id: 'id', name: 'name', slug: 'slug', status: 'status', settings: 'settings'
+    id: 'id', name: 'name', slug: 'slug', status: 'status', timezone: 'timezone', settings: 'settings'
   },
   partnerUsers: { userId: 'userId', partnerId: 'partnerId' },
   organizations: {
@@ -170,7 +170,7 @@ describe('partner routes', () => {
       expect(res.status).toBe(404);
     });
 
-    const mockPartnerRow = (settings: Record<string, unknown> = {}) => {
+    const mockPartnerRow = (settings: Record<string, unknown> = {}, timezone = 'UTC') => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -179,12 +179,24 @@ describe('partner routes', () => {
               name: 'Acme MSP',
               slug: 'acme',
               status: 'pending',
+              timezone,
               settings,
             }]),
           }),
         }),
       } as any);
     };
+
+    it.each([
+      ['the zone the partner set', 'America/Denver', {}, 'America/Denver'],
+      ['UTC when the partner chose UTC', 'UTC', { timezone: 'UTC' }, 'UTC'],
+      ['the zone of the settings when the column was never written', 'UTC', { timezone: 'Europe/Paris' }, 'Europe/Paris'],
+      ['null when none was ever set', 'UTC', {}, null],
+    ])('returns %s (#15049)', async (_name, column, settings, expected) => {
+      mockPartnerRow(settings, column);
+      const res = await app.request('/partner/me', { headers: { Authorization: 'Bearer token' } });
+      expect(await res.json()).toMatchObject({ timezone: expected });
+    });
 
     it('surfaces the configured meeting link for pending partners', async () => {
       vi.stubEnv('PENDING_ACCOUNT_MEETING_URL', ' https://calendly.example.com/breeze ');

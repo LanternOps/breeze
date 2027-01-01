@@ -42,6 +42,7 @@ import { deliverOccurrence, removeEvidence } from '../../services/serviceDeliver
 import {
   assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions,
 } from './db-utils';
+import { pdfText } from '../pdfText';
 
 // publishEvent writes to a Redis stream — spy on it (deliverableSweep precedent).
 vi.mock('../../services/eventBus', async (importOriginal) => {
@@ -255,7 +256,7 @@ describe('ticket_sla_performance evidence on real Postgres (#11018 W2)', () => {
 
     // Through the SLA arm of buildReportPdf, not the generic table renderer.
     const pdf = await asPortalUserOf(t.orgId, () => renderRunPdf(run.id, t.orgId, 'UTC'));
-    expect(pdf.toString('latin1')).toContain('Service Level Performance');
+    expect(pdfText(pdf)).toContain('Service Level Performance');
     const csv = await asPortalUserOf(t.orgId, () => renderRunCsv(run.id, t.orgId));
     // Customer-facing header row, not the raw row keys.
     const header = csv.split('\n')[0]!;
@@ -338,10 +339,10 @@ describe('ticket_sla_performance evidence on real Postgres (#11018 W2)', () => {
     expect(summary.breaches.rows.every((r) => r.subject === null)).toBe(true);
 
     const pdf = await asPortalUserOf(t.orgId, () => renderRunPdf(run.id, t.orgId, 'UTC'));
-    const pdfText = pdf.toString('latin1');
-    expect(pdfText).toContain(breachedNumber);
-    expect(pdfText).not.toContain(SECRET_SUBJECT);
-    expect(pdfText).not.toContain('Payroll');
+    const text = pdfText(pdf);
+    expect(text).toContain(breachedNumber);
+    expect(text).not.toContain(SECRET_SUBJECT);
+    expect(text).not.toContain('Payroll');
 
     const csv = await asPortalUserOf(t.orgId, () => renderRunCsv(run.id, t.orgId));
     expect(csv).not.toContain(SECRET_SUBJECT);

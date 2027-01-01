@@ -1,13 +1,15 @@
 // The filter fields of Printers. The browser holds every printer, so what they
 // mean is `matchesPrinterRow` in printerRows.ts.
 import type { TFunction } from 'i18next';
-import type { FilterFieldDefinition, PrinterState } from '@breeze/shared';
+import type { FilterConditionGroup, FilterFieldDefinition, PrinterState } from '@breeze/shared';
+import type { ProfileNamesState } from '../discovery/profileNames';
 import type { FilterSupports } from '../shared/filter/types';
 import {
   networkAssetFilterSupports,
   ownField,
   placeFields,
   ruleChoices,
+  withHeldChoices,
   type NetworkAssetFilterChoices,
 } from './networkAssetFilters';
 
@@ -29,6 +31,16 @@ export function printerFields(t: TFunction, choices: PrinterFilterChoices): Filt
     ...placeFields(t, choices),
     { ...ownField(t, 'model'), label: t('networkAssets:columns.model'), type: 'string' },
   ];
+}
+
+/** The fields of the filter bar: what the page can choose from, and what the filter names besides. */
+export function printerFilterFields(
+  t: TFunction,
+  choices: PrinterFilterChoices,
+  filter: FilterConditionGroup | null,
+  names?: ProfileNamesState,
+): FilterFieldDefinition[] {
+  return withHeldChoices(t, printerFields(t, choices), filter, names);
 }
 
 export const printerSupports: FilterSupports = networkAssetFilterSupports('printers');

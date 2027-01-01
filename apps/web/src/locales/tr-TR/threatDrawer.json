@@ -1,0 +1,30 @@
+{
+  "finding": "Tehdit",
+  "loadFailed": "Tehdit yüklenemedi",
+  "goneTitle": "Bu tehdit burada değil",
+  "goneDescription": "Artık yok veya görme izniniz yok.",
+  "path": "Dosya yolu",
+  "process": "İşlem",
+  "closed": "Kapatıldı",
+  "incident": "Olay",
+  "openIncident": "Olayı aç",
+  "hasIncident": "Bir olayı var",
+  "techniques": "Teknikler (MITRE ATT&CK)",
+  "description": "Açıklama",
+  "recommendation": "Öneri",
+  "lastActionFailed": "Son eylem başarısız oldu",
+  "openVendor": "{{source}} içinde aç",
+  "cannotAct": "Breeze, {{source}} bulguları üzerinde işlem yapamaz. Bulguyu {{source}} içinde ele alın.",
+  "actionsOff": "Breeze’in EDR eylemleri kapalı. Bulguyu {{source}} içinde ele alın.",
+  "moreDetails": "Kural, zaman çizelgesi ve ilgili tehditler",
+  "moreDetailsFailed": "Kural, zaman çizelgesi ve ilgili tehditler yüklenemedi",
+  "goneInOrganization": "Artık yok, görme izniniz yok veya sayfanın üstünde seçili olandan başka bir kuruluşa ait.",
+  "detectedOn": "{{threat}}, {{device}} üzerinde algılandı.",
+  "sent": {
+    "quarantine": "Karantina gönderildi",
+    "remove": "Kaldırma gönderildi",
+    "restore": "Geri yükleme gönderildi",
+    "kill": "Sonlandırma gönderildi",
+    "rollback": "Geri alma gönderildi"
+  }
+}

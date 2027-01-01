@@ -22,6 +22,7 @@ import { NewRecordListsFailed, NewRecordOrgField } from '../shared/NewRecordOrgF
 import { useJobLists, useStoredEntries } from './useJobLists';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
 import type { DeploymentTargetConfig } from '@breeze/shared';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -226,8 +227,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
 
   useEffect(() => { void fetchAutomation(); }, [fetchAutomation]);
 
-  // Only a schedule made here takes the zone of the browser; a stored one keeps its own.
-  const scheduleTimezone = storedTimezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  // Only a schedule made here takes the default zone; a stored one keeps its own.
+  const defaultTimezone = useDefaultTimezone(storedTimezone === undefined);
+  const scheduleTimezone = storedTimezone ?? defaultTimezone;
 
   const handleSubmit = async (values: AutomationFormValues) => {
     if (orgUnset) {

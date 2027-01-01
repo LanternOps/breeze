@@ -28,6 +28,7 @@ import type { FlowRunJobData } from '../../jobs/queueSchemas';
 import type { BreezeEvent } from '../../services/eventBus';
 import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { handleFlowEventTrigger } from '../../services/flows/eventTrigger';
+import { flowRunsHoldingDevices } from '../../services/flows/runStore';
 import { listFlows, saveDraftFlow } from '../../services/flows/service';
 import { disableFlow, enableFlow } from '../../services/flows/versions';
 import { ingestFlowWebhook } from '../../services/flows/webhook/ingest';
@@ -184,8 +185,13 @@ async function executionsPerDevice(f: Fixture): Promise<Record<string, number>> 
   return out;
 }
 
-/** Moves every quiet-period claim of the flow into the past, as if `minutes` had gone by. */
+/** Moves every quiet-period claim of the flow, and the trigger time of its runs, into the past, as if `minutes` had gone by. */
 async function ageClaims(flowId: string, minutes: number): Promise<void> {
+  // A tick here can run ahead of the clock; a claim never starts later than it was made.
+  await withSystemDbAccessContext(() => db.execute(sql`
+    UPDATE flow_runs SET trigger_payload = jsonb_set(trigger_payload, '{firedAt}',
+      to_jsonb(to_char((LEAST((trigger_payload->>'firedAt')::timestamptz, created_at) - ${minutes} * interval '1 minute') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+    WHERE flow_id = ${flowId}`));
   const redis = getTestRedis();
   for (const key of await redis.keys(`flow-quiet:${flowId}:*`)) {
     const value = (await redis.get(key))!;
@@ -228,6 +234,73 @@ describe('a flow with several triggers (#13824 B2a, real Postgres and Redis)', (
     await processFlowScheduleTick(minutesFromNow(4));
     expect((await drain(flowId))[2]!.devices).toEqual([arrived, other].sort());
     expect(await executionsPerDevice(f)).toEqual({ [arrived]: 2, [other]: 2 });
+  });
+
+  runDb('one run per device and period also when the claims in Redis are gone', async () => {
+    const f = await fixture();
+    const [arrived, swept, fresh] = [await device(f, 'pc-1'), await device(f, 'pc-2'), await device(f, 'pc-3')];
+    const groupId = await staticGroup(f, [arrived, swept]);
+    const flowId = await enabledFlow(f, v2([everyMinute, online], [
+      fix(f, { deviceIds: ['{{trigger.device.id}}'] }, { id: 'arrival', when: "trigger.kind == 'event'" }),
+      fix(f, inGroup(groupId), { id: 'sweep', when: "trigger.kind == 'schedule'" }),
+    ]), ['arrival', 'sweep']);
+    const forget = async () => {
+      const keys = await getTestRedis().keys(`flow-quiet:${flowId}:*`);
+      if (keys.length > 0) await getTestRedis().del(...keys);
+    };
+    await handleFlowEventTrigger(cameOnline(f, arrived));
+    await forget();
+    // Its run is still queued, then finished: the device is covered either way.
+    await handleFlowEventTrigger(cameOnline(f, arrived));
+    await drain(flowId);
+    await forget();
+    await handleFlowEventTrigger(cameOnline(f, arrived));
+    expect(await runsOf(flowId)).toHaveLength(1);
+
+    // The schedule leaves it out, and the device the schedule ran is covered for the event.
+    await processFlowScheduleTick(minutesFromNow(2));
+    expect((await drain(flowId))[1]!.devices).toEqual([swept]);
+    await forget();
+    await handleFlowEventTrigger(cameOnline(f, swept));
+    expect(await runsOf(flowId)).toHaveLength(2);
+    expect(await executionsPerDevice(f)).toEqual({ [arrived]: 1, [swept]: 1 });
+
+    // A device no run had, and one whose period is over, run.
+    await handleFlowEventTrigger(cameOnline(f, fresh));
+    await ageClaims(flowId, 61);
+    await forget();
+    await drain(flowId);
+    await handleFlowEventTrigger(cameOnline(f, arrived));
+    expect(await runsOf(flowId)).toHaveLength(4);
+  });
+
+  runDb('a run has only the devices its steps acted on', async () => {
+    const f = await fixture();
+    const [read, sent, leftOut, sending, unknown] = [
+      await device(f, 'pc-1'), await device(f, 'pc-2'), await device(f, 'pc-3'), await device(f, 'pc-4'), await device(f, 'pc-5'),
+    ];
+    const flowId = await enabledFlow(f, v2([everyMinute], [fix(f, inGroup(await staticGroup(f, [sent])))]), ['fix']);
+    await processFlowScheduleTick(minutesFromNow(2));
+    await drain(flowId);
+    const [run] = await runsOf(flowId);
+    const step = (over: Partial<typeof flowRunSteps.$inferInsert>): typeof flowRunSteps.$inferInsert => ({
+      runId: run!.id, orgId: f.orgId, stepId: `s-${randomUUID().slice(0, 8)}`, tool: 'get_device_details', toolSource: 'core',
+      tier: 1, status: 'completed', startedAt: new Date(), finishedAt: over.status === 'running' ? null : new Date(), ...over,
+    });
+    await withSystemDbAccessContext(() => db.insert(flowRunSteps).values([
+      step({ renderedInput: { deviceId: read } }),
+      step({ tool: 'resolve_targets', toolSource: 'builtin', output: { dispatchedDeviceIds: [read] } }),
+      // Every device of this one was covered: its input still names them.
+      step({ tool: 'run_script_on_targets', toolSource: 'builtin', tier: 3, renderedInput: { deviceIds: [leftOut] }, output: { dispatchedDeviceIds: [] } }),
+      // An approved one that is being sent: the list was frozen for its approval.
+      step({ tool: 'run_script_on_targets', toolSource: 'builtin', tier: 3, status: 'running', renderedInput: { deviceIds: [sending] } }),
+      step({ tool: 'run_script', tier: 3, status: 'unknown_outcome', errorCode: 'unknown_outcome', renderedInput: { deviceIds: [unknown] } }),
+    ]));
+    const holds = await withSystemDbAccessContext(() => flowRunsHoldingDevices({
+      flowId, orgId: f.orgId, excludeToken: 'another-run', deviceIds: [read, sent, leftOut, sending, unknown],
+      since: minutesFromNow(-60), activeSince: minutesFromNow(-60),
+    }));
+    expect(new Set(holds.map((hold) => hold.deviceId))).toEqual(new Set([sent, sending, unknown]));
   });
 
   runDb('a device whose run has not ended stays covered after the period', async () => {

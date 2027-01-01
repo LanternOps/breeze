@@ -14,7 +14,6 @@ components/devices/filesystem/SystemCleanupPanel.tsx
 components/discovery/NetworkChangesPanel.tsx
 components/fleet/FixPickerModal.tsx
 components/remote/TrashView.tsx
-components/reports/ReportBuilder.tsx
 components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptTagManager.tsx
 components/security/ThreatList.tsx

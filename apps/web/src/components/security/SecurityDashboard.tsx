@@ -26,6 +26,7 @@ import {
 import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
+import { useDeviceOrganizations } from "./useDeviceOrganizations";
 import { MissingValue } from "../shared/states/MissingValue";
 import { adminIssueLabel, severityLabel } from "./securityLabels";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
@@ -642,6 +643,8 @@ export default function SecurityDashboard({
     [score],
   );
   const ovData = overview ?? defaultOverview;
+  const adminDevices = ovData.adminAudit.devices.slice(0, 3);
+  const organizationOf = useDeviceOrganizations(adminDevices.map(({ id, name, hostname }) => ({ id, hostname: hostname ?? name })));
   const vulnData = vulnerabilities ?? defaultVulnerabilities;
   const antivirusTotal =
     ovData.antivirus.protected +
@@ -728,7 +731,6 @@ export default function SecurityDashboard({
       severity: "low" as const,
     },
   ];
-  const adminDevices = ovData.adminAudit.devices.slice(0, 3);
   const flaggedDevices = Math.max(
     adminReporting?.devicesWithIssues ?? 0,
     ovData.adminAudit.devices.length,
@@ -1408,6 +1410,11 @@ export default function SecurityDashboard({
                                   title={device.hostname}
                                 >
                                   {device.hostname}
+                                </p>
+                              )}
+                              {organizationOf(device.id) !== undefined && (
+                                <p className="truncate text-muted-foreground" data-testid={`security-overview-admin-org-${device.id}`}>
+                                  {organizationOf(device.id) ?? t("securityScope.org", { name: t("common:stateParts.missing.unknown") })}
                                 </p>
                               )}
                               {device.issue && (

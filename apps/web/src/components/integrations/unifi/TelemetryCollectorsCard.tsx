@@ -98,7 +98,7 @@ export default function TelemetryCollectorsCard({
                     title={collector.lastPollError ?? undefined}
                     data-testid="unifi-collector-status"
                   >
-                    {collector.status}
+                    {t(/* i18n-dynamic */ `unifiIntegration.collectorStatus.${collector.status}`, { defaultValue: collector.status })}
                     {collector.lastPollAt
                       ? ` · ${formatDateTime(collector.lastPollAt)}`
                       : ""}

@@ -27,7 +27,6 @@ export * from './listPreferences';
 export * from './dashboardGroups';
 
 export * from './reliability';
-export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
 export * from './helperPolicySettings';
@@ -1653,3 +1652,6 @@ export * from './softwareInventoryBulk';
 
 // Command reconcile on agent reconnect (#14621)
 export * from './commandReconcile';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';

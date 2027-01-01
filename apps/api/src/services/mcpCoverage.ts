@@ -402,12 +402,14 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'auth/helpers.ts': { exempt: 'identity' },
   'auth/invite.ts': { exempt: 'identity' },
   'auth/login.ts': { exempt: 'identity' },
+  'auth/nativeLogout.ts': { exempt: 'identity' },
   'auth/loginContext.ts': { exempt: 'identity' },
   'auth/mfa.ts': { exempt: 'identity' },
   'auth/passkeys.ts': { exempt: 'identity' },
   'auth/password.ts': { exempt: 'identity' },
   'auth/phone.ts': { exempt: 'identity' },
   'auth/register.ts': { exempt: 'identity' },
+  'auth/signOut.ts': { exempt: 'identity' },
   'auth/ssoDiscovery.ts': { exempt: 'identity' },
   'auth/testApproval.ts': { exempt: 'identity' },
   'auth/totpFactor.ts': { exempt: 'identity' },
@@ -579,6 +581,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/queryTargets.ts': { exempt: 'internal_plumbing', note: "#13852 W3a1: resolves the list UI's 'select all matching' to bulk-action ids; the bulk actions themselves are the tool surface." },
   'devices/queryExport.ts': { tools: ['query_devices'] }, // #13852 W3a1: the device list as a CSV download; the same filtered listing is query_devices
   'devices/queryCounts.ts': { tools: ['query_devices'] }, // #13852: counts over the device list's matching set for a page's tiles; the same filtered listing and its total is query_devices
+  'devices/queryFields.ts': { exempt: 'internal_plumbing', note: '#15690: which device facts and limits the list UI may use on this server; the filtered listing itself is query_devices.' },
   'devices/options.ts': { exempt: 'internal_plumbing' },
   'devices/circuits.ts': { exempt: 'internal_plumbing', note: 'Read-only WAN circuits/interfaces of a device for the placement card (W1-D2, #8134): the spec defines no AI/MCP tool for circuits.' },
   'devices/deviceGroupStanding.ts': { exempt: 'internal_plumbing', note: 'Read-only list behind the device record\'s Device groups card (#14588); no AI tool in this change. Groups and their review lists reach the model through manage_groups.' },
@@ -676,6 +679,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'monitoringPrinters.ts': { exempt: 'tool_in_later_wave', note: 'Printer supplies fleet and usage reads (#13018); no AI tool in this step (spec §3).' },
   'monitors.ts': { tools: ['query_monitors', 'manage_monitors'] },
   'navCounts.ts': { exempt: 'internal_plumbing', note: 'The two capped numbers in the web menu; manage_alerts and manage_tickets read the same records in full.' },
+  'networkAssets.ts': { exempt: 'tool_in_later_wave', note: 'The network asset list of the web pages (#15691); no AI tool in this step.' },
   'networkBaselines.ts': { tools: ['configure_network_baseline'] },
   'networkChanges.ts': { tools: ['get_network_changes', 'acknowledge_network_device'] },
   'networkKnownGuests.ts': { tools: ['manage_known_guests'] }, // W09 (#6779): partner-wide list / add / delete; agent-human-only

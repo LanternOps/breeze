@@ -4,9 +4,9 @@
  * D11; spec §5.9, inv. 1, 3, 5, 9).
  *
  * The public routes run through the real portal router as breeze_app under
- * forced RLS with no DB context held, exactly as production serves them. The
- * queue is replaced by a capture (the submit's job data), and the job is run by
- * calling `processPortalSelfRegistration` directly (no BullMQ). The email
+ * forced RLS with no DB context held, exactly as production serves them. Enqueuing
+ * is replaced by a no-op, and the stored requests are run through the real
+ * processor directly (no BullMQ, `runMailLinkJobs`). The email
  * service is replaced at `getEmailService()` by a recorder that also renders
  * each message with the real template builders, so a test can read the link
  * and check what a message says. Verified domains are seeded over the
@@ -20,18 +20,14 @@
  */
 import './setup';
 
-type CapturedJob = { email: string; name: string; host: string | null };
 type SentMail = { kind: string; to: string; params: Record<string, unknown>; rendered: string };
 
-const jobs = vi.hoisted(() => [] as CapturedJob[]);
 const mail = vi.hoisted(() => ({ sent: [] as SentMail[] }));
 
-vi.mock('../../services/portalSelfRegistration/queue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../services/portalSelfRegistration/queue')>()),
-  enqueuePortalSelfRegistration: async (data: CapturedJob) => {
-    jobs.push({ ...data });
-    return true;
-  },
+const enqueued = vi.hoisted(() => [] as string[]);
+vi.mock('../../services/mailLinks/queue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/mailLinks/queue')>()),
+  enqueueMailLink: async (id: string) => { enqueued.push(id); return true; },
 }));
 
 vi.mock('../../services/email', async (importOriginal) => {
@@ -73,6 +69,7 @@ import {
   clientAiTenantMappings,
   contacts,
   customerEmailDomains,
+  mailLinks,
   portalAccessPolicies,
   portalAccessRequests,
   portalBranding,
@@ -92,11 +89,12 @@ import {
 import { portalOidcStates, portalRateLimitBuckets, portalSessions } from '../../routes/portal/helpers';
 import { __testOnly as oidcTestOnly } from '../../routes/portal/oidc';
 import { createAccessToken } from '../../services/jwt';
+import { openMailLinkPayload } from '../../services/mailLinks/payload';
 import { PORTAL_ACCESS_REQUEST_PENDING_CAP } from '../../services/portalAccessRequests';
 import { __testOnly as policyTestOnly } from '../../services/portalAccessPolicy';
-import { processPortalSelfRegistration } from '../../services/portalSelfRegistration/worker';
 import { entraIssuer } from '../../services/portalUserIdentities';
 import { awaitAuditRows } from './auditWait';
+import { runMailLinkJobs } from './mailLinkJobs';
 
 const admin = () => getTestDb();
 const PORTAL = 'https://portal.example.test/portal';
@@ -118,7 +116,7 @@ afterAll(() => {
 beforeEach(() => {
   // W06a ships the capability off; these proofs run with it on.
   policyTestOnly.setCapabilities({ entra: true, google: false, selfRegistration: true });
-  jobs.length = 0;
+  enqueued.length = 0;
   mail.sent.length = 0;
   portalRateLimitBuckets.clear();
   portalSessions.clear();
@@ -223,13 +221,8 @@ async function submit(email: string, headers: Record<string, string> = {}, name 
   expect(await res.json()).toEqual(ACCEPTED);
 }
 
-/** Runs every captured job through the real worker, in order. */
-async function runJobs() {
-  const pending = jobs.splice(0);
-  const results: string[] = [];
-  for (const job of pending) results.push(await processPortalSelfRegistration(job));
-  return results;
-}
+/** Runs every stored request through the real worker, in order. */
+const runJobs = runMailLinkJobs;
 
 /** The raw token from the one verify link mailed to `email` (it rides in the URL fragment, D9). */
 function linkTokenFor(email: string): string {
@@ -250,10 +243,17 @@ function linkTokensFor(email: string): string[] {
     });
 }
 
+/** What the submits stored, opened with the application key; each has exactly one job. */
+async function storedRequests() {
+  const rows = await admin().select().from(mailLinks);
+  expect(enqueued).toEqual(rows.map((row) => row.id));
+  return rows.map((row) => openMailLinkPayload(row.purpose, row.id, row.payload)!.mail);
+}
+
 /** Submit `n` times on the shared host (one job each), run the jobs, and return the `n` distinct link tokens. */
 async function requestLinks(email: string, n: number): Promise<string[]> {
   for (let i = 0; i < n; i++) await submit(email);
-  expect(await runJobs()).toEqual(Array.from({ length: n }, () => 'link_sent'));
+  expect(await runJobs()).toEqual(Array.from({ length: n }, () => 'sent'));
   const tokens = linkTokensFor(email);
   expect(tokens).toHaveLength(n);
   expect(new Set(tokens).size).toBe(n);
@@ -263,7 +263,7 @@ async function requestLinks(email: string, n: number): Promise<string[]> {
 /** Submit on the shared host, run the job, and return the link token. */
 async function requestLink(email: string): Promise<string> {
   await submit(email);
-  expect(await runJobs()).toEqual(['link_sent']);
+  expect(await runJobs()).toEqual(['sent']);
   return linkTokenFor(email);
 }
 
@@ -327,12 +327,12 @@ describe('portal self-registration (real DB, real routes, worker run directly)',
     const email = `pat-${randomUUID().slice(0, 8)}@${domain}`;
 
     await submit(email.toUpperCase());
-    expect(jobs).toEqual([{ email, name: 'Pat Person', host: null }]);
+    expect(await storedRequests()).toEqual([{ email, name: 'Pat Person', host: null }]);
     // Nothing is decided at submit: no row, no mail until the worker runs.
     expect(await requestsFor(email)).toEqual([]);
     expect(mail.sent).toEqual([]);
 
-    expect(await runJobs()).toEqual(['link_sent']);
+    expect(await runJobs()).toEqual(['sent']);
     expect(mail.sent.map((m) => ({ kind: m.kind, to: m.to }))).toEqual([{ kind: 'verify_link', to: email }]);
     expect(mail.sent[0]!.params.orgName).toBe(org.name);
     expect(mail.sent[0]!.rendered).not.toContain('Pat Person'); // the submitted name is never mailed
@@ -513,7 +513,7 @@ describe('portal self-registration (real DB, real routes, worker run directly)',
 
     // Org A's verify link, not the existing-account mail.
     await submit(email);
-    expect(await runJobs()).toEqual(['link_sent']);
+    expect(await runJobs()).toEqual(['sent']);
     expect(mail.sent.map((m) => m.kind)).toEqual(['verify_link']);
     expect(mail.sent[0]!.params).toMatchObject({ to: email, orgName: orgA.name, partnerId: orgA.partnerId });
     for (const m of mail.sent) {
@@ -686,8 +686,8 @@ describe('portal self-registration (real DB, real routes, worker run directly)',
 
     // Same answer as any submit (Host in any case, with a port).
     await submit(email, { Host: `${hostX.toUpperCase()}:443` });
-    expect(jobs).toEqual([{ email, name: 'Pat Person', host: hostX }]);
-    expect(await runJobs()).toEqual(['ineligible']);
+    expect(await storedRequests()).toEqual([{ email, name: 'Pat Person', host: hostX }]);
+    expect(await runJobs()).toEqual(['silent']);
     expect(mail.sent).toEqual([]);
     expect(await requestsFor(email)).toEqual([]);
     expect(await selfRegisterAudits(orgX.id)).toEqual([]);
@@ -695,7 +695,7 @@ describe('portal self-registration (real DB, real routes, worker run directly)',
 
     // CONTROL: the same address on the shared host does reach org Y.
     await submit(email);
-    expect(await runJobs()).toEqual(['link_sent']);
+    expect(await runJobs()).toEqual(['sent']);
     expect(mail.sent.map((m) => ({ kind: m.kind, to: m.to, orgName: m.params.orgName })))
       .toEqual([{ kind: 'verify_link', to: email, orgName: orgY.name }]);
     expect(await selfRegisterAudits(orgX.id)).toEqual([]);
@@ -913,7 +913,7 @@ describe('the partner\'s Quick Support org gets no portal users through a custom
     expect(recheck.status, await recheck.clone().text()).toBe(409);
     const email = `pat-${randomUUID().slice(0, 8)}@${verified.domain}`;
     await submit(email);
-    expect(await runJobs()).toEqual(['ineligible']);
+    expect(await runJobs()).toEqual(['silent']);
     expect(mail.sent.filter((m) => m.to === email)).toEqual([]);
     expect(await requestsFor(email)).toEqual([]);
 
