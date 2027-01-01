@@ -76,6 +76,12 @@ describe('the audit trail while all organizations are in view', () => {
     expect(cell('of-partner')).toHaveTextContent('Partner-wide');
   });
 
+  it('says unknown when the list of organizations could not be read', async () => {
+    useOrgStore.setState({ organizationsLoaded: false, organizationsFailure: 'failed', organizations: [] });
+    await open();
+    expect(cell('of-org')).toHaveTextContent(/^Unknown$/);
+  });
+
   it('shows the name as text to a person who may not open organizations', async () => {
     session.refused.add('organizations:read');
     await open();

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRecentsStore } from '../../stores/recentsStore';
 import { getPageItemPrefix, setPageItemPrefix, stripPageItemName } from '../../lib/pageItemName';
 
@@ -39,8 +39,12 @@ export function usePageItemName(name: string | null | undefined): void {
  */
 export function usePageItemOrg(orgId: string | null | undefined): void {
   const setPageOrg = useRecentsStore((s) => s.setPageOrg);
+  const ownPath = useRef<string | null>(null);
 
   useEffect(() => {
-    if (orgId) setPageOrg(`${window.location.pathname}${window.location.search}`, orgId);
+    const { pathname, search } = window.location;
+    ownPath.current ??= pathname;
+    // Back shows the address of the page it goes to while this one is still on screen.
+    if (orgId && pathname === ownPath.current) setPageOrg(`${pathname}${search}`, orgId);
   }, [orgId, setPageOrg]);
 }

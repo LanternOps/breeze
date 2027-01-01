@@ -12,6 +12,7 @@ import { AUDIT_CORRECTION_ACTION, correctsOf, loadCorrections, type AuditCorrect
 import { auditLogReadCondition, auditPartnerReadCondition, auditPartnerScopeId, type AuditReadAuth } from '../services/auditReadScope';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { csvRow } from '../services/spreadsheetExport';
+import { notHiddenOrgType } from '../services/unassignedPool/visibility';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
 import { AUDIT_EXPORT_MAX_ROWS, AUDIT_RESULTS, type ActorType, type AuditResult } from '@breeze/shared';
 
@@ -756,14 +757,14 @@ async function exportLookups(rows: DbRow[], columns: AuditExportColumn[]): Promi
   };
 }
 
-/** The names of the organizations of these rows. One that was deleted has none. */
+/** The names of the organizations of these rows, without those that are never shown to people. */
 async function orgNamesFor(rows: DbRow[]): Promise<Map<string, string>> {
   const orgIds = [...new Set(rows.map((row) => row.log.orgId).filter((id) => id !== null && id !== undefined))];
   if (orgIds.length === 0) return new Map();
   const found = await db
     .select({ id: organizations.id, name: organizations.name })
     .from(organizations)
-    .where(inArray(organizations.id, orgIds));
+    .where(and(inArray(organizations.id, orgIds), notHiddenOrgType()));
   return new Map(found.map((org) => [org.id, org.name]));
 }
 

@@ -64,6 +64,20 @@ describe('usePageItemOrg', () => {
   });
 });
 
+it('gives nothing to the page that Back leads to while the item was still loading', () => {
+  const quote = '/billing/quotes/q1';
+  visit(quote);
+  useRecentsStore.getState().namePage(quote, 'Q-0042');
+  visit(`/alerts/${ID}`);
+  const { rerender } = renderHook(({ orgId }) => usePageItemOrg(orgId), { initialProps: { orgId: undefined as string | undefined } });
+  // The address is the quote's again, and the alert's page is still on screen when its answer comes.
+  window.history.replaceState(null, '', quote);
+  rerender({ orgId: ORG });
+  expect(entries()).toEqual([expect.objectContaining({ label: 'Q-0042' })]);
+  expect(entries()[0]).not.toHaveProperty('orgId');
+  expect(useRecentsStore.getState().pendingPage).toBeNull();
+});
+
 describe('recently viewed names the organization of', () => {
   const expectRemembered = async (kind: string, label: RegExp) => {
     await waitFor(() => expect(entries()).toEqual([expect.objectContaining({ kind, label: expect.stringMatching(label), orgId: ORG })]));

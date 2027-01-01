@@ -77,7 +77,7 @@ vi.mock('../db/schema', () => ({
     resourceName: 'resourceName', details: 'details',
   },
   users: { id: 'id', name: 'name', email: 'email' },
-  organizations: { id: 'id', name: 'name' },
+  organizations: { id: 'id', name: 'name', type: 'type' },
   devices: { agentId: 'agentId', hostname: 'hostname', displayName: 'displayName', siteId: 'siteId' },
 }));
 

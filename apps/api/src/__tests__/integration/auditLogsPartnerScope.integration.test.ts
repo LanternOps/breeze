@@ -25,7 +25,7 @@ import { Hono } from 'hono';
 import { describe, it, expect } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { auditLogs, partnerUsers } from '../../db/schema';
+import { auditLogs, organizations, partnerUsers } from '../../db/schema';
 import { aiRoutes } from '../../routes/ai';
 import { auditLogRoutes } from '../../routes/auditLogs';
 import { createAccessToken } from '../../services/jwt';
@@ -328,6 +328,17 @@ describe('Audit Trail routes — partner-scoped rows (#7696)', () => {
     expect(await lastCells(partner)).toEqual(['"",""', ofOrg].sort());
     // A person of one organization reads the name of their own.
     expect(await lastCells(await mintClient('organization', f.partnerA.id, f.orgA1.id))).toEqual([ofOrg]);
+  });
+
+  it('the file has the id but no name of an organization that is never shown to people', async () => {
+    const f = await fixture();
+    const hidden = await createOrganization({ partnerId: f.partnerA.id });
+    await getTestDb().update(organizations).set({ type: 'quick_support' }).where(eq(organizations.id, hidden.id));
+    const action = `${f.marker}.hidden`;
+    await seedRow({ orgId: hidden.id, partnerId: null, action });
+    const partner = await mintClient('partner', f.partnerA.id, f.orgA1.id);
+    const csv = await (await partner.get(`/audit-logs/export?columns=action,orgId,orgName&action=${encodeURIComponent(action)}`)).text();
+    expect(csv.split('\n').slice(1)).toEqual([`"${action}","","${hidden.id}",""`]);
   });
 
   it('a pinned ?orgId= narrows to that org only (partner rows are not org rows)', async () => {

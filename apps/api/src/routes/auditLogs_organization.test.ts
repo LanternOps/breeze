@@ -153,7 +153,9 @@ describe('the exported file names the organization', () => {
     expect(state.nameWheres).toHaveLength(1);
     const query = new PgDialect().sqlToQuery(sql`${state.nameWheres[0] as SQL}`);
     expect(query.sql).toContain('"organizations"."id" in');
-    expect(query.params).toEqual([ORG, GONE]);
+    // Those that are never shown to people have no name in the file either.
+    expect(query.sql).toContain('"organizations"."type" not in');
+    expect(query.params).toEqual([ORG, GONE, 'quick_support', 'unassigned_pool']);
     expect(runOutsideDbContext).not.toHaveBeenCalled();
     expect(withSystemDbAccessContext).not.toHaveBeenCalled();
   });
