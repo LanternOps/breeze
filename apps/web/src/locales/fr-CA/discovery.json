@@ -71,7 +71,7 @@
       "hostsDiscovered": "Hôtes découverts",
       "newAssets": "Nouveaux actifs",
       "profile": "Profil",
-      "progress": "Progrès",
+      "progress": "Progression",
       "scheduled": "Programmé",
       "started": "Démarré"
     },
@@ -213,7 +213,7 @@
     },
     "cadence": {
       "daily": "Quotidien",
-      "hourly": "À l’heure",
+      "hourly": "Toutes les heures",
       "interval": "Intervalle personnalisé",
       "monthly": "Mensuelle",
       "weekly": "Hebdomadaire",
@@ -232,7 +232,7 @@
     "fields": {
       "authPassphrase": "Phrase secrète Auth",
       "authProtocol": "Protocole d’authentification",
-      "community": "Corde communautaire",
+      "community": "Chaîne de communauté",
       "dayOfMonth": "Jour du mois",
       "dayOfWeek": "Jour de la semaine",
       "methods": "Méthodes de découverte",
@@ -249,7 +249,7 @@
       "subnets": "Sous-réseaux à scanner",
       "time": "Temps",
       "timeout": "Temps mort (ms)",
-      "timezone": "Fuse horaire",
+      "timezone": "Fuseau horaire",
       "username": "Nom d’utilisateur",
       "scanAgent": "Agent d'analyse"
     },
@@ -405,7 +405,7 @@
     "alertsSummary": "Alertes : {{alerts}}",
     "columns": {
       "knownDevices": "Actifs connus",
-      "lastScan": "Dernier scan",
+      "lastScan": "Dernière analyse",
       "schedule": "Calendrier",
       "subnet": "Sous-réseau"
     },
@@ -481,7 +481,7 @@
     "actions": {
       "acknowledge": "Acquitter",
       "acknowledging": "Acquittement...",
-      "linkDevice": "Dispositif de liaison",
+      "linkDevice": "Appareil de liaison",
       "linking": "En liant..."
     },
     "alreadyAcknowledged": "Cet événement est déjà reconnu.",
@@ -497,10 +497,10 @@
       "acknowledgedAt": "Reconnu à",
       "alert": "Alerte",
       "assetType": "Type d’actif",
-      "linkedDevice": "Dispositif lié",
+      "linkedDevice": "Appareil lié",
       "subnet": "Sous-réseau"
     },
-    "linkManagedDeviceTitle": "Dispositif géré par le lien",
+    "linkManagedDeviceTitle": "Appareil géré par le lien",
     "noNotes": "Aucune note enregistrée.",
     "noStates": "Rien n’a été enregistré sur cet actif avant ou après la modification.",
     "notLinked": "Non lié",
@@ -511,7 +511,7 @@
     "openAlert": "Ouvrir l’alerte",
     "openDevice": "Ouvrir l’appareil",
     "placeholders": {
-      "ackNotes": "Notes de remerciement optionnelles"
+      "ackNotes": "Notes de remerciement facultatives"
     },
     "previousState": "État précédent",
     "stateColumns": {
@@ -554,7 +554,7 @@
     "columns": {
       "detected": "Détecté",
       "event": "Événement",
-      "linkedDevice": "Dispositif lié"
+      "linkedDevice": "Appareil lié"
     },
     "description": "Examiner et trier les événements de changement de réseau à travers les profils de découverte.",
     "object": "changements du réseau",

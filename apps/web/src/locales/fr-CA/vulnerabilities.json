@@ -1,23 +1,23 @@
 {
   "vulnerabilityLandingPage": {
     "title": "Vulnérabilités",
-    "subtitle": "Exposition du parc aux CVE, regroupée pour la qualification : corrigez, acceptez le risque ou créez un ticket."
+    "subtitle": "Exposition du parc aux CVE, regroupée pour la qualification : corrigez, acceptez le risque ou créez un billet."
   },
   "createVulnTicketModal": {
-    "title": "Créer un ticket",
-    "heading": "Créer un ticket — {{count}} constats",
-    "heading_one": "Créer un ticket — {{count}} constat",
-    "heading_other": "Créer un ticket — {{count}} constats",
-    "crossOrgNote": "La sélection s’étend à {{count}} organisations — un ticket par organisation sera créé.",
-    "crossOrgNote_one": "La sélection couvre {{count}} organisation — un ticket sera créé pour cette organisation.",
-    "crossOrgNote_other": "La sélection couvre {{count}} organisations — un ticket sera créé par organisation.",
+    "title": "Créer un billet",
+    "heading": "Créer un billet — {{count}} constats",
+    "heading_one": "Créer un billet — {{count}} constat",
+    "heading_other": "Créer un billet — {{count}} constats",
+    "crossOrgNote": "La sélection s’étend à {{count}} organisations — un billet par organisation sera créé.",
+    "crossOrgNote_one": "La sélection couvre {{count}} organisation — un billet sera créé pour cette organisation.",
+    "crossOrgNote_other": "La sélection couvre {{count}} organisations — un billet sera créé par organisation.",
     "autoDetailNote": "Les détails de l’appareil et des CVE sont ajoutés automatiquement, par organisation.",
     "fields": {
-      "note": "Note (optionnelle)",
-      "notePlaceholder": "Ajoutez un contexte pour le technicien (optionnel)"
+      "note": "Note (facultative)",
+      "notePlaceholder": "Ajoutez un contexte pour le technicien (facultatif)"
     },
     "actions": {
-      "create": "Créer un ticket"
+      "create": "Créer un billet"
     }
   },
   "cveDrawer": {
@@ -27,7 +27,7 @@
       "scheduleRemediation": "Impossible de programmer une remédiation",
       "acceptRisk": "Impossible d’accepter le risque",
       "mitigate": "Impossible de compenser",
-      "createTicket": "Impossible de créer un ticket"
+      "createTicket": "Impossible de créer un billet"
     },
     "meta": {
       "cvss": "CVSS {{version}}",
@@ -56,14 +56,14 @@
     },
     "findings": {
       "patch": "Correctif",
-      "ticket": "Ticket"
+      "ticket": "Billet"
     },
     "actions": {
       "reopen": "Rouvrir",
       "remediate": "Corriger",
       "acceptRisk": "Accepter le risque",
       "mitigate": "Atténuer",
-      "createTicket": "Créer un ticket"
+      "createTicket": "Créer un billet"
     },
     "ticket": {
       "defaultTitle": "Remédier {{cveId}}"
@@ -96,9 +96,9 @@
     "riskAccepted": "Risque accepté",
     "markedMitigated": "Marqué comme atténué",
     "reopened": "Constat rouvert",
-    "tooManyForTicket": "Sélectionnez au plus {{limit}} constats par ticket ({{count}} sélectionnés). Un ticket est créé par organisation; diviser la demande créerait des doublons.",
-    "ticketsCreated_one": "Ticket créé",
-    "ticketsCreated_other": "{{count}} tickets créés (un par organisation)",
+    "tooManyForTicket": "Sélectionnez au plus {{limit}} constats par billet ({{count}} sélectionnés). Un billet est créé par organisation; diviser la demande créerait des doublons.",
+    "ticketsCreated_one": "Billet créé",
+    "ticketsCreated_other": "{{count}} billets créés (un par organisation)",
     "skipReasons": {
       "not_found": "constat introuvable",
       "device_not_found": "appareil introuvable",
@@ -111,7 +111,7 @@
       "tenant_inactive": "organisation ou partenaire inactif",
       "restore_point_policy_failed": "impossible de déterminer la politique de points de restauration du système",
       "held_version": "version retenue",
-      "ticket_create_failed": "échec de la création du ticket",
+      "ticket_create_failed": "échec de la création du billet",
       "unknown": "inconnu"
     }
   },
@@ -136,14 +136,14 @@
       "scheduleRemediation": "Impossible de programmer une remédiation",
       "acceptRisk": "Impossible d’accepter le risque",
       "mitigate": "Impossible de compenser",
-      "createTicket": "Impossible de créer un ticket"
+      "createTicket": "Impossible de créer un billet"
     },
     "summary": {
       "maxRisk": "Risque max {{risk}}"
     },
     "tickets": {
-      "number": "Ticket {{number}}",
-      "view": "Voir le ticket"
+      "number": "Billet {{number}}",
+      "view": "Voir le billet"
     },
     "sections": {
       "cves": "CVEs ({{count}})",
@@ -157,7 +157,7 @@
       "devicesOpen_other": "{{open}} sur {{count}} appareils ouverts"
     },
     "selection": {
-      "selectAll": "Sélectionner tout",
+      "selectAll": "Tout sélectionner",
       "selectAllAria": "Sélectionner tous les appareils",
       "deselectAllAria": "Désélectionner tous les appareils",
       "selectDeviceAria": "Sélectionner {{deviceName}}",
@@ -169,14 +169,14 @@
     },
     "findings": {
       "patch": "Correctif",
-      "ticket": "Ticket"
+      "ticket": "Billet"
     },
     "actions": {
       "reopen": "Rouvrir",
       "remediate": "Corriger",
       "acceptRisk": "Accepter le risque",
       "mitigate": "Atténuer",
-      "createTicket": "Créer un ticket"
+      "createTicket": "Créer un billet"
     },
     "ticket": {
       "defaultTitle": "Remédier {{name}}"
@@ -252,9 +252,9 @@
     "headingWithCount_one": "{{heading}} — {{count}} constat",
     "headingWithCount_other": "{{heading}} — {{count}} constats",
     "counts": {
-      "devices": "{{count}} dispositifs",
+      "devices": "{{count}} appareils",
       "devices_one": "{{count}} appareil",
-      "devices_other": "{{count}} dispositifs",
+      "devices_other": "{{count}} appareils",
       "findings": "{{count}} constats",
       "findings_one": "{{count}} constat",
       "findings_other": "{{count}} constats"
@@ -273,7 +273,7 @@
       "acceptedUntil": "Accepté jusqu’à"
     },
     "actions": {
-      "working": "Traitement...",
+      "working": "Traitement…",
       "remediate": "Corriger",
       "accept": "Accepter le risque",
       "mitigate": "Marquer comme atténués"
@@ -285,7 +285,7 @@
       "clearFilters": "Effacer les filtres"
     },
     "clean": {
-      "title": "Aucune vulnérabilité ouverte dans votre flotte",
+      "title": "Aucune vulnérabilité ouverte dans votre parc",
       "description": "Tous les constats détectés ont été corrigés, atténués ou acceptés. Les nouveaux constats apparaîtront ici à mesure de l’exécution des analyses.",
       "lastDetected": "Dernier constat détecté le {{date}}"
     },
@@ -316,7 +316,7 @@
     },
     "filters": {
       "kevOnly": "KEV uniquement",
-      "patchAvailable": "Patch disponible"
+      "patchAvailable": "Correctif disponible"
     },
     "expiring": {
       "clearAria": "Effacer le filtre d’expiration dans {{count}} jours",
@@ -342,9 +342,9 @@
         "detail": "{{count}} CVE connus et exploités · {{deviceText}}",
         "detail_one": "{{count}} CVE connue comme exploitée · {{deviceText}}",
         "detail_other": "{{count}} CVE connus et exploités · {{deviceText}}",
-        "devices": "{{count}} dispositifs",
-        "devices_one": "dispositif {{count}}",
-        "devices_other": "{{count}} dispositifs"
+        "devices": "{{count}} appareils",
+        "devices_one": "appareil {{count}}",
+        "devices_other": "{{count}} appareils"
       },
       "patchReady": {
         "label": "Correctif disponible",

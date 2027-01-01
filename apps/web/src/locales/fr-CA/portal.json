@@ -1,7 +1,7 @@
 {
   "assetCheckout": {
     "expectedReturnDate": "Date de retour prévue",
-    "notes": "Notes (optionnelles)",
+    "notes": "Notes (facultatives)",
     "notesPlaceholder": "Ajoutez tous les détails de la collecte ou de la livraison",
     "requesting": "Demande d’emprunt : {{assetName}}",
     "submit": "Demander l’emprunt",

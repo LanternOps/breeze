@@ -15,7 +15,7 @@
   "nav": {
     "fleetPosture": "Posture du parc",
     "dashboard": "Tableau de bord",
-    "devices": "Dispositifs et actifs",
+    "devices": "Appareils et actifs",
     "alerts": "Alertes",
     "approvals": "Approbations d'actions",
     "pendingApprovals": "{{count}} approbations en attente",
@@ -24,13 +24,13 @@
     "activeAlerts": "{{shown}} alertes actives",
     "activeAlerts_one": "{{shown}} alerte active",
     "activeAlerts_other": "{{shown}} alertes actives",
-    "myOpenTickets": "{{shown}} tickets ouverts qui vous sont attribués",
-    "myOpenTickets_one": "{{shown}} ticket ouvert qui vous est attribué",
-    "myOpenTickets_other": "{{shown}} tickets ouverts qui vous sont attribués",
-    "tickets": "Tickets",
+    "myOpenTickets": "{{shown}} billets ouverts qui vous sont attribués",
+    "myOpenTickets_one": "{{shown}} billet ouvert qui vous est attribué",
+    "myOpenTickets_other": "{{shown}} billets ouverts qui vous sont attribués",
+    "tickets": "Billets",
     "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
-    "scripts": "Scénarios",
+    "scripts": "Scripts",
     "patches": "Correctifs",
     "vulnerabilities": "Vulnérabilités",
     "oneDrive": "OneDrive",
@@ -52,7 +52,7 @@
     "peripherals": "Périphériques",
     "cisBenchmarks": "CIS Benchmarks",
     "complianceBaselines": "Références de conformité",
-    "quotes": "Citations",
+    "quotes": "Devis",
     "invoices": "Factures",
     "contracts": "Contrats",
     "agreements": "Ententes",
@@ -81,10 +81,10 @@
     "users": "Utilisateurs",
     "roles": "Rôles",
     "sso": "SSO",
-    "accessReviews": "Avis d’accès",
+    "accessReviews": "Revues d’accès",
     "enrollmentKeys": "Clés d’inscription",
     "deletionRequests": "Demandes de suppression",
-    "quarantinedDevices": "Dispositifs en quarantaine",
+    "quarantinedDevices": "Appareils en quarantaine",
     "thirdPartyCatalog": "Catalogue tiers",
     "connectedAppsAdmin": "Applications connectées",
     "sectionSecurity": "Sécurité",
@@ -97,7 +97,7 @@
     "aiKillSwitch": "Coupe-circuit IA",
     "wisp": "Wisp",
     "sectionAi": "IA",
-    "sectionFleetManagement": "Flotte",
+    "sectionFleetManagement": "Parc",
     "sectionBilling": "Service et facturation",
     "sectionAdministration": "Administration",
     "software": "Logiciels",
@@ -121,7 +121,7 @@
     "securityDetectionRules": "Règles de détection",
     "planAndFeatures": "Forfait et fonctionnalités",
     "breezeAi": "Breeze AI",
-    "workersHeading": "Travailleurs",
+    "workersHeading": "Agents de travail",
     "agents": "Agents",
     "runs": "Exécutions",
     "aiTasks": "Tâches IA",
@@ -196,7 +196,7 @@
   },
   "states": {
     "loading": "Chargement...",
-    "saving": "Enregistrement...",
+    "saving": "Enregistrement…",
     "saved": "Sauvé",
     "error": "Quelque chose a mal tourné",
     "empty": "Aucun résultat trouvé",
@@ -221,7 +221,7 @@
     "type": "Type",
     "organization": "Organisation",
     "site": "Site",
-    "device": "Dispositif",
+    "device": "Appareil",
     "user": "Utilisateur",
     "createdAt": "Création",
     "updatedAt": "Mise à jour",
@@ -230,7 +230,7 @@
     "yes": "Oui",
     "no": "Non",
     "none": "Aucun",
-    "optional": "Optionnel",
+    "optional": "Facultatif",
     "required": "Obligatoire"
   },
   "runContext": {
@@ -324,15 +324,15 @@
       "defaultVerdict": "Votre accès est limité à certains sites. Le verdict par défaut vaut pour toute l’organisation : vous pouvez le consulter, mais pas le modifier. Une personne dont l’accès n’est pas limité à des sites peut le modifier."
     },
     "siteScope": {
-      "label": "Emplacement : {{name}}",
-      "loading": "Chargement de l’emplacement…",
-      "remove": "Retirer le filtre d’emplacement",
-      "forbidden": "Vous n’avez pas accès à cet emplacement",
-      "notFound": "Cet emplacement est introuvable",
-      "error": "Impossible de charger cet emplacement",
+      "label": "Site : {{name}}",
+      "loading": "Chargement du site…",
+      "remove": "Retirer le filtre de site",
+      "forbidden": "Vous n’avez pas accès à ce site",
+      "notFound": "Ce site est introuvable",
+      "error": "Impossible de charger ce site",
       "mismatch": "{{site}} ne fait pas partie de {{orgName}}",
       "mismatchAll": "{{site}} ne fait pas partie de l’organisation sélectionnée",
-      "noRows": "Retirez le filtre d’emplacement pour voir la liste de cette organisation."
+      "noRows": "Retirez le filtre de site pour voir la liste de cette organisation."
     }
   },
   "dashboard": {
@@ -348,18 +348,18 @@
       "secondsAgo": "{{count}}s",
       "secondsAgo_one": "{{count}}s",
       "secondsAgo_other": "{{count}}s",
-      "minutesAgo": "{{count}}m",
-      "minutesAgo_one": "{{count}}m",
-      "minutesAgo_other": "{{count}}m",
-      "hoursAgo": "{{count}}h",
-      "hoursAgo_one": "{{count}}h",
-      "hoursAgo_other": "{{count}}h"
+      "minutesAgo": "Il y a {{count}} min",
+      "minutesAgo_one": "Il y a {{count}} min",
+      "minutesAgo_other": "Il y a {{count}} min",
+      "hoursAgo": "Il y a {{count}} h",
+      "hoursAgo_one": "Il y a {{count}} h",
+      "hoursAgo_other": "Il y a {{count}} h"
     },
     "refresh": "Actualiser le tableau de bord",
     "stats": {
       "totalDevices": "Nombre total d’appareils",
       "critical": "Critique",
-      "openTickets": "Tickets ouverts",
+      "openTickets": "Billets ouverts",
       "unassignedCount": "{{count}} non assignés",
       "unassignedCount_one": "{{count}} non assigné",
       "unassignedCount_other": "{{count}} non assignés",
@@ -370,16 +370,16 @@
     },
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
-      "description": "Inscrivez votre premier appareil pour commencer à surveiller votre flotte.",
-      "add": "Ajouter un dispositif"
+      "description": "Inscrivez votre premier appareil pour commencer à surveiller votre parc.",
+      "add": "Ajouter un appareil"
     },
     "fleetStatus": {
-      "title": "Statut de la flotte",
+      "title": "Statut du parc",
       "onlineCount": "{{online}}/{{total}} en ligne",
       "allOnline": "Tous les appareils en ligne",
-      "healthy": "Votre flotte est en bonne santé",
+      "healthy": "Votre parc est en bonne santé",
       "viewOffline": "Voir tous les {{count}} hors ligne",
-      "lastSeenAt": "Vu pour la dernière fois : {{time}}",
+      "lastSeenAt": "Dernière activité : {{time}}",
       "neverSeen": "Jamais vu",
       "other": "Autres"
     },
@@ -400,7 +400,7 @@
         "org": "Organisation",
         "ticket": "Billet",
         "alert": "Alerte",
-        "site": "Emplacement",
+        "site": "Site",
         "page": "Écran"
       }
     },
@@ -419,7 +419,7 @@
       "title": "Alertes récentes",
       "viewAll": "Voir tout",
       "allClear": "Tout est clair",
-      "empty": "Aucune alerte active dans votre flotte",
+      "empty": "Aucune alerte active dans votre parc",
       "fallbackTitle": "Alerte",
       "noDevicesTitle": "Aucun appareil ne transmet encore de données",
       "noDevicesHint": "Les alertes s'afficheront dès qu'un appareil sera inscrit.",
@@ -453,14 +453,14 @@
       "refreshInterval": "Intervalle d’actualisation (minutes)",
       "severityFilter": "Filtre de gravité",
       "chartType": "Type de classement",
-      "timeRange": "Plage de temps",
-      "showTrend": "Afficher la ligne de tendance des dispositifs",
+      "timeRange": "Période",
+      "showTrend": "Afficher la ligne de tendance des appareils",
       "showLegend": "Légende de la série",
       "removeWidget": "Supprimer le widget",
       "selectWidget": "Sélectionnez un widget pour configurer ses paramètres.",
       "summary": "Widgets : {{widgets}} · Partagé avec : {{shared}}",
       "preview": {
-        "devices": "{{count}} dispositifs",
+        "devices": "{{count}} appareils",
         "online": "{{percent}} % en ligne",
         "activeAlerts": "{{count}} alertes actives",
         "filter": "Filtre : {{filter}}",
@@ -486,7 +486,7 @@
       "defaultPerRole": "Tableau de bord par défaut par rôle"
     },
     "attention": {
-      "title": "Besoin d'attention"
+      "title": "Attention requise"
     },
     "security": {
       "title": "Posture de sécurité",
@@ -578,7 +578,7 @@
       "modes": {
         "all": "Tous les appareils",
         "manual": "Appareils sélectionnés",
-        "groups": "Groupes de dispositifs",
+        "groups": "Groupes d'appareils",
         "filter": "Filtre avancé"
       },
       "allManaged": "Cible tous les appareils gérés",
@@ -614,7 +614,7 @@
         "refusedGroup": "Ce filtre n’atteint aucun appareil lors de l’exécution : il utilise un groupe d’appareils qui ne peut pas être la cible d’une exécution.",
         "runReaches": "Une exécution lancée maintenant atteint :"
       },
-      "refusedFilter": "Ce filtre ne peut pas servir de cible : il repose sur des informations qu’un appareil signale sur lui-même ({{fields}}), un appareil pourrait donc décider seul s’il est une cible. Utilisez d’autres champs, comme l’emplacement ou le système d’exploitation, ou choisissez plutôt un groupe d’appareils.",
+      "refusedFilter": "Ce filtre ne peut pas servir de cible : il repose sur des informations qu’un appareil signale sur lui-même ({{fields}}), un appareil pourrait donc décider seul s’il est une cible. Utilisez d’autres champs, comme le site ou le système d’exploitation, ou choisissez plutôt un groupe d’appareils.",
       "groupsLoading": "Chargement des groupes d’appareils…",
       "groupsFailed": "Impossible de charger les groupes d’appareils",
       "ownerChange": {
@@ -624,11 +624,11 @@
       }
     },
     "preview": {
-      "title": "Dispositifs de correspondance",
-      "addConditions": "Ajouter des conditions de filtre pour voir les dispositifs correspondants",
-      "matchCount": "Les dispositifs correspondent",
-      "matchCount_one": "Correspondance de dispositifs",
-      "matchCount_other": "Les dispositifs correspondent",
+      "title": "Appareils de correspondance",
+      "addConditions": "Ajouter des conditions de filtre pour voir les appareils correspondants",
+      "matchCount": "Les appareils correspondent",
+      "matchCount_one": "Correspondance d'appareils",
+      "matchCount_other": "Les appareils correspondent",
       "showing": "Affichage de {{shown}} sur {{total}}",
       "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage",
       "loadFailed": "Impossible de charger les appareils correspondants",
@@ -743,7 +743,7 @@
     "returnDashboard": "Retour au tableau de bord",
     "signedInAs": "Connecté en tant que",
     "email": "Courriel",
-    "reason": "Raison (optionnelle)",
+    "reason": "Raison (facultative)",
     "revoke": "Révoquer",
     "revoked": "Révoqué",
     "never": "Jamais",
@@ -777,7 +777,7 @@
       "confirmPassword": "Confirmez votre mot de passe",
       "typePrefix": "Type",
       "typeSuffix": "pour confirmer",
-      "reason": "Raison (optionnelle)",
+      "reason": "Raison (facultative)",
       "reasonPlaceholder": "Aidez-nous à nous améliorer — qu’est-ce qui vous a poussé à partir ?",
       "submitting": "Soumettre...",
       "submit": "Demander la suppression du compte",
@@ -806,7 +806,7 @@
       "thisDevice": "Cet appareil",
       "unknownDevice": "Appareil inconnu",
       "blocked": "Bloqué",
-      "platform": "Quai",
+      "platform": "Plateforme",
       "appVersion": "version de l’application {{version}}",
       "lastActive": "Dernière activité",
       "revokeElsewhere": "Révocation depuis un autre appareil",
@@ -816,7 +816,7 @@
       "onlyDeviceTitle": "C’est votre seul appareil fiable.",
       "onlyDeviceDescription": "Tant que vous ne vous réappairez pas depuis une nouvelle connexion, vous ne pourrez rien approuver depuis votre téléphone.",
       "reasonPlaceholder": "Téléphone perdu, appareil remplacé, ...",
-      "revokeAction": "Révoquer le dispositif"
+      "revokeAction": "Révoquer l'appareil"
     },
     "apps": {
       "title": "Applications connectées",
@@ -852,7 +852,7 @@
       "noneAvailable": "Aucune organisation disponible",
       "status": {
         "active": "Active",
-        "trial": "Procès",
+        "trial": "Essai",
         "suspended": "Suspendu",
         "inactive": "Inactive"
       },
@@ -862,8 +862,8 @@
         "switched": "Changé pour {{name}}",
         "linkedOrgUnavailable": "L’organisation liée n’est pas disponible. Votre sélection actuelle est affichée à la place."
       },
-      "fleetView_one": "Vue flotte · {{count}} organisation",
-      "fleetView_other": "Vue flotte · {{count}} organisations",
+      "fleetView_one": "Vue parc · {{count}} organisation",
+      "fleetView_other": "Vue parc · {{count}} organisations",
       "noSelection": "Sélectionner une organisation",
       "searchOrganizations": "Rechercher des organisations…",
       "noMatches": "Aucune organisation ne correspond",
@@ -875,7 +875,7 @@
           "devices": "Appareils",
           "tickets": "Billets",
           "alerts": "Alertes",
-          "sites": "Emplacements",
+          "sites": "Sites",
           "billing": "Facturation"
         },
         "offlineCount": "{{count}} hors ligne",
@@ -915,7 +915,7 @@
       "mfaEnabled": "2FA activé",
       "account": "Compte",
       "profile": "Profil",
-      "apiKeys": "API Clés",
+      "apiKeys": "Clés API",
       "partnerServicePrincipals": "Principaux de service",
       "billingSupport": "Facturation et soutien",
       "opening": "Ouverture...",
@@ -935,7 +935,7 @@
     "search": {
       "prompt": "Rechercher dans Breeze",
       "placeholder": "Rechercher des appareils, billets, scripts, alertes et paramètres...",
-      "searching": "Cherche...",
+      "searching": "Recherche…",
       "startTyping": "Commencez à saisir du texte pour rechercher parmi les appareils, billets, scripts, alertes et paramètres.",
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
       "searchingIdentifiers": "Recherche dans les numéros de série et les adresses…",
@@ -946,14 +946,14 @@
       "sections": {
         "quick-actions": "Actions rapides",
         "recent": "Récent",
-        "devices": "Dispositifs",
-        "devices-by-identifier": "Dispositifs par adresse ou numéro de série",
-        "scripts": "Scénarios",
+        "devices": "Appareils",
+        "devices-by-identifier": "Appareils par adresse ou numéro de série",
+        "scripts": "Scripts",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
         "users": "Utilisateurs",
         "settings": "Paramètres",
-        "recent-devices": "Dispositifs récents",
+        "recent-devices": "Appareils récents",
         "recent-pages": "Consultés récemment"
       },
       "match": {
@@ -962,10 +962,10 @@
         "ipAddress": "Adresse IP : {{value}}"
       },
       "actions": {
-        "newDevice": "Nouveau dispositif",
-        "newDeviceDescription": "Ajouter un dispositif à votre parc",
+        "newDevice": "Nouvel appareil",
+        "newDeviceDescription": "Ajouter un appareil à votre parc",
         "runScript": "Exécuter un script",
-        "runScriptDescription": "Exécuter un script sur des dispositifs",
+        "runScriptDescription": "Exécuter un script sur des appareils",
         "alertRules": "Règles d'alerte",
         "alertRulesDescription": "Gérer les alertes dans les politiques de configuration",
         "keyboardShortcuts": "Raccourcis clavier",
@@ -977,7 +977,7 @@
       },
       "numberHint": "{{mod}}1–9 pour ouvrir",
       "thisCustomerOnly": "Ce client seulement",
-      "partnerWide": "Tout le partenaire",
+      "partnerWide": "À l'échelle du partenaire",
       "openThen": {
         "device": "Ouvrez un appareil, puis {{tab}}",
         "policy": "Ouvrez une politique, puis {{tab}}",
@@ -1019,7 +1019,7 @@
       "types": {
         "alert": "Alerte",
         "device": "Appareil",
-        "script": "Scénario",
+        "script": "Script",
         "automation": "Automatisation",
         "system": "Système",
         "user": "Utilisateur",
@@ -1048,10 +1048,10 @@
       "pinHint": "Pointez sur une page ci-dessous pour l’épingler.",
       "approvalsUnknown": "Impossible de vérifier les approbations",
       "alertsUnknown": "Impossible de vérifier les alertes",
-      "ticketsUnknown": "Impossible de vérifier les tickets"
+      "ticketsUnknown": "Impossible de vérifier les billets"
     },
     "orgRequired": {
-      "title": "Sélectionnez une organisation",
+      "title": "Sélectionner une organisation",
       "description": "Cette page affiche une organisation à la fois.",
       "moreHint": "Une autre organisation ? Utilisez le sélecteur ci-dessus (⌘O)."
     },
@@ -1080,7 +1080,7 @@
       "paletteNumber": "Ouvrir un résultat de recherche par son numéro",
       "newItems": {
         "ticket": "Nouveau billet",
-        "quote": "Nouvelle soumission",
+        "quote": "Nouveau devis",
         "invoice": "Nouvelle facture",
         "contract": "Nouveau contrat",
         "script": "Nouveau script"
@@ -1095,7 +1095,7 @@
         "previous": "Billet précédent",
         "open": "Ouvrir le billet (après une résolution : le suivant proposé)",
         "toggleBulk": "Ajouter à la sélection groupée ou l’en retirer",
-        "assignMe": "M’assigner",
+        "assignMe": "M’attribuer",
         "reply": "Rédiger une réponse",
         "internal": "Rédiger une note interne",
         "resolve": "Résoudre avec une note",
@@ -1122,7 +1122,7 @@
         "searching": "Chercher sur le web..."
       },
       "CatalogItemPicker": {
-        "bundle": "Fibré",
+        "bundle": "Lot",
         "itemTypes": {
           "hardware": "Matériel",
           "software": "Logiciels",
@@ -1231,9 +1231,9 @@
           "prefix": "Aucune vérification réseau."
         },
         "emptySite": {
-          "filteredTitle": "Aucune vérification réseau à cet emplacement ne correspond aux autres filtres",
-          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni emplacement ni actif ne figurent pas ici.",
-          "title": "Aucune vérification réseau à afficher pour cet emplacement"
+          "filteredTitle": "Aucune vérification réseau à ce site ne correspond aux autres filtres",
+          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni site ni actif ne figurent pas ici.",
+          "title": "Aucune vérification réseau à afficher pour ce site"
         },
         "errors": {
           "fetchMonitors": "Impossible de récupérer les moniteurs",
@@ -1309,7 +1309,7 @@
           "invalidConfig": "Les paramètres enregistrés des billets d’alertes ne sont pas valides. Vérifiez-les et enregistrez de nouveau.",
           "unsupportedProvider": "Les billets d’alertes ne sont pas offerts pour ce fournisseur de PSA.",
           "credentialsUnusable": "Les identifiants de cette connexion sont incomplets ou illisibles. Modifiez la connexion et saisissez-les de nouveau.",
-          "connectionPaused": "Cette connexion est en pause : aucun nouveau ticket d’alerte n’est créé. Reprenez la connexion pour en créer à nouveau."
+          "connectionPaused": "Cette connexion est en pause : aucun nouveau billet d’alerte n’est créé. Reprenez la connexion pour en créer à nouveau."
         },
         "fields": {
           "enabled": "Activer les billets d’alertes",
@@ -1378,7 +1378,7 @@
       "PsaConnectionForm": {
         "actions": {
           "testConnection": "Tester la connexion",
-          "testing": "Test...",
+          "testing": "Test en cours...",
           "toggleVisibility": "Afficher ou masquer cette valeur"
         },
         "credentialsNote": {
@@ -1386,7 +1386,7 @@
         },
         "defaultSubmitLabel": "Enregistrer la connexion",
         "fields": {
-          "apiKey": "Clé d’API",
+          "apiKey": "Clé API",
           "apiToken": "API jeton ou clé",
           "clientId": "ID client",
           "clientSecret": "Secret client",
@@ -1479,11 +1479,11 @@
           "paused": "En pause"
         },
         "title": "Connexions PSA",
-        "allOrgs": "Toutes les orgs",
+        "allOrgs": "Toutes les organisations",
         "partnerWideTitle": "Connexion à l'échelle du partenaire — partagée par toutes les organisations",
         "partnerWideLocked": "Connexion à l'échelle du partenaire — la modification requiert un accès complet aux organisations du partenaire",
-        "pauseHelp": "La pause arrête les nouveaux tickets d’alerte. Les tickets existants continuent d’être mis à jour et fermés ; le test et l’import de sociétés fonctionnent toujours. À la reprise, les alertes de la pause reçoivent leurs tickets si elles sont encore ouvertes et ne dépassent pas la période de rattrapage définie dans les paramètres des tickets d’alerte.",
-        "pauseHelpNoTickets": "Ces connexions ne créent aucun ticket d’alerte : la pause n’arrête donc rien. Le test et l’import de sociétés fonctionnent toujours."
+        "pauseHelp": "La pause arrête les nouveaux billets d’alerte. Les billets existants continuent d’être mis à jour et fermés ; le test et l’import de sociétés fonctionnent toujours. À la reprise, les alertes de la pause reçoivent leurs billets si elles sont encore ouvertes et ne dépassent pas la période de rattrapage définie dans les paramètres des billets d’alerte.",
+        "pauseHelpNoTickets": "Ces connexions ne créent aucun billet d’alerte : la pause n’arrête donc rien. Le test et l’import de sociétés fonctionnent toujours."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1532,7 +1532,7 @@
           "successMessage": "Les références PSA sont valides.",
           "successTitle": "Connexion réussie",
           "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion.",
-          "ticketsNotResumed": "Les identifiants fonctionnent, mais les tickets d’alerte sont toujours en pause. Testez à nouveau la connexion pour les reprendre."
+          "ticketsNotResumed": "Les identifiants fonctionnent, mais les billets d’alerte sont toujours en pause. Testez à nouveau la connexion pour les reprendre."
         },
         "title": "Intégrations PSA"
       },
@@ -1540,25 +1540,25 @@
         "empty": {
           "noMatchesOnPage": "Aucun billet de cette page ne correspond à votre recherche. Les billets des autres pages ne sont pas inclus dans la recherche.",
           "noTickets": "Aucun billet d’alerte pour le moment. Activez les billets d’alerte sur la connexion ConnectWise Manage associée.",
-          "title": "Aucun ticket PSA"
+          "title": "Aucun billet PSA"
         },
         "headers": {
           "linkedAlert": "Alerte liée",
-          "ticket": "Ticket",
+          "ticket": "Billet",
           "updated": "Mise à jour"
         },
         "sortNotHere": "Les billets modifiés le plus récemment sont en premier. Cette liste ne peut pas encore être triée autrement.",
         "filterNotHere": "Cette liste ne peut être filtrée que par un statut à la fois.",
-        "searchPlaceholder": "Rechercher des tickets",
+        "searchPlaceholder": "Rechercher des billets",
         "searchPagePlaceholder": "Rechercher dans cette page",
-        "ticketCount": "{{filtered}} de {{total}} tickets",
+        "ticketCount": "{{filtered}} de {{total}} billets",
         "ticketCountOnPage": "{{filtered}} de {{shown}} billets sur cette page",
         "title": "Billets d’alerte",
         "unlinked": "Non lié",
         "notCreated": "Non créé",
         "notCreatedYet": "Pas encore créé",
         "noTicketNumber": "Aucun numéro de billet",
-        "loadFailed": "Les tickets d’alerte n’ont pas pu être chargés"
+        "loadFailed": "Les billets d’alerte n’ont pas pu être chargés"
       },
       "PsaAlertTicketingActivity": {
         "title": "Activité des billets",
@@ -1672,31 +1672,31 @@
           },
           "scriptCompleted": {
             "description": "Déclenché à la fin d’un script.",
-            "label": "Scénario terminé"
+            "label": "Script terminé"
           },
           "ticketCreated": {
-            "description": "Déclenché lors de la création d’un ticket.",
-            "label": "Ticket créé"
+            "description": "Déclenché lors de la création d’un billet.",
+            "label": "Billet créé"
           },
           "ticketMerged": {
-            "description": "Déclenché lorsqu’un ticket est fusionné avec un autre ticket.",
-            "label": "Ticket fusionné"
+            "description": "Déclenché lorsqu’un billet est fusionné avec un autre billet.",
+            "label": "Billet fusionné"
           },
           "ticketCommented": {
-            "description": "Déclenché lorsqu’un commentaire ou une note est ajouté à un ticket.",
-            "label": "Ticket commenté"
+            "description": "Déclenché lorsqu’un commentaire ou une note est ajouté à un billet.",
+            "label": "Billet commenté"
           },
           "ticketStatusChanged": {
-            "description": "Déclenché lorsqu’un ticket change de statut.",
-            "label": "Statut du ticket modifié"
+            "description": "Déclenché lorsqu’un billet change de statut.",
+            "label": "Statut du billet modifié"
           },
           "ticketUpdated": {
-            "description": "Déclenché lorsque les champs d’un ticket sont modifiés.",
-            "label": "Ticket mis à jour"
+            "description": "Déclenché lorsque les champs d’un billet sont modifiés.",
+            "label": "Billet mis à jour"
           },
           "ticketAssigned": {
-            "description": "Déclenché lorsqu’un ticket est attribué ou désattribué.",
-            "label": "Ticket attribué"
+            "description": "Déclenché lorsqu’un billet est attribué ou désattribué.",
+            "label": "Billet attribué"
           },
           "migrationWindowClosed": {
             "description": "Déclenché une fois par organisation à la fermeture d'une fenêtre de migration de billets, avec les nombres importés.",
@@ -1734,7 +1734,7 @@
         },
         "headers": {
           "empty": "Aucun en-tête personnalisé configuré.",
-          "subtitle": "Des en-têtes optionnels envoyés avec chaque demande.",
+          "subtitle": "Des en-têtes facultatifs envoyés avec chaque demande.",
           "title": "En-têtes personnalisés"
         },
         "help": {
@@ -1808,7 +1808,7 @@
           "url": "URL"
         },
         "moreEvents": "+{{count}} autres",
-        "notAvailable": "N/A",
+        "notAvailable": "S. O.",
         "searchPlaceholder": "Rechercher par nom ou URL",
         "successCount": "{{count}} succès",
         "title": "Webhooks",
@@ -1879,7 +1879,7 @@
       "C2CDashboard": {
         "status": {
           "active": "Actif",
-          "completed": "Achevé",
+          "completed": "terminé",
           "failed": "Échec",
           "cancelled": "Annulé",
           "error": "Erreur",
@@ -2160,7 +2160,7 @@
         "errors": {
           "stopFailed": "Impossible d’arrêter le minuteur."
         },
-        "ticketFallback": "Ticket",
+        "ticketFallback": "Billet",
         "stopTimer": "Arrêter le minuteur",
         "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
         "openEntry": "Ouvrir l’entrée",
@@ -2392,9 +2392,9 @@
         "loadingAssets": "Chargement des moyens de surveillance...",
         "manageNetworkChecks": "Gérer les vérifications réseau",
         "emptySite": {
-          "allTitle": "Aucun actif réseau à cet emplacement",
-          "monitoredHint": "Les actifs découverts à cet emplacement mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
-          "monitoredTitle": "Aucun actif surveillé à cet emplacement"
+          "allTitle": "Aucun actif réseau à ce site",
+          "monitoredHint": "Les actifs découverts à ce site mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
+          "monitoredTitle": "Aucun actif surveillé à ce site"
         }
       },
       "MonitoringPage": {
@@ -2411,7 +2411,7 @@
     "fleet": {
       "FleetOrchestrationPage": {
         "errors": {
-          "loadFailed": "Impossible de charger les statistiques de flotte"
+          "loadFailed": "Impossible de charger les statistiques de parc"
         },
         "title": "Constats",
         "description": "Tendances communes à plusieurs appareils repérées par les travailleurs : une seule action au lieu de plusieurs",
@@ -2427,7 +2427,7 @@
           "maintenance": "Maintenance",
           "reports": "Rapports"
         },
-        "aiFleetActions": "Actions de flotte IA",
+        "aiFleetActions": "Actions de parc IA",
         "aiFleetActionsHint": "Cliquez pour demander à Breeze AI",
         "quickActions": {
           "checkCompliance": "Vérifier la conformité",
@@ -2436,7 +2436,7 @@
           "alertOverview": "Aperçu de l’alerte",
           "maintenanceWindows": "Fenêtres de maintenance",
           "runAutomations": "Exécuter des automatisations",
-          "deviceGroups": "Groupes de dispositifs",
+          "deviceGroups": "Groupes d'appareils",
           "generateReport": "Générer un rapport"
         },
         "deploymentStatus": "Statut du déploiement",
@@ -2472,7 +2472,7 @@
         },
         "statuses": {
           "open": "Ouvert",
-          "acknowledged": "Pris en charge",
+          "acknowledged": "Acquitté",
           "dismissed": "Rejeté",
           "resolved": "Résolu"
         },
@@ -2537,7 +2537,7 @@
           "remediate_one": "Corriger sur {{count}} appareil",
           "remediate_other": "Corriger sur {{count}} appareils",
           "remediateDisabledReason": "Il ne reste aucun appareil à corriger dans ce constat.",
-          "acknowledge": "Prendre en charge",
+          "acknowledge": "Acquitter",
           "dismiss": "Rejeter",
           "reopen": "Rouvrir"
         },
@@ -2689,7 +2689,7 @@
         },
         "backToIncidents": "Retour aux incidents",
         "severity": "Gravité",
-        "assignedTo": "Assigné à",
+        "assignedTo": "Attribué à",
         "sourceFinding": {
           "heading": "Déclenché par",
           "s1_threat": "Menace SentinelOne",
@@ -2825,7 +2825,7 @@
           "noRowsExport": "Pas de lignes à exporter."
         },
         "title": "Journaux d’événements",
-        "description": "Recherchez et analysez les journaux de votre flotte.",
+        "description": "Recherchez et analysez les journaux de votre parc.",
         "searchPlaceholder": "code d’erreur, source, trace de pile...",
         "source": "Source",
         "sourcePlaceholder": "par exemple noyau",
@@ -2895,7 +2895,7 @@
         "customSearch": "Recherche personnalisée",
         "savedQueries": "Requêtes enregistrées",
         "savedQuery": "Requête enregistrée",
-        "exportCsv": "Exportation CSV",
+        "exportCsv": "Exporter en CSV",
         "resultsTitle": "Résultats de recherche",
         "loading": "Chargement...",
         "resultsCount": "{{shown}} montré de {{total}} total",
@@ -2960,8 +2960,8 @@
         "revokeHint": "Vous pouvez révoquer cet accès à tout moment depuis <appsLink>Compte → Applications connectées</appsLink>.",
         "scopeIntro": "Cela permettra à l’application de :",
         "scopes": {
-          "mcpRead": "Lisez les données de votre flotte (appareils, alertes, scripts, automatisations)",
-          "mcpWrite": "Effectuez des modifications non destructrices dans votre flotte (étiquettes, alertes, configuration)",
+          "mcpRead": "Lisez les données de votre parc (appareils, alertes, scripts, automatisations)",
+          "mcpWrite": "Effectuez des modifications non destructrices dans votre parc (étiquettes, alertes, configuration)",
           "mcpExecute": "Exécuter des actions à haut risque sur les appareils (commandes, scripts, opérations à distance)",
           "openid": "Confirmez votre identité",
           "offlineAccess": "Restez connecté sans ouvrir de nouvelle session (jetons d’actualisation)"
@@ -2974,7 +2974,7 @@
         "steps": {
           "navigate": {
             "title": "Naviguez avec vos outils",
-            "description": "Vos pages quotidiennes sont toujours en haut. Épinglez les autres pages que vous utilisez souvent, ou ouvrez une section comme Flotte ou Sécurité pour en trouver davantage."
+            "description": "Vos pages quotidiennes sont toujours en haut. Épinglez les autres pages que vous utilisez souvent, ou ouvrez une section comme Parc ou Sécurité pour en trouver davantage."
           },
           "search": {
             "title": "Rechercher n’importe quoi",
@@ -2986,7 +2986,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Posez des questions sur votre flotte en langage courant, dépannez les problèmes ou générez des rapports. Appuyez sur ⌘⇧A à tout moment."
+            "description": "Posez des questions sur votre parc en langage courant, dépannez les problèmes ou générez des rapports. Appuyez sur ⌘⇧A à tout moment."
           }
         },
         "skipTour": "Ignorer la visite",
@@ -3058,9 +3058,9 @@
           "builtin": "action intégrée {{action}}"
         },
         "targetDevices": {
-          "none": "Aucun dispositif ciblé dans cette suggestion",
+          "none": "Aucun appareil ciblé dans cette suggestion",
           "one": "appareil {{id}}",
-          "many": "{{count}} dispositifs : {{ids}}"
+          "many": "{{count}} appareils : {{ids}}"
         },
         "errors": {
           "loadFailed": "Impossible de charger les solutions suggérées",
@@ -3220,7 +3220,7 @@
         },
         "title": "Communiquer avec le soutien",
         "sendingAs": "Envoi en tant que",
-        "subject": "Sujet",
+        "subject": "Objet",
         "subjectPlaceholder": "Brève description",
         "message": "Message",
         "messagePlaceholder": "En quoi pouvons-nous vous aider ?",
@@ -3343,10 +3343,10 @@
     "dismiss": "Fermer le rappel d’authentification à deux facteurs"
   },
   "mfaPolicyOffBanner": {
-    "label": "Rappel AMF",
-    "message": "AMF non exigée pour votre équipe : un mot de passe seul permet de lancer des scripts.",
-    "cta": "Exiger l'AMF",
-    "dismiss": "Masquer le rappel de politique AMF pour aujourd'hui"
+    "label": "Rappel MFA",
+    "message": "MFA non exigée pour votre équipe : un mot de passe seul permet de lancer des scripts.",
+    "cta": "Exiger la MFA",
+    "dismiss": "Masquer le rappel de politique MFA pour aujourd'hui"
   },
   "inheritedField": {
     "inheritsFrom": "Hérite de {{source}}",
@@ -3706,7 +3706,7 @@
     }
   },
   "recordPage": {
-    "moreActions": "Autres actions",
+    "moreActions": "Plus d'actions",
     "tabsLabel": "Sections de cette fiche",
     "scopeLine": "L'en-tête affiche {{currentOrg}}; cette page affiche {{orgName}}",
     "scopeLineAll": "L'en-tête affiche toutes les organisations; cette page affiche {{orgName}}",
@@ -3726,6 +3726,6 @@
     "search": "Rechercher des appareils",
     "none": "Aucun appareil ne correspond",
     "failed": "Impossible de charger les appareils",
-    "label": "Dispositif"
+    "label": "Appareil"
   }
 }

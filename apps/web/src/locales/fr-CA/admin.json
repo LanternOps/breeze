@@ -57,8 +57,8 @@
         "rejectDescription": "Refuser annule la demande. L’utilisateur recevra votre note par courriel expliquant pourquoi sa demande a été refusée.",
         "emailLabel": "Tapez l’adresse courriel de l’utilisateur pour confirmer",
         "noteLabel": "Note",
-        "optionalSuffix": "(optionnel)",
-        "approvePlaceholder": "Contexte interne optionnel pour le journal d’audit...",
+        "optionalSuffix": "(facultatif)",
+        "approvePlaceholder": "Contexte interne facultatif pour le journal d’audit...",
         "rejectPlaceholder": "Pourquoi refusez-vous ? Ceci est envoyé par courriel à l’utilisateur.",
         "approve": "Approuver",
         "reject": "Rejeter"
@@ -167,7 +167,7 @@
       }
     },
     "quarantinedDevices": {
-      "title": "Dispositifs en quarantaine",
+      "title": "Appareils en quarantaine",
       "description": "Appareils mis en quarantaine en raison de certificats mTLS expirés ou non valides. Approuvez la réémission des certificats ou refusez la mise hors service.",
       "refresh": "Actualiser",
       "success": {
@@ -312,7 +312,7 @@
       "title": "Appareils de confiance",
       "backToUsers": "Retour aux utilisateurs",
       "retry": "Réessayer",
-      "unknownDevice": "Dispositif inconnu",
+      "unknownDevice": "Appareil inconnu",
       "thisUser": "cet utilisateur",
       "blockThisDevice": "Bloquer cet appareil",
       "empty": "Cet utilisateur n’a pas d’appareils appariés.",
@@ -468,8 +468,8 @@
           "providerModel": "ID du modèle chez le fournisseur",
           "inputPrice": "Entrée",
           "outputPrice": "Sortie",
-          "cacheReadPrice": "Lecture cache",
-          "cacheWritePrice": "Écriture cache"
+          "cacheReadPrice": "Lecture du cache",
+          "cacheWritePrice": "Écriture du cache"
         },
         "submit": "Créer la révision",
         "cancel": "Annuler",
@@ -576,7 +576,7 @@
         "budget": "Budget (cents/jour)",
         "tickMinutes": "Intervalle (min)",
         "assessmentsToday": "Vérifications du jour",
-        "partnerWide": "Tout le partenaire"
+        "partnerWide": "À l'échelle du partenaire"
       },
       "status": {
         "active": "Active",
@@ -883,7 +883,7 @@
         "partner": "Partenaire",
         "plan": "Offre",
         "trustState": "État de confiance",
-        "reason": "Motif",
+        "reason": "Raison",
         "changed": "Modifié",
         "signupIp": "IP d’inscription",
         "blockers": "Obstacles à l’approbation",
@@ -946,7 +946,7 @@
         "cardholderName": "Nom du titulaire de la carte",
         "namesMatch": "Noms concordants",
         "billingRegion": "Région de facturation",
-        "paymentMethods": "Moyens de paiement",
+        "paymentMethods": "Modes de paiement",
         "paymentFailures": "Échecs de paiement",
         "denials": "Refus au cours des dernières 24 h",
         "matchedAxes": "Points communs avec des partenaires suspendus",
@@ -992,7 +992,7 @@
         "title": "Approuver {{name}} par dérogation ?",
         "message": "{{name}} est restreint. Une dérogation l’approuve malgré tout, et il quitte la file d’attente.",
         "confirm": "Approuver par dérogation",
-        "reason": "Motif :"
+        "reason": "Raison :"
       },
       "restore": {
         "title": "Rétablir {{name}} ?",
@@ -1115,12 +1115,12 @@
       "device.reboot.bitlocker_resume_failed": "Impossible de réactiver BitLocker",
       "device.reboot.bitlocker_other": "Rapport BitLocker de redémarrage",
       "device.reboot.bitlocker_agent_too_old": "Redémarrage non envoyé : l’agent est trop ancien pour suspendre BitLocker",
-      "device.reboot.bitlocker_policy_unavailable": "Impossible de lire la stratégie BitLocker ; redémarrage habituel",
+      "device.reboot.bitlocker_policy_unavailable": "Impossible de lire la politique BitLocker ; redémarrage habituel",
       "script.execution.cancel": "Exécution de script annulée",
       "script.execution.cancel.unconfirmed": "Arrêt du script non confirmé",
-      "config_policy.assign": "Stratégie de configuration affectée",
-      "config_policy.unassign": "Affectation de la stratégie de configuration retirée",
-      "config_policy.assignment_update": "Affectation de la stratégie de configuration modifiée",
+      "config_policy.assign": "Politique de configuration affectée",
+      "config_policy.unassign": "Affectation de la politique de configuration retirée",
+      "config_policy.assignment_update": "Affectation de la politique de configuration modifiée",
       "backup.job.run": "Sauvegarde lancée",
       "backup.job.cancel": "Sauvegarde annulée",
       "maintenance_occurrence.start": "Fenêtre de maintenance commencée",
@@ -1406,7 +1406,7 @@
       "portal_scim_token": "Jeton de provisionnement du portail",
       "portal_user": "Utilisateur du portail",
       "psa_connection": "Connexion PSA",
-      "psa_ticket_mapping": "Association de ticket PSA",
+      "psa_ticket_mapping": "Association de billet PSA",
       "quote": "Devis",
       "recovery_media_artifact": "Support de restauration",
       "recovery_token": "Jeton de récupération",
@@ -1709,7 +1709,7 @@
       "offTitle": "Désactiver {{feature}} pour {{partner}} ?",
       "offConfirm": "Désactiver",
       "offMessage": "La fonctionnalité disparaît pour ce partenaire. Ses données sont conservées et les tâches déjà en cours se terminent.",
-      "reasonLabel": "Motif",
+      "reasonLabel": "Raison",
       "reasonHint": "Au moins {{min}} caractères. Le motif est conservé dans le journal d’audit."
     },
     "notice": {
@@ -1722,7 +1722,7 @@
       "search": "Impossible de rechercher les partenaires.",
       "partnerNotFound": "Ce partenaire est introuvable. Il a peut-être été supprimé.",
       "save": "Impossible de modifier l’aperçu.",
-      "mfaRequired": "L’activation ou la désactivation d’une fonctionnalité en aperçu nécessite l’authentification multifacteur. Activez l’AMF dans les paramètres de sécurité de votre profil, puis réessayez.",
+      "mfaRequired": "L’activation ou la désactivation d’une fonctionnalité en aperçu nécessite l’authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez.",
       "notPreviewable": "Cette fonctionnalité ne peut pas encore être activée pour un seul partenaire.",
       "unknownFeature": "Ce serveur ne connaît pas cette fonctionnalité."
     },

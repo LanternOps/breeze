@@ -9,7 +9,7 @@
     "encryptionStatus": "Chiffrement",
     "encryptionMethod": "Méthode de chiffrement",
     "recoveryKeyEscrowed": "Clé de récupération",
-    "passwordPolicyCompliant": "Politique des mots de passe",
+    "passwordPolicyCompliant": "Politique de mot de passe",
     "localAccounts": "Comptes locaux",
     "adminAccounts": "Comptes administrateur"
   },
@@ -22,7 +22,7 @@
     "encryptionStatus": "Chiffrement",
     "encryptionMethod": "Méthode de chiffrement",
     "recoveryKeyEscrowed": "Clé de récupération",
-    "passwordPolicyCompliant": "Politique des mots de passe",
+    "passwordPolicyCompliant": "Politique de mot de passe",
     "localAccounts": "Comptes locaux",
     "adminAccounts": "Comptes administrateur",
     "reported": "Rapport de sécurité"

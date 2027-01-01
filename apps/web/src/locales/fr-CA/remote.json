@@ -82,7 +82,7 @@
     "policyDisabledNamed": "Le bureau à distance est désactivé par la politique « {{name}} »",
     "revoked": {
       "title": "Session révoquée",
-      "setUpMfa": "Configurer l'AMF",
+      "setUpMfa": "Configurer la MFA",
       "reasons": {
         "session_ended": "La session était déjà terminée.",
         "user_inactive": "Votre compte n'est plus actif.",
@@ -212,10 +212,10 @@
     "searchPlaceholder": "Rechercher des événements...",
     "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
     "time": {
-      "daysAgo": "{{count}}d",
-      "hoursAgo": "{{count}}h",
+      "daysAgo": "Il y a {{count}} j",
+      "hoursAgo": "Il y a {{count}} h",
       "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m"
+      "minutesAgo": "Il y a {{count}} min"
     },
     "eventCount_one": "{{count}} événement",
     "eventCount_other": "{{count}} événements",
@@ -241,7 +241,7 @@
       "delete": "Supprimer",
       "download": "Télécharger",
       "mkdir": "Nouveau dossier",
-      "move": "Bouge",
+      "move": "Déplacer",
       "purge": "Purger",
       "restore": "Restaurer",
       "upload": "Téléverser"
@@ -258,10 +258,10 @@
     },
     "showActivity": "Afficher l’activité",
     "time": {
-      "daysAgo": "{{count}}d",
+      "daysAgo": "Il y a {{count}} j",
       "hoursAgo": "Il y a {{count}} h",
       "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m"
+      "minutesAgo": "Il y a {{count}} min"
     },
     "title": "Activité des fichiers",
     "unverifiedHint": "L'appareil n'a pas répondu à temps — actualisez pour vérifier"
@@ -389,7 +389,7 @@
       "closeFailed": "Impossible de fermer le tunnel",
       "invalidProxyUrl": "Le serveur a renvoyé une adresse de proxy non valide.",
       "invalidTicket": "Ce lien n'est plus valide ou a expiré.",
-      "obtainTicket": "Impossible d'obtenir le ticket du tunnel",
+      "obtainTicket": "Impossible d'obtenir le billet du tunnel",
       "popupBlocked": "Votre navigateur a bloqué le nouvel onglet. Autorisez les fenêtres contextuelles pour ce site et réessayez.",
       "prepareConnection": "Impossible de préparer la connexion du proxy",
       "tlsUntrusted": "Cet appareil a présenté un certificat non fiable ou auto-signé.",
@@ -559,7 +559,7 @@
   },
   "remoteFilesPage": {
     "breadcrumbs": {
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "fileManager": "Gestionnaire de fichiers"
     },
     "deviceNotFoundDescription": "L’appareil recherché n’existe pas ou vous n’y avez pas accès.",
@@ -568,7 +568,7 @@
     "deviceOfflineTitle": "L’appareil est hors ligne",
     "errorTitle": "Impossible d’ouvrir le gestionnaire de fichiers",
     "errors": {
-      "deviceNotFound": "Dispositif non trouvé",
+      "deviceNotFound": "Appareil non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -586,11 +586,11 @@
       "closedUnexpectedly": "La connexion s'est fermée de manière inattendue",
       "connection": "Erreur de connexion",
       "createSession": "Impossible de créer une session",
-      "createTicket": "Impossible de créer le ticket de connexion",
+      "createTicket": "Impossible de créer le billet de connexion",
       "endSession": "Impossible de mettre fin à la session",
       "failed": "Échec de la connexion",
       "initialize": "Impossible d’initialiser",
-      "invalidTicket": "Réponse de ticket de connexion invalide",
+      "invalidTicket": "Réponse de billet de connexion invalide",
       "webSocket": "Erreur de connexion WebSocket"
     },
     "exitFullscreen": "Sortie plein écran",
@@ -617,7 +617,7 @@
     "deviceNotFoundTitle": "Appareil introuvable",
     "errorTitle": "Impossible d’ouvrir le terminal",
     "errors": {
-      "deviceNotFound": "Dispositif non trouvé",
+      "deviceNotFound": "Appareil non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -716,7 +716,7 @@
     "tabs": {
       "actions": "Actions",
       "general": "Généralités",
-      "history": "Histoire",
+      "history": "Historique",
       "triggers": "Déclencheurs"
     },
     "taskCount": "Nombre de tâches",
@@ -914,7 +914,7 @@
     "subtitle": "Consulter les sessions à distance terminées",
     "teardownPending": "En attente de la confirmation de l’appareil",
     "title": "Historique des sessions",
-    "viewDevice": "Dispositif de vue",
+    "viewDevice": "Appareil de vue",
     "viewRecording": "Voir l’enregistrement",
     "exportPartial": "Le fichier ne contient que {{shown}} sessions sur {{total}}. Exportez de nouveau pour les obtenir toutes."
   },
@@ -1004,8 +1004,8 @@
     "disconnect": "Déconnecter",
     "errors": {
       "connect": "Impossible de se connecter",
-      "invalidTicket": "Réponse de ticket de tunnel invalide",
-      "obtainTicket": "Impossible d'obtenir le ticket du tunnel VNC"
+      "invalidTicket": "Réponse de billet de tunnel invalide",
+      "obtainTicket": "Impossible d'obtenir le billet du tunnel VNC"
     },
     "sessionTitle": "Session VNC",
     "ended": {
@@ -1019,14 +1019,14 @@
   "quickSupport": {
     "title": "Soutien rapide",
     "subtitle": "Créez un code à usage unique pour dépanner sur-le-champ un appareil qui n'est pas inscrit.",
-    "newSession": "Nouvelle séance de soutien",
+    "newSession": "Nouvelle session de soutien",
     "form": {
-      "title": "Démarrer une séance de soutien",
+      "title": "Démarrer une session de soutien",
       "attributionOrg": "Organisation (facultatif)",
       "attributionOrgHint": "Aux fins de rapports seulement : cela n’accorde ni ne modifie l’accès aux données de cette organisation.",
       "attributionOrgNone": "Non attribuée",
       "attributionLabel": "Étiquette de référence (facultatif)",
-      "attributionLabelPlaceholder": "À qui ou à quoi sert cette séance?",
+      "attributionLabelPlaceholder": "À qui ou à quoi sert cette session?",
       "submit": "Générer le code",
       "submitting": "Génération du code en cours…"
     },
@@ -1035,7 +1035,7 @@
       "visibleWhilePending": "Le code reste ici jusqu'à ce que la personne l'utilise ou qu'il expire. Il ne fonctionne qu'une seule fois.",
       "expires": "Expire à {{time}}",
       "expiresIn": "Expire dans {{time}}",
-      "expired": "Ce code a expiré. Générez un nouveau code pour continuer à utiliser cette séance.",
+      "expired": "Ce code a expiré. Générez un nouveau code pour continuer à utiliser cette session.",
       "instructions": "Envoyez-lui le lien, puis demandez-lui de lancer le client téléchargé et d'entrer le code.",
       "copyCode": "Copier le code",
       "copyLink": "Copier le lien de téléchargement",
@@ -1048,52 +1048,52 @@
       "newCodeError": "Impossible de générer un nouveau code"
     },
     "detail": {
-      "heading": "Détail de la séance",
-      "noCode": "Aucun code n'est affiché pour cette séance. Générez un nouveau code si la personne en a encore besoin.",
+      "heading": "Détail de la session",
+      "noCode": "Aucun code n'est affiché pour cette session. Générez un nouveau code si la personne en a encore besoin.",
       "attribution": "Référence",
-      "close": "Fermer le détail de la séance",
+      "close": "Fermer le détail de la session",
       "startedBy": "Démarrée par",
       "you": "Vous",
       "anotherUser": "Un autre utilisateur",
       "endReason": "Motif de la fin"
     },
     "status": {
-      "heading": "Progression de la séance",
+      "heading": "Progression de la session",
       "pending": "En attente que l'utilisateur lance le client…",
       "claimed": "Connexion du client en cours…",
       "ready": "Prêt à se connecter",
-      "active": "Séance en cours",
-      "ended": "Séance terminée",
-      "expired": "Séance expirée",
+      "active": "Session en cours",
+      "ended": "Session terminée",
+      "expired": "Session expirée",
       "stale": "L'état n'a pas pu être actualisé. Voici le dernier connu; Breeze continue d'essayer."
     },
     "connect": {
       "waitingForDevice": "L'appareil s'inscrit. Le bouton de connexion apparaîtra dès qu'il sera en ligne."
     },
     "end": {
-      "button": "Mettre fin à la séance",
-      "success": "Séance de soutien terminée",
-      "error": "Impossible de mettre fin à la séance de soutien",
-      "alreadyEnded": "Cette séance de soutien était déjà terminée",
-      "confirmTitle": "Mettre fin à cette séance en cours?",
-      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle séance et un nouveau code.",
-      "confirmUnknownTitle": "Mettre fin à cette séance?",
-      "confirmUnknownMessage": "Son état n'a pas pu être lu; on ne sait donc pas si la personne que vous aidez s'est déjà jointe à la séance. Si c'est le cas, y mettre fin la déconnecte. Pour continuer, il vous faut une nouvelle séance et un nouveau code."
+      "button": "Mettre fin à la session",
+      "success": "Session de soutien terminée",
+      "error": "Impossible de mettre fin à la session de soutien",
+      "alreadyEnded": "Cette session de soutien était déjà terminée",
+      "confirmTitle": "Mettre fin à cette session en cours?",
+      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle session et un nouveau code.",
+      "confirmUnknownTitle": "Mettre fin à cette session?",
+      "confirmUnknownMessage": "Son état n'a pas pu être lu; on ne sait donc pas si la personne que vous aidez s'est déjà jointe à la session. Si c'est le cas, y mettre fin la déconnecte. Pour continuer, il vous faut une nouvelle session et un nouveau code."
     },
     "errors": {
-      "create": "Impossible de créer la séance de soutien",
-      "detail": "Cette séance de soutien n'a pas pu être chargée",
-      "list": "Impossible de charger les séances de soutien récentes",
-      "notFound": "Cette séance de soutien n’est plus disponible."
+      "create": "Impossible de créer la session de soutien",
+      "detail": "Cette session de soutien n'a pas pu être chargée",
+      "list": "Impossible de charger les sessions de soutien récentes",
+      "notFound": "Cette session de soutien n’est plus disponible."
     },
     "list": {
-      "heading": "Séances de soutien récentes",
-      "empty": "Aucune séance de soutien pour le moment.",
+      "heading": "Sessions de soutien récentes",
+      "empty": "Aucune session de soutien pour le moment.",
       "columnCreated": "Début",
       "columnEnded": "Fin",
-      "unlabeled": "Séance sans étiquette",
-      "openSession": "Ouvrir le détail de la séance",
-      "cut": "Seules les {{shown}} séances les plus récentes sont affichées.",
+      "unlabeled": "Session sans étiquette",
+      "openSession": "Ouvrir le détail de la session",
+      "cut": "Seules les {{shown}} sessions les plus récentes sont affichées.",
       "more": "Afficher plus"
     },
     "endReasons": {

@@ -49,7 +49,7 @@
   "connectionCount_other": "{{count}} connexions",
   "notMeasured": "Non mesuré",
   "fit": "Ajuster la carte",
-  "moreActions": "Autres actions",
+  "moreActions": "Plus d'actions",
   "layoutActions": "Disposition de la carte",
   "arrange": "Organiser les nouveaux appareils",
   "reflow": "Réorganiser les éléments non épinglés",
@@ -302,7 +302,7 @@
     "hideFailed": "Impossible de masquer la connexion",
     "restoreFailed": "Impossible de rétablir la connexion",
     "hiddenSection": "Masquées ({{count}})",
-    "hiddenReason": "Motif",
+    "hiddenReason": "Raison",
     "hiddenLoadFailed": "Impossible de charger les connexions masquées",
     "unknownConnection": "Connexion {{id}}"
   },

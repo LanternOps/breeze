@@ -250,7 +250,7 @@
     "queueFull": "Ce flux a trop d'exécutions en attente. Réessayez lorsque certaines seront terminées.",
     "permissionMissing": "Vous n'avez pas la permission d'exécuter les étapes de ce flux : {{permissions}}",
     "preApprovalsNotHonored": "Cette exécution a été lancée par une personne sans droit d'approbation : les préapprobations n'ont pas été appliquées et chaque étape demande une approbation.",
-    "selectOrg": "Sélectionnez une organisation",
+    "selectOrg": "Sélectionner une organisation",
     "orgRequired": "Choisissez l’organisation dans laquelle exécuter ce flux.",
     "requiredInput": "{{name}} est obligatoire.",
     "invalidNumber": "{{name}} doit être un nombre.",
@@ -559,7 +559,7 @@
       "partner": "Valeur par défaut du partenaire",
       "org": "Organisation"
     },
-    "selectOrg": "Sélectionnez une organisation",
+    "selectOrg": "Sélectionner une organisation",
     "fields": {
       "monthlyRunsPerOwner": {
         "label": "Exécutions par mois, tous les flux",

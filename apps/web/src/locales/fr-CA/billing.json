@@ -501,7 +501,7 @@
       "includeArchived": "Afficher les archivés",
       "object": "modèles d'entente",
       "search": "Rechercher un modèle par nom, description ou propriétaire",
-      "allOrgs": "Toutes les org.",
+      "allOrgs": "Toutes les organisations",
       "ownerOrg": "Organisation",
       "noVersions": "Aucune version pour l’instant",
       "versionLabel": "v{{number}} · {{status}}",
@@ -539,7 +539,7 @@
         "partnerWide": "Modèle à l’échelle du partenaire",
         "thisOrgOnly": "Cette organisation uniquement",
         "organization": "Organisation",
-        "selectOrg": "Sélectionnez une organisation",
+        "selectOrg": "Sélectionner une organisation",
         "orgRequired": "Sélectionnez une organisation pour un modèle appartenant à l’organisation.",
         "nameRequired": "Saisissez un nom de modèle.",
         "cancel": "Annuler",
@@ -887,7 +887,7 @@
         "label": "Annuler",
         "title": "Annuler cette demande de convention ?",
         "description": "Le lien de signature cesse de fonctionner et les destinataires ne peuvent plus signer cette convention.",
-        "reasonLabel": "Motif (facultatif)",
+        "reasonLabel": "Raison (facultative)",
         "confirm": "Annuler la demande",
         "confirming": "Annulation…",
         "success": "Demande de convention annulée.",
@@ -1068,7 +1068,7 @@
       "addSection": {
         "captionPlaceholder": "Légende (facultatif)",
         "headingPlaceholder": "Texte du titre",
-        "imageHelp": "PNG ou JPEG, jusqu'à 5 MB.",
+        "imageHelp": "PNG ou JPEG, jusqu'à 5 Mo.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Ajouter une section",
         "richTextPlaceholder": "Texte de proposition…",
@@ -1161,7 +1161,7 @@
         "depositPercentRange": "Saisissez un pourcentage entre 0.01 et 99.99.",
         "fetchImageFromUrl": "Impossible de récupérer l'image depuis cette URL.",
         "imageAddedSectionFailed": "Image ajoutée, mais l'ajout de la section a échoué.",
-        "imageTooLarge": "L'image doit faire 5 MB ou moins.",
+        "imageTooLarge": "L'image doit faire 5 Mo ou moins.",
         "importDistributorItem": "Impossible d'importer l'article du distributeur.",
         "importPax8Product": "Impossible d'importer le produit Pax8.",
         "lineAddedCatalogSaveFailed": "Ligne ajoutée, mais l'enregistrement dans le catalogue a échoué.",
@@ -1368,7 +1368,7 @@
         "preparedForPlaceholder": "Remplacer le nom du client",
         "showPreparedBy": "Afficher « préparé par » (votre entreprise)",
         "imageLabel": "Image de couverture",
-        "imageHelp": "PNG ou JPEG, jusqu'à 5 MB.",
+        "imageHelp": "PNG ou JPEG, jusqu'à 5 Mo.",
         "removeImage": "Supprimer l'image"
       },
       "ghost": {
@@ -2022,7 +2022,7 @@
     "listFooter": {
       "shown": "{{shown}} sur {{total}} affichés",
       "shownOnly": "{{shown}} affichés",
-      "loadMore": "Afficher plus",
+      "loadMore": "Charger plus",
       "loadingMore": "Chargement…",
       "moreFailed": "Impossible d’en afficher plus. Les éléments ci-dessus restent exacts.",
       "retry": "Réessayer"
@@ -2415,7 +2415,7 @@
       "contractDescription": "Cette facture porte sur un contrat. L'annulation libère le temps et les pièces qu'elle contient, mais la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer de nouveau la période, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible.",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "error": "Impossible d'annuler la facture.",
-      "reason": "Motif",
+      "reason": "Raison",
       "reissue": "Réémettre comme nouveau brouillon",
       "reissuedSuccess": "Facture annulée et réémise en brouillon",
       "success": "Facture annulée",
@@ -2545,7 +2545,7 @@
     "bulkVoid": {
       "contractNote": "La période de facturation d'un contrat reste facturée. Pour la facturer de nouveau, ouvrez la facture et annulez-la à cet endroit avec « {{reissue}} ».",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
-      "reason": "Motif",
+      "reason": "Raison",
       "submit": "Annuler les factures",
       "title": "Annuler les factures"
     },
@@ -2657,7 +2657,7 @@
       "amounts": "Main-d'œuvre {{labor}} · Pièces {{parts}}",
       "warningsTitle": "Configuration qui cessera de s'appliquer",
       "warningRate": "Le taux horaire par défaut de l'organisation est défini en {{currency}} et ne s'appliquera plus aux nouvelles saisies de temps.",
-      "warningCategories": "{{count}} tarifs de catégorie de tickets dans une autre devise seront ignorés.",
+      "warningCategories": "{{count}} tarifs de catégorie de billets dans une autre devise seront ignorés.",
       "warningOverrides": "{{count}} remplacements de prix catalogue de l'organisation dans une autre devise seront ignorés.",
       "recovery": "Pour facturer les éléments en {{currency}} ci-dessus, assemblez un brouillon en {{currency}}.",
       "rateLess": "{{count}} entrées de temps non facturées ont des heures mais aucun taux horaire. Définissez un taux — un changement de devise ne les touche pas.",
@@ -2896,7 +2896,7 @@
       "inputPrice": "Entrée",
       "outputPrice": "Sortie",
       "cacheReadPrice": "Lecture du cache",
-      "cacheWritePrice": "Écriture dans le cache",
+      "cacheWritePrice": "Écriture du cache",
       "rowInvalid": "Saisissez un identifiant de modèle et les quatre prix, par exemple 3.00 ou 0.30.",
       "rowDuplicate": "Ce modèle figure déjà dans la liste de prix.",
       "choicesUnavailable": "Les suggestions de modèles ne sont pas disponibles. Saisissez plutôt un identifiant de modèle.",
@@ -2973,7 +2973,7 @@
       "active": "Actif",
       "paused": "En pause",
       "cancelled": "Désactivé",
-      "needs_attention": "Intervention requise"
+      "needs_attention": "Attention requise"
     },
     "pending": "La vérification bancaire est en attente. Aucun paiement automatique ne peut encore être effectué.",
     "effective": "S’applique aux factures émises après le {{date}}",

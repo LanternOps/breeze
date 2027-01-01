@@ -120,9 +120,9 @@
     },
     "relative": {
       "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m",
-      "hoursAgo": "{{count}}h",
-      "daysAgo": "{{count}}d"
+      "minutesAgo": "Il y a {{count}} min",
+      "hoursAgo": "Il y a {{count}} h",
+      "daysAgo": "Il y a {{count}} j"
     },
     "activity": {
       "never": "Jamais",
@@ -136,7 +136,7 @@
       "noInstall": "Aucune installation enregistrée"
     },
     "confirm": {
-      "title": "Confirmez l’action de la flotte",
+      "title": "Confirmez l’action du parc",
       "scanAction": "Scanner pour des patchs",
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
@@ -343,7 +343,7 @@
     },
     "selection": {
       "selected": "{{count}} sélectionné",
-      "selectAll": "Sélectionner tout",
+      "selectAll": "Tout sélectionner",
       "deselectAll": "Désélectionner tout",
       "selectAllPatches": "Sélectionner tous les correctifs",
       "deselectAllPatches": "Désélectionner tous les correctifs",
@@ -377,7 +377,7 @@
       "loading": "Chargement des appareils…",
       "error": "Impossible de charger la liste des appareils.",
       "showing": "{{shown}} sur {{total}} affichés",
-      "loadMore": "En charger plus",
+      "loadMore": "Charger plus",
       "lastChecked": "Dernière vérification : {{when}}",
       "openAsList": "Ouvrir en liste"
     },
@@ -454,7 +454,7 @@
     "tabs": {
       "compliance": "Conformité",
       "patches": "Correctifs",
-      "vendorUpdates": "Mises à jour des fabricants",
+      "vendorUpdates": "Mises à jour du fabricant",
       "jobs": "Tâches",
       "updateRings": "Anneaux de mise à jour",
       "missingApps": "Applications manquantes",
@@ -506,8 +506,8 @@
       "confirmMessageMany": "Scanner les correctifs sur {{count}} appareils dans {{org}} ?",
       "confirmMessageMultiOrg": "Scanner les correctifs sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
       "failedFallback": "Échec du scan des correctifs",
-      "deviceOne": "Dispositif",
-      "deviceMany": "Dispositifs",
+      "deviceOne": "Appareil",
+      "deviceMany": "Appareils",
       "failedToQueue": "{{count}} n’a pas réussi à faire la queue",
       "skipped": "{{count}} sauté (pas d’accès / non trouvé)",
       "failedZero": "Échec du scan de la mise en boucle : 0 de {{requested}} {{noun}} en file d’attente.",
@@ -612,7 +612,7 @@
     "skipReasonNone": "Aucune raison n’a été enregistrée.",
     "skipReasonUnknown": "Ignoré pour une raison qui n’a pas encore de texte ici : {{code}}",
     "skipReasons": {
-      "no_approved_patches": "Rien à installer : aucune mise à jour n’était en attente sur cet appareil, ou ses approbations et les règles de l’anneau ou de la stratégie n’en autorisaient aucune. Vérifiez ses mises à jour en attente et les approbations.",
+      "no_approved_patches": "Rien à installer : aucune mise à jour n’était en attente sur cet appareil, ou ses approbations et les règles de l’anneau ou de la politique n’en autorisaient aucune. Vérifiez ses mises à jour en attente et les approbations.",
       "ring_deleted": "Non envoyé à l’appareil : l’anneau de mise à jour a été supprimé.",
       "ring_disabled": "Non envoyé à l’appareil : l’anneau de mise à jour a été désactivé. Réactiver l’anneau ne rétablit pas cette installation; relancez-la.",
       "ring_unavailable": "Non envoyé à l’appareil : l’anneau de mise à jour avait été supprimé ou désactivé.",
@@ -630,9 +630,9 @@
       "run_not_started_in_time": "Non envoyé : l’exécution n’a pas commencé dans les 30 minutes suivant son heure et a été fermée.",
       "run_stopped_before_device": "Non envoyé : l’exécution s’est terminée ou a été interrompue avant le tour de cet appareil. Une exécution lance des installations pendant 6 heures au maximum, ou jusqu’à la prochaine exécution planifiée, 10 à la fois sur chaque site.",
       "maintenance_window": "L’exécution a commencé en retard et une fenêtre de maintenance retenait les correctifs sur cet appareil.",
-      "policy_no_longer_applies": "Quand le tour de cet appareil est venu, la stratégie de correctifs de l’exécution ne s’appliquait plus à lui.",
-      "invalid_patch_sources": "Les sources de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les sources dans la stratégie de correctifs, puis relancez la tâche.",
-      "invalid_patch_app_rules": "Les règles d’applications enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les règles d’applications de l’anneau de mise à jour et de la stratégie de correctifs, puis relancez la tâche.",
+      "policy_no_longer_applies": "Quand le tour de cet appareil est venu, la politique de correctifs de l’exécution ne s’appliquait plus à lui.",
+      "invalid_patch_sources": "Les sources de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les sources dans la politique de correctifs, puis relancez la tâche.",
+      "invalid_patch_app_rules": "Les règles d’applications enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les règles d’applications de l’anneau de mise à jour et de la politique de correctifs, puis relancez la tâche.",
       "invalid_patch_categories": "Les catégories de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les catégories de l’anneau de mise à jour, puis relancez la tâche.",
       "superseded_by_next_occurrence": "Non envoyé à l’appareil : l’exécution planifiée suivante a pris le relais avant que l’appareil ne récupère cette installation. Il n’y a rien à faire.",
       "job_timed_out_device": "Non envoyé à l’appareil : cette exécution a été clôturée avant.",
@@ -808,7 +808,7 @@
       "ring": "Anneau",
       "deferral": "Report",
       "deadline": "Échéance",
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "updated": "Mise à jour",
       "autoApprove": "Approbation auto",
       "heldIndefinitely": "Retenus indéfiniment"
@@ -838,7 +838,7 @@
     "searching": "Cherche...",
     "catalog": "Catalogue",
     "couldnTLoadApplicationsYouCanStill": "Impossible de charger les applications — vous pouvez toujours ajouter par paquet ID ci-dessous.",
-    "noMatches": "Pas d’allumettes.",
+    "noMatches": "Aucun résultat.",
     "orEnterAPackageIDManually": "Ou entrer un colis ID manuellement",
     "removeRuleFor": "Supprimer la règle pour {{application}}",
     "scopeNote": "Ces règles s'appliquent à chaque appareil dont la politique de configuration est liée à cet anneau.",

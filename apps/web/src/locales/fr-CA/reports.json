@@ -39,7 +39,7 @@
         "devices": "Appareils"
       },
       "lastUpdated": "Mise à jour {{time}}",
-      "subtitle": "Analyses sur votre flotte et vos services",
+      "subtitle": "Analyses sur votre parc et vos services",
       "tilesAsOfNow": "Seules les sessions à distance suivent la plage de dates. Les autres chiffres indiquent la situation actuelle.",
       "title": "Analytique",
       "trend": {
@@ -50,7 +50,7 @@
       "widgets": {
         "alertTable": {
           "asOfNow": "Alertes ouvertes en ce moment. La plage de dates ne change pas ces chiffres.",
-          "count": "Comte",
+          "count": "Nombre",
           "severity": "Gravité",
           "title": "Statistiques d’alerte"
         },
@@ -97,7 +97,7 @@
       "critical": "Critique",
       "criticalAndWarningAlerts": "Alertes critiques et d’alerte",
       "deviceOverview": "Aperçu des appareils",
-      "fleetAvailabilitySummary": "Résumé de la disponibilité de la flotte",
+      "fleetAvailabilitySummary": "Résumé de la disponibilité du parc",
       "last12Weeks": "Les 12 dernières semaines",
       "offline": "Hors ligne",
       "online": "En ligne",
@@ -138,7 +138,7 @@
         "metricName": "Nom métrique",
         "metricType": "Type métrique",
         "startDate": "Date de début",
-        "timeRange": "Plage de temps"
+        "timeRange": "Période"
       },
       "metricNames": {
         "cpuUtilization": "Utilisation du CPU",
@@ -181,7 +181,7 @@
       "noDevices": "Aucun appareil mesuré pour le moment",
       "status": {
         "atRisk": "À risque",
-        "breach": "Brèche",
+        "breach": "Dépassement",
         "compliant": "Conforme"
       },
       "targetUptime": "Target {{target}} % de disponibilité",
@@ -202,7 +202,7 @@
         "name": "Nom",
         "organization": "Organisation",
         "scopeNote": "Mesure tous les appareils de l'organisation.",
-        "selectOrganization": "Sélectionnez une organisation",
+        "selectOrganization": "Sélectionner une organisation",
         "submit": "Créer",
         "uptimeTarget": "Objectif de disponibilité (%)",
         "uptimeTargetInvalid": "Entrez une valeur de 0 à 100.",
@@ -451,7 +451,7 @@
         "notMeasured": "S. O."
       },
       "reportTypes": {
-        "ai_fleet_design": "Conception de flotte",
+        "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
         "alert_summary": "Résumé de l’alerte",
         "compliance": "Rapport de conformité",
@@ -533,8 +533,8 @@
         "distinctUsers": "Comptes ayant ouvert une session",
         "failures": "Ouvertures de session échouées",
         "admins": "Comptes avec rôle d’administrateur",
-        "adminsWithoutMfa": "Administrateurs sans AMF",
-        "mfaUnknown": "État de l’AMF inconnu",
+        "adminsWithoutMfa": "Administrateurs sans MFA",
+        "mfaUnknown": "État de la MFA inconnu",
         "dormant": "Comptes dormants"
       },
       "deviceGroup": "Groupe d'appareils : {{name}}",
@@ -593,7 +593,7 @@
       "newReport": "Nouveau rapport",
       "nextOccurrence": "Prochaine exécution : {{next}} ({{zone}})",
       "reportTypes": {
-        "ai_fleet_design": "Conception de flotte",
+        "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
         "alert_summary": "Résumé de l’alerte",
         "compliance": "Rapport de conformité",
@@ -632,7 +632,7 @@
         "weekly": "Hebdomadaire"
       },
       "status": {
-        "completed": "Achevé",
+        "completed": "terminé",
         "failed": "Échec",
         "pending": "En attente",
         "running": "En cours"
@@ -752,7 +752,7 @@
           "exception_count": "Exceptions",
           "last_audit": "Dernier audit",
           "policy": "Politique",
-          "score": "Partition",
+          "score": "Score",
           "status": "Statut"
         },
         "devices": {
@@ -765,7 +765,7 @@
           "owner": "Propriétaire",
           "patch_level": "Niveau de patch",
           "product_number": "Numéro de produit",
-          "serial": "Feuilleton",
+          "serial": "N° de série",
           "site": "Site",
           "status": "Statut"
         },
@@ -979,7 +979,7 @@
       },
       "previewAlt": "{{name}} aperçu",
       "reportTypes": {
-        "ai_fleet_design": "Conception de flotte",
+        "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
         "alert_summary": "Résumé de l’alerte",
         "compliance": "Rapport de conformité",
@@ -1164,7 +1164,7 @@
       }
     },
     "ticketSlaOptions": {
-      "approximationNote": "Le respect est recalculé à partir des horodatages des tickets plutôt que lu dans les indicateurs de dépassement : un ticket traité en retard compte donc toujours comme un manquement. Le temps en pause est stocké en cumul sur toute la vie du ticket, si bien que les pauses après la première réponse flattent légèrement le respect du délai de réponse.",
+      "approximationNote": "Le respect est recalculé à partir des horodatages des billets plutôt que lu dans les indicateurs de dépassement : un billet traité en retard compte donc toujours comme un manquement. Le temps en pause est stocké en cumul sur toute la vie du billet, si bien que les pauses après la première réponse flattent légèrement le respect du délai de réponse.",
       "groupBy": "Regrouper par",
       "groupByAutomatic": "Automatique : par organisation pour toutes les organisations, par priorité pour une seule organisation",
       "groupByValues": {
@@ -1173,9 +1173,9 @@
         "technician": "Technicien (assigné actuel)",
         "category": "Catégorie"
       },
-      "technicianNote": "Les tickets sont regroupés par leur assigné actuel. L'historique des réassignations n'est pas conservé : ce n'est donc pas forcément le technicien qui a répondu.",
-      "includeNoSla": "Lister les tickets sans objectif de SLA",
-      "includeNoSlaHelp": "Les tickets sans objectif de SLA sont toujours comptés à part et n'influencent jamais le respect. Cette option détermine seulement s'ils figurent dans les lignes de détail.",
+      "technicianNote": "Les billets sont regroupés par leur assigné actuel. L'historique des réassignations n'est pas conservé : ce n'est donc pas forcément le technicien qui a répondu.",
+      "includeNoSla": "Lister les billets sans objectif de SLA",
+      "includeNoSlaHelp": "Les billets sans objectif de SLA sont toujours comptés à part et n'influencent jamais le respect. Cette option détermine seulement s'ils figurent dans les lignes de détail.",
       "cancel": "Annuler",
       "createReport": "Créer le rapport"
     },
@@ -1186,7 +1186,7 @@
         "organization": "Organisation",
         "work_type": "Type de travail"
       },
-      "orgAxisNote": "Les saisies de temps sans organisation apparaissent sur leur propre ligne « Aucune organisation ». Un rapport appartenant à une seule organisation ne voit que le temps saisi sur ses tickets.",
+      "orgAxisNote": "Les saisies de temps sans organisation apparaissent sur leur propre ligne « Aucune organisation ». Un rapport appartenant à une seule organisation ne voit que le temps saisi sur ses billets.",
       "capacityHours": "Capacité hebdomadaire par technicien (heures)",
       "capacityHoursHelp": "Le taux d'utilisation suppose une capacité identique pour chaque technicien, proratisée sur les jours ouvrés. Les congés et le temps partiel ne sont pas modélisés.",
       "cancel": "Annuler",

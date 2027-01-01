@@ -165,7 +165,7 @@
     "loadEarlier": "Charger les précédents"
   },
   "aiChatSidebar": {
-    "history": "Histoire",
+    "history": "Historique",
     "title": "Breeze AI",
     "conversationHistory": "Historique des conversations",
     "newConversation": "Nouvelle conversation",
@@ -228,9 +228,9 @@
   },
   "aiPlanReviewCard": {
     "title": "Plan d’action",
-    "stepCount": "{{count}} marches",
-    "stepCount_one": "{{count}} pas",
-    "stepCount_other": "{{count}} marches",
+    "stepCount": "{{count}} étapes",
+    "stepCount_one": "{{count}} étape",
+    "stepCount_other": "{{count}} étapes",
     "approveAll": "Approuver tout",
     "reject": "Refuser",
     "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver ce plan. Il est toujours en attente : approuvez-le sur la page Approbations d'actions."
@@ -339,7 +339,7 @@
     "errors": {
       "ruleNameRequired": "Chaque règle DLP personnalisée a besoin d’un nom",
       "invalidPattern": "La règle DLP « {{ruleName}} » a un motif invalide — corrigez-le avant d’enregistrer",
-      "save": "Impossible d’enregistrer la stratégie",
+      "save": "Impossible d’enregistrer la politique",
       "load": "Impossible de charger la politique de l’organisation.",
       "loadUsers": "Impossible de charger les utilisateurs de cette organisation.",
       "limitRange": "Entrez un nombre entier de {{min}} à {{max}}.",
@@ -347,7 +347,7 @@
       "amountOrBlank": "Entrez un montant de {{min}} à {{max}} avec au plus deux décimales, ou laissez le champ vide pour ne fixer aucune limite."
     },
     "messages": {
-      "saved": "Stratégie enregistrée"
+      "saved": "Politique enregistrée"
     },
     "organizations": "Organisations",
     "title": "Politique de l’organisation",
@@ -417,7 +417,7 @@
     "matchCount_other": "{{count}} correspondance dans l’échantillon",
     "patternCompiles": "Le motif est valide — ajoutez un échantillon de test ci-dessus pour afficher les correspondances",
     "patternError": "Erreur de motif : {{error}}",
-    "savePolicy": "Enregistrer la stratégie",
+    "savePolicy": "Enregistrer la politique",
     "titleFor": "Politique pour {{organization}}",
     "unsavedConfirm": "Cette politique contient des modifications non enregistrées. Quitter et les abandonner?",
     "discardTitle": "Abandonner les modifications de cette politique?",
@@ -430,7 +430,7 @@
       "approved": "Approuvé",
       "rejected": "Refusé",
       "stopped": "arrêté",
-      "completed": "Achevé",
+      "completed": "terminé",
       "failed": "Échec"
     },
     "errors": {
@@ -454,7 +454,7 @@
     "columns": {
       "started": "Démarré",
       "title": "Titre",
-      "turns": "Virages",
+      "turns": "Tours",
       "cost": "Coût",
       "flagged": "Signalée"
     },
@@ -478,7 +478,7 @@
     "flagDialog": {
       "title": "Signaler la session",
       "description": "Le signalement marque la session pour le suivi et est enregistré dans le journal d’audit.",
-      "reason": "Raison (optionnelle)",
+      "reason": "Raison (facultative)",
       "flagging": "Signalement…"
     },
     "unflagDialog": {
@@ -523,7 +523,7 @@
     "linkFailed": "Impossible d’ouvrir le modèle de ce lien. Il n’existe peut-être plus ou vous n’y avez pas accès.",
     "categoryPlaceholder": "Par exemple, la finance",
     "promptBody": "Corps du prompt",
-    "partnerWide": "Toutes les organisations (à l’échelle des partenaires)",
+    "partnerWide": "Toutes les organisations (à l’échelle du partenaire)",
     "scopeImmutable": "Le scope ne peut pas changer après création — supprimez et recréez pour le déplacer.",
     "appsHint": "Laissez tout non coché pour afficher ce modèle dans chaque application.",
     "saveChanges": "Enregistrer les modifications",
@@ -540,7 +540,7 @@
     "utcMonths": "Les mois sont comptés en UTC : l’utilisation au début ou à la fin d’un mois peut donc être comptée dans le mois voisin.",
     "allOrganizations": "Toutes les organisations",
     "exporting": "Exporter...",
-    "exportCsv": "Exporter au format CSV",
+    "exportCsv": "Exporter en CSV",
     "rangeError": "Du mois doit être ≤ par mois",
     "columns": {
       "orgUser": "Organisation / utilisateur",
@@ -550,16 +550,16 @@
       "tokens": "Jetons (entrée/sortie)",
       "cost": "Coût"
     },
-    "rowCount": "{{count}} rangées",
-    "rowCount_one": "{{count}} rangée",
-    "rowCount_other": "{{count}} rangées",
+    "rowCount": "{{count}} lignes",
+    "rowCount_one": "{{count}} ligne",
+    "rowCount_other": "{{count}} lignes",
     "empty": "Aucune utilisation enregistrée dans cette plage",
     "total": "Total"
   },
   "workspaceChatPanel": {
     "errors": {
-      "autoDraft": "Je ne pouvais pas faire de draft automatique à partir de cette conversation — vous pouvez remplir le ticket manuellement.",
-      "createTicket": "Impossible de créer le ticket.",
+      "autoDraft": "Je ne pouvais pas faire de draft automatique à partir de cette conversation — vous pouvez remplir le billet manuellement.",
+      "createTicket": "Impossible de créer le billet.",
       "restore": "Impossible de charger cette conversation.",
       "restoreHint": "Ses messages sont toujours enregistrés. Réessayez pour les lire.",
       "rename": "Impossible de renommer la conversation.",
@@ -571,15 +571,15 @@
       "flag": "Impossible de signaler la conversation.",
       "unflag": "Impossible de retirer le signalement de la conversation."
     },
-    "createTicket": "Créer un ticket",
+    "createTicket": "Créer un billet",
     "dismiss": "Fermer",
     "conversation": "Conversation",
     "sessionClosed": "La conversation de cet onglet a été fermée. Votre prochain message en commence une nouvelle.",
-    "openTicket": "Ouvrir le ticket",
-    "ticketCreated": "Ticket {{number}} créé",
-    "ticketCreatedResolved": "Ticket {{number}} créé et résolu",
-    "ticketNotResolved": "Le ticket a été créé, mais n’a pas pu être résolu automatiquement. Veuillez le résoudre manuellement.",
-    "ticketTimeNotLogged": "Le ticket a été créé, mais le temps n’a pas pu être enregistré.",
+    "openTicket": "Ouvrir le billet",
+    "ticketCreated": "Billet {{number}} créé",
+    "ticketCreatedResolved": "Billet {{number}} créé et résolu",
+    "ticketNotResolved": "Le billet a été créé, mais n’a pas pu être résolu automatiquement. Veuillez le résoudre manuellement.",
+    "ticketTimeNotLogged": "Le billet a été créé, mais le temps n’a pas pu être enregistré.",
     "newChat": "Nouvelle conversation"
   },
   "workspaceEmptyState": {
@@ -598,8 +598,8 @@
     "new": "Nouveau"
   },
   "createTicketFromChatModal": {
-    "title": "Créer un ticket à partir de la conversation",
-    "subject": "Sujet",
+    "title": "Créer un billet à partir de la conversation",
+    "subject": "Objet",
     "problem": "Problème",
     "open": "Ouvrir",
     "resolved": "Résolu",
@@ -608,7 +608,7 @@
     "timeMinutes": "Temps (min)",
     "timeMinutesAria": "Temps (minutes)",
     "billable": "Facturable",
-    "createTicket": "Créer un ticket"
+    "createTicket": "Créer un billet"
   },
   "scriptProposal": {
     "unavailable": "Cette proposition n’est plus disponible. Elle a peut-être été tranchée, a expiré ou appartient à une autre organisation.",
@@ -1035,18 +1035,18 @@
       "kindsLabel": "Type d’élément",
       "kinds": {
         "ticket": "Billets",
-        "quote": "Soumissions",
+        "quote": "Devis",
         "invoice": "Factures",
         "contract": "Contrats",
         "device": "Appareils",
         "organization": "Organisations",
-        "site": "Emplacements",
+        "site": "Sites",
         "alert": "Alertes",
         "run": "Exécutions d’agents",
         "task": "Tâches IA",
         "user": "Utilisateurs"
       },
-      "loading": "Recherche en cours…",
+      "loading": "Recherche…",
       "empty": "Aucun résultat.",
       "loadFailed": "Impossible de charger cette liste.",
       "alreadyLinked": "Déjà lié",
@@ -1130,7 +1130,7 @@
       }
     },
     "rail": {
-      "workersTitle": "Travailleurs",
+      "workersTitle": "Agents de travail",
       "workersEmpty": "Aucun spécialiste en cours.",
       "workersNoneRecent_one": "Aucun spécialiste dans la dernière activité ({{count}}).",
       "workersNoneRecent_other": "Aucun spécialiste dans les {{count}} dernières activités.",
@@ -1229,10 +1229,10 @@
       "run": "Exécution",
       "task": "Tâche",
       "incident": "Événement",
-      "quote": "Soumission",
+      "quote": "Devis",
       "invoice": "Facture",
       "contract": "Contrat",
-      "site": "Emplacement",
+      "site": "Site",
       "readiness": "Préparation"
     },
     "reviewApproval": "Examiner l'approbation",
@@ -1247,7 +1247,7 @@
       "ticket": "Ouvrir le billet",
       "device": "Ouvrir l’appareil",
       "alert": "Ouvrir l’alerte",
-      "site": "Ouvrir l’emplacement",
+      "site": "Ouvrir le site",
       "quote": "Ouvrir la soumission",
       "invoice": "Ouvrir la facture",
       "contract": "Ouvrir le contrat"

@@ -90,7 +90,7 @@
     "instructionsHint": "Interne — jamais visible du client.",
     "checklistTemplate": "Modèle de liste de vérification",
     "checklistTemplateNone": "Aucun",
-    "checklistTemplateAllOrgs": "Toutes les orgs",
+    "checklistTemplateAllOrgs": "Toutes les organisations",
     "checklistTemplateManage": "Gérer les modèles de liste de vérification"
   },
   "drawer": {
@@ -205,7 +205,7 @@
     "pageTitle": "Modèles de livrables",
     "pageDescription": "Définissez un niveau de service une fois et appliquez-le à n'importe quel client. Les ensembles valables pour tout le partenaire sont disponibles pour chaque organisation que vous gérez.",
     "empty": "Aucun ensemble de modèles pour l'instant. Créez-en un pour définir un niveau de service réutilisable pour vos clients.",
-    "allOrganizations": "Toutes les orgs",
+    "allOrganizations": "Toutes les organisations",
     "actions": {
       "newSet": "Nouvel ensemble de modèles",
       "addItem": "Ajouter un livrable",
@@ -238,7 +238,7 @@
     },
     "ownerScope": {
       "legend": "Pour qui est cet ensemble?",
-      "allOrganizations": "Toutes les organisations (tout le partenaire)",
+      "allOrganizations": "Toutes les organisations (à l'échelle du partenaire)",
       "thisOrganizationOnly": "Cette organisation seulement"
     },
     "apply": {

@@ -81,7 +81,7 @@
     "loading": "Chargement des billets...",
     "loadFailed": "Les billets n’ont pas été chargés.",
     "empty": "Aucun billet pour cet appareil.",
-    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
+    "newestShown": "Les {{shown}} billets les plus récents sur {{count}} sont affichés.",
     "newestMatching": "Les {{shown}} billets les plus récents sur {{count}} correspondants sont affichés.",
     "olderFailed": "Les billets plus anciens n’ont pas pu être chargés.",
     "refreshFailed": "La liste n’a pas pu être actualisée.",
@@ -249,10 +249,10 @@
     "addPart": "Ajouter une pièce",
     "fromCatalogPrefix": "À partir du catalogue :",
     "unlink": "Dissocier",
-    "catalogPlaceholder": "Ajouter à partir du catalogue (optionnel)",
+    "catalogPlaceholder": "Ajouter à partir du catalogue (facultatif)",
     "quantity": "Quantité",
     "unitPrice": "Prix unitaire",
-    "costPlaceholder": "Coût (optionnel)",
+    "costPlaceholder": "Coût (facultatif)",
     "cost": "Coût",
     "missing": {
       "description": "Saisissez une description.",
@@ -310,7 +310,7 @@
     "rateWithCurrency": "Taux horaire ({{currency}})",
     "rateInvalid": "Saisissez un taux de 0 ou plus.",
     "noRateWarning": "Aucun taux horaire — le temps facturable sans taux ne peut pas être facturé.",
-    "descriptionPlaceholder": "Description (optionnelle)",
+    "descriptionPlaceholder": "Description (facultative)",
     "techFallback": "Technicien",
     "running": "En cours",
     "entryCount_one": "{{count}} entrée",
@@ -349,7 +349,7 @@
   "inboundReviewQueue": {
     "title": "File de révision",
     "description": "Courriels entrants mis en quarantaine (expéditeur inconnu) ou ayant échoué. Convertissez-les en billets ou ignorez-les.",
-    "loading": "Chargement...",
+    "loading": "Chargement…",
     "loadFailed": "Impossible de charger la file de révision.",
     "adminsOnly": "La file d’attente de révision est accessible uniquement aux administrateurs.",
     "empty": "Aucun élément à réviser.",
@@ -396,14 +396,14 @@
       "confirm": "Changer d’organisation",
       "keep": "Garder l’organisation"
     },
-    "subject": "Sujet",
-    "requesterOptional": "Demandeur (optionnel)",
+    "subject": "Objet",
+    "requesterOptional": "Demandeur (facultatif)",
     "defaultYou": "Par défaut (vous)",
     "someoneElse": "Quelqu’un d’autre...",
     "requesterName": "Nom du demandeur",
-    "emailOptional": "Courriel (optionnel)",
+    "emailOptional": "Courriel (facultatif)",
     "requesterEmail": "Courriel du demandeur",
-    "deviceOptional": "Appareil (optionnel)",
+    "deviceOptional": "Appareil (facultatif)",
     "deviceChecking": "L’appareil est encore en cours de vérification.",
     "deviceUnread": "Impossible de vérifier l’appareil choisi. Réessayez ou retirez l’appareil.",
     "linkedDeviceLost": "L’appareil lié n’a pas pu être chargé pour cette organisation. Le billet n’a aucun appareil tant que vous n’en liez pas un.",
@@ -415,7 +415,7 @@
     "createTicket": "Créer un billet",
     "creationFailed": "La création de billets a échoué. Réessayez.",
     "createdToast": "Billet {{number}} créé",
-    "startFromForm": "Commencez par un formulaire (optionnel)",
+    "startFromForm": "Commencez par un formulaire (facultatif)",
     "formsFailed": "Impossible de charger les formulaires d’admission.",
     "blankTicketOption": "Billet vierge",
     "answerErrors": {
@@ -438,7 +438,7 @@
     "selectPlaceholder": "Sélectionner..."
   },
   "ticketFilters": {
-    "assignee": "Personne assignée",
+    "assignee": "Attribué à",
     "assigneeHeld": {
       "title": "Cet onglet détermine déjà la personne assignée",
       "description": "Votre filtre indique aussi une personne assignée; rien n’a donc été chargé. Retirez cette condition pour charger la liste. Vos autres filtres et la recherche sont conservés.",
@@ -463,7 +463,7 @@
     "unreadReplies": "Réponses non lues",
     "waitingForTechnician": "En attente d’un technicien",
     "title": "Billets",
-    "siteDevicesTitle": "Billets des appareils de cet emplacement",
+    "siteDevicesTitle": "Billets des appareils de ce site",
     "createTicket": "Créer un billet",
     "reviewQueue": "File de révision",
     "archived": "Archivé",
@@ -623,14 +623,14 @@
     "importedOnly": "Importés seulement"
   },
   "ticketWorkbench": {
-    "ticketSubject": "Sujet du billet",
+    "ticketSubject": "Objet du billet",
     "subjectEditButton": "Modifier le sujet",
     "openFullPage": "Ouvrir la page entière",
     "priorityLabel": "Priorité",
     "categoryLabel": "Catégorie",
     "noCategory": "Aucune catégorie",
     "currentCategory": "Catégorie actuelle",
-    "assignee": "Personne assignée",
+    "assignee": "Attribué à",
     "unassigned": "Non attribué",
     "mspStaff": "Personnel du MSP",
     "assigneeValue": "Responsable : {{assignee}}",
@@ -774,7 +774,7 @@
       "merging": "Fusion en cours…",
       "failed": "Échec de la fusion. Réessayez.",
       "merged": "Fusionné avec {{number}}",
-      "mfaRequired": "La fusion de billets exige l'authentification multifacteur. Reconnectez-vous avec l'AMF et réessayez.",
+      "mfaRequired": "La fusion de billets exige l'authentification multifacteur. Reconnectez-vous avec la MFA et réessayez.",
       "alreadyMerged": "L'un de ces billets a déjà été fusionné. Choisissez une autre cible.",
       "retry": "Ces billets ont été modifiés pendant la fusion. Réessayez."
     },
@@ -805,7 +805,7 @@
       "kindResolutionNote": "Note de résolution rédigée par l’IA",
       "sendAsMe": "Envoyer en mon nom",
       "sending": "Envoi en cours…",
-      "discard": "Rejeter",
+      "discard": "Abandonner",
       "sendFailed": "Impossible d’envoyer le brouillon de l’IA.",
       "sent": "Brouillon envoyé",
       "discardFailed": "Impossible de rejeter le brouillon de l’IA.",
@@ -853,7 +853,7 @@
       "submit": "Résoudre le billet"
     },
     "pending": {
-      "reasonLabel": "Qu’attendez-vous ? (optionnel)",
+      "reasonLabel": "Qu’attendez-vous ? (facultatif)",
       "setPending": "Définir comme en attente",
       "putOnHold": "Suspendre"
     },
@@ -866,7 +866,7 @@
       "contactsOf": "Contacts de {{org}}",
       "someoneElse": "Quelqu’un d’autre...",
       "nameAria": "Nom du demandeur",
-      "emailPlaceholder": "Courriel (optionnel)",
+      "emailPlaceholder": "Courriel (facultatif)",
       "emailAria": "Courriel du demandeur"
     },
     "device": {
@@ -893,7 +893,7 @@
       "unassigned": "Non attribué",
       "assignFailed": "Assignation échouée. Réessayez.",
       "attachmentFailed": "Impossible de téléverser la pièce jointe.",
-      "typeUpdateFailed": "Impossible de mettre à jour le type de ticket."
+      "typeUpdateFailed": "Impossible de mettre à jour le type de billet."
     },
     "delete": {
       "failed": "Échec de la suppression. Réessayez.",
@@ -905,7 +905,7 @@
       "message": "Cela masque le billet de toutes les files d’attente. Un administrateur peut le restaurer depuis la file d’attente Archivée.",
       "confirm": "Supprimer le billet"
     },
-    "typeLabel": "Type de ticket",
+    "typeLabel": "Type de billet",
     "continuedNotice": {
       "text": "Cette conversation se poursuit dans le billet {{number}}.",
       "open": "Ouvrir {{number}}"
@@ -994,7 +994,7 @@
       "requestApproval": "Demander l'approbation"
     },
     "request": {
-      "trigger": "Motif",
+      "trigger": "Raison",
       "triggerBudget": "Budget dépassé",
       "triggerAfterHours": "Travail hors heures ouvrées",
       "extensionMinutes": "Minutes supplémentaires",
@@ -1085,36 +1085,36 @@
     "change": "Demande de changement"
   },
   "ticketLinks": {
-    "title": "Tickets liés",
-    "loading": "Chargement des tickets liés…",
-    "loadFailed": "Impossible de charger les tickets liés.",
-    "empty": "Aucun ticket lié.",
+    "title": "Billets liés",
+    "loading": "Chargement des billets liés…",
+    "loadFailed": "Impossible de charger les billets liés.",
+    "empty": "Aucun billet lié.",
     "deleted": "Supprimé",
-    "add": "Lier un ticket",
-    "addTitle": "Lier un ticket",
-    "linkType": "Ce ticket…",
+    "add": "Lier un billet",
+    "addTitle": "Lier un billet",
+    "linkType": "Ce billet…",
     "addType": {
       "related": "est lié à",
       "caused_by": "a été causé par",
       "resolves": "résout",
       "duplicate_of": "est un doublon de"
     },
-    "searchLabel": "Rechercher un ticket dans cette organisation",
+    "searchLabel": "Rechercher un billet dans cette organisation",
     "searchPlaceholder": "Rechercher par numéro ou sujet",
-    "searching": "Recherche en cours…",
+    "searching": "Recherche…",
     "searchFailed": "La recherche a échoué. Réessayez.",
-    "noResults": "Aucun ticket correspondant.",
+    "noResults": "Aucun billet correspondant.",
     "firstMatches": "Seules les {{shown}} premières correspondances sont affichées.",
-    "changePick": "Choisir un autre ticket",
+    "changePick": "Choisir un autre billet",
     "addSubmit": "Ajouter le lien",
-    "adding": "Ajout en cours…",
-    "added": "Ticket lié.",
+    "adding": "Ajout…",
+    "added": "Billet lié.",
     "addFailed": "Impossible d'ajouter le lien.",
     "removed": "Lien supprimé.",
     "removeFailed": "Impossible de supprimer le lien.",
     "remove": "Supprimer le lien vers {{ticket}}",
     "removeTitle": "Supprimer le lien ?",
-    "removeMessage": "Supprimer le lien vers {{ticket}} ? Les tickets eux-mêmes ne sont pas modifiés.",
+    "removeMessage": "Supprimer le lien vers {{ticket}} ? Les billets eux-mêmes ne sont pas modifiés.",
     "removeConfirm": "Supprimer le lien",
     "linkedIncidents": "{{count}} incidents liés",
     "linkedIncidents_one": "{{count}} incident lié",
@@ -1129,15 +1129,15 @@
       "related": "Liés"
     },
     "errors": {
-      "ALREADY_LINKED": "Ces tickets sont déjà liés.",
+      "ALREADY_LINKED": "Ces billets sont déjà liés.",
       "LINK_CYCLE": "Ce lien créerait une chaîne de causes circulaire.",
-      "LINK_LIMIT": "Un ticket peut avoir au plus 50 liens, y compris les liens vers des tickets que vous ne pouvez pas voir. Supprimez un lien avant d'en ajouter un autre.",
-      "SOURCE_ALREADY_DUPLICATE": "Ce ticket est déjà marqué comme doublon d’un autre ticket (que vous ne pouvez peut-être pas voir).",
-      "SOURCE_HAS_DUPLICATES": "D’autres tickets (peut-être des tickets que vous ne pouvez pas voir) sont marqués comme doublons de ce ticket ; il ne peut donc pas être lui-même marqué comme doublon.",
-      "DUPLICATE_TARGET_IS_DUPLICATE": "Ce ticket est lui-même un doublon. Liez plutôt le ticket d’origine.",
-      "CROSS_ORG": "Les tickets ne peuvent être liés qu’au sein de la même organisation.",
-      "SELF_LINK": "Un ticket ne peut pas être lié à lui-même.",
-      "NOT_FOUND": "Ce ticket est introuvable ou n’est plus disponible.",
+      "LINK_LIMIT": "Un billet peut avoir au plus 50 liens, y compris les liens vers des billets que vous ne pouvez pas voir. Supprimez un lien avant d'en ajouter un autre.",
+      "SOURCE_ALREADY_DUPLICATE": "Ce billet est déjà marqué comme doublon d’un autre billet (que vous ne pouvez peut-être pas voir).",
+      "SOURCE_HAS_DUPLICATES": "D’autres billets (peut-être des billets que vous ne pouvez pas voir) sont marqués comme doublons de ce billet ; il ne peut donc pas être lui-même marqué comme doublon.",
+      "DUPLICATE_TARGET_IS_DUPLICATE": "Ce billet est lui-même un doublon. Liez plutôt le billet d’origine.",
+      "CROSS_ORG": "Les billets ne peuvent être liés qu’au sein de la même organisation.",
+      "SELF_LINK": "Un billet ne peut pas être lié à lui-même.",
+      "NOT_FOUND": "Ce billet est introuvable ou n’est plus disponible.",
       "LINK_GONE": "Ce lien a déjà été supprimé."
     }
   },
@@ -1268,17 +1268,17 @@
     "title": "Diagnostic par IA",
     "diagnose": "Diagnostiquer",
     "tryAgain": "Réessayer",
-    "limitReached": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+    "limitReached": "Ce billet a utilisé ses 3 exécutions de diagnostic.",
     "refused": {
-      "device_link_untrusted": "Confirmez d'abord l'appareil de ce ticket.",
-      "no_device": "Associez d'abord un appareil à ce ticket.",
+      "device_link_untrusted": "Confirmez d'abord l'appareil de ce billet.",
+      "no_device": "Associez d'abord un appareil à ce billet.",
       "stage_disabled": "Le diagnostic par IA n'est pas activé pour cette organisation.",
       "agent_off": "L'agent de centre d'assistance est désactivé pour cette organisation.",
       "run_active": "Un diagnostic est déjà en cours.",
-      "ticket_run_ceiling": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
-      "ticket_closed": "Ce ticket est résolu ou fermé.",
+      "ticket_run_ceiling": "Ce billet a utilisé ses 3 exécutions de diagnostic.",
+      "ticket_closed": "Ce billet est résolu ou fermé.",
       "ticket_work_run_active": "Un diagnostic est déjà en cours.",
-      "ticket_work_ceiling": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+      "ticket_work_ceiling": "Ce billet a utilisé ses 3 exécutions de diagnostic.",
       "other": "Le diagnostic par IA n’a pas pu démarrer."
     }
   }

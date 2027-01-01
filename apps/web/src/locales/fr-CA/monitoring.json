@@ -26,7 +26,7 @@
       "enabled": "Activé",
       "owner": "Responsable"
     },
-    "allOrgs": "Toutes les orgs",
+    "allOrgs": "Toutes les organisations",
     "policiesCount_one": "{{count}} politique de configuration",
     "policiesCount_other": "{{count}} politiques de configuration",
     "policiesTitle": "Politiques de configuration avec « {{name}} »",
@@ -180,12 +180,12 @@
     "recurrenceHint": "Compté en épisodes de manquement : un nouvel épisode ne commence qu’après le rétablissement de la condition.",
     "ownerScope": {
       "legend": "Propriétaire",
-      "partner": "Toutes les organisations (à l’échelle des partenaires)",
+      "partner": "Toutes les organisations (à l’échelle du partenaire)",
       "organization": "Cette organisation seulement"
     },
     "actions": {
       "save": "Enregistrer le moniteur",
-      "saving": "Enregistrement...",
+      "saving": "Enregistrement…",
       "create": "Créer un moniteur",
       "test": "Tester sur un appareil",
       "delete": "Supprimer"
@@ -341,12 +341,12 @@
     "withinDays": "Expire dans (jours)",
     "direction": "Direction",
     "errorType": "Direction de l’erreur",
-    "interfaceName": "Interface (optionnel)",
+    "interfaceName": "Interface (facultatif)",
     "check": "Vérification",
     "staleAfterDays": "Périmé après (jours)",
     "minThreatCount": "Nombre minimal de menaces",
     "softwareName": "Nom du logiciel",
-    "vendor": "Fournisseur (optionnel)",
+    "vendor": "Fournisseur (facultatif)",
     "presence": "Présence",
     "version": "Numéro de version",
     "backupCheck": "Vérification",
@@ -376,8 +376,8 @@
     "nameserver": "Serveur de noms",
     "degradedIsFailure": "Considérer « dégradé » comme un échec",
     "maxResponseMs": "Échec au-delà de (ms)",
-    "eventLogCollectionNoSource": "Les événements d’application de niveau Information et Avertissement sont recueillis uniquement auprès de {{providers}}. Les événements d’autres sources correspondent à cette règle seulement au niveau Erreur ou Critique, sauf si une stratégie de configuration des journaux d’événements inclut la source (Stratégie de configuration → Journaux d’événements → Fournisseurs d’applications).",
-    "eventLogCollectionSourceNotCollected": "L’agent ne recueille pas les événements d’application de niveau Information ou Avertissement de « {{source}} », sauf si une stratégie de configuration des journaux d’événements l’inclut (Stratégie de configuration → Journaux d’événements → Fournisseurs d’applications). Sinon, cette règle correspond uniquement à ses événements Erreur ou Critique. Fournisseurs intégrés : {{providers}}."
+    "eventLogCollectionNoSource": "Les événements d’application de niveau Information et Avertissement sont recueillis uniquement auprès de {{providers}}. Les événements d’autres sources correspondent à cette règle seulement au niveau Erreur ou Critique, sauf si une politique de configuration des journaux d’événements inclut la source (Politique de configuration → Journaux d’événements → Fournisseurs d’applications).",
+    "eventLogCollectionSourceNotCollected": "L’agent ne recueille pas les événements d’application de niveau Information ou Avertissement de « {{source}} », sauf si une politique de configuration des journaux d’événements l’inclut (Politique de configuration → Journaux d’événements → Fournisseurs d’applications). Sinon, cette règle correspond uniquement à ses événements Erreur ou Critique. Fournisseurs intégrés : {{providers}}."
   },
   "operators": {
     "gt": "supérieur à",
@@ -459,7 +459,7 @@
     "levels": {
       "organization": "cette organisation",
       "site": "un site",
-      "device_group": "un groupe de dispositifs"
+      "device_group": "un groupe d'appareils"
     },
     "selectPolicy": "Politique de configuration",
     "attachToPolicy": "Joindre à une politique de configuration…",
@@ -576,7 +576,7 @@
       "active": "Activée"
     },
     "kinds": {
-      "policyViolation": "Violations de stratégie : {{subject}}",
+      "policyViolation": "Violations de politique : {{subject}}",
       "configCompliance": "Conformité de configuration : {{subject}}"
     },
     "toggle": "Activer ou désactiver {{name}}",
@@ -853,8 +853,8 @@
           "correction_refused": "La correction de l’heure a été refusée",
           "clock_offset": "L’horloge de l’appareil est inexacte",
           "timezone_mismatch": "Le fuseau horaire diffère de celui attendu",
-          "policy_not_applied": "La stratégie horaire n’a pas été appliquée",
-          "policy_conflict_gpo": "Une stratégie de groupe contrôle les paramètres horaires"
+          "policy_not_applied": "La politique horaire n’a pas été appliquée",
+          "policy_conflict_gpo": "Une politique de groupe contrôle les paramètres horaires"
         }
       },
       "container_image_currency": {
@@ -898,13 +898,13 @@
       "usage": "Utilisation"
     },
     "filters": {
-      "allSites": "Tous les emplacements",
+      "allSites": "Tous les sites",
       "clear": "Effacer les filtres",
-      "site": "Filtrer par emplacement"
+      "site": "Filtrer par site"
     },
     "columns": {
       "printer": "Imprimante",
-      "site": "Emplacement"
+      "site": "Site"
     },
     "state": {
       "notMonitored": "Non surveillée",
@@ -953,15 +953,15 @@
     },
     "truncated": "Affichage des {{count}} premières imprimantes ; les chiffres ci-dessus ne comptent que celles-ci.",
     "narrow": {
-      "orgOrSite": "Choisissez une organisation ou un emplacement pour tout voir.",
-      "site": "Choisissez un emplacement pour tout voir."
+      "orgOrSite": "Choisissez une organisation ou un site pour tout voir.",
+      "site": "Choisissez un site pour tout voir."
     },
     "error": "Impossible de charger les imprimantes",
     "errors": {
       "forbidden": "Vous n'avez pas accès aux imprimantes dans ce périmètre."
     },
     "export": {
-      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou l'emplacement pour exporter le reste.",
+      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou le site pour exporter le reste.",
       "noEstimates": "Cet export ne contient pas d’estimations d’épuisement : l’historique des consommables est trop long pour être lu."
     },
     "usage": {
@@ -978,7 +978,7 @@
       "pickRange": "Choisissez une date de début et de fin, le début ne pouvant pas suivre la fin.",
       "utcHint": "Les jours sont comptés en UTC.",
       "columns": {
-        "serial": "Numéro de série",
+        "serial": "N° de série",
         "startCount": "Compteur initial",
         "endCount": "Compteur final",
         "pages": "Pages imprimées",
@@ -1009,11 +1009,11 @@
       "empty": "Aucun relevé sur cette période",
       "truncated": "Affichage d’une partie de ce rapport.",
       "error": "Impossible de charger le rapport d’utilisation",
-      "tooLarge": "Ce rapport est trop volumineux. Choisissez une période plus courte (366 jours au plus) ou limitez-le à une organisation ou à un emplacement."
+      "tooLarge": "Ce rapport est trop volumineux. Choisissez une période plus courte (366 jours au plus) ou limitez-le à une organisation ou à un site."
     },
     "csv": {
       "organization": "Organisation",
-      "site": "Emplacement",
+      "site": "Site",
       "printer": "Imprimante",
       "model": "Modèle",
       "serial": "Numéro de série",

@@ -1,18 +1,18 @@
 {
   "page": {
-    "title": "Conception de flotte",
-    "description": "Une conception rédigée par l'IA pour la flotte de cette organisation : à quoi sert chaque appareil, quoi surveiller et ce qui a changé.",
+    "title": "Conception du parc",
+    "description": "Une conception rédigée par l'IA pour le parc de cette organisation : à quoi sert chaque appareil, quoi surveiller et ce qui a changé.",
     "orgLabel": "Organisation",
     "selectOrgPlaceholder": "Aucune organisation disponible",
     "siteLabel": "Site (facultatif)",
     "allSites": "Tous les sites",
-    "startButton": "Lancer une conception de flotte",
-    "startError": "Impossible de lancer l'exécution de la conception de flotte.",
-    "startSuccess": "Exécution de la conception de flotte lancée.",
-    "running": "Conception de flotte en cours d’exécution…",
-    "empty": "Aucune conception de flotte pour cette organisation pour le moment.",
-    "loadError": "Échec du chargement des conceptions de flotte.",
-    "detailLoadError": "Échec du chargement de cette conception de flotte.",
+    "startButton": "Lancer une conception de parc",
+    "startError": "Impossible de lancer l'exécution de la conception de parc.",
+    "startSuccess": "Exécution de la conception de parc lancée.",
+    "running": "Conception de parc en cours d’exécution…",
+    "empty": "Aucune conception de parc pour cette organisation pour le moment.",
+    "loadError": "Échec du chargement des conceptions de parc.",
+    "detailLoadError": "Échec du chargement de cette conception de parc.",
     "detailStale": "Cette conception n’a pas pu être relue; ce qui est affiché ici n’est peut-être plus à jour.",
     "loadingDesign": "Chargement de la conception…",
     "downloadPdf": "Télécharger le PDF",
@@ -32,9 +32,9 @@
       "noEffectiveAgent": "Aucun agent concepteur n'est configuré pour cette organisation.",
       "orgBudgetExceeded": "Le budget IA de cette organisation est épuisé pour cette période.",
       "agentDailyBudgetExceeded": "Le budget quotidien de l'agent concepteur est épuisé.",
-      "maxConcurrentDesignRuns": "Une exécution de conception de flotte est déjà en cours pour cette organisation.",
-      "designRate": "Cette organisation a atteint sa limite d'exécutions de conception de flotte pour le moment.",
-      "duplicate": "Une exécution de conception de flotte équivalente a déjà été demandée.",
+      "maxConcurrentDesignRuns": "Une exécution de conception de parc est déjà en cours pour cette organisation.",
+      "designRate": "Cette organisation a atteint sa limite d'exécutions de conception de parc pour le moment.",
+      "duplicate": "Une exécution de conception de parc équivalente a déjà été demandée.",
       "generic": "L'exécution n'a pas été lancée ({{reason}}).",
       "noDesignerAgent": "Aucun agent Fleet Designer n'existe encore pour le partenaire de cette organisation."
     },
@@ -65,7 +65,7 @@
     },
     "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc.",
     "sitesLoadError": "Impossible de charger les sites.",
-    "runFailed": "L’exécution s’est terminée sans conception de flotte.",
+    "runFailed": "L’exécution s’est terminée sans conception de parc.",
     "openRun": "Ouvrir l’exécution",
     "openDesign": "Ouvrir cette conception",
     "newestOnly": "Seules les {{count}} conceptions les plus récentes sont affichées."
@@ -111,7 +111,7 @@
     }
   },
   "drawer": {
-    "title": "Appliquer la conception de flotte",
+    "title": "Appliquer la conception de parc",
     "loadingPreview": "Vérification de ce que cela va faire…",
     "nothingSelected": "Sélectionnez au moins un élément à appliquer.",
     "creates": "Crée",
@@ -154,13 +154,13 @@
     "rollbackConfirmBody": "Les groupes d’appareils, politiques et rôles définis par cette conception sont annulés. Ce qui a changé depuis reste tel quel, et les scripts créés restent dans la bibliothèque."
   },
   "errors": {
-    "genericPreview": "Échec de l'aperçu de cette conception de flotte.",
-    "genericApply": "Échec de l'application de cette conception de flotte.",
-    "genericRollback": "Échec de l'annulation de cette conception de flotte.",
+    "genericPreview": "Échec de l'aperçu de cette conception de parc.",
+    "genericApply": "Échec de l'application de cette conception de parc.",
+    "genericRollback": "Échec de l'annulation de cette conception de parc.",
     "blocked": "Cette conception ne peut pas encore être appliquée — résolvez les blocages et réessayez.",
-    "site_restricted": "Les comptes restreints à un site ne peuvent ni appliquer ni annuler une conception de flotte.",
+    "site_restricted": "Les comptes restreints à un site ne peuvent ni appliquer ni annuler une conception de parc.",
     "no_designer_agent": "Aucun agent concepteur n'est configuré pour cette organisation.",
-    "not_found": "Cette conception de flotte est introuvable.",
+    "not_found": "Cette conception de parc est introuvable.",
     "scripts_write_required": "La création de scripts nécessite la permission d'écriture Scripts. Désélectionnez les scripts proposés ou demandez à un administrateur."
   },
   "reasons": {

@@ -394,7 +394,7 @@
     "stepUp": {
       "heading": "Confirmez avec votre second facteur",
       "intro": "Ouvrir une fenêtre de migration permet à l'import d'écrire des billets dans ces organisations.",
-      "code": "Code de l'authentificateur",
+      "code": "Code d'authentification",
       "passkey": "Votre clé d'accès vous sera demandée à la confirmation.",
       "confirm": "Confirmer et ouvrir",
       "noFactor": "Il faut une application d'authentification ou une clé d'accès.",

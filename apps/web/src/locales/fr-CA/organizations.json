@@ -232,7 +232,7 @@
         "withdrawn": "Déclaration retirée.",
         "withdrawFailed": "Impossible de retirer la déclaration.",
         "evidenceUnavailable": "Ce document justificatif n’est plus disponible. Choisissez un document à jour.",
-        "mfaRequired": "La déclaration de contrôles exige l’authentification multifacteur. Activez l’AMF dans les paramètres de sécurité de votre profil, puis réessayez.",
+        "mfaRequired": "La déclaration de contrôles exige l’authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez.",
         "historyTitle": "Déclarations précédentes",
         "historySuperseded": "Remplacée le {{date}}",
         "historyWithdrawn": "Retirée le {{date}}",
@@ -314,7 +314,7 @@
         "ndaLabel": "Conditions de confidentialité (facultatif)",
         "ndaHelp": "Les demandeurs doivent accepter ces conditions avant d'envoyer une demande. Elles sont affichées en texte brut et sauvegardées avec chaque demande. Les modifications atteignent la page publique lors de la publication.",
         "ndaCount": "{{count}} / {{max}} caractères",
-        "ticketLabel": "Créer un ticket pour chaque demande confirmée",
+        "ticketLabel": "Créer un billet pour chaque demande confirmée",
         "save": "Sauvegarder les paramètres d'accès",
         "saved": "Paramètres d'accès sauvegardés.",
         "saveFailed": "Impossible d'sauvegarder les paramètres d'accès.",
@@ -491,7 +491,7 @@
         "revisionMismatch": "Cette page a changé depuis son chargement. Rechargez-la et réessayez.",
         "templateChanged": "Le modèle du Centre de confiance de votre partenaire a changé depuis le chargement de cette page. Rechargez-la et publiez de nouveau.",
         "authorizationRequired": "Indiquez qui a autorisé la publication.",
-        "mfaRequired": "La publication nécessite l'authentification multifacteur. Activez l'MFA dans les paramètres de sécurité de votre profil, puis réessayez.",
+        "mfaRequired": "La publication nécessite l'authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez.",
         "trustProbation": "La publication s'ouvre dès que votre compte est approuvé.",
         "trustRestricted": "La publication s'ouvre dès que votre compte est approuvé.",
         "slugInvalid": "L'adresse de la page n'est pas valide. Corrigez le slug dans les paramètres de l'organisation.",
@@ -603,7 +603,7 @@
         "copied": "Extrait copié",
         "copyFailed": "Impossible de copier l’extrait.",
         "emptyNote": "Ajoutez au moins un site pour permettre l’intégration.",
-        "mfaRequired": "Modifier les sites d’intégration exige l’authentification multifacteur. Activez l’AMF dans les paramètres de sécurité de votre profil, puis réessayez."
+        "mfaRequired": "Modifier les sites d’intégration exige l’authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez."
       }
     },
     "documents": {
@@ -787,7 +787,7 @@
     },
     "integrations": {
       "system": { "psa": "PSA", "dns_filter": "Filtre DNS" },
-      "state": { "linked": "Lié", "pending": "En attente", "error": "Nécessite une attention", "identity": "Identité seulement", "not_linked": "Non lié" },
+      "state": { "linked": "Lié", "pending": "En attente", "error": "Attention requise", "identity": "Identité seulement", "not_linked": "Non lié" },
       "reason": {
         "suggested_match": "Correspondance suggérée, pas encore confirmée",
         "sync_error": "Échec de la dernière synchronisation",

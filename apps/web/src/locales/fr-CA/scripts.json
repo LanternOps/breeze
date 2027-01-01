@@ -158,7 +158,7 @@
       "removeAction": "Retirer l'action"
     },
     "scope": {
-      "title": "Périmètre",
+      "title": "Portée",
       "allOrganizations": "Toutes les organisations",
       "partnerWide": "(tâche à l’échelle du partenaire)",
       "organizationOnly": "Cette organisation uniquement",
