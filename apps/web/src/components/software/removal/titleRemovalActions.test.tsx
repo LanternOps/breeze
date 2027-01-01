@@ -40,7 +40,7 @@ import { knownTitleRemovalSummary, resetTitleRemovalSummaryForTests, TitleRemova
 import { SOFTWARE_TITLE_STATUS_LINES } from '../titles/registry';
 import { softwareRemovalTitleKey } from '@breeze/shared';
 
-import { CODE_A, CODE_B, listOffRefusal, managedRefusal, takeoverQuestion, vendorsQuestion, wouldArmAllowlist, wouldArmBlocklist } from '../titles/listAnswers.fixture';
+import { CODE_A, CODE_B, listOffRefusal, managedRefusal, takeoverQuestion, vendorsQuestion, wouldArmAllowlist, wouldArmBlocklist, wouldArmWholeBlocklist } from '../titles/listAnswers.fixture';
 
 const CHOOSE_ORG = 'Choose an organization to change its software lists';
 
@@ -322,6 +322,26 @@ describe('Software Inventory title removal actions', () => {
     }]);
   });
 
+  // Round 2: an answer with status 200 that is no object is saved, but says nothing about a list.
+  it.each([
+    ['no JSON', () => new Response('<html>', { status: 200 })], ['null', () => json(null)], ['a text', () => json('ok')], ['an array', () => json([])],
+  ])(
+    'an answer that cannot be read names no list: %s', async (_what, unreadable) => {
+      await readSummaries([row()], [row()]);
+      const c = ctx();
+      const { rerender, byId } = mount(c);
+      fetchMock.mockResolvedValueOnce(unreadable());
+      await act(() => byId('stop-removing').run({ mode: 'ids', ids: [titleRowId(row())], facts: [] }));
+      await act(() => byId('keep-removing').run({ mode: 'ids', ids: [titleRowId(row())], facts: [] }));
+      rerender();
+      fetchMock.mockResolvedValueOnce(unreadable());
+      fireEvent.click(screen.getByTestId('software-keep-removing-confirm-submit'));
+      const saved = { type: 'success', message: 'Saved. The summary of the changes could not be shown.' };
+      await waitFor(() => expect(showToastMock.mock.calls).toEqual([[saved], [saved]]));
+      expect(c.refresh).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('Stop removing that changed no list names none', async () => {
     // The server still gives the id of a list, here of an organization that may have only an allowlist.
     expect(await stopOne({ titles: [{ name: 'Zoom', vendor: 'Zoom Video', outcome: 'unchanged' }], cancelled: 0 }))
@@ -335,6 +355,7 @@ describe('Software Inventory title removal actions', () => {
   it.each([
     ['the server\'s own words about the Default Allowlist', wouldArmAllowlist, `${wouldArmAllowlist.error} (Example Miner)`],
     ['without titles', { ...wouldArmAllowlist, titles: undefined }, wouldArmAllowlist.error],
+    ['that the whole Default Blocklist uninstalls by itself', wouldArmWholeBlocklist, 'Automatic uninstall is on for "Default Blocklist", but enforcement is off. Turning on keep removing would turn enforcement on, and the list would then uninstall by itself everything that is denied on it, now or later. Edit the list in the policy editor instead.'],
     ['the page\'s words about the Default Blocklist', wouldArmBlocklist, 'Enforcement is off on "Default Blocklist", and other applications on it are set to be removed. Turning on keep removing would start removing them too. Edit the list in the policy editor instead. (Paused App)'],
   ])('a refusal that would start more shows %s', async (_what, body, message) => {
     const { rerender, byId } = mount(ctx());

@@ -42,7 +42,7 @@ import type { SoftwareTitleActionContext } from '../titles/registry';
 import { useTitlesChange } from '../titles/useTitlesChange';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
 import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, namedDefaultLists, softwarePolicyDisplayName } from '../softwarePolicyName';
-import { autoUninstallNote, showKeepRemovingOn } from './keepRemovingResult';
+import { answerToldOrToasted, autoUninstallNote, showKeepRemovingOn } from './keepRemovingResult';
 import SoftwareRemovalDialog from './SoftwareRemovalDialog';
 import { knownKeepRemovingAllowed, knownTitleRemovalSummary, useTitleRemovalSummaryVersion } from './TitleRemovalStatus';
 
@@ -72,6 +72,7 @@ async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], o
     showKeepRemovingOn(titles.map((title) => title.name), result);
     return;
   }
+  if (!answerToldOrToasted(result)) return;
   const message =
     titles.length === 1
       ? t('software.titleRemoval.keepOffOne', { name: titles[0]!.name })

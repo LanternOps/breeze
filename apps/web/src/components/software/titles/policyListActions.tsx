@@ -104,6 +104,14 @@ function describeSaved(action: ListWrite, t: Translate, describe: () => void): v
   }
 }
 
+/** From a server that recorded no approval. With another rule left, only the title's own denial is gone. */
+function takenOffText(name: string, stillDenied: boolean, t: Translate): string {
+  const lists = { name, policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST), allowlist: softwarePolicyDisplayName(DEFAULT_ALLOWLIST) };
+  return stillDenied
+    ? t('software.softwareInventory.ownDenialTakenOff', lists)
+    : t('software.softwareInventory.takenOffBlocklist', lists);
+}
+
 /**
  * One title, written in `orgId` whatever the switcher shows by then: Approve /
  * Deny record the answer on the organization's default lists (the server picks
@@ -133,11 +141,7 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
   const message =
     action === 'approve'
       ? result?.approval === 'taken_off_blocklist'
-        ? t('software.softwareInventory.takenOffBlocklist', {
-          name: title.name,
-          policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST),
-          allowlist: softwarePolicyDisplayName(DEFAULT_ALLOWLIST),
-        })
+        ? takenOffText(title.name, stillDenied, t)
         : stillDenied
           ? t('software.softwareInventory.approved.recorded', { name: title.name })
           : required
@@ -185,7 +189,7 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
     GOVERNED_BY_OTHER_POLICY: t('software.softwareInventory.bulk.codeGovernedByOtherPolicy'),
     MOVED_FROM_OTHER_LIST: t('software.softwareInventory.bulk.codeMovedFromOtherList'),
     TAKEN_OFF_BLOCKLIST: t('software.softwareInventory.bulk.codeTakenOffBlocklist', { policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST) }),
-    ALLOWLIST_WOULD_NOT_APPLY: t('software.softwareInventory.bulk.codeAllowlistWouldNotApply'),
+    ALLOWLIST_WOULD_NOT_APPLY: t('software.softwareInventory.bulk.codeAllowlistWouldNotApply', { policy: softwarePolicyDisplayName(DEFAULT_ALLOWLIST) }),
     SOFTWARE_ANSWER_NOT_STORABLE: t('software.softwareInventory.approved.codeNoList', { policy: DEFAULT_ALLOWLIST }),
     SOFTWARE_DEFAULT_LIST_OFF: t('software.softwareInventory.approved.codeListOff'),
     SOFTWARE_TITLE_REQUIRED: t('software.softwareInventory.listQuestion.codeRequired'),
@@ -199,6 +203,17 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
   const changedWith = (code: SoftwareTitleBulkCode) =>
     results.filter((r) => r.code === code && (r.outcome === 'succeeded' || r.outcome === 'unchanged')).length;
   const covered = (result.stillCovered ?? []).map((title) => title.rules);
+  const coveredTitles = new Set((result.stillCovered ?? []).filter(({ rules }) => rules.length > 0).map(({ title }) => titleKeyIdentity(title)));
+  /**
+   * Of `count` titles that left the Default Blocklist with `code`: those that another rule still denies, and those that
+   * nothing denies any more. Where the answer does not tell them apart, all count as the first, whose words are true for both.
+   */
+  const leftBlocklist = (code: SoftwareTitleBulkCode, count: number): { own: number; free: number } => {
+    const titlesWith = results.flatMap((r) => (r.code === code && r.id && (r.outcome === 'succeeded' || r.outcome === 'unchanged') ? [r.id] : []));
+    if (titlesWith.length !== count) return coveredTitles.size > 0 ? { own: count, free: 0 } : { own: 0, free: count };
+    const own = titlesWith.filter((id) => coveredTitles.has(titleKeyIdentity(id))).length;
+    return { own, free: count - own };
+  };
   const { allowed = 0, takenOffBlocklist = 0 } = result.approval ?? {};
   if (allowed > 0) {
     // With a title that a rule still denies among them, they are not all allowed.
@@ -207,9 +222,10 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
       : t('software.softwareInventory.bulk.allowedDetail', { formatted: formatNumber(allowed) }));
   }
   if (takenOffBlocklist > 0) {
-    details.push(t('software.softwareInventory.bulk.takenOffBlocklistDetail', {
-      formatted: formatNumber(takenOffBlocklist), policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST),
-    }));
+    const policy = softwarePolicyDisplayName(DEFAULT_BLOCKLIST);
+    const { own, free } = leftBlocklist('TAKEN_OFF_BLOCKLIST', takenOffBlocklist);
+    if (own > 0) details.push(t('software.softwareInventory.bulk.ownDenialOffDetail', { formatted: formatNumber(own), policy }));
+    if (free > 0) details.push(t('software.softwareInventory.bulk.takenOffBlocklistDetail', { formatted: formatNumber(free), policy }));
   }
   const governed = changedWith('GOVERNED_BY_OTHER_POLICY');
   if (governed > 0) {
@@ -218,12 +234,13 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
   const cancelled = cancelledDetail(result, t);
   if (cancelled) details.push(cancelled);
   const moved = changedWith('MOVED_FROM_OTHER_LIST');
-  if (moved > 0) {
-    details.push(
-      action === 'approve'
-        ? t('software.softwareInventory.bulk.noLongerDenied', { formatted: formatNumber(moved), policy: softwarePolicyDisplayName(DEFAULT_BLOCKLIST) })
-        : t('software.softwareInventory.bulk.noLongerAllowed', { formatted: formatNumber(moved), policy: softwarePolicyDisplayName(DEFAULT_ALLOWLIST) }),
-    );
+  if (moved > 0 && action === 'approve') {
+    const policy = softwarePolicyDisplayName(DEFAULT_BLOCKLIST);
+    const { own, free } = leftBlocklist('MOVED_FROM_OTHER_LIST', moved);
+    if (own > 0) details.push(t('software.softwareInventory.bulk.ownDenialOff', { formatted: formatNumber(own), policy }));
+    if (free > 0) details.push(t('software.softwareInventory.bulk.noLongerDenied', { formatted: formatNumber(free), policy }));
+  } else if (moved > 0) {
+    details.push(t('software.softwareInventory.bulk.noLongerAllowed', { formatted: formatNumber(moved), policy: softwarePolicyDisplayName(DEFAULT_ALLOWLIST) }));
   }
   if (action === 'approve') {
     const listMissing = [labels.SOFTWARE_ANSWER_NOT_STORABLE, labels.SOFTWARE_DEFAULT_LIST_OFF];

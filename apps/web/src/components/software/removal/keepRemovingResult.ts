@@ -37,8 +37,19 @@ export function autoUninstallNote(stored: readonly string[] | undefined, after =
     : note;
 }
 
+/**
+ * False for a saved write whose answer is no object: a page of a gateway, or nothing. It is toasted here as saved, without
+ * what changed. A field that is absent from an answer that can be read is another matter (namedDefaultLists).
+ */
+export function answerToldOrToasted(result: unknown): boolean {
+  if (typeof result === 'object' && result !== null && !Array.isArray(result)) return true;
+  showToast({ type: 'success', message: i18n.t('policies:software.softwareInventory.bulk.savedNoSummary') });
+  return false;
+}
+
 /** Toasts that Keep removing is on for `names`, and everything that keeps it from removing anything yet. */
 export function showKeepRemovingOn(names: readonly string[], result: KeepRemovingResult | null | undefined): void {
+  if (!answerToldOrToasted(result)) return;
   const message =
     names.length === 1
       ? i18n.t('policies:software.titleRemoval.keepOnOne', { name: names[0]! })

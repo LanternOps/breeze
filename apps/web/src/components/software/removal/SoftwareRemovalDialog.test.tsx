@@ -684,7 +684,7 @@ describe('keep removing (#14640 W4b)', () => {
     fireEvent.click(confirm());
     await screen.findByTestId('software-removal-keep-refused');
     const message = String((showToast.mock.calls.at(-1)?.[0] as { message?: string })?.message);
-    expect(message).toContain('approved on the Default Allowlist');
+    expect(message).toContain("approved on one of the organization's default software lists");
     expect(message).not.toContain('KEEP_REMOVING_APPROVED');
   });
 

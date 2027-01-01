@@ -550,10 +550,10 @@ The **Actions** menu on each row is a shortcut into policy management without le
 |---|---|
 | **Approve** | Records that the software (by name and vendor) is fine. It takes the denial of the software off the default lists, allows the software on an active **Default Allowlist**, and keeps it among the approved titles of an active **Default Blocklist**. Nothing else changes: no policy is assigned, and no other software is affected. |
 | **Deny** | Blocks the software on the organization's default lists. It goes on the **Default Blocklist**, and an active **Default Allowlist** keeps it among its denied titles. Where only the Default Allowlist decides the devices, no Default Blocklist is created or assigned; one that is already active records the denial too. |
-| **Clear status** | Only shown once a row is Allowed or Blocked. Takes the answer off both default lists, returning the row to **No policy**. |
+| **Clear status** | Only shown once a row is Allowed or Blocked. Takes the answer off both default lists. The row then reads **No policy**, unless another software policy still names the software, or a wider rule (for example `Example*`) still denies it. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |
 
-When you tick several titles and choose **Approve** or **Deny**, a question first names the titles, each with its publisher, and says what the action does. The action takes every version of a title and holds for the whole organization. A title that reports no publisher takes every title of that name, whoever publishes it, so the question also comes when you approve or deny only one such title. Afterwards, the titles that could not be changed stay ticked.
+When you tick several titles and choose **Approve** or **Deny**, a question first names the titles, each with its publisher, and says what the action does. The action takes every version of a title and holds for the whole organization. A title that reports no publisher takes every title of that name, whoever publishes it. So the page also asks before you approve only one such title. Before you deny only one, Breeze asks when the organization's inventory also has the name from other vendors (see [When Deny asks first](#when-deny-asks-first)). Afterwards, the titles that could not be changed stay ticked.
 
 You can approve some applications and deny others in the same organization, whichever default list it uses. If both answers match an application, for example because `Example*` is denied and "Example Reader" is approved, **the denial wins**: the row reads **Blocked**, and the message after **Approve** names the rule that still denies it. It also says whether that rule uninstalls the software or only marks it.
 
@@ -594,7 +594,7 @@ If you deny several titles at once, a title that another rule requires, or that 
 
 #### How long until a change is in force
 
-The badge changes at once. Devices are checked against the new answer at the next compliance check, which runs every 15 minutes. If the policy uninstalls software by itself, its waiting time (grace period) starts at the denial, for each application on its own. An offline device is uninstalled when it checks in again.
+The badge changes at once. Devices are checked against the new answer at the next compliance check, which runs every 15 minutes. If the policy uninstalls software by itself, its waiting time (grace period) runs for each application on its own. It starts at the latest of these: the denial, the time the application was found on the device, and the time the policy came into force on the device. An offline device is uninstalled when it checks in again.
 
 **Approve** cancels automatic uninstalls that came from the default lists and that no device has picked up yet. If another policy uninstalls the application, that goes on. A removal that a person ordered goes on. The message counts those devices, and you can stop the removal there.
 
@@ -612,7 +612,7 @@ Without them the action changes nothing, and the message says what is needed. Th
 
 ### Keep removing
 
-**Keep removing** denies an application and has Breeze uninstall it again whenever a compliance check finds it. This works on either default list: on the **Default Allowlist** where that list decides the devices, otherwise on the **Default Blocklist**. The message afterwards and the line under the application name the list. The line says what is true now:
+**Keep removing** denies an application and has Breeze uninstall it again whenever a compliance check finds it. It is turned on for one default list: the **Default Allowlist** where that list decides devices and the Default Blocklist would decide none, otherwise the **Default Blocklist**. If each list decides some of the devices, Keep removing covers only the devices of the Default Blocklist. The Default Allowlist then denies the application too, but uninstalls it only if that list already uninstalls it by itself. The message afterwards and the line under the application name the list. The line says what is true now:
 
 - **On**: Breeze uninstalls the application where it finds it.
 - **On, but nothing is removed until this list is active again**: the named list is switched off.
@@ -632,7 +632,7 @@ The message names the list and the reason, and other applications where it can. 
 - If you want all of that, turn enforcement on there yourself. The uninstalls and installs that the message warns of then start.
 - If you do not, turn off what the message names: **Uninstall when found** on the other applications, or the automatic uninstall or automatic install of the whole list.
 
-After that, **Keep removing** works. It is also refused for an approved application (use **Clear status** first) and for a name that contains `*` (deny the name in the policy editor and turn on **Uninstall when found** there).
+After that, **Keep removing** works. It is also refused for an approved application (use **Clear status** first) and for a name that contains `*`. For such a name, choose **Deny** on the application here, then open the list on the **Policies** tab and turn on **Uninstall when found** for that row. While enforcement is off for the list, nothing is uninstalled. Do not type the name in the editor: a name typed there with `*` covers every name that fits, so other applications could be uninstalled too.
 
 If the list has **Auto-uninstall** on, it uninstalls every application that is denied on it, with or without **Keep removing**. On an allowlist that does not allow unknown software, it also uninstalls every application that the list does not name. The message and the window say when that is so.
 

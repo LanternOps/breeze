@@ -13,7 +13,8 @@ export function softwarePolicyDisplayName(name: string): string {
 
 /**
  * The default lists that an answer about "keep removing" names, quoted and as
- * the page shows them. A server that names none has only the Default Blocklist.
+ * the page shows them. An answer that names none is about the Default Blocklist;
+ * one that could not be read is not for this function (answerToldOrToasted).
  */
 export function namedDefaultLists(lists?: readonly string[]): { count: number; lists: string } {
   const named = Array.isArray(lists) ? lists.filter((name) => typeof name === 'string' && name !== '') : [];
