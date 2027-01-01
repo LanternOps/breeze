@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { useKnownAutopayEnabled } from '../../lib/autopayVisibility';
 import { navigateTo } from '@/lib/navigation';
 import { seedRouterHistoryState } from '@/lib/replaceUrl';
-import { fetchWithAuth, useAuthStore, type Permission } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useAiStore } from '../../stores/aiStore';
@@ -42,7 +42,7 @@ import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
-import { ticketStatusSchema, type FeatureKey } from '@breeze/shared';
+import { ticketStatusSchema, type FeatureKey, type PermissionAction, type PermissionResource } from '@breeze/shared';
 import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
@@ -192,7 +192,7 @@ export type QuickAction = {
   /** Feature maturity registry key: a hidden key drops the action unless previewed. */
   feature?: FeatureKey;
   /** Without this grant the page opens no such dialog. */
-  permission?: Pick<Permission, 'resource' | 'action'>;
+  permission?: { resource: PermissionResource; action: PermissionAction };
 };
 
 export const QUICK_ACTIONS: readonly QuickAction[] = [
