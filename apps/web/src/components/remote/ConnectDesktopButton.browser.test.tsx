@@ -163,6 +163,34 @@ describe('Open in browser: the main click', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // The viewer runs on computers only, so a phone is never sent there first.
+  describe.each([
+    ['Android', 'Linux armv81', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/125.0.0.0 Mobile Safari/537.36'],
+    ['iPhone', 'iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) Mobile/15E148 Safari/604.1'],
+  ])('on a phone (%s)', (_, value, userAgent) => {
+    beforeEach(() => {
+      platform(value);
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    });
+
+    it('opens the browser when that is allowed', () => {
+      render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
+      expect(main()).toHaveAttribute('title', 'Connect in the browser');
+      fireEvent.click(main());
+      expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+    });
+
+    it('otherwise the card lists every download', async () => {
+      vi.useFakeTimers();
+      flag('off');
+      render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
+      fireEvent.click(main());
+      await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Download for macOS', 'Download for Windows', 'Download for Linux']);
+      expect(openSpy).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     ['the main button', {}, 'Connect in the browser'],
     ['the main compact button', { compact: true }, 'Connect in the browser'],

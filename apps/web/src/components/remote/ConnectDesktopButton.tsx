@@ -5,7 +5,7 @@ import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { isAllowedLauncherScheme } from '@breeze/shared';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
-import { detectOS, getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
+import { detectOS, getViewerDownloadInfo, getAllViewerDownloads, isPhoneOrTablet } from '@/lib/viewerDownload';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
 import { buildBrowserDesktopUrl } from '@/lib/remoteDesktopUrls';
 import { startSharedPreflight, useSharedPreflight } from '@/lib/remoteDesktop/sharedPreflight';
@@ -226,7 +226,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     defaultProviderId: remoteAccessDefaultProviderId,
     noDefaultTool,
     browser: { flag: browserFlag, preflight },
-    os: browserFlag ? detectOS() : null,
+    // No viewer runs on a phone, so there the browser comes first, as on Linux.
+    os: !browserFlag ? null : isPhoneOrTablet() ? 'linux' : detectOS(),
     needsVnc: canFallbackToVNC(desktopAccess, remoteAccessPolicy),
     disabled,
     inFlight: connectInFlight,
