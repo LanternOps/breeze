@@ -136,7 +136,7 @@ function reportedAt(connections: readonly ReportedConnection[]): string | null {
 /** The protocols and states of the connections shown; before there are any, the usual ones. Both read as the device names them. */
 export function connectionFilterFields(t: TFunction, rows: ReadonlyArray<{ protocol: string | null; state?: string | null }> = []): FilterFieldDefinition[] {
   const field = (key: 'protocol' | 'state', label: string, usual: string[]): FilterFieldDefinition => {
-    const shown = present(rows.map((row) => row[key]));
+    const shown = present(rows.map((row) => row[key] ?? null));
     const values = shown.length > 0 ? shown : usual;
     return {
       key, label, category: 'connection', categoryLabel: t('deviceNetworkConnections.title'), type: 'enum', operators: ['equals'],
