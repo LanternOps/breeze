@@ -12,6 +12,26 @@ export interface FlowStepNames {
 /** The step kinds whose input names a library script by `scriptId`. */
 export const SCRIPT_TOOLS: ReadonlySet<string> = new Set(['run_script_on_targets', 'run_script']);
 
+/** A step that names one script beforehand: a value that the run fills in names none. */
+export const namesOneScript = (step: { tool: string; input?: Record<string, unknown> }): boolean => {
+  const id = step.input?.scriptId;
+  return SCRIPT_TOOLS.has(step.tool) && typeof id === 'string' && id !== '' && !id.includes('{{');
+};
+
+export type BuiltinDisplayTool =
+  | 'notify' | 'http_request' | 'ai'
+  // W06 (#5221): the legacy-conversion built-ins.
+  | 'run_script_on_targets' | 'resolve_targets' | 'create_alert';
+
+const BUILTIN_DISPLAY_TOOLS: ReadonlySet<string> = new Set<BuiltinDisplayTool>([
+  'notify', 'http_request', 'ai', 'run_script_on_targets', 'resolve_targets', 'create_alert',
+]);
+
+/** A tool that `step.builtin.*` has a word for. */
+export function isBuiltinDisplayTool(tool: string): tool is BuiltinDisplayTool {
+  return BUILTIN_DISPLAY_TOOLS.has(tool);
+}
+
 function warnUnlessDenied(reason: unknown) {
   // A viewer without read access to the list falls back to ids by design.
   if (!isDenied(reason)) console.warn('[useFlowStepNames] showing ids; could not load names', reason);

@@ -99,6 +99,7 @@
     "slug": "Identifiant"
   },
   "step": {
+    "numbered": "Étape {{n}} : {{what}}",
     "tool": "Outil",
     "tier": "Niveau {{tier}}",
     "approval": "Approbation",
