@@ -1,5 +1,5 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
@@ -22,6 +22,8 @@ export interface EntraTenantPanelProps {
   orgId: string;
   /** After a proof or a removal: the policy view's `entraTenantProven` has changed. */
   onChanged?: () => void;
+  /** Takes the keyboard focus once the tenant is removed, where that remounts this panel. */
+  focusHome?: RefObject<HTMLElement | null>;
 }
 
 const ID = 'entra-tenant';
@@ -107,7 +109,7 @@ export function EntraTenantPanel(props: EntraTenantPanelProps) {
  * while the deployment has no portal Entra app (the routes answer 404
  * `PORTAL_ENTRA_NOT_CONFIGURED`).
  */
-function OrgEntraTenant({ orgId, onChanged }: EntraTenantPanelProps) {
+function OrgEntraTenant({ orgId, onChanged, focusHome }: EntraTenantPanelProps) {
   const { t } = useTranslation('settings');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [hint, setHint] = useState('');
@@ -230,7 +232,7 @@ function OrgEntraTenant({ orgId, onChanged }: EntraTenantPanelProps) {
     }
   };
 
-  const notePressed = useDialogReturnFocus(confirmRemove, confirmRemove);
+  const notePressed = useDialogReturnFocus(confirmRemove, confirmRemove, focusHome);
 
   if (state.status === 'not_configured') return null;
 

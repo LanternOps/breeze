@@ -557,7 +557,9 @@ export default function DeviceGroupsPage() {
       if (target) {
         const added = await addDevicesToGroup({ ...selectedGroup, deviceCount: getGroupDeviceCount(selectedGroup) }, target);
         if (added.status === "stopped") {
-          setFormError(added.message);
+          // The question is another organization's by now: the reason is told apart from it.
+          if (stillAsked()) setFormError(added.message);
+          else showToast({ type: "error", message: added.message });
           if (added.changed) void reloadGroupsQuietly();
           return;
         }
@@ -602,8 +604,9 @@ export default function DeviceGroupsPage() {
       // The question and the group go at once; the list is read behind them.
       if (stillAsked()) handleCloseModal();
       setGroups((shown) => shown.filter((group) => group.id !== selectedGroup.id));
+      const unread = t("deviceGroupsPage.failedToFetchDeviceGroups");
       void reloadGroupsQuietly().then((read) => {
-        if (!read) setError(t("deviceGroupsPage.failedToFetchDeviceGroups"));
+        setError((shown) => (!read ? unread : shown === unread ? undefined : shown));
       });
     } catch (err) {
       if (unknown) {
@@ -617,7 +620,7 @@ export default function DeviceGroupsPage() {
       // ActionErrors, and the dialog keeps the reason beside the confirm.
       if (err instanceof ActionError && err.status === 401) return;
       const reason = err instanceof Error ? err.message : t("deviceGroupsPage.failedToDeleteGroup");
-      setFormError(target && reassigned > 0
+      if (stillAsked()) setFormError(target && reassigned > 0
         ? t("deviceGroupsPage.reassign.addedNotDeleted", { name: selectedGroup.name, target: target.name, reason: withoutFullStop(reason) })
         : reason);
     } finally {

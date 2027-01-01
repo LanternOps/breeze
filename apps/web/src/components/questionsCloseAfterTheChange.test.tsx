@@ -295,7 +295,7 @@ const CASES: Case[] = [
       expect(screen.getByTestId(`deploy-key-state-${ID}`)).toHaveTextContent('Revoked');
       expect(screen.getByTestId(`deploy-key-state-${KEPT}`)).toHaveTextContent('Active');
     },
-    cannotRead: () => undefined,
+    cannotRead: () => screen.findByTestId('deploy-keys-refresh-error'),
   },
   {
     page: 'device groups',
@@ -537,6 +537,42 @@ it.each([
     expect(list()).toBe(shown);
   },
 );
+
+describe('device groups', () => {
+  const c = CASES.find((one) => one.page === 'device groups')!;
+  const ask = async (id: string) => click(within(await screen.findByTestId(`device-group-${id}`)).getByRole('button', { name: 'Delete' }));
+
+  it('the note that the groups could not be read goes once they were', async () => {
+    afterwards = 'fails';
+    fireEvent.click(confirmIn(await open(c), c.confirm));
+    await c.cannotRead();
+    const unchanged = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'DELETE') return Response.json({ success: true });
+      return String(input).startsWith('/device-groups?') ? Response.json({ data: [] }) : unchanged(input, init);
+    });
+    await ask(KEPT);
+    fireEvent.click(confirmIn(within(await screen.findByRole('dialog')), c.confirm));
+    await waitFor(() => expect(toasts('success')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText(/failed to (fetch|load) device groups/i)).toBeNull());
+  });
+
+  it('a refusal for the former organization does not stand in a question of the new one', async () => {
+    refuse = true;
+    let release!: () => void;
+    hold = new Promise((resolve) => { release = resolve; });
+    fireEvent.click(confirmIn(await open(c), c.confirm));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    act(() => useOrgStore.setState({ currentOrgId: OTHER_ORG }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await ask(KEPT);
+    const dialog = await screen.findByRole('dialog');
+    await act(async () => { release(); });
+    await waitFor(() => expect(toasts('error')).toHaveLength(1));
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).queryByText(/still in use/)).toBeNull();
+  });
+});
 
 it('accounting: a connection that was ended offers no Disconnect when its status cannot be read again', async () => {
   afterwards = 'fails';

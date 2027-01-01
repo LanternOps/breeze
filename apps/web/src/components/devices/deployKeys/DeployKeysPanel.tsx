@@ -245,6 +245,14 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
         </div>
       ) : listing && enrollment ? (
         <>
+          {loadError && (
+            <div className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2" data-testid="deploy-keys-refresh-error">
+              <p className="text-sm text-destructive" role="alert">{loadError}</p>
+              <button type="button" onClick={() => void load()} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="deploy-keys-refresh-retry">
+                {t('common:actions.retry')}
+              </button>
+            </div>
+          )}
           <section className="space-y-3 rounded-lg border bg-card p-4 shadow-xs" data-testid="deploy-key-switch">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
