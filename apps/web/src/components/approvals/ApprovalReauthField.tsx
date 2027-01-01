@@ -9,6 +9,7 @@ interface ApprovalReauthFieldProps {
   /** The modes this account can use. A mode switch shows only with both. */
   modes: readonly ApprovalReauthMode[];
   value: string;
+  /** A decision runs. The controls wait and keep the focus: `disabled` would drop it. */
   disabled: boolean;
   onChange: (value: string) => void;
   onModeChange: (mode: ApprovalReauthMode) => void;
@@ -48,10 +49,11 @@ export function ApprovalReauthField({
             type="password"
             autoComplete="current-password"
             value={value}
-            disabled={disabled}
+            readOnly={disabled}
+            aria-disabled={disabled}
             onChange={(event) => onChange(event.target.value)}
             aria-describedby={hintId}
-            className="h-10 w-64 rounded-lg border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-10 w-64 rounded-lg border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid={`approval-reauth-password-${approvalId}`}
           />
         ) : (
@@ -63,19 +65,22 @@ export function ApprovalReauthField({
             spellCheck={false}
             maxLength={16}
             value={value}
-            disabled={disabled}
+            readOnly={disabled}
+            aria-disabled={disabled}
             onChange={(event) => onChange(event.target.value)}
             aria-describedby={hintId}
-            className="h-10 w-44 rounded-lg border bg-background px-3 font-mono text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-10 w-44 rounded-lg border bg-background px-3 font-mono text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid={`approval-reauth-code-${approvalId}`}
           />
         )}
         {canSwitch && (
           <button
             type="button"
-            onClick={() => onModeChange(otherMode)}
-            disabled={disabled}
-            className="text-sm font-medium underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => {
+              if (!disabled) onModeChange(otherMode);
+            }}
+            aria-disabled={disabled}
+            className="text-sm font-medium underline underline-offset-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid={`approval-reauth-switch-${approvalId}`}
           >
             {otherMode === 'password' ? t('reauth.usePassword') : t('reauth.useCode')}
