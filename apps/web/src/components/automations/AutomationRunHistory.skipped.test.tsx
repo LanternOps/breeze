@@ -249,6 +249,39 @@ describe('AutomationRunHistory — loading from a source', () => {
     expect(fetchMock.mock.calls.length).toBe(calls);
   });
 
+  it('keeps reading a cancelled run until its last device is finished, then stops', async () => {
+    vi.useFakeTimers();
+    let answer = { status: 'cancelled', devicesTargeted: 3, devicesSucceeded: 1, devicesCancelled: 0, completedAt: null as string | null };
+    fetchMock.mockImplementation(async () => json({ data: [apiRun('r1', answer)], pagination: { page: 1, limit: 20, total: 1 } }));
+    render(<AutomationRunHistory source={{ kind: 'automation', id: 'a-1' }} isOpen onClose={noop} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.queryByText('1 cancelled')).toBeNull();
+    answer = { ...answer, devicesCancelled: 1 };
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(screen.getByText('1 cancelled')).toBeInTheDocument();
+    answer = { ...answer, devicesCancelled: 2, completedAt: '2026-01-01T06:05:00.000Z' };
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(screen.getByText('2 cancelled')).toBeInTheDocument();
+    const calls = fetchMock.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
+    expect(fetchMock.mock.calls.length).toBe(calls);
+  });
+
+  it('reads a cancelled run on an older page too while its devices are being stopped', async () => {
+    vi.useFakeTimers();
+    let stopped = 0;
+    fetchMock.mockImplementation(async (url) => (String(url) === '/automations/a-1/runs'
+      ? json({ data: [apiRun('new', { completedAt: '2026-01-01T06:05:00.000Z' })], pagination: { page: 1, limit: 1, total: 2 } })
+      : json({ data: [apiRun('old', { status: 'cancelled', devicesSucceeded: 0, devicesCancelled: stopped })], pagination: { page: 2, limit: 1, total: 2 } })));
+    render(<AutomationRunHistory source={{ kind: 'automation', id: 'a-1' }} isOpen onClose={noop} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    fireEvent.click(screen.getByTestId('run-history-load-more'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    stopped = 1;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(screen.getByText('1 cancelled')).toBeInTheDocument();
+  });
+
   it('updates a running run on an older page after "Cancel run"', async () => {
     let cancelled = false;
     fetchMock.mockImplementation(async (url) => {

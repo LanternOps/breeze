@@ -334,8 +334,8 @@
       "confirmCancelRunTitle": "Cancelar esta execução?",
       "confirmCancelRunMessage": "O Breeze interromperá cada execução de script que esta execução ainda estiver aguardando. Ações já em andamento podem terminar antes de poderem ser interrompidas.",
       "cancelRunDone": "Execução cancelada.",
-      "uncancellableActions_one": "{{count}} ação não pôde ser interrompida e pode continuar em execução por conta própria.",
-      "uncancellableActions_other": "{{count}} ações não puderam ser interrompidas e podem continuar em execução por conta própria.",
+      "uncancellableActions_one": "Execução iniciada em {{date}}: {{count}} ação não pôde ser interrompida e pode continuar em execução por conta própria.",
+      "uncancellableActions_other": "Execução iniciada em {{date}}: {{count}} ações não puderam ser interrompidas e podem continuar em execução por conta própria.",
       "loadMore": "Carregar mais"
     },
     "timestamps": {
@@ -744,6 +744,7 @@
     "errors": {
       "fetch": "Falha ao buscar script",
       "save": "Falha ao salvar script",
+      "noOwner": "O script não foi salvo. Selecione uma organização em “{{picker}}”.",
       "duplicate": "Falha ao duplicar script"
     },
     "toast": {
@@ -1354,7 +1355,8 @@
     },
     "empty": {
       "title": "Ainda não há scripts",
-      "description": "Crie seu primeiro script para automatizar tarefas na sua frota."
+      "description": "Importe um script pronto da biblioteca ou escreva o seu.",
+      "askAdmin": "Peça a um administrador para adicionar um."
     },
     "deletion": {
       "title_one": "Excluir script",

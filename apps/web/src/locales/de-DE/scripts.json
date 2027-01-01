@@ -334,8 +334,8 @@
       "confirmCancelRunTitle": "Diese Ausführung abbrechen?",
       "confirmCancelRunMessage": "Breeze stoppt jede Skriptausführung, auf die diese Ausführung noch wartet. Bereits laufende Aktionen können abgeschlossen werden, bevor sie gestoppt werden können.",
       "cancelRunDone": "Ausführung abgebrochen.",
-      "uncancellableActions_one": "{{count}} Aktion konnte nicht gestoppt werden und läuft möglicherweise weiterhin eigenständig.",
-      "uncancellableActions_other": "{{count}} Aktionen konnten nicht gestoppt werden und laufen möglicherweise weiterhin eigenständig.",
+      "uncancellableActions_one": "Ausführung vom {{date}}: {{count}} Aktion konnte nicht gestoppt werden und läuft möglicherweise weiterhin eigenständig.",
+      "uncancellableActions_other": "Ausführung vom {{date}}: {{count}} Aktionen konnten nicht gestoppt werden und laufen möglicherweise weiterhin eigenständig.",
       "loadMore": "Mehr laden"
     },
     "timestamps": {
@@ -744,6 +744,7 @@
     "errors": {
       "fetch": "Das Skript konnte nicht abgerufen werden",
       "save": "Das Skript konnte nicht gespeichert werden",
+      "noOwner": "Das Skript wurde nicht gespeichert. Wählen Sie unter „{{picker}}“ eine Organisation aus.",
       "duplicate": "Das Skript konnte nicht dupliziert werden"
     },
     "toast": {
@@ -1354,7 +1355,8 @@
     },
     "empty": {
       "title": "Noch keine Skripte",
-      "description": "Erstellen Sie Ihr erstes Skript, um Aufgaben in Ihrer gesamten Flotte zu automatisieren."
+      "description": "Importieren Sie ein fertiges Skript aus der Bibliothek oder schreiben Sie ein eigenes.",
+      "askAdmin": "Bitten Sie einen Administrator, eines hinzuzufügen."
     },
     "deletion": {
       "title_one": "Skript löschen",
