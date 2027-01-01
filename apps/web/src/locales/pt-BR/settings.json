@@ -7418,7 +7418,6 @@
     "description": "Revise quantidades faturáveis, prepare alterações e envie pedidos Pax8.",
     "actions": {
       "newOrder": "Novo pedido",
-      "showMore": "Mostrar mais",
       "retry": "Tentar novamente"
     },
     "states": {
@@ -7476,13 +7475,13 @@
       "title": "Registro de assinaturas",
       "description": "As quantidades do Breeze são a fonte do faturamento. Os valores Pax8 são as observações mais recentes.",
       "empty": "Nenhuma assinatura Pax8 foi observada para esta organização.",
-      "shown": "{{shown}} de {{total}} assinaturas exibidas",
+      "object": "assinaturas",
+      "search": "Pesquisar por produto, fornecedor ou empresa",
       "product": "Produto",
       "breeze": "Quantidade Breeze",
       "pax8": "Informado pela Pax8",
       "status": "Situação",
       "observed": "Última observação",
-      "actions": "Ações",
       "unknownProduct": "Produto desconhecido",
       "unknownStatus": "Desconhecido",
       "neverObserved": "Nunca",
@@ -7490,6 +7489,8 @@
       "notReported": "Não informado",
       "drift": "Divergência",
       "targetQuantity": "Quantidade desejada para {{product}}",
+      "target": "Quantidade desejada",
+      "typeQuantity": "Digite primeiro outra quantidade.",
       "stageChange": "Preparar alteração",
       "cancel": "Cancelar",
       "actionUnavailable": "Vincule esta assinatura a uma linha manual de contrato antes de alterá-la.",

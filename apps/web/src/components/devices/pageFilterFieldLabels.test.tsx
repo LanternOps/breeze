@@ -12,6 +12,8 @@ import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
+import { accountingMappingFilterFields } from '../integrations/AccountingMappingList';
+import { pax8CompanyFilterFields } from '../integrations/Pax8CompanyList';
 import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
@@ -88,6 +90,7 @@ const securityFactFilterFields: Factory = (t) =>
  * A new page's factory is added here (the scan below fails until it is).
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
+  accountingMappingFilterFields: { factory: (t) => accountingMappingFilterFields(t, 'QuickBooks'), ns: 'integrations' },
   alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
   apiKeyFilterFields: { factory: apiKeyFilterFields, ns: 'settings' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
@@ -152,6 +155,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
+  pax8CompanyFilterFields: { factory: pax8CompanyFilterFields, ns: 'integrations' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchJobFilterFields: { factory: patchJobFilterFields, ns: 'patches' },
   patchJobResultFilterFields: { factory: patchJobResultFilterFields, ns: 'patches' },

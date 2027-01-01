@@ -7352,7 +7352,6 @@
     "description": "Abrechenbare Mengen prüfen, Änderungen vormerken und Pax8-Bestellungen senden.",
     "actions": {
       "newOrder": "Neue Bestellung",
-      "showMore": "Mehr anzeigen",
       "retry": "Erneut versuchen"
     },
     "states": {
@@ -7410,13 +7409,13 @@
       "title": "Abonnement-Ledger",
       "description": "Breeze-Mengen sind für die Abrechnung maßgeblich. Pax8-Werte sind die zuletzt beobachteten Werte.",
       "empty": "Für diese Organisation wurden keine Pax8-Abonnements beobachtet.",
-      "shown": "{{shown}} von {{total}} Abonnements angezeigt",
+      "object": "Abonnements",
+      "search": "Nach Produkt, Hersteller oder Firma suchen",
       "product": "Produkt",
       "breeze": "Breeze-Menge",
       "pax8": "Pax8 gemeldet",
       "status": "Zustand",
       "observed": "Zuletzt beobachtet",
-      "actions": "Aktionen",
       "unknownProduct": "Unbekanntes Produkt",
       "unknownStatus": "Unbekannt",
       "neverObserved": "Nie",
@@ -7424,6 +7423,8 @@
       "notReported": "Nicht gemeldet",
       "drift": "Abweichung",
       "targetQuantity": "Zielmenge für {{product}}",
+      "target": "Zielmenge",
+      "typeQuantity": "Geben Sie zuerst eine andere Menge ein.",
       "stageChange": "Änderung vormerken",
       "cancel": "Kündigen",
       "actionUnavailable": "Dieses Abonnement vor einer Änderung mit einer manuellen Vertragszeile verknüpfen.",

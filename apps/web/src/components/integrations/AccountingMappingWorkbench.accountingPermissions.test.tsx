@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 
 /**
  * (PR review finding): the mapping workbench drives three
  * manage-gated routes — Save income account (PATCH /accounting/:provider/settings),
  * Confirm / Create / Unlink (PUT /accounting/:provider/mappings) and Sync now
  * (POST /accounting/:provider/mappings/sync). Without `accounting:manage` a
- * read-only caller must see every one of those disabled; the read-only Load
- * button and the tab switches stay operable.
+ * read-only caller is not offered the row actions and sees the setting
+ * disabled; the read-only Load button and the tab switches stay operable.
  */
 const fetchWithAuthMock = vi.fn();
 const state = vi.hoisted(() => ({ canManage: false, denied: [] as string[], scope: "partner" }));
@@ -19,7 +19,9 @@ vi.mock("../../lib/permissions", () => ({
       resource === "accounting" && action === "manage" ? state.canManage : !state.denied.includes(`${resource}:${action}`),
   }),
 }));
-vi.mock("../../stores/auth", () => ({
+vi.mock("../../stores/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../stores/auth")>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
 }));
 vi.mock("../../lib/authScope", () => ({
@@ -27,6 +29,7 @@ vi.mock("../../lib/authScope", () => ({
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
+import { isOff, psaRowAction } from "../psa/psaListTestKit";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
 
 const ORG_ID = "11111111-1111-1111-1111-111111111111";
@@ -64,8 +67,15 @@ async function renderLoaded() {
     />,
   );
   fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-  await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+  await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
 }
+
+const ACTIONS = ["Confirm match", "Create new", "Unlink", "Sync now"];
+/** The actions of a row that can be used now. */
+const offeredOn = (id = ORG_ID) => {
+  const row = screen.getByTestId(`quickbooks-mapping-table-row-${id}`);
+  return ACTIONS.filter((name) => { const control = psaRowAction(row, name); return control !== null && !isOff(control); });
+};
 
 const disabled = (testId: string) =>
   (screen.getByTestId(testId) as HTMLButtonElement).disabled;
@@ -80,13 +90,9 @@ beforeEach(() => {
 });
 
 describe("AccountingMappingWorkbench accounting:manage gate", () => {
-  it("disables Confirm/Create/Unlink and Sync now without accounting:manage", async () => {
+  it("offers neither Confirm, Create, Unlink nor Sync now without accounting:manage", async () => {
     await renderLoaded();
-
-    expect(disabled(`quickbooks-mapping-confirm-${ORG_ID}`)).toBe(true);
-    expect(disabled(`quickbooks-mapping-create-${ORG_ID}`)).toBe(true);
-    expect(disabled(`quickbooks-mapping-unlink-${ORG_ID}`)).toBe(true);
-    expect(disabled(`quickbooks-mapping-sync-${ORG_ID}`)).toBe(true);
+    expect(offeredOn()).toEqual([]);
   });
 
   it("keeps the read-only Load control operable without accounting:manage", async () => {
@@ -94,14 +100,11 @@ describe("AccountingMappingWorkbench accounting:manage gate", () => {
     expect(disabled("quickbooks-mapping-load")).toBe(false);
   });
 
-  it("never issues a mutating request from a disabled control", async () => {
+  it("shows the matched record as text, with nothing to press or to choose, without accounting:manage", async () => {
     await renderLoaded();
-    const callsAfterLoad = fetchWithAuthMock.mock.calls.length;
-
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-sync-${ORG_ID}`));
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-unlink-${ORG_ID}`));
-
-    expect(fetchWithAuthMock.mock.calls.length).toBe(callsAfterLoad);
+    const row = screen.getByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    expect(row).toHaveTextContent("Acme Corp (QBO)");
+    for (const role of ["button", "combobox", "searchbox"]) expect(within(row).queryByRole(role)).toBeNull();
   });
 
   // The income-account control only renders on the Items tab (it gates item
@@ -133,8 +136,7 @@ describe("AccountingMappingWorkbench accounting:manage gate", () => {
     state.canManage = true;
     await renderLoaded();
 
-    expect(disabled(`quickbooks-mapping-confirm-${ORG_ID}`)).toBe(false);
-    expect(disabled(`quickbooks-mapping-unlink-${ORG_ID}`)).toBe(false);
+    expect(offeredOn()).toEqual(ACTIONS);
   });
 });
 
@@ -164,11 +166,9 @@ describe("AccountingMappingWorkbench: the right each kind of row asks for", () =
       jsonResponse({ data: url.includes("income-accounts") ? [{ id: "income-1", displayName: "Sales" }] : [row] }));
     render(<AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef="income-1" />);
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${id}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${id}`);
 
-    for (const action of ["confirm", "create", "unlink", "sync"]) {
-      expect([action, disabled(`quickbooks-mapping-${action}-${id}`)]).toEqual([action, !offered]);
-    }
+    expect(offeredOn(id)).toEqual(offered ? ACTIONS : []);
     // The income account is a setting of the connection: managing accounting is enough.
     if (tab === "items") expect(disabled("quickbooks-income-account-save")).toBe(!(manage || scope === "system"));
   });

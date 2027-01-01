@@ -2,9 +2,7 @@ components/automations/AutomationList.tsx
 components/backup/SnapshotBrowser.tsx
 components/devices/DeviceIpHistoryTab.tsx
 components/devices/DeviceNetworkConnections.tsx
-components/integrations/AccountingMappingWorkbench.tsx
 components/integrations/HuntressIntegration.tsx
-components/integrations/Pax8Integration.tsx
 components/logs/LogSearch.tsx
 components/remote/EventViewer.tsx
 components/remote/ProcessManager.tsx
