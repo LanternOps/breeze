@@ -283,8 +283,8 @@ https://claude.ai/code/session_01PmtbuudgQcgodav9u3nQgD
 
 ## Round 2
 
-Four points of an independent review, one commit each, on the same branch. `windowReasonOf` itself did not change, only
-the comment above it. No signature and no text changed.
+Four points of an independent review, one commit each, on the same branch, and a fifth one from the wave that reads the
+columns. Point 5 changes the last lines of `windowReasonOf`. No signature and no text changed.
 
 ### What changed
 
@@ -375,3 +375,35 @@ A new section before "Checklist":
 
 When the package changed and somebody holds a row at that moment, the rest may end only at the next opening of a device of the deployment.
 ````
+
+### Point 5: `earlier_install_may_run` ends with its window
+
+Commits `4235b916c6` and `d9ee171909`. The second one corrects an assertion of the new test and the line breaks of a
+comment: a window begins at a whole minute, so the time left in the test is 29 to 30 minutes. At the first commit alone
+that test fails; the code is the same in both.
+
+- `windowReasonOf` answers it only while the window is open (`windowOpensAt <= now < windowClosesAt`), then `null`. Only
+  the last lines of the function changed: `const isOpen` is new, and the `return` uses it.
+- `setNextChecks`: for a row with `notBefore` the next check is the earlier of the safe start and the end of the window.
+  `chooseStartable` passes the same as before. The check at the end finds the next opening. Nothing starts before the
+  safe start: every start asks `earliestSafeStart` again. The comment of `notBefore` is corrected.
+- **Seen red**, on the code before: the reason at the end of the window and after it (2 unit cases), and the next check,
+  which was the safe start and not the end of the window. The test goes on: the check at the end writes the next
+  opening and starts nothing, and a window that opens before the safe start starts nothing either, with its next check
+  at the safe start. The test of a safe start inside the window is unchanged and passes.
+
+Checks of this point:
+
+- unit: `policyWindowStart`, `policyWindowStarts`, `policyWindowRowSweep`, `deviceWindows`: 4 files, 134 tests passed
+- database: `softwareDeploymentPolicyWindowStart` (75 tests), `deviceWindows`, `softwareDeploymentSweep`,
+  `softwareDeploymentCancelRetry`, both `softwareInstallLockOrder*`, one run: 6 files, 316 tests passed, no deadlock
+- API typecheck with the tests: no error at `4235b916c6`; after it only comments and numbers in a test changed
+- **The tests of the preview did not run: this branch has no preview.** They need a run on the joined branch.
+
+For the pull request text, a new bullet under "How a device cannot start twice, and cannot wait for ever":
+
+````text
+- While an earlier install may still run, the next check is the safe start or the end of the window, whichever comes first. So the next opening is found as soon as the window is over, and the reason is shown only while the window is open.
+````
+
+and in "Testing", the two lists of numbers above. `softwareDeploymentPolicyWindowStart` has 75 tests now.
