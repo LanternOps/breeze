@@ -84,7 +84,7 @@ describe('AcceptInviteForm — Microsoft', () => {
   it('a 400 shows the invalid-invite state', async () => {
     methods = { status: 400, body: { error: 'Invalid or expired invite' } };
     render(<AcceptInviteForm token="tok" />);
-    expect(await screen.findByText('This invite has expired')).toBeTruthy();
+    expect(await screen.findByText("This invite link doesn't work")).toBeTruthy();
     expect(screen.queryByLabelText(/new password/i)).toBeNull();
   });
 
@@ -109,7 +109,7 @@ describe('AcceptInviteForm — Microsoft', () => {
       json: async () => ({ error: 'Invalid or expired invite' })
     });
     fireEvent.click(button);
-    expect(await screen.findByText('This invite has expired')).toBeTruthy();
+    expect(await screen.findByText("This invite link doesn't work")).toBeTruthy();
     expect(replaceLocation).not.toHaveBeenCalled();
   });
 

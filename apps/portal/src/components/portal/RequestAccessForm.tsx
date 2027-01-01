@@ -1,10 +1,10 @@
-import { withBase } from '@/lib/basePath';
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Loader2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { requestPortalAccess, type RequestAccessResult } from '@/lib/selfRegistration';
+import { rememberPlace, useSignInLink } from '@/lib/nextPath';
 import { cn } from '@/lib/utils';
 import { BTN_PRIMARY, INPUT } from './ui';
 
@@ -37,6 +37,7 @@ export function RequestAccessForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentMessage, setSentMessage] = useState<string | null>(null);
+  const signInLink = useSignInLink();
 
   const {
     register,
@@ -51,6 +52,7 @@ export function RequestAccessForm() {
     setError(null);
     const result = await requestPortalAccess({ name: data.name, email: data.email });
     if (result.status === 'sent') {
+      rememberPlace();
       setSentMessage(result.message);
     } else {
       setError(ERROR_COPY[result.status]);
@@ -69,7 +71,7 @@ export function RequestAccessForm() {
           The link in the email works once and expires in 30 minutes.
         </p>
         <a
-          href={withBase('/login')}
+          href={signInLink('/login')}
           className="mt-4 inline-flex items-center justify-center gap-2 text-sm font-medium text-primary-on-tint underline-offset-4 hover:underline"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -112,10 +114,12 @@ export function RequestAccessForm() {
           type="text"
           autoComplete="name"
           maxLength={120}
+          aria-invalid={!!errors.name}
+          aria-describedby={errors.name ? 'request-access-name-error' : undefined}
           {...register('name')}
           className={cn(INPUT, errors.name && 'border-destructive')}
         />
-        {errors.name && <p className="mt-1 text-sm text-destructive-on-tint">{errors.name.message}</p>}
+        {errors.name && <p id="request-access-name-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">{errors.name.message}</p>}
       </div>
 
       <div>
@@ -128,10 +132,12 @@ export function RequestAccessForm() {
           type="email"
           autoComplete="email"
           maxLength={254}
+          aria-invalid={!!errors.email}
+          aria-describedby={errors.email ? 'request-access-email-error' : undefined}
           {...register('email')}
           className={cn(INPUT, errors.email && 'border-destructive')}
         />
-        {errors.email && <p className="mt-1 text-sm text-destructive-on-tint">{errors.email.message}</p>}
+        {errors.email && <p id="request-access-email-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">{errors.email.message}</p>}
       </div>
 
       <button type="submit" data-testid="request-access-submit" disabled={isLoading} className={cn(BTN_PRIMARY, 'w-full')}>
@@ -146,7 +152,7 @@ export function RequestAccessForm() {
       </button>
 
       <a
-        href={withBase('/login')}
+        href={signInLink('/login')}
         className="flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />

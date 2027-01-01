@@ -1,10 +1,10 @@
-import { withBase } from '@/lib/basePath';
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 import { portalResetPassword } from '@/lib/auth';
+import { forgetPlace, useSignInLink } from '@/lib/nextPath';
 import { cn } from '@/lib/utils';
 import { BTN_PRIMARY, INPUT } from './ui';
 
@@ -33,6 +33,8 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // The emailed link carries no place; one kept in this tab still counts.
+  const signInLink = useSignInLink({ remembered: true });
   // The server refused the link itself (used, expired, superseded or not
   // issued by it): offer a new link instead of the password form.
   const [linkInvalid, setLinkInvalid] = useState(false);
@@ -52,6 +54,7 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
     const result = await portalResetPassword(token, data.password);
 
     if (result.success) {
+      forgetPlace();
       setSuccess(true);
     } else if (result.linkInvalid) {
       setLinkInvalid(true);
@@ -73,7 +76,7 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
         </div>
 
         <a
-          href={withBase("/login")}
+          href={signInLink('/login')}
           className={cn(BTN_PRIMARY, 'w-full')}
         >
           Sign in
@@ -96,7 +99,7 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
         </div>
 
         <a
-          href={withBase("/forgot-password")}
+          href={signInLink('/forgot-password')}
           className={cn(BTN_PRIMARY, 'w-full')}
         >
           Request new link
@@ -133,7 +136,8 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
           id="password"
           type="password"
           autoComplete="new-password"
-          aria-describedby="password-rules"
+          aria-invalid={!!errors.password}
+          aria-describedby={errors.password ? 'password-rules password-error' : 'password-rules'}
           {...register('password')}
           className={cn(INPUT, errors.password && 'border-destructive')}
         />
@@ -141,7 +145,7 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
           8+ characters, with a capital letter, a lowercase letter, and a number.
         </p>
         {errors.password && (
-          <p className="mt-1 text-sm text-destructive-on-tint">
+          <p id="password-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">
             {errors.password.message}
           </p>
         )}
@@ -158,11 +162,13 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
           id="confirmPassword"
           type="password"
           autoComplete="new-password"
+          aria-invalid={!!errors.confirmPassword}
+          aria-describedby={errors.confirmPassword ? 'confirmPassword-error' : undefined}
           {...register('confirmPassword')}
           className={cn(INPUT, errors.confirmPassword && 'border-destructive')}
         />
         {errors.confirmPassword && (
-          <p className="mt-1 text-sm text-destructive-on-tint">
+          <p id="confirmPassword-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">
             {errors.confirmPassword.message}
           </p>
         )}

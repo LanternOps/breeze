@@ -112,3 +112,40 @@ describe('RequestAccessForm', () => {
     await waitFor(() => expect(calls).toHaveLength(0));
   });
 });
+
+describe('RequestAccessForm: back to where the person was going', () => {
+  beforeEach(() => window.history.replaceState({}, '', '/request-access?next=%2Fapprovals#req-1'));
+  afterEach(() => {
+    sessionStorage.clear();
+    window.history.replaceState({}, '', '/request-access');
+  });
+
+  it('"Back to sign in" keeps the place, before and after sending', async () => {
+    render(<RequestAccessForm />);
+    const back = () => screen.getByRole('link', { name: 'Back to sign in' }).getAttribute('href');
+    expect(back()).toMatch(/\/login\?next=%2Fapprovals#req-1$/);
+    await fillAndSubmit('Pat', 'pat@contoso.example.com');
+    await screen.findByTestId('request-access-sent');
+    expect(back()).toMatch(/\/login\?next=%2Fapprovals#req-1$/);
+    expect(sessionStorage.getItem('portal-sign-in-place')).toBe('?next=%2Fapprovals#req-1');
+    // The place stays in the browser.
+    expect(JSON.stringify(calls)).not.toContain('approvals');
+  });
+});
+
+describe('RequestAccessForm: errors reach a screen reader', () => {
+  it('announces each error, ties it to its field and focuses the first one', async () => {
+    render(<RequestAccessForm />);
+    fireEvent.click(screen.getByTestId('request-access-submit'));
+    expect(await screen.findAllByRole('alert')).toHaveLength(2);
+    for (const [id, text] of [
+      ['request-access-name', 'Please enter your name'],
+      ['request-access-email', 'Please enter a valid email address'],
+    ] as const) {
+      const field = screen.getByTestId(id);
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(document.getElementById(field.getAttribute('aria-describedby')!)!.textContent).toBe(text);
+    }
+    expect(document.activeElement).toBe(screen.getByTestId('request-access-name'));
+  });
+});

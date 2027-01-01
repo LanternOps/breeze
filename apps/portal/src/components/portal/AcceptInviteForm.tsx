@@ -1,4 +1,3 @@
-import { withBase } from '@/lib/basePath';
 import React, { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -8,7 +7,7 @@ import { buildPortalApiUrl } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { usePortalAuth } from '@/lib/auth';
 import { navigateTo } from '@/lib/navigation';
-import { safeNextPath } from '@/lib/nextPath';
+import { forgetPlace, readDestination, useSignInLink } from '@/lib/nextPath';
 import {
   getInviteMethods,
   startGoogleSignIn,
@@ -51,10 +50,9 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
   const [hydrated, setHydrated] = useState(false);
 
   const { login } = usePortalAuth();
-  const nextParam =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('next')
-      : null;
+  // The invite link carries no place; one kept in this tab (from "Request
+  // access") still counts.
+  const signInLink = useSignInLink({ remembered: true });
 
   useEffect(() => {
     setHydrated(true);
@@ -73,7 +71,7 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
   ) => {
     setBusy(true);
     setError(null);
-    const next = safeNextPath(nextParam);
+    const next = readDestination({ remembered: true });
     const result: StartResult = await start({
       purpose: 'invite',
       inviteToken: token,
@@ -82,7 +80,7 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
     if (result.ok) return;
     // A 400 from an invite start means this invite can't be used for that
     // sign-in (e.g. its account already holds that provider's identity): the
-    // same expired-invite state as a dead token, never a different message.
+    // same invalid-invite state as a dead token, never a different message.
     if (result.inviteInvalid) setInviteInvalid(true);
     else setError(result.error);
     setBusy(false);
@@ -142,6 +140,12 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
       const result = await response.json();
 
       if (!response.ok) {
+        // A 400 can mean a refused password or an invite that was used up since
+        // this page opened (a second tab). Ask which, rather than read the text.
+        if (response.status === 400 && (await getInviteMethods(token)).status === 'invalid') {
+          setInviteInvalid(true);
+          return;
+        }
         setError(result.error || 'We couldn\'t finish setting up your account. Try the link again, or ask your IT team to resend it.');
         return;
       }
@@ -155,7 +159,9 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
       // take them where they were going.
       if (result.user && result.tokens) {
         login(result.user, result.tokens);
-        await navigateTo(safeNextPath(nextParam) ?? '/', { replace: true });
+        const next = readDestination({ remembered: true });
+        forgetPlace();
+        await navigateTo(next ?? '/', { replace: true });
         return;
       }
 
@@ -179,9 +185,23 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
   if (!token || inviteInvalid) {
     return (
       <div className="border-y border-border/70 py-12 text-center">
-        <h3 className="font-display text-lg font-semibold text-foreground">This invite has expired</h3>
-        <p className="mx-auto mt-1 max-w-[38ch] text-sm text-muted-foreground">
-          Invite links only work once. Ask your IT team to send a fresh one.
+        {/* The API gives one answer for both endings on purpose, and so does
+            this page: it never says whether an account exists. */}
+        <div role={inviteInvalid ? 'alert' : undefined}>
+          <h3 className="font-display text-lg font-semibold text-foreground">This invite link doesn't work</h3>
+          <p className="mx-auto mt-1 max-w-[38ch] text-sm text-muted-foreground">
+            This link has expired or was already used. If you still need an
+            account, ask your IT team for a new invite.
+          </p>
+        </div>
+        <p className="mt-4 text-sm text-muted-foreground">
+          Already set up?{' '}
+          <a
+            href={signInLink('/login')}
+            className="font-medium text-primary-on-tint underline-offset-4 hover:underline"
+          >
+            Sign in
+          </a>
         </p>
       </div>
     );
@@ -199,7 +219,7 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
         </div>
 
         <a
-          href={withBase("/login")}
+          href={signInLink('/login')}
           className={cn(BTN_PRIMARY, 'w-full')}
         >
           Sign in
@@ -269,7 +289,8 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
           id="password"
           type="password"
           autoComplete="new-password"
-          aria-describedby="password-rules"
+          aria-invalid={!!errors.password}
+          aria-describedby={errors.password ? 'password-rules password-error' : 'password-rules'}
           {...register('password')}
           className={cn(INPUT, errors.password && 'border-destructive')}
         />
@@ -277,7 +298,7 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
           8+ characters, with a capital letter, a lowercase letter, and a number.
         </p>
         {errors.password && (
-          <p className="mt-1 text-sm text-destructive-on-tint">
+          <p id="password-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">
             {errors.password.message}
           </p>
         )}
@@ -294,11 +315,13 @@ export default function AcceptInviteForm({ token }: AcceptInviteFormProps) {
           id="confirmPassword"
           type="password"
           autoComplete="new-password"
+          aria-invalid={!!errors.confirmPassword}
+          aria-describedby={errors.confirmPassword ? 'confirmPassword-error' : undefined}
           {...register('confirmPassword')}
           className={cn(INPUT, errors.confirmPassword && 'border-destructive')}
         />
         {errors.confirmPassword && (
-          <p className="mt-1 text-sm text-destructive-on-tint">
+          <p id="confirmPassword-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">
             {errors.confirmPassword.message}
           </p>
         )}

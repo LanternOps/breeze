@@ -1,4 +1,3 @@
-import { withBase } from '@/lib/basePath';
 import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -17,7 +16,7 @@ import { MicrosoftSignInButton } from './MicrosoftSignInButton';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
-import { safeNextPath } from '@/lib/nextPath';
+import { forgetPlace, readDestination, safeNextPath, useSignInLink } from '@/lib/nextPath';
 import { BTN_PRIMARY, INPUT } from './ui';
 
 const loginSchema = z.object({
@@ -81,6 +80,7 @@ export function LoginForm() {
     setSsoProvider(provider);
   }, []);
   const { login } = usePortalAuth();
+  const signInLink = useSignInLink();
 
   useEffect(() => {
     let cancelled = false;
@@ -100,6 +100,7 @@ export function LoginForm() {
     let cancelled = false;
     void (async () => {
       const next = safeNextPath(takeStoredNext());
+      forgetPlace();
       try {
         const profile = await portalApi.getProfile();
         if (profile.data && !cancelled) {
@@ -141,7 +142,7 @@ export function LoginForm() {
   const onMicrosoft = async () => {
     setMsBusy(true);
     setError(null);
-    const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
+    const next = readDestination();
     const result = await startMicrosoftSignIn({ purpose: 'login', ...(next ? { next } : {}) });
     if (!result.ok) {
       setError(result.error);
@@ -152,7 +153,7 @@ export function LoginForm() {
   const onGoogle = async () => {
     setGoogleBusy(true);
     setError(null);
-    const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
+    const next = readDestination();
     const result = await startGoogleSignIn({ purpose: 'login', ...(next ? { next } : {}) });
     if (!result.ok) {
       setError(result.error);
@@ -180,7 +181,8 @@ export function LoginForm() {
       // invoice/proposal links are the main way into this portal, and the
       // login wall used to discard them and land everyone on /devices — a
       // technician's inventory, which is not why a customer is here.
-      const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
+      const next = readDestination();
+      forgetPlace();
       await navigateTo(next ?? '/', { replace: true });
     } else {
       setError(result.error || 'That email and password don\'t match our records. Try again, or reset your password.');
@@ -232,11 +234,13 @@ export function LoginForm() {
           data-testid="portal-login-email"
           type="email"
           autoComplete="email"
+          aria-invalid={!!errors.email}
+          aria-describedby={errors.email ? 'email-error' : undefined}
           {...register('email')}
           className={cn(INPUT, errors.email && 'border-destructive')}
         />
         {errors.email && (
-          <p className="mt-1 text-sm text-destructive-on-tint">{errors.email.message}</p>
+          <p id="email-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">{errors.email.message}</p>
         )}
       </div>
 
@@ -252,11 +256,13 @@ export function LoginForm() {
           data-testid="portal-login-password"
           type="password"
           autoComplete="current-password"
+          aria-invalid={!!errors.password}
+          aria-describedby={errors.password ? 'password-error' : undefined}
           {...register('password')}
           className={cn(INPUT, errors.password && 'border-destructive')}
         />
         {errors.password && (
-          <p className="mt-1 text-sm text-destructive-on-tint">
+          <p id="password-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">
             {errors.password.message}
           </p>
         )}
@@ -267,7 +273,7 @@ export function LoginForm() {
           the server's policy; a dead control is a small lie to the user. */}
       <div className="text-right text-sm">
         <a
-          href={withBase("/forgot-password")}
+          href={signInLink('/forgot-password')}
           className="font-medium text-primary-on-tint underline-offset-4 hover:underline"
         >
           Forgot your password?
@@ -313,7 +319,7 @@ export function LoginForm() {
         <p className="text-center text-sm text-muted-foreground">
           Don't have an account?{' '}
           <a
-            href={withBase('/request-access')}
+            href={signInLink('/request-access')}
             data-testid="login-request-access"
             className="font-medium text-primary-on-tint underline-offset-4 hover:underline"
           >

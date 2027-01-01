@@ -1,10 +1,10 @@
-import { withBase } from '@/lib/basePath';
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Loader2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { portalForgotPassword } from '@/lib/auth';
+import { rememberPlace, useSignInLink } from '@/lib/nextPath';
 import { cn } from '@/lib/utils';
 import { BTN_PRIMARY, INPUT } from './ui';
 
@@ -18,6 +18,7 @@ export function ForgotPasswordForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const signInLink = useSignInLink();
 
   const {
     register,
@@ -34,6 +35,7 @@ export function ForgotPasswordForm() {
     const result = await portalForgotPassword(data.email);
 
     if (result.success) {
+      rememberPlace();
       setSuccess(true);
     } else {
       setError(result.error || 'We couldn\'t send the reset link. Check the address and try again.');
@@ -51,7 +53,7 @@ export function ForgotPasswordForm() {
           right back here.
         </p>
         <a
-          href={withBase("/login")}
+          href={signInLink('/login')}
           className="mt-4 inline-flex items-center justify-center gap-2 text-sm font-medium text-primary-on-tint underline-offset-4 hover:underline"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -90,11 +92,13 @@ export function ForgotPasswordForm() {
           id="email"
           type="email"
           autoComplete="email"
+          aria-invalid={!!errors.email}
+          aria-describedby={errors.email ? 'email-error' : undefined}
           {...register('email')}
           className={cn(INPUT, errors.email && 'border-destructive')}
         />
         {errors.email && (
-          <p className="mt-1 text-sm text-destructive-on-tint">{errors.email.message}</p>
+          <p id="email-error" role="alert" className="mt-1 text-sm text-destructive-on-tint">{errors.email.message}</p>
         )}
       </div>
 
@@ -114,7 +118,7 @@ export function ForgotPasswordForm() {
       </button>
 
       <a
-        href={withBase("/login")}
+        href={signInLink('/login')}
         className="flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />

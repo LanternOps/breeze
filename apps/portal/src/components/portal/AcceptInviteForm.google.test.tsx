@@ -101,7 +101,7 @@ describe('AcceptInviteForm — Google (W7)', () => {
     googleStart = { status: 400, body: { error: 'Invalid or expired invite' } };
     render(<AcceptInviteForm token="tok" />);
     fireEvent.click(await screen.findByTestId('portal-accept-invite-google'));
-    expect(await screen.findByText('This invite has expired')).toBeTruthy();
+    expect(await screen.findByText("This invite link doesn't work")).toBeTruthy();
     expect(replaceLocation).not.toHaveBeenCalled();
   });
 
