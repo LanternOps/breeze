@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Geri al",
-      "dismiss": "Kapat"
+      "dismiss": "Kapat",
+      "keyHint": "Bu iletiye gitmek için F8 tuşuna basın"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Saat dilimlerini arayın…",
@@ -843,6 +844,7 @@
     }
   },
   "layout": {
+    "skipToContent": "İçeriğe geç",
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
     "scope": {
@@ -1077,6 +1079,7 @@
       "cycleSidebar": "Kenar çubuğu modunu değiştir",
       "help": "Yardım panelini aç",
       "showThis": "Bu kartı göster",
+      "message": "Düğmesi olan en son iletiye git",
       "orgSwitcher": "Kuruluş seçiciyi aç",
       "aiSidebar": "Breeze AI’ı aç veya kapat",
       "close": "Bir iletişim kutusunu veya menüyü kapat",

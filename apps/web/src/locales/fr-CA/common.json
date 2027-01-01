@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Annuler",
-      "dismiss": "Fermer"
+      "dismiss": "Fermer",
+      "keyHint": "Appuyez sur F8 pour aller à ce message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Rechercher un fuseau horaire…",
@@ -843,6 +844,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Passer au contenu",
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
     "scope": {
@@ -1077,6 +1079,7 @@
       "cycleSidebar": "Changer le mode de la barre latérale",
       "help": "Ouvrir le panneau d'aide",
       "showThis": "Afficher cette carte",
+      "message": "Aller au dernier message avec un bouton",
       "orgSwitcher": "Ouvrir le sélecteur d'organisation",
       "aiSidebar": "Afficher ou masquer Breeze AI",
       "close": "Fermer une boîte de dialogue ou un menu",

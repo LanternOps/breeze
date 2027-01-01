@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionError } from "@/lib/runAction";
 import { decommissionDevice } from "../../services/deviceActions";
+import { sendAfterUndo, type UndoSend } from "../scripts/sendAfterUndo";
 import { showToast } from "../shared/Toast";
 import type { Device } from "./deviceTypes";
 import ForcePermanentDeleteDialog, {
@@ -25,41 +26,20 @@ const keyOf = (deviceId: string) => deviceId.toLowerCase();
 /** The removal of this device waits for Undo or is being sent. */
 export const isBeingRemoved = (deviceId: string): boolean => removing.has(keyOf(deviceId));
 
-/** How long a removal waits for Undo. */
-const UNDO_MS = 5000;
-
 /** Marks the device while its request is on the way. */
 function track(deviceId: string, request: Promise<unknown>): void {
   removing.set(keyOf(deviceId), "sending");
   void request.finally(() => removing.delete(keyOf(deviceId)));
 }
 
-/**
- * Sends a removal once its time for Undo is over, or at once when the page goes
- * away before that: the person confirmed it, so a reload must not drop it.
- * Returns what Undo calls; false = too late, the request is on its way.
- */
-function removeAfterUndo(deviceId: string, send: (leaving: boolean) => Promise<unknown>): () => boolean {
+/** `sendAfterUndo` for the removal of one device, which is marked meanwhile. */
+function removeAfterUndo(deviceId: string, send: (leaving: boolean) => Promise<unknown>): UndoSend {
   removing.set(keyOf(deviceId), "undo");
-  let settled = false;
-  const settle = () => {
-    if (settled) return false;
-    settled = true;
-    clearTimeout(timer);
-    window.removeEventListener("pagehide", onLeave);
-    return true;
-  };
-  const start = (leaving: boolean) => {
-    if (settle()) track(deviceId, send(leaving));
-  };
-  const onLeave = () => start(true);
-  const timer = setTimeout(() => start(false), UNDO_MS);
-  window.addEventListener("pagehide", onLeave);
-  return () => {
-    if (!settle()) return false;
-    removing.delete(keyOf(deviceId));
-    return true;
-  };
+  const undo = sendAfterUndo((leaving) => track(deviceId, send(leaving)));
+  undo.clock.onEnd((undone) => {
+    if (undone) removing.delete(keyOf(deviceId));
+  });
+  return undo;
 }
 
 /** A refused deletion that asks "Delete anyway?" on the page of `host`. */
@@ -211,7 +191,7 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
     showToast({
       type: "undo",
       message,
-      duration: UNDO_MS,
+      clock: undo.clock,
       onUndo: () => {
         if (!undo()) return refuse("deviceRecord.actionBusy");
         showToast({ type: "success", message: cancelled, duration: 2000 });

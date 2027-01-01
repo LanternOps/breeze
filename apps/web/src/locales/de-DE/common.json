@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Rückgängig",
-      "dismiss": "Schließen"
+      "dismiss": "Schließen",
+      "keyHint": "Mit F8 gelangen Sie zu dieser Meldung"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Zeitzonen suchen…",
@@ -843,6 +844,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Zum Inhalt springen",
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
     "scope": {
@@ -1077,6 +1079,7 @@
       "cycleSidebar": "Seitenleisten-Modus wechseln",
       "help": "Hilfebereich öffnen",
       "showThis": "Diese Karte anzeigen",
+      "message": "Zur neuesten Meldung mit einer Schaltfläche springen",
       "orgSwitcher": "Organisationsauswahl öffnen",
       "aiSidebar": "Breeze AI ein- oder ausblenden",
       "close": "Dialog oder Menü schließen",

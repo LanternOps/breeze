@@ -357,7 +357,7 @@ describe('ToastContainer action button (#9840 W3)', () => {
     const onClick = vi.fn();
     act(() => { showToast({ type: 'warning', message: 'the message', duration: 0, action: { label: 'Show', onClick }, ...extra }); });
     const buttons = within(screen.getByTestId('toast')).getAllByRole('button');
-    return { onClick, buttons, action: screen.getByTestId('toast-action'), text: screen.getByText('the message') };
+    return { onClick, buttons, action: screen.getByTestId('toast-action'), text: screen.getByText('the message').parentElement! };
   };
 
   it('with a detail the action stands under the text, before the dismiss button, and works as elsewhere', () => {

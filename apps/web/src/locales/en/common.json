@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Undo",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "keyHint": "Press F8 to go to this message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Search time zones…",
@@ -843,6 +844,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Skip to content",
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
     "scope": {
@@ -1077,6 +1079,7 @@
       "cycleSidebar": "Cycle the sidebar mode",
       "help": "Open the help panel",
       "showThis": "Show this card",
+      "message": "Go to the latest message with a button",
       "orgSwitcher": "Open the organization switcher",
       "aiSidebar": "Toggle Breeze AI",
       "close": "Close a dialog or menu",

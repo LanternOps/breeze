@@ -248,6 +248,9 @@ export interface DialogProps {
    *  doesn't announce the same text twice (once as the dialog name, once as the
    *  visible heading). */
   labelledBy?: string;
+  /** Id of the text inside the dialog that is read out with its name when it
+   *  opens, e.g. what a confirmed step does. Not for a whole form. */
+  describedBy?: string;
   /** Maps to Tailwind max-w-{value}. Default: 'lg' */
   maxWidth?: DialogMaxWidth;
   /** Top-align instead of center (for tall content that scrolls the backdrop) */
@@ -265,6 +268,7 @@ export function Dialog({
   onClose,
   title,
   labelledBy,
+  describedBy,
   maxWidth = 'lg',
   alignTop = false,
   className = '',
@@ -390,6 +394,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': title })}
+        aria-describedby={describedBy}
         tabIndex={-1}
         className={`dialog-panel w-full ${maxWidthClass[maxWidth]} rounded-lg border bg-card shadow-lg focus:outline-hidden ${className}`}
         style={{ animation: 'dialog-panel-in 200ms cubic-bezier(0.25, 1, 0.5, 1)' }}
