@@ -76,6 +76,39 @@ function ProbeResult({ probe }: { probe: ExecutorProbeView }) {
   );
 }
 
+/** Long enough that a screen reader knows the region before the words come into it. */
+const REGION_KNOWN_MS = 100;
+/** Results that were put into a region which was there: drawn again, they are no news. */
+const said = new WeakSet<ExecutorProbeView>();
+
+/**
+ * Reads a result out when it comes. The region is always mounted; a card that is
+ * drawn with a result which nobody heard yet (the filter hid it meanwhile) shows
+ * the region first and the result in it a moment later.
+ */
+function ProbeRegion({ label, probe }: { label: string; probe?: ExecutorProbeView }) {
+  const [known, setKnown] = useState(!probe || said.has(probe));
+  useEffect(() => {
+    if (known) {
+      if (probe) said.add(probe);
+      return;
+    }
+    const timer = setTimeout(() => setKnown(true), REGION_KNOWN_MS);
+    return () => clearTimeout(timer);
+  }, [known, probe]);
+  return (
+    <div role="status">
+      {probe && known && (
+        <>
+          {/* One check fills the region of two cards: each says whose it is. */}
+          <span className="sr-only">{label}: </span>
+          <ProbeResult probe={probe} />
+        </>
+      )}
+    </div>
+  );
+}
+
 function ConnectionCard({
   entry,
   probe,
@@ -155,20 +188,16 @@ function ConnectionCard({
             // Not `disabled`: the focus stays here while the check runs.
             aria-disabled={probing}
             aria-busy={probing}
+            aria-label={t('settings:orgRecordControls.named', {
+              action: probing ? t('admin.systemPage.connections.probe.checking') : t('admin.systemPage.connections.probe.checkNow'),
+              name: entry.label,
+            })}
             onClick={probing ? undefined : onProbe}
             className="px-3 py-1.5 text-sm border rounded-md hover:bg-muted aria-disabled:opacity-60 aria-disabled:cursor-not-allowed"
           >
             {probing ? t('admin.systemPage.connections.probe.checking') : t('admin.systemPage.connections.probe.checkNow')}
           </button>
-          {/* Always mounted, so a screen reader reads the result that appears in it. One check fills the region of two cards: each says whose it is. */}
-          <div role="status">
-            {probe && (
-              <>
-                <span className="sr-only">{entry.label}: </span>
-                <ProbeResult probe={probe} />
-              </>
-            )}
-          </div>
+          <ProbeRegion label={entry.label} probe={probe} />
         </div>
       )}
       {docsUrl && (
@@ -221,7 +250,7 @@ export default function ConnectionsTab() {
       // Always the localized message: a raw network/JSON error text is not
       // useful to an admin and should not leak implementation detail.
       console.error('[ConnectionsTab] failed to load connection status', err);
-      setReport(null);
+      // A report that was read before stays, with the error above it.
       setError(stableT('admin.systemPage.connections.errors.load'));
     } finally {
       setLoading(false);
@@ -295,10 +324,12 @@ export default function ConnectionsTab() {
         <button
           type="button"
           data-testid="connections-refresh"
-          onClick={() => void load()}
-          className="px-3 py-2 text-sm border rounded-md hover:bg-muted flex items-center gap-1 shrink-0"
+          aria-disabled={loading || undefined}
+          aria-busy={loading}
+          onClick={loading ? undefined : () => void load()}
+          className="px-3 py-2 text-sm border rounded-md hover:bg-muted flex items-center gap-1 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
-          <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('admin.systemPage.connections.refresh')}
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> {t('admin.systemPage.connections.refresh')}
         </button>
       </div>
 
@@ -318,9 +349,11 @@ export default function ConnectionsTab() {
         </div>
       )}
 
-      {loading ? (
+      {/* Only the first read has nothing to show: a later one keeps the cards, and a result that comes into them is read out. */}
+      {loading && !report && (
         <div className="text-center py-12 text-muted-foreground">{t('admin.systemPage.connections.loading')}</div>
-      ) : error ? (
+      )}
+      {error && (
         <div
           data-testid="connections-error"
           role="alert"
@@ -328,7 +361,8 @@ export default function ConnectionsTab() {
         >
           {error}
         </div>
-      ) : report ? (
+      )}
+      {report && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <ul
@@ -390,7 +424,7 @@ export default function ConnectionsTab() {
             ))
           )}
         </>
-      ) : null}
+      )}
 
       <ConnectionHealthJobsCard />
 

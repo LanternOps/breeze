@@ -305,6 +305,28 @@ describe('LlmProviderCatalog', () => {
     expect(activateBtn.disabled).toBe(true);
   });
 
+  it('names each button with what it is about (two revisions of one address and model too)', async () => {
+    const [first] = draftEntry.revisions;
+    mockApi([
+      { ...draftEntry, revisions: [first, { ...first, revisionId: 'rev-2', revision: 2 }, { ...first, revisionId: 'rev-3', revision: 3, baseUrl: 'https://llm.example.com', modelMap: { 'vendor-new-model': first!.modelMap['claude-sonnet-4-6'] } }] },
+      { ...draftEntry, entryId: 'entry-2', slug: 'litellm', name: 'LiteLLM', status: 'listed', revisions: [] },
+    ]);
+    render(<LlmProviderCatalog />);
+    fireEvent.click(await screen.findByTestId('llm-catalog-row-entry-1-toggle'));
+    await screen.findByTestId('llm-catalog-revision-rev-1');
+    for (const [name, id] of [
+      ['List: OpenRouter', 'row-entry-1-list'],
+      ['Delist: OpenRouter', 'row-entry-1-delist'],
+      ['Delist: LiteLLM', 'row-entry-2-delist'],
+      ['Activate: https://openrouter.ai/api/anthropic (Revision 1)', 'revision-rev-1-activate'],
+      ['Activate: https://openrouter.ai/api/anthropic (Revision 2)', 'revision-rev-2-activate'],
+      ['Activate: https://llm.example.com', 'revision-rev-3-activate'],
+      ['Run verification: claude-sonnet-4-6 (Revision 1)', 'revision-rev-1-claude-sonnet-4-6-verify'],
+      ['Run verification: claude-sonnet-4-6 (Revision 2)', 'revision-rev-2-claude-sonnet-4-6-verify'],
+      ['Run verification: vendor-new-model', 'revision-rev-3-vendor-new-model-verify'],
+    ]) expect(screen.getByRole('button', { name })).toBe(screen.getByTestId(`llm-catalog-${id}`));
+  });
+
   it('enables activate once the mapped model shows a passing verification', async () => {
     const verifiedEntry = {
       ...draftEntry,

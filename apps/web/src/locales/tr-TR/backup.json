@@ -652,7 +652,7 @@
     "hyperVBackup": "Hyper-V Yedekleme",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "VM'leri, kontrol noktalarını, VM olarak geri yüklemeyi ve anında önyükleme işlemlerini yönetin.",
     "manageVmsCheckpointsAndRestoreAsVm": "VM'leri, kontrol noktalarını ve VM olarak geri yükleme işlemlerini yönetin.",
-    "discoverHyperVHost": "Hyper-V ana bilgisayarını keşfedin",
+    "discoverHyperVHost": "Keşfedilecek Hyper-V ana bilgisayarı",
     "selectProtectedHost": "Korumalı ana makineyi seçin",
     "noProtectedHyperVHosts": "Korumalı Hyper-V ana bilgisayarı yok",
     "noTargetsTitle": "Keşif için kullanılabilir Hyper-V ana bilgisayarı yok",

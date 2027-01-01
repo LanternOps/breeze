@@ -652,7 +652,7 @@
     "hyperVBackup": "Hyper-V Soutien",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gérer les VM, les points de contrôle, la restauration en tant que VM et les opérations de démarrage instantané.",
     "manageVmsCheckpointsAndRestoreAsVm": "Gérez les VM, les points de contrôle et les opérations de restauration en tant que VM.",
-    "discoverHyperVHost": "Découvrez Hyper-V hôte",
+    "discoverHyperVHost": "Hôte Hyper-V à analyser",
     "selectProtectedHost": "Sélectionner l’hôte protégé",
     "noProtectedHyperVHosts": "Pas d’hôtes protégés Hyper-V",
     "noTargetsTitle": "Aucun hôte Hyper-V disponible pour la découverte",
