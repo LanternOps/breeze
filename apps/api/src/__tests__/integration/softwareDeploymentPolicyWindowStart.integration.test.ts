@@ -27,7 +27,8 @@ const stops = vi.hoisted(() => ({
   /** The command of one device is queued, inside the part that its own error undoes. */
   commandQueued: undefined as ((deviceId: string) => Promise<void>) | undefined,
   starts: [] as string[],
-  pushed: [] as string[],
+  /** What was pushed, and whether the code that pushes had a database context open. */
+  pushed: [] as Array<{ commandId: string; visible: boolean; inContext: boolean }>,
 }));
 vi.mock('../../services/deviceWindows', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/deviceWindows')>();
@@ -74,10 +75,20 @@ vi.mock('../../services/dispatchDeviceCommand', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/agentCommandRelay', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/agentCommandRelay')>()),
+  dispatchCommandToAgent: async (_agentId: string, frame: { id: string }) => {
+    const { getCurrentDbAccessContext } = await import('../../db');
+    const inContext = getCurrentDbAccessContext() !== undefined;
+    stops.pushed.push({ commandId: frame.id, visible: (await command(frame.id)) !== undefined, inContext });
+    return { status: 'sent' };
+  },
+}));
+
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   auditLogs, configPolicyFeatureLinks, configPolicyMaintenanceSettings, configurationPolicies, deploymentResults, deviceCommands, devices,
-  maintenanceWindows, organizations, partnerUsers, softwareCatalog, softwareDeployments, softwareVersions, users,
+  maintenanceWindows, organizations, partnerUsers, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions, users,
 } from '../../db/schema';
 import { rowsToSweep, sweepPolicyWindowRows } from '../../jobs/policyWindowRowSweep';
 import { dueRows, NO_WINDOW_REACHED, OPENS_AFTER_THE_WAIT, runPolicyWindowStep } from '../../jobs/policyWindowStarts';
@@ -95,7 +106,7 @@ import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDev
 import { metricsRegistry } from '../../services/metricsRegistry';
 import { executeOrgMerge } from '../../services/orgMerge';
 import { windowReasonOf } from '../../services/policyWindowStart';
-import { fingerprintSoftwareVersionDependency } from '../../services/softwareDependencyIdentity';
+import { fingerprintSoftwareInstallMethodDependency, fingerprintSoftwareVersionDependency } from '../../services/softwareDependencyIdentity';
 import { ENDED_BECAUSE } from '../../services/softwareDeploymentDeviceExit';
 import { cancelSoftwareDeployment, retrySoftwareDeployment } from '../../services/softwareDeploymentLifecycle';
 import { NOT_STARTED_IN_ITS_WINDOWS } from '../../services/softwareDeploymentWaiting';
@@ -123,6 +134,7 @@ beforeEach(async () => {
   actorId = (await createUser({ partnerId, email: 'window-start@example.com' })).id;
   resetDueCursorForTests();
   stops.starts = [];
+  stops.pushed = [];
 });
 afterEach(async () => {
   stops.windowsRead = stops.beforeStart = stops.queued = stops.commandQueued = undefined;
@@ -456,6 +468,18 @@ describe('the step', () => {
     expect(vi.mocked(console.error).mock.calls.flat().join(' ')).not.toContain('value-from-the-database');
   });
 
+  runDb('a read error of one deployment does not hold up another organization', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bad = await waiting();
+    const { rows } = await createPolicyWindowDeployment({ org: second, rows: ['waiting'] });
+    stops.windowsRead = async (deviceIds) => { if (deviceIds.includes(bad.deviceId)) await db.execute(sql`SELECT 'x'::int`); };
+    await setRow(rows[0]!.resultId, { windowNextCheckAt: ago(MINUTE) });
+    await getTestDb().update(configPolicyMaintenanceSettings).set(daily(ahead(3 * HOUR), 2));
+    expect(await runPolicyWindowStep()).toEqual({ read: 2, started: 0, ended: 0 });
+    expectMinutes((await result(bad.resultId)).windowNextCheckAt, 5);
+    expectMinutes((await result(rows[0]!.resultId)).windowNextCheckAt, 10, 15);
+  });
+
   runDb('a row that somebody holds is not waited for, and the others go on', async () => {
     const [held, free] = [await waiting(), await waiting()];
     await getTestDb().transaction(async (tx) => {
@@ -545,6 +569,44 @@ describe('a start', () => {
     expect((await deployment(id)).dispatchedAt).not.toBeNull();
   });
 
+  runDb('a device that is online gets its install pushed once, after the commit and outside every database context', async () => {
+    const { rows } = await deploy('waiting', 'waiting');
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, rows[0]!.deviceId));
+    stops.queued = async () => { expect(stops.pushed).toEqual([]); };
+    expect(await runPolicyWindowStep()).toEqual({ read: 2, started: 2, ended: 0 });
+    const { command: sent } = await expectStarted(rows[0]!);
+    expect(stops.pushed).toEqual([{ commandId: sent.id, visible: true, inContext: false }]);
+    expect(sent).toMatchObject({ status: 'sent', executedAt: expect.any(Date) });
+    expect((await expectStarted(rows[1]!)).command.status).toBe('pending');
+  });
+
+  runDb('a package manager deployment installs the version that was asked for, and ends when its method changed or is gone', async () => {
+    const [found] = await getTestDb().select({ catalog: softwareCatalog }).from(softwareCatalog)
+      .innerJoin(softwareVersions, eq(softwareVersions.catalogId, softwareCatalog.id)).where(eq(softwareVersions.id, first.versionId));
+    const [method] = await getTestDb().insert(softwareInstallMethods)
+      .values({ catalogId: found!.catalog.id, platform: 'windows', kind: 'winget', packageId: 'Vendor.App' }).returning();
+    const byMethod = async (options: Record<string, unknown>) => {
+      const row = await waiting();
+      await getTestDb().update(softwareDeployments).set({
+        softwareVersionId: null, installMethodId: method!.id, options,
+        dependencyFingerprint: fingerprintSoftwareInstallMethodDependency(method!, found!.catalog),
+      }).where(eq(softwareDeployments.id, row.deploymentId));
+      return row;
+    };
+    const [exact, latest] = [await byMethod({ versionMode: 'exact', requestedVersion: '2.1' }), await byMethod({ versionMode: 'latest' })];
+    await runPolicyWindowStep();
+    expect((await expectStarted(exact)).command.payload).toMatchObject({ versionMode: 'exact', requestedVersion: '2.1' });
+    const { payload } = (await expectStarted(latest)).command;
+    expect(payload).toMatchObject({ versionMode: 'latest' });
+    expect(payload).not.toHaveProperty('requestedVersion');
+
+    const changed = await byMethod({});
+    await getTestDb().update(softwareInstallMethods).set({ packageId: 'Vendor.Other' }).where(eq(softwareInstallMethods.id, method!.id));
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 1 });
+    expect(await result(changed.resultId)).toMatchObject({ status: 'failed', errorMessage: expect.stringMatching(/changed/i) });
+    await expectNoCommand(changed);
+  });
+
   runDb('the deadline is 5 minutes before the end of the open part, or the end of the wait when that is earlier', async () => {
     const row = await waiting({ windowWaitUntil: ahead(40 * MINUTE) });
     await runPolicyWindowStep();
@@ -593,6 +655,18 @@ describe('a start', () => {
     expectMinutes((await result(held.resultId)).windowNextCheckAt, 5);
     await expectStarted(free);
   }, 20_000);
+
+  runDb('a device that another path holds, before that one comes to the row, is left and not waited for', async () => {
+    const { rows } = await deploy('waiting', 'waiting');
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM devices WHERE id = ${rows[0]!.deviceId}::uuid FOR UPDATE`);
+      expect(await endsWithoutWaiting(() => runPolicyWindowStep())).toEqual({ read: 2, started: 1, ended: 0 });
+    });
+    await expectNoCommand(rows[0]!);
+    await expectStarted(rows[1]!);
+    await runPolicyWindowStep();
+    await expectStarted(rows[0]!);
+  });
 
   runDb('while the organization is being merged its devices are checked again in 5 minutes', async () => {
     const row = await waiting();
@@ -724,23 +798,33 @@ describe('errors and refusals', () => {
   });
 });
 
+describe('when the package changed and somebody holds a waiting device', () => {
+  runDb('the rest ends in the next minute', async () => {
+    const { rows } = await deploy('waiting', 'waiting', 'waiting');
+    const held = rows[2]!;
+    await setRow(held.resultId, { windowNextCheckAt: ahead(DAY) });
+    await getTestDb().update(softwareVersions).set({ downloadUrl: 'https://example.invalid/other.exe' }).where(eq(softwareVersions.id, first.versionId));
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM deployment_results WHERE id = ${held.resultId}::uuid FOR UPDATE`);
+      expect(await endsWithoutWaiting(() => runPolicyWindowStep())).toEqual({ read: 2, started: 0, ended: 1 });
+    });
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 0, ended: 2 });
+    for (const row of rows) {
+      expect((await result(row.resultId)).status).toBe('failed');
+      await expectNoCommand(row);
+    }
+  });
+});
+
 // ── Both arrivals ───────────────────────────────────────────────────────────
 
 describe('both arrivals', () => {
-  /** The other path first, held open with its locks; the step runs, and then the other path commits. */
+  /** The other path first, held open with its locks. The start waits for the deployment until that one commits. */
   async function otherFirst(path: () => Promise<unknown>) {
     const one = await holdOpen(path);
-    const step = await endsWithoutWaitingOrAfter(one.release);
-    return step;
-  }
-  /** A step that waits only for the deployment goes on when the other path has committed. */
-  async function endsWithoutWaitingOrAfter(release: () => Promise<void>) {
-    const running = runPolicyWindowStep();
-    started.push(running);
-    running.catch(() => undefined);
-    await Promise.race([running, new Promise((resolve) => { setTimeout(resolve, 300); })]);
-    await release();
-    return running;
+    const [running] = await startUntilItWaits(() => runPolicyWindowStep());
+    await one.release();
+    return running!;
   }
 
   runDb('start and cancel, the start first: the cancel takes the queued command', async () => {
@@ -922,6 +1006,16 @@ describe('a merge of the organization beside a start: neither is aborted', () =>
     expect((await deployment(id)).orgId).toBe(second.orgId);
   }, 60_000);
 
+  runDb('the start first: no merge can fence the organization before the start ends', async () => {
+    const row = await waiting();
+    const one = await startHeldOpen();
+    const fence = () => getTestDb().update(organizations).set({ status: 'merging' }).where(eq(organizations.id, first.orgId)).returning();
+    const [fencing] = await startUntilItWaits(fence);
+    await one.finish();
+    expect(await fencing!).toHaveLength(1);
+    await expectStarted(row);
+  });
+
   runDb('the merge first: nothing is queued while it runs, and the device starts afterwards in the other organization', async () => {
     const { id, rows } = await deploy('waiting');
     const row = rows[0]!;
@@ -995,7 +1089,7 @@ describe('the connections of a start', () => {
       await getTestDb().update(softwareDeployments).set({ createdBy: actorId }).where(eq(softwareDeployments.id, rows[0]!.deploymentId));
       if (refused) await getTestDb().execute(sql`UPDATE partners SET trust_state = 'restricted' WHERE id = ${partnerId}::uuid`);
       // A mock keeps the modules of the shared pool.
-      for (const module of ['deviceWindows', 'policyWindowStart', 'softwareDeployment', 'dispatchDeviceCommand']) vi.doUnmock(`../../services/${module}`);
+      for (const module of ['deviceWindows', 'policyWindowStart', 'softwareDeployment', 'dispatchDeviceCommand', 'agentCommandRelay']) vi.doUnmock(`../../services/${module}`);
       vi.resetModules();
       Object.assign(process.env, { DB_POOL_MAX: '2', DB_POOL_ACQUIRE_TIMEOUT_MS: '2000', DB_POOL_INTERACTIVE_RESERVE: '0', IS_HOSTED: 'true', PARTNER_TRUST_MODE: refused ? 'enforce' : 'off' });
       fresh = await import('../../db');

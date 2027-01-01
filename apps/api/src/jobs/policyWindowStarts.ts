@@ -26,10 +26,11 @@ export const MAX_ROUNDS = 4;
 /** Devices of one start transaction. */
 export const DEVICES_PER_START = 100;
 /**
- * No start and no round begins after this much of the minute. What is left is
- * due, and the oldest in the next one. Many windows can open at the same minute,
- * and each install takes about twenty statements: a tick that runs on for longer
- * would hold up the other schedules.
+ * No start and no round begins when the step has run for this long. What is left
+ * is due, and the oldest in the next minute. Many windows can open at the same
+ * minute, and each install takes about twenty statements: a step that runs on for
+ * longer would hold up the other schedules. It counts from the begin of the step,
+ * so that many due deployments of those cannot keep every device waiting.
  */
 export const LAST_BEGIN_AFTER_MS = 40_000;
 
@@ -93,10 +94,21 @@ export function endOfWait(row: Omit<FoundRow, keyof DueRow>): Omit<End, 'row'> |
 
 /** Never the message of the database: it repeats the values of the statement. */
 function report(what: string, rows: readonly DueRow[], err: unknown): void {
-  const cause = pgErrorCode(err) ?? (err instanceof Error ? err.name : typeof err);
-  console.error(`[PolicyWindowStarts] ${what} failed for ${rows.length} devices (${cause}); they are checked again in 5 minutes: `
+  const code = pgErrorCode(err);
+  const cause = code ?? (err instanceof Error ? err.name : typeof err);
+  console.error(`[PolicyWindowStarts] ${what} failed for ${rows.length} devices (${cause}): `
     + rows.slice(0, 10).map(({ id }) => id).join(', ') + (rows.length > 10 ? ', …' : ''));
-  captureException(err instanceof Error ? err : new Error(String(err)));
+  captureException(code || !(err instanceof Error) ? new Error(`Policy window starts failed (${cause})`) : err);
+}
+
+/** After an error. When even this fails the rows stay due, and the rest of the step goes on. */
+async function checkLater(what: string, rows: readonly DueRow[], err: unknown): Promise<void> {
+  report(what, rows, err);
+  try {
+    await postpone(rows);
+  } catch (again) {
+    report('Moving the next check', rows, again);
+  }
 }
 
 /** All in one transaction. When that fails, each in its own, so that one bad row does not hold the others. */
@@ -116,8 +128,7 @@ async function endRows(ends: readonly End[]): Promise<number> {
     }, 'policyWindowStarts.end');
   } catch (err) {
     if (ends.length === 1) {
-      report('The end of a wait', [ends[0]!.row], err);
-      await postpone([ends[0]!.row]);
+      await checkLater('The end of a wait', [ends[0]!.row], err);
       return 0;
     }
     let ended = 0;
@@ -126,7 +137,12 @@ async function endRows(ends: readonly End[]): Promise<number> {
   }
 }
 
-/** Gives the rows whose window is not open a new check, and returns those whose window is. */
+/**
+ * Gives the rows whose window is not open a new check, and returns those whose
+ * window is. After an error each deployment is read by itself, so that one of
+ * them does not hold up those of other organizations; what fails then is looked
+ * at again in 5 minutes.
+ */
 async function checkWindows(rows: readonly FoundRow[]): Promise<FoundRow[]> {
   if (rows.length === 0) return [];
   try {
@@ -143,19 +159,27 @@ async function checkWindows(rows: readonly FoundRow[]): Promise<FoundRow[]> {
       return rows.filter(({ id }) => findings.get(id)?.found === 'open');
     }, 'policyWindowStarts.check');
   } catch (err) {
-    report('The read of the windows', rows, err);
-    await postpone(rows);
+    const deployments = byDeployment(rows);
+    if (deployments.length > 1) {
+      const open: FoundRow[] = [];
+      for (const devices of deployments) open.push(...await checkWindows(devices));
+      return open;
+    }
+    await checkLater('The read of the windows', rows, err);
     return [];
   }
 }
 
-/** The devices of one deployment each, at most {@link DEVICES_PER_START}, in the order of their oldest row. */
-function startsOf(rows: readonly FoundRow[]): FoundRow[][] {
+/** In the order of the oldest row of each. */
+function byDeployment(rows: readonly FoundRow[]): FoundRow[][] {
   const ofDeployment = new Map<string, FoundRow[]>();
   for (const row of rows) ofDeployment.set(row.deploymentId, [...(ofDeployment.get(row.deploymentId) ?? []), row]);
-  return [...ofDeployment.values()].flatMap((all) =>
-    Array.from({ length: Math.ceil(all.length / DEVICES_PER_START) }, (_, i) => all.slice(i * DEVICES_PER_START, (i + 1) * DEVICES_PER_START)));
+  return [...ofDeployment.values()];
 }
+
+/** The devices of one deployment each, at most {@link DEVICES_PER_START}. */
+const startsOf = (rows: readonly FoundRow[]): FoundRow[][] => byDeployment(rows).flatMap((all) =>
+    Array.from({ length: Math.ceil(all.length / DEVICES_PER_START) }, (_, i) => all.slice(i * DEVICES_PER_START, (i + 1) * DEVICES_PER_START)));
 
 export interface StepReport {
   read: number;
@@ -199,8 +223,7 @@ export async function runPolicyWindowStep(
         total.started += started;
         total.ended += ended;
       } catch (err) {
-        report(`The start of deployment ${devices[0]!.deploymentId}`, devices, err);
-        await postpone(devices);
+        await checkLater(`The start of deployment ${devices[0]!.deploymentId}`, devices, err);
       }
       await options.between?.();
     }

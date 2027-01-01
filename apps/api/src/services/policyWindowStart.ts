@@ -84,6 +84,8 @@ export type WindowReason = 'none' | 'opens_too_late' | 'earlier_install_may_run'
  *   time of the check, and never a date to show;
  * - opens too late: `window_opens_at` is after `window_wait_until`. Without a
  *   `window_closes_at` it is a mark, and never a date to show.
+ * A retry keeps both, so until the next check, within a minute, they say what
+ * the last one found.
  *
  * `command` is the one that the row names, null when it is gone.
  */
@@ -209,13 +211,20 @@ async function packageOf(deployment: Deployment): Promise<{ toInstall: PackageOf
   return changed ? { changed } : { toInstall: { versionRecord, catalogItem } };
 }
 
-/** Ends every device of the deployment that waits. An install on its way goes on. What is locked elsewhere ends at its own start. */
-async function endWaitingDevices(deploymentId: string, errorMessage: string): Promise<number> {
-  const waiting = await lockInstallRowsWhere(db, and(
+/**
+ * Ends every device of the deployment that waits. An install on its way goes on.
+ * When somebody holds one of them, `due`, which the caller has locked, is left as
+ * it is: the next minute finds it due and ends the rest.
+ */
+async function endWaitingDevices(deploymentId: string, due: string, errorMessage: string): Promise<number> {
+  const waits = and(
     eq(deploymentResults.deploymentId, deploymentId),
     eq(deploymentResults.status, 'pending'),
     isNotNull(deploymentResults.windowNextCheckAt),
-  ), { skipLocked: true });
+  );
+  const locked = await lockInstallRowsWhere(db, waits, { skipLocked: true });
+  const isComplete = locked.length === await db.$count(deploymentResults, waits);
+  const waiting = isComplete ? locked : locked.filter(({ id }) => id !== due);
   await db.update(deploymentResults)
     .set({ status: 'failed', errorMessage, windowNextCheckAt: null, completedAt: sql`clock_timestamp() AT TIME ZONE 'UTC'` })
     .where(isOneOf(deploymentResults.id, waiting.map(({ id }) => id)));
@@ -346,6 +355,8 @@ async function admit(deploymentId: string, due: readonly DueRow[]): Promise<Admi
   }
 
   // A key share holds off a move, a deletion and a decommission until the commit, and no heartbeat.
+  // A change of the status alone goes on beside it; the claim of the command looks at the status again.
+  // Without the lock, the insert of the command would wait for such a path while it waits for the row.
   const present = new Set((await db.select({ id: devices.id }).from(devices)
     .where(and(
       isOneOf(devices.id, due.map(({ deviceId }) => deviceId)),
@@ -361,7 +372,7 @@ async function admit(deploymentId: string, due: readonly DueRow[]): Promise<Admi
   if (startable.length === 0) return { started: 0, ended: 0, waiting };
 
   const chosen = await packageOf(deployment);
-  if ('changed' in chosen) return { started: 0, ended: await endWaitingDevices(deploymentId, chosen.changed), waiting: 0 };
+  if ('changed' in chosen) return { started: 0, ended: await endWaitingDevices(deploymentId, startable[0]!.row.id, chosen.changed), waiting: 0 };
 
   const queued = await queueInstalls(deployment, chosen.toInstall, startable);
   const failures = queued.deviceFailures ?? [];
