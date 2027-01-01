@@ -51,6 +51,7 @@ import {
   buildClientAuthContext,
   buildClientSystemPrompt,
   checkClientRateLimits,
+  checkClientStopRateLimit,
   generateClientSessionTitle,
 } from '../../services/clientAiSessions';
 import { LlmUnavailableError } from '../../services/llm/llmConfigResolver';
@@ -83,7 +84,9 @@ import {
   sendClientMessageSchema,
   type ClientAiAuthContext,
 } from './schemas';
+import { readTurnRunning, runningClientSession, stopClientTurn } from './sessionTurn';
 import { CLIENT_AI_SSE_PING_INTERVAL_MS, toClientSseEvent } from './sse';
+import { loadToolExecutions, withToolStatus } from './toolStatus';
 import { aiProcessPin } from '../../middleware/aiProcessPin';
 
 export const clientAiSessionRoutes = new Hono();
@@ -458,6 +461,9 @@ clientAiSessionRoutes.get('/:id', async (c) => {
   const session = await loadClientSession(sessionId, auth);
   if (!session) return c.json({ error: 'Session not found' }, 404);
 
+  // Read before the messages: after `false` the messages below are complete.
+  const running = await readTurnRunning(session);
+
   // Messages were persisted in redacted form (spec §6) — return them as-is.
   const messages = await db
     .select({
@@ -475,6 +481,7 @@ clientAiSessionRoutes.get('/:id', async (c) => {
     .where(eq(aiMessages.sessionId, sessionId))
     .orderBy(asc(aiMessages.createdAt))
     .limit(500);
+  const toolExecutions = await loadToolExecutions(sessionId);
 
   return c.json({
     session: {
@@ -490,12 +497,51 @@ clientAiSessionRoutes.get('/:id', async (c) => {
       createdAt: session.createdAt,
       lastActivityAt: session.lastActivityAt,
     },
-    messages,
+    // Request and result of one tool call share `toolUseId` and `toolStatus`.
+    messages: withToolStatus(messages, toolExecutions),
+    // true / false, or null when this process cannot know (sessionTurn.ts).
+    running,
     // The org's CURRENT write-approval policy (not the one in force when the
     // session was created): a pane that resumes this session, or re-reads it
     // after a reconnect, switches Auto-apply off unless this is 'allow_auto'.
     writeApproval: policy.writeApproval,
   });
+});
+
+// ============================================
+// POST /:id/stop — the person ends the answer that is being made.
+//
+// The chat stays open for the next message. The turn ends on its own path in
+// the session manager, so the text so far is kept and the cost is booked as for
+// any other turn; its end arrives on GET /:id/events as `turn_complete`.
+// Pressed again, or with nothing running, it is no error.
+// ============================================
+
+clientAiSessionRoutes.post('/:id/stop', async (c) => {
+  const auth = c.get('clientAiAuth');
+  const sessionId = c.req.param('id')!;
+
+  const session = await loadClientSession(sessionId, auth);
+  if (!session) return c.json({ error: 'Session not found' }, 404);
+
+  const active = runningClientSession(sessionId);
+  if (!active) return c.json({ stopped: false, reason: 'not_running' });
+
+  // Only the press that ends the turn counts: a second one is never refused.
+  if (!active.userInterrupted) {
+    const rateError = await checkClientStopRateLimit(auth.clientUserId, c.get('clientAiPolicy'));
+    if (rateError) return c.json({ error: rateError }, 429);
+  }
+
+  const { outcome, closedToolRequests } = await stopClientTurn(active);
+  if (outcome === 'failed') return c.json({ error: 'stop_failed' }, 500);
+
+  auditClient(c, auth, {
+    action: 'ai.client_session.stop',
+    resourceId: sessionId,
+    details: { outcome, closedToolRequests },
+  });
+  return c.json(outcome === 'stopped' ? { stopped: true } : { stopped: false, reason: 'not_running' });
 });
 
 // ============================================
@@ -857,7 +903,7 @@ clientAiSessionRoutes.post(
     }
 
     // ── Phase 3: persist + dispatch (short context) ───────────────────────
-    const saved = await inRequestDb(async (): Promise<boolean> => {
+    const saved = await inRequestDb(async (): Promise<'dispatched' | 'stopped' | 'failed'> => {
       try {
         await db.insert(aiMessages).values({
           sessionId,
@@ -869,7 +915,7 @@ clientAiSessionRoutes.post(
         console.error('[client-ai] Failed to save user message:', err);
         activeSession.state = 'idle';
         activeSession.budgetReservationId = undefined;
-        return false;
+        return 'failed';
       }
 
       if (!session.title) {
@@ -882,8 +928,18 @@ clientAiSessionRoutes.post(
         }
       }
 
-      activeSession.inputController.pushMessage(modelContent);
-      streamingSessionManager.startTurnTimeout(activeSession);
+      // Stop was pressed while the message was being saved: there was nothing to
+      // interrupt yet, so the message is kept and never handed to the model.
+      const stoppedBeforeDispatch = activeSession.userInterrupted === true;
+      if (stoppedBeforeDispatch) {
+        activeSession.userInterrupted = false;
+        activeSession.budgetReservationId = undefined;
+        activeSession.eventBus.publish({ type: 'done', stopped: true });
+        activeSession.state = 'idle';
+      } else {
+        activeSession.inputController.pushMessage(modelContent);
+        streamingSessionManager.startTurnTimeout(activeSession);
+      }
 
       auditClient(c, auth, {
         action: 'ai.client_session.message',
@@ -894,12 +950,10 @@ clientAiSessionRoutes.post(
           redactionCount: redactions.length,
         },
       });
-      return true;
+      return stoppedBeforeDispatch ? 'stopped' : 'dispatched';
     });
-    if (!saved) {
-      await releaseTurnBudget();
-      return c.json({ error: 'Failed to save message' }, 500);
-    }
+    if (saved !== 'dispatched') await releaseTurnBudget();
+    if (saved === 'failed') return c.json({ error: 'Failed to save message' }, 500);
 
     // The turn streams over GET /:id/events — see sse.ts for the event names.
     // The org's current write approval rides along so an open pane switches
@@ -979,6 +1033,9 @@ clientAiSessionRoutes.get('/:id/events', async (c) => {
 
     try {
       for await (const event of events) {
+        // Asked for after the person pressed Stop: it is being closed on the
+        // server (sessionTurn.ts), so the pane must not offer or apply it.
+        if (event.type === 'tool_request' && activeSession.userInterrupted) continue;
         const sse = toClientSseEvent(event);
         if (sse) {
           await stream.writeSSE(sse);

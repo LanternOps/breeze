@@ -748,4 +748,29 @@ describe('#5557 — atomic budget reservation on POST /client-ai/sessions/:id/me
     );
     expect(activeSession.budgetReservationId).toBeUndefined();
   });
+
+  it('Stop pressed before the message was handed on: keeps the message, never hands it to the model, ends the turn and frees the reservation', async () => {
+    reserveAiBudgetMock.mockResolvedValueOnce({ kind: 'reserved', reservationId: 'res-stopped', reservedCostCents: 100 });
+    const values = vi.fn(async () => {
+      // The stop route answers while the message is being saved.
+      activeSession.userInterrupted = true;
+    });
+    dbInsertMock.mockImplementation(() => ({ values }));
+
+    const res = await postMessage({ content: 'hi' });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ accepted: true });
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ role: 'user', content: 'hi' }));
+    const input = activeSession.inputController as unknown as { pushMessage: ReturnType<typeof vi.fn> };
+    expect(input.pushMessage).not.toHaveBeenCalled();
+    expect(managerMock.startTurnTimeout).not.toHaveBeenCalled();
+    expect(activeSession.state).toBe('idle');
+    expect(activeSession.userInterrupted).toBe(false);
+    expect(activeSession.budgetReservationId).toBeUndefined();
+    expect((activeSession.eventBus as unknown as { publish: ReturnType<typeof vi.fn> }).publish)
+      .toHaveBeenCalledWith({ type: 'done', stopped: true });
+    expect(releaseUnusedAiBudgetReservationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: ORG_ID, reservationId: 'res-stopped' }),
+    );
+  });
 });

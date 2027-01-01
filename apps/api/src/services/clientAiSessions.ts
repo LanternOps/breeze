@@ -211,6 +211,26 @@ export async function checkClientRateLimits(
   return null;
 }
 
+/**
+ * Limit for ending an answer: as many stops a minute as the person may send
+ * messages, counted in a bucket of its own. A stop never uses up messages, and
+ * a used-up message limit never keeps a running answer from being stopped.
+ */
+export async function checkClientStopRateLimit(
+  clientUserId: string,
+  policy: ClientAiOrgPolicy,
+): Promise<string | null> {
+  const result = await rateLimiter(
+    getRedis(),
+    `clientai:stop:user:${clientUserId}`,
+    policy.perUserMessagesPerMinute,
+    60,
+  );
+  return result.allowed
+    ? null
+    : `You are stopping answers too quickly. Try again at ${result.resetAt.toISOString()}.`;
+}
+
 /** Short title from the first user message (duplicated tiny helper — same as routes/ai.ts:104-113). */
 export function generateClientSessionTitle(content: string): string {
   const cleaned = content.replace(/\s+/g, ' ').trim();
