@@ -15,22 +15,24 @@ const HINT = 'You don&#39;t need a portal account to answer. Call 555 0100 or wr
 describe.runIf(!!process.env.DATABASE_URL)('approval request mail', () => {
   it('asks only approvers with a working login of this organization to sign in', async () => {
     const f = await seedApprovalFixture();
-    const login = (email: string, over: Partial<typeof portalUsers.$inferInsert> = {}) =>
-      ({ orgId: f.orgId, email, name: 'Portal person', status: 'active', browserAccess: 'granted' as const, passwordHash: 'x', ...over });
+    type Login = Partial<typeof portalUsers.$inferInsert> & { email: string };
+    const addLogins = (rows: Login[]) => db.insert(portalUsers).values(rows.map((row) =>
+      ({ orgId: f.orgId, name: 'Portal person', status: 'active', browserAccess: 'granted' as const, passwordHash: 'x', ...row })))
+      .returning({ id: portalUsers.id, email: portalUsers.email });
     await withSystemDbAccessContext(async () => {
       await db.insert(portalBranding).values({ orgId: f.orgId, supportPhone: '555 0100', supportEmail: 'help@example.com' });
-      await db.insert(portalUsers).values([
-        login('Login@Example.com'),
-        login('invited@example.com', { status: 'invited' }),
-        login('addin@example.com', { browserAccess: 'none' }),
-        login('elsewhere@example.com', { orgId: f.otherOrgId }),
+      await addLogins([
+        { email: 'Login@Example.com' },
+        { email: 'invited@example.com', status: 'invited' },
+        { email: 'addin@example.com', browserAccess: 'none' },
+        { email: 'elsewhere@example.com', orgId: f.otherOrgId },
         // Made by inbound email before logins had a setup step: active, but no way to sign in.
-        login('nocredential@example.com', { passwordHash: null }),
+        { email: 'nocredential@example.com', passwordHash: null },
       ]);
-      const sso = await db.insert(portalUsers).values([
-        login('sso@example.com', { passwordHash: null, authMethod: 'entra' }),
-        login('ssooff@example.com', { passwordHash: null, authMethod: 'entra' }),
-      ]).returning({ id: portalUsers.id, email: portalUsers.email });
+      const sso = await addLogins([
+        { email: 'sso@example.com', passwordHash: null, authMethod: 'entra' },
+        { email: 'ssooff@example.com', passwordHash: null, authMethod: 'entra' },
+      ]);
       await db.insert(portalUserIdentities).values(sso.map(({ id, email }) => ({
         orgId: f.orgId, portalUserId: id, provider: 'google' as const, issuer: 'https://accounts.google.com', subject: id, linkedVia: 'msp' as const,
         ...(email === 'ssooff@example.com' ? { disabledAt: new Date(), disabledReason: 'msp' as const, disabledBlockers: ['msp' as const] } : {}),
