@@ -224,7 +224,7 @@ describe('BackupVerificationTab', () => {
     const factor = (extra: object) => ({ code, severity: 'medium', message: 'Server sentence 7.', ...extra });
     expect(readinessRiskText(factor({ [field]: 1 }), i18n.t)).toBe(one);
     expect(readinessRiskText(factor({ [field]: 1234 }), i18n.t)).toBe(many);
-    for (const locale of ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR']) {
+    for (const locale of ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'] as const) {
       await loadLocale(locale);
       const t = i18n.getFixedT(locale, 'backup');
       const texts = [1, 5].map((value) => readinessRiskText(factor({ [field]: value }), t));

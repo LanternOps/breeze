@@ -36,6 +36,12 @@ function mergeRows(shown: BackupHealthRow[], read: BackupHealthRow[]): BackupHea
 /** `incomplete`, sent only then: there were more rows than the server counts at once, so each number is a lower limit. */
 type CountedSummary = BackupHealthSummary & { incomplete?: boolean };
 
+/** What the page reads of an answer; an older server leaves some of it out. */
+type HealthAnswer = {
+  rows?: BackupHealthRow[]; summary?: CountedSummary; nextCursor?: string | null; stale?: boolean; unmappedDevices?: number;
+  orderedBy?: BackupHealthOrder; barFilters?: boolean;
+};
+
 const sameOrder = (a: BackupHealthOrder, b: BackupHealthOrder) => a.sort === b.sort && a.order === b.order;
 
 /** Holds the place of the counts while a list is read, so that the filters below them do not jump. */
@@ -200,7 +206,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       params.set('order', by.order);
       if (cursor) params.set('cursor', cursor);
       let read: BackupHealthRow[] = [];
-      let data;
+      let data: HealthAnswer = {};
       let restarted = false;
       let reads = 0;
       let anyStale = false;
@@ -271,7 +277,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         // What was found before the failure stays, and Retry goes on behind it.
         if (reads > 0) {
           if (!show()) return load(null, { quiet });
-          setFailed({ cursor: data.nextCursor });
+          setFailed({ cursor: data.nextCursor ?? null });
           return true;
         }
         if (cursor) shown.current.pages -= 1;
