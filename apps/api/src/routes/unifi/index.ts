@@ -27,6 +27,13 @@ import {
   writeUnifiMappingAudits,
   type UnifiMappingAuditMeta,
 } from '../../services/unifi/unifiMappingWrites';
+import { loadMappableOrgs } from '../../services/mappableOrgs';
+import { restrictSuggestionsToOrgs } from '../../services/backupProviders/customerSuggestions';
+import {
+  buildUnifiSiteSuggestions,
+  summarizeUnifiSiteSuggestions,
+  unifiSiteKey,
+} from '../../services/unifi/unifiSiteSuggestions';
 
 export const unifiRoutes = new Hono();
 
@@ -272,6 +279,29 @@ unifiRoutes.get('/hosts', partnerScopes, readPerm, async (c) => {
       }, 502);
     }
     const list = result.list;
+    // Name-match suggestions for the unmapped live sites — the same vein as the
+    // Pax8 company and backup-customer suggestions. Additive: an older web build
+    // ignores these fields. Sites already mapped are excluded, and orgs the
+    // existing mappings hold are claimed so a suggestion never double-books one.
+    const orgs = await loadMappableOrgs(db, partner.partnerId);
+    const mappedRows = await db
+      .select({
+        unifiHostId: unifiSiteMappings.unifiHostId,
+        unifiSiteId: unifiSiteMappings.unifiSiteId,
+        orgId: unifiSiteMappings.orgId,
+      })
+      .from(unifiSiteMappings)
+      .where(eq(unifiSiteMappings.integrationId, conn.id));
+    const mappedKeys = new Set(mappedRows.map((m) => unifiSiteKey(m)));
+    const claimedOrgIds = new Set(mappedRows.map((m) => m.orgId));
+    const liveRows = list.hosts
+      .flatMap((h) => h.sites.map((s) => ({ unifiHostId: h.id, unifiSiteId: s.id, unifiSiteName: s.name, unifiHostName: h.name })))
+      .filter((r) => !mappedKeys.has(unifiSiteKey(r)));
+    const suggestions = restrictSuggestionsToOrgs(
+      buildUnifiSiteSuggestions(liveRows, orgs, claimedOrgIds),
+      (orgId) => auth.canAccessOrg(orgId),
+    );
+    const summary = summarizeUnifiSiteSuggestions(liveRows, suggestions);
     return c.json({
       hosts: list.hosts,
       omitted: list.omitted,
@@ -279,6 +309,8 @@ unifiRoutes.get('/hosts', partnerScopes, readPerm, async (c) => {
         ? { id: k.id, label: k.label, ok: true }
         : { id: k.id, label: k.label, ok: false, error: clipMessage(k.error ?? 'UniFi request failed') })),
       complete: list.complete,
+      suggestions: Object.fromEntries(suggestions),
+      summary,
     });
   } catch (err) {
     // Every key failed: the first key's error, as with one key.
