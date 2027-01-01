@@ -235,7 +235,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
           if (response.status === 400 && params.has('cursor')) {
             const refused = await response.json().catch(() => null);
-            if (mine !== latest.current) return false;
+            if (mine !== latest.current || !here.current) return false;
             if (refused?.code !== BACKUP_HEALTH_CURSOR_MISMATCH) throw new Error(`${response.status}`);
             // The cursor is of another order (the server was updated meanwhile): the first page again.
             params.delete('cursor');
@@ -265,7 +265,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         if (!show()) return load(null, { quiet });
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
-        if (mine !== latest.current) return false;
+        if (mine !== latest.current || !here.current) return false;
         // Nobody asked for a quiet read: the rows stay as they were, when they are of this list.
         if (quiet && same) return true;
         // What was found before the failure stays, and Retry goes on behind it.
