@@ -46,6 +46,21 @@ function guardrailBlock(): SecurityEvent {
 
 const EXECUTIONS = [execution({ id: 'e-denied' }), execution({ id: 'e-failed', status: 'failed' })];
 
+describe('RejectionDenialLog search by tool', () => {
+  it.each(['Run Script', 'run script', 'run_script'])('finds the row that shows "Run Script" by %s', (words) => {
+    render(
+      <RejectionDenialLog
+        executions={[execution({ id: 'e1' }), execution({ id: 'e2', toolName: 'query_devices' })]}
+        securityEvents={[]}
+        loading={false}
+      />,
+    );
+    fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: words } });
+    expect(screen.getByText('Run Script')).toBeTruthy();
+    expect(screen.queryByText('Query Devices')).toBeNull();
+  });
+});
+
 describe('RejectionDenialLog error codes', () => {
   it('shows a known code as a text, an unknown one in words, and leaves a sentence alone', () => {
     render(

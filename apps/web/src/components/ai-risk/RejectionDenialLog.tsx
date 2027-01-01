@@ -119,6 +119,8 @@ export function RejectionDenialLog({
       result = result.filter(
         (e) =>
           e.tool.toLowerCase().includes(q) ||
+          // The row shows the name in words.
+          formatToolName(e.tool).toLowerCase().includes(q) ||
           e.errorMessage?.toLowerCase().includes(q) ||
           (e.errorMessage && errorText(e.errorMessage).toLowerCase().includes(q)) ||
           e.sessionId?.toLowerCase().includes(q) ||
