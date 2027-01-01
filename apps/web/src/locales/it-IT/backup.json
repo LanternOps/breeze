@@ -1791,6 +1791,7 @@
     "moveGroupDown": "Sposta gruppo giu",
     "removeGroup": "Rimuovi gruppo",
     "groupName": "Nome gruppo",
+    "unnamedGroup": "Gruppo di ripristino {{number}}",
     "coreServices": "Servizi core",
     "estimatedDuration": "Durata stimata",
     "dependency": "Dipendenza",

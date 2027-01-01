@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import TicketStatusesTab, { moveWithinGroup, type StatusRow } from './TicketStatusesTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -555,5 +556,33 @@ describe('moveWithinGroup', () => {
   it('returns null at the end of the group and for an unknown id', () => {
     expect(moveWithinGroup(statuses, 's-new', 1)).toBeNull();
     expect(moveWithinGroup(statuses, 'nonexistent', 1)).toBeNull();
+  });
+});
+
+describe('TicketStatusesTab: a change that broke on this side, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in that language', async () => {
+    mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, STATUS_CUSTOM_OPEN]);
+    render(<TicketStatusesTab />);
+    invalidateTicketConfig.mockImplementation(() => { throw new TypeError('broken'); });
+    const said = (key: string) => {
+      const message = i18n.t(/* i18n-dynamic */ `settings:ticketStatusesTab.${key}`);
+      return waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message }));
+    };
+    try {
+      const row = await screen.findByTestId('status-row-s-custom');
+      fireEvent.click(within(row).getByTestId('status-toggle-s-custom'));
+      await said('updateFailedRetry');
+      fireEvent.click(within(row).getByTestId('status-up-s-custom'));
+      await said('reorderFailedRetry');
+      expect(showToast.mock.calls.map(([toast]) => (toast as { message: string }).message).filter((message) => /Retry/.test(message))).toEqual([]);
+    } finally {
+      invalidateTicketConfig.mockReset();
+    }
   });
 });

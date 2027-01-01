@@ -12,6 +12,7 @@ import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { useStableT } from "@/lib/i18n/useStableT";
 import "../../lib/i18n";
 import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
@@ -94,6 +95,7 @@ export default function DeviceIpHistoryTab({
   deviceId,
 }: DeviceIpHistoryTabProps) {
   const { t } = useTranslation("devices");
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [entries, setEntries] = useState<DeviceIpHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -124,11 +126,11 @@ export default function DeviceIpHistoryTab({
       );
       if (!response.ok) {
         if (response.status === 404) {
-          setError("IP history tracking is not available for this device");
+          setError(stableT("deviceIpHistoryTab.historyNotAvailable"));
         } else if (response.status === 403) {
-          setError("You do not have permission to view IP history");
+          setError(stableT("deviceIpHistoryTab.noPermission"));
         } else {
-          setError(`Failed to load IP history (HTTP ${response.status})`);
+          setError(stableT("deviceIpHistoryTab.failedWithStatus", { status: response.status }));
         }
         return;
       }
@@ -146,12 +148,12 @@ export default function DeviceIpHistoryTab({
       setError(
         err instanceof Error
           ? err.message
-          : t("deviceIpHistoryTab.failedToFetchIpHistory"),
+          : stableT("deviceIpHistoryTab.failedToFetchIpHistory"),
       );
     } finally {
       setLoading(false);
     }
-  }, [activeOnly, deviceId]);
+  }, [activeOnly, deviceId, stableT]);
 
   useEffect(() => {
     fetchIpHistory();

@@ -1041,6 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Cihaz yalıtılamadı",
     "failedToRemoveIsolation": "Yalıtım kaldırılamadı",
+    "failedToCreateIncident": "Olay oluşturulamadı",
     "endpointProtectionEdr": "Uç Nokta Koruması (EDR)",
     "isolateDevice": "Cihazı izole edin",
     "removeIsolation": "İzolasyonu kaldır",
@@ -1983,6 +1984,9 @@
     "true": "doğru",
     "false": "yanlış",
     "failedToFetchIpHistory": "IP geçmişi getirilemedi",
+    "historyNotAvailable": "IP geçmişi bu cihaz için kullanılamıyor",
+    "noPermission": "IP geçmişini görüntüleme izniniz yok",
+    "failedWithStatus": "IP geçmişi yüklenemedi (HTTP {{status}})",
     "loadingIpHistory": "IP geçmişi yükleniyor...",
     "retry": "Tekrar dene",
     "ipAssignmentHistory": "IP Ödev Geçmişi",
@@ -2848,6 +2852,7 @@
     "confirmUninstallTitle": "{{name}} kaldırılsın mı?",
     "empty": "Yazılım envanteri bildirilmedi.",
     "emptyFiltered": "Filtrelerinizle eşleşen hiçbir yazılım yok.",
+    "failedToFetch": "Yazılım envanteri yüklenemedi",
     "filters": {
       "allPublishers": "Tüm Yayıncılar ({{count}})",
       "apple": "Apple",

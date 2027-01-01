@@ -1041,6 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Impossibile isolare il dispositivo",
     "failedToRemoveIsolation": "Impossibile rimuovere l'isolamento",
+    "failedToCreateIncident": "Impossibile creare l’incidente",
     "endpointProtectionEdr": "Protezione endpoint (EDR)",
     "isolateDevice": "Isola dispositivo",
     "removeIsolation": "Rimuovi isolamento",
@@ -1983,6 +1984,9 @@
     "true": "true",
     "false": "false",
     "failedToFetchIpHistory": "Impossibile recuperare la cronologia IP",
+    "historyNotAvailable": "La cronologia IP non è disponibile per questo dispositivo",
+    "noPermission": "Non hai l’autorizzazione per visualizzare la cronologia IP",
+    "failedWithStatus": "Impossibile caricare la cronologia IP (HTTP {{status}})",
     "loadingIpHistory": "Caricamento cronologia IP...",
     "retry": "Riprova",
     "ipAssignmentHistory": "Cronologia assegnazioni IP",
@@ -2848,6 +2852,7 @@
     "confirmUninstallTitle": "Disinstallare {{name}}?",
     "empty": "Nessun inventario software segnalato.",
     "emptyFiltered": "Nessun software corrisponde ai tuoi filtri.",
+    "failedToFetch": "Impossibile caricare l’inventario software",
     "filters": {
       "allPublishers": "Tutti gli editori ({{count}})",
       "apple": "Apple",

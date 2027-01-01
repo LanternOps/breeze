@@ -6313,6 +6313,7 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Setzen Sie die Produkttour zurück, um die Willkommens-Komplettlösung erneut anzuzeigen.",
     "restartTour": "Tour neu starten",
+    "tourReset": "Tour zurückgesetzt. Sie erscheint beim nächsten Laden einer Seite.",
     "failedToLoadProfileData": "Profildaten konnten nicht geladen werden",
     "profileUpdatedSuccessfully": "Profil erfolgreich aktualisiert",
     "avatarSavedButNameUpdateFailed": "Bildänderung gespeichert, aber dein Name konnte nicht aktualisiert werden: {{error}}",
@@ -6801,6 +6802,7 @@
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Kosten in {{currency}} — Marge nicht verfügbar",
+    "marginSummary": "Marge {{margin}} · Aufschlag {{markup}} · Gewinn {{profit}}",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX-Einstellungen konnten nicht geladen werden.",
     "tDSYNNEXSettingsSaved": "TD SYNNEX Einstellungen gespeichert",
     "tDSYNNEXConnectionTestSucceeded": "TD SYNNEX Verbindungstest erfolgreich",

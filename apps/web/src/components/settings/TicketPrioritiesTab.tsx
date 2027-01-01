@@ -141,7 +141,7 @@ export default function TicketPrioritiesTab() {
       invalidateTicketConfig();
       void load();
     } catch (err) {
-      handleActionError(err, "Couldn't save priorities and SLAs. Retry.");
+      handleActionError(err, t('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'));
     }
     setSaving(false);
   }, [draft, load]);

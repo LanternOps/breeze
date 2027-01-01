@@ -1041,6 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Impossible d’isoler le dispositif",
     "failedToRemoveIsolation": "Impossible de retirer l’isolation",
+    "failedToCreateIncident": "Impossible de créer l’incident",
     "endpointProtectionEdr": "Protection des terminaux (EDR)",
     "isolateDevice": "Dispositif d’isolement",
     "removeIsolation": "Lever l’isolement",
@@ -1983,6 +1984,9 @@
     "true": "Vrai",
     "false": "faux",
     "failedToFetchIpHistory": "Impossible de récupérer l’historique IP",
+    "historyNotAvailable": "L’historique IP n’est pas disponible pour cet appareil",
+    "noPermission": "Vous n’avez pas l’autorisation de consulter l’historique IP",
+    "failedWithStatus": "Impossible de charger l’historique IP (HTTP {{status}})",
     "loadingIpHistory": "Chargement IP historique...",
     "retry": "Réessayer",
     "ipAssignmentHistory": "IP Historique des devoirs",
@@ -2848,6 +2852,7 @@
     "confirmUninstallTitle": "Désinstaller {{name}} ?",
     "empty": "Aucun inventaire logiciel signalé.",
     "emptyFiltered": "Aucun logiciel ne correspond à vos filtres.",
+    "failedToFetch": "Impossible de charger l’inventaire logiciel",
     "filters": {
       "allPublishers": "Tous les éditeurs ({{count}})",
       "apple": "Apple",

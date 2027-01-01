@@ -151,7 +151,7 @@ export default function TicketStatusesTab() {
       invalidateTicketConfig();
       void load();
     } catch (err) {
-      handleActionError(err, 'Status creation failed. Retry.');
+      handleActionError(err, t('ticketStatusesTab.statusCreationFailedRetry'));
     } finally {
       setAdding(false);
     }
@@ -174,7 +174,7 @@ export default function TicketStatusesTab() {
       invalidateTicketConfig();
       void load();
     } catch (err) {
-      handleActionError(err, 'Update failed. Retry.');
+      handleActionError(err, t('ticketStatusesTab.updateFailedRetry'));
     }
   }, [draft, load]);
 
@@ -196,7 +196,7 @@ export default function TicketStatusesTab() {
       invalidateTicketConfig();
       void load();
     } catch (err) {
-      handleActionError(err, 'Update failed. Retry.');
+      handleActionError(err, t('ticketStatusesTab.updateFailedRetry'));
     }
   }, [load]);
 
@@ -220,7 +220,7 @@ export default function TicketStatusesTab() {
       invalidateTicketConfig();
     } catch (err) {
       void load();
-      handleActionError(err, 'Reorder failed. Retry.');
+      handleActionError(err, t('ticketStatusesTab.reorderFailedRetry'));
     }
   }, [statuses, load]);
 

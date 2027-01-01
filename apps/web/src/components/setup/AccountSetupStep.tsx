@@ -154,7 +154,7 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
         </p>
         {showTrustNotice && (
           <p className="mt-2 text-sm text-muted-foreground">
-            Remote control and script execution unlock after your first card payment settles (about 24 hours) or once we have reviewed your account.
+            {t('setup.account.trustNotice')}
           </p>
         )}
       </div>

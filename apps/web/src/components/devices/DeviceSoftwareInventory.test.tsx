@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -651,5 +651,19 @@ describe('DeviceSoftwareInventory choices in the address', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Version: 1.0');
     expect(dialog).toHaveTextContent('The device is offline.');
+  });
+});
+
+describe('DeviceSoftwareInventory: a list that cannot be read, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in that language', async () => {
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({}, false));
+    render(<DeviceSoftwareInventory deviceId={deviceId} />);
+    expect(await screen.findByText('Das Softwareinventar konnte nicht geladen werden')).toBeInTheDocument();
   });
 });

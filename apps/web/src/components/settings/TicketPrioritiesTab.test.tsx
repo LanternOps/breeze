@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import TicketPrioritiesTab from './TicketPrioritiesTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -364,5 +365,25 @@ describe('TicketPrioritiesTab: leaving the page', () => {
     expect(asksBeforeLeaving()).toBe(true);
     fireEvent.change(label, { target: { value: 'Critical' } });
     expect(asksBeforeLeaving()).toBe(false);
+  });
+});
+
+describe('TicketPrioritiesTab: a save that broke on this side, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in that language', async () => {
+    mockGetPriorities(FETCHED_PRIORITIES);
+    render(<TicketPrioritiesTab />);
+    const label = await screen.findByTestId('priority-label-urgent');
+    fireEvent.change(label, { target: { value: 'Sofort' } });
+    invalidateTicketConfig.mockImplementationOnce(() => { throw new TypeError('broken'); });
+    fireEvent.click(screen.getByTestId('priorities-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'error', message: 'Prioritäten und SLAs konnten nicht gespeichert werden. Wiederholen.',
+    }));
   });
 });

@@ -209,13 +209,9 @@ export function capabilitySummary(config?: BackupConfig | null): string {
   );
 }
 
-const PROVIDER_LABELS: Record<string, string> = {
-  s3: "Amazon S3",
-  local: "Local disk",
-};
-
 export function providerLabel(provider: string): string {
-  return PROVIDER_LABELS[provider] ?? provider;
+  if (provider === "local") return i18n.t("backup:deviceVaultStatus.types.local");
+  return provider === "s3" ? "Amazon S3" : provider;
 }
 
 function objectLockText(config: BackupConfig): string {

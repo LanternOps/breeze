@@ -1363,6 +1363,7 @@ function SecretInput(props: {
   onToggle: () => void;
   placeholder: string;
 }) {
+  const { t } = useTranslation("integrations");
   return (
     <div>
       <label className="mb-1 block text-sm font-medium">
@@ -1384,7 +1385,9 @@ function SecretInput(props: {
         <button
           type="button"
           aria-label={
-            props.visible ? `Hide ${props.label}` : `Show ${props.label}`
+            props.visible
+              ? t("huntressIntegration.hideSecret", { label: props.label })
+              : t("huntressIntegration.showSecret", { label: props.label })
           }
           onClick={props.onToggle}
           className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"

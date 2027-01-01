@@ -1041,6 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Failed to isolate device",
     "failedToRemoveIsolation": "Failed to remove isolation",
+    "failedToCreateIncident": "Failed to create incident",
     "endpointProtectionEdr": "Endpoint Protection (EDR)",
     "isolateDevice": "Isolate device",
     "removeIsolation": "Remove isolation",
@@ -1983,6 +1984,9 @@
     "true": "true",
     "false": "false",
     "failedToFetchIpHistory": "Failed to fetch IP history",
+    "historyNotAvailable": "IP history tracking is not available for this device",
+    "noPermission": "You do not have permission to view IP history",
+    "failedWithStatus": "Failed to load IP history (HTTP {{status}})",
     "loadingIpHistory": "Loading IP history...",
     "retry": "Retry",
     "ipAssignmentHistory": "IP Assignment History",
@@ -2848,6 +2852,7 @@
     "confirmUninstallTitle": "Uninstall {{name}}?",
     "empty": "No software inventory reported.",
     "emptyFiltered": "No software matches your filters.",
+    "failedToFetch": "Failed to fetch software inventory",
     "filters": {
       "allPublishers": "All Publishers ({{count}})",
       "apple": "Apple",

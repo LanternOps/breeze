@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { useEffect, useState } from 'react';
 import type { TopologyInterfaceHistoryResponse } from '@breeze/shared';
 import { interfaceHistoryParams, topologyApi, type InterfaceHistoryParams } from './topologyApi';
@@ -19,7 +20,7 @@ export function useTopologyInterfaceHistory(scope: { siteId: string }, interface
     setLoading(true);
     topologyApi.interfaceHistory(scope.siteId, interfaceId, query, controller.signal)
       .then((next) => { if (!controller.signal.aborted) setHistory(next); })
-      .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load interface history'); })
+      .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : i18n.t('topology:interfaceHistoryFailed')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [key]);

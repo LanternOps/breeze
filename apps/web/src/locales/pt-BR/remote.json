@@ -539,6 +539,7 @@
       "loadDevices": "Falha ao carregar os dispositivos"
     },
     "lastSeen": "Visto pela última vez",
+    "loadMore": "Carregar mais",
     "modes": {
       "files": {
         "action": "Abrir arquivos",

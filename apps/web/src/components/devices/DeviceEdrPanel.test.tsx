@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
@@ -9,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
+import { showToast } from '../shared/Toast';
 import DeviceEdrPanel from './DeviceEdrPanel';
 
 function ok(body: unknown) {
@@ -305,5 +307,24 @@ describe('DeviceEdrPanel security agent coverage', () => {
     resolveOld(ok({ summary: [], data: [coverageRow], pagination: { limit: 50, offset: 0, total: 1 } }));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('device-security-agent-coverage')).toBeNull();
+  });
+});
+
+describe('DeviceEdrPanel: an incident that could not be created, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in that language when the server gives no reason', async () => {
+    routeFetch({ s1: [{ id: 't1', threatName: 'Emotet', severity: 'high', status: 'active', filePath: 'C:/x.exe', detectedAt: '2026-06-20T00:00:00Z' }] });
+    const reads = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (init?.method === 'POST'
+      ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as Response)
+      : reads(url, init)));
+    render(<DeviceEdrPanel deviceId="dev-1" orgId="org-1" />);
+    fireEvent.click(await screen.findByTestId('edr-s1-promote-t1'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Der Vorfall konnte nicht erstellt werden' })));
   });
 });

@@ -539,6 +539,7 @@
       "loadDevices": "Impossible de charger les appareils"
     },
     "lastSeen": "Dernière apparition",
+    "loadMore": "Charger plus",
     "modes": {
       "files": {
         "action": "Fichiers ouverts",

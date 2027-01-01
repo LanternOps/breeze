@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
 import DeviceIpHistoryTab from './DeviceIpHistoryTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -45,5 +46,23 @@ describe('DeviceIpHistoryTab pagination (#14188)', () => {
 
     expect(await screen.findByRole('button', { name: 'Previous page' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next page' })).toBeTruthy();
+  });
+});
+
+describe('DeviceIpHistoryTab: a history that cannot be shown, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it.each([
+    [404, 'Der IP-Verlauf ist für dieses Gerät nicht verfügbar'],
+    [403, 'Sie haben keine Berechtigung, den IP-Verlauf anzuzeigen'],
+    [500, 'Der IP-Verlauf konnte nicht geladen werden (HTTP 500)'],
+  ])('says why after HTTP %i', async (status, text) => {
+    fetchMock.mockResolvedValue({ ok: false, status, json: async () => ({}) } as unknown as Response);
+    render(<DeviceIpHistoryTab deviceId="device-1" />);
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 });

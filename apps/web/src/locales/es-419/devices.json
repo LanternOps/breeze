@@ -1041,6 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "No se pudo aislar el dispositivo",
     "failedToRemoveIsolation": "No se pudo eliminar el aislamiento",
+    "failedToCreateIncident": "No se pudo crear el incidente",
     "endpointProtectionEdr": "Protección de terminales (EDR)",
     "isolateDevice": "Dispositivo de aislamiento",
     "removeIsolation": "Quitar aislamiento",
@@ -1983,6 +1984,9 @@
     "true": "true",
     "false": "false",
     "failedToFetchIpHistory": "No se pudo recuperar el historial de IP",
+    "historyNotAvailable": "El historial de IP no está disponible para este dispositivo",
+    "noPermission": "No tiene permiso para ver el historial de IP",
+    "failedWithStatus": "No se pudo cargar el historial de IP (HTTP {{status}})",
     "loadingIpHistory": "Cargando historial de IP...",
     "retry": "Reintentar",
     "ipAssignmentHistory": "IP Historial de tareas",
@@ -2848,6 +2852,7 @@
     "confirmUninstallTitle": "¿Desinstalar {{name}}?",
     "empty": "No se informó ningún inventario de software.",
     "emptyFiltered": "Ningún software coincide con sus filtros.",
+    "failedToFetch": "No se pudo cargar el inventario de software",
     "filters": {
       "allPublishers": "Todos los editores ({{count}})",
       "apple": "Apple",

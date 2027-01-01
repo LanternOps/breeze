@@ -1041,6 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Das Gerät konnte nicht isoliert werden",
     "failedToRemoveIsolation": "Die Isolierung konnte nicht entfernt werden",
+    "failedToCreateIncident": "Der Vorfall konnte nicht erstellt werden",
     "endpointProtectionEdr": "Endpunktschutz (EDR)",
     "isolateDevice": "Gerät isolieren",
     "removeIsolation": "Isolation entfernen",
@@ -1983,6 +1984,9 @@
     "true": "wahr",
     "false": "falsch",
     "failedToFetchIpHistory": "Der IP-Verlauf konnte nicht abgerufen werden",
+    "historyNotAvailable": "Der IP-Verlauf ist für dieses Gerät nicht verfügbar",
+    "noPermission": "Sie haben keine Berechtigung, den IP-Verlauf anzuzeigen",
+    "failedWithStatus": "Der IP-Verlauf konnte nicht geladen werden (HTTP {{status}})",
     "loadingIpHistory": "IP-Verlauf wird geladen...",
     "retry": "Versuchen Sie es noch einmal",
     "ipAssignmentHistory": "IP-Zuweisungsverlauf",
@@ -2848,6 +2852,7 @@
     "confirmUninstallTitle": "{{name}} deinstallieren?",
     "empty": "Kein Softwarebestand gemeldet.",
     "emptyFiltered": "Keine Software passt zu Ihren Filtern.",
+    "failedToFetch": "Das Softwareinventar konnte nicht geladen werden",
     "filters": {
       "allPublishers": "Alle Hersteller ({{count}})",
       "apple": "Apple",

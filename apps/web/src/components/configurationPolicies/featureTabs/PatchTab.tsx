@@ -479,7 +479,9 @@ export default function PatchTab({
         throw new Error(
           extractApiError(
             body,
-            editing ? "Failed to update ring" : "Failed to create update ring",
+            editing
+              ? i18n.t("policies:configurationPolicies.featureTabs.patchTab.failedToUpdateRing")
+              : i18n.t("policies:configurationPolicies.featureTabs.patchTab.failedToCreateRing"),
           ),
         );
       }
@@ -500,7 +502,7 @@ export default function PatchTab({
       setRingEditorOpen(false);
     } catch (err) {
       setRingEditorError(
-        err instanceof Error ? err.message : "Failed to save ring",
+        err instanceof Error ? err.message : i18n.t("policies:configurationPolicies.featureTabs.patchTab.failedToSaveRing"),
       );
     } finally {
       setRingSubmitting(false);
