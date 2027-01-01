@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Kontolöschanträge",
       "description": "Benutzer in Ihrem Mandanten, die die Löschung ihres Breeze-Kontos beantragt haben. Genehmigen Sie Anträge, um sie zur Verarbeitung einzureihen, oder lehnen Sie sie mit einer Begründung ab.",
+      "object": "Kontolöschanträge",
       "filterLabel": "Nach Status filtern",
       "refresh": "Aktualisieren",
-      "retry": "Erneut versuchen",
-      "errors": {
-        "network": "Netzwerkfehler",
-        "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
-      },
       "status": {
         "pending": "Ausstehend",
         "processing": "In Verarbeitung",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Benutzer",
+        "organization": "Organisation",
         "requested": "Beantragt",
         "processBy": "Zu verarbeiten bis",
         "reason": "Begründung",
-        "status": "Status",
-        "action": "Aktion"
+        "status": "Status"
       },
+      "sortNotHere": "Die neuesten Anträge stehen zuerst. Sie können nicht sortiert werden.",
       "noReasonGiven": "Keine Begründung angegeben",
       "review": "Prüfen",
-      "pagination": {
-        "showing": "{{from}}–{{to}} von {{total}} werden angezeigt",
-        "previous": "Zurück",
-        "next": "Weiter"
-      }
+      "reviewOf": "Prüfen: Antrag von {{name}}",
+      "reviewOne": "Prüfen: Antrag"
     },
     "orgConnectedAppsPage": {
       "title": "Verbundene Apps (organisationsweit)",

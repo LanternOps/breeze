@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AccountDeletionRequestDetail from './AccountDeletionRequestDetail';
+import AccountDeletionRequestsList from './AccountDeletionRequestsList';
 import AiKillSwitch from './AiKillSwitch';
 import LlmProviderCatalog from './LlmProviderCatalog';
 import OrgConnectedAppsPage from './OrgConnectedAppsPage';
@@ -13,6 +14,7 @@ import UserDevicesPage from './UserDevicesPage';
 
 const PAGES: Array<[string, ReactElement]> = [
   ['the deletion request', <AccountDeletionRequestDetail requestId="r1" />],
+  ['the deletion requests', <AccountDeletionRequestsList />],
   ['the AI kill switch', <AiKillSwitch />],
   ['the provider catalog', <LlmProviderCatalog />],
   ['the connected apps', <OrgConnectedAppsPage />],

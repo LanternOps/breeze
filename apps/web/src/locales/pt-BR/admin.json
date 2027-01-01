@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Solicitações de exclusão de conta",
       "description": "Usuários no seu tenant que pediram para excluir a conta Breeze. Aprove para colocá-los na fila de processamento ou rejeite com uma observação explicando o motivo.",
+      "object": "solicitações de exclusão de conta",
       "filterLabel": "Filtrar por status",
       "refresh": "Atualizar",
-      "retry": "Tentar novamente",
-      "errors": {
-        "network": "Erro de rede",
-        "requestFailed": "A solicitação falhou ({{status}})"
-      },
       "status": {
         "pending": "Pendente",
         "processing": "Em processamento",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Usuário",
+        "organization": "Organização",
         "requested": "Solicitada",
         "processBy": "Processar até",
         "reason": "Motivo",
-        "status": "Status",
-        "action": "Ação"
+        "status": "Status"
       },
+      "sortNotHere": "As solicitações mais recentes aparecem primeiro e não podem ser ordenadas.",
       "noReasonGiven": "Nenhum motivo informado",
       "review": "Revisar",
-      "pagination": {
-        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
-        "previous": "Anterior",
-        "next": "Próximo"
-      }
+      "reviewOf": "Revisar a solicitação de {{name}}",
+      "reviewOne": "Revisar a solicitação"
     },
     "orgConnectedAppsPage": {
       "title": "Apps conectados (organização inteira)",

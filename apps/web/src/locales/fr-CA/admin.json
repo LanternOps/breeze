@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Demandes de suppression de compte",
       "description": "Utilisateurs dans votre locataire qui ont demandé à supprimer leur compte Breeze. Approuver pour les mettre en file d’attente pour traitement, ou refuser avec une note expliquant pourquoi.",
+      "object": "demandes de suppression de compte",
       "filterLabel": "Filtrer par statut",
       "refresh": "Actualiser",
-      "retry": "Réessayer",
-      "errors": {
-        "network": "Erreur réseau",
-        "requestFailed": "Demande échouée ({{status}})"
-      },
       "status": {
         "pending": "En attente",
         "processing": "Traitement",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Utilisateur",
+        "organization": "Organisation",
         "requested": "Demandé",
         "processBy": "À traiter avant le",
         "reason": "Raison",
-        "status": "Statut",
-        "action": "Action"
+        "status": "Statut"
       },
+      "sortNotHere": "Les demandes les plus récentes sont en premier et ne peuvent pas être triées.",
       "noReasonGiven": "Aucune raison donnée",
-      "review": "Critique",
-      "pagination": {
-        "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
-        "previous": "Précédent",
-        "next": "Suivant"
-      }
+      "review": "Examiner",
+      "reviewOf": "Examiner la demande de {{name}}",
+      "reviewOne": "Examiner la demande"
     },
     "orgConnectedAppsPage": {
       "title": "Applications connectées (à l’échelle de l’organisation)",

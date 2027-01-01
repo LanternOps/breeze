@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Hesap silme talepleri",
       "description": "Kiracınızda Breeze hesaplarını silmek isteyen kullanıcılar. Bunları işlenmek üzere sıraya koymayı onaylayın veya nedenini açıklayan bir notla reddedin.",
+      "object": "hesap silme talepleri",
       "filterLabel": "Duruma göre filtrele",
       "refresh": "Yenile",
-      "retry": "Tekrar deneyin",
-      "errors": {
-        "network": "Ağ hatası",
-        "requestFailed": "İstek başarısız oldu ({{status}})"
-      },
       "status": {
         "pending": "Beklemede",
         "processing": "İşleniyor",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Kullanıcı",
+        "organization": "Organizasyon",
         "requested": "İstendi",
-        "processBy": "İşlemi gerçekleştiren",
+        "processBy": "Son işlem tarihi",
         "reason": "Sebep",
-        "status": "Durum",
-        "action": "Eylem"
+        "status": "Durum"
       },
+      "sortNotHere": "En yeni talepler en üsttedir ve sıralanamaz.",
       "noReasonGiven": "Sebep belirtilmedi",
       "review": "İncele",
-      "pagination": {
-        "showing": "{{from}}–{{to}} / {{total}} gösteriliyor",
-        "previous": "Önceki",
-        "next": "Sonraki"
-      }
+      "reviewOf": "İncele: {{name}} kişisinin talebi",
+      "reviewOne": "İncele: talep"
     },
     "orgConnectedAppsPage": {
       "title": "Bağlantılı uygulamalar (kurum çapında)",
@@ -1220,7 +1214,7 @@
       "office_addin_binding": "Office eklenti bağlaması",
       "office_addin_session": "Office eklenti oturumu",
       "org_document": "Kuruluş belgesi",
-      "organization": "Kuruluş",
+      "organization": "Organizasyon",
       "organization_external_link": "Kuruluş harici bağlantısı",
       "pam_org_config": "PAM kuruluş ayarları",
       "pam_rule": "PAM kuralı",

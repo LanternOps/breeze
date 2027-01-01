@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Account deletion requests",
       "description": "Users in your tenant who've asked to delete their Breeze account. Approve to queue them for processing, or reject with a note explaining why.",
+      "object": "account deletion requests",
       "filterLabel": "Filter by status",
       "refresh": "Refresh",
-      "retry": "Try again",
-      "errors": {
-        "network": "Network error",
-        "requestFailed": "Request failed ({{status}})"
-      },
       "status": {
         "pending": "Pending",
         "processing": "Processing",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "User",
+        "organization": "Organization",
         "requested": "Requested",
         "processBy": "Process by",
         "reason": "Reason",
-        "status": "Status",
-        "action": "Action"
+        "status": "Status"
       },
+      "sortNotHere": "The requests come newest first and cannot be sorted.",
       "noReasonGiven": "No reason given",
       "review": "Review",
-      "pagination": {
-        "showing": "Showing {{from}}–{{to}} of {{total}}",
-        "previous": "Previous",
-        "next": "Next"
-      }
+      "reviewOf": "Review the request of {{name}}",
+      "reviewOne": "Review the request"
     },
     "orgConnectedAppsPage": {
       "title": "Connected apps (org-wide)",

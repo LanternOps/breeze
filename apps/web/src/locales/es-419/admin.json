@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Solicitudes de eliminación de cuenta",
       "description": "Usuarios de su inquilino que solicitaron eliminar su cuenta Breeze. Apruebe ponerlos en cola para su procesamiento o rechace con una nota explicando el motivo.",
+      "object": "solicitudes de eliminación de cuenta",
       "filterLabel": "Filtrar por estado",
       "refresh": "Actualizar",
-      "retry": "Intentar otra vez",
-      "errors": {
-        "network": "error de red",
-        "requestFailed": "Solicitud fallida ({{status}})"
-      },
       "status": {
         "pending": "Pendiente",
         "processing": "Procesando",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Usuario",
+        "organization": "Organización",
         "requested": "Solicitado",
-        "processBy": "Procesar por",
+        "processBy": "Procesar antes del",
         "reason": "Razón",
-        "status": "Estado",
-        "action": "Acción"
+        "status": "Estado"
       },
+      "sortNotHere": "Las solicitudes más recientes aparecen primero y no se pueden ordenar.",
       "noReasonGiven": "No se da ninguna razón",
       "review": "Revisar",
-      "pagination": {
-        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
-        "previous": "Anterior",
-        "next": "Siguiente"
-      }
+      "reviewOf": "Revisar la solicitud de {{name}}",
+      "reviewOne": "Revisar la solicitud"
     },
     "orgConnectedAppsPage": {
       "title": "Aplicaciones conectadas (en toda la organización)",

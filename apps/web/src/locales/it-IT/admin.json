@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Richieste di eliminazione account",
       "description": "Utenti nel tuo tenant che hanno chiesto di eliminare il proprio account Breeze. Approva per accodarli all'elaborazione oppure rifiuta con una nota che spiega il motivo.",
+      "object": "richieste di eliminazione account",
       "filterLabel": "Filtra per stato",
       "refresh": "Aggiorna",
-      "retry": "Riprova",
-      "errors": {
-        "network": "Errore di rete",
-        "requestFailed": "Richiesta non riuscita ({{status}})"
-      },
       "status": {
         "pending": "In sospeso",
         "processing": "In elaborazione",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Utente",
+        "organization": "Organizzazione",
         "requested": "Richiesta",
         "processBy": "Da elaborare entro",
         "reason": "Motivo",
-        "status": "Stato",
-        "action": "Azione"
+        "status": "Stato"
       },
+      "sortNotHere": "Le richieste più recenti sono in cima e non si possono ordinare.",
       "noReasonGiven": "Nessun motivo indicato",
       "review": "Esamina",
-      "pagination": {
-        "showing": "Visualizzazione {{from}}-{{to}} di {{total}}",
-        "previous": "Precedente",
-        "next": "Avanti"
-      }
+      "reviewOf": "Esamina la richiesta di {{name}}",
+      "reviewOne": "Esamina la richiesta"
     },
     "orgConnectedAppsPage": {
       "title": "App connesse (a livello organizzazione)",
