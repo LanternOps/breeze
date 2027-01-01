@@ -884,6 +884,10 @@
         "complaints": "Plaintes"
       },
       "sortNotHere": "Les chiffres d’un partenaire ne peuvent pas être triés. Triez par partenaire, domaine ou statut.",
+      "olderServer": {
+        "note": "Le serveur est plus ancien que cette page. Il liste au plus les {{limit}} domaines les plus récents, sans recherche ni tri possibles.",
+        "noSort": "Le serveur est plus ancien que cette page et ne peut pas trier les domaines."
+      },
       "suspended": "{{domain}} a été suspendu",
       "unsuspended": "La suspension de {{domain}} a été levée",
       "forceReleased": "{{domain}} a été libéré de force",

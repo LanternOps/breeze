@@ -884,6 +884,10 @@
         "complaints": "Reclamações"
       },
       "sortNotHere": "Os números de um parceiro não podem ser ordenados. Ordene por parceiro, domínio ou status.",
+      "olderServer": {
+        "note": "O servidor é mais antigo que esta página. Ele lista no máximo os {{limit}} domínios mais recentes, que não podem ser pesquisados nem ordenados.",
+        "noSort": "O servidor é mais antigo que esta página e não pode ordenar os domínios."
+      },
       "suspended": "{{domain}} foi suspenso",
       "unsuspended": "A suspensão de {{domain}} foi removida",
       "forceReleased": "{{domain}} foi liberado à força",

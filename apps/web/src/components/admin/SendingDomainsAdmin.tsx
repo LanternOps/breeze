@@ -63,7 +63,6 @@ const SORTS = ['partner', 'domain', 'status'];
 const DEFAULT_COLUMNS = ['partner', 'domain', 'status', 'messages', 'bounceRate', 'complaints'];
 const TEST_ID = 'sending-domains-admin';
 const getRowId = (row: AdminSendingDomain) => row.id;
-const sortAllowed = (key: string) => SORTS.includes(key);
 
 const errorTextOf = (t: T, action: AdminAction, domain: string) => ({
   suspend: t('admin.sendingDomainsAdmin.errors.suspend', { domain }),
@@ -76,29 +75,52 @@ interface DomainsQuery { limit: number; offset: number; search: string; sort: Li
 const toServerQuery = ({ page, pageSize, search, sort }: ListQueryState): DomainsQuery =>
   ({ limit: pageSize, offset: (page - 1) * pageSize, search: search.trim(), sort });
 
-const loadDomains = ({ limit, offset, search, sort }: DomainsQuery, signal: AbortSignal) => readOffsetPage<AdminSendingDomain>(async (from) => {
-  const query = new URLSearchParams({ limit: String(limit), offset: String(from) });
-  if (search) query.set('search', search);
-  if (sort) {
-    query.set('sort', sort.key);
-    query.set('order', sort.dir);
-  }
-  const body = await readBody<{ data?: AdminSendingDomain[]; total?: number }>(await fetchWithAuth(`/admin/sending-domains?${query.toString()}`, { signal }));
-  const rows = body.data ?? [];
-  return { rows, total: body.total ?? from + rows.length };
-}, { limit, offset, signal });
+interface DomainsPage { rows: AdminSendingDomain[]; total: number; older: boolean }
 
-function columnsOf(t: T): ListColumn<AdminSendingDomain>[] {
+/** The most domains that a server without pages gives at once. */
+const OLDER_SERVER_LIMIT = 200;
+
+const readDomains = async (query: URLSearchParams, signal: AbortSignal) => {
+  const body = await readBody<{ data?: AdminSendingDomain[]; total?: number } | null>(await fetchWithAuth(`/admin/sending-domains?${query.toString()}`, { signal }));
+  // An answer without a list does not say that there is no domain.
+  if (!Array.isArray(body?.data)) throw new Error('The sending domains came without a list');
+  return { rows: body.data, total: body.total };
+};
+
+/** One page as the server cuts it. One that is a version older has no pages and no total: this page cuts what it gives. */
+async function loadDomains({ limit, offset, search, sort }: DomainsQuery, signal: AbortSignal): Promise<DomainsPage> {
+  let older = false;
+  const page = await readOffsetPage<AdminSendingDomain>(async (from) => {
+    const query = new URLSearchParams({ limit: String(limit), offset: String(from) });
+    if (search) query.set('search', search);
+    if (sort) {
+      query.set('sort', sort.key);
+      query.set('order', sort.dir);
+    }
+    const { rows, total } = await readDomains(query, signal);
+    if (total !== undefined) return { rows, total };
+    older = true;
+    // As many as were asked for: there can be more.
+    const all = rows.length < limit || limit >= OLDER_SERVER_LIMIT
+      ? rows
+      : (await readDomains(new URLSearchParams({ limit: String(OLDER_SERVER_LIMIT) }), signal)).rows;
+    return { rows: all.slice(from, from + limit), total: all.length };
+  }, { limit, offset, signal });
+  return { rows: page.rows, total: page.total ?? 0, older };
+}
+
+function columnsOf(t: T, older: boolean): ListColumn<AdminSendingDomain>[] {
+  const sortable = (key: string) => (older ? { sortDisabledReason: t('admin.sendingDomainsAdmin.olderServer.noSort') } : { sortKey: key });
   // The server adds them to the page it read: they are the numbers of the partner, not of the domain.
   const sortDisabledReason = t('admin.sendingDomainsAdmin.sortNotHere');
   return [
-    { id: 'partner', label: t('admin.sendingDomainsAdmin.columns.partner'), sortKey: 'partner', cell: (row) => <span className="break-words">{row.partnerName}</span> },
+    { id: 'partner', label: t('admin.sendingDomainsAdmin.columns.partner'), ...sortable('partner'), cell: (row) => <span className="break-words">{row.partnerName}</span> },
     {
-      id: 'domain', label: t('admin.sendingDomainsAdmin.columns.domain'), sortKey: 'domain', locked: true, card: 'title',
+      id: 'domain', label: t('admin.sendingDomainsAdmin.columns.domain'), ...sortable('domain'), locked: true, card: 'title',
       cell: (row) => <span className="break-all font-medium">{row.domain}</span>,
     },
     {
-      id: 'status', label: t('admin.sendingDomainsAdmin.columns.status'), sortKey: 'status',
+      id: 'status', label: t('admin.sendingDomainsAdmin.columns.status'), ...sortable('status'),
       cell: (row) => (
         <span tabIndex={-1} className="break-words" data-testid={`${TEST_ID}-status-${row.id}`}>
           {row.status}{row.statusReason ? ` (${row.statusReason})` : ''}
@@ -124,6 +146,21 @@ function columnsOf(t: T): ListColumn<AdminSendingDomain>[] {
   ];
 }
 
+/** In place of the search box. A search in the address is taken out of it: the rows are not those it asks for. */
+function OlderServerNote({ search, onDropSearch }: { search: string; onDropSearch: () => void }) {
+  const { t } = useTranslation('admin');
+  const drop = useRef(onDropSearch);
+  drop.current = onDropSearch;
+  useEffect(() => {
+    if (search !== '') drop.current();
+  }, [search]);
+  return (
+    <p className="min-w-0 max-w-prose text-sm text-warning-ink" data-testid={`${TEST_ID}-older-server`}>
+      {t('admin.sendingDomainsAdmin.olderServer.note', { limit: formatNumber(OLDER_SERVER_LIMIT) })}
+    </p>
+  );
+}
+
 /** The status stands in the table and in the card of a phone; only the one that is drawn takes the focus. */
 function focusStatus(id: string) {
   for (const status of document.querySelectorAll<HTMLElement>(`[data-testid="${TEST_ID}-status-${id}"]`)) {
@@ -140,6 +177,8 @@ export default function SendingDomainsAdmin() {
   const [actingOn, setActingOn] = useState<ReadonlySet<string>>(new Set());
   const [refreshToken, setRefreshToken] = useState(0);
   const [changes, setChanges] = useState<ReadonlyMap<string, Change>>(new Map());
+  /** The last answer came from a server that has no pages, no search and no order. */
+  const [older, setOlder] = useState(false);
   const clock = useRef(0);
   const rowsRead = useRef(new Map<string, AdminSendingDomain>());
   /** The action that waits for its confirmation; Unsuspend asks nothing. */
@@ -169,7 +208,10 @@ export default function SendingDomainsAdmin() {
       const page = await loadDomains(query, signal);
       for (const row of page.rows) rowsRead.current.set(row.id, row);
       // These rows know every change that was made before they were asked for.
-      if (!signal.aborted) setChanges((known) => new Map([...known].filter(([, change]) => change.at > startedAt)));
+      if (!signal.aborted) {
+        setChanges((known) => new Map([...known].filter(([, change]) => change.at > startedAt)));
+        setOlder(page.older && page.total > 0);
+      }
       return page;
     } catch (error) {
       // Signed out or not a platform administrator: both are told to sign in as one.
@@ -205,13 +247,15 @@ export default function SendingDomainsAdmin() {
         const now = released ? null : { status: result.status!, statusReason: result.statusReason ?? null };
         setChanges((known) => new Map(known).set(row.id, { at: ++clock.current, now }));
       }
-      // The place and the number of a released domain, and a state that the answer does not name, are the server's to say.
-      if (released || !result?.status) setRefreshToken((n) => n + 1);
+      // Until this answers the row shows what the action did. Its place in the order, and who is on this page, are the server's to say.
+      setRefreshToken((n) => n + 1);
     } catch (error) {
       if (error instanceof ActionError && (error.status === 401 || error.status === 403)) {
         setUnauthorized(true);
       } else {
         handleActionError(error, errorFallback);
+        // Refused or without an answer: the row may not be as it is shown.
+        setRefreshToken((n) => n + 1);
       }
     } finally {
       setActingOn((ids) => new Set([...ids].filter((id) => id !== row.id)));
@@ -219,7 +263,8 @@ export default function SendingDomainsAdmin() {
     }
   };
 
-  const columns = useMemo(() => columnsOf(t), [t]);
+  const columns = useMemo(() => columnsOf(t, older), [t, older]);
+  const sortAllowed = useCallback((key: string) => !older && SORTS.includes(key), [older]);
   const arrangeRows = useCallback((rows: AdminSendingDomain[]) => rows
     .filter((row) => changes.get(row.id)?.now !== null)
     .map((row) => ({ row: { ...row, ...changes.get(row.id)?.now } })), [changes]);
@@ -279,7 +324,7 @@ export default function SendingDomainsAdmin() {
         actions={actions}
         arrangeRows={arrangeRows}
         refreshToken={refreshToken}
-        toolbar={(api) => (
+        toolbar={(api) => (older ? <OlderServerNote search={api.search} onDropSearch={() => api.setSearch('')} /> : (
           <SearchBox
             framed
             className="sm:w-96"
@@ -289,7 +334,7 @@ export default function SendingDomainsAdmin() {
             maxLength={255}
             testId="sending-domains-admin-search"
           />
-        )}
+        ))}
         states={{ empty: <EmptyState title={t('admin.sendingDomainsAdmin.empty')} testId="sending-domains-admin-empty" /> }}
         testId={TEST_ID}
       />

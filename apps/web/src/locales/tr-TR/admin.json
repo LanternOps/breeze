@@ -884,6 +884,10 @@
         "complaints": "Şikâyetler"
       },
       "sortNotHere": "Bir iş ortağının sayıları sıralanamaz. İş ortağı, alan adı veya duruma göre sıralayın.",
+      "olderServer": {
+        "note": "Sunucu bu sayfadan daha eski. En fazla en yeni {{limit}} alan adını listeler; bunlar aranamaz ve sıralanamaz.",
+        "noSort": "Sunucu bu sayfadan daha eski ve alan adlarını sıralayamaz."
+      },
       "suspended": "{{domain}} askıya alındı",
       "unsuspended": "{{domain}} için askıya alma kaldırıldı",
       "forceReleased": "{{domain}} zorla serbest bırakıldı",
