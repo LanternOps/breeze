@@ -20,6 +20,7 @@ import type { ListFilterHashState } from '../filter/useListFilterHash';
 import type { LegacySortKeys } from './legacySortKeys';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { BodyRowSelection, ListSort } from './parts';
+import type { SelectionSnapshot } from './useListSelection';
 import type {
   ArrangedRow,
   ListColumn,
@@ -35,7 +36,7 @@ import { parseListHash, type ListHashOptions } from './useListHashState';
 import { useListData, type ListData } from './useListData';
 import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
-import { useListSelection, type SelectionSnapshot } from './useListSelection';
+import { useListSelection } from './useListSelection';
 import { useListState } from './useListState';
 import { useRovingRows } from './useRovingRows';
 import { chooserItemsForVisit, useVisitColumns } from './visitColumns';

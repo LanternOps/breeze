@@ -24,11 +24,6 @@ export interface UseListSelectionArgs<Row> {
   presentIds?: ReadonlySet<string>;
 }
 
-/** A selection as text can hold it, with the filter, search, scope and class it was made under. */
-export type SelectionSnapshot<Row, Q> = { v: 1; resetKey: string } & (
-  | { mode: 'ids'; rows: Array<TickedRow<Row>> }
-  | { mode: 'matching'; query: Q; excluded: string[]; total: number });
-
 export type PageSelectionState = 'none' | 'some' | 'all';
 
 export interface ListSelectionApi<Row, Q> {
@@ -65,6 +60,11 @@ export interface ListSelectionApi<Row, Q> {
   /** Text for the list's polite live region. */
   announcement: string;
 }
+
+/** A selection as text can hold it, with the filter, search, scope and class it was made under. */
+export type SelectionSnapshot<Row, Q> = { v: 1; resetKey: string } & (
+  | { mode: 'ids'; rows: Array<TickedRow<Row>> }
+  | { mode: 'matching'; query: Q; excluded: string[]; total: number });
 
 type State<Row, Q> =
   | { mode: 'ids'; rows: Map<string, TickedRow<Row>> }
