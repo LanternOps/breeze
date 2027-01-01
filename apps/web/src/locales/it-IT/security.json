@@ -842,6 +842,7 @@
     "failedOfSweep": "Solo le scansioni non riuscite di una scansione di massa. I dispositivi rimossi da allora non sono elencati.",
     "showAllScans": "Mostra tutte le scansioni",
     "noFailedOfSweep": "Questa scansione di massa non ha scansioni non riuscite da mostrare.",
+    "noFailedOfSweepOnDevice": "Questo dispositivo non ha scansioni non riuscite di questa scansione di massa da mostrare.",
     "customPath": "Percorso personalizzato",
     "customScan": "Scansione personalizzata",
     "folderNeeded": "Una scansione personalizzata richiede una cartella. Inserisci la cartella da scansionare.",

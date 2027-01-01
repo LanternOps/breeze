@@ -842,6 +842,7 @@
     "failedOfSweep": "Yalnızca bir toplu taramanın başarısız taramaları. O zamandan beri kaldırılan cihazlar listelenmez.",
     "showAllScans": "Tüm taramaları göster",
     "noFailedOfSweep": "Bu toplu taramanın gösterilecek başarısız taraması yok.",
+    "noFailedOfSweepOnDevice": "Bu cihazın bu toplu taramada gösterilecek başarısız taraması yok.",
     "customPath": "Özel yol",
     "customScan": "Özel tarama",
     "folderNeeded": "Özel tarama için bir klasör gerekir. Taranacak klasörü girin.",

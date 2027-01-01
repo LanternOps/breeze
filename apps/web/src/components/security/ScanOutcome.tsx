@@ -50,7 +50,7 @@ function outcomeOf(scan: ScanRecord, t: TFunction<"security">) {
   };
 }
 
-/** Why it failed: what the device said, or that the rules of its sweep were changed before it began. */
+/** Why it failed: the reason recorded for it, or that the rules of its sweep were changed before it began. */
 function reasonOf(scan: ScanRecord, t: TFunction<"security">) {
   if (scan.status !== "failed") return null;
   if (scan.failureReason) return scan.failureReason;

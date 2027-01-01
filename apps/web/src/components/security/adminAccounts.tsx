@@ -1,7 +1,7 @@
 // The administrators of a device as `GET /security/admin-audit` gives them, and the table both drawers of the page draw them in.
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { cn, formatNumber } from "@/lib/utils";
 import { formatDate } from "../../lib/dateTimeFormat";
 import { MissingValue } from "../shared/states/MissingValue";
@@ -98,8 +98,12 @@ export function AdminAccountsTable({ rows, showDevice = false }: { rows: Account
 function AccountRows({ rows, showDevice, showOrganization }: { rows: AccountRow[]; showDevice: boolean; showOrganization: boolean }) {
   const { t } = useTranslation("security");
   const organizationOf = useDeviceOrganizations(showOrganization ? rows.flatMap(({ owner }) => owner ?? []) : []);
+  // A group that gets more devices is asked for anew: the names it had stay.
+  const known = useRef(new Map<string, string>());
   const organization = (id: string) => {
-    const name = organizationOf(id);
+    const read = organizationOf(id);
+    if (read) known.current.set(id, read);
+    const name = read ?? known.current.get(id) ?? read;
     // Empty while it is being read.
     return name === undefined ? null : (name ?? <MissingValue reason="unknown" />);
   };

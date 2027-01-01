@@ -842,6 +842,7 @@
     "failedOfSweep": "Uniquement les analyses en échec d'un balayage. Les appareils supprimés depuis n'y figurent pas.",
     "showAllScans": "Afficher toutes les analyses",
     "noFailedOfSweep": "Ce balayage n'a aucune analyse en échec à afficher.",
+    "noFailedOfSweepOnDevice": "Cet appareil n'a aucune analyse en échec de ce balayage à afficher.",
     "customPath": "Chemin personnalisé",
     "customScan": "Scan personnalisé",
     "folderNeeded": "Un scan personnalisé a besoin d'un dossier. Saisissez le dossier à analyser.",

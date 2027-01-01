@@ -165,6 +165,12 @@ export default function FleetScans({ view, onViewChange, scans, failedOfSweep = 
   const [following, setFollowing] = useState<string | null>(null);
   const lookup = useRef<object | null>(null);
   const { device, active: activePage } = view;
+  const listsRef = useRef<HTMLDivElement>(null);
+  const showAll = () => {
+    onShowAll?.();
+    // The button goes; whoever used it by keyboard goes on from the lists.
+    listsRef.current?.focus({ preventScroll: true });
+  };
   // A scan that failed has ended.
   const state = failedOfSweep ? "ended" : view.state;
   useIsomorphicLayoutEffect(() => {
@@ -236,11 +242,11 @@ export default function FleetScans({ view, onViewChange, scans, failedOfSweep = 
   const asOf = view.page && view.page > 1 ? (view.asOf ?? scans.history.read.data?.asOf) : null;
 
   return (
-    <div className="space-y-4">
+    <div ref={listsRef} tabIndex={-1} className="space-y-4 outline-hidden" data-testid="scan-lists">
       {failedOfSweep && (
         <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-4 py-3 text-sm" data-testid="scan-failed-of-sweep">
           <p>{t("securitySecurityScanManager.failedOfSweep")}</p>
-          <button type="button" onClick={onShowAll} className="font-medium text-primary hover:underline pointer-coarse:min-h-11">
+          <button type="button" onClick={showAll} className="font-medium text-primary hover:underline pointer-coarse:min-h-11">
             {t("securitySecurityScanManager.showAllScans")}
           </button>
         </div>
@@ -303,7 +309,7 @@ export default function FleetScans({ view, onViewChange, scans, failedOfSweep = 
             scans={scans.history}
             name="history"
             errorTitle={t("securitySecurityScanManager.scanHistoryUnavailable")}
-            empty={failedOfSweep ? t("securitySecurityScanManager.noFailedOfSweep") : view.device ? t("securitySecurityScanManager.noScanHistoryOnDevice") : t("securitySecurityScanManager.noScanHistoryYet")}
+            empty={failedOfSweep ? t(view.device ? "securitySecurityScanManager.noFailedOfSweepOnDevice" : "securitySecurityScanManager.noFailedOfSweep") : view.device ? t("securitySecurityScanManager.noScanHistoryOnDevice") : t("securitySecurityScanManager.noScanHistoryYet")}
             className={cn(!state && "xl:col-span-2")}
           >
             {(rows) => (

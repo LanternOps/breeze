@@ -237,6 +237,38 @@ describe('The failed scans of a sweep', () => {
     expect(screen.queryByText('No scan history yet.')).toBeNull();
   });
 
+  it('of one device say that it has none, not that the sweep has none', async () => {
+    window.location.hash = `#scans&device=${DEVICE}&scans.failedOf=${SWEEP}`;
+    serve(fetchWithAuth, { ...routes, [ENDED]: pages(() => []) });
+    render(<SecurityScansPage />);
+    expect(await screen.findByText('This device has no failed scan of this sweep to show.')).toBeInTheDocument();
+    expect(query(ENDED).get('deviceId')).toBe(DEVICE);
+    expect(screen.queryByText('This sweep has no failed scans to show.')).toBeNull();
+  });
+
+  it('"Show all scans" keeps the place of a keyboard user at the list', async () => {
+    window.location.hash = LINK;
+    serve(fetchWithAuth, routes);
+    render(<SecurityScansPage />);
+    const button = await screen.findByRole('button', { name: 'Show all scans' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByTestId('scan-failed-of-sweep')).toBeNull());
+    expect(screen.getByTestId('scan-lists')).toHaveFocus();
+  });
+
+  it('give way to all scans when a new one starts, so that it is seen', async () => {
+    window.location.hash = LINK;
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+    serve(fetchWithAuth, { ...routes, [ACTIVE]: pages(() => [scan(7, 'queued')]), '/security/scan/': () => answer({ id: 's7' }) });
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    fireEvent.click(await screen.findByText('pc-far'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    expect(await screen.findByTestId('scan-active-status-s7')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#scans');
+  });
+
   it('a link with anything but the id of a sweep shows all scans', async () => {
     window.location.hash = '#scans&scans.failedOf=x%27';
     serve(fetchWithAuth, routes);

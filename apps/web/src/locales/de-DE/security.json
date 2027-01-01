@@ -842,6 +842,7 @@
     "failedOfSweep": "Nur die fehlgeschlagenen Scans eines Sweeps. Seitdem entfernte Geräte sind nicht aufgeführt.",
     "showAllScans": "Alle Scans anzeigen",
     "noFailedOfSweep": "Für diesen Sweep gibt es keine fehlgeschlagenen Scans anzuzeigen.",
+    "noFailedOfSweepOnDevice": "Für dieses Gerät gibt es keinen fehlgeschlagenen Scan dieses Sweeps anzuzeigen.",
     "customPath": "Benutzerdefinierter Pfad",
     "customScan": "Benutzerdefinierter Scan",
     "folderNeeded": "Ein benutzerdefinierter Scan braucht einen Ordner. Geben Sie den Ordner an, der gescannt werden soll.",

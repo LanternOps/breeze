@@ -24,7 +24,7 @@ export type ScanRecord = {
   finishedAt: string | null;
   threatsFound: number;
   durationSeconds: number | null;
-  /** What the device said of a failed scan; null where it said nothing. */
+  /** The reason recorded for a failed scan, mostly the device's; null where there is none. */
   failureReason?: string | null;
   ruleSetErrors?: Array<{ code?: string }> | null;
 };

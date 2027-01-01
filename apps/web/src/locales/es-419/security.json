@@ -842,6 +842,7 @@
     "failedOfSweep": "Solo los escaneos fallidos de un barrido. Los dispositivos eliminados desde entonces no aparecen.",
     "showAllScans": "Mostrar todos los escaneos",
     "noFailedOfSweep": "Este barrido no tiene escaneos fallidos para mostrar.",
+    "noFailedOfSweepOnDevice": "Este dispositivo no tiene escaneos fallidos de este barrido para mostrar.",
     "customPath": "Ruta personalizada",
     "customScan": "Escaneo personalizado",
     "folderNeeded": "Un escaneo personalizado necesita una carpeta. Ingrese la carpeta que desea escanear.",

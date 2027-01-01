@@ -68,6 +68,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const optionsKnown = !["loading", "stale", "error"].includes(deviceOptions.state);
   const optionIds = new Set(deviceOptions.options.map((device) => device.id));
   const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
+  const showAllScans = () => { window.location.hash = allScansHash(window.location.hash); };
   const startScan = async () => {
     if (!optionsKnown || chosenIds.length === 0) return;
     if (scanType === "custom" && customPath.trim() === "") {
@@ -140,6 +141,8 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
           }),
           type: "success",
         });
+        // The new scans are not among the failed ones of a sweep.
+        if (parseFailedOf(window.location.hash)) showAllScans();
       }
       if (failedCount > 0 && completedCount === 0) {
         setError(
@@ -390,7 +393,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
         onViewChange={setView}
         scans={scans}
         failedOfSweep={Boolean(failedOf)}
-        onShowAll={() => { window.location.hash = allScansHash(window.location.hash); }}
+        onShowAll={showAllScans}
       />
     </div>
   );

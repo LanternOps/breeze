@@ -842,6 +842,7 @@
     "failedOfSweep": "Only the failed scans of one sweep. Devices removed since then are not listed.",
     "showAllScans": "Show all scans",
     "noFailedOfSweep": "This sweep has no failed scans to show.",
+    "noFailedOfSweepOnDevice": "This device has no failed scan of this sweep to show.",
     "customPath": "Custom path",
     "customScan": "Custom scan",
     "folderNeeded": "A custom scan needs a folder. Enter the folder to scan.",

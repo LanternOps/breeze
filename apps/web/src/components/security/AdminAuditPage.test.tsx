@@ -388,6 +388,28 @@ describe('Admin audit: the accounts with an issue', () => {
       expect(Math.max(...asked.map((hosts) => hosts.length))).toBeLessThanOrEqual(100);
     });
 
+    it('keep the names already read while more devices are read', async () => {
+      window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
+      const ONE = audited(1, [account('admin-1')]);
+      serveOwners({ 'host-1': 'Alpha Org', 'host-2': 'Beta Org' });
+      const base = fetchMock.getMockImplementation()!;
+      let lookups = 0;
+      fetchMock.mockImplementation(async (url, init) => {
+        if (String(url).startsWith(`${AUDIT}?`)) {
+          const page = new URL(String(url), 'http://x').searchParams.get('page');
+          return json({ data: page === '1' ? [ONE] : [audited(2, [account('admin-2')])], pagination: { totalPages: 2, total: 2 } });
+        }
+        // The names of the second step never come.
+        if (url === '/devices/query' && String(init?.body).includes('"hostname"') && ++lookups > 1) return new Promise<Response>(() => {});
+        return base(url, init);
+      });
+      render(<AdminAuditPage />);
+      await waitFor(() => expect(organizations()).toEqual(['Alpha Org']));
+      fireEvent.click(screen.getByRole('button', { name: 'Read more' }));
+      await screen.findByText('admin-2');
+      expect(organizations()).toEqual(['Alpha Org', '']);
+    });
+
     it('name none with one organization in view: the header says it', async () => {
       useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
       window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
