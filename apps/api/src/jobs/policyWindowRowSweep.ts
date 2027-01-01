@@ -150,16 +150,17 @@ export function endOfRow(row: SweptRow): RowEnd {
   const stored = (command.result && typeof command.result === 'object' ? command.result : {}) as Record<string, unknown>;
   const reason = typeof stored.reason === 'string' ? stored.reason : null;
   // Only its text depends on the reason: one that is not in the list reads as the general one.
-  const cancelled: RowEnd = { kind: 'cancel', message: cancelledMessage((reason ?? undefined) as ClaimCancelReason | undefined) };
+  const cancelled = (sentOnce: boolean): RowEnd =>
+    ({ kind: 'cancel', message: cancelledMessage((reason ?? undefined) as ClaimCancelReason | undefined, sentOnce) });
 
   if (command.status === 'cancelled') {
     if (reason === 'superseded_by_reattach') return fail(AGENT_INSTALLED_AGAIN);
-    return command.handedOver ? fail(OUTCOME_UNKNOWN) : cancelled;
+    return command.handedOver ? fail(OUTCOME_UNKNOWN) : cancelled(wasSentOnce(stored));
   }
   if (stored.status === RESULT_PROCESSING_FAILED_RESULT_STATUS) return row.notSentAgain ? fail(ANSWER_NOT_PROCESSED) : LEAVE;
   // Only the server writes `timedOutBy`.
   if (command.status === 'failed' && stored.status === SERVER_TIMEOUT_RESULT_STATUS && stored.timedOutBy != null) {
-    return endOfGivenUp({ ...row, handedOver: command.handedOver, stored, reason, cancelled });
+    return endOfGivenUp({ ...row, handedOver: command.handedOver, stored, reason, cancelled: cancelled(true) });
   }
   // The device read its windows and changed nothing. Without the code it is an ordinary failure, which starts nothing.
   if (command.status === 'failed' && stored.status === 'failed' && stored.errorCode === 'window_passed') return { kind: 'return' };

@@ -85,7 +85,7 @@ import { commandsRoutes } from '../../routes/agents/commands';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { metricsRegistry } from '../../services/metricsRegistry';
-import { AGENT_INSTALLED_AGAIN, NOT_STARTED_IN_ITS_WINDOWS } from '../../services/softwareDeploymentWaiting';
+import { AGENT_INSTALLED_AGAIN, NOT_STARTED_IN_ITS_WINDOWS, cancelledAfterSending } from '../../services/softwareDeploymentWaiting';
 import { deviceAgentId } from './db-utils';
 import { commandOf, endOpenPaths, endsWhileHeld, endsWithoutWaiting, holdOpen, isHeld, rowOf, started, startUntilItWaits } from './helpers/heldLocks';
 import {
@@ -431,7 +431,7 @@ describe('a row whose command has ended or is gone', () => {
     await expectEnds(refused, 'failed', 'Command was not delivered: no licence');
     await expectEnds(cancelled, 'cancelled', 'Cancelled before the device received it');
     await expectEnds(revoked, 'cancelled', expect.stringContaining('(requester_inactive)'));
-    await expectEnds(afterSending, 'cancelled', 'Cancelled before the device received it');
+    await expectEnds(afterSending, 'cancelled', cancelledAfterSending());
   });
 
   runDb('a command that was cancelled when the device had it: nobody can know, so the row does not read as cancelled', async () => {
@@ -881,7 +881,7 @@ const OPEN_STATES: Array<[name: string, state: PolicyWindowRowState, prepare: (i
   ['closed: sent once, never taken', 'queued', (install) => close(install, 'failed', { ...NEVER_TAKEN, sentOnce: true }), UNKNOWN, CANCELLED],
   ['closed: refused', 'queued', (install) => close(install, 'failed', { ...NEVER_TAKEN, reason: 'delivery_refused' }), ['failed', 'no answer']],
   ['closed: cancelled', 'queued', (install) => close(install, 'cancelled', CANCEL), BEFORE_RECEIPT],
-  ['closed: cancelled after it was sent once', 'queued', (install) => close(install, 'failed', { ...SERVER_TIMEOUT, reason: 'cancelled_by_user' }), BEFORE_RECEIPT],
+  ['closed: cancelled after it was sent once', 'queued', (install) => close(install, 'failed', { ...SERVER_TIMEOUT, reason: 'cancelled_by_user' }), ['cancelled', cancelledAfterSending()]],
   ['closed: cancelled while the device had it', 'handed_over', (install) => close(install, 'cancelled', CANCEL), UNKNOWN],
   ['closed: nothing stored', 'handed_over', (install) => close(install, 'failed', null), ['failed', DEVICE_DID_NOT_ANSWER], TOO_LATE],
   ['closed: a state of a later version', 'handed_over', (install) => close(install, 'a_later_state', { status: 'later' }), UNKNOWN],
