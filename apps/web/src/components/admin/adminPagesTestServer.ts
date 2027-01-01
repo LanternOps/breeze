@@ -1,4 +1,5 @@
 /** A server and its records for the suites over the admin pages' windows. */
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import type { Mock } from 'vitest';
 
 export const answer = (body: unknown, status = 200): Response =>
@@ -87,4 +88,22 @@ export function hold(fetchMock: Mock, address: string): HeldRead[] {
     });
   });
   return held;
+}
+
+/** The row of a shared list's table. The phone cards hold the same cells, so look a cell up in its row. */
+export const listRow = (list: string, id: string) => screen.findByTestId(`${list}-table-row-${id}`);
+
+/** The control of a row's action: its button, or the entry of its menu, which is then open. */
+export async function rowAction(list: string, id: string, action: string): Promise<HTMLElement> {
+  const row = await listRow(list, id);
+  const inline = within(row).queryByTestId(`${list}-inline-${action}-${id}`);
+  if (inline) return inline;
+  fireEvent.click(within(row).getByTestId(`${list}-menu-${id}`));
+  return screen.findByTestId(`${list}-action-${action}-${id}`);
+}
+
+/** Presses it; the list runs an action a moment after the press. */
+export async function pressRowAction(list: string, id: string, action: string): Promise<void> {
+  const control = await rowAction(list, id, action);
+  await act(async () => { fireEvent.click(control); });
 }

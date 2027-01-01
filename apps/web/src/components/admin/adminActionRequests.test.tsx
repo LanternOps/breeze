@@ -33,7 +33,9 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
-import { answer, blockedApp, deletionRequest, deletionUrl, killState, noContent, partner, price, serve, writesOf } from './adminPagesTestServer';
+import {
+  answer, blockedApp, deletionRequest, deletionUrl, killState, listRow, noContent, partner, price, pressRowAction, serve, writesOf,
+} from './adminPagesTestServer';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -212,28 +214,30 @@ describe('third-party catalog', () => {
   const open = async () => {
     server();
     render(<ThirdPartyCatalog />);
-    await screen.findByText('Example App');
+    await listRow('catalog', 'app-1');
   };
+  const press = (action: string) => pressRowAction('catalog', 'app-1', action);
+  const reads = () => fetchWithAuth.mock.calls.map(([url]) => url);
 
   it('reads the list, a search and the tested entries', async () => {
     await open();
-    expect(fetchWithAuth.mock.calls).toEqual([['/third-party-catalog?limit=500']]);
+    expect(reads()).toEqual(['/third-party-catalog?limit=50&offset=0']);
     type(screen.getByTestId('catalog-search'), ' fire fox ');
-    await waitFor(() => expect(fetchWithAuth.mock.calls.at(-1)).toEqual(['/third-party-catalog?limit=500&search=fire+fox']));
+    await waitFor(() => expect(reads().at(-1)).toBe('/third-party-catalog?limit=50&offset=0&search=fire+fox'));
     clickId('catalog-filter-tested');
-    await waitFor(() => expect(fetchWithAuth.mock.calls.at(-1)).toEqual(['/third-party-catalog?limit=500&search=fire+fox&breezeTested=true']));
+    await waitFor(() => expect(reads().at(-1)).toBe('/third-party-catalog?limit=50&offset=0&search=fire+fox&breezeTested=true'));
   });
 
   it('delete', async () => {
     await open();
-    clickId('catalog-row-app-1-delete');
+    await press('delete');
     await sayYes('catalog-delete-confirm');
     await sent('/third-party-catalog/app-1', { method: 'DELETE' });
   });
 
   it('a test of the version that was typed', async () => {
     await open();
-    clickId('catalog-row-app-1-retest');
+    await press('retest');
     type(screen.getByTestId('catalog-test-version'), ' 2.0 ');
     expect(writes()).toEqual([]);
     clickId('catalog-test-submit');
@@ -256,7 +260,7 @@ describe('third-party catalog', () => {
 
   it('a changed entry, whole', async () => {
     await open();
-    clickId('catalog-row-app-1-edit');
+    await press('edit');
     type(screen.getByTestId('catalog-editor-severity'), 'critical');
     clickId('catalog-editor-tested');
     clickId('catalog-editor-submit');
