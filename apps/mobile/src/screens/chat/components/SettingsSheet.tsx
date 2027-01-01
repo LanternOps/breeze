@@ -26,11 +26,8 @@ import {
   selectWispNudgePrefsErrorKind,
   selectWispNudgePrefsAvailable,
   loadTicketPushPrefs,
-  saveTicketPushPrefs,
-  selectTicketPushPrefs,
   selectTicketPushPrefsError,
   selectTicketPushPrefsErrorKind,
-  selectTicketPushPrefsSaving,
   useAppDispatch,
   useAppSelector,
 } from '../../../store';
@@ -43,24 +40,24 @@ import {
   selectActiveConnectedAppsCount,
   selectActivePairedDevicesCount,
   selectConnectedApps,
+  selectConnectedAppsError,
+  selectConnectedAppsLoaded,
+  selectConnectedAppsLoading,
   selectPairedDevices,
+  selectPairedDevicesError,
+  selectPairedDevicesLoaded,
+  selectPairedDevicesLoading,
 } from '../../../store/lifecycleSlice';
-import {
-  checkBiometricAvailability,
-  isBiometricEnabled,
-  setBiometricEnabled,
-} from '../../../services/biometrics';
 import { FALLBACK_API_BASE_URL } from '../../../services/api';
 import { getAccountDeletionUrl } from '../../../services/serverConfig';
 import { ease, duration } from '../../../lib/motion';
 import { track } from '../../../lib/analytics';
 import { relativeTime } from '../../../lib/relativeTime';
-import { useNetworkConnected } from '../../../lib/useNetworkConnected';
 import { ToastOutlet, useToast } from '../../../components/toast/ToastHost';
-import { replyPushCopy } from '../../tickets/ticketCopy';
 import { notificationsRowCopy, type NotificationsRowCopy } from './pushUnavailableCopy';
 import { AiApprovalModeRow } from './AiApprovalModeRow';
-import { SegmentedRow, ToggleRow } from './settingsRows';
+import { SettingsList } from './SettingsReadStates';
+import { TicketPushPreferenceRows } from './TicketPushPreferenceRows';
 import { WispNudgePreferenceRows } from './WispNudgePreferenceRows';
 import { Avatar } from './Avatar';
 import { ChangePasswordSheet } from './ChangePasswordSheet';
@@ -118,8 +115,6 @@ export function SettingsSheet({ visible, onCancel }: Props) {
   const tx = useSharedValue(sheetWidth);
   const scrim = useSharedValue(0);
 
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
-  const [biometricOn, setBiometricOn] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const { show: showToast } = useToast();
 
@@ -131,12 +126,6 @@ export function SettingsSheet({ visible, onCancel }: Props) {
     }
     tx.value = withTiming(0, { duration: duration.swell, easing: ease });
     scrim.value = withTiming(0.55, { duration: duration.base, easing: ease });
-
-    (async () => {
-      const avail = await checkBiometricAvailability();
-      setBiometricAvailable(avail);
-      if (avail) setBiometricOn(await isBiometricEnabled());
-    })();
 
     // Refresh both lifecycle lists every time the sheet opens (tab focus
     // semantics — the sheet is the entry point).
@@ -153,23 +142,18 @@ export function SettingsSheet({ visible, onCancel }: Props) {
 
   // A failed preference save has already been rolled back in the slice; without
   // this the value would just silently snap back and look like a missed tap.
-  // The two failures are worded apart on purpose — a load failure happens on
-  // sheet open, when the technician has not saved anything.
+  // A failed load is not toasted: the rows say so and offer "Try again".
   useEffect(() => {
     if (!prefsError) return;
-    showToast({
-      kind: 'error',
-      text:
-        prefsErrorKind === 'load'
-          ? 'Could not load notification settings.'
-          : 'Could not save notification settings.',
-    });
+    if (prefsErrorKind === 'save') {
+      showToast({ kind: 'error', text: 'Could not save notification settings.' });
+    }
     dispatch(clearNotificationPrefsError());
   }, [prefsError, prefsErrorKind, dispatch]);
 
   // Same contract for Wisp prefs, but only a failed SAVE is toasted (the
-  // optimistic value has already been rolled back); a load failure just leaves
-  // the defaults showing.
+  // optimistic value has already been rolled back); the rows say when a load
+  // failed.
   useEffect(() => {
     if (!wispPrefsError) return;
     if (wispPrefsErrorKind === 'save') {
@@ -244,16 +228,6 @@ export function SettingsSheet({ visible, onCancel }: Props) {
   const scrimStyle = useAnimatedStyle(() => ({
     opacity: scrim.value,
   }));
-
-  async function onToggleBiometric(next: boolean) {
-    try {
-      await setBiometricEnabled(next);
-      setBiometricOn(next);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not update biometric setting.';
-      Alert.alert('Biometric', msg);
-    }
-  }
 
   async function onPressNotificationSettings() {
     try {
@@ -333,7 +307,12 @@ export function SettingsSheet({ visible, onCancel }: Props) {
     <Modal visible={visible} transparent animationType="none" onRequestClose={onCancel}>
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <Animated.View style={[{ flex: 1, backgroundColor: '#000' }, scrimStyle]}>
-          <Pressable style={{ flex: 1 }} onPress={onCancel} />
+          <Pressable
+            style={{ flex: 1 }}
+            onPress={onCancel}
+            accessibilityRole="button"
+            accessibilityLabel="Close settings"
+          />
         </Animated.View>
         <Animated.View
           style={[
@@ -351,8 +330,6 @@ export function SettingsSheet({ visible, onCancel }: Props) {
             theme={theme}
             insetTop={insets.top}
             insetBottom={insets.bottom}
-            biometricAvailable={biometricAvailable}
-            biometricOn={biometricOn}
             pushCopy={notificationsRowCopy(pushRegistration, pushRegistrationReason)}
             pushRegistered={pushRegistration === 'ok'}
             buildVersion={buildVersion}
@@ -360,7 +337,6 @@ export function SettingsSheet({ visible, onCancel }: Props) {
             connectedApps={connectedApps}
             pendingDeviceId={pendingDeviceId}
             pendingAppId={pendingAppId}
-            onToggleBiometric={onToggleBiometric}
             onPressNotificationSettings={onPressNotificationSettings}
             onPressChangePassword={onPressChangePassword}
             onPressTerms={() => safeOpen(TERMS_URL)}
@@ -397,8 +373,6 @@ function SheetBody({
   theme,
   insetTop,
   insetBottom,
-  biometricAvailable,
-  biometricOn,
   pushCopy,
   pushRegistered,
   buildVersion,
@@ -406,7 +380,6 @@ function SheetBody({
   connectedApps,
   pendingDeviceId,
   pendingAppId,
-  onToggleBiometric,
   onPressNotificationSettings,
   onPressChangePassword,
   onPressTerms,
@@ -420,8 +393,6 @@ function SheetBody({
   theme: ReturnType<typeof useApprovalTheme>;
   insetTop: number;
   insetBottom: number;
-  biometricAvailable: boolean;
-  biometricOn: boolean;
   pushCopy: NotificationsRowCopy;
   pushRegistered: boolean;
   buildVersion: string;
@@ -429,7 +400,6 @@ function SheetBody({
   connectedApps: ConnectedApp[];
   pendingDeviceId: string | null;
   pendingAppId: string | null;
-  onToggleBiometric: (v: boolean) => void;
   onPressNotificationSettings: () => void;
   onPressChangePassword: () => void;
   onPressTerms: () => void;
@@ -442,6 +412,17 @@ function SheetBody({
   // Hidden until the prefs route answers: with Wisp off it 404s, so the
   // section never appears (flag off = no visible change).
   const wispAvailable = useAppSelector(selectWispNudgePrefsAvailable);
+  const dispatch = useAppDispatch();
+  const devicesRead = {
+    loaded: useAppSelector(selectPairedDevicesLoaded),
+    loading: useAppSelector(selectPairedDevicesLoading),
+    error: useAppSelector(selectPairedDevicesError),
+  };
+  const appsRead = {
+    loaded: useAppSelector(selectConnectedAppsLoaded),
+    loading: useAppSelector(selectConnectedAppsLoading),
+    error: useAppSelector(selectConnectedAppsError),
+  };
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
@@ -479,16 +460,6 @@ function SheetBody({
         </View>
 
         <SectionDivider color={theme.border} />
-
-        {biometricAvailable ? (
-          <ToggleRow
-            label="Biometric"
-            description="Use Face ID / Touch ID for approvals"
-            value={biometricOn}
-            onChange={onToggleBiometric}
-            theme={theme}
-          />
-        ) : null}
 
         <NotificationsRow
           copy={pushCopy}
@@ -528,16 +499,18 @@ function SheetBody({
         <SectionDivider color={theme.border} />
 
         <SectionHeader label="This phone + others" theme={theme} />
-        {pairedDevices.length === 0 ? (
-          <EmptyHint
-            text={
-              pushCopy.pairedDevicesHint ??
-              'No paired devices yet. Sign in on another phone to see it here.'
-            }
-            theme={theme}
-          />
-        ) : (
-          pairedDevices.map((d) => (
+        <SettingsList
+          {...devicesRead}
+          name="paired devices"
+          count={pairedDevices.length}
+          emptyText={
+            pushCopy.pairedDevicesHint ??
+            'No paired devices yet. Sign in on another phone to see it here.'
+          }
+          onRetry={() => void dispatch(fetchPairedDevices())}
+          theme={theme}
+        >
+          {pairedDevices.map((d) => (
             <DeviceRow
               key={d.id}
               device={d}
@@ -545,19 +518,21 @@ function SheetBody({
               pending={pendingDeviceId === d.id}
               onRevoke={() => onRevokeDevice(d)}
             />
-          ))
-        )}
+          ))}
+        </SettingsList>
 
         <SectionDivider color={theme.border} />
 
         <SectionHeader label="Connected apps" theme={theme} />
-        {connectedApps.length === 0 ? (
-          <EmptyHint
-            text="No apps connected. Tools like Claude Desktop appear here once you authorize them."
-            theme={theme}
-          />
-        ) : (
-          connectedApps.map((a) => (
+        <SettingsList
+          {...appsRead}
+          name="connected apps"
+          count={connectedApps.length}
+          emptyText="No apps connected. Tools like Claude Desktop appear here once you authorize them."
+          onRetry={() => void dispatch(fetchConnectedApps())}
+          theme={theme}
+        >
+          {connectedApps.map((a) => (
             <AppRow
               key={a.clientId}
               app={a}
@@ -565,8 +540,8 @@ function SheetBody({
               pending={pendingAppId === a.clientId}
               onRevoke={() => onRevokeApp(a)}
             />
-          ))
-        )}
+          ))}
+        </SettingsList>
 
         <SectionDivider color={theme.border} />
 
@@ -672,14 +647,6 @@ function SectionHeader({
   );
 }
 
-function EmptyHint({ text, theme }: { text: string; theme: ReturnType<typeof useApprovalTheme> }) {
-  return (
-    <View style={{ paddingHorizontal: spacing[6], paddingVertical: spacing[3] }}>
-      <Text style={[type.meta, { color: theme.textLo }]}>{text}</Text>
-    </View>
-  );
-}
-
 function DeviceRow({
   device,
   theme,
@@ -737,6 +704,8 @@ function DeviceRow({
       <Pressable
         onPress={disabled || device.isCurrent ? undefined : onRevoke}
         disabled={disabled || device.isCurrent}
+        accessibilityRole="button"
+        accessibilityLabel={ctaLabel === 'Revoke' ? `Revoke ${title}` : `${title}: ${ctaLabel}`}
         style={({ pressed }) => ({
           paddingHorizontal: spacing[3],
           paddingVertical: spacing[2],
@@ -793,6 +762,8 @@ function AppRow({
       <Pressable
         onPress={revoked || pending ? undefined : onRevoke}
         disabled={revoked || pending}
+        accessibilityRole="button"
+        accessibilityLabel={ctaLabel === 'Revoke' ? `Revoke ${app.displayName}` : `${app.displayName}: ${ctaLabel}`}
         style={({ pressed }) => ({
           paddingHorizontal: spacing[3],
           paddingVertical: spacing[2],
@@ -803,79 +774,6 @@ function AppRow({
         <Text style={[type.bodyMd, { color: ctaColor }]}>{ctaLabel}</Text>
       </Pressable>
     </View>
-  );
-}
-
-/**
- * W10 (#4336). The two ticket push categories.
- *
- * Reads the slice itself rather than taking six more props through SheetBody —
- * it is already at twenty, and none of these values are of any use to the rest
- * of the sheet.
- */
-function TicketPushPreferenceRows({ theme }: { theme: ReturnType<typeof useApprovalTheme> }) {
-  const dispatch = useAppDispatch();
-  const connected = useNetworkConnected();
-  const prefs = useAppSelector(selectTicketPushPrefs);
-  const saving = useAppSelector(selectTicketPushPrefsSaving);
-
-  // No offline write queue for preferences: a setting saved into a queue would
-  // sit there silently disagreeing with what the server is using to decide what
-  // to push. Disabled-with-a-reason is the honest state.
-  const disabled = !connected || saving;
-
-  return (
-    <>
-      <ToggleRow
-        label="Assigned to me"
-        description={
-          connected
-            ? 'Push when a ticket is assigned to you'
-            : 'Offline — reconnect to change'
-        }
-        value={prefs.assignedEnabled}
-        onChange={(next) => {
-          void dispatch(saveTicketPushPrefs({ assignedEnabled: next }));
-        }}
-        disabled={disabled}
-        theme={theme}
-      />
-      <ToggleRow
-        label={replyPushCopy.label}
-        description={connected ? replyPushCopy.description : replyPushCopy.offline}
-        value={prefs.repliesEnabled}
-        onChange={(next) => {
-          void dispatch(saveTicketPushPrefs({ repliesEnabled: next }));
-        }}
-        disabled={disabled}
-        theme={theme}
-      />
-      <SegmentedRow
-        label="SLA breaches"
-        // These controls govern PUSH ONLY. "Off" must not read as "hide it
-        // entirely" — the in-app inbox row and the email are still written on
-        // every breach, and the worker implements exactly that. A toggle that
-        // quietly means more than it says is how support tickets get filed
-        // against the notification system.
-        description={
-          connected
-            ? 'Push when a ticket misses its response or resolution SLA. Your in-app inbox still records every breach.'
-            : 'Offline — reconnect to change'
-        }
-        value={prefs.slaScope}
-        options={[
-          { value: 'off', label: 'Off' },
-          { value: 'owned', label: 'My tickets' },
-          { value: 'any', label: 'All tickets' },
-        ]}
-        onChange={(scope) => {
-          if (scope === prefs.slaScope) return;
-          void dispatch(saveTicketPushPrefs({ slaScope: scope }));
-        }}
-        disabled={disabled}
-        theme={theme}
-      />
-    </>
   );
 }
 

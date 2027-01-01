@@ -87,7 +87,7 @@ describe('every slice is wiped on sign-out', () => {
     const { default: reducer, loadTicketPushPrefs } = await import('./notificationPrefsSlice');
     const initial = reducer(undefined, { type: '@@init' });
     const populated = reducer(
-      initial,
+      reducer(initial, loadTicketPushPrefs.pending('r')),
       loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: false, slaScope: 'any' }, 'r', undefined)
     );
     expect(populated.prefs.slaScope).toBe('any');

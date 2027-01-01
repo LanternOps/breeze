@@ -17,8 +17,18 @@ interface LifecycleState {
   apps: ConnectedApp[];
   devicesLoading: boolean;
   appsLoading: boolean;
+  /** An answer has arrived since sign-in. Without it an empty list means nothing. */
+  devicesLoaded: boolean;
+  appsLoaded: boolean;
+  /** Why the last READ failed. A failed revocation is not a failed read; Settings toasts it. */
   devicesError: string | null;
   appsError: string | null;
+  /** The newest read; the answer to any other one is dropped (also one from before a sign-out). */
+  devicesRequestId: string | null;
+  appsRequestId: string | null;
+  /** Revoked while a read was on its way, so that its older answer cannot undo it. */
+  devicesRevokedDuringRead: string[];
+  appsRevokedDuringRead: string[];
   pendingDeviceId: string | null;
   pendingAppId: string | null;
 }
@@ -28,8 +38,14 @@ const initialState: LifecycleState = {
   apps: [],
   devicesLoading: false,
   appsLoading: false,
+  devicesLoaded: false,
+  appsLoaded: false,
   devicesError: null,
   appsError: null,
+  devicesRequestId: null,
+  appsRequestId: null,
+  devicesRevokedDuringRead: [],
+  appsRevokedDuringRead: [],
   pendingDeviceId: null,
   pendingAppId: null,
 };
@@ -95,23 +111,28 @@ const lifecycleSlice = createSlice({
       state.appsError = null;
     },
     resetLifecycle(state) {
-      state.devices = [];
-      state.apps = [];
-      state.devicesError = null;
-      state.appsError = null;
+      Object.assign(state, initialState);
     },
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchPairedDevices.pending, (state) => {
+      .addCase(fetchPairedDevices.pending, (state, action) => {
+        state.devicesRequestId = action.meta.requestId;
+        state.devicesRevokedDuringRead = [];
         state.devicesLoading = true;
         state.devicesError = null;
       })
-      .addCase(fetchPairedDevices.fulfilled, (state, action: PayloadAction<PairedMobileDevice[]>) => {
+      .addCase(fetchPairedDevices.fulfilled, (state, action) => {
+        if (state.devicesRequestId !== action.meta.requestId) return;
+        const revoked = state.devices.filter((x) => state.devicesRevokedDuringRead.includes(x.id));
+        state.devicesRequestId = null;
         state.devicesLoading = false;
-        state.devices = action.payload;
+        state.devicesLoaded = true;
+        state.devices = action.payload.map((x) => revoked.find((r) => r.id === x.id) ?? x);
       })
       .addCase(fetchPairedDevices.rejected, (state, action) => {
+        if (state.devicesRequestId !== action.meta.requestId) return;
+        state.devicesRequestId = null;
         state.devicesLoading = false;
         state.devicesError = action.payload ?? 'Failed to load devices';
       })
@@ -120,6 +141,7 @@ const lifecycleSlice = createSlice({
       })
       .addCase(blockPairedDevice.fulfilled, (state, action: PayloadAction<string>) => {
         state.pendingDeviceId = null;
+        if (state.devicesLoading) state.devicesRevokedDuringRead.push(action.payload);
         const i = state.devices.findIndex((d) => d.id === action.payload);
         if (i !== -1) {
           const existing = state.devices[i];
@@ -136,19 +158,26 @@ const lifecycleSlice = createSlice({
           }
         }
       })
-      .addCase(blockPairedDevice.rejected, (state, action) => {
+      .addCase(blockPairedDevice.rejected, (state) => {
         state.pendingDeviceId = null;
-        state.devicesError = action.payload ?? 'Failed to revoke device';
       })
-      .addCase(fetchConnectedApps.pending, (state) => {
+      .addCase(fetchConnectedApps.pending, (state, action) => {
+        state.appsRequestId = action.meta.requestId;
+        state.appsRevokedDuringRead = [];
         state.appsLoading = true;
         state.appsError = null;
       })
-      .addCase(fetchConnectedApps.fulfilled, (state, action: PayloadAction<ConnectedApp[]>) => {
+      .addCase(fetchConnectedApps.fulfilled, (state, action) => {
+        if (state.appsRequestId !== action.meta.requestId) return;
+        const revoked = state.apps.filter((x) => state.appsRevokedDuringRead.includes(x.clientId));
+        state.appsRequestId = null;
         state.appsLoading = false;
-        state.apps = action.payload;
+        state.appsLoaded = true;
+        state.apps = action.payload.map((x) => revoked.find((r) => r.clientId === x.clientId) ?? x);
       })
       .addCase(fetchConnectedApps.rejected, (state, action) => {
+        if (state.appsRequestId !== action.meta.requestId) return;
+        state.appsRequestId = null;
         state.appsLoading = false;
         state.appsError = action.payload ?? 'Failed to load apps';
       })
@@ -157,6 +186,7 @@ const lifecycleSlice = createSlice({
       })
       .addCase(revokeConnectedAppAsync.fulfilled, (state, action: PayloadAction<string>) => {
         state.pendingAppId = null;
+        if (state.appsLoading) state.appsRevokedDuringRead.push(action.payload);
         const i = state.apps.findIndex((a) => a.clientId === action.payload);
         if (i !== -1) {
           const existing = state.apps[i];
@@ -166,9 +196,8 @@ const lifecycleSlice = createSlice({
           }
         }
       })
-      .addCase(revokeConnectedAppAsync.rejected, (state, action) => {
+      .addCase(revokeConnectedAppAsync.rejected, (state) => {
         state.pendingAppId = null;
-        state.appsError = action.payload ?? 'Failed to revoke app';
       });
   },
 });
@@ -188,3 +217,9 @@ export const selectActivePairedDevicesCount = (s: RootState) =>
 export const selectConnectedApps = (s: RootState) => s.lifecycle.apps;
 export const selectActiveConnectedAppsCount = (s: RootState) =>
   s.lifecycle.apps.filter((a) => a.revokedAt === null).length;
+export const selectPairedDevicesLoaded = (s: RootState) => s.lifecycle.devicesLoaded;
+export const selectPairedDevicesLoading = (s: RootState) => s.lifecycle.devicesLoading;
+export const selectPairedDevicesError = (s: RootState) => s.lifecycle.devicesError;
+export const selectConnectedAppsLoaded = (s: RootState) => s.lifecycle.appsLoaded;
+export const selectConnectedAppsLoading = (s: RootState) => s.lifecycle.appsLoading;
+export const selectConnectedAppsError = (s: RootState) => s.lifecycle.appsError;

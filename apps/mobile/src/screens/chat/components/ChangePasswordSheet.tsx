@@ -59,6 +59,10 @@ interface Props {
 
 interface FieldProps {
   label: string;
+  /** Spoken name of the field; `label` is its short form in capitals. */
+  name: string;
+  /** What the eye button shows or hides. */
+  eyeName: string;
   value: string;
   onChangeText: (v: string) => void;
   textColor: string;
@@ -68,6 +72,8 @@ interface FieldProps {
 
 function PasswordField({
   label,
+  name,
+  eyeName,
   value,
   onChangeText,
   textColor,
@@ -93,6 +99,7 @@ function PasswordField({
           value={value}
           onChangeText={onChangeText}
           secureTextEntry={hidden}
+          accessibilityLabel={name}
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
@@ -116,7 +123,8 @@ function PasswordField({
             alignItems: 'center',
             justifyContent: 'center',
           }}
-          accessibilityLabel={hidden ? 'Show password' : 'Hide password'}
+          accessibilityRole="button"
+          accessibilityLabel={`${hidden ? 'Show' : 'Hide'} ${eyeName}`}
         >
           <EyeGlyph color={textLo} hidden={hidden} />
         </Pressable>
@@ -186,11 +194,16 @@ export function ChangePasswordSheet({ visible, onCancel, onSuccess }: Props) {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
+        {/* Both wrappers only catch taps. Left accessible (the default of a
+            Pressable), VoiceOver would read the whole sheet as one button and
+            never reach the fields; Cancel is the spoken way out. */}
         <Pressable
+          accessible={false}
           style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}
           onPress={handleCancel}
         >
           <Pressable
+            accessible={false}
             onPress={(e) => e.stopPropagation()}
             style={{
               backgroundColor: theme.bg1,
@@ -217,6 +230,8 @@ export function ChangePasswordSheet({ visible, onCancel, onSuccess }: Props) {
 
             <PasswordField
               label="CURRENT"
+              name="Current password"
+              eyeName="current password"
               value={current}
               onChangeText={setCurrent}
               textColor={theme.textHi}
@@ -225,6 +240,8 @@ export function ChangePasswordSheet({ visible, onCancel, onSuccess }: Props) {
             />
             <PasswordField
               label="NEW"
+              name="New password"
+              eyeName="new password"
               value={next}
               onChangeText={setNext}
               textColor={theme.textHi}
@@ -233,6 +250,8 @@ export function ChangePasswordSheet({ visible, onCancel, onSuccess }: Props) {
             />
             <PasswordField
               label="CONFIRM NEW"
+              name="Confirm new password"
+              eyeName="new password confirmation"
               value={confirm}
               onChangeText={setConfirm}
               textColor={theme.textHi}

@@ -29,6 +29,8 @@ import reducer, {
   clearLifecycleErrors,
   resetLifecycle,
 } from './lifecycleSlice';
+import type { PairedMobileDevice } from '../services/mobileDevices';
+import type { ConnectedApp } from '../services/connectedApps';
 
 const initial = reducer(undefined, { type: '@@INIT' });
 
@@ -66,9 +68,7 @@ describe('lifecycleSlice — reducers', () => {
 
 describe('lifecycleSlice — fetch + block lifecycle', () => {
   it('fetchPairedDevices.fulfilled stores devices and clears loading', () => {
-    const action = {
-      type: fetchPairedDevices.fulfilled.type,
-      payload: [{
+    const payload: PairedMobileDevice[] = [{
         id: 'd-1',
         deviceId: 'inst-1',
         platform: 'ios',
@@ -81,9 +81,9 @@ describe('lifecycleSlice — fetch + block lifecycle', () => {
         blockedReason: null,
         createdAt: new Date().toISOString(),
         isCurrent: true,
-      }],
-    };
-    const next = reducer({ ...initial, devicesLoading: true }, action);
+      }];
+    const loading = reducer(initial, fetchPairedDevices.pending('r'));
+    const next = reducer(loading, fetchPairedDevices.fulfilled(payload, 'r'));
     expect(next.devicesLoading).toBe(false);
     expect(next.devices).toHaveLength(1);
     expect(next.devices[0].isCurrent).toBe(true);
@@ -133,20 +133,18 @@ describe('lifecycleSlice — fetch + block lifecycle', () => {
     expect(next.devices[1].blockedAt).not.toBeNull();
   });
 
-  it('blockPairedDevice.rejected surfaces the message and clears pending', () => {
+  it('blockPairedDevice.rejected clears pending and is not mistaken for a list that could not be read', () => {
     const seeded = { ...initial, pendingDeviceId: 'd-1' };
     const action = { type: blockPairedDevice.rejected.type, payload: 'boom' };
     const next = reducer(seeded, action);
     expect(next.pendingDeviceId).toBeNull();
-    expect(next.devicesError).toBe('boom');
+    expect(next.devicesError).toBeNull();
   });
 });
 
 describe('lifecycleSlice — connected apps', () => {
   it('fetchConnectedApps.fulfilled stores apps', () => {
-    const action = {
-      type: fetchConnectedApps.fulfilled.type,
-      payload: [
+    const payload = [
         {
           clientId: 'claude',
           displayName: 'Claude Desktop',
@@ -155,9 +153,11 @@ describe('lifecycleSlice — connected apps', () => {
           lastApprovalDecidedAt: null,
           revokedAt: null,
         },
-      ],
-    };
-    const next = reducer(initial, action);
+      ];
+    const next = reducer(
+      reducer(initial, fetchConnectedApps.pending('r')),
+      fetchConnectedApps.fulfilled(payload, 'r'),
+    );
     expect(next.apps).toHaveLength(1);
   });
 
@@ -180,5 +180,65 @@ describe('lifecycleSlice — connected apps', () => {
     const next = reducer(seeded, action);
     expect(next.apps[0].revokedAt).not.toBeNull();
     expect(next.pendingAppId).toBeNull();
+  });
+});
+
+describe('lifecycleSlice — what a list knows about itself', () => {
+  const device = (id: string): PairedMobileDevice => ({
+    id, deviceId: id, platform: 'ios', model: null, osVersion: null, appVersion: null, lastActiveAt: null,
+    status: 'active', blockedAt: null, blockedReason: null, createdAt: '', isCurrent: false,
+  });
+  const app = (clientId: string): ConnectedApp => ({
+    clientId, displayName: clientId, createdAt: '', lastUsedAt: null, lastApprovalDecidedAt: null, revokedAt: null,
+  });
+
+  it('is only "loaded" once an answer arrived, not after a failure', () => {
+    let s = reducer(initial, fetchPairedDevices.pending('r1'));
+    s = reducer(s, fetchConnectedApps.pending('r2'));
+    expect([s.devicesLoaded, s.appsLoaded]).toEqual([false, false]);
+    s = reducer(s, fetchPairedDevices.rejected(null, 'r1', undefined, 'offline'));
+    s = reducer(s, fetchConnectedApps.fulfilled([], 'r2'));
+    expect([s.devicesLoaded, s.devicesError, s.devicesLoading]).toEqual([false, 'offline', false]);
+    expect([s.appsLoaded, s.appsError]).toEqual([true, null]);
+  });
+
+  it('ignores an older answer that arrives after a newer one', () => {
+    let s = reducer(initial, fetchPairedDevices.pending('old'));
+    s = reducer(s, fetchPairedDevices.pending('new'));
+    s = reducer(s, fetchPairedDevices.fulfilled([device('new')], 'new'));
+    s = reducer(s, fetchPairedDevices.fulfilled([], 'old'));
+    expect(s.devices.map((d) => d.id)).toEqual(['new']);
+
+    s = reducer(s, fetchConnectedApps.pending('old'));
+    s = reducer(s, fetchConnectedApps.pending('new'));
+    s = reducer(s, fetchConnectedApps.rejected(null, 'old', undefined, 'late failure'));
+    expect([s.appsLoading, s.appsError]).toEqual([true, null]);
+    s = reducer(s, fetchConnectedApps.fulfilled([app('new')], 'new'));
+    expect(s.apps.map((a) => a.clientId)).toEqual(['new']);
+  });
+
+  it('ignores an answer for the session before a sign-out', () => {
+    expect(reducer(initial, fetchPairedDevices.fulfilled([device('other')], 'r')).devices).toEqual([]);
+    expect(reducer(initial, fetchConnectedApps.fulfilled([app('other')], 'r')).apps).toEqual([]);
+  });
+
+  it('keeps a revocation that was confirmed while the list was being read', () => {
+    let s = reducer({ ...initial, devices: [device('lost')], apps: [app('claude')] }, fetchPairedDevices.pending('r'));
+    s = reducer(s, fetchConnectedApps.pending('r2'));
+    s = reducer(s, blockPairedDevice.fulfilled('lost', 'b', { id: 'lost' }));
+    s = reducer(s, revokeConnectedAppAsync.fulfilled('claude', 'b2', { clientId: 'claude' }));
+    s = reducer(s, fetchPairedDevices.fulfilled([device('lost'), device('two')], 'r'));
+    s = reducer(s, fetchConnectedApps.fulfilled([app('claude')], 'r2'));
+    expect(s.devices.map((d) => d.status)).toEqual(['blocked', 'active']);
+    expect(s.apps[0].revokedAt).not.toBeNull();
+    // The next read is the server's word again.
+    s = reducer(s, fetchPairedDevices.pending('r3'));
+    s = reducer(s, fetchPairedDevices.fulfilled([device('lost')], 'r3'));
+    expect(s.devices[0].status).toBe('active');
+  });
+
+  it('a revocation that failed does not say that the list of apps could not be read', () => {
+    const s = reducer(initial, revokeConnectedAppAsync.rejected(null, 'r', { clientId: 'x' }, 'boom'));
+    expect(s.appsError).toBeNull();
   });
 });

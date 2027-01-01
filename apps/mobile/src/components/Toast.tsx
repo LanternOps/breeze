@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Text } from 'react-native';
+import { AccessibilityInfo, Text } from 'react-native';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -29,6 +29,10 @@ interface Props {
  * Anchored to the TOP safe-area inset (below the status bar, above the screen
  * headers) and `pointerEvents="none"`, so it competes with nothing on screen
  * and swallows no taps.
+ *
+ * Announced from here, because it is gone before a screen reader user could
+ * find it. Queued: a toast often follows a closing dialog, and iOS would
+ * otherwise drop the message when the focus moves back.
  */
 export function Toast({ text, kind, onHidden }: Props) {
   const insets = useSafeAreaInsets();
@@ -37,6 +41,7 @@ export function Toast({ text, kind, onHidden }: Props) {
   const ty = useSharedValue(-20);
 
   useEffect(() => {
+    AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
     opacity.value = withTiming(1, { duration: duration.base, easing: ease });
     ty.value = withTiming(0, { duration: duration.base, easing: ease });
     const t = setTimeout(() => {

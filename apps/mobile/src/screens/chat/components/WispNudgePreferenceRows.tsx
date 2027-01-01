@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
+
 import { type useApprovalTheme } from '../../../theme';
 import {
+  loadWispNudgePrefs,
   saveWispNudgePrefs,
   selectWispNudgePrefs,
   selectWispNudgePrefsSaving,
@@ -7,6 +10,8 @@ import {
   useAppSelector,
 } from '../../../store';
 import { useNetworkConnected } from '../../../lib/useNetworkConnected';
+import { LoadFailedRow, useAnnouncedRetry } from './SettingsReadStates';
+import { prefsControlState } from './settingsReadState';
 import { SegmentedRow, ToggleRow } from './settingsRows';
 import {
   BRIEF_TIME_OPTIONS,
@@ -24,8 +29,9 @@ import {
 /**
  * Wisp nudge preferences (W06c). The "Wisp" section header is rendered by
  * SettingsSheet (its SectionHeader is file-local). Reads the slice itself, like
- * TicketPushPreferenceRows. Disabled while offline or a save is in flight; the
- * slice rolls back a failed save and SettingsSheet toasts it.
+ * TicketPushPreferenceRows. Disabled while offline or a save is in flight, and
+ * from a failed read until one succeeds; the slice rolls back a failed save and
+ * SettingsSheet toasts it.
  */
 export function WispNudgePreferenceRows({
   theme,
@@ -38,19 +44,42 @@ export function WispNudgePreferenceRows({
   const connected = useNetworkConnected();
   const prefs = useAppSelector(selectWispNudgePrefs);
   const saving = useAppSelector(selectWispNudgePrefsSaving);
-  const disabled = !connected || saving;
-  const offline = connected ? undefined : WISP_OFFLINE_HINT;
+  const status = useAppSelector((s) => s.wispPrefs.status);
+  // A retry goes through `loading`; the old values stay off limits until it
+  // has succeeded.
+  const [unread, setUnread] = useState(status === 'error');
+  useEffect(() => {
+    if (status === 'error') setUnread(true);
+    if (status === 'ready') setUnread(false);
+  }, [status]);
+  const failed = status === 'error';
+  const known = !failed && !unread;
+  const { disabled, reason } = prefsControlState({ known, failed, connected, saving });
+  const blockedReason = reason === 'offline' ? WISP_OFFLINE_HINT : reason ?? undefined;
+  const retry = useAnnouncedRetry(
+    failed ? 'failed' : status === 'ready' ? 'read' : 'reading',
+    'Wisp settings',
+    () => void dispatch(loadWispNudgePrefs()),
+  );
 
-  const briefOption = briefOptionFor(prefs.briefTimeLocal);
+  const briefOption = known ? briefOptionFor(prefs.briefTimeLocal) : null;
   const briefDetail =
-    offline ?? (briefOption === null ? `Custom (${prefs.briefTimeLocal})` : undefined);
+    blockedReason ?? (briefOption === null ? `Custom (${prefs.briefTimeLocal})` : undefined);
 
   return (
     <>
+      {failed ? (
+        <LoadFailedRow
+          text="Could not load Wisp settings."
+          name="Wisp settings"
+          onRetry={retry}
+          theme={theme}
+        />
+      ) : null}
       <ToggleRow
         label="In-app nudges"
-        description={offline}
-        value={prefs.channels.inApp}
+        description={blockedReason}
+        value={known ? prefs.channels.inApp : null}
         onChange={(v) => {
           void dispatch(saveWispNudgePrefs({ channels: { ...prefs.channels, inApp: v } }));
         }}
@@ -60,8 +89,8 @@ export function WispNudgePreferenceRows({
       {pushRegistered ? (
         <ToggleRow
           label="Push nudges"
-          description={offline}
-          value={prefs.channels.push}
+          description={blockedReason}
+          value={known ? prefs.channels.push : null}
           onChange={(v) => {
             void dispatch(saveWispNudgePrefs({ channels: { ...prefs.channels, push: v } }));
           }}
@@ -71,8 +100,8 @@ export function WispNudgePreferenceRows({
       ) : null}
       <SegmentedRow
         label="Quiet hours"
-        description={offline ?? quietOverrideDescription(prefs.quietOverride)}
-        value={prefs.quietOverride}
+        description={blockedReason ?? quietOverrideDescription(prefs.quietOverride)}
+        value={known ? prefs.quietOverride : null}
         options={[...QUIET_OVERRIDE_OPTIONS]}
         onChange={(v) => {
           if (v === prefs.quietOverride) return;
@@ -83,8 +112,8 @@ export function WispNudgePreferenceRows({
       />
       <SegmentedRow
         label="Digest"
-        description={offline}
-        value={String(cadenceValueFor(prefs.digestCadenceMinutes))}
+        description={blockedReason}
+        value={known ? String(cadenceValueFor(prefs.digestCadenceMinutes)) : null}
         options={DIGEST_CADENCE_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))}
         onChange={(v) => {
           const minutes = Number(v);
@@ -110,8 +139,8 @@ export function WispNudgePreferenceRows({
       />
       <SegmentedRow
         label="Proactivity"
-        description={offline ?? proactivityDescription(prefs.proactivity)}
-        value={prefs.proactivity}
+        description={blockedReason ?? proactivityDescription(prefs.proactivity)}
+        value={known ? prefs.proactivity : null}
         options={[...PROACTIVITY_OPTIONS]}
         onChange={(v) => {
           if (v === prefs.proactivity) return;
