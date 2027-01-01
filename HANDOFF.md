@@ -177,7 +177,7 @@ https://claude.ai/code/session_01JTrnXGTGZREH3Qiap21XiH
 
 ## Round 2
 
-`origin/fix/shared-parts-joined-26` is merged into `fix/doors-between-records`; `origin/main` was not merged. No pull request was opened. Where this section says something else than the text above, this section holds: decisions 3 and 5 above are replaced. The pull request text above is brought up to date (base, Log time, counts).
+`origin/fix/shared-parts-joined-26` is merged into `fix/doors-between-records`; `origin/main` was not merged. No pull request was opened. Where this section says something else than the text above, this section holds: decisions 3 and 5 above are replaced. The pull request text above is brought up to date (Log time, counts).
 
 | What must be true | State | Test (`TimesheetPage.twoForms.test.tsx`, unless named) |
 |---|---|---|
