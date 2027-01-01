@@ -619,6 +619,8 @@
       "isNotEmpty": "boş değil",
       "isNull": "null",
       "isNotNull": "null değil",
+      "isUnknown": "bilinmiyor",
+      "isKnown": "biliniyor",
       "before": "öncesi",
       "after": "sonrası",
       "between": "arasında",

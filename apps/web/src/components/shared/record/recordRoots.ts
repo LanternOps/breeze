@@ -17,7 +17,7 @@ export interface RecordRoot {
 }
 
 export const RECORD_ROOTS: readonly RecordRoot[] = [
-  { object: 'site', route: 'settings/sites/[id]', root: 'components/sites/record/SiteRecordPage.tsx' },
+  { object: 'site', route: 'sites/[id]', root: 'components/sites/record/SiteRecordPage.tsx' },
   { object: 'organization', route: 'organizations/[id]', root: 'components/organizations/record/OrganizationRecordPage.tsx' },
   { object: 'device', route: 'devices/[id]', root: 'components/devices/DeviceDetailPage.tsx' },
   { object: 'flow', route: 'flows/[id]', root: 'components/flows/FlowDetailPage.tsx' },
@@ -83,6 +83,7 @@ export const NOT_RECORDS: Readonly<Record<string, NotARecordReason>> = {
   'policies/[id]': 'redirect',
   'settings/alert-templates/[id]': 'redirect',
   'settings/organizations/[id]/billing': 'redirect',
+  'settings/sites/[id]': 'redirect',
   // Outside the console.
   'login/[slug]': 'signed out',
   'verify/[token]': 'signed out',

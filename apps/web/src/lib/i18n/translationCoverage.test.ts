@@ -108,7 +108,7 @@ const namespaceDuplicateBaselines = {
     // 0 cognates.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Firewall" (column, filter)
+    'factsSecurity.json': 21, // #15690: 15 antivirus product names, 4 encryption products, "Firewall" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in pt-BR.
     'fleetDesign.json': 2,
@@ -327,7 +327,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 2, // #15690: the product name OneDrive and "No"
-    'factsSecurity.json': 18, // #15690: 15 antivirus product names, "Antivirus" (column, filter) and "No"
+    'factsSecurity.json': 22, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter) and "No"
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in es-419.
     'fleetDesign.json': 2,
@@ -543,7 +543,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Antivirus" (column, filter)
+    'factsSecurity.json': 21, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +2 W04 (#5654): legacy.columns.script — "Script" — and legacy.columns.notes —
     // "Notes" — both spell identically in fr-FR.
@@ -781,7 +781,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Antivirus" (column, filter)
+    'factsSecurity.json': 21, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +2 W04 (#5654): legacy.columns.script — "Script" — and legacy.columns.notes —
     // "Notes" — both spell identically in fr-CA.
@@ -1034,7 +1034,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 19, // #15690: 15 antivirus product names, "Antivirus" and "Firewall" (column, filter)
+    'factsSecurity.json': 23, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" and "Firewall" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     'fleetDesign.json': 1,
     // Flows (#5218): 'Name', 'Status', 'Webhook' and 'Version {{version}}' are spelled identically in German.
@@ -1230,7 +1230,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 2, // #15690: the product name OneDrive and "No"
-    'factsSecurity.json': 20, // #15690: 15 antivirus product names, "Antivirus" and "Firewall" (column, filter) and "No"
+    'factsSecurity.json': 24, // #15690: 15 antivirus product names, 4 encryption products, "Antivirus" and "Firewall" (column, filter) and "No"
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in it-IT.
     'fleetDesign.json': 2,
@@ -1403,7 +1403,7 @@ const namespaceDuplicateBaselines = {
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
     'factsOnedrive.json': 1, // #15690: the product name OneDrive
-    'factsSecurity.json': 15, // #15690: 15 antivirus product names
+    'factsSecurity.json': 19, // #15690: 15 antivirus product names, 4 encryption products
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     'fleetDesign.json': 1,
     // Flows (#5218): 'Webhook' is the untranslated industry loanword.

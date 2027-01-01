@@ -161,7 +161,7 @@ describe('IdentityCard — object os fingerprint (#9645)', () => {
 
   it('links the site of the asset', () => {
     renderIdentity();
-    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/site-1');
   });
 
   it('links the discovery profile to its row, in the site of the asset (F7)', async () => {

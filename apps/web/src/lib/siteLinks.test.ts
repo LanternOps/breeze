@@ -24,7 +24,7 @@ const hashOf = (href: string | null) => (href ? href.slice(href.indexOf('#')) : 
 describe('siteLinks', () => {
   it('siteDevicesTab feeds the devices list parser a siteId-equals preset', () => {
     const href = siteDevicesTab({ id: SITE, orgId: ORG });
-    expect(href).toMatch(new RegExp(`^/settings/sites/${SITE}#devices&devices\\.filters=`));
+    expect(href).toMatch(new RegExp(`^/sites/${SITE}#devices&devices\\.filters=`));
     const hash = hashOf(href);
     expect(tabFromHash(hash)).toBe('devices');
     const state = parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS });
@@ -38,7 +38,7 @@ describe('siteLinks', () => {
     const href = siteDevicesMatching({ id: siteId, orgId }, {
       level: row.level as 'partner', group: row.inGroup ? { id: groupId, name: 'Servers' } : null, roleFilter: row.roleFilter, osFilter: row.osFilter,
     });
-    expect(href?.startsWith(`/settings/sites/${siteId}#`)).toBe(true);
+    expect(href?.startsWith(`/sites/${siteId}#`)).toBe(true);
     const hash = hashOf(href);
     expect(tabFromHash(hash)).toBe('devices');
     const state = parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS });
@@ -74,7 +74,7 @@ describe('siteLinks', () => {
   it('record tab links select their tab', () => {
     expect(tabFromHash(hashOf(sitePoliciesTab(SITE)))).toBe('policies');
     expect(tabFromHash(hashOf(siteOverviewTab(SITE)))).toBe('overview');
-    expect(siteRecordHref(SITE, 'details')).toBe(`/settings/sites/${SITE}#details`);
+    expect(siteRecordHref(SITE, 'details')).toBe(`/sites/${SITE}#details`);
   });
 
   it('orgPolicies opens the policy list on that organization', () => {

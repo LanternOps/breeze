@@ -75,7 +75,7 @@ describe('ContractDetail names what it points at', () => {
       line({ id: 'l3', siteName: 'Old office' }),
       line({ id: 'l4', lineType: 'per_device_group', deviceGroupName: 'Gone' }),
     ] })} />);
-    expect(within(screen.getByTestId('contract-detail-line-site-l1')).getByRole('link')).toHaveAttribute('href', `/settings/sites/${SITE}`);
+    expect(within(screen.getByTestId('contract-detail-line-site-l1')).getByRole('link')).toHaveAttribute('href', `/sites/${SITE}`);
     expect(within(screen.getByTestId('contract-detail-line-group-l2')).getByRole('link', { name: /Servers/ }).getAttribute('href')).toMatch(/^\/devices#/);
     expect(within(screen.getByTestId('contract-detail-line-site-l3')).queryByRole('link')).toBeNull();
     expect(within(screen.getByTestId('contract-detail-line-group-l4')).queryByRole('link')).toBeNull();

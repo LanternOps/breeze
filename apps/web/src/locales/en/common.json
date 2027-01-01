@@ -619,6 +619,8 @@
       "isNotEmpty": "is not empty",
       "isNull": "is null",
       "isNotNull": "is not null",
+      "isUnknown": "is unknown",
+      "isKnown": "is known",
       "before": "before",
       "after": "after",
       "between": "between",

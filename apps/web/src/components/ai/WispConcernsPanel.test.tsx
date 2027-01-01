@@ -778,7 +778,7 @@ describe('WispConcernsPanel: whose concern it is, and the way to its record', ()
     ['device', 'Open device', '/devices/x-1'],
     ['ticket', 'Open ticket', '/tickets/x-1'],
     ['alert', 'Open alert', '/alerts/x-1'],
-    ['site', 'Open site', '/settings/sites/x-1'],
+    ['site', 'Open site', '/sites/x-1'],
     ['quote', 'Open quote', '/billing/quotes/x-1'],
     ['invoice', 'Open invoice', '/billing/invoices/x-1'],
     ['contract', 'Open contract', '/contracts/x-1'],

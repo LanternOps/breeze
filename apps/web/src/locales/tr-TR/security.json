@@ -316,7 +316,6 @@
     "notReported": "Bildirilmedi",
     "detailsNotListed": "Bu cihaz, bu bağlantının açtığı liste sayfasında değil.",
     "openDevice": "Cihazı aç",
-    "securityReport": "Güvenlik raporu alındı",
     "totalsFailed": "Toplamlar yüklenemedi."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Kapsam",
-    "disabled": "Devre Dışı",
     "unknown": "Bilinmiyor",
-    "unknownFilterChip": "Güvenlik Duvarı Bilinmiyor",
-    "enabled": "Etkin",
     "firewall": "Güvenlik Duvarı",
     "firewallStatus": "Güvenlik Duvarı Durumu",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Toplam Cihaz Sayısı",
     "windows": "Windows",
     "details": "Ayrıntılar",
-    "unknown": "Bilinmiyor",
-    "unknownFilterChip": "Uyumluluk Bilinmiyor"
+    "unknown": "Bilinmiyor"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Öneri güncellenemedi.",

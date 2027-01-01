@@ -93,7 +93,7 @@ describe('NetworkMonitorList — what a check checks', () => {
     wire(() => json({ data: [{ id: 'asset-1', label: 'Core switch', hostname: 'sw1', ipAddress: '10.0.0.1', siteId: 'site-1' }] }));
     render(<NetworkMonitorList />);
     expect(await screen.findByRole('link', { name: 'Core switch' })).toHaveAttribute('href', '/devices/network/asset-1');
-    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/site-1');
   });
 
   it('still opens the asset when its name could not be read', async () => {

@@ -33,7 +33,7 @@
   "SOFTWARE_REMOVAL_NOTHING_TO_REMOVE": "Keines der ausgewählten Geräte hat diese Anwendung noch",
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Entfernung nicht gefunden",
   "KEEP_REMOVING_WILDCARD": "„Weiter entfernen“ kann nicht für einen Namen aktiviert werden, der * enthält. Fügen Sie stattdessen im Richtlinien-Editor eine Regel zu einer Sperrliste hinzu.",
-  "KEEP_REMOVING_APPROVED": "Diese Anwendung ist in der Standard-Zulassungsliste genehmigt. Entfernen Sie sie dort zuerst und aktivieren Sie dann „Weiter entfernen“.",
+  "KEEP_REMOVING_APPROVED": "Diese Anwendung ist in der Standard-Zulassungsliste oder der Standard-Sperrliste genehmigt. Setzen Sie zuerst ihren Status zurück und aktivieren Sie dann „Weiter entfernen“.",
   "KEEP_REMOVING_WOULD_ARM_LIST": "Auf der Standard-Sperrliste ist die Durchsetzung deaktiviert, und weitere Anwendungen darauf sind zum Entfernen vorgesehen. Würde „Weiter entfernen“ aktiviert, würden auch diese entfernt. Bearbeiten Sie die Liste stattdessen im Richtlinien-Editor.",
   "ARM_REMOVE_EXECUTE_DENIED": "Damit Breeze Anwendungen automatisch deinstalliert, ist die Berechtigung zum Ausführen von Befehlen auf Geräten erforderlich (devices.execute).",
   "DEVICES_EXECUTE_REQUIRED": "Damit Breeze Anwendungen automatisch installiert, ist die Berechtigung zum Ausführen von Befehlen auf Geräten erforderlich (devices.execute).",

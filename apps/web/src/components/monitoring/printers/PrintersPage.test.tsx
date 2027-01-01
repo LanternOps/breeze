@@ -573,7 +573,7 @@ describe('PrintersPage — records it names', () => {
     const r = await screen.findByTestId('network-assets-table-row-p-crit');
     // The cell of the site names the organization too, for a card.
     expect(within(within(r).getAllByRole('cell')[1]!).getByRole('link', { name: 'Birch' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(within(within(r).getAllByRole('cell')[2]!).getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/settings/sites/${SITE_WH}`);
+    expect(within(within(r).getAllByRole('cell')[2]!).getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/sites/${SITE_WH}`);
   });
 
   it('links the organization and the site in the usage report', async () => {
@@ -581,7 +581,7 @@ describe('PrintersPage — records it names', () => {
     renderPage({ scope: 'all', usage: { ...USAGE, orgs: [{ ...USAGE.orgs[0]!, printers: [usageRow({ assetId: 'p-ok' })] }] } });
     const org = await desktop().findByTestId('printers-usage-org-org-1');
     expect(within(org).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
-    expect(within(org).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', `/settings/sites/${SITE_HQ}`);
+    expect(within(org).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', `/sites/${SITE_HQ}`);
   });
 });
 

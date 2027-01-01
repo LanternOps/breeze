@@ -316,7 +316,6 @@
     "notReported": "Nicht gemeldet",
     "detailsNotListed": "Dieses Gerät steht nicht auf der Listenseite, die dieser Link öffnet.",
     "openDevice": "Gerät öffnen",
-    "securityReport": "Sicherheitsbericht empfangen",
     "totalsFailed": "Die Gesamtzahlen konnten nicht geladen werden."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Abdeckung",
-    "disabled": "Deaktiviert",
     "unknown": "Unbekannt",
-    "unknownFilterChip": "Firewall ist Unbekannt",
-    "enabled": "Aktiviert",
     "firewall": "Firewall",
     "firewallStatus": "Firewall-Status",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Gesamtzahl der Geräte",
     "windows": "Windows",
     "details": "Einzelheiten",
-    "unknown": "Unbekannt",
-    "unknownFilterChip": "Compliance ist Unbekannt"
+    "unknown": "Unbekannt"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Die Empfehlung konnte nicht aktualisiert werden.",
