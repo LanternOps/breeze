@@ -1340,8 +1340,6 @@
   "devices.deviceMetricsChart.tryAgain",
   "devices.deviceMonitoringTab.status.notFound",
   "devices.deviceMonitoringTab.table.lastChecked",
-  "devices.deviceNetworkConnections.allProtocols",
-  "devices.deviceNetworkConnections.allStates",
   "devices.devicePatchStatusTab.controls.managePatches",
   "devices.devicePatchStatusTab.controls.refreshPatchData",
   "devices.devicePatchStatusTab.rebootRequired",

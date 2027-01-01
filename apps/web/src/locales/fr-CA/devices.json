@@ -2290,18 +2290,17 @@
     "assignPolicy": "Attribuer une politique de configuration"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Tous les protocoles",
-    "allStates": "Tous les États",
     "empty": "Aucune connexion réseau active signalée.",
-    "emptyFiltered": "Aucune connexion ne correspond à vos filtres.",
-    "loading": "Chargement des connexions réseau...",
+    "object": "connexions",
+    "oneValue": "Cette liste ne peut être filtrée que par un protocole et un état à la fois.",
+    "reported": "Signalé le {{time}}",
     "searchPlaceholder": "Rechercher par processus, adresse ou port...",
     "table": {
       "local": "Local",
       "pid": "Pid",
       "process": "Processus",
       "protocol": "Protocole",
-      "remote": "Télécommande",
+      "remote": "Distant",
       "state": "État"
     },
     "title": "Connexions réseau actives"
