@@ -10,12 +10,16 @@ import { quoteModelFor } from '@/lib/quoteDocument';
 import { portalQuoteHostComponents, quoteAssetSource } from './documentHostComponents';
 import { SignaturePanel } from './SignaturePanel';
 import { PublicQuotePaymentStep } from './PublicQuotePaymentStep';
-import { BTN_SECONDARY } from './ui';
+import { StatePanel } from './autopay/StatePanel';
+import { BTN_SECONDARY, Notice } from './ui';
 
 interface PublicQuoteViewProps {
   token: string;
   initial: PublicQuoteDetail | null;
   error?: string | null;
+  /** HTTP status of the failed load. Absent when the page does not pass it (or nothing
+   *  answered): `loadFailure` then goes by the API's own refusal texts. */
+  statusCode?: number;
   /** Set when the API answered 410 QUOTE_SUPERSEDED: this proposal was replaced
    *  by a newer revision and its link was revoked. Carries only the partner's
    *  name — the server withholds everything else, including the successor's id. */
@@ -38,13 +42,32 @@ function downloadFailureMessage(status: number): string {
   return 'Could not download the proposal PDF.';
 }
 
-export function PublicQuoteView({ token, initial, error, superseded, accepted, components }: PublicQuoteViewProps) {
+/** The card every "no proposal to show" state sits on (the sheet of AutopayShell). */
+const PANEL = 'mx-auto w-full max-w-xl rounded-xl border border-border bg-card p-5 sm:p-8';
+
+// What GET /quotes/public/:token says when a link is refused for good.
+const DEAD_TEXTS = ['This link is invalid or has expired', 'This proposal link is invalid or has expired.'];
+const GONE_TEXTS = ['This link is no longer available', 'Quote not found'];
+
+/** Why there is no proposal: a link the API does not know or no longer honours (it
+ *  answers both the same), a proposal that was taken away, or a failure that may pass.
+ *  Only the last can be tried again, and it is never called expired. */
+function loadFailure(error?: string | null, statusCode?: number): 'dead' | 'gone' | 'retry' {
+  if (statusCode === 400 || statusCode === 401) return 'dead';
+  if (statusCode === 404 || statusCode === 410) return 'gone';
+  if (statusCode !== undefined) return 'retry';
+  if (!error || DEAD_TEXTS.includes(error)) return 'dead';
+  return GONE_TEXTS.includes(error) ? 'gone' : 'retry';
+}
+
+export function PublicQuoteView({ token, initial, error, statusCode, superseded, accepted, components }: PublicQuoteViewProps) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(initial?.quote.status ?? '');
   const [msg, setMsg] = useState<string | null>(null);
   const [msgError, setMsgError] = useState(false);
   // What is payable now, when this page offers the payment step (#3740).
   const [payment, setPayment] = useState<PublicQuotePayment | null>(accepted?.payment ?? null);
+  const [reloading, setReloading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   // The model follows the status this page moved the proposal into (accepted, declined),
@@ -65,11 +88,13 @@ export function PublicQuoteView({ token, initial, error, superseded, accepted, c
   // ours to hand out here.
   if (superseded) {
     return (
-      <div data-testid="public-quote-superseded" role="status" className="mx-auto max-w-lg p-8 text-center">
-        <p className="text-sm">
-          This proposal has been replaced by an updated version — please use the link in the latest email
-          {superseded.partnerName ? `, or contact ${superseded.partnerName}` : ''}.
-        </p>
+      <div className={PANEL}>
+        <StatePanel title="This proposal was replaced" testId="public-quote-superseded">
+          <p>
+            This proposal has been replaced by an updated version — please use the link in the latest email
+            {superseded.partnerName ? `, or contact ${superseded.partnerName}` : ''}.
+          </p>
+        </StatePanel>
       </div>
     );
   }
@@ -92,9 +117,32 @@ export function PublicQuoteView({ token, initial, error, superseded, accepted, c
   }
 
   if (error || !initial || !model || !hostComponents) {
+    const failure = loadFailure(error, statusCode);
+    // The server reads the proposal, so trying again is loading this page again. No hash:
+    // replacing an address by itself plus a hash only scrolls.
+    const tryAgain = () => {
+      if (reloading) return;
+      setReloading(true);
+      replaceLocation(window.location.pathname + window.location.search);
+    };
     return (
-      <div data-testid="public-quote-error" role="alert" className="mx-auto max-w-lg p-8 text-center text-destructive">
-        <p className="text-sm">{error ?? 'This proposal link is invalid or has expired.'}</p>
+      <div className={PANEL}>
+        {failure === 'retry' ? (
+          <StatePanel title="We couldn't open this proposal" testId="public-quote-error"
+            primary={{ label: reloading ? 'Trying again…' : 'Try again', onClick: tryAgain, disabled: reloading, testId: 'public-quote-retry' }}>
+            <p>Something went wrong on our side or with the connection. Nothing about your proposal has changed.</p>
+            <p>Try again in a moment. If it keeps happening, let the company that sent it know.</p>
+          </StatePanel>
+        ) : failure === 'gone' ? (
+          <StatePanel title="This proposal is no longer available" testId="public-quote-error">
+            <p>Ask the company that sent it if you still need it. They can send you a new one.</p>
+          </StatePanel>
+        ) : (
+          <StatePanel title="This proposal link doesn't work" testId="public-quote-error">
+            <p>It may have expired, or part of the address may be missing. Check that you opened the whole link from your email.</p>
+            <p>If it still doesn&apos;t work, ask the company that sent it for a new one.</p>
+          </StatePanel>
+        )}
       </div>
     );
   }
@@ -229,6 +277,17 @@ export function PublicQuoteView({ token, initial, error, superseded, accepted, c
           {downloading ? 'Preparing…' : 'Download PDF'}
         </button>
       </div>
+      {/* An old link opened again: the document alone only carries a status word. */}
+      {(status === 'expired' || (status === 'declined' && !msg)) && (
+        <Notice tone="neutral" data-testid="public-quote-closed"
+          title={status === 'expired' ? 'This proposal has expired.' : 'This proposal was declined.'}>
+          <p>
+            {status === 'expired'
+              ? `Still interested? Ask ${branding.partnerName} to send you an updated one.`
+              : `Changed your mind? Please ask ${branding.partnerName} to send you a new one.`}
+          </p>
+        </Notice>
+      )}
       {downloadError && (
         <div role="alert" data-testid="public-quote-download-error" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive-on-tint">
           {downloadError}
