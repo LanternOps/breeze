@@ -622,14 +622,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
-          <div className="flex h-8 items-center rounded-md border bg-background px-2 max-sm:h-10 max-sm:w-full">
-            <SearchBox
-              value={searchParam}
-              onChange={(next) => changeFilter(() => setSearch(next))}
-              scope={t('contactsCard.filters.search')}
-              testId="org-contacts-search"
-            />
-          </div>
+          <SearchBox
+            value={searchParam}
+            onChange={(next) => changeFilter(() => setSearch(next))}
+            scope={t('contactsCard.filters.search')}
+            testId="org-contacts-search"
+            framed
+            className="px-2 sm:h-8"
+          />
           <label className="block text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.site')}</span>
             <select

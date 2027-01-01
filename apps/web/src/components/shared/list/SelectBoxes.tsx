@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import type { ListRowSelection } from './parts';
 
 const boxClass = 'h-5 w-5 shrink-0 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
@@ -12,10 +13,12 @@ interface SelectPageBoxProps<Row> {
   /** In a header cell: the label is for screen readers only. */
   hideLabel?: boolean;
   disabled?: boolean;
+  /** Classes on the label, which takes the press too. */
+  className?: string;
 }
 
 /** "Select all on this page", for a body that has no header row to carry it. */
-export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false, disabled = false }: SelectPageBoxProps<Row>) {
+export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false, disabled = false, className }: SelectPageBoxProps<Row>) {
   const { t } = useTranslation('common');
   const ref = useRef<HTMLInputElement>(null);
   // After every render: a press takes the mark away in the browser, also when the state stays "some" (a limit).
@@ -23,7 +26,7 @@ export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false
     if (ref.current) ref.current.indeterminate = selection.pageState === 'some';
   });
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+    <label className={cn('inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground', className)}>
       <input
         ref={ref}
         type="checkbox"

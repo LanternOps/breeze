@@ -178,15 +178,15 @@ export default function PeripheralActivityLog() {
             </option>
           ))}
         </FilterSelect>
-        <div className="flex h-9 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-          <SearchBox
-            value={filterVendor}
-            // Kept as typed: trimmed here, a pause would eat the space before the next word.
-            onChange={(vendor) => setFilter({ vendor: vendor.trim() ? vendor : null })}
-            scope={t("peripheralActivityLog.vendorExact")}
-            testId="peripheral-activity-vendor"
-          />
-        </div>
+        <SearchBox
+          value={filterVendor}
+          // Kept as typed: trimmed here, a pause would eat the space before the next word.
+          onChange={(vendor) => setFilter({ vendor: vendor.trim() ? vendor : null })}
+          scope={t("peripheralActivityLog.vendorExact")}
+          testId="peripheral-activity-vendor"
+          framed
+          className="sm:h-9"
+        />
         {([["from", filterFrom], ["to", filterTo]] as const).map(([key, day]) => (
           <label key={key} className="flex items-center gap-2 text-sm">
             {t(/* i18n-dynamic */ `peripheralActivityLog.${key}`)}

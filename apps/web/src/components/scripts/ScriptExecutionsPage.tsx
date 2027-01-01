@@ -194,6 +194,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
     return (
       <>
         <SearchBox
+          framed
           value={look.query}
           onChange={(query) => change({ query })}
           scope={t('executionHistory.searchPlaceholder')}

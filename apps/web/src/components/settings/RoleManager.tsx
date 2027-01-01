@@ -208,9 +208,7 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
         actions={actions}
         toolbar={(api) => (
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-80">
-              <SearchBox value={api.search} onChange={api.setSearch} scope={t('roleManager.searchRoles')} testId="roles-list-search" />
-            </div>
+            <SearchBox framed className="sm:w-80" value={api.search} onChange={api.setSearch} scope={t('roleManager.searchRoles')} testId="roles-list-search" />
             <FilterSelect
               label={t('roleManager.typeFilterLabel')}
               value={api.cls === 'system' || api.cls === 'custom' ? api.cls : 'all'}

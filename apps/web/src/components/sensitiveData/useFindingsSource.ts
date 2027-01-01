@@ -29,6 +29,8 @@ export function useFindingsSource(filters: string, search: string): {
   current: boolean;
   /** The list shows a failure in place of its rows. */
   failed: boolean;
+  /** Findings of these filters and this search were read before, so the list keeps its own pages beside a failure. */
+  readBefore: boolean;
   /** The server refused the read, also one that was to refresh rows on screen. */
   forbidden: boolean;
 } {
@@ -36,6 +38,7 @@ export function useFindingsSource(filters: string, search: string): {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [failed, setFailed] = useState(false);
   const [forbidden, setForbidden] = useState(false);
+  const [readSet, setReadSet] = useState<string | null>(null);
   const shown = useRef<string | null>(null);
   const take = (next: Answer | null) => {
     shown.current = next?.query ?? null;
@@ -61,8 +64,10 @@ export function useFindingsSource(filters: string, search: string): {
         );
         const rows = rowsIn(body.data);
         signal.throwIfAborted();
+        const total = body.pagination?.total ?? null;
         take({ query, rows });
-        return { rows, total: body.pagination?.total ?? null };
+        setReadSet((total ?? rows.length) > 0 ? setOf(query) : null);
+        return { rows, total };
       } catch (err) {
         if (signal.aborted) throw err;
         const error = loadErrorFromThrown(err);
@@ -76,5 +81,5 @@ export function useFindingsSource(filters: string, search: string): {
       }
     },
   };
-  return { source, answer, current: answer !== null && setOf(answer.query) === asked(search), failed, forbidden };
+  return { source, answer, current: answer !== null && setOf(answer.query) === asked(search), failed, readBefore: readSet === asked(search), forbidden };
 }
