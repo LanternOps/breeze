@@ -240,6 +240,7 @@
       "title": "Organizzazioni che richiedono un nuovo consenso Microsoft 365",
       "description": "Questi clienti usano ancora un set di autorizzazioni precedente. Apri l'organizzazione per avviare il nuovo consenso.",
       "empty": "Nessuna organizzazione richiede un nuovo consenso.",
+      "cut": "Sono elencate solo le prime {{count}} connessioni. Potrebbero essercene altre.",
       "columnOrganization": "Organizzazione",
       "columnTenant": "Tenant",
       "columnVersion": "Set di autorizzazioni",

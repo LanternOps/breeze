@@ -7,6 +7,7 @@ import {
 } from './partnerSettings/units/aiDataPolicyUnit';
 import TranscriptRetentionPreview, { previewDays } from '../ai/TranscriptRetentionPreview';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { useFormLocked } from './partnerSettings/formLock';
 
 /**
  * Partner-wide AI data policy defaults (device file reads, tool output
@@ -30,12 +31,13 @@ export default function PartnerAiDataPolicyCard() {
   const levelTexts = levelText(t);
   const { slice, setDraft } = useAiDataPolicyDraft();
   const mayChange = useMayChange('ai_agents', 'write');
+  const formLocked = useFormLocked();
   const value = slice.draft;
 
   // The card stays hidden until (and unless) the policy loads.
   if (!value) return null;
   const { defaults, canManage } = value;
-  const locked = !canManage || !mayChange;
+  const locked = formLocked || !canManage || !mayChange;
   const set = (patch: Partial<AiDataPolicyValue>) => { if (!locked) setDraft(prev => ({ ...prev, ...patch })); };
   const current = value.level ?? '';
   const keepForever = value.retentionMode === 'forever';

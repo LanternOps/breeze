@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -36,6 +36,7 @@ import BackupProvidersIntegration from './BackupProvidersIntegration';
 import EdrProvidersIntegration from './EdrProvidersIntegration';
 import GoogleWorkspaceIntegration from './GoogleWorkspaceIntegration';
 import HuntressIntegration from './HuntressIntegration';
+import LinkSubscriptionPicker from './LinkSubscriptionPicker';
 import M365Integration from './M365Integration';
 import SecurityIntegration from './SecurityIntegration';
 import ConnectionChooser from './unifi/ConnectionChooser';
@@ -69,6 +70,31 @@ const expectOffered = (testId: string, offered: boolean) => expect(screen.queryA
 
 describe('partner connections', () => {
   const stamp = '2026-01-01T00:00:00Z';
+
+  it('Pax8: a new contract line needs contracts:write, the link billing:manage for the whole partner', async () => {
+    answers = [
+      ['/contracts/c-1', { data: { contract: { id: 'c-1' }, lines: [{ id: 'line-1', lineType: 'manual', description: 'Seats' }] } }],
+      ['/contracts', { data: [{ id: 'c-1', orgId: 'org-1', name: 'Acme monthly', status: 'active' }] }],
+    ];
+    for (const [grants, wide, mayLink, mayAddLine] of [
+      [['billing:manage'], true, true, false],
+      [['billing:manage', 'contracts:write'], true, true, true],
+      [['billing:manage', 'contracts:write'], false, false, true],
+      [['contracts:write'], true, false, true],
+    ] as const) {
+      cleanup();
+      signIn([...grants], wide);
+      render(<LinkSubscriptionPicker integrationId="int-1" onDone={vi.fn()} onCancel={vi.fn()}
+        subscription={{ id: 'sub-1', orgId: 'org-1', productName: 'Mail', quantity: 1, unitPrice: '3.00' }} />);
+      await screen.findByRole('option', { name: 'Acme monthly' });
+      fireEvent.change(screen.getByTestId('pax8-link-contract'), { target: { value: 'c-1' } });
+      await screen.findByRole('option', { name: 'Seats' });
+      const line = screen.getByTestId('pax8-link-line');
+      expect(within(line).queryAllByRole('option', { name: /new manual line/i }), grants.join()).toHaveLength(mayAddLine ? 1 : 0);
+      fireEvent.change(line, { target: { value: 'line-1' } });
+      expectUsable(screen.getByTestId('pax8-link-submit'), mayLink);
+    }
+  });
 
   it('SentinelOne: the connection, the sync and the site mapping', async () => {
     answers = [

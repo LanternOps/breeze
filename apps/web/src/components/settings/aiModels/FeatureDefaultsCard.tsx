@@ -107,6 +107,7 @@ export default function FeatureDefaultsCard({
   onSaved: () => void | Promise<void>;
 }) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('billing', 'manage', { partnerWide: true });
   // The route asks for this right as well before it changes the script reviewer.
   const mayDecideApprovals = useMayChange('approvals', 'decide');
   // The draft lives in the page-scoped store (W2): it survives a tab switch,
@@ -211,7 +212,7 @@ export default function FeatureDefaultsCard({
                 <p className="text-xs text-muted-foreground">{t('aiModels.defaults.reviewerHelp')}</p>
               )}
 
-              <PermissionFieldset allowed={d.surface !== 'script_reviewer' || mayDecideApprovals} className="space-y-3">
+              <PermissionFieldset allowed={mayChange && (d.surface !== 'script_reviewer' || mayDecideApprovals)} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium">
                   <span>{t('aiModels.defaults.default')}</span>

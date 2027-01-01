@@ -240,6 +240,7 @@
       "title": "Microsoft 365 için yeniden onay gereken kuruluşlar",
       "description": "Bu müşteriler hâlâ daha önceki bir izin kümesini kullanıyor. Yeniden onayı başlatmak için kuruluşu açın.",
       "empty": "Yeniden onay gerektiren kuruluş yok.",
+      "cut": "Yalnızca ilk {{count}} bağlantı listelenir. Daha fazlası olabilir.",
       "columnOrganization": "Kuruluş",
       "columnTenant": "Kiracı",
       "columnVersion": "İzin kümesi",

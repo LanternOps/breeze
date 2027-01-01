@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import SavedSecretInput from './SavedSecretInput';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import { useFormLocked } from './partnerSettings/formLock';
 
 type Props = {
   data: InheritableEventLogSettings;
@@ -12,6 +13,7 @@ type Props = {
 
 export default function PartnerEventLogsTab({ data, onChange }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const set = (patch: Partial<InheritableEventLogSettings>) =>
     onChange({ ...data, ...patch });
 
@@ -21,6 +23,7 @@ export default function PartnerEventLogsTab({ data, onChange }: Props) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <label className="flex items-center gap-3">
             <input
+              disabled={locked}
               type="checkbox"
               checked={data.enabled ?? false}
               onChange={e => set({ enabled: e.target.checked })}
@@ -38,6 +41,7 @@ export default function PartnerEventLogsTab({ data, onChange }: Props) {
           <div className="space-y-2">
             <label htmlFor="partner-event-logs-endpoint" className="text-sm font-medium">{t('partnerEventLogs.endpoint')}</label>
             <input
+              disabled={locked}
               id="partner-event-logs-endpoint"
               type="url"
               value={data.elasticsearchUrl ?? ''}
@@ -50,6 +54,7 @@ export default function PartnerEventLogsTab({ data, onChange }: Props) {
           <div className="space-y-2">
             <label htmlFor="partner-event-logs-index-prefix" className="text-sm font-medium">{t('partnerEventLogs.indexPrefix')}</label>
             <input
+              disabled={locked}
               id="partner-event-logs-index-prefix"
               type="text"
               value={data.indexPrefix ?? ''}
@@ -60,6 +65,7 @@ export default function PartnerEventLogsTab({ data, onChange }: Props) {
           </div>
 
           <SavedSecretInput
+            disabled={locked}
             value={data.elasticsearchApiKey}
             onChange={elasticsearchApiKey => set({ elasticsearchApiKey })}
             label={t('partnerEventLogs.apiKey')}
@@ -70,6 +76,7 @@ export default function PartnerEventLogsTab({ data, onChange }: Props) {
           <div className="space-y-2">
             <label htmlFor="partner-event-logs-username" className="text-sm font-medium">{t('partnerEventLogs.username')}</label>
             <input
+              disabled={locked}
               id="partner-event-logs-username"
               type="text"
               value={data.elasticsearchUsername ?? ''}
@@ -80,6 +87,7 @@ export default function PartnerEventLogsTab({ data, onChange }: Props) {
           </div>
 
           <SavedSecretInput
+            disabled={locked}
             value={data.elasticsearchPassword}
             onChange={elasticsearchPassword => set({ elasticsearchPassword })}
             label={t('partnerEventLogs.password')}

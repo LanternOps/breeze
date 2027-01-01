@@ -50,7 +50,7 @@ import { PartnerSettingsSaveContext } from './partnerSettings/partnerSettingsSav
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
-import { useMayChange } from './PermissionFieldset';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import BadgeLegend from './partnerSettings/BadgeLegend';
 import { PartnerInheritanceContext } from './partnerSettings/inheritanceContext';
@@ -59,6 +59,9 @@ import { usePartnerInheritanceUi } from './partnerSettings/usePartnerInheritance
 
 // Kept on this module's surface: existing callers and tests import it from here.
 export { runPartnerSave } from './partnerSettings/usePartnersMeUnit';
+
+/** The cards of these units say by themselves that they can only be read. */
+const NOTES_OF_THEIR_OWN: ReadonlySet<SaveUnitId> = new Set(['callerVerification', 'trustCenter', 'aiFeatureDefaults', 'aiDataPolicy', 'portalAccessPolicy']);
 
 export default function PartnerSettingsPage() {
   usePageHistory();
@@ -297,8 +300,15 @@ export default function PartnerSettingsPage() {
 
   const activeDef = TAB_BY_KEY[activeTab];
   // A form card: its fields save with the header Save, and Enter submits it.
-  const card = (node: React.ReactNode) => <FormCard>{node}</FormCard>;
-  const bare = (node: React.ReactNode, className = '') => <FormCard className={className}>{node}</FormCard>;
+  // They are locked by the right of the unit that saves the tab, so an edit that
+  // cannot be saved never holds back the edits of the other tabs.
+  const activeUnit = units.find(u => u.tabs.includes(activeTab));
+  const roleLocks = activeUnit !== undefined && !maySaveUnit(activeUnit.id);
+  const locked = roleLocks || !canManagePartnerWide;
+  const card = (node: React.ReactNode) => <FormCard locked={locked}>{node}</FormCard>;
+  const bare = (node: React.ReactNode, className = '') => <FormCard locked={locked} className={className}>{node}</FormCard>;
+  // The status line speaks for the whole page, and some tabs say it themselves.
+  const saysReadOnly = roleLocks && !NOTES_OF_THEIR_OWN.has(activeUnit.id) && statusState.kind !== 'readOnly';
 
   return (
     <UnsavedFormsContext.Provider value={registerForm}>
@@ -384,6 +394,7 @@ export default function PartnerSettingsPage() {
                 <p className="max-w-prose text-sm text-muted-foreground">{t(/* i18n-dynamic */ activeDef.description)}</p>
               </div>
               <BadgeLegend tab={activeTab} />
+              <ReadOnlyNote allowed={!saysReadOnly} className="" />
             {activeTab === 'company' && bare(
                 <PartnerCompanyTab
                   name={state.companyName}

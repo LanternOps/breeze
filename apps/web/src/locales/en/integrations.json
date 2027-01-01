@@ -240,6 +240,7 @@
       "title": "Organizations needing Microsoft 365 re-consent",
       "description": "These customers are still on an earlier permission set. Open the organization to start re-consent.",
       "empty": "No organizations need re-consent.",
+      "cut": "Only the first {{count}} connections are listed. There can be more.",
       "columnOrganization": "Organization",
       "columnTenant": "Tenant",
       "columnVersion": "Permission set",

@@ -180,6 +180,7 @@ function BusinessHoursCardContent() {
         {mode.kind === 'create' && (
           <BusinessHoursForm
             calendar={null}
+            mayChange={mayChangeCalendars}
             mayOwnPartnerWide={mayChangePartnerWide}
             orgs={organizations}
             forcedOrgId={forcedOrgId}
@@ -251,10 +252,11 @@ function BusinessHoursCardContent() {
 
         {selected && (
           <div className="space-y-4 rounded-md border p-4" data-testid="business-hours-detail">
-            {mode.kind === 'edit' && mayChange(selected) ? (
+            {mode.kind === 'edit' ? (
               <BusinessHoursForm
                 key={selected.id}
                 calendar={selected}
+                mayChange={mayChange(selected)}
                 orgs={organizations}
                 forcedOrgId={forcedOrgId}
                 onCancel={() => setMode({ kind: 'idle' })}
