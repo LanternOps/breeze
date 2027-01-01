@@ -64,7 +64,7 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     fireEvent.click(within(screen.getByTestId('audit-action-option-script')).getByRole('checkbox'));
     fireEvent.change(screen.getByTestId('audit-details-search'), { target: { value: 'disk & fan' } });
     fireEvent.click(screen.getByTestId('audit-user-filter-trigger'));
-    await screen.findByText(`${DANA.name} (${DANA.email})`);
+    await screen.findByRole('option', { name: `${DANA.name} ${DANA.email}` });
     fireEvent.change(screen.getByPlaceholderText('Search users'), { target: { value: DANA.email } });
     apply();
     await tableScreen.findByText('Person p1');
