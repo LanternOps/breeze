@@ -84,24 +84,28 @@ const EXPLAINED_REFUSALS: ReadonlySet<string> = new Set([
 
 const ASK_THE_PERSON = 'Tell the person what it changes. If they agree, repeat the same call with';
 /**
- * The service's sentence is for the page, and may hold names that devices
- * report. The model gets one without names: those are in the fields beside it,
- * which are fenced as untrusted data (aiToolOutput.ts).
+ * The service's sentence is for the page, and may hold names that people or
+ * devices gave. The model gets what to do next from here, as `message`, without
+ * names: those are in the fields beside it. They and every `error` of this tool
+ * are fenced as untrusted data (aiToolOutput.ts).
  */
-const MODEL_ERRORS: Record<string, string> = {
+const MODEL_GUIDANCE: Record<string, string> = {
+  [SOFTWARE_POLICY_WOULD_NOT_APPLY]:
+    'The default list would apply to no device of this organization: each device follows one software policy, and the policies in "winners" win. '
+    + 'If "sameMode" is true and the winner has a name, the title belongs on that policy in Software Policies; otherwise the assignment of the winning configuration policy has to be changed or removed first.',
   [SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED]:
-    `Nothing was saved: this would change which software policy decides devices, or start stored removals ("takeover"). ${ASK_THE_PERSON} `
+    `This would change which software policy decides devices, or start stored removals ("takeover"). ${ASK_THE_PERSON} `
     + 'confirm.takeover set to confirmCode; it is approved again, by a person.',
   [SOFTWARE_DENY_OTHER_VENDORS]:
-    `Nothing was saved: an entry without a vendor also denies the applications in "titles". ${ASK_THE_PERSON} `
+    `An entry without a vendor also denies the applications in "titles". ${ASK_THE_PERSON} `
     + 'confirm.otherVendors set to confirmCode, or name the vendor; it is approved again, by a person.',
-  [ERROR_CODES.SOFTWARE_TITLE_REQUIRED]: 'Nothing was saved: another rule on the Default Allowlist ("rule") requires this application. A person has to remove or narrow it first.',
-  [SOFTWARE_MANAGED_BY_POLICY]: 'Nothing was saved: Breeze installs this application on devices of this organization, by a configuration policy ("configPolicyName", when the person may see it). '
+  [ERROR_CODES.SOFTWARE_TITLE_REQUIRED]: 'Another rule on the Default Allowlist ("rule") requires this application. A person has to remove or narrow it first.',
+  [SOFTWARE_MANAGED_BY_POLICY]: 'Breeze installs this application on devices of this organization, by a configuration policy ("configPolicyName", when the person may see it). '
     + 'A person has to change the security agents setting of that policy first.',
 };
 const forModel = (body: Record<string, unknown>): Record<string, unknown> => {
-  const error = typeof body.code === 'string' ? MODEL_ERRORS[body.code] : undefined;
-  return error ? { ...body, error } : body;
+  const message = typeof body.code === 'string' ? MODEL_GUIDANCE[body.code] : undefined;
+  return message ? { ...body, error: 'Nothing was saved.', message } : body;
 };
 
 /** A person's own decision on the approval that released this call. A policy, a plan or a reviewer is none. */
