@@ -684,7 +684,17 @@ aiAgentsRoutes.post(
       if ('error' in partner) return c.json({ error: partner.error }, partner.status);
       ceiling = partner.partnerId ? await loadPartnerBaselineCeiling(partner.partnerId, body.kind) : null;
     }
-    return c.json({ data: buildAgentPreview(body, ceiling, buildAgentToolCatalog()) });
+    const catalog = buildAgentToolCatalog();
+    if (body.toolAllowlist.some((entry) => entry.startsWith('flow__'))) {
+      const { draftFlowCatalogTools } = await import('../services/flows/agentFlowTools');
+      const flowTools = await draftFlowCatalogTools(auth, {
+        partnerWide: body.ownerScope === 'partner',
+        orgId: body.orgId ?? auth.orgId ?? null,
+        toolAllowlist: body.toolAllowlist,
+      });
+      return c.json({ data: buildAgentPreview(body, ceiling, { ...catalog, tools: [...catalog.tools, ...flowTools] }) });
+    }
+    return c.json({ data: buildAgentPreview(body, ceiling, catalog) });
   },
 );
 
