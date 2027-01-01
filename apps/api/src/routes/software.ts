@@ -114,6 +114,7 @@ import {
   deploymentListFilterFields,
   SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES,
 } from '../services/softwareDeploymentQueries';
+import { previewPolicyWindows } from '../services/policyWindowPreview';
 import { escapeLike } from '../utils/sql';
 
 // Moved to services (W12); re-exported so existing importers keep working.
@@ -1310,6 +1311,42 @@ softwareRoutes.post(
     }
     return c.json(result.body, result.status);
   })
+);
+
+/** The target fields of a create, held to the same checks. */
+const windowPreviewSchema = z.object({
+  targetType: createDeploymentSchema.shape.targetType,
+  targetIds: createDeploymentSchema.shape.targetIds,
+  targetFilter: createDeploymentSchema.shape.targetFilter,
+});
+
+// POST /deployments/window-preview - the maintenance windows of the devices a
+// create with these targets would reach. Creates nothing.
+softwareRoutes.post(
+  '/deployments/window-preview',
+  requireScope('organization', 'partner', 'system'),
+  requireSoftwareExecute,
+  requireMfa(),
+  zValidator('json', windowPreviewSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const target = c.req.valid('json');
+    // The create's order: a partner-wide group is refused before the organization is asked for.
+    const partnerGroupIds = await findPartnerOwnedGroupIds(target.targetType === 'groups' ? target.targetIds ?? [] : []);
+    if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
+
+    const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
+    if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
+
+    const result = await previewPolicyWindows({
+      auth,
+      permissions: c.get('permissions') as UserPermissions | undefined,
+      orgId: orgResult.orgId,
+      target,
+      now: new Date(),
+    });
+    return c.json(result.body, result.status);
+  }
 );
 
 // #13163: the body and `configuration` are strict too, so a key this route
