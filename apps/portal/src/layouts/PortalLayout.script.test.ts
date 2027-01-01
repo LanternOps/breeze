@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withoutDisabledPageMark } from '../lib/visibilityGate';
 
 /**
@@ -102,12 +102,25 @@ describe('phone menu', () => {
 });
 
 describe('the "not switched on" line', () => {
-  it('is read once: the mark leaves the address, the line and the router state stay', () => {
+  it('puts the text in again after loading, because a screen reader announces only a change', () => {
+    vi.useFakeTimers();
+    try {
+      window.history.replaceState(null, '', '/quotes?notice=page-off');
+      const line = document.querySelector('[data-portal-page-off]')!;
+      pageLoad();
+      expect(line.textContent).toBe('');
+      vi.runAllTimers();
+      expect(line.textContent).toBe("That page isn't switched on.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is read once: the mark leaves the address, the router state stays', () => {
     window.history.replaceState({ index: 3, scrollX: 0, scrollY: 0 }, '', '/quotes?notice=page-off');
     pageLoad();
     expect(window.location.pathname + window.location.search).toBe('/quotes');
     expect(window.history.state).toEqual({ index: 3, scrollX: 0, scrollY: 0 });
-    expect(document.querySelector('[data-portal-page-off]')?.textContent).toContain("isn't switched on");
   });
 
   it('leaves every other address as it is', () => {

@@ -380,9 +380,14 @@ const isActive = (href: string) => {
         const clean = withoutDisabledPageMark(new URL(window.location.href));
         if (clean === null) return;
         window.history.replaceState(window.history.state, '', clean);
-        // Screen readers announce a status only when it changes after loading.
+        // Screen readers announce a status only when it changes after loading, so
+        // the text leaves and comes back. The box keeps its height meanwhile.
         const line = document.querySelector('[data-portal-page-off]');
-        line?.replaceChildren(...line.childNodes);
+        if (!(line instanceof HTMLElement)) return;
+        const text = [...line.childNodes];
+        line.style.minHeight = `${line.offsetHeight}px`;
+        line.replaceChildren();
+        setTimeout(() => line.replaceChildren(...text), 100);
       }
 
       function bindPortalLogout() {

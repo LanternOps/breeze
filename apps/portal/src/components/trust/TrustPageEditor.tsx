@@ -24,6 +24,7 @@ import { draftText, mergeTrustDraft, type TrustDraftMark, type TrustTextField } 
 
 type Message = { tone: MarkTone; text: string; testId: string };
 
+const NO_CHANGES: Message = { tone: 'neutral', text: 'No changes to save.', testId: 'trust-editor-nochange' };
 const SAVED: Message = { tone: 'success', text: 'Saved. The public page shows these changes once your provider publishes them.', testId: 'trust-editor-saved' };
 
 const fieldsOf = (p: PortalTrustPageDraft): PortalTrustDraftFields => ({
@@ -96,10 +97,11 @@ export function TrustPageEditor({ initialPage, orgName }: { initialPage: PortalT
   // The fields stay open while a request runs, so an answer must meet what the form holds by then.
   const latestForm = useRef(form);
   useEffect(() => { latestForm.current = form; }, [form]);
-  // Save sits at the foot of the page; on a phone this message would otherwise appear out of sight.
+  // Save sits at the foot of the page; on a phone its result would otherwise appear out of sight. Somebody who is
+  // typing keeps the focus (the message is announced anyway), and "choose" goes to the field it is about.
   const messageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (message?.testId === 'trust-editor-conflict') messageRef.current?.focus();
+    if (message && message.testId !== 'trust-editor-choose' && !(document.activeElement instanceof HTMLInputElement)) messageRef.current?.focus();
   }, [message]);
 
   /** Takes over a newer version and puts the customer's unsaved changes back on top. */
@@ -130,11 +132,45 @@ export function TrustPageEditor({ initialPage, orgName }: { initialPage: PortalT
   const toggleHidden = (id: TelemetryControlId, hidden: boolean) =>
     update({ hiddenControlIds: hidden ? [...form.hiddenControlIds.filter((x) => x !== id), id] : form.hiddenControlIds.filter((x) => x !== id) });
 
+  /** Reads the current version, puts the customer's changes back on top and says what there is to do. */
+  const readNewVersion = async (upToDate: Message) => {
+    // Someone (usually the provider) saved or published since this page loaded.
+    const fresh = await trustEditorApi.get();
+    const freshPage = fresh.data?.data.page;
+    if (!freshPage) {
+      // The form and the old revision stay: the next save is refused the same way and reads the version again.
+      setMessage({ tone: 'destructive', text: 'We could not load the current version of this page. Your changes are still here; save again in a moment.', testId: 'trust-editor-error' });
+      return;
+    }
+    const { open, marked, unsaved } = rebase(freshPage);
+    if (!unsaved && marked.length === 0) {
+      // Nothing is left to send, for example because an earlier save whose answer was lost had arrived after all.
+      setMessage(upToDate);
+      return;
+    }
+    const next = open.length > 0
+      ? 'Your changes are kept. Where you both changed the same field, choose which version to keep, then save again.'
+      : unsaved
+        ? 'Your changes are kept. Review the page and save again.'
+        : 'Your own changes are already saved. The marked fields show what your provider changed.';
+    setMessage({ tone: 'warning', text: `This page was changed while you were editing it. ${next}`, testId: 'trust-editor-conflict' });
+  };
+
   const save = async () => {
     if (busy) return;
     const changes = changedTrustDraftFields(fieldsOf(loaded), form);
     if (Object.keys(changes).length === 0) {
-      setMessage({ tone: 'neutral', text: 'No changes to save.', testId: 'trust-editor-nochange' });
+      if (unconfirmed.current.length === 0) {
+        setMessage(NO_CHANGES);
+        return;
+      }
+      // Undone after a save without an answer: if that save arrived, undoing it is a change to save.
+      setBusy(true);
+      try {
+        await readNewVersion(NO_CHANGES);
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     if (conflicts.length > 0) {
@@ -148,26 +184,7 @@ export function TrustPageEditor({ initialPage, orgName }: { initialPage: PortalT
     try {
       const res = await trustEditorApi.save({ expectedRevision: loaded.publicationRevision, ...changes });
       if (res.statusCode === 409 && res.code === 'REVISION_MISMATCH') {
-        // Someone (usually the provider) saved or published since this page loaded.
-        const fresh = await trustEditorApi.get();
-        const freshPage = fresh.data?.data.page;
-        if (!freshPage) {
-          // The form and the old revision stay: the next save is refused the same way and reads the version again.
-          setMessage({ tone: 'destructive', text: 'Your provider changed this page, and we could not load their version. Your changes are still here; save again in a moment.', testId: 'trust-editor-error' });
-          return;
-        }
-        const { open, marked, unsaved } = rebase(freshPage);
-        if (!unsaved && marked.length === 0) {
-          // An earlier save whose answer was lost had arrived after all.
-          setMessage(SAVED);
-          return;
-        }
-        const next = open.length > 0
-          ? 'Your changes are kept. Where you both changed the same field, choose which version to keep, then save again.'
-          : unsaved
-            ? 'Your changes are kept. Review the page and save again.'
-            : 'Your own changes are already saved. The marked fields show what your provider changed.';
-        setMessage({ tone: 'warning', text: `This page was changed while you were editing it. ${next}`, testId: 'trust-editor-conflict' });
+        await readNewVersion(SAVED);
         return;
       }
       const page = res.data?.data?.page;
@@ -236,7 +253,12 @@ export function TrustPageEditor({ initialPage, orgName }: { initialPage: PortalT
     }
   };
 
-  const marked = (mark: TrustDraftMark) => marks.includes(mark);
+  /** Marked only while the field still shows what the provider put there. */
+  const marked = (mark: TrustDraftMark) => marks.includes(mark) && (
+    mark.startsWith('control:')
+      ? form.hiddenControlIds.includes(mark.slice(8)) === loaded.hiddenControlIds.includes(mark.slice(8))
+      : form[mark as keyof PortalTrustDraftFields] === loaded[mark as keyof PortalTrustDraftFields]
+  );
   /** What stands under a text field, and the id the field names as its description. */
   const textNote = (field: TrustTextField, label: string) => {
     const id = TEXT_FIELD_IDS[field];

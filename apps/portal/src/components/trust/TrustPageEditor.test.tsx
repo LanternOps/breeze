@@ -206,7 +206,7 @@ describe('TrustPageEditor — the provider saved meanwhile', () => {
     const message = screen.getByTestId('trust-editor-conflict');
     expect(message).toHaveTextContent(/your changes are kept/i);
     // The Save button is at the foot; on a phone the message would be out of sight.
-    expect(document.activeElement).toContainElement(message);
+    expect(document.activeElement).toBe(message.parentElement);
 
     // The next save sends the customer's part only, on the new revision, and clears the marks.
     api.save.mockResolvedValueOnce(answer({ securityContactEmail: 'msp@example.com', websiteUrl: 'https://mine.example.com', publicationRevision: 7 }));
@@ -339,5 +339,69 @@ describe('TrustPageEditor — the provider saved meanwhile', () => {
     await screen.findByTestId('trust-editor-withdrawn');
     expect(value('email')).toBe('me@example.com');
     expect(screen.getByTestId('trust-editor-show-percentages-changed')).toBeInTheDocument();
+  });
+
+  it('a lost answer, then the change undone: asks for the version again instead of saying there is nothing to save', async () => {
+    renderEditor();
+    type('email', 'new@example.com');
+    api.save.mockResolvedValueOnce({ error: 'Network error' });
+    await saveAndSettle();
+    type('email', 'sec@example.com'); // back to what was loaded, but the lost save had arrived
+    api.get.mockResolvedValueOnce(answer({ securityContactEmail: 'new@example.com', publicationRevision: 5 }));
+    press('save');
+    await screen.findByTestId('trust-editor-conflict');
+    expect(value('email')).toBe('sec@example.com');
+    expect(screen.queryByTestId('trust-editor-email-theirs')).toBeNull();
+    api.save.mockResolvedValueOnce(answer({ publicationRevision: 6 }));
+    await saveAndSettle();
+    expect(api.save).toHaveBeenLastCalledWith({ expectedRevision: 5, securityContactEmail: 'sec@example.com' });
+  });
+
+  it('a lost answer that had not arrived, then the change undone: really nothing to save', async () => {
+    renderEditor();
+    type('email', 'new@example.com');
+    api.save.mockResolvedValueOnce({ error: 'Network error' });
+    await saveAndSettle();
+    type('email', 'sec@example.com');
+    api.get.mockResolvedValueOnce(answer({}));
+    press('save');
+    await screen.findByTestId('trust-editor-nochange');
+  });
+
+  it('takes the mark off a field the customer then changes', async () => {
+    renderEditor();
+    type('website', 'https://mine.example.com');
+    refuseWith({ securityContactEmail: 'msp@example.com', showPercentages: true, hiddenControlIds: [], publicationRevision: 6 });
+    await saveAndSettle();
+    type('email', 'me@example.com');
+    press('show-percentages');
+    press('hide-dns_filtering');
+    expect(screen.queryByText('Changed by your provider')).toBeNull();
+
+    refuseWith({ securityContactEmail: 'msp2@example.com', publicationRevision: 7 });
+    await saveAndSettle();
+    press('email-keep');
+    expect(screen.queryByTestId('trust-editor-email-changed')).toBeNull();
+  });
+
+  it('does not take the focus from a field the customer is typing in', async () => {
+    renderEditor();
+    type('email', 'me@example.com');
+    refuseWith({ showPercentages: true, publicationRevision: 6 });
+    press('save');
+    screen.getByTestId('trust-editor-website').focus();
+    await screen.findByTestId('trust-editor-conflict');
+    expect(document.activeElement).toBe(screen.getByTestId('trust-editor-website'));
+  });
+
+  it('brings every save result into view', async () => {
+    renderEditor();
+    type('email', 'me@example.com');
+    api.save.mockResolvedValueOnce({ error: 'Network error' });
+    await saveAndSettle();
+    expect(document.activeElement).toBe(screen.getByTestId('trust-editor-error').parentElement);
+    api.save.mockResolvedValueOnce(answer({ securityContactEmail: 'me@example.com', publicationRevision: 5 }));
+    await saveAndSettle();
+    expect(document.activeElement).toBe(screen.getByTestId('trust-editor-saved').parentElement);
   });
 });
