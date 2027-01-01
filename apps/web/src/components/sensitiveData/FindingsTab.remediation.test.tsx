@@ -34,7 +34,7 @@ const partial = () => json({ data: { queued: [{ findingId: 'f1', commandId: 'c1'
 
 async function start(ids = ['f1', 'f2']) {
   render(<FindingsTab />);
-  await screen.findByText('/tmp/f1.txt');
+  await screen.findAllByText('/tmp/f1.txt');
   for (const row of screen.getAllByRole('row').slice(1)) {
     if (ids.some((id) => row.textContent!.includes(`/tmp/${id}.txt`))) fireEvent.click(row.querySelector('input[type="checkbox"]')!);
   }
@@ -61,7 +61,7 @@ describe('the ticks after a removal', () => {
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (url) => (url === '/sensitive-data/remediate'
       ? answers.shift()!
-      : json({ data: ['f1', 'f2', 'f3'].map(finding), pagination: { page: 1, limit: 25, total: 3, totalPages: 1 } })));
+      : json({ data: ['f1', 'f2', 'f3'].map(finding), pagination: { page: 1, limit: 50, total: 3, totalPages: 1 } })));
   });
 
   it.each(WAYS)('closing with %s keeps the failed file ticked and sends only that one again', async (_name, close) => {

@@ -763,7 +763,6 @@
     "impact": "Impact",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "text": "—",
     "bootHistory": "Boot History",
     "timestamp": "Timestamp",
     "totalTime": "Total Time",
@@ -1075,7 +1074,7 @@
     "effectiveConfiguration": "Effective Configuration",
     "refresh": "Refresh",
     "from": "From:",
-    "inheritedFrom": "Based on {{name}}",
+    "inheritedFrom": "Based on <policy/>",
     "notEnforced": "Not enforced",
     "usingBreezeDefaults": "— using Breeze Defaults",
     "inheritanceChain": "Precedence",
@@ -1096,7 +1095,7 @@
     "viaLevel": "via {{level}}",
     "managedByYourMsp": "Managed by your MSP",
     "precedenceLegend": "Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.",
-    "lostClause": "Replaced for {{features}} by {{winner}}: {{reason}}.",
+    "lostClause": "Replaced for {{features}} by <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "it is set at a more specific level",
       "lower_priority_number": "same level, lower priority number",
@@ -1104,7 +1103,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} is restricted by",
-      "throughGroup": "through the group \"{{group}}\".",
+      "throughGroup": "through the group \"<group/>\".",
       "explain": "The group matches on details the device reports about itself, so this policy can only make settings stricter. The device gets the stricter value of each setting:",
       "promptUnreadable": "The session prompt settings could not be read, so remote sessions will not start until the policy is saved again.",
       "restrictionUnreadable": "The restricting policy's settings could not be read, so the device gets no extra destinations while isolated.",
@@ -1156,7 +1155,7 @@
       "peripheralExplainAdmission": "The device has not been admitted to this group yet, so until it is, the group's policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "peripheralExplain": "This group is not used to run anything on its devices, so its policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "afterAdmission": "Once the device is admitted to the group, this policy applies in full.",
-      "peripheralRule": "{{action}}, from {{policy}}",
+      "peripheralRule": "{{action}}, from <policy/>",
       "peripheralFromRestriction": "stricter, so the group's policy applies",
       "peripheralNoRule": "No device class has a rule, so peripherals are allowed.",
       "peripheralClassesUnreadable": "The device's rule per device class could not be read. Its Peripherals tab shows the rules it gets."
@@ -2039,14 +2038,7 @@
     "role": "Role",
     "roleHost": "Host",
     "roleGuest": "Guest",
-    "os": "OS",
-    "status": "Status",
-    "agent": "Agent",
-    "lastSeen": "Last seen",
     "thisDevice": "(this device)",
-    "fillSuccess": "fill-success",
-    "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online",
     "addMember": {
       "addGuest": "Add guest VM",
       "addProfile": "Add boot profile",
@@ -2297,11 +2289,10 @@
     "assignPolicy": "Assign a configuration policy"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "All Protocols",
-    "allStates": "All States",
     "empty": "No active network connections reported.",
-    "emptyFiltered": "No connections match your filters.",
-    "loading": "Loading network connections...",
+    "object": "connections",
+    "oneValue": "This list can only be filtered by one protocol and one state at a time.",
+    "reported": "Reported {{time}}",
     "searchPlaceholder": "Search by process, address, port...",
     "table": {
       "local": "Local",
@@ -2769,39 +2760,14 @@
     "youngDeviceTooltip_other": "This device enrolled {{count}} days ago, so the {{days}}-day windows only span its lifetime so far."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copy to clipboard",
-    "detailsTitle": "Execution Details",
     "empty": "No script executions reported.",
-    "emptyOutputBadge": "(empty)",
-    "loading": "Loading script history...",
-    "metadata": {
-      "completedAt": "Completed At",
-      "duration": "Duration",
-      "exitCode": "Exit Code",
-      "runAs": "Run context",
-      "startedAt": "Started At"
-    },
     "newestShown": "The newest {{count}} script runs are shown; older runs are not listed here.",
     "runsOf": "Runs of {{name}}",
-    "noOutput": "No output",
-    "output": "Output",
-    "queuedExpires": "Expires {{when}}",
     "refreshing": "Refreshing...",
-    "runAgain": "Run again",
     "runCount_one": "{{count}} run",
     "runCount_other": "{{count}} runs",
-    "running": "Running...",
-    "scriptFallback": "Script",
-    "stderr": "Standard Error (stderr)",
-    "stdout": "Standard Output (stdout)",
     "table": {
-      "completed": "Completed",
-      "duration": "Duration",
-      "lastOutput": "Last output",
-      "lastRun": "Last run",
-      "script": "Script",
-      "started": "Started",
-      "status": "Status"
+      "lastRun": "Last run"
     },
     "title": "Script Execution History",
     "unnamedScript": "Unnamed script",
@@ -3799,6 +3765,7 @@
       "openMonitoringSettings": "Edit monitoring settings",
       "openLinkSettings": "Manage this link"
     },
+    "backToAssets": "Back to Devices & Assets",
     "backToDevices": "Back to devices",
     "confirmUnlink": "Unlink this device?",
     "confirmUnlinkMessage": "The discovery asset and the managed device will be shown as separate items. Auto-linking stays off for this asset until you link it again.",
@@ -3847,14 +3814,13 @@
       "pollingInterval": "Polling interval",
       "snmpTransport": "SNMP"
     },
-    "goBack": "Go back",
     "live": {
       "webUiOpened": "Web UI opened in a new tab",
       "refreshed": "Asset details refreshed"
     },
-    "loading": "Loading network asset...",
     "manuallySet": "Manually set",
     "manuallySetWithDetected": "Manually set · scan detected {{type}}",
+    "object": "network asset",
     "networkDevice": "Network Asset",
     "notConfigured": "Not configured",
     "notLinked": "Not linked to a managed device yet.",
@@ -4403,11 +4369,12 @@
     "notAttempted": "{{count}} row was not attempted because an earlier chunk failed — fix the error below and re-run the import for the remaining rows",
     "notAttempted_other": "{{count}} rows were not attempted because an earlier chunk failed — fix the error below and re-run the import for the remaining rows",
     "errorRow": "Row {{index}}",
-    "previewStale": "The mapping changed since this preview — re-run preview before importing"
+    "previewStale": "The mapping or an option changed since this preview — re-run preview before importing"
   },
   "customFieldImportPreview": {
     "selectAll": "Select all",
     "unresolved": "Unresolved",
+    "alreadySent": "Already sent. Run the preview again to import this row once more.",
     "columns": {
       "device": "Device",
       "status": "Status",
@@ -4600,7 +4567,6 @@
     "batchGone_other": "{{count}} of the chosen devices are no longer waiting for assignment.",
     "onlyOfKey": "Shows only the devices enrolled with the key “{{name}}”.",
     "showAll": "Show all devices",
-    "bulkAssign": "Assign selected ({{count}})",
     "reportedCaption": "Hostname, operating system, serial number, MAC address and model are reported by each device and are not verified.",
     "loading": "Loading devices…",
     "loadFailed": "Could not load unassigned devices.",
@@ -4609,8 +4575,6 @@
     "emptyNext": "A device appears here when it enrolls with a deploy key. Create a key, put it in a machine image, then assign the devices that arrive.",
     "emptyNextTechnician": "A device appears here when it enrolls with one of your partner's deploy keys. A full partner administrator manages the keys.",
     "openDeployKeys": "Open deploy keys",
-    "selectAll": "Select all devices",
-    "selectRow": "Select {{hostname}}",
     "never": "Never",
     "assign": "Assign",
     "columns": {
@@ -5399,12 +5363,6 @@
     "showMembers": "Show members",
     "hideMembers": "Hide members",
     "membersLabel": "Group members",
-    "device": "Device",
-    "organizationColumn": "Organization",
-    "status": "Status",
-    "loading": "Loading members…",
-    "membersError": "Failed to load group members.",
-    "retry": "Retry",
     "emptyMembers": "No devices in this group."
   },
   "bulkGroupMembership": {
@@ -6049,7 +6007,8 @@
       "network": "The device list could not be loaded. Check your connection and retry."
     },
     "columns": {
-      "organizationHidden": "Hidden because one organization is selected"
+      "organizationHidden": "Hidden because one organization is selected",
+      "factsLimit": "This list already loads the most extra data it can."
     },
     "classes": {
       "sortNotForClass": "This column can't be sorted while this device class is shown."

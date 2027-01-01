@@ -25,8 +25,8 @@ describe('links to a hash of the same page reach the page', () => {
   afterEach(() => window.history.replaceState(null, '', before));
 
   const devices: JumpOff = {
-    id: 'devices', label: 'Devices', href: '/settings/sites/s1#devices', count: 79,
-    subCounts: [{ id: 'network', label: 'network', count: 48, href: '/settings/sites/s1#devices&class=network' }],
+    id: 'devices', label: 'Devices', href: '/sites/s1#devices', count: 79,
+    subCounts: [{ id: 'network', label: 'network', count: 48, href: '/sites/s1#devices&class=network' }],
   };
 
   it('the tile and the sub counts of a record overview', async () => {
@@ -41,7 +41,7 @@ describe('links to a hash of the same page reach the page', () => {
   });
 
   it('a tile whose own handler takes over keeps its say', () => {
-    window.history.replaceState({}, '', '/settings/sites/s1#overview');
+    window.history.replaceState({}, '', '/sites/s1#overview');
     const onClick = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
     render(<RecordJumpOffs entries={[{ ...devices, onClick }]} couldNotLoadLabel="Could not load" />);
     fireEvent.click(screen.getByTestId('record-jump-off-devices'));

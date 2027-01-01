@@ -26,6 +26,7 @@ import { parseHeldUpdateRefusal } from '@/lib/api/heldVersions';
 import HeldVersionDialog from './HeldVersionDialog';
 import { useTabFilters } from './useTabFilters';
 import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX_MS, type UninstallOutcome } from './softwareUninstallOutcome';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 // Uninstalls can run for many minutes (server timeout is 30), so poll gently.
 const UNINSTALL_POLL_MS = 5_000;
@@ -507,14 +508,14 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       {/* Filters */}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {/* Search */}
-        <div className="flex min-w-[200px] flex-1 items-center rounded-md border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-primary/20">
-          <SearchBox
-            value={filters.swSearch}
-            onChange={(next) => narrow({ swSearch: next })}
-            scope={t('deviceSoftwareInventory.searchPlaceholder')}
-            testId="software-search"
-          />
-        </div>
+        <SearchBox
+          value={filters.swSearch}
+          onChange={(next) => narrow({ swSearch: next })}
+          scope={t('deviceSoftwareInventory.searchPlaceholder')}
+          testId="software-search"
+          framed
+          className="min-w-[200px] flex-1 sm:h-[38px]"
+        />
 
         {/* Type filter (Apple vs Third Party) — only on macOS */}
         {isMac && (
@@ -601,7 +602,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       <div className="mt-4 overflow-hidden rounded-md border">
         <div className="max-h-[500px] overflow-auto">
           <table className="min-w-full divide-y">
-            <thead className="bg-muted/40 sticky top-0">
+            <thead className={STICKY_TABLE_HEAD}>
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">{t('deviceSoftwareInventory.table.name')}</th>
                 <th className="px-4 py-3">{t('deviceSoftwareInventory.table.version')}</th>

@@ -16,6 +16,7 @@ vi.mock('../../hooks/useDeviceOptions', () => ({
   }),
 }));
 
+import { useAuthStore } from '../../stores/auth';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { answer, serve } from '../security/readStatesTestKit';
 import CreateScanModal from './CreateScanModal';
@@ -41,7 +42,7 @@ describe('Sensitive data says what it shows', () => {
     render(<FindingsTab />);
     expect(await screen.findByRole('columnheader', { name: 'Last seen' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Found' })).toBeNull();
-    expect(screen.getByText(formatDate(at))).toBeInTheDocument();
+    expect(screen.getAllByText(formatDate(at)).length).toBeGreaterThan(0);
   });
 
   it('says that it lists only the newest scans when there may be more', async () => {
@@ -52,7 +53,7 @@ describe('Sensitive data says what it shows', () => {
     full.unmount();
     serve(fetchWithAuth, { '/sensitive-data/scans': scans(1) });
     render(<ScansTab />);
-    await screen.findByText('scan-0');
+    await screen.findAllByText('scan-0');
     expect(screen.queryByText(/newest/)).toBeNull();
   });
 
@@ -69,8 +70,9 @@ describe('Sensitive data says what it shows', () => {
 
   it.each([[true, 'Policy "Nightly" switched off'], [false, 'Policy "Nightly" switched on']])('says that a policy was switched (active: %s)', async (isActive, message) => {
     serve(fetchWithAuth, { '/sensitive-data/policies': () => answer({ data: [{ id: 'p1', orgId: 'o', name: 'Nightly', detectionClasses: ['pci'], scope: {}, schedule: null, isActive }] }) });
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'write' }] } } as never);
     render(<PoliciesTab />);
-    fireEvent.click(await screen.findByRole('switch', { name: /Nightly/ }));
+    fireEvent.click((await screen.findAllByRole('switch', { name: /Nightly/ }))[0]!);
     await waitFor(() => success(message));
   });
 });

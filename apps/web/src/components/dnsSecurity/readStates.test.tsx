@@ -15,6 +15,7 @@ import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
 import DnsSecurityPoliciesTab from './DnsSecurityPoliciesTab';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, FAULTS, reads, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -58,7 +59,7 @@ describe('Events', () => {
     render(<DnsSecurityEventsTab />);
     fireEvent.click(await screen.findByTestId('dns-events-load-more'));
     expect(await screen.findByTestId('dns-events-more-denied')).toHaveTextContent(/permission/);
-    expect(screen.getByText('bad.example')).toBeInTheDocument();
+    expect(tableScreen.getByText('bad.example')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 
@@ -66,7 +67,7 @@ describe('Events', () => {
     const routes: Record<string, Handler> = { [EVENTS]: events(null, 'bad.example') };
     serve(fetchWithAuth, routes);
     render(<DnsSecurityEventsTab />);
-    await screen.findByText('bad.example');
+    await tableScreen.findByText('bad.example');
     routes[EVENTS] = FAULTS[0]![1];
     fireEvent.change(screen.getByTestId('dns-events-window'), { target: { value: 'last24h' } });
     expect(await screen.findByTestId('dns-events-error')).toBeInTheDocument();

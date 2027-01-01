@@ -343,8 +343,9 @@ describe("ComplianceDashboard — edit-mode arming round-trip (#5509)", () => {
     );
   });
 
-  it("preserves autoInstall and catalogId in the PATCH body when saving an unchanged armed policy", async () => {
+  it("preserves autoInstall and catalogId in the PATCH body when a rule of an armed policy is edited", async () => {
     await openEditModal();
+    fireEvent.change(screen.getAllByPlaceholderText("Reason")[0]!, { target: { value: "Checked" } });
     fireEvent.click(
       screen.getByText("Update Policy", { selector: 'button[type="submit"]' }),
     );

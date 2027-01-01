@@ -19,7 +19,7 @@ import SensitiveDataPage from './SensitiveDataPage';
 import { useAuthStore } from '../../stores/auth';
 
 beforeEach(() => {
-  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'devices', action: 'write' }] } } as never);
   fetchWithAuth.mockReset().mockImplementation(async () => new Response(JSON.stringify({ data: [] })));
 });
 afterEach(() => { window.location.hash = ''; });
@@ -40,10 +40,10 @@ it('asks before a policy that is being written is lost to another tab, and keeps
   await screen.findByTestId('settings-discard-dialog');
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
   expect(name()).toHaveValue('Cards');
-  expect(window.location.hash).toBe('#policies');
+  expect(window.location.hash).toMatch(/^#policies\b/);
   chooseScans();
   fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
-  await waitFor(() => expect(window.location.hash).toBe('#scans'));
+  await waitFor(() => expect(window.location.hash).toMatch(/^#scans\b/));
 });
 
 it('asks before the devices chosen for a scan are lost', async () => {
