@@ -52,10 +52,14 @@ type sessionTypeMemory struct {
 	adopt bool
 	boot  uint64
 	types map[string]string
-	// saved is what the file holds, to write it only when that changes.
-	saved map[string]string
-	// gone holds the sessions missing from the last list. They are kept for
-	// one more list, because their logout event can come after it.
+	// saved and savedBoot are what the file holds, to write it only when
+	// that changes. saveFailed: the failure is in the log already.
+	saved      map[string]string
+	savedBoot  uint64
+	saveFailed bool
+	// gone holds the sessions that were missing from the last list or logged
+	// out. They are kept until another list is without them: the logout event
+	// can come after that list, and a session can be missing from one list.
 	gone map[string]bool
 }
 
@@ -83,15 +87,9 @@ func (m *sessionTypeMemory) load() {
 	m.types = map[string]string{}
 	m.gone = map[string]bool{}
 
-	readBoot := m.bootTime
-	if readBoot == nil {
-		readBoot = host.BootTime
-	}
-	boot, err := readBoot()
-	if err != nil {
+	if err := m.readBootTime(); err != nil {
 		slog.Warn("boot time unknown, open sessions are reported as console", "error", err.Error())
 	}
-	m.boot = boot
 
 	stored, err := readSessionTypeFile(m.filePath())
 	if err != nil {
@@ -101,15 +99,34 @@ func (m *sessionTypeMemory) load() {
 		m.adopt = true
 		return
 	}
-	if boot == 0 {
+	if m.boot == 0 {
 		m.adopt = true
 		return
 	}
 	// Windows hands out session ids anew after a boot.
-	if max(stored.BootTime, boot)-min(stored.BootTime, boot) <= bootTimeToleranceSeconds {
+	if sameBootTime(stored.BootTime, m.boot) {
 		maps.Copy(m.types, stored.Types)
 		m.saved = maps.Clone(m.types)
+		m.savedBoot = stored.BootTime
 	}
+}
+
+// readBootTime is repeated with every list: a corrected clock moves the boot
+// time, and the file must hold the one that the next start will read.
+func (m *sessionTypeMemory) readBootTime() error {
+	read := m.bootTime
+	if read == nil {
+		read = host.BootTime
+	}
+	boot, err := read()
+	if err == nil {
+		m.boot = boot
+	}
+	return err
+}
+
+func sameBootTime(a, b uint64) bool {
+	return max(a, b)-min(a, b) <= bootTimeToleranceSeconds
 }
 
 func readSessionTypeFile(path string) (sessionTypeFile, error) {
@@ -133,7 +150,7 @@ func readSessionTypeFile(path string) (sessionTypeFile, error) {
 func (m *sessionTypeMemory) resolve(sessions []sessionbroker.DetectedSession) []string {
 	resolved := make([]string, len(sessions))
 	windows := false
-	listed := make(map[string]string, len(sessions)) // session id -> user
+	listed := make(map[string]sessionbroker.DetectedSession, len(sessions))
 	for i, detected := range sessions {
 		resolved[i] = inferSessionType(detected)
 		if detected.Display != windowsDisplay {
@@ -141,7 +158,7 @@ func (m *sessionTypeMemory) resolve(sessions []sessionbroker.DetectedSession) []
 		}
 		windows = true
 		m.load()
-		listed[detected.Session] = strings.ToLower(detected.Username)
+		listed[detected.Session] = detected
 		if strings.TrimSpace(detected.Username) == "" {
 			continue
 		}
@@ -160,17 +177,18 @@ func (m *sessionTypeMemory) resolve(sessions []sessionbroker.DetectedSession) []
 		return resolved
 	}
 	m.adopt = false
+	_ = m.readBootTime() // keeps the last one when it cannot be read
 
 	for key := range m.types {
 		id := key[strings.LastIndex(key, "::")+2:]
-		user, present := listed[id]
-		// A listed session without a name is one whose name could not be read.
-		if present && (strings.TrimSpace(user) == "" || sessionTypeKey(user, id) == key) {
+		detected, present := listed[id]
+		if present && (detected.UsernameUnknown || sessionTypeKey(detected.Username, id) == key) {
 			delete(m.gone, key)
 			continue
 		}
 		if m.gone[key] {
-			m.drop(key)
+			delete(m.types, key)
+			delete(m.gone, key)
 			continue
 		}
 		m.gone[key] = true
@@ -185,8 +203,7 @@ func (m *sessionTypeMemory) eventType(event sessionbroker.SessionEvent, detector
 	key := sessionTypeKey(event.Username, event.Session)
 	if known, ok := m.types[key]; ok {
 		if event.Type == sessionbroker.SessionLogout {
-			m.drop(key)
-			m.save()
+			m.gone[key] = true
 		}
 		return known
 	}
@@ -195,6 +212,12 @@ func (m *sessionTypeMemory) eventType(event sessionbroker.SessionEvent, detector
 		return sessionType
 	}
 	m.load()
+	if m.adopt {
+		// No list has been read since the update, so this can be a session
+		// that the older agent reported.
+		m.types[key] = "console"
+		return "console"
+	}
 	if sessions, err := detector.ListSessions(); err == nil {
 		for _, detected := range sessions {
 			if detected.Session == event.Session {
@@ -208,23 +231,29 @@ func (m *sessionTypeMemory) eventType(event sessionbroker.SessionEvent, detector
 	return sessionType
 }
 
-func (m *sessionTypeMemory) drop(key string) {
-	delete(m.types, key)
-	delete(m.gone, key)
-}
-
 // save writes the file when its content would change. A failure costs only
-// the memory across a restart.
+// the memory across a restart, and the next list tries again.
 func (m *sessionTypeMemory) save() {
 	// Without a boot time the next start could not tell whose ids these are.
-	if m.boot == 0 || (m.saved != nil && maps.Equal(m.saved, m.types)) {
+	if m.boot == 0 || (m.saved != nil && maps.Equal(m.saved, m.types) && !bootTimeMoved(m.savedBoot, m.boot)) {
 		return
 	}
 	if err := writeSessionTypeFile(m.filePath(), sessionTypeFile{BootTime: m.boot, Types: m.types}); err != nil {
-		slog.Warn("session type state not saved", "error", err.Error())
+		if !m.saveFailed {
+			slog.Warn("session type state not saved", "error", err.Error())
+		}
+		m.saveFailed = true
+		return
 	}
-	// Also after a failure: the next change tries again, not every list.
 	m.saved = maps.Clone(m.types)
+	m.savedBoot = m.boot
+	m.saveFailed = false
+}
+
+// bootTimeMoved reports half the tolerance, so that the file is written again
+// before the next start would take it for one of another boot.
+func bootTimeMoved(a, b uint64) bool {
+	return max(a, b)-min(a, b) > bootTimeToleranceSeconds/2
 }
 
 func writeSessionTypeFile(path string, stored sessionTypeFile) error {

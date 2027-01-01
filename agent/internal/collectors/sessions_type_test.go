@@ -224,7 +224,9 @@ func TestWindowsSessionEventsCarryTheType(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 
-	// The id is free again: the next session under it is read anew.
+	// The id is free once a list without the session has come: the next
+	// session under it is read anew.
+	c.refreshSessions(time.Now())
 	d.sessions = []sessionbroker.DetectedSession{winSession("bob", "2", "console", "active")}
 	c.refreshSessions(time.Now())
 	if got := typesByUser(t, c); got["bob"] != "console" {
@@ -240,6 +242,97 @@ func TestWindowsLoginEventWithUnreadableListStaysConsole(t *testing.T) {
 	c.applyEvent(sessionbroker.SessionEvent{Type: sessionbroker.SessionLogin, Username: "bob", Session: "2", Display: "windows"}, time.Now())
 	if got := typesByUser(t, c); got["bob"] != "console" {
 		t.Fatalf("got %v, want console", got)
+	}
+}
+
+// Until the first list after the update, an event cannot tell a new session
+// from one that the older agent reported.
+func TestLoginEventBeforeTheFirstListStaysConsole(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session_types.json")
+	d := &listDetector{err: errors.New("WTSEnumerateSessions failed")}
+	c := typeTestCollector(t, path, d)
+	c.refreshSessions(time.Now())
+
+	d.err = nil
+	d.sessions = []sessionbroker.DetectedSession{winSession("bob", "2", "rdp", "active"), winSession("carol", "3", "rdp", "active")}
+	c.applyEvent(sessionbroker.SessionEvent{Type: sessionbroker.SessionLogin, Username: "bob", Session: "2", Display: "windows"}, time.Now())
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("file written before the open sessions were adopted: %v", err)
+	}
+	c.refreshSessions(time.Now())
+	if got := typesByUser(t, c); got["bob"] != "console" || got["carol"] != "console" {
+		t.Fatalf("got %v, want console for both", got)
+	}
+}
+
+// A session can be missing from one of the watcher's lists (the detector
+// leaves out sessions in a passing state) and be back in the next.
+func TestTypeSurvivesOneMissedList(t *testing.T) {
+	d := &listDetector{sessions: []sessionbroker.DetectedSession{winSession("bob", "2", "rdp", "active")}}
+	c := typeTestCollector(t, usedStateFile(t), d)
+	c.refreshSessions(time.Now())
+
+	d.sessions[0] = winSession("bob", "2", "console", "disconnected")
+	c.applyEvent(sessionbroker.SessionEvent{Type: sessionbroker.SessionLogout, Username: "bob", Session: "2"}, time.Now())
+	c.applyEvent(sessionbroker.SessionEvent{Type: sessionbroker.SessionLogin, Username: "bob", Session: "2", Display: "windows"}, time.Now())
+	c.refreshSessions(time.Now())
+	if got := typesByUser(t, c); got["bob"] != "rdp" {
+		t.Fatalf("got %v, want rdp", got)
+	}
+}
+
+// The boot time is computed from the clock, so a corrected clock moves it.
+// The agent that sees this happen knows that it is still the same boot.
+func TestCorrectedClockIsNoReboot(t *testing.T) {
+	path := usedStateFile(t)
+	d := &listDetector{sessions: []sessionbroker.DetectedSession{winSession("bob", "2", "rdp", "active")}}
+	c := typeTestCollector(t, path, d)
+	c.refreshSessions(time.Now())
+
+	corrected := func() (uint64, error) { return testBoot + 7200, nil }
+	c.types.bootTime = corrected
+	d.sessions[0] = winSession("bob", "2", "console", "disconnected")
+	c.refreshSessions(time.Now())
+
+	restarted := typeTestCollector(t, path, d)
+	restarted.types.bootTime = corrected
+	restarted.refreshSessions(time.Now())
+	if got := typesByUser(t, restarted); got["bob"] != "rdp" {
+		t.Fatalf("got %v, want rdp", got)
+	}
+}
+
+func TestFailedSaveIsTriedAgain(t *testing.T) {
+	path := usedStateFile(t)
+	d := &listDetector{sessions: []sessionbroker.DetectedSession{winSession("bob", "2", "rdp", "active")}}
+	c := typeTestCollector(t, path, d)
+	// A folder in the place of the temporary file makes the write fail.
+	if err := os.Mkdir(path+".tmp", 0700); err != nil {
+		t.Fatal(err)
+	}
+	c.refreshSessions(time.Now())
+	if err := os.Remove(path + ".tmp"); err != nil {
+		t.Fatal(err)
+	}
+	c.refreshSessions(time.Now())
+	stored, err := readSessionTypeFile(path)
+	if err != nil || stored.Types["bob::2"] != "rdp" {
+		t.Fatalf("stored = %+v, err = %v", stored, err)
+	}
+}
+
+func TestUnknownBootTimeKeepsConsoleAndTheFile(t *testing.T) {
+	path := usedStateFile(t)
+	before, _ := os.ReadFile(path)
+	d := &listDetector{sessions: []sessionbroker.DetectedSession{winSession("bob", "2", "rdp", "active")}}
+	c := typeTestCollector(t, path, d)
+	c.types.bootTime = func() (uint64, error) { return 0, errors.New("no uptime") }
+	c.refreshSessions(time.Now())
+	if got := typesByUser(t, c); got["bob"] != "console" {
+		t.Fatalf("got %v, want console", got)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatalf("file = %s", after)
 	}
 }
 
