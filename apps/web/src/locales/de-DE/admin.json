@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Entsperren",
-        "blockOrgWide": "Organisationsweit sperren"
+        "blockOrgWide": "Organisationsweit sperren",
+        "unblockApp": "Entsperren: {{name}}",
+        "blockAppOrgWide": "Organisationsweit sperren: {{name}}"
       },
       "blockDialog": {
         "title": "{{name}} sperren?",
@@ -315,6 +317,7 @@
       "unknownDevice": "Unbekanntes Gerät",
       "thisUser": "Dieser Benutzer",
       "blockThisDevice": "Dieses Gerät sperren",
+      "blockNamedDevice": "Dieses Gerät sperren: {{name}}",
       "empty": "Dieser Benutzer hat keine gekoppelten Geräte.",
       "auditLink": "Auditereignisse dieser Person anzeigen",
       "auditSuffix": "für die in der Kopfzeile ausgewählten Organisationen. Eine Sperre durch einen Administrator steht bei diesem Administrator.",

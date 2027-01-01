@@ -35,7 +35,7 @@ import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
 import { adminRow, adminRowAction } from './adminListTestKit';
 import {
-  answer, blockedApp, deletionRequest, deletionUrl, killState, listRow, noContent, partner, price, pressRowAction, serve, writesOf,
+  answer, blockedApp, connectedApp, deletionRequest, deletionUrl, killState, listRow, noContent, partner, phone, price, pressRowAction, serve, writesOf,
 } from './adminPagesTestServer';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -180,20 +180,43 @@ describe('connected apps of an organization', () => {
 
   it('block sends the trimmed reason', async () => {
     await open();
-    click('Block org-wide');
+    click('Block org-wide: Example App');
     type(screen.getByLabelText(/^Reason/), '  vendor review  ');
-    // The button of the window, drawn after the one of the row.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Block org-wide' }).at(-1)!);
+    click('Block org-wide');
     await sent(`${url}/client%2F1/block-globally`, { method: 'POST', body: { reason: 'vendor review' } });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
   });
 
   it('unblock sends no body', async () => {
     await open({ [url]: { clients: [blockedApp] } });
+    click('Unblock: Example App');
     click('Unblock');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Unblock' }).at(-1)!);
     await sent(`${url}/client%2F1/unblock-globally`, { method: 'POST' });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+  });
+});
+
+describe('a button in a row says what it acts on', () => {
+  const names = (start: RegExp) => screen.getAllByRole('button', { name: start }).map((b) => b.getAttribute('aria-label') ?? b.textContent);
+
+  it('the app, and its id where two have one name', async () => {
+    const apps = [connectedApp, { ...connectedApp, clientId: 'client/2' }, { ...blockedApp, clientId: 'client/3', displayName: 'Other App' }];
+    server({ '/admin/orgs/org%201/oauth-clients': { clients: apps } });
+    render(<OrgConnectedAppsPage />);
+    await screen.findByText('Other App');
+    expect(names(/^(Block|Unblock)/)).toEqual([
+      'Block org-wide: Example App (client/1)', 'Block org-wide: Example App (client/2)', 'Unblock: Other App',
+    ]);
+  });
+
+  it('the phone, and its install ID where two are of one model', async () => {
+    const phones = [phone, { ...phone, id: 'device/2', deviceId: 'install-2' }, { ...phone, id: 'device/3', deviceId: 'install-3', model: 'Other Phone' }];
+    server({ '/admin/users/user%2F1/mobile-devices': { devices: phones } });
+    render(<UserDevicesPage userId="user/1" />);
+    await screen.findByText('Other Phone');
+    expect(names(/^Block/)).toEqual([
+      'Block this device: Example Phone (install-1)', 'Block this device: Example Phone (install-2)', 'Block this device: Other Phone',
+    ]);
   });
 });
 
@@ -203,7 +226,7 @@ describe('devices of a user', () => {
     render(<UserDevicesPage userId="user/1" />);
     await screen.findByText('Example Phone');
     expect(fetchWithAuth.mock.calls).toEqual([['/admin/users/user%2F1/mobile-devices'], ['/users/user%2F1']]);
-    click('Block this device');
+    click('Block this device: Example Phone');
     type(screen.getByLabelText(/^Reason/), '  lost phone  ');
     click('Block device');
     await sent('/admin/users/user%2F1/mobile-devices/device%2F1/block', { method: 'POST', body: { reason: 'lost phone' } });

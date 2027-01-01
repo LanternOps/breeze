@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Desbloquear",
-        "blockOrgWide": "Bloquear en toda la organización"
+        "blockOrgWide": "Bloquear en toda la organización",
+        "unblockApp": "Desbloquear: {{name}}",
+        "blockAppOrgWide": "Bloquear en toda la organización: {{name}}"
       },
       "blockDialog": {
         "title": "¿Bloquear {{name}}?",
@@ -315,6 +317,7 @@
       "unknownDevice": "Dispositivo desconocido",
       "thisUser": "este usuario",
       "blockThisDevice": "Bloquear este dispositivo",
+      "blockNamedDevice": "Bloquear este dispositivo: {{name}}",
       "empty": "Este usuario no tiene dispositivos emparejados.",
       "auditLink": "Ver los eventos de auditoría de esta persona",
       "auditSuffix": "de las organizaciones seleccionadas en el encabezado. Un bloqueo hecho por un administrador aparece en los eventos de ese administrador.",
