@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   emailServiceAvailable: true,
   redisAvailable: true,
   portalBase: vi.fn(() => 'https://msp.example/portal'),
+  resolvePolicy: vi.fn(async (_orgId: string): Promise<unknown> => undefined),
   loadUserCandidate: vi.fn(async (id: string) => ({ userId: id, partnerId: 'p-1', status: 'active', email: `${id}@msp.example` })),
 }));
 
@@ -36,6 +37,9 @@ vi.mock('../services/ticketMailbox/resolveOutboundMailbox', () => ({ resolveOutb
 vi.mock('../services/ticketMailbox/graphReplySender', () => ({ sendThreadedReply: vi.fn(), sendNewMail: vi.fn() }));
 vi.mock('../services/userNotifications', () => ({ createNotification: h.createNotification }));
 vi.mock('../services/portal/timezone', () => ({ resolveOrgTimezone: vi.fn(async () => 'America/Denver') }));
+vi.mock('../services/portalAccessPolicy', async (orig) => ({
+  ...(await orig<typeof import('../services/portalAccessPolicy')>()), resolvePortalAccessPolicy: h.resolvePolicy,
+}));
 vi.mock('../services/portalUrl', () => ({ portalBase: () => h.portalBase() }));
 vi.mock('../services/ticketPush', async (orig) => {
   const actual = await orig<typeof import('../services/ticketPush')>();
@@ -52,7 +56,7 @@ vi.mock('../services/ticketPush', async (orig) => {
 // Table-keyed fake: every select resolves the fixture rows of the table it
 // read FROM (filters are not evaluated — fixtures hold exactly one row per
 // table), and records which tables were read. Exception: a portal login is
-// returned only when the query names its address, org, status and browser access.
+// returned only when the query names its address and org.
 vi.mock('../db', () => {
   const chain = () => {
     let table = '';
@@ -61,7 +65,7 @@ vi.mock('../db', () => {
     let params: unknown[] = [];
     c.where = (cond: SQL) => { if (table === 'portal_users') params = new PgDialect().sqlToQuery(cond).params; return c; };
     const rows = () => (h.rows.get(table) ?? []).filter((row) =>
-      table !== 'portal_users' || Object.values(row as Record<string, unknown>).every((v) => params.includes(v)));
+      table !== 'portal_users' || ['orgId', 'email'].every((k) => params.includes((row as Record<string, unknown>)[k])));
     for (const m of ['innerJoin', 'leftJoin', 'orderBy', 'limit']) c[m] = () => c;
     c.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
       Promise.resolve(rows()).then(resolve, reject);
@@ -70,11 +74,14 @@ vi.mock('../db', () => {
   return {
     db: { select: () => chain(), update: () => ({ set: () => ({ where: async () => [] }) }) },
     withSystemDbAccessContext: async <T>(fn: () => Promise<T>) => fn(),
+    withDbTransaction: async <T>(fn: () => Promise<T>) => fn(),
     runOutsideDbContext: <T>(fn: () => T) => fn(),
   };
 });
 
-import { emailTemplateFieldDefaults } from '@breeze/shared';
+import { emailTemplateFieldDefaults, type PortalAccessPolicyRowValues } from '@breeze/shared';
+import { pickEffectivePortalAccessPolicy } from '../services/portalAccessPolicy';
+import { captureException } from '../services/sentry';
 import { handleTicketEvent } from './ticketNotifyWorker';
 import { APPROVAL_NOTIFY_COOLDOWN_SECONDS } from './ticketApprovalNotify';
 
@@ -102,7 +109,12 @@ function requestRow(over: Record<string, unknown> = {}) {
 }
 
 const login = (email: string, over: Record<string, unknown> = {}) =>
-  ({ orgId: ORG, email, status: 'active', browserAccess: 'granted', ...over });
+  ({ orgId: ORG, email, status: 'active', browserAccess: 'granted', authMethod: 'password', hasPassword: true, provider: null, ...over });
+
+/** The organization's sign-in settings; the defaults are password only. */
+const policy = (org: Partial<PortalAccessPolicyRowValues> = {}) => pickEffectivePortalAccessPolicy(
+  { entraEnabled: null, googleEnabled: null, passwordMode: null, selfRegistrationMode: null, ssoNewPersonMode: null, ssoSessionMaxHours: null, ...org },
+  null, { entra: true, google: true, selfRegistration: false }, { entraTenantProven: true, googleDomainVerified: true });
 
 function seed(o: { request?: Record<string, unknown> | null; ticket?: Record<string, unknown>; partnerSettings?: unknown; enableTickets?: boolean | null; branding?: Record<string, unknown>; logins?: Array<Record<string, unknown>> } = {}) {
   h.rows.clear();
@@ -141,6 +153,7 @@ beforeEach(() => {
   h.redisSet.mockResolvedValue('OK');
   h.createNotification.mockResolvedValue('n-1');
   h.portalBase.mockReturnValue('https://msp.example/portal');
+  h.resolvePolicy.mockResolvedValue(policy());
 });
 
 describe('ticket.approval_requested', () => {
@@ -381,6 +394,34 @@ describe('ticket.approval_requested: an approver without a portal login', () => 
     seed({ logins: [login('approver@customer.example', over)] });
     await handleTicketEvent(requested());
     expect(approverMail().html).toContain(HINT);
+  });
+
+  it.each([
+    ['Microsoft', { entraEnabled: true }, '"Sign in with Microsoft"'],
+    ['Google', { googleEnabled: true }, '"Sign in with Google"'],
+    ['both', { entraEnabled: true, googleEnabled: true }, '"Sign in with Microsoft" or "Sign in with Google"'],
+  ])('someone new whom a first sign-in with %s may let in gets the button and the contact', async (_name, providers, buttons) => {
+    h.resolvePolicy.mockResolvedValue(policy({ ...providers, ssoNewPersonMode: 'instant' }));
+    seed({ logins: [], branding: support });
+    await handleTicketEvent(requested());
+    const { html } = approverMail();
+    expect(html).toContain(`Sign in with your work account: choose ${buttons.replaceAll('"', '&quot;')} in the portal. `
+      + 'If you can&#39;t sign in, call 555 0100 or write to help@example.com with your answer and the ticket number T-1042, and someone will record your decision.');
+    expect(html).toContain('/approvals#');
+    // One request to sign in, not two.
+    expect(html).not.toContain('Sign in to the portal to approve or decline.');
+  });
+
+  it('when the sign-in settings cannot be read, the mail goes out with both ways and the failure is logged', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    h.resolvePolicy.mockRejectedValue(new Error('policy read failed'));
+    seed({ branding: support });
+    await handleTicketEvent(requested());
+    expect(approverMail().html).toContain('Sign in to the portal to answer. If you can&#39;t sign in, call 555 0100');
+    expect(approverMail().html).toContain('/approvals#');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('portal access policy unavailable'), 'policy read failed');
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'policy read failed' }));
+    log.mockRestore();
   });
 
   it('falls back to the support contact of the partner, then to its name', async () => {
