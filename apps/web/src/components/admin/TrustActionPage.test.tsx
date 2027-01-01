@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 
@@ -136,7 +136,9 @@ describe('TrustActionPage', () => {
       token: 'signed-token',
       totp: '123456',
     });
-    expect(showToast).toHaveBeenCalledWith({ message: 'Partner approved', type: 'success' });
+    // The heading says it, and has the focus: a toast would say it twice.
+    expect(screen.getByRole('heading', { name: 'Partner approved' })).toHaveFocus();
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -226,13 +228,12 @@ describe('TrustActionPage', () => {
 
   it('a suspension that was not finished everywhere says what was done and what was not, as the trust queue does', async () => {
     await confirmWith('suspend', () => jsonResponse({
-      error: 'partial_suspend', status: 'suspended', billingCancelFailed: true, remoteSessionTeardownFailures: 2,
+      error: 'partial_suspend', status: 'suspended', billingCancelFailed: true,
     }, 500));
     const done = await screen.findByTestId('trust-action-success');
     expect(done).toHaveTextContent('Partner suspended');
     expect(done).toHaveTextContent('Acme MSP is suspended, but not every sign-in could be ended. Suspend it again to end the rest.');
     expect(done).toHaveTextContent('Its subscription could not be canceled and may still be charged. Cancel it in Stripe.');
-    expect(done).toHaveTextContent('The remote sessions of 2 users could not be ended.');
     // The link is used up: the queue is where it can be suspended again.
     expect(screen.getByRole('link', { name: 'Open the partner trust queue' })).toHaveAttribute('href', '/admin/trust-queue');
     expect(screen.queryByTestId('trust-action-confirm')).toBeNull();
@@ -241,12 +242,15 @@ describe('TrustActionPage', () => {
   });
 
   it('a suspension that worked also says what is left to do', async () => {
-    await confirmWith('suspend', () => jsonResponse({ status: 'suspended', billingCheckoutsCloseFailed: true }));
-    expect(await screen.findByTestId('trust-action-success')).toHaveTextContent('Its open checkouts could not be closed. Close them in Stripe.');
+    await confirmWith('suspend', () => jsonResponse({ status: 'suspended', billingCheckoutsCloseFailed: true, remoteSessionTeardownFailures: 2 }));
+    const done = await screen.findByTestId('trust-action-success');
+    expect(done).toHaveTextContent('Its open checkouts could not be closed. Close them in Stripe.');
+    expect(done).toHaveTextContent('The remote sessions of 2 users could not be ended.');
+    expect(done).not.toHaveTextContent('not every sign-in');
   });
 
   it.each([
-    ['a refusal', () => jsonResponse({ error: 'Invalid or expired trust action' }, 403), /^Not accepted\. The code may be wrong or used already, or this link is no longer valid\./],
+    ['a refusal', () => jsonResponse({ error: 'Invalid or expired trust action' }, 403), /^Not accepted\. The code may be wrong or used already, there may have been too many tries, or this link is no longer valid\. Wait a few minutes/],
     ['a failure of the server', () => jsonResponse({ error: 'Internal Server Error' }, 500), /may have happened all the same/],
     ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), /may have happened all the same/],
     ['another refusal', () => jsonResponse({ error: 'partner not found' }, 404), /^partner not found/],
@@ -261,6 +265,21 @@ describe('TrustActionPage', () => {
     fireEvent.click(screen.getByTestId('trust-action-confirm'));
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect(JSON.parse(writes()[1]![1].body)).toEqual({ token: 'signed-token', totp: '654321' });
+  });
+
+  it.each([
+    ['worked with something left', () => jsonResponse({ status: 'suspended', billingCancelFailed: true }), [['success', /^Partner suspended$/], ['warning', /Cancel it in Stripe/]]],
+    ['was not finished', () => jsonResponse({ error: 'partial_suspend', billingCancelFailed: true }, 500), [['error', /not every sign-in/], ['warning', /Cancel it in Stripe/]]],
+    ['was refused', () => jsonResponse({ error: 'Invalid or expired trust action' }, 403), [['error', /^Not accepted/]]],
+    ['had no answer', () => Promise.reject(new TypeError('Failed to fetch')), [['error', /may have happened all the same/]]],
+  ] as const)('when the page is gone, toasts say that a suspension %s', async (_what, outcome, toasts) => {
+    let release: () => void = () => {};
+    const gone = new Promise<void>((resolve) => { release = resolve; });
+    await confirmWith('suspend', () => gone.then(outcome));
+    cleanup();
+    await act(async () => { release(); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(toasts.length));
+    toasts.forEach(([type, message], i) => expect(showToast.mock.calls[i]![0]).toMatchObject({ type, message: expect.stringMatching(message) }));
   });
 
   it('a second press while it is being sent sends nothing', async () => {

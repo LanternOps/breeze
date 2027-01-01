@@ -1069,7 +1069,7 @@
       "ipSource": "IP di registrazione classificato da",
       "code": "Codice di sei cifre della tua app di autenticazione",
       "openQueue": "Apri la coda di fiducia dei partner",
-      "refused": "Non accettato. Il codice potrebbe essere errato o già usato, oppure questo link non è più valido. Inserisci un nuovo codice o decidi nella coda di fiducia dei partner.",
+      "refused": "Non accettato. Il codice potrebbe essere errato o già usato, potrebbero esserci stati troppi tentativi, oppure questo link non è più valido. Attendi qualche minuto prima di inserire un nuovo codice o decidi nella coda di fiducia dei partner.",
       "unclear": "Non c’è stata una risposta chiara, quindi l’azione potrebbe essere stata eseguita comunque. Controlla la coda di fiducia dei partner prima di riprovare.",
       "invalid": {
         "expired": "Questo link è scaduto",
@@ -1127,7 +1127,8 @@
         "suspend": "Impossibile sospendere {{domain}}",
         "unsuspend": "Impossibile revocare la sospensione di {{domain}}",
         "forceRelease": "Impossibile forzare il rilascio di {{domain}}",
-        "notFound": "Questo dominio non è più qui. Potrebbe essere già stato rilasciato."
+        "notFound": "Questo dominio non è più qui. Potrebbe essere già stato rilasciato.",
+        "unclear": "Non c’è stata una risposta chiara, quindi l’azione potrebbe essere stata eseguita comunque. Controlla lo stato di {{domain}} nell’elenco prima di riprovare."
       },
       "suspendConfirm": {
         "title": "Sospendere {{domain}}?",

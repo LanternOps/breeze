@@ -1069,7 +1069,7 @@
       "ipSource": "IP de cadastro classificado por",
       "code": "Código de seis dígitos do seu aplicativo autenticador",
       "openQueue": "Abrir a fila de confiança de parceiros",
-      "refused": "Não aceito. O código pode estar errado ou já ter sido usado, ou este link não é mais válido. Insira um novo código ou decida na fila de confiança de parceiros.",
+      "refused": "Não aceito. O código pode estar errado ou já ter sido usado, pode ter havido tentativas demais, ou este link não é mais válido. Aguarde alguns minutos antes de inserir um novo código ou decida na fila de confiança de parceiros.",
       "unclear": "Não houve uma resposta clara, portanto a ação pode ter sido realizada mesmo assim. Consulte a fila de confiança de parceiros antes de tentar novamente.",
       "invalid": {
         "expired": "Este link expirou",
@@ -1127,7 +1127,8 @@
         "suspend": "Não foi possível suspender {{domain}}",
         "unsuspend": "Não foi possível remover a suspensão de {{domain}}",
         "forceRelease": "Não foi possível forçar a liberação de {{domain}}",
-        "notFound": "Este domínio não está mais aqui. Talvez já tenha sido liberado."
+        "notFound": "Este domínio não está mais aqui. Talvez já tenha sido liberado.",
+        "unclear": "Não houve uma resposta clara, portanto a ação pode ter sido realizada mesmo assim. Verifique o status de {{domain}} na lista antes de tentar novamente."
       },
       "suspendConfirm": {
         "title": "Suspender {{domain}}?",

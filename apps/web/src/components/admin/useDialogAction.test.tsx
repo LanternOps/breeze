@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionError } from '@/lib/runAction';
+import { useAuthStore } from '@/stores/auth';
 import { DialogError, useDialogAction, type DialogActionResult } from './useDialogAction';
 
 const { navigateTo, showToast } = vi.hoisted(() => ({ navigateTo: vi.fn(), showToast: vi.fn() }));
@@ -11,6 +12,7 @@ vi.mock('../shared/Toast', () => ({ showToast }));
 beforeEach(() => {
   navigateTo.mockReset();
   showToast.mockReset();
+  useAuthStore.setState({ user: { id: 'u1' } as never });
 });
 
 async function runWith(action: () => Promise<unknown>) {
@@ -51,6 +53,13 @@ describe('DialogError', () => {
     render(<DialogError message="Sign in again." code={code} />);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
     expect(navigateTo.mock.calls).toEqual([[`/login?next=${encodeURIComponent('/admin/x?a=1#b=2')}`]]);
+  });
+
+  it('an account without a password gets no button: its provider would sign it in as before', () => {
+    useAuthStore.setState({ user: { id: 'u1', hasPassword: false } as never });
+    render(<DialogError message="Sign in again." code="MFA_REQUIRED" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Sign in again.');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('any other failure has none, and no failure draws nothing', () => {

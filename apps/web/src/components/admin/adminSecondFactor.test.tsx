@@ -20,6 +20,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast }));
 
 const WORDS = 'This requires a session signed in with two-factor authentication. Sign in again with your second factor.';
+const UNCLEAR = 'There was no clear answer, so this may have happened all the same. Look at the status of mail.acme.test in the list before you try again.';
 const CODES = ['MFA_REQUIRED', 'MFA_STEP_UP_REQUIRED'];
 const factorNeeded = (code = 'MFA_REQUIRED') => answer({ error: 'MFA required', code }, 403);
 
@@ -172,8 +173,8 @@ describe('the sending domains without the second factor', () => {
   it.each([
     ['409', () => answer({ error: 'The domain is being removed.' }, 409), 'The domain is being removed.'],
     ['404 with a code', () => answer({ error: 'not_found', message: 'Sending domain not found.' }, 404), 'This domain is no longer here. It may have been released already.'],
-    ['500', () => answer({ error: 'Internal Server Error' }, 500), 'Internal Server Error'],
-    ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), 'Unable to suspend mail.acme.test'],
+    ['500', () => answer({ error: 'Internal Server Error' }, 500), UNCLEAR],
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), UNCLEAR],
   ] as const)('Suspend refused with %s says why in the window, which stays and can be sent again', async (_what, refuse, words) => {
     let ok = false;
     server(() => domains(), () => (ok ? answer({ success: true, status: 'suspended' }) : refuse()));
@@ -240,8 +241,7 @@ describe('the sending domains without the second factor', () => {
     await press('mail.acme.test', 'Unsuspend');
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     const toast = showToast.mock.calls[0]![0];
-    // It stays until it is closed: there is something to do about it.
-    expect(toast).toEqual({ type: 'error', message: WORDS, duration: 0, action: { label: 'Sign in again', onClick: expect.any(Function) } });
+    expect(toast).toEqual({ type: 'warning', message: WORDS, duration: 10_000, action: { label: 'Sign in again', onClick: expect.any(Function) } });
     toast.action.onClick();
     expect(navigateTo.mock.calls).toEqual([[`/login?next=${encodeURIComponent(window.location.pathname + window.location.hash)}`]]);
     expect(screen.queryByTestId('sending-domains-admin-requires-platform-admin')).toBeNull();

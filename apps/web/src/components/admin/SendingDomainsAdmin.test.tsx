@@ -14,6 +14,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../../lib/runAction', () => ({
   runAction,
   handleActionError: vi.fn(),
+  mayHaveHappened: (err: { status: number }) => err.status === 0 || err.status >= 500,
   ActionError: class ActionError extends Error {
     constructor(message: string, public status: number) { super(message); }
   },

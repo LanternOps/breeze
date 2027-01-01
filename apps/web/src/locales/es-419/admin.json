@@ -1069,7 +1069,7 @@
       "ipSource": "IP de registro clasificada por",
       "code": "Código de seis dígitos de su aplicación de autenticación",
       "openQueue": "Abrir la cola de confianza de partners",
-      "refused": "No se aceptó. Es posible que el código sea incorrecto o ya se haya usado, o que este enlace ya no sea válido. Ingrese un código nuevo o decida en la cola de confianza de partners.",
+      "refused": "No se aceptó. Es posible que el código sea incorrecto o ya se haya usado, que haya habido demasiados intentos o que este enlace ya no sea válido. Espere unos minutos antes de ingresar un código nuevo o decida en la cola de confianza de partners.",
       "unclear": "No hubo una respuesta clara, así que es posible que la acción se haya realizado de todos modos. Consulte la cola de confianza de partners antes de intentarlo de nuevo.",
       "invalid": {
         "expired": "Este enlace venció",
@@ -1127,7 +1127,8 @@
         "suspend": "No se pudo suspender {{domain}}",
         "unsuspend": "No se pudo levantar la suspensión de {{domain}}",
         "forceRelease": "No se pudo liberar {{domain}} de forma forzada",
-        "notFound": "Este dominio ya no está aquí. Es posible que ya se haya liberado."
+        "notFound": "Este dominio ya no está aquí. Es posible que ya se haya liberado.",
+        "unclear": "No hubo una respuesta clara, así que es posible que la acción se haya realizado de todos modos. Consulte el estado de {{domain}} en la lista antes de intentarlo de nuevo."
       },
       "suspendConfirm": {
         "title": "¿Suspender {{domain}}?",

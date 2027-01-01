@@ -56,12 +56,17 @@ export function useDialogAction() {
   };
 }
 
+function SignInAgain() {
+  const { t } = useTranslation('admin');
+  const go = signInAgain();
+  return go && <button type="button" onClick={go} className={`${STATE_BUTTON} mt-2`}>{t('admin.signInAgain')}</button>;
+}
+
 /**
  * Why the request of this window failed. On a low screen the text of a window scrolls: the message comes into view.
  * With the `code` of the server, a missing second factor gets a button to the sign-in page and back.
  */
 export function DialogError({ message, code }: { message: string | null; code?: string }) {
-  const { t } = useTranslation('admin');
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (message && ref.current) scrollWithinNearest(ref.current, { block: 'center' });
@@ -70,9 +75,7 @@ export function DialogError({ message, code }: { message: string | null; code?: 
   return (
     <div ref={ref} role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink [overflow-wrap:anywhere]">
       <p>{message}</p>
-      {needsSecondFactor(403, code) && (
-        <button type="button" onClick={signInAgain} className={`${STATE_BUTTON} mt-2`}>{t('admin.signInAgain')}</button>
-      )}
+      {needsSecondFactor(403, code) && <SignInAgain />}
     </div>
   );
 }

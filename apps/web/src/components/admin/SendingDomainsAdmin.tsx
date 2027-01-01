@@ -5,7 +5,7 @@ import { MailWarning } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchWithAuth } from '../../stores/auth';
-import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
@@ -291,9 +291,12 @@ export default function SendingDomainsAdmin() {
       else {
         if (inDialog(status, code)) {
           asksOn = true;
-          setRefusal({ message, code });
+          // The server may have done it before it broke off, or before its answer was lost.
+          setRefusal({ message: mayHaveHappened(error) ? t('admin.sendingDomainsAdmin.errors.unclear', { domain: row.domain }) : message, code });
         } else if (inOwnToast(status, code)) {
-          showToast({ type: 'error', message, duration: 0, action: { label: t('admin.signInAgain'), onClick: signInAgain } });
+          // A warning, on which the button can be read. An error toast is red, as is the text of its button on it.
+          const go = signInAgain();
+          showToast(go ? { type: 'warning', message, duration: 10_000, action: { label: t('admin.signInAgain'), onClick: go } } : { type: 'error', message });
         } else handleActionError(error, errorFallback);
         // Refused or without an answer: the row may not be as it is shown. A missing factor says nothing about it.
         if (!needsSecondFactor(status, code)) setRefreshToken((n) => n + 1);

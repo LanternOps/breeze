@@ -1069,7 +1069,7 @@
       "ipSource": "Signup IP classified by",
       "code": "Six-digit code from your authenticator app",
       "openQueue": "Open the partner trust queue",
-      "refused": "Not accepted. The code may be wrong or used already, or this link is no longer valid. Enter a new code, or decide in the partner trust queue.",
+      "refused": "Not accepted. The code may be wrong or used already, there may have been too many tries, or this link is no longer valid. Wait a few minutes before you enter a new code, or decide in the partner trust queue.",
       "unclear": "There was no clear answer, so this may have happened all the same. Look at the partner trust queue before you try again.",
       "invalid": {
         "expired": "This link has expired",
@@ -1127,7 +1127,8 @@
         "suspend": "Unable to suspend {{domain}}",
         "unsuspend": "Unable to unsuspend {{domain}}",
         "forceRelease": "Unable to force release {{domain}}",
-        "notFound": "This domain is no longer here. It may have been released already."
+        "notFound": "This domain is no longer here. It may have been released already.",
+        "unclear": "There was no clear answer, so this may have happened all the same. Look at the status of {{domain}} in the list before you try again."
       },
       "suspendConfirm": {
         "title": "Suspend {{domain}}?",

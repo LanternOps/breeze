@@ -1069,7 +1069,7 @@
       "ipSource": "IP d’inscription classée par",
       "code": "Code à six chiffres de votre application d’authentification",
       "openQueue": "Ouvrir la file d’attente de confiance des partenaires",
-      "refused": "Refusé. Le code est peut-être erroné ou déjà utilisé, ou ce lien n’est plus valide. Saisissez un nouveau code, ou décidez dans la file d’attente de confiance des partenaires.",
+      "refused": "Refusé. Le code est peut-être erroné ou déjà utilisé, il y a peut-être eu trop d’essais, ou ce lien n’est plus valide. Attendez quelques minutes avant de saisir un nouveau code, ou décidez dans la file d’attente de confiance des partenaires.",
       "unclear": "Il n’y a pas eu de réponse claire ; l’action a peut-être été effectuée malgré tout. Consultez la file d’attente de confiance des partenaires avant de réessayer.",
       "invalid": {
         "expired": "Ce lien a expiré",
@@ -1127,7 +1127,8 @@
         "suspend": "Impossible de suspendre {{domain}}",
         "unsuspend": "Impossible de lever la suspension de {{domain}}",
         "forceRelease": "Impossible de forcer la libération de {{domain}}",
-        "notFound": "Ce domaine n’est plus ici. Il a peut-être déjà été libéré."
+        "notFound": "Ce domaine n’est plus ici. Il a peut-être déjà été libéré.",
+        "unclear": "Il n’y a pas eu de réponse claire ; l’action a peut-être été effectuée malgré tout. Vérifiez l’état de {{domain}} dans la liste avant de réessayer."
       },
       "suspendConfirm": {
         "title": "Suspendre {{domain}} ?",

@@ -1069,7 +1069,7 @@
       "ipSource": "Kayıt IP’sini sınıflandıran",
       "code": "Kimlik doğrulama uygulamanızdaki altı haneli kod",
       "openQueue": "İş ortağı güven kuyruğunu aç",
-      "refused": "Kabul edilmedi. Kod yanlış veya daha önce kullanılmış olabilir ya da bu bağlantı artık geçerli değildir. Yeni bir kod girin veya kararı iş ortağı güven kuyruğunda verin.",
+      "refused": "Kabul edilmedi. Kod yanlış veya daha önce kullanılmış olabilir, çok fazla deneme yapılmış olabilir ya da bu bağlantı artık geçerli olmayabilir. Yeni bir kod girmeden önce birkaç dakika bekleyin veya kararı iş ortağı güven kuyruğunda verin.",
       "unclear": "Net bir yanıt gelmedi, bu nedenle eylem yine de gerçekleşmiş olabilir. Yeniden denemeden önce iş ortağı güven kuyruğuna bakın.",
       "invalid": {
         "expired": "Bu bağlantının süresi doldu",
@@ -1127,7 +1127,8 @@
         "suspend": "{{domain}} askıya alınamadı",
         "unsuspend": "{{domain}} için askı kaldırılamadı",
         "forceRelease": "{{domain}} zorla serbest bırakılamadı",
-        "notFound": "Bu alan adı artık burada değil. Daha önce serbest bırakılmış olabilir."
+        "notFound": "Bu alan adı artık burada değil. Daha önce serbest bırakılmış olabilir.",
+        "unclear": "Net bir yanıt gelmedi, bu nedenle eylem yine de gerçekleşmiş olabilir. Yeniden denemeden önce listede {{domain}} alan adının durumuna bakın."
       },
       "suspendConfirm": {
         "title": "{{domain}} askıya alınsın mı?",

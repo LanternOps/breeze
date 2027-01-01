@@ -1069,7 +1069,7 @@
       "ipSource": "Registrierungs-IP eingestuft durch",
       "code": "Sechsstelliger Code aus Ihrer Authenticator-App",
       "openQueue": "Warteschlange für Partnervertrauen öffnen",
-      "refused": "Nicht akzeptiert. Der Code ist möglicherweise falsch oder wurde bereits verwendet, oder dieser Link ist nicht mehr gültig. Geben Sie einen neuen Code ein, oder entscheiden Sie in der Warteschlange für Partnervertrauen.",
+      "refused": "Nicht akzeptiert. Der Code ist möglicherweise falsch oder wurde bereits verwendet, es gab zu viele Versuche, oder dieser Link ist nicht mehr gültig. Warten Sie einige Minuten, bevor Sie einen neuen Code eingeben, oder entscheiden Sie in der Warteschlange für Partnervertrauen.",
       "unclear": "Es kam keine eindeutige Antwort, die Aktion wurde also möglicherweise trotzdem ausgeführt. Sehen Sie in der Warteschlange für Partnervertrauen nach, bevor Sie es erneut versuchen.",
       "invalid": {
         "expired": "Dieser Link ist abgelaufen",
@@ -1127,7 +1127,8 @@
         "suspend": "{{domain}} konnte nicht gesperrt werden",
         "unsuspend": "Die Sperre von {{domain}} konnte nicht aufgehoben werden",
         "forceRelease": "{{domain}} konnte nicht zwangsweise freigegeben werden",
-        "notFound": "Diese Domain ist nicht mehr vorhanden. Möglicherweise wurde sie bereits freigegeben."
+        "notFound": "Diese Domain ist nicht mehr vorhanden. Möglicherweise wurde sie bereits freigegeben.",
+        "unclear": "Es kam keine eindeutige Antwort, die Aktion wurde also möglicherweise trotzdem ausgeführt. Prüfen Sie den Status von {{domain}} in der Liste, bevor Sie es erneut versuchen."
       },
       "suspendConfirm": {
         "title": "{{domain}} sperren?",

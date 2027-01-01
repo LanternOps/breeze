@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction } from '../../lib/runAction';
 import { formatNumber } from '../../lib/i18n/format';
 import { ErrorState } from '../shared/states';
+import { showToast } from '../shared/Toast';
 import { whatHappens } from './TrustActionDialog';
 import { codeLabel, domainStateLabel, ipSourceLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
 import { DialogError, useDialogAction } from './useDialogAction';
@@ -66,6 +67,9 @@ type PageState =
 /** The answer to a suspension, and to one that was not finished everywhere. */
 type ActionAnswer = SuspendLeftovers & { trustState?: string; error?: unknown };
 
+/** The server's one answer to a wrong code, too many of them, and a link that is no longer good. */
+const REFUSED = 'Invalid or expired trust action';
+
 const invalidText = (t: T, reason: InvalidReason): string => ({
   expired: t('admin.trustAct.invalid.expired'),
   used: t('admin.trustAct.invalid.used'),
@@ -91,10 +95,17 @@ export default function TrustActionPage() {
   const [token, setToken] = useState('');
   const [totp, setTotp] = useState('');
   const { busy, error, run } = useDialogAction();
-  /** How the last try was refused: what the page says instead of the server's own words. */
-  const [refusedWith, setRefusedWith] = useState<number | null>(null);
+  /** The server broke off, or its answer did not arrive: the last try may have been done. */
+  const [unclear, setUnclear] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
   const outcomeRef = useRef<HTMLHeadingElement>(null);
+
+  /** Once the page is gone nobody reads it: a toast then says the outcome. */
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => { onPage.current = false; };
+  }, []);
 
   // Only the newest read may answer, and none after the page is gone.
   const readSeq = useRef(0);
@@ -141,14 +152,24 @@ export default function TrustActionPage() {
     if (state.kind !== 'ready' || totp.length !== 6 || busy) return;
     const { action, partner: { name } } = state.preview;
     const suspends = action === 'suspend';
-    const succeed = (answer: ActionAnswer | null | undefined, notFinished?: string) => setState({
-      kind: 'success',
-      action,
-      trustState: suspends ? null : answer?.trustState ?? null,
-      left: [notFinished, suspends ? suspendLeftoversText(t, name, answer) : null].filter((text): text is string => Boolean(text)),
-    });
-    const errorFallback = suspends ? t('admin.trustQueue.errors.suspend') : t('admin.trustQueue.errors.approve');
-    setRefusedWith(null);
+    const notFinished = t('admin.trustQueue.partialSuspend', { name });
+    const succeed = (answer: ActionAnswer | null | undefined) => {
+      const leftovers = suspends ? suspendLeftoversText(t, name, answer) : null;
+      if (!onPage.current) {
+        if (leftovers) showToast({ type: 'warning', duration: 0, message: leftovers });
+        return;
+      }
+      setState({
+        kind: 'success',
+        action,
+        trustState: suspends ? null : answer?.trustState ?? null,
+        left: [answer?.error === 'partial_suspend' ? notFinished : null, leftovers].filter((text) => text !== null),
+      });
+    };
+    const done = suspends ? t('admin.trustQueue.done.suspend') : t('admin.trustQueue.done.approve');
+    // Said when no answer came, or one without a reason.
+    const errorFallback = t('admin.trustAct.unclear');
+    setUnclear(false);
     const result = await run(errorFallback, (options) => runAction<ActionAnswer | null>({
       ...options,
       request: () => fetchWithAuth('/admin/trust/act', {
@@ -157,8 +178,9 @@ export default function TrustActionPage() {
         body: JSON.stringify({ token, totp }),
       }),
       errorFallback,
-      friendly: (code) => (code === 'partial_suspend' ? t('admin.trustQueue.partialSuspend', { name }) : undefined),
-      successMessage: suspends ? t('admin.trustQueue.done.suspend') : t('admin.trustQueue.done.approve'),
+      friendly: (code) => (code === 'partial_suspend' ? notFinished : code === REFUSED ? t('admin.trustAct.refused') : undefined),
+      // The page says it in its heading, which takes the focus.
+      successMessage: () => (onPage.current ? '' : done),
     }));
     if (result.ok) {
       succeed(result.data);
@@ -167,10 +189,10 @@ export default function TrustActionPage() {
     const answer = result.body as ActionAnswer | null | undefined;
     if (answer?.error === 'partial_suspend') {
       // The partner is suspended all the same, and the link is used up.
-      succeed(answer, t('admin.trustQueue.partialSuspend', { name }));
+      succeed(answer);
       return;
     }
-    setRefusedWith(result.status);
+    setUnclear(result.status === 0 || result.status >= 500);
     // What is typed next takes the place of this code: one that was checked is not accepted again.
     codeRef.current?.focus();
     codeRef.current?.select();
@@ -212,9 +234,6 @@ export default function TrustActionPage() {
   const suspends = preview.action === 'suspend';
   const orMissing = (value: string | number | null) => value ?? t('admin.trustQueue.notAvailable');
   const yesOrNo = (value: boolean) => (value ? t('admin.trustQueue.yes') : t('admin.trustQueue.no'));
-  /** No clear answer came: the action may have been done. */
-  const unclear = refusedWith !== null && (refusedWith === 0 || refusedWith >= 500);
-  const refusal = refusedWith === 403 ? t('admin.trustAct.refused') : unclear ? t('admin.trustAct.unclear') : error;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 [overflow-wrap:anywhere]">
@@ -313,9 +332,9 @@ export default function TrustActionPage() {
           className="mt-2 h-10 w-48 rounded-md border bg-background px-3 font-mono text-lg tracking-widest"
           required
         />
-        {error && refusal && (
+        {error && (
           <div className="mt-4 space-y-2">
-            <DialogError message={refusal} />
+            <DialogError message={unclear ? t('admin.trustAct.unclear') : error} />
             <QueueLink />
           </div>
         )}
