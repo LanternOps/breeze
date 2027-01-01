@@ -284,6 +284,8 @@ function TemplateEditorBody({ templateId }: Props) {
   // An empty editor holds no text to lose, and the archive dialog has already asked.
   const hasText = body.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '';
   const losesText = dirty && hasText;
+  // A link can ask for the preview of a template without a text; a reader has nothing to go back to then.
+  const previewing = showPreview && (canWrite || hasText);
   useUnsavedGuard(losesText && !archivedNow, t('contracts.templateEditor.unsavedConfirm'));
   // In an effect, so that the guard has let go before the page is left.
   useEffect(() => { if (archivedNow) void navigateTo('/agreements/templates'); }, [archivedNow]);
@@ -612,26 +614,35 @@ function TemplateEditorBody({ templateId }: Props) {
                 data-testid="template-preview-toggle"
                 className="text-xs text-primary hover:underline"
               >
-                {!showPreview
+                {!previewing
                   ? t('contracts.templateEditor.preview')
                   : canWrite ? t('contracts.templateEditor.edit') : t('contracts.templateEditor.reading.showText')}
               </button>
             )}
           </div>
-          {canEdit && !showPreview && (
+          {canEdit && !previewing && (
             <p className="text-xs text-muted-foreground" data-testid="template-body-source">{bodySource}</p>
           )}
-          {!canWrite && !showPreview && (
+          {!canWrite && !previewing && (
             <p className="text-xs text-muted-foreground" data-testid="template-reading-source">
               {bodyVersion && hasText
                 ? t('contracts.templateEditor.reading.source', { number: bodyVersion.versionNumber })
                 : t('contracts.templateEditor.reading.empty')}
+              {bodyVersion && hasText && (
+                <>
+                  {' '}
+                  <StatusPill
+                    role={bodyVersion.status === 'published' ? 'success' : 'neutral'}
+                    label={t(/* i18n-dynamic */ `contracts.templateEditor.versionStatus.${bodyVersion.status}`)}
+                  />
+                </>
+              )}
             </p>
           )}
-          {showPreview && (
+          {previewing && (
             <p className="text-xs text-muted-foreground" data-testid="template-preview-examples">{t('contracts.templateEditor.previewExamples')}</p>
           )}
-          {showPreview ? (
+          {previewing ? (
             <AgreementText html={previewHtml} testId="template-preview" />
           ) : !canWrite ? (
             hasText && <AgreementText html={body} testId="template-body-text" />
@@ -643,7 +654,7 @@ function TemplateEditorBody({ templateId }: Props) {
               testId="template-body-editor"
             />
           )}
-          {canEdit && !showPreview && (
+          {canEdit && !previewing && (
             <div className="flex justify-end">
               <button
                 type="button"
@@ -671,7 +682,7 @@ function TemplateEditorBody({ templateId }: Props) {
                 <button
                   key={name}
                   type="button"
-                  disabled={archived || showPreview}
+                  disabled={archived || previewing}
                   onClick={() => insertVariable(name)}
                   data-testid="template-variable-chip"
                   className="rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-[11px] hover:bg-muted disabled:opacity-50"

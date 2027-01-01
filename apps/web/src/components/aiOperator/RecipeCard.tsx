@@ -20,6 +20,7 @@ import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { addToolsToAgent, fetchAgentSummary } from '@/lib/api/aiOperatorWorkflows';
+import { useAuthStore } from '../../stores/auth';
 import { effectToolLabel } from './operatorTaskLabels';
 import { useMayStartIdentityRecipe } from './StartRecipeForm';
 
@@ -118,9 +119,12 @@ function AddAgentToolsAction({ capability, fallbackAgentId, onChanged }: {
 }) {
   const { t } = useTranslation('aiOperator');
   // Changing an agent asks for this permission; a reader sees what is missing.
-  const mayChange = usePermissions().can('ai_agents', 'write');
+  const mayWriteAgents = usePermissions().can('ai_agents', 'write');
+  const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const agentId = capability.action.agentId ?? fallbackAgentId;
-  const agent = useAgentName(mayChange ? agentId : null);
+  const agent = useAgentName(mayWriteAgents ? agentId : null);
+  // An agent of all organizations belongs to the partner. Until its reach is known, it may be one.
+  const mayChange = mayWriteAgents && (managesPartnerWide || agent.reach === 'org');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agentLabel = agent.name ?? t('recipeLibrary.action.agentFallback');

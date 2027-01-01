@@ -115,7 +115,7 @@ describe('AgreementTemplateEditor', () => {
       const text = await readOnly();
       expect(text).toHaveTextContent('Hello {{client.name}}');
       expect(text.querySelector('p')).not.toBeNull();
-      expect(screen.getByTestId('template-reading-source')).toHaveTextContent('This is the text of version 1.');
+      expect(screen.getByTestId('template-reading-source')).toHaveTextContent('This is the text of version 1. Status: Draft');
       expect(screen.getByTestId('template-version-open-ver-draft')).toBeInTheDocument();
     });
 
@@ -149,6 +149,15 @@ describe('AgreementTemplateEditor', () => {
       render(<AgreementTemplateEditor templateId="tpl-1" />);
       expect(await screen.findByTestId('template-reading-source')).toHaveTextContent('This template has no written text.');
       expect(screen.queryByTestId('template-body-text')).toBeNull();
+    });
+
+    it('a link to the preview of a template without a written text says that there is none', async () => {
+      signIn([READ]);
+      window.location.hash = '#preview=1';
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ versions: [] }) }));
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      expect(await screen.findByTestId('template-reading-source')).toHaveTextContent('This template has no written text.');
+      expect(screen.queryByTestId('template-preview-examples')).toBeNull();
     });
 
     it('does not speak of an editor in an opened version', async () => {

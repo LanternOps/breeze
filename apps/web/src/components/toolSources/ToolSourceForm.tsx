@@ -454,7 +454,12 @@ export function ToolSourceForm({
       )}
 
       <div className="flex justify-end gap-2">
-        <button type="button" className="h-9 rounded-md border px-3 text-sm" onClick={onCancel}>
+        <button
+          type="button"
+          disabled={dirty && submitting}
+          className="h-9 rounded-md border px-3 text-sm disabled:opacity-50"
+          onClick={onCancel}
+        >
           {t('form.cancel')}
         </button>
         <button

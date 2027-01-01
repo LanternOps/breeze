@@ -542,3 +542,17 @@ describe('Edit tool source from the list, with something typed', () => {
     expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
   });
 });
+
+it('a tool source that is being created keeps its window, and Cancel waits', async () => {
+  api.createToolSource.mockReturnValue(new Promise(() => {}));
+  render(<ToolSourcesPage />);
+  await screen.findByTestId('tool-source-row-s-1');
+  fireEvent.click(screen.getByTestId('tool-sources-add'));
+  fireEvent.change(screen.getByTestId('tool-source-name'), { target: { value: 'Docs' } });
+  fireEvent.change(screen.getByTestId('tool-source-endpoint'), { target: { value: 'https://docs.example.test/mcp' } });
+  fireEvent.submit(screen.getByTestId('tool-source-form'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
+  fireEvent.keyDown(screen.getByTestId('tool-source-name'), { key: 'Escape' });
+  expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  expect(screen.getByTestId('tool-source-name')).toHaveValue('Docs');
+});

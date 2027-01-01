@@ -381,4 +381,16 @@ describe('Withdraw advisory, with something typed', () => {
     await waitFor(() => expect(screen.queryByTestId('patch-advisory-withdraw-reason')).toBeNull());
     expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
   });
+
+  it('stays while the withdrawal is being sent', async () => {
+    api.withdraw.mockReturnValue(new Promise(() => {}));
+    render(<PatchAdvisoriesAdmin />);
+    await press('a2', 'withdraw');
+    fireEvent.change(await screen.findByTestId('patch-advisory-withdraw-reason'), { target: { value: 'superseded' } });
+    fireEvent.click(screen.getByTestId('patch-advisory-withdraw-submit'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
+    fireEvent.keyDown(screen.getByTestId('patch-advisory-withdraw-reason'), { key: 'Escape' });
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(screen.getByTestId('patch-advisory-withdraw-reason')).toHaveValue('superseded');
+  });
 });

@@ -325,4 +325,16 @@ describe('AiModels price window, with something typed', () => {
     await waitFor(() => expect(screen.queryByTestId('ai-models-rate-inputCentsPerM')).toBeNull());
     expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
   });
+
+  it('does not ask when a choice was taken back', async () => {
+    mockApi();
+    render(<AiModels />);
+    fireEvent.click(await screen.findByTestId('ai-models-row-id-opus-edit'));
+    const low = await screen.findByRole('checkbox', { name: 'low' });
+    fireEvent.click(low);
+    fireEvent.click(low);
+    fireEvent.click(screen.getByTestId('ai-models-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('ai-models-rate-inputCentsPerM')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
 });

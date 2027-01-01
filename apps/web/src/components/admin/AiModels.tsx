@@ -142,6 +142,11 @@ function withValue<T>(list: T[], value: T, on: boolean): T[] {
   return list.filter((item) => item !== value);
 }
 
+/** What a draft says, without the order in which its boxes were ticked. */
+function draftKey(draft: Draft): string {
+  return JSON.stringify({ ...draft, effort: [...draft.effort].sort(), thinkingDisplay: [...draft.thinkingDisplay].sort() });
+}
+
 /** Dollars with at least 2 and at most 4 decimals, so sub-cent-precision prices aren't rounded away. */
 function dollarsPerM(cents: number): string {
   const dollars = Number((cents / 100).toFixed(4));
@@ -208,7 +213,7 @@ export default function AiModels() {
   };
 
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: editing !== null && draft !== null && JSON.stringify(draft) !== JSON.stringify(draftFrom(editing)),
+    dirty: editing !== null && draft !== null && draftKey(draft) !== draftKey(draftFrom(editing)),
     busy: saving,
     onClose: () => {
       setEditing(null);
