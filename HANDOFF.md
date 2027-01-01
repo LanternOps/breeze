@@ -196,3 +196,102 @@ It read the whole diff and found no blocker. Fixed: New did nothing while a list
 - S3 ticket settings: **closed**
 - S5 category SLA fields: **closed**
 - S4 delete of an intake form: **closed**
+
+## Round 2
+
+Work branch: one commit on top, `0bdbae995f`. Nothing was merged, no pull request was opened. This branch (`handoff/…`) got only this section; the code is on `fix/typed-work-time-contracts`.
+
+All eight points were true in the code. All eight are fixed.
+
+| Point | page | result | what changed |
+|---|---|---|---|
+| 1 | `/contracts/[id]` | fixed | When the interval, the start or the end was saved since the contract was read, Activate reads it first and then decides about the question on billing twice. When that read fails, nothing is activated; a line under the button says so, and the next press reads again. The organization of a contract cannot be changed after it was created, so it needs no case of its own. |
+| 2 | `/contracts/[id]` | fixed | After an activation the button stays off, and Delete draft goes, until the contract was read. When the read fails, the page says that the contract is active and offers Retry. |
+| 3 | `/contracts/[id]` | fixed | A refused field counts as typed until it is saved or put back, so a late read does not replace it. Also for the custom interval, the renewal term, the notice, and a name that was emptied and is not sent. |
+| 4 | `/contracts/[id]` | fixed | The color of a field compares with `stored()`, as the question before leaving does. Both use the same constants now. |
+| 5 | `/contracts/[id]` | fixed | The box and the term stay as typed, with the reason at the term. Done editing asks. Leaving the term field sends both again; taking the tick out gives the term up. |
+| 6 | `/settings/ticketing` Categories | fixed | What was saved stands in the list before the form closes. The test that expected 480 expects 90 now, with the read of the list held back. |
+| 7 | `/settings/ticketing` Categories | fixed | A list that was read before or during a change is not shown; the list is read once the last change was answered. Holds for add, edit, switch on or off, and order. |
+| 8 | `/timesheet` | fixed | A move that waits is dropped when the week, the technician or the view changes. |
+
+Found on the way, in the same lines, and fixed:
+
+- An end date that is emptied while another one is typed took the tick of auto-renew away for good. It comes back with the new date.
+- A refused end date switched auto-renew off on the page when its tick was not saved yet.
+- After the first term was saved, leaving asked about the 30 days of notice that the form proposes by itself. It asks only when somebody typed a notice.
+
+### Seen red
+
+36 tests failed before their fix: 30 in `ContractWorkspace.unsaved.test.tsx`, 1 in `ContractEditor.autosave.test.tsx`, 3 in `TicketCategoriesPage.test.tsx`, 2 in `TimesheetPage.unsaved.test.tsx`.
+
+- The three tests of point 1 passed at first, because the read was answered in the same moment as the save. With the read held back they failed as they should: the contract was activated.
+- Four tests for point 3 and point 5 (term and notice against a late read, the box against a late read, a refused end date) were written after the fix and seen red against the editor from before it.
+- One new test was green from the start: an activation that was refused can be tried again.
+
+Two existing tests expected what these points call wrong and were changed: the box that goes off with a refused term (`ContractEditor.autosave.test.tsx`), and the 480 minutes of point 6. `ContractWorkspace.refresh.test.tsx` got one pair of braces, because the read now answers whether it succeeded.
+
+### Checks, all on the final code
+
+| Command (in `apps/web` unless named) | Result |
+|---|---|
+| `npx vitest run src/components/time src/components/contracts src/components/settings` | 363 files, 6077 tests passed |
+| the tests that read source from disk outside the three folders, with `src/locales` and `src/lib/i18n` | 206 files, 4620 tests passed, 1 todo |
+| `pnpm pre-pr` (root, with lint and typecheck) | 68 passed, 0 failed, 0 skipped |
+
+Not verified: nothing was looked at in a browser, no Playwright spec was run, and the two new sentences were not read by native speakers in the other seven languages. No reviewer subagent ran in this round.
+
+### To look at in a browser
+
+1. Two contracts of one organization, one active and billed yearly, one draft billed monthly with a line. On the draft choose yearly and press Activate at once, with a slow network: it asks about billing twice.
+2. A draft with an end date: tick auto-renew, type `500` as the term and leave the field. The reason stands at the field and the box stays ticked. Look at it at 390 px.
+3. Categories: save a new target with a slow network and press Edit on the same category at once. It shows the new target.
+
+### Corrections to the sections above
+
+- "Left": the point about auto-renew and its refused term is closed by point 5.
+- "Decisions for the owner": 1 and 3 are decided as recommended; 2 went to another package, and `TicketQuickTimeEntry.tsx` was not touched.
+- "For the next waves": a new field of `ContractEditor` also gets its `…Edited` flag set again when its save is refused (the third argument of `savePatch`). A new change on the categories page goes through `change`. `onChanged` of the editor answers whether the contract was read.
+- Left as it is: for a contract without a notice the form shows 30 days in the color of an unsaved field until somebody saves it. The 30 days are only a proposal and are not stored.
+
+### Pull request text: sentences to replace
+
+The bullet **Contracts** becomes:
+
+````
+- **Contracts:** `/contracts/new` and the editor on `/contracts/[id]` use `UnsavedDraft`, as invoices do. Activate, and Done editing on an active contract, ask as well, and wait for a field that is being saved. Activate reads the contract again when its interval or dates were saved since, so the question about billing twice goes by the saved values, and it is offered once. A field that is changed again during its save is sent again; a refused one stays as typed, also the first term of auto-renew with its box, which shows the reason. Creating a contract and deleting a draft leave without a question.
+````
+
+The bullet **Ticket settings** gets this sentence at its end:
+
+````
+A saved category is in the list before its form closes, and an older list does not undo a new order.
+````
+
+The sentence on the tests and the table under **Testing** become:
+
+````
+The tests were written with the code they cover and seen red without it, except for a few that guard what already worked.
+
+| Command (in `apps/web` unless named) | Result |
+|---|---|
+| `npx vitest run src/components/time src/components/contracts src/components/settings` | 363 files, 6077 tests passed |
+| the tests that read source from disk outside these folders, with `src/locales` and `src/lib/i18n` | 206 files, 4620 tests passed, 1 todo |
+| `pnpm pre-pr` (root, with lint and typecheck) | 68 passed, 0 failed, 0 skipped |
+````
+
+The line "Together 714 of the 3485 test files of `apps/web` ran." goes.
+
+### Release note, corrected
+
+Breeze now asks before typed text is thrown away on the timesheet, on new and existing contracts, and in the ticket forms, categories and canned responses, and a contract field that could not be saved keeps what was typed. SLA targets of a ticket category can be typed as `4h` or `1h 30m`, and deleting an intake form asks first and names the form.
+
+### Closed or open
+
+- Point 1: **closed**
+- Point 2: **closed**
+- Point 3: **closed**
+- Point 4: **closed**
+- Point 5: **closed**
+- Point 6: **closed**
+- Point 7: **closed**
+- Point 8: **closed**
