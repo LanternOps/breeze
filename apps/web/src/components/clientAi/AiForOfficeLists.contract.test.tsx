@@ -43,7 +43,7 @@ const open = (hash: string) => {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
-  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never, preferencesUnread: false });
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never, tokens: { accessToken: 'token' } as never, preferencesUnread: false });
   fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method) return json({ success: true });
     if (url === `${ADMIN}/orgs`) {
@@ -84,7 +84,7 @@ describe('the organizations of AI for Office', () => {
   it('opens the policy of the organization at its own address', async () => {
     open('#orgs');
     fireEvent.click(rowAction(await tableRow('Alpha'), 'Policy'));
-    expect(window.location.hash).toBe(`#policy/${ORG_A}`);
+    await waitFor(() => expect(window.location.hash).toBe(`#policy/${ORG_A}`));
   });
 });
 
@@ -93,6 +93,15 @@ describe('the sessions of AI for Office', () => {
     open('#sessions');
     await tableRow('Budget');
     expect(reads('/sessions')).toEqual(['/sessions?limit=50&offset=0']);
+  });
+
+  it('a link to a session reads that session and the sessions, and nothing of another tab', async () => {
+    open(`#sessions/${SESSION}`);
+    await waitFor(() => expect(reads('/sessions')).toHaveLength(2));
+    await screen.findByRole('dialog', { name: 'Session transcript' });
+    // The choices of the organization filter are the one read of the organizations.
+    expect(reads('/orgs')).toEqual(['/orgs']);
+    expect(window.location.hash).not.toContain('orgs.');
   });
 
   it('opens a session by its title, at an address of its own, and a link with that address opens it', async () => {

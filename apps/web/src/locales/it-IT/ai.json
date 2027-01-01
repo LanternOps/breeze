@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Impossibile rimuovere la mappatura tenant",
-      "loadStatus": "Impossibile caricare lo stato dell'organizzazione.",
       "saveMapping": "Impossibile salvare la mappatura tenant",
       "copyConsent": "Impossibile copiare — seleziona manualmente l'URL",
       "enableAi": "Impossibile abilitare AI per Office",
@@ -284,6 +283,8 @@
     },
     "title": "Organizzazioni clienti",
     "description": "Provisiona Breeze AI for Office per ogni organizzazione cliente: mappa il tenant Entra, concedi il consenso amministratore, abilita il criterio e distribuisci l'add-in.",
+    "object": "organizzazioni",
+    "search": "Cerca per organizzazione o ID tenant Entra",
     "columns": {
       "aiEnabled": "AI abilitata",
       "entraTenant": "Tenant Entra",

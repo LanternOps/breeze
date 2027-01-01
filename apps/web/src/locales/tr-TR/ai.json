@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Kiracı eşlemesi kaldırılamadı",
-      "loadStatus": "Kuruluş durumu yüklenemedi.",
       "saveMapping": "Kiracı eşlemesi kaydedilemedi",
       "copyConsent": "Kopyalanamadı — URL'yi manuel olarak seçin",
       "enableAi": "Office için AI etkinleştirilemedi",
@@ -284,6 +283,8 @@
     },
     "title": "Müşteri kuruluşları",
     "description": "Müşteri kuruluşu başına Breeze AI for Office'i sağlayın: Entra kiracısını eşleyin, yönetici onayı verin, politikayı etkinleştirin, eklentiyi dağıtın.",
+    "object": "kuruluş",
+    "search": "Kuruluşa veya Entra kiracı kimliğine göre arayın",
     "columns": {
       "aiEnabled": "AI etkin",
       "entraTenant": "Entra kiracı",

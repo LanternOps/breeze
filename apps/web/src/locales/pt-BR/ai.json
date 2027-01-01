@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Falha ao remover o mapeamento do locatário",
-      "loadStatus": "Falha ao carregar o status da organização.",
       "saveMapping": "Falha ao salvar o mapeamento do locatário",
       "copyConsent": "Não foi possível copiar — selecione a URL manualmente",
       "enableAi": "Falha ao habilitar a IA para Office",
@@ -284,6 +283,8 @@
     },
     "title": "Organizações clientes",
     "description": "Provisione o Breeze AI for Office por organização cliente: mapeie o locatário do Entra, conceda consentimento de administrador, habilite a política e implante o suplemento.",
+    "object": "organizações",
+    "search": "Pesquisar por organização ou ID do locatário do Entra",
     "columns": {
       "aiEnabled": "IA habilitada",
       "entraTenant": "Locatário do Entra",

@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Impossible de supprimer l’association du tenant",
-      "loadStatus": "Impossible de charger le statut d’organisation.",
       "saveMapping": "Impossible d’enregistrer l’association du tenant",
       "copyConsent": "Impossible de copier — sélectionner manuellement le URL",
       "enableAi": "Impossible d’activer l’IA pour Office",
@@ -284,6 +283,8 @@
     },
     "title": "Organisations clientes",
     "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le tenant Entra, accordez le consentement administrateur, activez la stratégie et déployez le complément.",
+    "object": "organisations",
+    "search": "Rechercher par organisation ou ID du tenant Entra",
     "columns": {
       "aiEnabled": "IA activée",
       "entraTenant": "Tenant Entra",

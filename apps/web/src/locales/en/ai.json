@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Failed to remove tenant mapping",
-      "loadStatus": "Failed to load organization status.",
       "saveMapping": "Failed to save tenant mapping",
       "copyConsent": "Could not copy — select the URL manually",
       "enableAi": "Failed to enable AI for Office",
@@ -284,6 +283,8 @@
     },
     "title": "Client organizations",
     "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-in.",
+    "object": "organizations",
+    "search": "Search by organization or Entra tenant ID",
     "columns": {
       "aiEnabled": "AI enabled",
       "entraTenant": "Entra tenant",

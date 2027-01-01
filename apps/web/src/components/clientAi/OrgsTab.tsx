@@ -1,21 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FilterFieldDefinition } from "@breeze/shared";
 import {
+  Building2,
   CheckCircle2,
   ClipboardCopy,
   Clock,
   ExternalLink,
   Loader2,
-  Settings2,
-  SlidersHorizontal,
   Unplug,
+  type LucideIcon,
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
+import { useWholeList } from "@/hooks/useWholeList";
+import { OrgName } from "../scripts/ScriptScope";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
+import { CHIP_TONE } from "../shared/chipTones";
+import { FilterBar } from "../shared/filter";
+import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
+import { EmptyState, MissingValue, readBody } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
-import { formatCurrency } from "@/lib/i18n/format";
+import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { Trans, useTranslation } from "react-i18next";
 import "@/lib/i18n";
 
@@ -53,124 +61,142 @@ const ENTRA_TENANT_GUID_REGEX =
 
 const formatCost = (cents: number) => formatCurrency(cents / 100);
 
-/** Spec §9.1 status chip: not provisioned / consent pending / active. "Active" needs both the consent and AI on. */
-function StatusChip({ status, enabled }: { status: OrgStatusRow["consentStatus"]; enabled: boolean }) {
-  const { t } = useTranslation("ai");
-  if (status === "granted" && !enabled) {
-    return (
-      <span
-        data-testid="ai-office-status-consented"
-        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600 dark:border-slate-500/30 dark:bg-slate-500/10 dark:text-slate-400"
-      >
-        <CheckCircle2 className="h-3 w-3" /> {t("orgsTab.status.consentedOff")}
-      </span>
-    );
-  }
-  if (status === "granted") {
-    return (
-      <span
-        data-testid="ai-office-status-active"
-        className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400"
-      >
-        <CheckCircle2 className="h-3 w-3" /> {t("orgsTab.status.active")}
-      </span>
-    );
-  }
-  if (status === "pending") {
-    return (
-      <span
-        data-testid="ai-office-status-pending"
-        className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400"
-      >
-        <Clock className="h-3 w-3" /> {t("orgsTab.status.consentPending")}
-      </span>
-    );
-  }
-  return (
-    <span
-      data-testid="ai-office-status-unprovisioned"
-      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600 dark:border-slate-500/30 dark:bg-slate-500/10 dark:text-slate-400"
-    >
-      <Unplug className="h-3 w-3" /> {t("orgsTab.status.notProvisioned")}
-    </span>
-  );
-}
+/** Spec §9.1 status: not provisioned / consent pending / active. "Active" needs both the consent and AI on. */
+type OrgStatus = "active" | "consentedOff" | "consentPending" | "notProvisioned";
+const statusOf = (row: OrgStatusRow): OrgStatus => {
+  if (row.consentStatus === "granted") return row.policyEnabled ? "active" : "consentedOff";
+  return row.consentStatus === "pending" ? "consentPending" : "notProvisioned";
+};
+const STATUS_CHIP: Record<OrgStatus, { tone: string; icon: LucideIcon; testId: string }> = {
+  active: { tone: CHIP_TONE.success, icon: CheckCircle2, testId: "ai-office-status-active" },
+  consentedOff: { tone: CHIP_TONE.neutral, icon: CheckCircle2, testId: "ai-office-status-consented" },
+  consentPending: { tone: CHIP_TONE.warning, icon: Clock, testId: "ai-office-status-pending" },
+  notProvisioned: { tone: CHIP_TONE.neutral, icon: Unplug, testId: "ai-office-status-unprovisioned" },
+};
+
+const COLUMNS = ["organization", "status", "aiEnabled", "entraTenant", "cost", "messages"];
+const NO_FIELDS: FilterFieldDefinition[] = [];
 
 export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const { t } = useTranslation("ai");
-  const [rows, setRows] = useState<OrgStatusRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [notEnabled, setNotEnabled] = useState(false);
   const [wizardOrgId, setWizardOrgId] = useState<string | null>(null);
   const [unmapOrg, setUnmapOrg] = useState<OrgStatusRow | null>(null);
   const [unmapping, setUnmapping] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setLoadError(false);
-      const res = await fetchWithAuth("/client-ai/admin/orgs");
-      if (res.status === 404) {
-        // CLIENT_AI_ENTRA_CLIENT_ID dark-gate (Plan 1): the whole
-        // /client-ai/admin group 404s until the add-in app registration is
-        // configured on the API.
-        setNotEnabled(true);
-        return;
-      }
-      if (res.status === 401) {
-        void navigateTo("/login", { replace: true });
-        return;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { data: OrgStatusRow[] };
-      setRows(body.data ?? []);
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const list = useWholeList<OrgStatusRow>("/client-ai/admin/orgs", async () => {
+    const res = await fetchWithAuth("/client-ai/admin/orgs");
+    if (res.status === 401) void navigateTo("/login", { replace: true });
+    return (await readBody<{ data?: OrgStatusRow[] }>(res)).data ?? [];
+  }, "ai-office-orgs");
+  const { rows } = list.source;
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const confirmUnmap = async () => {
-    if (!unmapOrg || unmapping) return;
+  const unmap = async (org: OrgStatusRow): Promise<boolean> => {
     setUnmapping(true);
     try {
       await runAction({
         request: () =>
           fetchWithAuth(
-            `/client-ai/admin/orgs/${unmapOrg.orgId}/tenant-mapping`,
+            `/client-ai/admin/orgs/${org.orgId}/tenant-mapping`,
             {
               method: "DELETE",
             },
           ),
         errorFallback: t("orgsTab.errors.removeMapping"),
         successMessage: t("orgsTab.messages.mappingRemoved", {
-          orgName: unmapOrg.orgName,
+          orgName: org.orgName,
         }),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
       setUnmapOrg(null);
-      await load();
+      return true;
     } catch (err) {
       handleActionError(err, t("orgsTab.errors.removeMapping"));
+      return false;
     } finally {
       setUnmapping(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  const columns = useMemo<ListColumn<OrgStatusRow>[]>(() => {
+    const statusLabel = (row: OrgStatusRow) => t(/* i18n-dynamic */ `orgsTab.status.${statusOf(row)}`);
+    const enabledLabel = (row: OrgStatusRow) => (row.policyEnabled ? t("common:labels.yes") : t("common:labels.no"));
+    return [
+      {
+        id: "organization", label: t("common:labels.organization"), locked: true, card: "title",
+        sortKey: "organization", exportValue: (row) => row.orgName,
+        cell: (row) => <span className="font-medium"><OrgName orgId={row.orgId} name={row.orgName} /></span>,
+      },
+      {
+        id: "status", label: t("common:labels.status"), card: "subtitle", sortKey: "status", exportValue: statusLabel,
+        cell: (row) => {
+          const { tone, icon: Icon, testId } = STATUS_CHIP[statusOf(row)];
+          return (
+            <span data-testid={testId} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${tone}`}>
+              <Icon className="h-3 w-3" aria-hidden="true" /> {statusLabel(row)}
+            </span>
+          );
+        },
+      },
+      {
+        id: "aiEnabled", label: t("orgsTab.columns.aiEnabled"), sortKey: "aiEnabled", exportValue: enabledLabel,
+        cell: (row) => <span className={row.policyEnabled ? undefined : "text-muted-foreground"}>{enabledLabel(row)}</span>,
+      },
+      {
+        id: "entraTenant", label: t("orgsTab.columns.entraTenant"), sortKey: "entraTenant", exportValue: (row) => row.entraTenantId,
+        cell: (row) => (row.entraTenantId
+          ? <span className="break-all font-mono text-xs text-muted-foreground">{row.entraTenantId}</span>
+          : <MissingValue reason="notApplicable" />),
+      },
+      {
+        id: "cost", label: t("orgsTab.columns.costMtd"), align: "right", sortKey: "cost", exportValue: (row) => row.currentMonthCostCents,
+        cell: (row) => formatCost(row.currentMonthCostCents),
+      },
+      {
+        id: "messages", label: t("orgsTab.columns.messagesMtd"), align: "right", sortKey: "messages", exportValue: (row) => row.currentMonthMessages,
+        cell: (row) => formatNumber(row.currentMonthMessages),
+      },
+    ];
+  }, [t]);
 
-  if (notEnabled) {
+  const action = (
+    id: string,
+    label: string,
+    act: (row: OrgStatusRow) => unknown,
+  ): ObjectAction<OrgStatusRow, never> => ({
+    id,
+    label,
+    surfaces: ["row"],
+    appliesTo: (row) => (list.isBusy(row.orgId) ? { reason: t("common:states.loading") } : true),
+    run: async (targets) => {
+      const row = targets.mode === "ids" ? rows.find((one) => one.orgId === targets.ids[0]) : undefined;
+      if (row) await act(row);
+    },
+  });
+  // Every step of the set-up writes (the mapping, then the policy), which the
+  // server asks organizations:write for; the policy opens to who may read it.
+  const actions: ObjectAction<OrgStatusRow, never>[] = [
+    {
+      ...action("wizard", t("orgsTab.setUp"), (row) => setWizardOrgId(row.orgId)),
+      rowLabel: (row) => (row.mapped ? t("orgsTab.manage") : t("orgsTab.setUp")),
+      permission: "organizations:write",
+      primary: true,
+    },
+    action("policy", t("orgsTab.policy"), (row) => onOpenPolicy(row.orgId)),
+    {
+      ...action("unmap", t("orgsTab.unmap"), setUnmapOrg),
+      permission: "organizations:write",
+      visibleFor: (row) => row.mapped,
+      confirm: "destructive",
+    },
+  ];
+  const matches = useCallback((row: OrgStatusRow, { search }: ListQueryState) => {
+    const needle = search.trim().toLowerCase();
+    return [row.orgName, row.entraTenantId ?? ""].some((text) => text.toLowerCase().includes(needle));
+  }, []);
+
+  // CLIENT_AI_ENTRA_CLIENT_ID dark-gate (Plan 1): the whole /client-ai/admin
+  // group 404s until the add-in app registration is configured on the API.
+  if (list.source.error?.kind === "notFound") {
     return (
       <div
         className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
@@ -190,147 +216,56 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
     );
   }
 
-  if (loadError) {
-    return (
-      <div
-        className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
-        data-testid="ai-office-orgs-load-error"
-      >
-        {t("orgsTab.errors.loadStatus")}{" "}
-        <button
-          type="button"
-          className="text-primary underline"
-          onClick={() => {
-            setLoading(true);
-            void load();
-          }}
-        >
-          {t("common:actions.retry")}
-        </button>
-      </div>
-    );
-  }
-
   const wizardRow = wizardOrgId
     ? (rows.find((r) => r.orgId === wizardOrgId) ?? null)
     : null;
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border bg-card">
-        <div className="border-b px-6 py-4">
-          <h2 className="text-lg font-semibold">{t("orgsTab.title")}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t("orgsTab.description")}
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2">{t("common:labels.organization")}</th>
-                <th className="px-4 py-2">{t("common:labels.status")}</th>
-                <th className="px-4 py-2">{t("orgsTab.columns.aiEnabled")}</th>
-                <th className="px-4 py-2">
-                  {t("orgsTab.columns.entraTenant")}
-                </th>
-                <th className="px-4 py-2 text-right">
-                  {t("orgsTab.columns.costMtd")}
-                </th>
-                <th className="px-4 py-2 text-right">
-                  {t("orgsTab.columns.messagesMtd")}
-                </th>
-                <th className="px-4 py-2 text-right">
-                  {t("common:labels.actions")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr
-                  key={row.orgId}
-                  className="border-b last:border-0 hover:bg-muted/20"
-                  data-testid={`ai-office-org-row-${row.orgId}`}
-                >
-                  <td className="px-4 py-2.5 font-medium">{row.orgName}</td>
-                  <td className="px-4 py-2.5">
-                    <StatusChip status={row.consentStatus} enabled={row.policyEnabled} />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    {row.policyEnabled ? (
-                      <span className="text-emerald-600 dark:text-emerald-400">
-                        {t("common:labels.yes")}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        {t("common:labels.no")}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
-                    {row.entraTenantId ?? "—"}
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    {formatCost(row.currentMonthCostCents)}
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    {row.currentMonthMessages}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setWizardOrgId(row.orgId)}
-                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
-                        data-testid={`ai-office-wizard-open-${row.orgId}`}
-                      >
-                        <Settings2 className="h-3.5 w-3.5" />{" "}
-                        {row.mapped ? t("orgsTab.manage") : t("orgsTab.setUp")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenPolicy(row.orgId)}
-                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
-                        data-testid={`ai-office-policy-open-${row.orgId}`}
-                      >
-                        <SlidersHorizontal className="h-3.5 w-3.5" />{" "}
-                        {t("orgsTab.policy")}
-                      </button>
-                      {row.mapped && (
-                        <button
-                          type="button"
-                          onClick={() => setUnmapOrg(row)}
-                          className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
-                          data-testid={`ai-office-unmap-${row.orgId}`}
-                        >
-                          <Unplug className="h-3.5 w-3.5" />{" "}
-                          {t("orgsTab.unmap")}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-muted-foreground"
-                  >
-                    {t("orgsTab.noOrganizations")}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+      <div>
+        <h2 className="text-lg font-semibold">{t("orgsTab.title")}</h2>
+        <p className="text-sm text-muted-foreground">{t("orgsTab.description")}</p>
       </div>
+      {list.staleNotice}
+      <ObjectList<OrgStatusRow, never>
+        listId="ai-office-orgs"
+        hashPrefix="orgs"
+        label={t("orgsTab.title")}
+        object={t("orgsTab.object")}
+        columns={columns}
+        defaultColumns={COLUMNS}
+        source={{ ...list.source, matches }}
+        sortAllowed={(key) => COLUMNS.includes(key)}
+        getRowId={(row) => row.orgId}
+        getRowLabel={(row) => row.orgName}
+        rowSelection={false}
+        actions={actions}
+        toolbar={(bar) => (
+          <FilterBar
+            state={bar}
+            fields={NO_FIELDS}
+            advanced={false}
+            search={{ scope: t("orgsTab.search"), wait: false }}
+            testId="ai-office-orgs-filter"
+          />
+        )}
+        states={{
+          empty: (
+            <EmptyState
+              icon={<Building2 className="h-7 w-7" aria-hidden="true" />}
+              title={t("orgsTab.noOrganizations")}
+              testId="ai-office-orgs-empty"
+            />
+          ),
+        }}
+        testId="ai-office-orgs"
+      />
 
       {wizardRow && (
         <OnboardingWizard
           row={wizardRow}
           onClose={() => setWizardOrgId(null)}
-          onChanged={() => void load()}
+          onChanged={list.read.reload}
           onOpenPolicy={onOpenPolicy}
         />
       )}
@@ -338,7 +273,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       <ConfirmDialog
         open={unmapOrg !== null}
         onClose={() => setUnmapOrg(null)}
-        onConfirm={() => void confirmUnmap()}
+        onConfirm={() => { if (unmapOrg) void list.once(unmapOrg.orgId, () => unmap(unmapOrg)); }}
         title={t("orgsTab.removeMapping.title")}
         message={
           unmapOrg
@@ -413,6 +348,11 @@ function OnboardingWizard({
     };
   }, [step, row.orgId]);
 
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: step === 1 && tenantId.trim() !== (row.entraTenantId ?? row.suggestedEntraTenantId ?? ""),
+    busy: saving,
+    onClose,
+  });
   const tenantIdValid = ENTRA_TENANT_GUID_REGEX.test(tenantId.trim());
 
   const saveMapping = async () => {
@@ -486,9 +426,10 @@ function OnboardingWizard({
   ];
 
   return (
+    <>
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={t("orgsTab.wizard.title", { orgName: row.orgName })}
       maxWidth="2xl"
       className="p-6"
@@ -722,5 +663,7 @@ function OnboardingWizard({
         </div>
       )}
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
