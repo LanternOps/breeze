@@ -864,6 +864,8 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Geladene Partner: {{loaded}}. Es gibt weitere.",
+      "loadedAll": "Partner in der Warteschlange: {{loaded}}",
       "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
     },
     "sendingDomainsAdmin": {

@@ -864,6 +864,8 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Partenaires chargés : {{loaded}}. Il y en a d’autres.",
+      "loadedAll": "Partenaires dans la file : {{loaded}}",
       "loadMoreFailed": "Impossible de charger plus de partenaires"
     },
     "sendingDomainsAdmin": {

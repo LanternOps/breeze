@@ -864,6 +864,8 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Partner caricati: {{loaded}}. Ce ne sono altri.",
+      "loadedAll": "Partner in coda: {{loaded}}",
       "loadMoreFailed": "Impossibile caricare altri partner"
     },
     "sendingDomainsAdmin": {

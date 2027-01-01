@@ -864,6 +864,8 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Partners loaded: {{loaded}}. There are more.",
+      "loadedAll": "Partners in the queue: {{loaded}}",
       "loadMoreFailed": "More partners could not be loaded"
     },
     "sendingDomainsAdmin": {

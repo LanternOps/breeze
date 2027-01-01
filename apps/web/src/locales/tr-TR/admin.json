@@ -864,6 +864,8 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Yüklenen iş ortakları: {{loaded}}. Daha fazlası var.",
+      "loadedAll": "Kuyruktaki iş ortakları: {{loaded}}",
       "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
     },
     "sendingDomainsAdmin": {

@@ -47,6 +47,14 @@ export const partner = {
     flags: [{ id: 'f1', kind: 'k', stripeObjectId: 'o1', outcome: 'restricted' }, { id: 'f2', kind: 'k', stripeObjectId: 'o2', outcome: 'restricted' }],
   },
 };
+export const wispPartner = (over: Record<string, unknown> = {}) => ({
+  partnerId: 'p/1', partnerName: 'Acme MSP', plan: 'pro', activeGrants: 31, pausedGrants: { budget_exhausted: 2, grantor_suspended: 1 },
+  assessmentsToday: 7, specialistRequestsToday: 4, openConcerns: 5, budgetExhaustedGrantsToday: 2, ...over,
+});
+export const wispGrant = (over: Record<string, unknown> = {}) => ({
+  id: 'g1', orgId: null, grantorUserId: 'aaaaaaaa-0000-4000-8000-000000000000', grantorName: 'Ada Lovelace', status: 'active', pausedReason: null,
+  expiresAt: '2027-03-01T00:00:00.000Z', budgetCentsPerDay: 500, floorTickMinutes: 15, currentRevisionId: 'r1', assessmentsToday: 3, ...over,
+});
 export const sendingDomain = (over: Record<string, unknown> = {}) => ({
   id: 'd1', partnerId: 'p1', partnerName: 'Acme MSP', domain: 'mail.acme.test',
   provider: 'resend', status: 'verified', statusReason: null, providerManaged: true,
