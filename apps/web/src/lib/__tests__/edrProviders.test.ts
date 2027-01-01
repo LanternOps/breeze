@@ -16,7 +16,6 @@ import {
   deleteEdrConnection,
   edrProviderLabel,
   fetchEdrConnections,
-  fetchEdrDetections,
   fetchEdrEndpoints,
   fetchEdrProviders,
   fetchEdrStatus,
@@ -153,24 +152,10 @@ describe('edrProviders client — queries', () => {
     expect(lastCall().path).toBe(`/edr/endpoints?deviceId=${ID}&state=linked`);
   });
 
-  it('fetchEdrDetections passes filters (severity joined) and returns data/pagination/coverage', async () => {
-    const coverage = { orgsWithEdr: 1, partial: true, notes: ['n'] };
-    fetchMock.mockResolvedValue(res({ data: [], pagination: { limit: 50, offset: 0, total: 0 }, coverage }));
-    const out = await fetchEdrDetections({ severity: ['critical', 'high'], status: 'open', limit: 50, offset: 0 });
-    expect(lastCall().path).toBe('/edr/detections?severity=critical%2Chigh&status=open&limit=50&offset=0');
-    expect(out.coverage).toEqual(coverage);
-    expect(out.total).toBe(0);
-  });
-
   it('fetchEdrStatus passes orgId when given and returns providers + coverage', async () => {
     fetchMock.mockResolvedValue(res({ data: { providers: [], coverage: { orgsWithEdr: 0, partial: false, notes: [] } } }));
     const out = await fetchEdrStatus({ orgId: ORG });
     expect(lastCall().path).toBe(`/edr/status?orgId=${ORG}`);
     expect(out.providers).toEqual([]);
-  });
-
-  it('fetchEdrDetections throws HttpError on non-ok', async () => {
-    fetchMock.mockResolvedValue(res({}, 500));
-    await expect(fetchEdrDetections({})).rejects.toBeInstanceOf(HttpError);
   });
 });

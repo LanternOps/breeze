@@ -11,12 +11,9 @@ import type {
   EdrActionKey,
   EdrConnectionStatus,
   EdrCoverage,
-  EdrDetectionDto,
-  EdrDetectionStatus,
   EdrEndpointHealth,
   EdrIsolationState,
   EdrMappingSource,
-  EdrSeverity,
   EdrStatusProviderSummary,
   EdrStatusSummary,
   EdrSyncStatus,
@@ -26,7 +23,7 @@ import { fetchForOrg } from './orgFetch';
 import { throwIfNotOk } from './httpError';
 import { runAction, type RunActionOptions } from './runAction';
 
-export type { EdrActionDto, EdrCoverage, EdrDetectionDto, EdrStatusProviderSummary, EdrStatusSummary };
+export type { EdrActionDto, EdrCoverage, EdrStatusProviderSummary, EdrStatusSummary };
 
 // ---------------------------------------------------------------- shapes
 
@@ -194,24 +191,6 @@ export interface EdrEndpointQuery {
   state?: EdrEndpointState;
 }
 
-export interface EdrDetectionQuery {
-  orgId?: string;
-  deviceId?: string;
-  severity?: EdrSeverity[];
-  status?: 'open' | 'all' | EdrDetectionStatus;
-  provider?: string;
-  limit?: number;
-  offset?: number;
-}
-
-export interface EdrDetectionPage {
-  rows: EdrDetectionDto[];
-  total: number;
-  limit: number;
-  offset: number;
-  coverage: EdrCoverage;
-}
-
 export interface EdrConnectionCreateBody {
   provider: string;
   name: string;
@@ -322,31 +301,6 @@ export async function fetchEdrEndpoints(q: EdrEndpointQuery = {}): Promise<EdrEn
   return asArray<EdrEndpoint>(body.data);
 }
 
-export async function fetchEdrDetections(q: EdrDetectionQuery): Promise<EdrDetectionPage> {
-  const body = await getJson(
-    `/edr/detections${qs({
-      orgId: q.orgId,
-      deviceId: q.deviceId,
-      severity: q.severity && q.severity.length > 0 ? q.severity.join(',') : undefined,
-      status: q.status,
-      provider: q.provider,
-      limit: q.limit,
-      offset: q.offset,
-    })}`,
-  );
-  const rows = asArray<EdrDetectionDto>(body.data);
-  const pagination = (body.pagination ?? {}) as { limit?: number; offset?: number; total?: number };
-  return {
-    rows,
-    total: Number(pagination.total ?? rows.length),
-    limit: Number(pagination.limit ?? q.limit ?? rows.length),
-    offset: Number(pagination.offset ?? q.offset ?? 0),
-    // A missing coverage block is NOT "complete": treat it as partial so an
-    // empty list never reads as an all-clear.
-    coverage: (body.coverage as EdrCoverage | undefined) ?? { ...EMPTY_COVERAGE, partial: true },
-  };
-}
-
 export async function fetchEdrActions(q: { deviceId?: string; endpointId?: string; limit?: number; orgId?: string }): Promise<EdrActionDto[]> {
   const body = await getJson(`/edr/actions${qs({ deviceId: q.deviceId, endpointId: q.endpointId, limit: q.limit, orgId: q.orgId })}`);
   return asArray<EdrActionDto>(body.data);
@@ -357,6 +311,7 @@ export async function fetchEdrStatus(q: { orgId?: string } = {}): Promise<EdrSta
   const data = (body.data ?? {}) as Partial<EdrStatusSummary>;
   return {
     providers: asArray<EdrStatusProviderSummary>(data.providers),
+    // A missing coverage block is NOT "complete": nothing may read as an all-clear.
     coverage: data.coverage ?? { ...EMPTY_COVERAGE, partial: true },
   };
 }
