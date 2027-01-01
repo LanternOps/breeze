@@ -53,6 +53,7 @@ import OrgRemoteAccessSettings from './OrgRemoteAccessSettings';
 import { useOrgStore } from '../../stores/orgStore';
 import { fetchWithAuth, waitForPendingRefresh } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { statusLabelKeys } from '@/lib/orgStatus';
 import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
 import { formatDate, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
@@ -976,7 +977,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                 </div>
                 <div className="rounded-md border bg-muted/40 p-4">
                   <dt className="text-xs uppercase text-muted-foreground">{t('common:labels.status')}</dt>
-                  <dd className="mt-2 text-base font-semibold capitalize">{displayOrg.status}</dd>
+                  <dd className="mt-2 text-base font-semibold">
+                    {displayOrg.status in statusLabelKeys
+                      ? t(/* i18n-dynamic */ statusLabelKeys[displayOrg.status as keyof typeof statusLabelKeys])
+                      : displayOrg.status}
+                  </dd>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {t('orgSettingsPage.overview.created', { date: formatDate(displayOrg.createdAt) })}
                   </p>

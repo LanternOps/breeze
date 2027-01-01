@@ -512,7 +512,7 @@ describe('ticked rows', () => {
     // It was not approved in this ring: what is so here is read, not assumed.
     await waitFor(() => expect(reads()).toBe(2));
     await shows('win', 'win-low', 'mac', 'deb');
-    expect(within(table()!).getByTestId('patch-row-win-approval')).toHaveTextContent('Pending');
+    expect(within(table()!).getByTestId('patch-row-win-approval')).toHaveTextContent('Not approved');
   });
 });
 

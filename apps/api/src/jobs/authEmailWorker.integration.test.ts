@@ -45,14 +45,10 @@ import { handleAuthEmailJob } from './authEmailWorker';
 import { users } from '../db/schema';
 import { createPartner, createUser } from '../__tests__/integration/db-utils';
 import { getTestDb, getTestRedis } from '../__tests__/integration/setup';
-import { openServerSealedGrant } from '../services/serverSealedGrant';
+import { mailLinks } from '../db/schema';
+import { peekMailLink } from '../services/mailLinks';
 
-/** Open a stored reset grant the way the reset route does; fails the test if the API did not seal it. */
-function openResetGrant(key: string, raw: string | null): Record<string, unknown> {
-  const opened = openServerSealedGrant('password-reset', key, raw as string);
-  if (!opened.ok) throw new Error(`stored reset grant did not open: ${opened.reason}`);
-  return opened.claims;
-}
+const storedLinks = () => getTestDb().select().from(mailLinks).orderBy(mailLinks.createdAt);
 
 async function readEpoch(userId: string): Promise<number> {
   const [row] = await getTestDb()
@@ -84,28 +80,22 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     const epochAfter = await readEpoch(user.id);
     expect(epochAfter).toBe(epochBefore + 1);
 
-    // 2. Exactly one reset:sealed:<hash> envelope was written, bound to the advanced
-    //    generation + the exact normalized address (SR2-08 preserved).
-    const redis = getTestRedis();
-    const keys = await redis.keys('reset:*');
-    expect(keys).toHaveLength(1);
-    const raw = await redis.get(keys[0]!);
-    expect(raw).toMatch(/^sg1\./);
-    expect(openResetGrant(keys[0]!, raw)).toEqual({
-      userId: user.id,
-      passwordResetEpoch: epochAfter,
-      email,
+    // 2. Exactly one link was stored, bound to the advanced generation + the
+    //    exact normalized address, for one hour.
+    const links = await storedLinks();
+    expect(links).toHaveLength(1);
+    expect(await peekMailLink('password_reset', links[0]!.tokenHash!)).toMatchObject({
+      status: 'ok',
+      claims: { userId: user.id, passwordResetEpoch: epochAfter, email },
     });
-    const ttl = await redis.ttl(keys[0]!);
-    expect(ttl).toBeGreaterThan(0);
-    expect(ttl).toBeLessThanOrEqual(3600);
+    const lifetime = links[0]!.expiresAt.getTime() - Date.now();
+    expect(lifetime).toBeGreaterThan(3_500_000);
+    expect(lifetime).toBeLessThanOrEqual(3_600_000);
 
-    // 3. The key is keyed by the SHA-256 of a token the worker generated — not
-    //    derivable from the email (no Redis-key existence oracle). A sealed
-    //    envelope lives under `reset:sealed:`, a key the release before sealing
-    //    never reads.
-    expect(keys[0]).toMatch(/^reset:sealed:[0-9a-f]{64}$/);
-    expect(keys[0]).not.toContain(createHash('sha256').update(email).digest('hex'));
+    // 3. The row names neither the account nor the address, and nothing went to Redis.
+    const readable = JSON.stringify(links[0]);
+    for (const secret of [email, user.id, createHash('sha256').update(email).digest('hex')]) expect(readable).not.toContain(secret);
+    expect(await getTestRedis().keys('reset*')).toEqual([]);
 
     // 4. Mail was sent to the address on the account.
     expect(sentPasswordResets).toHaveLength(1);
@@ -118,20 +108,62 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     const user = await createUser({ partnerId: partner.id, status: 'active', email });
 
     await handleAuthEmailJob({ kind: 'password-reset', email });
-    const redis = getTestRedis();
-    const firstKeys = await redis.keys('reset:*');
-    const firstEnvelope = openResetGrant(firstKeys[0]!, await redis.get(firstKeys[0]!));
+    const firstEpoch = await readEpoch(user.id);
 
-    // A re-request inside the per-account cooldown is skipped outright; model
-    // one that arrives after the window by clearing the cooldown claim.
-    await redis.del(`reset-cooldown:${user.id}`);
+    // Inside the cooldown a second request sends nothing and changes nothing:
+    // the link of the first one still works.
     await handleAuthEmailJob({ kind: 'password-reset', email });
-    const liveEpoch = await readEpoch(user.id);
+    expect(sentPasswordResets).toHaveLength(1);
+    expect(await readEpoch(user.id)).toBe(firstEpoch);
+    const [first] = await storedLinks();
+    expect((await peekMailLink('password_reset', first!.tokenHash!)).status).toBe('ok');
 
-    // The first envelope's generation is now stale — the live epoch has moved
-    // past it, so /reset-password's generation check would reject the older
-    // token even though it hasn't expired.
-    expect(firstEnvelope.passwordResetEpoch as number).toBeLessThan(liveEpoch);
+    await getTestDb().update(mailLinks).set({ mailClaimedAt: new Date(Date.now() - 301_000) });
+    await handleAuthEmailJob({ kind: 'password-reset', email });
+    expect(sentPasswordResets).toHaveLength(2);
+    expect(await readEpoch(user.id)).toBe(firstEpoch + 1);
+    expect((await peekMailLink('password_reset', first!.tokenHash!)).status).toBe('missing');
+  });
+
+  it('repeated requests inside the cooldown do not lengthen it', async () => {
+    const partner = await createPartner({ status: 'active' });
+    const email = `patient-${Date.now()}@example.com`;
+    await createUser({ partnerId: partner.id, status: 'active', email });
+    await handleAuthEmailJob({ kind: 'password-reset', email });
+    await getTestDb().update(mailLinks).set({ mailClaimedAt: new Date(Date.now() - 240_000) });
+    await handleAuthEmailJob({ kind: 'password-reset', email });
+    await getTestDb().update(mailLinks).set({ mailClaimedAt: new Date(Date.now() - 301_000) });
+    await handleAuthEmailJob({ kind: 'password-reset', email });
+    expect(sentPasswordResets).toHaveLength(2);
+  });
+
+  it('requests at the same moment send one mail', async () => {
+    const partner = await createPartner({ status: 'active' });
+    const email = `burst-${Date.now()}@example.com`;
+    await createUser({ partnerId: partner.id, status: 'active', email });
+    await Promise.all(Array.from({ length: 6 }, () => handleAuthEmailJob({ kind: 'password-reset', email })));
+    expect(sentPasswordResets).toHaveLength(1);
+  });
+
+  it('leaves rows of the same form whether or not the address has an account', async () => {
+    const [active, suspended] = [await createPartner({ status: 'active' }), await createPartner({ status: 'suspended' })];
+    const form = async (email: string) => {
+      await handleAuthEmailJob({ kind: 'password-reset', email });
+      await handleAuthEmailJob({ kind: 'password-reset', email });
+      const rows = await storedLinks();
+      await getTestDb().delete(mailLinks);
+      return rows.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [
+        key,
+        value instanceof Date ? 'date' : key === 'payload' ? String(value).length : /^[0-9a-f-]{36,64}$/.test(String(value)) ? 'opaque' : value,
+      ])));
+    };
+    await createUser({ partnerId: active.id, status: 'active', email: 'known-a@example.com' });
+    await createUser({ partnerId: suspended.id, status: 'active', email: 'known-s@example.com' });
+    const known = await form('known-a@example.com');
+    expect(known).toHaveLength(1);
+    expect(await form('unknown@example.com')).toEqual(known);
+    expect(await form('known-s@example.com')).toEqual(known);
+    expect(sentPasswordResets).toHaveLength(1);
   });
 
   it('an UNKNOWN address: no generation advance for anyone, no envelope, no mail — and no throw', async () => {
@@ -145,8 +177,6 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     ).resolves.toBeUndefined();
 
     expect(await readEpoch(user.id)).toBe(epochBefore);
-    const redis = getTestRedis();
-    expect(await redis.keys('reset:*')).toHaveLength(0);
     expect(sentPasswordResets).toHaveLength(0);
   });
 
@@ -161,8 +191,6 @@ describe('authEmailWorker — password reset, real Postgres (SR2-22)', () => {
     // Known user, but tenant is inactive — the worker FOUND them (it resolved
     // the partner status), issued no artifact, and sent nothing.
     expect(await readEpoch(user.id)).toBe(epochBefore);
-    const redis = getTestRedis();
-    expect(await redis.keys('reset:*')).toHaveLength(0);
     expect(sentPasswordResets).toHaveLength(0);
   });
 });

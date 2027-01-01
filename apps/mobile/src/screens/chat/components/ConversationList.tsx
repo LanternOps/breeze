@@ -102,9 +102,9 @@ export function ConversationList({ messages, inFlightTool, onRetry, onPlanDecide
             message={m}
             turnLive={turnIsLive(messages, i)}
             inFlightTool={m.isStreaming ? inFlightTool : null}
-            onRetry={m.failed && onRetry ? () => onRetry(m.id) : undefined}
-            onPlanDecide={m.plan && onPlanDecide ? (approved) => onPlanDecide(m.id, approved) : undefined}
-            onPlanStop={m.plan && onPlanStop ? () => onPlanStop(m.id) : undefined}
+            onRetry={onRetry}
+            onPlanDecide={onPlanDecide}
+            onPlanStop={onPlanStop}
           />
         ),
       )}

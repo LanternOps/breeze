@@ -28,6 +28,7 @@ const NOW = new Date();
 
 /** Tables whose rows grow with orgs or users: never sequentially scanned. */
 const PER_ORG_TABLES = new Set([
+  'organizations',
   'oauth_grants', 'dns_filter_integrations', 'm365_connections', 'm365_sync_state',
   // PSA connections are dual-axis; the alert ledger grows per alert/org.
   'psa_connections', 'psa_ticket_mappings',
@@ -61,16 +62,9 @@ const PARTNER_AXIS_TABLES = new Set([
  * backup_destination / backup_configs (#11792): the RLS policy filter inflates
  * the job-side estimate, so the planner hash-joins and seq-scans
  * backup_configs.
- *
- * dns_filter / organizations (#14077): the broken query joins each broken integration
- * to its organization only to read the partner. With the organizations
- * policies in the form that evaluates the caller's tenant context once per
- * statement, the planner hash-joins the broken rows to organizations and
- * scans it.
  */
 const KNOWN_NATURAL_SEQ_SCANS: Record<string, readonly string[]> = {
   backup_destination: ['backup_configs'],
-  dns_filter: ['organizations'],
 };
 
 /**
@@ -185,8 +179,7 @@ describe('connection health source index contract (spec §1.3)', () => {
     }
   });
 
-  // Known natural seq scans (backup_configs: #11792; organizations for
-  // dns_filter): what is guaranteed is only that an index path exists.
+  // Known natural seq scans (backup_configs: #11792): what is guaranteed is only that an index path exists.
   it.each(Object.entries(KNOWN_NATURAL_SEQ_SCANS))('%s: an index path exists for %j (not that the planner picks it)', (kind, tables) => {
     const plan = plans.forced.get(kind)!;
     for (const table of tables) {

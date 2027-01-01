@@ -45,7 +45,7 @@ vi.mock('../db', () => ({
     }),
     update: vi.fn(() => {
       dbCallDepths.push(contextDepth);
-      return chain(undefined);
+      return chain([{ id: 'updated' }]);
     }),
     delete: vi.fn(() => {
       dbCallDepths.push(contextDepth);
@@ -81,8 +81,8 @@ vi.mock('../services/secretCrypto', () => ({
   decryptForColumn: (_t: string, _c: string, value: unknown) => value ?? 'decrypted',
 }));
 
+vi.mock('../services/eventOutbox', () => ({ stageEvents: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/eventBus', () => ({
-  publishEvent: vi.fn().mockResolvedValue(undefined),
   EVENT_TYPES: { DNS_THREAT_BLOCKED: 'dns.threat.blocked' },
 }));
 
@@ -127,7 +127,7 @@ describe('dnsSyncJob — DB context boundaries (#1697)', () => {
   it('processPolicySync: pushes domain mutations with no DB context held, writes status inside one', async () => {
     selectResults = [
       [{
-        policy: { id: 'pol-1', type: 'blocklist', domains: [{ domain: 'evil.example.com' }] },
+        policy: { id: 'pol-1', type: 'blocklist', updatedAt: new Date('2027-03-01T00:00:00Z'), domains: [{ domain: 'evil.example.com' }] },
         integration: { id: 'int-1', orgId: 'org-1', provider: 'adguard_home', apiKey: 'k', apiSecret: 's', config: {} },
       }],
     ];

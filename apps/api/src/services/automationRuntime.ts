@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { WebhookDeliveryRepeatedError, runOfWebhookDelivery, type AutomationWebhookDelivery } from './automationWebhookDelivery';
 import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
 import { automationActionSchema, CRON_MAX_LENGTH, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
@@ -22,12 +23,12 @@ import {
 } from '../db/schema';
 import type { NotificationChannelWithConfig } from './notificationChannelConfig';
 import { resolveDeploymentTargets } from './deploymentEngine';
-import { storedGroupIdsForDevices } from './executionGroupMembers';
+import { readExecutionGroupMembers, storedGroupIdsForDevices } from './executionGroupMembers';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
 import { refusedFilterFieldsReason, refusedTargetFilterFields } from './targetFilterRefusal';
 import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
 import { isDeploymentTargetConfig, isEffectiveTargetCondition, triggerTargetDeviceIds } from './automationTargetShape';
-import { resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
+import { NO_MEMBERS_WARNING, resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
@@ -73,8 +74,10 @@ import {
 } from './automationActionResults';
 import {
   assertRunNotCancelled,
+  assertRunNotFinished,
   isRunCancelledError,
   RunCancelledError,
+  RunFinishedError,
 } from './automationRunCancellation';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 import { targetDeviceIncarnationsSql } from './automationRunTargetIncarnations';
@@ -1187,7 +1190,7 @@ async function resolveAutomationGroupTargets(
   const resultWarnings = [...warnings];
   // Restricted to one device, no ids means "not a member", not "no members".
   if (problems.length === 0 && deviceIds.length === 0 && !options.onlyDevice) {
-    resultWarnings.push('The target device group(s) currently have no members; nothing to run');
+    resultWarnings.push(NO_MEMBERS_WARNING);
   }
 
   return { deviceIds, warnings: resultWarnings, problems };
@@ -2886,6 +2889,17 @@ async function seedDeviceAutomationActions(
   // was terminalised by the cancel itself, so stop the run the same way the
   // fence does. Both runners' callers treat RunCancelledError as "stop, quietly".
   if (seeded === 'run_cancelled') throw new RunCancelledError(runId);
+  if (seeded === 'run_finished') throw new RunFinishedError(runId, 'finished');
+}
+
+/** The outcome a run ended with while a job was about to start it. */
+async function outcomeOfFinishedRun(runId: string): Promise<{
+  status: AutomationRunOutcomeStatus;
+  devicesSucceeded: number;
+  devicesFailed: number;
+}> {
+  const [run] = await withAutomationRuntimeDb(() => db.select().from(automationRuns).where(eq(automationRuns.id, runId)).limit(1));
+  return (run && terminalRunOutcome(run)) ?? { status: 'failed', devicesSucceeded: 0, devicesFailed: 0 };
 }
 
 async function sendOnFailureNotifications(
@@ -4103,7 +4117,7 @@ async function executeAutomationActionsInOrder(args: {
           // never publish uncommitted state), so reconcile now if this upgrade
           // did not already.
           const upgraded = await persistActionExecutionOutcome(args.runId, currentDevice.id, actionIndex, result);
-          if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId));
+          if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId, { changedDeviceId: currentDevice.id }));
           const compensation = await cancelDispatchIfRunCancelled(args.runId, currentDevice.id, result);
           if (compensation !== 'not_needed') {
             cancelled = true;
@@ -4172,6 +4186,28 @@ async function executeAutomationActionsInOrder(args: {
   };
 }
 
+/**
+ * Why a run that targets no device is recorded as skipped, as a configuration
+ * policy's slot is (#14024). `notAdmitted` is set when every target is a
+ * reviewed group and none of them has an admitted device.
+ */
+async function emptyTargetSkip(
+  conditions: AutomationRow['conditions'],
+): Promise<{ skipReason: AutomationRunSkipReason; notAdmitted: number | null; reason: string }> {
+  if (isDeploymentTargetConfig(conditions) && conditions.type === 'groups' && conditions.groupIds?.length) {
+    const { groups, refusedGroups } = await readExecutionGroupMembers(conditions.groupIds);
+    if (groups.length > 0 && refusedGroups.length === 0
+      && groups.every((group) => group.source === 'admissions' && group.deviceIds.length === 0)) {
+      return {
+        skipReason: 'no_admitted_members',
+        notAdmitted: groups.reduce((sum, group) => sum + (group.source === 'admissions' ? group.notAdmitted : 0), 0),
+        reason: 'Skipped: the target is a reviewed device group and no device of it is admitted yet; admit devices from the group\'s review list',
+      };
+    }
+  }
+  return { skipReason: 'no_target_devices', notAdmitted: null, reason: 'Skipped: the automation targets no devices right now' };
+}
+
 export async function createAutomationRunRecord(options: {
   automation: AutomationRow;
   triggeredBy: string;
@@ -4191,10 +4227,15 @@ export async function createAutomationRunRecord(options: {
    * `event:<eventId>`). When set, a second call for the same automation and
    * occurrence (a replayed trigger job) returns the EXISTING run with
    * `reused: true` instead of minting another one, and neither bumps
-   * `runCount` nor re-publishes `automation.started`. Omit for manual and
-   * webhook runs, which are never deduplicated.
+   * `runCount` nor re-publishes `automation.started`. Omit for manual runs,
+   * which are never deduplicated, and webhook runs (`webhookDelivery`).
    */
   occurrenceKey?: string;
+  /**
+   * The signed webhook delivery this run is for. A delivery that already
+   * started a run of this automation returns that run with `reused: true`.
+   */
+  webhookDelivery?: AutomationWebhookDelivery;
   /**
    * What the triggering event bound this run to (alert, event, severity,
    * rule). Recorded on the run row; the executor reads it from there, never
@@ -4268,7 +4309,14 @@ export async function createAutomationRunRecord(options: {
     }
   }
 
-  const { run, reused } = await db.transaction(async (tx) => {
+  // Likewise a run without a device: no action can run, so it is born `skipped`
+  // with the reason and never reads as a success (#14024).
+  const skipped = !failedAtCreation && targetDeviceIds.length === 0
+    ? await emptyTargetSkip(options.automation.conditions)
+    : null;
+
+  const delivery = options.webhookDelivery;
+  const create = () => db.transaction(async (tx) => {
     await resolveStandaloneAutomationReferencesForAdmission(tx, options.automation, normalized);
 
     const insert = tx
@@ -4276,8 +4324,9 @@ export async function createAutomationRunRecord(options: {
       .values({
         automationId: options.automation.id,
         triggeredBy: options.triggeredBy,
-        status: failedAtCreation ? 'failed' : 'running',
-        ...(failedAtCreation ? { completedAt: new Date() } : {}),
+        status: failedAtCreation ? 'failed' : skipped ? 'skipped' : 'running',
+        ...(failedAtCreation || skipped ? { completedAt: new Date() } : {}),
+        ...(skipped ? { skipReason: skipped.skipReason, devicesNotAdmitted: skipped.notAdmitted } : {}),
         devicesTargeted: targetDeviceIds.length,
         devicesSucceeded: 0,
         devicesFailed: 0,
@@ -4285,6 +4334,8 @@ export async function createAutomationRunRecord(options: {
         targetDeviceIds,
         targetDeviceIncarnations: targetDeviceIncarnationsSql(targetDeviceIds),
         triggerContext: options.triggerContext ?? null,
+        webhookSignatureDigest: delivery?.signatureDigest ?? null,
+        webhookEventDigest: delivery?.eventDigest ?? null,
         logs: [
           logEntry('Automation run created', 'info', {
             details: {
@@ -4292,12 +4343,16 @@ export async function createAutomationRunRecord(options: {
               ...options.details,
             },
           }),
-          ...diagnostics.warnings.map((warning) => logEntry(warning, 'warning', {
-            details: { phase: 'target_resolution' },
-          })),
+          // A reviewed group has members, only none that is admitted: its own reason says so.
+          ...diagnostics.warnings
+            .filter((warning) => skipped?.skipReason !== 'no_admitted_members' || warning !== NO_MEMBERS_WARNING)
+            .map((warning) => logEntry(warning, 'warning', {
+              details: { phase: 'target_resolution' },
+            })),
           ...diagnostics.problems.map((problem) => logEntry(problem, 'error', {
             details: { phase: 'target_resolution' },
           })),
+          ...(skipped ? [logEntry(skipped.reason, 'warning', { details: { phase: 'target_resolution' } })] : []),
         ],
       });
     const [created] = options.occurrenceKey
@@ -4307,7 +4362,13 @@ export async function createAutomationRunRecord(options: {
         // to infer it as the arbiter (automation_runs_automation_occurrence_uq).
         where: sql.raw('automation_id IS NOT NULL AND occurrence_key IS NOT NULL'),
       }).returning()
-      : await insert.returning();
+      : delivery
+        ? await insert.onConflictDoNothing({
+          target: [automationRuns.automationId, automationRuns.webhookSignatureDigest],
+          // The predicate of automation_runs_webhook_signature_uq, as above.
+          where: sql.raw('automation_id IS NOT NULL AND webhook_signature_digest IS NOT NULL'),
+        }).returning()
+        : await insert.returning();
 
     if (!created && options.occurrenceKey) {
       const [existing] = await tx
@@ -4324,6 +4385,12 @@ export async function createAutomationRunRecord(options: {
       return { run: existing, reused: true };
     }
 
+    if (!created && delivery) {
+      const existing = await runOfWebhookDelivery(tx, options.automation.id, { ...delivery, eventDigest: null });
+      if (!existing) throw new Error('Automation run of a repeated webhook delivery conflicted but could not be read');
+      return { run: existing, reused: true };
+    }
+
     if (!created) {
       throw new Error('Failed to create automation run record');
     }
@@ -4336,9 +4403,24 @@ export async function createAutomationRunRecord(options: {
         updatedAt: new Date(),
       })
       .where(eq(automations.id, options.automation.id));
+    if (delivery?.eventDigest) {
+      // After the automation row above is locked, so of two deliveries with
+      // one event id the second sees the first one's run.
+      const earlier = await runOfWebhookDelivery(tx, options.automation.id, delivery, created.id);
+      if (earlier) throw new WebhookDeliveryRepeatedError(earlier);
+    }
     if (options.onCreated) await options.onCreated(tx, created);
     return { run: created, reused: false };
   });
+  let outcome: { run: AutomationRunRow; reused: boolean };
+  try {
+    outcome = await create();
+  } catch (err) {
+    // A decision, not a failed statement; the run it had inserted is rolled back.
+    if (!(err instanceof WebhookDeliveryRepeatedError)) throw err;
+    outcome = { run: err.run, reused: true };
+  }
+  const { run, reused } = outcome;
 
   // A reused run already published its `automation.started` when it was minted.
   if (options.deferStartedEvent || reused) return { run, targetDeviceIds, reused };
@@ -4349,6 +4431,9 @@ export async function createAutomationRunRecord(options: {
     );
     return { run, targetDeviceIds, reused };
   }
+
+  // Nor did a run that has no device to run on.
+  if (skipped) return { run, targetDeviceIds, reused };
 
   // Lifecycle events carry an org. An org-owned automation publishes to its
   // own org (unchanged); a partner-wide automation (orgId NULL, #2133) has no
@@ -4466,13 +4551,14 @@ async function refusedOccurrenceReplay(
 /**
  * The devices a run recorded: a row in either of its result tables. The
  * executor seeds every device row first, then the action rows one device at a
- * time, so an attempt can stop with device rows and few or no action rows.
+ * time, so an attempt can stop with device rows and few or no action rows. A
+ * `skipped` row is a device the run left out, and stays out.
  */
 async function recordedDeviceIdsForRun(runId: string): Promise<string[]> {
   const deviceRows = await db
     .selectDistinct({ deviceId: automationRunDeviceResults.deviceId })
     .from(automationRunDeviceResults)
-    .where(eq(automationRunDeviceResults.runId, runId));
+    .where(and(eq(automationRunDeviceResults.runId, runId), ne(automationRunDeviceResults.status, 'skipped')));
   return [...new Set([...await ledgerDeviceIdsForRun(runId), ...deviceRows.map((row) => row.deviceId)])];
 }
 
@@ -4536,6 +4622,8 @@ async function seedAutomationDeviceResults(
   deviceRows: DeviceExecutionRow[],
 ): Promise<void> {
   if (deviceRows.length === 0) return;
+  // In the insert's transaction: a closed run gets no `pending` row that nothing would end.
+  await assertRunNotFinished(db, runId);
   await db
     .insert(automationRunDeviceResults)
     .values(
@@ -4624,7 +4712,7 @@ async function markAutomationRunFailedAfterError(runId: string, err: unknown): P
  * action reached are failed, and the reconciler finishes the run from those
  * rows (it stays `running` while a dispatched action is still in flight).
  */
-async function settleRunStoppedBeforeDispatch(runId: string, reason: string): Promise<{
+async function settleRunStoppedBeforeDispatch(runId: string, reason: string, options: { publish?: boolean } = {}): Promise<{
   status: AutomationRunOutcomeStatus;
   devicesSucceeded: number;
   devicesFailed: number;
@@ -4675,7 +4763,9 @@ async function settleRunStoppedBeforeDispatch(runId: string, reason: string): Pr
         )`,
       )));
   }
-  await withAutomationRuntimeDb(() => reconcileAutomationRun(runId));
+  await withAutomationRuntimeDb(() => (options.publish === false
+    ? reconcileAutomationRun(runId, { publish: false })
+    : reconcileAutomationRun(runId)));
 
   const [settled] = await withAutomationRuntimeDb(() => db
     .select()
@@ -4683,6 +4773,19 @@ async function settleRunStoppedBeforeDispatch(runId: string, reason: string): Pr
     .where(eq(automationRuns.id, runId))
     .limit(1));
   return (settled && terminalRunOutcome(settled)) ?? { status: 'running', devicesSucceeded: 0, devicesFailed: 0 };
+}
+
+/**
+ * Finishes a run whose executor is gone (jobs/automationRunSweep.ts): nothing
+ * more is sent, unsent actions are closed with `reason`, and the run's outcome
+ * follows from what its devices reported.
+ */
+export async function closeStalledAutomationRun(
+  runId: string,
+  reason: string,
+  options: { publish: boolean },
+): Promise<void> {
+  await settleRunStoppedBeforeDispatch(runId, reason, options);
 }
 
 export async function executeAutomationRun(
@@ -4704,6 +4807,8 @@ export async function executeAutomationRun(
     if (isRunCancelledError(err)) {
       return { status: 'cancelled', devicesSucceeded: 0, devicesFailed: 0 };
     }
+    // Closed meanwhile as never started: it keeps that outcome.
+    if (err instanceof RunFinishedError) return outcomeOfFinishedRun(runId);
     await withAutomationRuntimeDb(() => markAutomationRunFailedAfterError(runId, err)).catch((cleanupErr) => {
       console.error(
         `[AutomationRuntime] failed to mark run ${runId} failed after execution error:`,
@@ -5335,6 +5440,8 @@ async function admitConfigPolicyAutomationRun(
         triggerKind: options.trigger?.kind ?? null,
         triggerKey: options.trigger?.key ?? null,
         occurrenceKey: options.occurrenceKey ?? null,
+        // This process's clock, as the quiet period reads it (itemRunsHolding).
+        startedAt: new Date(),
         targetDeviceIds: admittedTargetIds,
         targetDeviceIncarnations: targetDeviceIncarnationsSql(admittedTargetIds),
         logs: [
@@ -5778,13 +5885,14 @@ export async function executeConfigPolicyAutomationRun(
     return { runId: run.id, status: 'cancelled', devicesSucceeded: 0, devicesFailed: 0 };
   }
 
-  await withAutomationRuntimeDb(() => seedAutomationDeviceResults(run.id, deviceRows));
   const remediationTrigger = automationRemediationTrigger({ configPolicyId });
   try {
+    await withAutomationRuntimeDb(() => seedAutomationDeviceResults(run.id, deviceRows));
     for (const device of deviceRows) {
       await seedDeviceAutomationActions(run.id, device, actions, remediationTrigger);
     }
   } catch (err) {
+    if (err instanceof RunFinishedError) return { runId: run.id, ...await outcomeOfFinishedRun(run.id) };
     // #8104 — cancelled after the fence check above; this runner has no outer
     // RunCancelledError handler, so return exactly what the fence would.
     if (!isRunCancelledError(err)) throw err;

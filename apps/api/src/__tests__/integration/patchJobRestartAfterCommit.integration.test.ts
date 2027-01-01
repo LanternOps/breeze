@@ -12,10 +12,9 @@
  * asked to send is recorded on the way in, with whether a DB context was held
  * and what another connection could see of the restart at that moment.
  *
- * The agent's result is written to the install's row directly, as the
- * transport does once its handler has run: the per-device task's poll is the
- * door that records it (the deferred door leaves a device with no result rows
- * to this task).
+ * Only an install that a version before this one sent is recorded this way: its
+ * task waited for the result and left the device without result rows. Here that
+ * task is gone and the agent has answered.
  *
  * Run:
  *   pnpm test-stack up
@@ -23,7 +22,7 @@
  *     src/__tests__/integration/patchJobRestartAfterCommit.integration.test.ts
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface Sent {
@@ -160,7 +159,15 @@ describe('the restart a patch install owes, from the per-device patch task (#144
       status: 'running', startedAt: new Date(), devicesTotal: 1, devicesPending: 1,
     }).returning();
 
-    // The agent: takes every frame; answers the install as the transport records a result.
+    // Sent by a task that waited for the result and is gone; the agent has answered since. The task that
+    // comes after it records the install, and owes the restart.
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: device!.id, type: 'install_patches', status: 'completed', executedAt: new Date(), completedAt: new Date(),
+      payload: { patchJobId: job!.id, patchIds: [patch!.id], patches: [{ id: patch!.id, externalId: patch!.externalId }] },
+      result: { status: 'completed', exitCode: 0, stdout: INSTALL_STDOUT },
+    });
+
+    // The agent: takes every frame.
     const written: string[] = [];
     const frames: { id: string; type: string; payload?: Record<string, unknown> }[] = [];
     connected.push(agentId);
@@ -171,14 +178,6 @@ describe('the restart a patch install owes, from the per-device patch task (#144
         if (!frame.id) return;
         written.push(frame.type);
         frames.push(frame as { id: string; type: string; payload?: Record<string, unknown> });
-        if (frame.type !== 'install_patches') return;
-        setImmediate(() => {
-          getTestDb().update(deviceCommands).set({
-            status: 'completed', completedAt: new Date(), result: { status: 'completed', exitCode: 0, stdout: INSTALL_STDOUT },
-          }).where(eq(deviceCommands.id, frame.id!)).then(
-            () => {},
-            (err: unknown) => { console.error('[test] recording the install result failed', err); });
-        });
       },
       close: () => {},
     } as never, { partnerId: env.partner.id, trustState: 'trusted', connectionToken: agentId });
@@ -212,7 +211,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     const restartSends = sent().filter(({ type }) => type === 'schedule_reboot');
     expect(restartSends).toEqual([{ agentId: fx.agentId, type: 'schedule_reboot', contextHeld: false, restartVisible: true }]);
     // The push has ended when the task returns: the frame is on the socket and its row is `sent`.
-    expect(fx.written).toEqual(['install_patches', 'schedule_reboot']);
+    expect(fx.written).toEqual(['schedule_reboot']);
     expect(await restarts(fx.deviceId)).toEqual([{
       type: 'schedule_reboot', status: 'sent',
       payload: expect.objectContaining({ reason: 'Reboot policy is always', source: 'patch_job', patchJobId: fx.jobId }),
@@ -228,7 +227,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     await expect(runDeviceTask(fx.jobId, fx.deviceId)).rejects.toThrow('fails after the recording');
 
     expect(sent().filter(({ type }) => type === 'schedule_reboot')).toEqual([]);
-    expect(fx.written).toEqual(['install_patches']);
+    expect(fx.written).toEqual([]);
     expect(await restarts(fx.deviceId)).toEqual([]);
   }, 30_000);
 
@@ -249,7 +248,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     } as Parameters<typeof executeReboot>[2]);
     try {
       await new Promise((resolve) => { setTimeout(resolve, 400); });
-      expect(fx.written).toEqual(['install_patches']);
+      expect(fx.written).toEqual([]);
     } finally {
       release();
     }
@@ -280,7 +279,7 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await expect(runDeviceTask(fx.jobId, fx.deviceId)).resolves.toMatchObject({ success: true, applied: true });
-    expect(fx.written).toEqual(['install_patches']);
+    expect(fx.written).toEqual([]);
     const stranded = await getTestDb()
       .select({ id: deviceCommands.id, status: deviceCommands.status, executedAt: deviceCommands.executedAt })
       .from(deviceCommands)
@@ -334,6 +333,26 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     await runDeviceTask(fx.jobId, fx.deviceId);
     const [row] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, stranded!.id));
     expect(row!.status).toBe(expected);
+  }, 30_000);
+
+  // #16022: of two queued in one transaction the newer is the one written later, as the claim has it, and not the one with the higher id.
+  it('a retried task leaves a stranded restart when one written after it at the same time is with the agent', async () => {
+    const fx = await fixture();
+    transport.restartPushThrows = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const [stranded] = await getTestDb().update(deviceCommands).set({ executedAt: new Date(Date.now() - 5 * 60_000) })
+      .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, 'schedule_reboot')))
+      .returning({ id: deviceCommands.id });
+    await getTestDb().insert(deviceCommands).values({
+      id: '00000000-0000-4000-8000-000000000001', deviceId: fx.deviceId, type: 'schedule_reboot', payload: { reason: 'other' },
+      status: 'sent', executedAt: new Date(),
+      createdAt: sql`(SELECT created_at FROM device_commands WHERE id = ${stranded!.id}::uuid)`,
+    });
+
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const [row] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, stranded!.id));
+    expect(row!.status).toBe('sent');
   }, 30_000);
 
   // Only a restart the agent never answered, and only this job's.

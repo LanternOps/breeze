@@ -23,6 +23,7 @@
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
+import { uuidIsOneOf } from '../db/sqlValues';
 import { patchApprovals } from '../db/schema';
 
 export interface ManualDecisionRow {
@@ -105,6 +106,39 @@ export function resolveLatestManualDecisions(
 }
 
 /**
+ * When the last deferral that a person made of each patch ended, for the ring:
+ * its chosen date, or the approval that came before that date (or without one).
+ * A deferral that still runs is not here.
+ *
+ * An approval written over the deferral's own row keeps the end in `defer_until`
+ * (`upsertPatchApproval`). An approval of the other scope, partner-wide or the
+ * ring's, leaves the deferral's row as it was.
+ */
+export function endedDeferrals(rows: readonly ManualDecisionRow[], ringId: string | null, now: Date): Map<string, Date> {
+  const time = (value: Date | string | null | undefined): number | null => {
+    const t = value ? new Date(value).getTime() : NaN;
+    return Number.isFinite(t) ? t : null;
+  };
+  const inScope = rows.filter((row) => row.ringId === null || row.ringId === ringId);
+  const ends = new Map<string, Date>();
+  for (const row of inScope) {
+    let end = time(row.deferUntil);
+    if (row.status === 'deferred') {
+      const deferredAt = time(row.updatedAt) ?? 0;
+      for (const other of inScope) {
+        if (other.patchId !== row.patchId || other.status !== 'approved') continue;
+        const approvedAt = time(other.updatedAt);
+        if (approvedAt !== null && approvedAt > deferredAt && (end === null || approvedAt < end)) end = approvedAt;
+      }
+    } else if (row.status !== 'approved') continue;
+    if (end === null || end > now.getTime()) continue;
+    const known = ends.get(row.patchId);
+    if (!known || end > known.getTime()) ends.set(row.patchId, new Date(end));
+  }
+  return ends;
+}
+
+/**
  * The status a patch list shows for each patch: its newest row, whatever the
  * status, with the end of a running deferral; a tie resolves as above. A deferral
  * whose date has come is left out, so the patch reads as waiting for a decision
@@ -175,7 +209,7 @@ export function selectManualDecisionRows(partnerId: string, patchIds: string[]) 
     .where(
       and(
         eq(patchApprovals.partnerId, partnerId),
-        inArray(patchApprovals.patchId, patchIds),
+        uuidIsOneOf(patchApprovals.patchId, patchIds),
         inArray(patchApprovals.status, ['approved', 'rejected', 'deferred']),
       ),
     );

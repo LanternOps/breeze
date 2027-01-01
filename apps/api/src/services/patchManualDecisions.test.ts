@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../db', () => ({ db: {} }));
 vi.mock('../db/schema', () => ({ patchApprovals: {} }));
 
-import { listedApprovals, resolveLatestManualDecisions, type ManualDecisionRow } from './patchManualDecisions';
+import { endedDeferrals, listedApprovals, resolveLatestManualDecisions, type ManualDecisionRow } from './patchManualDecisions';
 
 const P = 'patch-1';
 const RING = 'ring-a';
@@ -123,5 +123,38 @@ describe('listedApprovals', () => {
     const [no, wait, yes] = [row('rejected', null, 2), deferred(null, 2, 20), row('approved', null, 2)];
     for (const rows of [[no, wait, yes], [yes, wait, no]]) expect(shown(rows)?.status).toBe('rejected');
     for (const rows of [[wait, yes], [yes, wait]]) expect(shown(rows)?.status).toBe('deferred');
+  });
+});
+
+describe('endedDeferrals', () => {
+  const now = new Date('2026-06-30T00:00:00Z');
+  const day = (n: number) => new Date(Date.UTC(2026, 5, n));
+  const at = (status: string, updatedAt: Date, deferUntil: Date | null = null, ringId: string | null = null): ManualDecisionRow =>
+    ({ patchId: 'p', status, ringId, updatedAt, deferUntil });
+  const end = (...rows: ManualDecisionRow[]) => endedDeferrals(rows, 'ring', now).get('p');
+
+  it('is the chosen date once it has come', () => {
+    expect(end(at('deferred', day(1), day(10)))).toEqual(day(10));
+    expect(end(at('deferred', day(1), new Date('2026-07-10T00:00:00Z')))).toBeUndefined();
+    expect(end(at('deferred', day(1)))).toBeUndefined();
+  });
+
+  it('is the date that an approval kept when it replaced the deferral', () => {
+    expect(end(at('approved', day(5), day(5)))).toEqual(day(5));
+    expect(end(at('approved', day(5)))).toBeUndefined();
+    expect(end(at('rejected', day(5), day(5)))).toBeUndefined();
+  });
+
+  it('is the approval of the other scope when that came before the date, or when there is none', () => {
+    expect(end(at('deferred', day(1), day(20), 'ring'), at('approved', day(8)))).toEqual(day(8));
+    expect(end(at('deferred', day(1), null, 'ring'), at('approved', day(8)))).toEqual(day(8));
+    // Later than the date, or older than the deferral: the date stands.
+    expect(end(at('deferred', day(1), day(5), 'ring'), at('approved', day(8)))).toEqual(day(5));
+    expect(end(at('deferred', day(4), day(20), 'ring'), at('approved', day(2)))).toEqual(day(20));
+  });
+
+  it('is the latest one, and never another ring\'s', () => {
+    expect(end(at('deferred', day(1), day(5), 'ring'), at('deferred', day(1), day(9)))).toEqual(day(9));
+    expect(end(at('deferred', day(1), day(9), 'other'))).toBeUndefined();
   });
 });

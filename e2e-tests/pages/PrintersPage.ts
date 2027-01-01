@@ -27,9 +27,11 @@ export class PrintersPage extends BasePage {
   /** Tab by key: supplies or usage. */
   tab = (key: string) => this.page.getByTestId(`printers-tab-${key}`);
 
-  /** The table row for one printer, scoped to the desktop table (the mobile list repeats the testid). */
-  desktopRow = (assetId: string) =>
-    this.page.getByTestId('responsive-table-desktop').getByTestId(`printer-row-${assetId}`);
+  /** The table row for one printer in the shared list (a card on a phone has an id of its own). */
+  desktopRow = (assetId: string) => this.page.getByTestId(`network-assets-table-row-${assetId}`);
+
+  /** The header button that sorts the supplies by a column: name, supplies, runsOut and so on. */
+  sortBy = (column: string) => this.page.getByTestId(`network-assets-table-sort-${column}`);
 
   usagePeriod = () => this.page.getByTestId('printers-usage-period');
 }

@@ -567,10 +567,11 @@ type TaskHistoryResponse struct {
 
 // Registry types
 type RegistryKey struct {
-	Name         string `json:"name"`
-	Path         string `json:"path"`
-	SubKeyCount  int    `json:"subKeyCount"`
-	ValueCount   int    `json:"valueCount"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	SubKeyCount int    `json:"subKeyCount"`
+	ValueCount  int    `json:"valueCount"`
+	// LastModified is the key's last write time, RFC 3339 in UTC.
 	LastModified string `json:"lastModified,omitempty"`
 }
 
@@ -591,10 +592,14 @@ type RegistryKeysResponse struct {
 }
 
 type RegistryValuesResponse struct {
-	Values    []RegistryValue `json:"values"`
-	Path      string          `json:"path"`
-	Hive      string          `json:"hive"`
-	Truncated bool            `json:"truncated,omitempty"`
+	// LastModified is the last write time of the key itself, RFC 3339 in UTC.
+	// Windows keeps no time per value. It stands before Values, so that a reader
+	// of a cut answer still sees it.
+	LastModified string          `json:"lastModified,omitempty"`
+	Values       []RegistryValue `json:"values"`
+	Path         string          `json:"path"`
+	Hive         string          `json:"hive"`
+	Truncated    bool            `json:"truncated,omitempty"`
 }
 
 // FileEntry represents a file or directory in file listing responses

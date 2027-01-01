@@ -13,7 +13,9 @@ const auth = vi.hoisted(() => ({
 const org = vi.hoisted(() => ({ currentOrgId: 'org-1' as string | null }));
 const EDITOR = [{ resource: 'alerts', action: 'write' }, { resource: 'devices', action: 'write' }];
 vi.mock('../../stores/auth', () => {
-  const state = () => ({ user: { permissions: auth.permissions, canManagePartnerWide: auth.canManagePartnerWide } });
+  // A saved list setting is written to the account half a second later, which can be during the next test.
+  const updateUser = vi.fn();
+  const state = () => ({ user: { id: 'u1', permissions: auth.permissions, canManagePartnerWide: auth.canManagePartnerWide }, updateUser });
   const useAuthStore = Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state });
   return { fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore };
 });

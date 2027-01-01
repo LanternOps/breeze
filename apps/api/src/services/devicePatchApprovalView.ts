@@ -99,6 +99,7 @@ export async function loadDevicePatchApprovalView(deviceId: string, orgId: strin
       state,
       reason: entry.reason,
       holdUntil: state === 'deferred' || entry.reason === 'held_version' ? entry.holdUntil ?? null : null,
+      ...(entry.hold ? { hold: entry.hold } : {}),
     });
   }
 

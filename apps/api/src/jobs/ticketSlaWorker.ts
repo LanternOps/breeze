@@ -6,7 +6,8 @@ import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { emitTicketEvent } from '../services/ticketEvents';
 import { expireDueApprovalRequests } from '../services/ticketApproval/decisions';
-import { getEventBus } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
+import { stageEvents } from '../services/eventOutbox';
 import { attachWorkerObservability } from './workerObservability';
 
 /**
@@ -200,10 +201,26 @@ export async function sweepTicketSlaBreaches(): Promise<Array<BreachedTicketRow 
   if (response.length === MAX_BREACHES_PER_RUN || resolution.length === MAX_BREACHES_PER_RUN) {
     console.warn(`[TicketSlaWorker] Hit ${MAX_BREACHES_PER_RUN}-row cap — breach backlog may be growing`);
   }
-  return [
+  const breaches = [
     ...response.map((r) => ({ ...r, target: 'response' as const })),
     ...resolution.map((r) => ({ ...r, target: 'resolution' as const }))
   ];
+  // Stored with the stamp, which keeps the ticket out of every later sweep, and
+  // published after the commit. Each target breaches once per ticket (D3).
+  await stageEvents(breaches.map((row) => ({
+    type: 'ticket.sla_breached',
+    orgId: row.org_id,
+    payload: {
+      ticketId: row.id,
+      internalNumber: row.internal_number,
+      subject: row.subject,
+      target: row.target,
+      assigneeId: row.assigned_to
+    },
+    source: 'ticket-sla-monitor',
+    options: { eventId: stableEventId('ticket.sla_breached', row.id, row.target) }
+  })));
+  return breaches;
 }
 
 async function notifyBreaches(rows: Array<BreachedTicketRow & { target: 'response' | 'resolution' }>): Promise<void> {
@@ -216,20 +233,6 @@ async function notifyBreaches(rows: Array<BreachedTicketRow & { target: 'respons
       actorUserId: null,
       payload: { target: row.target, internalNumber: row.internal_number, subject: row.subject, assigneeId: row.assigned_to }
     });
-    try {
-      // Routing-rule hook, mirroring backupSlaWorker's breach publish.
-      // Signature verified against eventBus.ts: publish(type, orgId, payload, source, options?)
-      // — matches as written; 'ticket.sla_breached' added to the EventType union.
-      await getEventBus().publish('ticket.sla_breached', row.org_id, {
-        ticketId: row.id,
-        internalNumber: row.internal_number,
-        subject: row.subject,
-        target: row.target,
-        assigneeId: row.assigned_to
-      }, 'ticket-sla-monitor');
-    } catch (err) {
-      console.error('[TicketSlaWorker] eventBus publish failed:', err instanceof Error ? err.message : err);
-    }
   }
 }
 

@@ -81,13 +81,20 @@ export const setVersionHold = (target: HoldTarget, state: 'held' | 'released', n
     }),
   });
 
-/** One held version a refused install names (the 409 body of `POST /devices/:id/patches/install`). */
-export interface HeldInstallRefusalItem {
-  patchId: string;
+/** One held version a refusal names. `origin` is absent from an API older than #14627. */
+export interface HeldRefusalItem {
   packageId: string;
   version: string | null;
   reasonCode: HoldReason;
+  origin?: HeldVersion['origin'];
   expiresAt: string | null;
+}
+
+/** An item of the 409 body of `POST /devices/:id/patches/install`. */
+export interface HeldInstallRefusalItem extends HeldRefusalItem {
+  patchId: string;
+  /** Why this item is refused; only `held_version` can be confirmed. Absent from an API older than #14627. */
+  reason?: 'held_version' | 'agent_too_old_for_held_package';
 }
 
 export type HeldInstallRefusal = {
@@ -113,10 +120,28 @@ export function parseHeldInstallRefusal(body: unknown): HeldInstallRefusal | nul
 /**
  * The `confirmHeld` an install must carry to get past the refusal: one entry for each held
  * version the server named, and nothing it did not. (The route needs each entry to name a
- * patch in the request, and a version it holds for that patch.)
+ * patch in the request, and a version it holds for that patch.) An item the device's agent is too
+ * old for is never in it: no confirmation lets that one through.
  */
 export function confirmHeldFor(refusal: HeldInstallRefusal): Array<{ patchId: string; version: string }> {
   return refusal.held
-    .filter((h): h is HeldInstallRefusalItem & { version: string } => typeof h.version === 'string' && h.version.length > 0)
+    .filter((h): h is HeldInstallRefusalItem & { version: string } =>
+      h.reason !== 'agent_too_old_for_held_package' && typeof h.version === 'string' && h.version.length > 0)
     .map((h) => ({ patchId: h.patchId, version: h.version }));
+}
+
+/** The items of the refused install that no confirmation lets through: the agent is too old to check their holds. */
+export const agentTooOldItems = (refusal: HeldInstallRefusal): HeldInstallRefusalItem[] =>
+  refusal.held.filter((h) => h.reason === 'agent_too_old_for_held_package');
+
+/**
+ * The held versions named by a 409 of `POST /devices/:id/software/update`, or null when the body is
+ * some other refusal. Confirming needs every one of them, so an item with no version makes it null.
+ */
+export function parseHeldUpdateRefusal(body: unknown): Array<HeldRefusalItem & { version: string }> | null {
+  if (!body || typeof body !== 'object') return null;
+  const { code, held } = body as { code?: unknown; held?: unknown };
+  if (code !== 'held_version' || !Array.isArray(held) || held.length === 0) return null;
+  const named = held.every((h) => !!h && typeof h === 'object' && typeof h.version === 'string' && h.version.length > 0);
+  return named ? (held as Array<HeldRefusalItem & { version: string }>) : null;
 }

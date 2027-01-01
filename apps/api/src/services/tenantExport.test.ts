@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Writable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZipArchive } from 'archiver';
 import JSZip from 'jszip';
 import type { TenantExportPolicyRegistry } from './tenantExportPolicy';
 
@@ -20,6 +27,9 @@ const mockState = vi.hoisted(() => ({
   systemContextOpenedOutside: [] as boolean[],
   cascadeTables: ['alerts', 'devices', 'plugins', 'organizations'] as string[],
   defaultPolicy: undefined as TenantExportPolicyRegistry | undefined,
+  isolationLevels: [] as unknown[],
+  failOnQuery: undefined as RegExp | undefined,
+  lostRows: 0,
 }));
 
 function sqlToText(q: unknown): string {
@@ -74,7 +84,11 @@ vi.mock('../db', () => ({
       mockState.outsideDbContextDepth -= 1;
     }
   }),
-  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+  systemDbAccessContext: (label?: string) => ({ scope: 'system', label }),
+  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>, options?: { isolationLevel?: string }) => {
+    mockState.isolationLevels.push(options?.isolationLevel);
+    return fn();
+  }),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
     mockState.systemContextOpenedOutside.push(mockState.outsideDbContextDepth > 0);
     return fn();
@@ -84,6 +98,15 @@ vi.mock('../db', () => ({
       const text = sqlToText(q);
       mockState.queryLog.push(text);
       if (/information_schema\.columns/i.test(text)) return mockState.columns;
+      if (mockState.failOnQuery?.test(text)) throw new Error('read failed');
+      if (/array_agg/i.test(text)) {
+        const rows = mockState.rowsByTable.get(text.match(/FROM\s+"([a-z_]+)"/i)![1]!) ?? [];
+        return Array.from({ length: Math.ceil(rows.length / 5_000) }, (_, i) => ({ part: 'export_partition', tids: `batch-${i}`, located: Math.min(5_000, rows.length - i * 5_000) + mockState.lostRows }));
+      }
+      if (/WITH ORDINALITY/i.test(text)) {
+        const batch = Number(JSON.stringify((q as { queryChunks: unknown[] }).queryChunks).match(/batch-(\d+)/)![1]);
+        return (mockState.rowsByTable.get(text.match(/JOIN\s+\S+\s+AS\s+"([a-z_]+)"/i)![1]!) ?? []).slice(batch * 5_000, (batch + 1) * 5_000);
+      }
 
       const tableMatch = text.match(/FROM\s+"?([a-z_][a-z0-9_]*)"?/i);
       const table = tableMatch?.[1] ?? '';
@@ -103,7 +126,7 @@ vi.mock('../db', () => ({
   },
 }));
 
-import { buildOrgExportZip } from './tenantExport';
+import { buildOrgExportZip, spoolOrgExportZip } from './tenantExport';
 import * as dbModule from '../db';
 import { getOrgCascadeDeleteOrder } from './tenantCascade';
 
@@ -177,6 +200,9 @@ describe('buildOrgExportZip', () => {
     mockState.systemContextOpenedOutside = [];
     mockState.cascadeTables = [...CASCADE_TABLES];
     mockState.defaultPolicy = FIXTURE_POLICY;
+    mockState.isolationLevels = [];
+    mockState.failOnQuery = undefined;
+    mockState.lostRows = 0;
     resetColumns();
   });
 
@@ -452,5 +478,106 @@ describe('buildOrgExportZip', () => {
     expect(manifest.files.find((file) => file.name === 'alerts.json')?.rowCount).toBe(3);
     expect(manifest.files.find((file) => file.name === 'devices.json')?.rowCount).toBe(1);
     expect(manifest.files.find((file) => file.name === 'organizations.json')?.rowCount).toBe(0);
+  });
+
+  const ORG = '00000000-0000-0000-0000-000000000001';
+  const ACTOR = '00000000-0000-0000-0000-000000000002';
+
+  it('writes a table read in batches byte for byte like a single read, from one snapshot', async () => {
+    const rows = Array.from({ length: 20_305 }, (_, i) => ({ id: `a${i}`, org_id: `line\n"quoted" ${i}` }));
+    mockState.rowsByTable.set('alerts', rows);
+
+    const { zipBuffer, manifest } = await buildOrgExportZip(ORG, ACTOR, undefined, FIXTURE_POLICY);
+
+    const zip = await JSZip.loadAsync(zipBuffer);
+    const expected = JSON.stringify(rows, null, 2);
+    expect(await zip.file('alerts.json')!.async('string')).toBe(expected);
+    expect(await zip.file('devices.json')!.async('string')).toBe('[]');
+    expect(manifest.files[0]).toEqual({
+      name: 'alerts.json', sha256: createHash('sha256').update(expected).digest('hex'), rowCount: 20_305,
+    });
+    expect(mockState.queryLog.filter((query) => /WITH ORDINALITY.*JOIN\s+export_partition\s+AS/is.test(query))).toHaveLength(5);
+    expect(mockState.isolationLevels).toEqual(['repeatable read']);
+  });
+
+  describe('spoolOrgExportZip', () => {
+    let dataDir: string;
+    beforeEach(async () => {
+      dataDir = await mkdtemp(join(tmpdir(), 'tenant-export-test-'));
+      vi.stubEnv('PATCH_REPORT_STORAGE_PATH', join(dataDir, 'patch-reports'));
+    });
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      await rm(dataDir, { recursive: true, force: true });
+    });
+    const spooledFiles = () => readdir(join(dataDir, 'manifest-spool'));
+
+    it('returns the complete ZIP and leaves no file behind', async () => {
+      const { size, stream } = await spoolOrgExportZip(ORG, ACTOR);
+      expect(await spooledFiles()).toEqual([]);
+      const body = await buffer(stream);
+      expect(body).toHaveLength(size);
+      expect(Object.keys((await JSZip.loadAsync(body)).files)).toContain('manifest.json');
+    });
+
+    it('rejects without a file or a success audit row when a read fails midway', async () => {
+      mockState.failOnQuery = /FROM\s+"devices"/i;
+      await expect(spoolOrgExportZip(ORG, ACTOR)).rejects.toThrow('read failed');
+      expect(await spooledFiles()).toEqual([]);
+      expect(dbModule.db.insert).not.toHaveBeenCalled();
+    });
+
+    it('rejects when a batch returns fewer rows than it located', async () => {
+      mockState.rowsByTable.set('alerts', Array.from({ length: 20_001 }, (_, i) => ({ id: `a${i}` })));
+      mockState.lostRows = 1;
+      await expect(spoolOrgExportZip(ORG, ACTOR)).rejects.toThrow('5000 of 5001 rows returned');
+    });
+
+    it('stops reading once the client has left', async () => {
+      const client = new AbortController();
+      mockState.rowsByTable.set('alerts', Array.from({ length: 20_001 }, (_, i) => ({ id: `a${i}` })));
+      const execute = vi.mocked(dbModule.db.execute);
+      const original = execute.getMockImplementation()!;
+      execute.mockImplementation(((q: unknown) => {
+        if (/array_agg/i.test(sqlToText(q))) client.abort(new Error('client left'));
+        return original(q as never);
+      }) as never);
+      try {
+        await expect(spoolOrgExportZip(ORG, ACTOR, undefined, client.signal)).rejects.toThrow('client left');
+      } finally {
+        execute.mockImplementation(original);
+      }
+      expect(mockState.queryLog.some((query) => /FROM\s+"devices"/i.test(query))).toBe(false);
+      expect(dbModule.db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each(['client left', 'disk full'])('rejects instead of hanging when the ZIP is being finished: %s', async (reason) => {
+      const client = new AbortController();
+      const handle = await open(join(dataDir, 'probe'), 'w');
+      const createWriteStream = vi.spyOn(Object.getPrototypeOf(handle), 'createWriteStream');
+      await handle.close();
+      const finalize = vi.spyOn(ZipArchive.prototype, 'finalize').mockImplementationOnce(() => {
+        if (reason === 'client left') client.abort(new Error(reason));
+        else (createWriteStream.mock.results[0]!.value as Writable).destroy(new Error(reason));
+        return new Promise(() => undefined);
+      });
+      try {
+        await expect(spoolOrgExportZip(ORG, ACTOR, undefined, client.signal)).rejects.toThrow(reason);
+      } finally {
+        finalize.mockRestore();
+        createWriteStream.mockRestore();
+      }
+      expect(await spooledFiles()).toEqual([]);
+      expect(dbModule.db.insert).not.toHaveBeenCalled();
+    });
+
+    it('closes the download when the client leaves before reading it', async () => {
+      const client = new AbortController();
+      const { stream } = await spoolOrgExportZip(ORG, ACTOR, undefined, client.signal);
+      const closed = new Promise((resolve) => stream.once('error', () => undefined).once('close', resolve));
+      client.abort();
+      await closed;
+      expect(stream.destroyed).toBe(true);
+    });
   });
 });

@@ -17,6 +17,8 @@
  *   revision) instead of coalescing on the old install's applied digest
  *   (F11's fail-open). There is no per-device config-policy applied state on
  *   main to clear.
+ * - `device_patch_compliance` is reset: it was judged from the old
+ *   install's patches and scan dates (#15191).
  * - Agent cursors and acceptance gates keyed to the old install are dropped,
  *   each re-created by the new install's first report:
  *     - `device_software_inventory_state`: its count-collapse gate would reject
@@ -57,6 +59,7 @@ export const installStateHandler: BoundaryHandler = {
   spec: '§5.7',
   tables: [
     'device_patches',
+    'device_patch_compliance',
     'deployment_devices',
     'cis_remediation_actions',
     'peripheral_policy_device_states',
@@ -76,6 +79,19 @@ export const installStateHandler: BoundaryHandler = {
 
     const patches = rowCount(await db.execute(sql`
       DELETE FROM device_patches WHERE device_id = ${d}::uuid RETURNING id`));
+
+    // Reset and not deleted: `dirty_seq` has to keep counting, or a result that is
+    // being computed from the old install could be stored as the new install's.
+    const patchCompliance = rowCount(await db.execute(sql`
+      UPDATE device_patch_compliance
+         SET ring_id = NULL, os_scanned_at = NULL, third_party_scanned_at = NULL,
+             os_covered = false, third_party_covered = false,
+             os_expected = 0, third_party_expected = 0, os_due_at = NULL, third_party_due_at = NULL,
+             os_awaiting = 0, third_party_awaiting = 0, exceptions = DEFAULT,
+             evaluated_at = NULL, next_evaluation_at = NULL,
+             dirty_at = now(), dirty_seq = dirty_seq + 1
+       WHERE device_id = ${d}::uuid
+      RETURNING device_id`));
 
     const deployments = rowCount(await db.execute(sql`
       UPDATE deployment_devices
@@ -125,6 +141,7 @@ export const installStateHandler: BoundaryHandler = {
 
     return {
       'device_patches.deleted': patches,
+      'device_patch_compliance.reset': patchCompliance,
       'deployment_devices.reset': deployments,
       'cis_remediation_actions.cancelled': cis,
       'peripheral_policy_device_states.reset': peripheral,

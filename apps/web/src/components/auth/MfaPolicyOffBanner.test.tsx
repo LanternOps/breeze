@@ -112,6 +112,21 @@ describe('MfaPolicyOffBanner', () => {
     expect(await screen.findByTestId(TEST_ID)).toBeInTheDocument();
   });
 
+  it('renders nothing while the partner enforces single sign-on (#13413)', async () => {
+    const partner = { id: 'p1', settings: { security: { requireMfa: false } } };
+    const answer = (ssoRequired: boolean) => ({ ok: true, status: 200, json: async () => ({ ...partner, ssoRequired }) }) as unknown as Response;
+    fetchWithAuthMock.mockResolvedValueOnce(answer(true));
+    render(<MfaPolicyOffBanner />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId(TEST_ID)).not.toBeInTheDocument();
+
+    // Enforcement was turned off again.
+    fetchWithAuthMock.mockResolvedValueOnce(answer(false));
+    act(() => { window.dispatchEvent(new Event(PARTNER_SETTINGS_SAVED_EVENT)); });
+    expect(await screen.findByTestId(TEST_ID)).toBeInTheDocument();
+  });
+
   it('renders nothing when requireMfa is true', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(partnerResponse(true));
     render(<MfaPolicyOffBanner />);

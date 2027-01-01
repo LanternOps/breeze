@@ -41,6 +41,12 @@ export function holdReason(row: HeldVersion, t: TFunction<'patches'>): { text: s
   }
 }
 
+/** Who holds the version: Breeze by itself, a technician, or a Breeze advisory. */
+function holdType(row: HeldVersion, t: TFunction<'patches'>): string {
+  if (row.origin === 'advisory') return t('heldVersions.type.advisory');
+  return row.origin === 'auto' ? t('heldVersions.type.auto') : t('heldVersions.type.manual');
+}
+
 /** The one organization an automatic hold applies to, or null when it applies to all. */
 const limitedTo = (row: HeldVersion) => (row.origin === 'advisory' ? null : row.limitedToOrg ?? null);
 
@@ -174,6 +180,7 @@ export default function HeldVersionsTab() {
               <tr>
                 <th className="px-4 py-3 font-medium">{t('heldVersions.columns.package')}</th>
                 <th className="px-4 py-3 font-medium">{t('heldVersions.columns.version')}</th>
+                <th className="px-4 py-3 font-medium">{t('heldVersions.columns.type')}</th>
                 <th className="px-4 py-3 font-medium">{t('heldVersions.columns.why')}</th>
                 <th className="px-4 py-3 font-medium">{t('heldVersions.columns.until')}</th>
                 {canManage && <th className="px-4 py-3 text-right font-medium"><span className="sr-only">{t('heldVersions.columns.actions')}</span></th>}
@@ -190,6 +197,7 @@ export default function HeldVersionsTab() {
                       {row.name && <div className="text-xs text-muted-foreground">{row.packageId}</div>}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs">{row.version}</td>
+                    <td className="px-4 py-3" data-testid={`held-version-type-${key}`}>{holdType(row, t)}</td>
                     <td className="px-4 py-3" data-testid={`held-version-why-${key}`}>
                       <span>{why.text}</span>
                       {limitedTo(row) && (
