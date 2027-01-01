@@ -34,8 +34,8 @@ vi.mock('./sentry', () => ({ captureException: (...a: unknown[]) => captureExcep
 import { cancelDeviceCommands } from './commandCancelPropagation';
 import { db } from '../db';
 
-/** A `where()` that is awaited (the installs, read first without a lock: none here) or locked. */
-const readThenLock = (locked: () => Promise<unknown>) => Object.assign(Promise.resolve([] as unknown[]), { for: locked });
+/** A `where()` that is awaited (the installs, read first without a lock: none here) or locked by id. */
+const readThenLock = (locked: () => Promise<unknown>) => Object.assign(Promise.resolve([] as unknown[]), { orderBy: () => ({ for: locked }) });
 
 type Returned = Array<{ id: string; type: string; payload: Record<string, unknown> | null }>;
 
