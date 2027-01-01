@@ -66,13 +66,16 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
     const q = query.trim();
     const translate = (key: string, fallback: string, values?: Record<string, string>) =>
       t(/* i18n-dynamic */ key, { defaultValue: fallback, ...values }) as string;
-    const found = q ? searchPalette(q, ctx, translate).settings : [];
-    const foundHrefs = new Set(found.map((hit) => hit.href));
+    const { settings: found, pages } = searchPalette(q, ctx, translate);
+    // A card that is in the menu too is also found by its menu words.
+    const foundHrefs = new Set([...found, ...pages].map((hit) => hit.href));
+    // A word of a tab of its records: the hit says how to get there.
+    const wayTo = new Map(pages.filter((hit) => hit.id !== hit.href && hit.id.startsWith(`${hit.href}:`)).map((hit) => [hit.href, hit.description]));
     const shown = SETTINGS_CATALOG.filter((e) => !e.sidebarOnly && (!group || e.group === group) && isNavGateVisible(e, ctx))
       .map((e) => ({
         ...e,
         title: t(/* i18n-dynamic */ e.labelKey, { defaultValue: e.name }),
-        description: e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : '',
+        description: wayTo.get(e.href) ?? (e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : ''),
       }))
       .filter((e) => !q || foundHrefs.has(e.href));
     // What is left is a tab: it has no card, so it says which page it is on.

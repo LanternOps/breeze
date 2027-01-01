@@ -271,9 +271,27 @@ describe('OrgEventLogSettings: the partner forwards the logs', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it('waits while it is being read what the partner set', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://own.test:9200' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={[]} partnerUnread partnerLoading />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.getByTestId('org-event-logs-partner-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-event-logs-partner-error')).toBeNull();
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+  });
+
+  it('tells a person of the organization only that the provider forwards the logs', async () => {
+    const { container } = render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock(...ALL)} effective={{ ...PARTNER, elasticsearchUsername: 'msp-writer' }} />);
+    expect(await screen.findByTestId('org-event-logs-provider-note')).toHaveTextContent(
+      'Your service provider forwards the event logs of this organization. There is nothing to set here.',
+    );
+    for (const control of ['button', 'textbox', 'checkbox', 'radio', 'link']) expect(screen.queryAllByRole(control)).toEqual([]);
+    expect(container.innerHTML).not.toMatch(/partner\.test|msp-logs|msp-writer|Partner settings|Username|API Key/);
+  });
+
   it('offers nothing to change or save, also when the partner left some fields empty', async () => {
     const onDirty = vi.fn();
-    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl')} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200' }} onDirty={onDirty} />);
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl')} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200' }} canOpenPartnerSettings onDirty={onDirty} />);
     await screen.findByDisplayValue('https://partner.test:9200');
     expect(screen.getByRole('button', { name: /save/i })).toBeDisabled();
     for (const control of [...screen.getAllByRole('textbox'), ...screen.getAllByRole('radio'), screen.getByRole('checkbox')]) expect(control).toBeDisabled();
@@ -282,7 +300,7 @@ describe('OrgEventLogSettings: the partner forwards the logs', () => {
   });
 
   it('shows the user name of a partner destination with basic authentication', async () => {
-    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock(...ALL)} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200', elasticsearchUsername: 'msp-writer', elasticsearchPassword: '********' }} />);
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock(...ALL)} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200', elasticsearchUsername: 'msp-writer', elasticsearchPassword: '********' }} canOpenPartnerSettings />);
     expect(await screen.findByDisplayValue('msp-writer')).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'Username / Password' })).toBeChecked();
     expect(screen.getByPlaceholderText('Saved in Partner settings')).toBeDisabled();
@@ -290,17 +308,12 @@ describe('OrgEventLogSettings: the partner forwards the logs', () => {
 
   it('never shows the destination of the organization as the one in force', async () => {
     loadWith({ enabled: true, elasticsearchUrl: 'https://own.test:9200', elasticsearchUsername: 'own', elasticsearchPassword: '********', indexPrefix: 'own-logs' });
-    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl', 'elasticsearchApiKey')} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200', elasticsearchApiKey: '********' }} />);
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl', 'elasticsearchApiKey')} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200', elasticsearchApiKey: '********' }} canOpenPartnerSettings />);
     await screen.findByDisplayValue('https://partner.test:9200');
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     for (const own of ['https://own.test:9200', 'own', 'own-logs']) expect(screen.queryByDisplayValue(own)).toBeNull();
   });
 
-  it('links the partner settings only for somebody who can open them', async () => {
-    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled')} effective={PARTNER} />);
-    await screen.findByTestId('org-event-logs-partner-note');
-    expect(screen.queryByRole('link', { name: /Partner settings/ })).toBeNull();
-  });
 });
 
 describe('one name for event logs', () => {

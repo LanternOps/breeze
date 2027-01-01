@@ -692,19 +692,43 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ effective: eventLogs, locked: ['eventLogs.enabled'] }));
   });
 
-  it('does not show the own destination as the one in use when the partner settings were not read', async () => {
+  it.each([
+    ['answers with an error', () => Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as Response)],
+    ['gets no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['answers with something unreadable', () => Promise.resolve({ ok: true, status: 200, json: async () => { throw new SyntaxError('no JSON'); } } as unknown as Response)],
+  ])('does not show the own destination as the one in use when the read of the partner settings %s', async (_what, answer) => {
     window.location.hash = '#event-logs';
     const good = fetchWithAuthMock.getMockImplementation()!;
     let broken = true;
     fetchWithAuthMock.mockImplementation((url, ...rest) => (broken && String(url).endsWith('/effective-settings')
-      ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as Response)
+      ? answer()
       : good(url, ...rest)));
     render(<OrgSettingsPage orgId="org-1" />);
     await screen.findByTestId('event-logs');
     await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerUnread: true }));
     broken = false;
     act(() => (eventLogProps.at(-1)!.onRetryPartner as () => void)());
-    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerUnread: false }));
+    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerUnread: false, partnerLoading: false }));
+  });
+
+  it('shows the partner settings as being read while Retry runs, and as not read when Retry gets no answer at all', async () => {
+    window.location.hash = '#event-logs';
+    const good = fetchWithAuthMock.getMockImplementation()!;
+    let refuse: (reason: Error) => void = () => {};
+    let broken: RegExp = /\/effective-settings$/;
+    fetchWithAuthMock.mockImplementation((url, ...rest) => (broken.test(String(url))
+      ? new Promise<Response>((_ok, no) => { refuse = no; })
+      : good(url, ...rest)));
+    render(<OrgSettingsPage orgId="org-1" />);
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).endsWith('/effective-settings'))).toBe(true));
+    await act(async () => refuse(new TypeError('Failed to fetch')));
+    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerUnread: true, partnerLoading: false }));
+    // Now even the record of the organization is not read.
+    broken = /\/orgs\/organizations\/org-1/;
+    act(() => (eventLogProps.at(-1)!.onRetryPartner as () => void)());
+    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerLoading: true }));
+    await act(async () => refuse(new TypeError('Failed to fetch')));
+    await waitFor(() => expect(eventLogProps.at(-1)).toMatchObject({ partnerUnread: true, partnerLoading: false }));
   });
 
   it('the old address #approval-security still opens the rule in force', async () => {
@@ -1290,6 +1314,14 @@ describe('OrgSettingsPage — Domains tab (portal registration W5)', () => {
     expect(await screen.findByTestId('org-domains-partner-only')).toBeInTheDocument();
     expect(screen.queryByTestId('org-settings-tab-domains')).toBeNull();
     expect(screen.queryByTestId('org-domains-tab-stub')).toBeNull();
+  });
+
+  it.each([['partner', true], ['system', true], ['organization', false]])('Event Logs: a session of the scope %s sees the partner destination: %s', async (scope, seen) => {
+    jwtState.current = { status: 'resolved', claims: { scope, orgId: 'org-1', partnerId: null } };
+    window.location.hash = '#event-logs';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('event-logs');
+    expect(eventLogProps.at(-1)).toMatchObject({ canOpenPartnerSettings: seen });
   });
 
   it('does not mount the Domains tab while the scope is still unresolved', async () => {

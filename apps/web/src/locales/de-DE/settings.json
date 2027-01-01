@@ -1446,6 +1446,7 @@
       "retentionDays": "Geben Sie eine ganze Zahl an Tagen von 1 bis 3650 ein."
     },
     "unsavedConfirm": "Sie haben ungespeicherte Änderungen. Diese Seite verlassen und die Änderungen verwerfen?",
+    "approvalOnly": "Auf diesem Tab können Sie nur {{card}} ändern.",
     "knownGuests": {
       "added": "Bekanntes Gastgerät hinzugefügt",
       "removed": "Bekanntes Gastgerät entfernt"
@@ -2329,6 +2330,7 @@
     "save": "Einstellungen speichern",
     "managedByPartner": "Verwaltet durch Partner",
     "partnerInForce": "Die Ereignisprotokolle dieser Organisation gehen an das Ziel aus den Partnereinstellungen. Es wird hier angezeigt und kann nur dort geändert werden.",
+    "providerForwards": "Ihr Dienstleister leitet die Ereignisprotokolle dieser Organisation weiter. Hier ist nichts einzustellen.",
     "openPartnerSettings": "Ereignisprotokolle in den Partnereinstellungen öffnen",
     "disabledDescription": "Aktivieren Sie oben die Weiterleitung, um die Verbindung einzurichten.",
     "enable": {

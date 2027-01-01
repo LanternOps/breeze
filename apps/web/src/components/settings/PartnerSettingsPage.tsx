@@ -86,6 +86,10 @@ export default function PartnerSettingsPage() {
   const mayWriteOrganizations = useMayChange('organizations', 'write');
   const mayManageBilling = useMayChange('billing', 'manage');
   const mayWriteAiAgents = useMayChange('ai_agents', 'write');
+  // The card for approval security: it has to be read, and its route asks for the whole partner.
+  const mayReadUsers = useMayChange('users', 'read');
+  const mayWriteUsers = useMayChange('users', 'write', { partnerWide: true });
+  const mayChangeApprovalRule = mayReadUsers && mayWriteUsers;
   const maySaveUnit = (id: SaveUnitId) =>
     id === 'aiFeatureDefaults' ? mayManageBilling : id === 'aiDataPolicy' ? mayWriteAiAgents : mayWriteOrganizations;
 
@@ -222,7 +226,7 @@ export default function PartnerSettingsPage() {
   }, [callerVerificationSettled, callerVerificationVisible, activeTab]);
 
   const { save, saving, failedUnits, otherUnitsSaved, savedAt } = usePartnerSettingsSave(units);
-  const savesSomething = mayWriteOrganizations || mayManageBilling || mayWriteAiAgents;
+  const savesSomething = mayWriteOrganizations || mayManageBilling || mayWriteAiAgents || mayChangeApprovalRule;
   const maySaveEdits = savesSomething && units.every(u => !u.isDirty() || maySaveUnit(u.id));
   const canSave = canManagePartnerWide && maySaveEdits && !saving && isDirty && units.every(u => !u.isDirty() || isUnitValid(u));
   // The last outcome of an autosave control (ML switches, Modules), for the status line.
@@ -312,7 +316,8 @@ export default function PartnerSettingsPage() {
   const card = (node: React.ReactNode) => <FormCard locked={locked}>{node}</FormCard>;
   const bare = (node: React.ReactNode, className = '') => <FormCard locked={locked} className={className}>{node}</FormCard>;
   // The status line speaks for the whole page, and some tabs say it themselves.
-  const saysReadOnly = roleLocks && !NOTES_OF_THEIR_OWN.has(activeUnit.id) && statusState.kind !== 'readOnly';
+  const approvalOnly = roleLocks && activeTab === 'security' && mayChangeApprovalRule;
+  const saysReadOnly = roleLocks && !approvalOnly && !NOTES_OF_THEIR_OWN.has(activeUnit.id) && statusState.kind !== 'readOnly';
 
   return (
     <UnsavedFormsContext.Provider value={registerForm}>
@@ -399,6 +404,11 @@ export default function PartnerSettingsPage() {
               </div>
               <BadgeLegend tab={activeTab} />
               <ReadOnlyNote allowed={!saysReadOnly} className="" />
+              {approvalOnly && (
+                <p className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground" data-testid="partner-settings-approval-only">
+                  {t('partnerSettingsPage.approvalOnly', { card: t('orgApprovalSecurityTab.title') })}
+                </p>
+              )}
             {activeTab === 'company' && bare(
                 <PartnerCompanyTab
                   name={state.companyName}

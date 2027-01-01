@@ -1446,6 +1446,7 @@
       "retentionDays": "Enter a whole number of days from 1 to 3650."
     },
     "unsavedConfirm": "You have unsaved changes. Leave this page and discard them?",
+    "approvalOnly": "On this tab you can change only {{card}}.",
     "knownGuests": {
       "added": "Known guest added",
       "removed": "Known guest removed"
@@ -2329,6 +2330,7 @@
     "save": "Save settings",
     "managedByPartner": "Managed by partner",
     "partnerInForce": "Event logs of this organization go to the destination set in Partner settings. It is shown here and can be changed only there.",
+    "providerForwards": "Your service provider forwards the event logs of this organization. There is nothing to set here.",
     "openPartnerSettings": "Open Event Logs in Partner settings",
     "disabledDescription": "Turn on forwarding above to set the connection.",
     "enable": {

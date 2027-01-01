@@ -1446,6 +1446,7 @@
       "retentionDays": "Ingresa un número entero de días entre 1 y 3650."
     },
     "unsavedConfirm": "Tienes cambios sin guardar. ¿Salir de esta página y descartarlos?",
+    "approvalOnly": "En esta pestaña solo puede cambiar {{card}}.",
     "knownGuests": {
       "added": "Invitado conocido agregado",
       "removed": "Invitado conocido eliminado"
@@ -2329,6 +2330,7 @@
     "save": "Guardar configuración",
     "managedByPartner": "Gestionado por socio",
     "partnerInForce": "Los registros de eventos de esta organización van al destino definido en la configuración del partner. Aquí se muestra y solo se puede cambiar allí.",
+    "providerForwards": "Tu proveedor de servicios reenvía los registros de eventos de esta organización. Aquí no hay nada que configurar.",
     "openPartnerSettings": "Abrir Registros de eventos en la configuración del partner",
     "disabledDescription": "Active el reenvío arriba para configurar la conexión.",
     "enable": {

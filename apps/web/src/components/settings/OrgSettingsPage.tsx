@@ -314,7 +314,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [effectiveNotifications, setEffectiveNotifications] = useState<NonNullable<OrgDetails['settings']>['notifications']>(undefined);
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
   const [effectiveSecurity, setEffectiveSecurity] = useState<Record<string, unknown> | undefined>(undefined);
-  // Unset until the first answer; a later read that fails keeps what is known.
+  // Unset while it is being read; only an answer that was read makes it true.
+  // A later read that fails keeps what is known.
   const [partnerSettingsRead, setPartnerSettingsRead] = useState<boolean>();
   const [effectiveEventLogs, setEffectiveEventLogs] = useState<Partial<LogForwardingData> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
@@ -443,6 +444,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     try {
       if (!silent) setLoading(true);
       setError(undefined);
+      setPartnerSettingsRead(known => known || undefined);
       const response = await fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`);
       if (!response.ok) {
         if (response.status === 401) {
@@ -463,7 +465,6 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
 
       // Fetch effective settings to determine partner-locked fields
       const effRes = await fetchWithAuth(`/orgs/organizations/${effectiveOrgId}/effective-settings`);
-      setPartnerSettingsRead(known => effRes.ok || (known ?? false));
       if (effRes.ok) {
         const effData = await effRes.json();
         const lockedList: string[] = effData.locked || [];
@@ -472,6 +473,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         setEffectiveNotifications(effData.effective?.notifications);
         setEffectiveSecurity(effData.effective?.security);
         setEffectiveEventLogs(effData.effective?.eventLogs);
+        setPartnerSettingsRead(true);
         setAiApprovalTimeout(effData.aiApprovalTimeout ?? null);
         // Issue #2124: pins are inherit-with-override, NOT enforced-locked (see the
         // assertNotLocked exemption in the org PATCH), so since #9762 they are
@@ -522,6 +524,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('orgSettingsPage.errors.generic'));
     } finally {
+      // Refused, timed out or unreadable: whatever ended the read, it was not read.
+      setPartnerSettingsRead(known => known ?? false);
       setLoading(false);
     }
   }, [effectiveOrgId, stableT]);
@@ -901,7 +905,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             }}
             locked={locked}
             effective={effectiveEventLogs}
-            partnerUnread={partnerSettingsRead === false}
+            partnerUnread={!partnerSettingsRead}
+            partnerLoading={partnerSettingsRead === undefined}
             onRetryPartner={() => void fetchOrgDetails({ silent: true })}
             canOpenPartnerSettings={domainsAccess === 'allowed'}
           />

@@ -7,6 +7,7 @@ import { extractApiError } from '@/lib/apiError';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useReportDirty } from './useReportDirty';
@@ -37,14 +38,16 @@ type OrgEventLogSettingsProps = {
   effective?: Partial<LogForwardingData>;
   /** The partner's settings were not read, so it is not known whose destination is in force. */
   partnerUnread?: boolean;
+  /** They are being read right now. */
+  partnerLoading?: boolean;
   onRetryPartner?: () => void;
-  /** Whether this person's session can open Partner settings. */
+  /** Whether this person's session can open Partner settings. Without it, a partner's destination is not described. */
   canOpenPartnerSettings?: boolean;
   /** False for a person who may only look: the fields are locked, Retry is not. */
   allowed?: boolean;
 };
 
-export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked, effective, partnerUnread = false, onRetryPartner, canOpenPartnerSettings = false, allowed = true }: OrgEventLogSettingsProps) {
+export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked, effective, partnerUnread = false, partnerLoading = false, onRetryPartner, canOpenPartnerSettings = false, allowed = true }: OrgEventLogSettingsProps) {
   const { t } = useTranslation('settings');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
@@ -206,7 +209,24 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   if (partnerUnread) {
     return (
       <StateRegion key="region" label={t('orgEventLogSettings.title')}>
-        <ErrorState title={t('orgEventLogSettings.errors.loadPartner')} onRetry={onRetryPartner} testId="org-event-logs-partner-error" />
+        {partnerLoading
+          ? <LoadingState layout="block" testId="org-event-logs-partner-loading" />
+          : <ErrorState title={t('orgEventLogSettings.errors.loadPartner')} onRetry={onRetryPartner} testId="org-event-logs-partner-error" />}
+      </StateRegion>
+    );
+  }
+
+  // A person of the organization needs to know that it is done for them, not where to.
+  if (partnerManaged && !canOpenPartnerSettings) {
+    return (
+      <StateRegion key="region" label={t('orgEventLogSettings.title')}>
+        <section className="rounded-lg border bg-card p-6 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Database className="h-5 w-5" aria-hidden="true" />
+            <h2 className="text-lg font-semibold">{t('orgEventLogSettings.title')}</h2>
+          </div>
+          <p className="mt-2 text-sm" data-testid="org-event-logs-provider-note">{t('orgEventLogSettings.providerForwards')}</p>
+        </section>
       </StateRegion>
     );
   }
@@ -266,11 +286,9 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
         {partnerManaged && (
           <div role="note" data-testid="org-event-logs-partner-note" className="rounded-md border bg-muted/40 px-4 py-3 text-sm">
             <p>{t('orgEventLogSettings.partnerInForce')}</p>
-            {canOpenPartnerSettings && (
-              <a href="/settings/partner#event-logs" className="mt-1 inline-block font-medium text-primary hover:underline">
-                {t('orgEventLogSettings.openPartnerSettings')}
-              </a>
-            )}
+            <a href="/settings/partner#event-logs" className="mt-1 inline-block font-medium text-primary hover:underline">
+              {t('orgEventLogSettings.openPartnerSettings')}
+            </a>
           </div>
         )}
 

@@ -1446,6 +1446,7 @@
       "retentionDays": "1 ile 3650 arasında tam sayı olarak gün girin."
     },
     "unsavedConfirm": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan çıkıp değişiklikleri silmek istiyor musunuz?",
+    "approvalOnly": "Bu sekmede yalnızca {{card}} ayarını değiştirebilirsiniz.",
     "knownGuests": {
       "added": "Bilinen misafir eklendi",
       "removed": "Bilinen misafir kaldırıldı"
@@ -2329,6 +2330,7 @@
     "save": "Ayarları kaydet",
     "managedByPartner": "İş ortağı tarafından yönetiliyor",
     "partnerInForce": "Bu kuruluşun olay günlükleri iş ortağı ayarlarında belirlenen hedefe gider. Burada gösterilir, yalnızca orada değiştirilebilir.",
+    "providerForwards": "Hizmet sağlayıcınız bu kuruluşun olay günlüklerini iletiyor. Burada ayarlanacak bir şey yok.",
     "openPartnerSettings": "İş ortağı ayarlarında Olay Günlükleri’ni aç",
     "disabledDescription": "Bağlantıyı ayarlamak için yukarıda iletmeyi açın.",
     "enable": {

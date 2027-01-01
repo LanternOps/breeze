@@ -1446,6 +1446,7 @@
       "retentionDays": "Entrez un nombre entier de jours entre 1 et 3650."
     },
     "unsavedConfirm": "Vous avez des modifications non enregistrées. Quitter cette page et les abandonner?",
+    "approvalOnly": "Dans cet onglet, vous pouvez modifier uniquement {{card}}.",
     "knownGuests": {
       "added": "Invité connu ajouté",
       "removed": "Invité connu retiré"
@@ -2329,6 +2330,7 @@
     "save": "Enregistrer les paramètres",
     "managedByPartner": "Géré par un partenaire",
     "partnerInForce": "Les journaux d’événements de cette organisation vont à la destination définie dans les paramètres du partenaire. Elle est affichée ici et se modifie uniquement là-bas.",
+    "providerForwards": "Votre fournisseur de services transfère les journaux d’événements de cette organisation. Il n’y a rien à régler ici.",
     "openPartnerSettings": "Ouvrir Journaux d’événements dans les paramètres du partenaire",
     "disabledDescription": "Activez le transfert ci-dessus pour configurer la connexion.",
     "enable": {

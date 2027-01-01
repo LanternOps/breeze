@@ -1446,6 +1446,7 @@
       "retentionDays": "Inserisci un numero intero di giorni da 1 a 3650."
     },
     "unsavedConfirm": "Hai modifiche non salvate. Lasciare questa pagina e scartarle?",
+    "approvalOnly": "In questa scheda puoi modificare solo {{card}}.",
     "knownGuests": {
       "added": "Ospite noto aggiunto",
       "removed": "Ospite noto rimosso"
@@ -2329,6 +2330,7 @@
     "save": "Salva impostazioni",
     "managedByPartner": "Gestito dal partner",
     "partnerInForce": "I log eventi di questa organizzazione vanno alla destinazione definita nelle impostazioni partner. Qui è solo mostrata e si può modificare solo lì.",
+    "providerForwards": "Il tuo fornitore di servizi inoltra i log eventi di questa organizzazione. Qui non c’è nulla da impostare.",
     "openPartnerSettings": "Apri Log eventi nelle impostazioni partner",
     "disabledDescription": "Attiva l’inoltro qui sopra per configurare la connessione.",
     "enable": {

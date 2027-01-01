@@ -166,6 +166,10 @@ describe('SettingsCatalog', () => {
     ['mfa', '/settings/partner#security'],
     ['business hours', '/settings/ticketing#priorities'],
     ['approval security', '/settings/partner#approval-security'],
+    // Words of the menu, for a card that the menu has too.
+    ['customers', '/organizations'],
+    ['clients', '/organizations'],
+    ['offices', '/sites'],
   ])('finds "%s", as Cmd+K does', (word, href) => {
     state.toolSources = true;
     const { container } = render(<SettingsCatalog />);
@@ -198,6 +202,14 @@ describe('SettingsCatalog', () => {
     expect(hrefs(container)).not.toContain('/settings/partner#ai-provider');
     fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'openai' } });
     expect(hrefs(container)).toContain('/settings/partner#ai-provider');
+  });
+
+  it('says on the card of a list which tab of its records the word means', () => {
+    render(<SettingsCatalog />);
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'audit retention' } });
+    expect(screen.getByTestId('settings-card-organizations')).toHaveTextContent('Open the settings of an organization, then Audit Retention');
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'customers' } });
+    expect(screen.getByTestId('settings-card-organizations')).not.toHaveTextContent('Open the settings of');
   });
 
   it('offers every address once', () => {

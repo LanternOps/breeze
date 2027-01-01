@@ -1446,6 +1446,7 @@
       "retentionDays": "Informe um número inteiro de dias entre 1 e 3650."
     },
     "unsavedConfirm": "Você tem alterações não salvas. Sair desta página e descartá-las?",
+    "approvalOnly": "Nesta guia, você pode alterar apenas {{card}}.",
     "knownGuests": {
       "added": "Convidado conhecido adicionado",
       "removed": "Convidado conhecido removido"
@@ -2329,6 +2330,7 @@
     "save": "Salvar configurações",
     "managedByPartner": "Gerenciado pelo parceiro",
     "partnerInForce": "Os logs de eventos desta organização vão para o destino definido nas configurações do parceiro. Ele é mostrado aqui e só pode ser alterado lá.",
+    "providerForwards": "Seu provedor de serviços encaminha os logs de eventos desta organização. Não há nada para configurar aqui.",
     "openPartnerSettings": "Abrir Logs de eventos nas configurações do parceiro",
     "disabledDescription": "Ative o encaminhamento acima para configurar a conexão.",
     "enable": {
