@@ -687,6 +687,22 @@ describe('OrgPortalSettingsEditor: switches that need another one, and switches 
     expect(patches()[0]).toEqual({ enableNetworkVisibility: false, enableNetworkAlerts: false, enablePhysicalPlacement: false });
   });
 
+  it('"Enable all visibility" also brings back what a needed switch had taken down', async () => {
+    await open({ enableNetworkVisibility: true, enableNetworkAlerts: true });
+    fireEvent.click(box('enableNetworkVisibility'));
+    fireEvent.click(screen.getByTestId('org-portal-enable-all-visibility'));
+    expect(box('enableNetworkVisibility')).toBeChecked();
+    expect(box('enableNetworkAlerts')).toBeChecked();
+    expect(box('enablePhysicalPlacement')).not.toBeChecked();
+  });
+
+  it('Support hours that a save switched off is shown as off', async () => {
+    await open({ enableHourBlock: true });
+    fireEvent.click(box('enableDevices'));
+    await save();
+    await waitFor(() => expect(box('enableHourBlock')).not.toBeChecked());
+  });
+
   it('a switch stored on without the one it needs is shown as it is, can be turned off, and another save leaves it alone', async () => {
     const onDirty = await open({ enableLifecycle: true });
     expect(onDirty).not.toHaveBeenCalledWith(true);

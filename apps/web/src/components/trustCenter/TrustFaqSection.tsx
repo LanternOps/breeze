@@ -7,7 +7,7 @@ import RichTextEditor from '@/components/common/RichTextEditor';
 import type { TrustSectionProps } from '@/lib/api/trustPage';
 import { getTrustFaq, putTrustFaq, type TrustFaqRow } from '@/lib/api/trustPageContent';
 import { handleActionError, runAction } from '@/lib/runAction';
-import { htmlAsText, openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
+import { htmlAsText, openConflicts, changedFields, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
 import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 
 type Row = TrustFaqRow & { key: number };
@@ -35,6 +35,7 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
   const current = draft.get();
   const rows = current?.values.rows ?? null;
   const conflict = current !== null && openConflicts(current, sameFaq).length > 0;
+  const changed = current !== null && changedFields(current, sameFaq).length > 0;
   const saving = useRef(false);
   const [askedBySave, setAskedBySave] = useState(false);
   const tellOutcome = useSaveOutcomeToast();
@@ -79,7 +80,7 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
   const invalid = list.some((r) => questionInvalid(r) || answerTooLong(r));
 
   const save = async () => {
-    if (!canWrite || invalid || conflict || rows === null || saving.current) return;
+    if (!canWrite || invalid || conflict || !changed || rows === null || saving.current) return;
     saving.current = true;
     setBusy(true);
     setAskedBySave(false);
@@ -176,7 +177,7 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
           {tr('add')}
         </button>
         {list.length >= TRUST_FAQ_MAX && <span className="text-xs text-muted-foreground">{tr('limit', { max: TRUST_FAQ_MAX })}</span>}
-        <button type="button" disabled={!canWrite || invalid || busy || rows === null || conflict} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-faq-save">
+        <button type="button" disabled={!canWrite || invalid || busy || !changed || conflict} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-faq-save">
           {tr('save')}
         </button>
       </div>

@@ -192,7 +192,12 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
       )}
 
       {loadFailed ? (
-        <p className="text-sm text-destructive" role="alert" data-testid="trust-declarations-load-failed">{t('orgRecord.trust.declarations.loadFailed')}</p>
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <p data-testid="trust-declarations-load-failed">{t('orgRecord.trust.declarations.loadFailed')}</p>
+          <button type="button" onClick={() => void load()} className="rounded-md border px-2 py-1 text-xs text-foreground hover:bg-muted" data-testid="trust-declarations-retry">
+            {t('orgRecord.trust.retry')}
+          </button>
+        </div>
       ) : data === null ? (
         <p className="text-sm text-muted-foreground">{t('orgRecord.trust.loading')}</p>
       ) : (
@@ -348,17 +353,24 @@ function DeclareDialog({ controlId, controlTitle, partnerName, active, orgId, or
   const startFrom = useCallback((d: TrustDeclaration) => {
     setInitial(d);
     setStatement(d.statement);
-    setEvidenceId('');
+    // Its evidence comes with it, when that is still a current document.
+    setEvidenceId(library.some((x) => x.id === d.evidenceDocumentId) ? d.evidenceDocumentId ?? '' : '');
     setEvidenceTouched(false);
     // The attestation was for the text that stood here before.
     setConfirmed(false);
-  }, []);
+  }, [library]);
   useEffect(() => {
     if (!superseded || !untouched || !active) return;
     startFrom(active);
     setTakenOver(true);
   }, [active, startFrom, superseded, untouched]);
   const conflict = superseded && !(untouched && active);
+  const withEvidence = (text: string, documentId: string | null) => {
+    const title = documentId
+      ? library.find((d) => d.id === documentId)?.title ?? t('orgRecord.trust.declarations.evidenceUnavailable')
+      : t('orgRecord.trust.declarations.evidenceNone');
+    return `${text}\n${t('orgRecord.trust.declarations.evidenceLabel')}: ${title}`;
+  };
   const useSaved = () => {
     if (!active) { onClose(); return; }
     startFrom(active);
@@ -406,8 +418,8 @@ function DeclareDialog({ controlId, controlTitle, partnerName, active, orgId, or
         {conflict && (
           <TrustConflictChoice
             field={t('orgRecord.trust.declarations.statementLabel')}
-            saved={active?.statement ?? t('orgRecord.trust.declarations.notDeclared')}
-            own={statement}
+            saved={active ? withEvidence(active.statement, active.evidenceDocumentId) : t('orgRecord.trust.declarations.notDeclared')}
+            own={withEvidence(statement, evidenceId || null)}
             onUseSaved={useSaved}
             onKeepMine={keepMine}
             disabled={busy}

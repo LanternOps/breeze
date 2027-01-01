@@ -109,6 +109,13 @@ describe('TrustCenterTab', () => {
     fireEvent.click(screen.getByTestId('trust-publish-confirm'));
     await waitFor(() => expect(api.publishTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { expectedRevision: 4, expectedTemplateRevision: null }));
   });
+  /** An edit to the documents list: an untouched one has nothing to save. */
+  const touch = async () => {
+    fireEvent.change(await screen.findByTestId('trust-doc-visibility-d-pol'), { target: { value: 'gated' } });
+    fireEvent.click(screen.getByTestId('trust-doc-reconfirm-d-pol'));
+    fireEvent.click(screen.getByTestId('trust-doc-disclosure-checkbox'));
+    fireEvent.click(screen.getByTestId('trust-doc-disclosure-confirm'));
+  };
   it('passes the page publication revision to the documents section (#9087)', async () => {
     api.getTrustPage.mockResolvedValue({
       ...state({ publicationRevision: 7 }),
@@ -116,12 +123,13 @@ describe('TrustCenterTab', () => {
     });
     api.updateTrustDocuments.mockResolvedValue(new Response(JSON.stringify({ data: { documents: [], publicationRevision: 8 } }), { status: 200 }));
     render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
-    fireEvent.click(await screen.findByTestId('trust-docs-save'));
+    await touch();
+    fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenCalledWith(orgFetch, 'o1', [
-      { documentId: 'd-pol', visibility: 'public', disclosureConfirmed: true },
+      { documentId: 'd-pol', visibility: 'gated', disclosureConfirmed: true },
     ], 7));
   });
-  it('a documents 409 reloads the page, and the retry sends the refreshed revision (#9087)', async () => {
+  it('a documents 409 reads the page again and sends the list with the refreshed revision (#9087)', async () => {
     const docs = [{ documentId: 'd-pol', visibility: 'public', disclosureConfirmedAt: '2026-10-01T00:00:00Z', sortOrder: 0, title: 'Security policy', category: 'policy', contentType: 'application/pdf', byteSize: 1, supersededByDocumentId: null, deleted: false }];
     api.getTrustPage
       .mockResolvedValueOnce({ ...state({ publicationRevision: 7 }), documents: docs })
@@ -130,11 +138,7 @@ describe('TrustCenterTab', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'stale', code: 'REVISION_MISMATCH' }), { status: 409 }))
       .mockResolvedValue(new Response(JSON.stringify({ data: { documents: [], publicationRevision: 9 } }), { status: 200 }));
     render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
-    fireEvent.click(await screen.findByTestId('trust-docs-save'));
-    // Nothing of the list was changed here: the fresh list is shown and there is nothing left to send.
-    await waitFor(() => expect(api.getTrustPage).toHaveBeenCalledTimes(3));
-    await waitFor(() => expect(screen.getByTestId('trust-docs-save')).toBeEnabled());
-    expect(api.updateTrustDocuments).toHaveBeenCalledTimes(1);
+    await touch();
     fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.any(Array), 8));
   });

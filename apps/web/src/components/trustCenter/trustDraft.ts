@@ -116,8 +116,9 @@ export const isStaleRevision = (err: unknown): boolean => err instanceof ActionE
 /** `suppressErrorToast` for a save that goes through `saveTrustDraft`, which answers a stale revision itself. */
 export const quietWhenStale = (_status: number, code: string | undefined): boolean => code === 'REVISION_MISMATCH';
 
-/** unread: the page could not be read again · stale: it changed once more during the retry · settled: the other side saved the same. */
-export type SaveOutcome = 'saved' | 'settled' | 'conflict' | 'unread' | 'stale';
+/** unread: the page could not be read again · stale: it changed once more during the retry · settled: the other side
+ *  saved the same · replaced: the person took the change back meanwhile and the form shows the saved values. */
+export type SaveOutcome = 'saved' | 'settled' | 'replaced' | 'conflict' | 'unread' | 'stale';
 
 /**
  * Saves `keys` with the draft's revision. When that is old: read the page again, merge, and send the fields that
@@ -153,8 +154,13 @@ export async function saveTrustDraft<T extends object>({ draft, same, keys, send
     }
     draft.merge(fresh.values, fresh.revision);
     if (openConflicts(draft.get()!, same).length > 0) return 'conflict';
-    const still = (Object.keys(sent) as Array<keyof T>).filter((k) => !same(k, { ...fresh.values, [k]: sent[k] }, fresh.values));
-    if (still.length === 0) return 'settled';
+    // Only what the merged form still shows as the person's own: a field the merge took over must not go out with
+    // the old value and the new revision.
+    const own = changedFields(draft.get()!, same);
+    const still = (Object.keys(sent) as Array<keyof T>).filter((k) => own.includes(k));
+    if (still.length === 0) {
+      return (Object.keys(sent) as Array<keyof T>).every((k) => same(k, { ...fresh.values, [k]: sent[k] }, fresh.values)) ? 'settled' : 'replaced';
+    }
     sent = Object.fromEntries(still.map((k) => [k, sent[k]])) as Partial<T>;
   }
   return 'stale';

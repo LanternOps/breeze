@@ -180,6 +180,29 @@ describe('TrustDeclarationsSection', () => {
       await waitFor(() => expect(api.declareTrustControl).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.objectContaining({ statement: 'We test our IR plan every year.', expectedRevision: 9 })));
     });
 
+    it('a newer declaration taken over keeps its evidence document', async () => {
+      const first = declState({ active: [decl({ evidenceDocumentId: 'doc1' })] });
+      const newer = declState({ active: [decl({ id: 'd2', statement: 'Their newer statement.', evidenceDocumentId: 'doc1' })], publicationRevision: 9 });
+      api.getTrustDeclarations.mockResolvedValueOnce(first).mockResolvedValue(newer);
+      const el = (rev: number) => <TrustDeclarationsSection orgId="o1" orgFetch={orgFetch} state={{ page: { ...state.page, publicationRevision: rev } } as never} canWrite onReload={async () => {}} />;
+      const { rerender } = render(el(7));
+      fireEvent.click(await screen.findByTestId('trust-declare-incident_response_plan'));
+      await waitFor(() => expect(screen.getByTestId('trust-declare-evidence')).toHaveValue('doc1'));
+      rerender(el(9));
+      await waitFor(() => expect(screen.getByTestId('trust-declare-statement')).toHaveValue('Their newer statement.'));
+      expect(screen.getByTestId('trust-declare-evidence')).toHaveValue('doc1');
+    });
+
+    it('the choice shows the evidence of both sides too', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2', evidenceDocumentId: 'doc1' })], publicationRevision: 9 }));
+      api.declareTrustControl.mockResolvedValueOnce(stale());
+      mount();
+      await openAndType('We test our IR plan every year.');
+      expect(await screen.findByTestId('trust-declare-conflict-saved')).toHaveTextContent('IR plan');
+      expect(screen.getByTestId('trust-declare-conflict-own')).toHaveTextContent('No evidence document');
+    });
+
     it('a declaration replaced elsewhere is not withdrawn: the person is told to look at the current one', async () => {
       api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
         .mockResolvedValue(declState({ active: [decl({ id: 'd2', statement: 'Their newer statement.' })], publicationRevision: 9 }));
@@ -197,5 +220,7 @@ describe('TrustDeclarationsSection', () => {
     mount();
     expect(await screen.findByTestId('trust-declarations-load-failed')).toBeInTheDocument();
     expect(screen.queryByTestId('trust-declaration-incident_response_plan-status')).toBeNull();
+    fireEvent.click(screen.getByTestId('trust-declarations-retry'));
+    expect(await screen.findByTestId('trust-declaration-incident_response_plan-status')).toBeInTheDocument();
   });
 });

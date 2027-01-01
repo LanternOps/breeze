@@ -70,8 +70,9 @@ describe('TrustDocumentsSection', () => {
   });
   it('maps DOCUMENT_UNAVAILABLE to a message naming the document', async () => {
     api.updateTrustDocuments.mockResolvedValue(new Response(JSON.stringify({ error: 'x', code: 'DOCUMENT_UNAVAILABLE', details: { documentIds: ['d-pol'] } }), { status: 422 }));
-    mount({ documents: [{ documentId: 'd-pol', title: 'Security policy', disclosureConfirmed: true }] });
+    mount({ documents: [sd('d-pol', 'Security policy', 0), sd('d-run', 'Runbook', 1)] });
     await screen.findByTestId('trust-doc-linked-d-pol');
+    fireEvent.click(screen.getByTestId('trust-doc-down-d-pol'));
     fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenCalled());
     expect(await screen.findByTestId('trust-docs-error')).toHaveTextContent('Security policy');
@@ -84,10 +85,11 @@ describe('TrustDocumentsSection', () => {
     expect(rows).toEqual(['trust-doc-linked-d-a', 'trust-doc-linked-d-b']);
     expect(screen.getByTestId('trust-doc-superseded-d-a')).toBeInTheDocument();
     expect(screen.queryByTestId('trust-doc-superseded-d-b')).toBeNull();
+    fireEvent.click(screen.getByTestId('trust-doc-down-d-a'));
     fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenCalledWith(orgFetch, 'o1', [
-      { documentId: 'd-a', visibility: 'public', disclosureConfirmed: true },
       { documentId: 'd-b', visibility: 'public', disclosureConfirmed: true },
+      { documentId: 'd-a', visibility: 'public', disclosureConfirmed: true },
     ]));
   });
   it('re-seeds the list when the server documents change', async () => {
@@ -97,11 +99,13 @@ describe('TrustDocumentsSection', () => {
     expect(await screen.findByTestId('trust-doc-linked-d-pol')).toBeInTheDocument();
   });
   it('a saved gated link keeps its visibility: the select reads gated and Save sends gated (never flips it to public)', async () => {
-    mount({ documents: [sd('d-pol', 'Security policy', 0, null, false, 'gated')] });
+    mount({ documents: [sd('d-pol', 'Security policy', 0, null, false, 'gated'), sd('d-run', 'Runbook', 1)] });
     const select = await screen.findByTestId('trust-doc-visibility-d-pol');
     expect(select).toHaveValue('gated');
+    fireEvent.click(screen.getByTestId('trust-doc-down-d-pol'));
     fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenCalledWith(orgFetch, 'o1', [
+      { documentId: 'd-run', visibility: 'public', disclosureConfirmed: true },
       { documentId: 'd-pol', visibility: 'gated', disclosureConfirmed: true },
     ]));
   });
@@ -126,8 +130,8 @@ describe('TrustDocumentsSection', () => {
     fireEvent.change(select, { target: { value: 'gated' } });
     expect(screen.getByTestId('trust-docs-save')).toBeDisabled();
     fireEvent.change(select, { target: { value: 'public' } });
-    expect(screen.getByTestId('trust-docs-save')).not.toBeDisabled();
     expect(screen.queryByTestId('trust-doc-reconfirm-d-pol')).toBeNull();
+    expect(screen.queryByTestId('trust-docs-reconfirm-needed')).toBeNull();
   });
   it('adding a document as "Available on request" uses the gated disclosure copy', async () => {
     mount();
@@ -189,6 +193,27 @@ describe('TrustDocumentsSection', () => {
       expect(api.updateTrustDocuments).toHaveBeenCalledTimes(1);
     });
 
+    it('an untouched list has nothing to save', async () => {
+      mount({ documents: [pol], expectedRevision: 2 });
+      expect(await screen.findByTestId('trust-docs-save')).toBeDisabled();
+    });
+
+    it('after gated was saved, public is a new decision, also when the list was edited while the save ran', async () => {
+      let release: (r: Response) => void = () => {};
+      api.updateTrustDocuments.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+      mount({ documents: [pol, sd('d-run', 'Runbook', 1)], expectedRevision: 2 });
+      fireEvent.change(await screen.findByTestId('trust-doc-visibility-d-pol'), { target: { value: 'gated' } });
+      fireEvent.click(screen.getByTestId('trust-doc-reconfirm-d-pol'));
+      fireEvent.click(screen.getByTestId('trust-doc-disclosure-checkbox'));
+      fireEvent.click(screen.getByTestId('trust-doc-disclosure-confirm'));
+      save();
+      fireEvent.click(screen.getByTestId('trust-doc-down-d-pol'));
+      release(new Response(JSON.stringify({ data: { documents: [], publicationRevision: 3 } }), { status: 200 }));
+      await waitFor(() => expect(screen.getByTestId('trust-docs-save')).toBeEnabled());
+      fireEvent.change(screen.getByTestId('trust-doc-visibility-d-pol'), { target: { value: 'public' } });
+      expect(screen.getByTestId('trust-doc-reconfirm-d-pol')).toBeInTheDocument();
+    });
+
     it('says so when the page cannot be read again, and keeps the list', async () => {
       const err = vi.spyOn(console, 'error').mockImplementation(() => {});
       api.updateTrustDocuments.mockResolvedValue(stale());
@@ -203,8 +228,9 @@ describe('TrustDocumentsSection', () => {
   });
   it('a DOCUMENT_UNAVAILABLE 422 does not reload (only a stale revision does)', async () => {
     api.updateTrustDocuments.mockResolvedValue(new Response(JSON.stringify({ error: 'x', code: 'DOCUMENT_UNAVAILABLE', details: { documentIds: ['d-pol'] } }), { status: 422 }));
-    const onReload = mount({ documents: [sd('d-pol', 'Security policy', 0)], expectedRevision: 2 });
-    fireEvent.click(await screen.findByTestId('trust-docs-save'));
+    const onReload = mount({ documents: [sd('d-pol', 'Security policy', 0), sd('d-run', 'Runbook', 1)], expectedRevision: 2 });
+    fireEvent.click(await screen.findByTestId('trust-doc-down-d-pol'));
+    fireEvent.click(screen.getByTestId('trust-docs-save'));
     expect(await screen.findByTestId('trust-docs-error')).toBeInTheDocument();
     expect(onReload).not.toHaveBeenCalled();
   });

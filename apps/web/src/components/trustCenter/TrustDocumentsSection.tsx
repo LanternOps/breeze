@@ -7,7 +7,7 @@ import type { OrgFetch } from '@/components/organizations/record/orgRecordFetch'
 import { listOrgDocuments, type OrgDocument } from '@/lib/api/orgDocuments';
 import { getTrustPage, updateTrustDocuments, type TrustLinkedDocument } from '@/lib/api/trustPage';
 import { handleActionError, runAction } from '@/lib/runAction';
-import { openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
+import { changedFields, openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
 import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 
 export interface LinkedTrustDocument {
@@ -89,6 +89,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
   const savedLinks = current.base.links;
   const setLinks = (fn: (prev: LinkedTrustDocument[]) => LinkedTrustDocument[]) => draft.edit((v) => ({ links: fn(v.links) }));
   const conflict = openConflicts(current, sameLinks).length > 0;
+  const changed = changedFields(current, sameLinks).length > 0;
   const saving = useRef(false);
   const [askedBySave, setAskedBySave] = useState(false);
   const tellOutcome = useSaveOutcomeToast();
@@ -152,8 +153,8 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
    */
   const setVisibility = (id: string, visibility: TrustDocumentVisibility) => setLinks((prev) => prev.map((l) => {
     if (l.documentId !== id) return l;
-    const confirmedOnServer = savedLinks.some((d) => d.documentId === id && d.disclosureConfirmed);
-    return { ...l, visibility, disclosureConfirmed: l.savedVisibility === visibility && confirmedOnServer };
+    const confirmedOnServer = savedLinks.some((d) => d.documentId === id && d.visibility === visibility && d.disclosureConfirmed);
+    return { ...l, visibility, disclosureConfirmed: confirmedOnServer };
   }));
   const move = (index: number, delta: -1 | 1) => setLinks((prev) => {
     const to = index + delta;
@@ -165,7 +166,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
   const remove = (id: string) => setLinks((prev) => prev.filter((l) => l.documentId !== id));
 
   const save = async () => {
-    if (!canWrite || unconfirmed || conflict || saving.current) return;
+    if (!canWrite || unconfirmed || conflict || !changed || saving.current) return;
     saving.current = true;
     setBusy(true);
     setError(null);
@@ -354,7 +355,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
       )}
       <button
         type="button"
-        disabled={!canWrite || busy || unconfirmed || conflict}
+        disabled={!canWrite || busy || unconfirmed || conflict || !changed}
         onClick={() => void save()}
         className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
         data-testid="trust-docs-save"

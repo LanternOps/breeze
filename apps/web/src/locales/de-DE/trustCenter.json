@@ -18,7 +18,9 @@
     "unread": "Die Seite wurde inzwischen geändert und konnte nicht erneut gelesen werden. Es wurde nichts gespeichert, Ihr Text bleibt erhalten. Speichern Sie gleich noch einmal.",
     "changedAgain": "Die Seite wurde während des Speicherns noch einmal geändert. Es wurde nichts gespeichert, Ihr Text bleibt erhalten. Speichern Sie erneut.",
     "switchSetBack": "Diese Einstellung wurde inzwischen an anderer Stelle geändert, daher wurde Ihr Schalter zurückgesetzt. Prüfen Sie den aktuellen Stand und schalten Sie erneut.",
-    "declarationChanged": "Diese Erklärung wurde inzwischen an anderer Stelle geändert und nicht zurückgezogen. Prüfen Sie zuerst die aktuelle."
+    "declarationChanged": "Diese Erklärung wurde inzwischen an anderer Stelle geändert und nicht zurückgezogen. Prüfen Sie zuerst die aktuelle.",
+    "switchUnread": "Die Seite wurde inzwischen geändert und konnte nicht erneut gelesen werden, daher wurde Ihr Schalter zurückgesetzt. Versuchen Sie es gleich noch einmal.",
+    "switchChangedAgain": "Die Seite wurde noch einmal geändert, während Ihr Schalter gespeichert wurde, daher wurde er zurückgesetzt. Schalten Sie erneut."
   },
   "rereadFailed": "Die Seite konnte nicht erneut gelesen werden. Die Anzeige kann veraltet sein; Ihr nicht gespeicherter Text bleibt erhalten."
 }

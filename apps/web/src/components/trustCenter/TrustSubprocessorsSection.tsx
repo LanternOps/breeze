@@ -8,7 +8,7 @@ import {
   getTrustSubprocessors, getTrustSubprocessorSuggestions, putTrustSubprocessors, type TrustSubprocessorRow,
 } from '@/lib/api/trustPageContent';
 import { handleActionError, runAction } from '@/lib/runAction';
-import { openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
+import { openConflicts, changedFields, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
 import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 
 type Row = TrustSubprocessorRow & { key: number };
@@ -48,6 +48,7 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
   const current = draft.get();
   const rows = current?.values.rows ?? null;
   const conflict = current !== null && openConflicts(current, sameSubprocessors).length > 0;
+  const changed = current !== null && changedFields(current, sameSubprocessors).length > 0;
   const saving = useRef(false);
   const [askedBySave, setAskedBySave] = useState(false);
   const tellOutcome = useSaveOutcomeToast();
@@ -111,7 +112,7 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
   const offered = (suggestions ?? []).filter((s) => !s.sourceKey || !taken.has(s.sourceKey));
 
   const save = async () => {
-    if (!canWrite || invalid || conflict || rows === null || saving.current) return;
+    if (!canWrite || invalid || conflict || !changed || rows === null || saving.current) return;
     saving.current = true;
     setBusy(true);
     setAskedBySave(false);
@@ -233,7 +234,7 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
         {rows !== null && atLimit && <span className="self-center text-xs text-muted-foreground">{tr('limit', { max: TRUST_SUBPROCESSORS_MAX })}</span>}
       </div>
 
-      <button type="button" disabled={!canWrite || invalid || busy || rows === null || conflict} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-subprocessors-save">
+      <button type="button" disabled={!canWrite || invalid || busy || !changed || conflict} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-subprocessors-save">
         {tr('save')}
       </button>
     </section>

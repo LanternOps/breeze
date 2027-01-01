@@ -371,23 +371,29 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
     update(patch);
   };
 
-  const enableAllVisibility = () => { setSwitchedOff({}); update({
-    enableDevices: true,
-    enableDashboard: true,
-    enableSecurity: true,
-    enableBackups: true,
-    enableReports: true,
-    enableSupportUsage: true,
-    enableService: true,
-    enableDocuments: true,
-    enableLifecycle: true,
-    enableHardwareHealth: true,
-    enableHardwareInventory: true,
-    enablePerformanceMetrics: true,
-    // Opt in individually until the customer-facing software page ships.
-    enableNetworkVisibility: true,
-    enableEdrVisibility: true,
-  }); };
+  const enableAllVisibility = () => {
+    // It turns every needed switch on, so what those had taken down comes back; it turns no sensitive one on itself.
+    const restored = Object.fromEntries(Object.values(switchedOff).flatMap((keys) => keys ?? []).map((key) => [key, true]));
+    setSwitchedOff({});
+    update({
+      ...restored,
+      enableDevices: true,
+      enableDashboard: true,
+      enableSecurity: true,
+      enableBackups: true,
+      enableReports: true,
+      enableSupportUsage: true,
+      enableService: true,
+      enableDocuments: true,
+      enableLifecycle: true,
+      enableHardwareHealth: true,
+      enableHardwareInventory: true,
+      enablePerformanceMetrics: true,
+      // Opt in individually until the customer-facing software page ships.
+      enableNetworkVisibility: true,
+      enableEdrVisibility: true,
+    });
+  };
 
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
 
@@ -409,8 +415,11 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
       });
       // Support hours went out switched off with Support usage.
       setStored({ ...draft, enableHourBlock: draft.enableHourBlock && draft.enableSupportUsage });
+      // The form follows, unless Support usage was turned on while the save ran.
+      setDraft((d) => (d && !draft.enableSupportUsage && !d.enableSupportUsage ? { ...d, enableHourBlock: false } : d));
       setSavedEdits(edits);
-      setSwitchedOff({});
+      // Only what this save stored: a switch turned off meanwhile keeps its note.
+      setSwitchedOff((now) => Object.fromEntries(Object.entries(now).filter(([key, keys]) => keys !== switchedOff[key as VisibilityToggleKey])));
       setPreviewRefreshKey((k) => k + 1);
       onSave();
     } catch (err) {
@@ -418,7 +427,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
     } finally {
       setSaving(false);
     }
-  }, [draft, stored, edits, saving, orgId, onSaving, onSave, t]);
+  }, [draft, stored, edits, saving, switchedOff, orgId, onSaving, onSave, t]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('orgPortalSettingsEditor.loading')}</p>;

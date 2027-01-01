@@ -238,6 +238,22 @@ describe('TrustContentSection: a change made elsewhere is not written over', () 
     expect(screen.queryByTestId('trust-content-conflict-email')).toBeNull();
   });
 
+  it('a value taken back while the save runs does not come back over a change made elsewhere', async () => {
+    let release: (r: Response) => void = () => {};
+    const theirs = { ...own, securityContactEmail: 'theirs@example.com', publicationRevision: 4 };
+    api.updateTrustPage.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+    api.getTrustPage.mockResolvedValue(stateOf(theirs));
+    render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave();
+    type('trust-content-contact', 'old@example.com');
+    release(stale());
+    await waitFor(() => expect(screen.getByTestId('trust-content-contact')).toHaveValue('theirs@example.com'));
+    await waitFor(() => expect(screen.getByTestId('trust-content-contact')).toBeEnabled());
+    expect(api.updateTrustPage).toHaveBeenCalledTimes(1);
+    expect(toast.showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
   it('keeps the typed text and says so when the page cannot be read again', async () => {
     api.updateTrustPage.mockResolvedValueOnce(stale());
     api.getTrustPage.mockRejectedValue(new Error('offline'));

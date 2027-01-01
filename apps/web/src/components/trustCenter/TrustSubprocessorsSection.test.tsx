@@ -142,6 +142,7 @@ describe('TrustSubprocessorsSection', () => {
     expect(api.getTrustSubprocessors).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('trust-subprocessors-load-error')).toBeNull();
     expect(screen.queryByTestId('trust-subprocessors-retry')).toBeNull();
+    fireEvent.change(screen.getByTestId('trust-subprocessors-name-0'), { target: { value: 'Edited after the retry' } });
     expect(screen.getByTestId('trust-subprocessors-save')).not.toBeDisabled();
     err.mockRestore();
   });
@@ -186,6 +187,7 @@ describe('TrustSubprocessorsSection', () => {
     settle[0]!({ subprocessors: [sp('Older EDR')], publicationRevision: 7 });
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByTestId('trust-subprocessors-name-0')).toHaveValue('Newer EDR');
+    fireEvent.change(screen.getByTestId('trust-subprocessors-name-0'), { target: { value: 'Edited here' } });
     fireEvent.click(screen.getByTestId('trust-subprocessors-save'));
     await waitFor(() => expect(api.putTrustSubprocessors).toHaveBeenCalledWith(orgFetch, 'o1', 8, expect.any(Array)));
   });
@@ -229,6 +231,15 @@ describe('TrustSubprocessorsSection: a change made elsewhere is not written over
     fireEvent.click(screen.getByTestId('trust-subprocessors-conflict-keep'));
     fireEvent.click(screen.getByTestId('trust-subprocessors-save'));
     await waitFor(() => expect(api.putTrustSubprocessors).toHaveBeenLastCalledWith(orgFetch, 'o1', 8, answer('Typed here', 0).subprocessors));
+  });
+
+  it('an untouched list has nothing to save: it cannot be sent over a list changed elsewhere', async () => {
+    api.getTrustSubprocessors.mockResolvedValue(answer('Saved before', 7));
+    render(view(7));
+    await screen.findByTestId('trust-subprocessors-name-0');
+    expect(screen.getByTestId('trust-subprocessors-save')).toBeDisabled();
+    type('Typed here');
+    expect(screen.getByTestId('trust-subprocessors-save')).toBeEnabled();
   });
 
   it('"use the saved value" puts the other list into the form', async () => {

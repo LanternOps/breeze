@@ -189,6 +189,30 @@ describe('TrustControlsSection: a change made elsewhere is not written over', ()
     await waitFor(() => expect(api.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { hiddenControlIds: ['edr_coverage', 'disk_encryption'], expectedRevision: 4 }));
   });
 
+  it('says the page could not be read again, not that this setting was changed, when that is what happened', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.updateTrustPage.mockResolvedValue(stale());
+    api.getTrustPage.mockRejectedValue(new Error('offline'));
+    render(el({}));
+    fireEvent.click(screen.getByTestId('trust-control-switch-edr_coverage'));
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('could not be read again') })));
+    await waitFor(() => expect(screen.getByTestId('trust-control-switch-edr_coverage')).toHaveAttribute('aria-checked', 'true'));
+    err.mockRestore();
+  });
+
+  it('a switch saved on the second try stays as saved when the reload brought nothing new; the next one is checked again', async () => {
+    api.updateTrustPage.mockResolvedValueOnce(stale()).mockResolvedValueOnce(answer({ hiddenControlIds: ['edr_coverage'], publicationRevision: 5 })).mockResolvedValue(stale());
+    api.getTrustPage.mockResolvedValue(state({ publicationRevision: 4 }));
+    render(el({}));
+    const sw = screen.getByTestId('trust-control-switch-edr_coverage');
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sw).toBeEnabled());
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByTestId('trust-toggle-showPercentages'));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenNthCalledWith(3, orgFetch, 'o1', { showPercentages: true, expectedRevision: 3 }));
+  });
+
   it('two quick clicks send one request', async () => {
     let release: (r: Response) => void = () => {};
     api.updateTrustPage.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));

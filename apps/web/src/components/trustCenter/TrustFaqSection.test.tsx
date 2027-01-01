@@ -97,6 +97,7 @@ describe('TrustFaqSection', () => {
     expect(api.getTrustFaq).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('trust-faq-load-error')).toBeNull();
     expect(screen.queryByTestId('trust-faq-retry')).toBeNull();
+    fireEvent.change(screen.getByTestId('trust-faq-question-0'), { target: { value: 'Edited after the retry' } });
     expect(screen.getByTestId('trust-faq-save')).not.toBeDisabled();
     err.mockRestore();
   });
@@ -141,6 +142,7 @@ describe('TrustFaqSection', () => {
     settle[0]!({ items: [{ question: 'Older question', answerHtml: '<p>o</p>' }], publicationRevision: 4 });
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByTestId('trust-faq-question-0')).toHaveValue('Newer question');
+    fireEvent.change(screen.getByTestId('trust-faq-question-0'), { target: { value: 'Edited here' } });
     fireEvent.click(screen.getByTestId('trust-faq-save'));
     await waitFor(() => expect(api.putTrustFaq).toHaveBeenCalledWith(orgFetch, 'o1', 5, expect.any(Array)));
   });
@@ -184,6 +186,15 @@ describe('TrustFaqSection: a change made elsewhere is not written over', () => {
     fireEvent.click(screen.getByTestId('trust-faq-conflict-keep'));
     fireEvent.click(screen.getByTestId('trust-faq-save'));
     await waitFor(() => expect(api.putTrustFaq).toHaveBeenLastCalledWith(orgFetch, 'o1', 5, answer('Typed here', 0).items));
+  });
+
+  it('an untouched list has nothing to save: it cannot be sent over a list changed elsewhere', async () => {
+    api.getTrustFaq.mockResolvedValue(answer('Saved before', 4));
+    render(view(4));
+    await screen.findByTestId('trust-faq-question-0');
+    expect(screen.getByTestId('trust-faq-save')).toBeDisabled();
+    type('Typed here');
+    expect(screen.getByTestId('trust-faq-save')).toBeEnabled();
   });
 
   it('"use the saved value" puts the other list into the form', async () => {

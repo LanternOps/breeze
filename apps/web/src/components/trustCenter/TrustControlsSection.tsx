@@ -65,11 +65,13 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
   // Saves write explicit page values; "Reset to inherited" sends null so the value inherits again (W02g).
   const [pending, setPending] = useState<Partial<ControlValues>>({});
   // Our own saves the page props do not show yet (the reload is under way, or failed), with the revision they made.
-  const [ahead, setAhead] = useState<{ revision: number; values: Partial<ControlValues> } | null>(null);
+  // `complete`: nothing but them lies between the shown page and that revision, so the next save may build on it.
+  const [ahead, setAhead] = useState<{ revision: number; values: Partial<ControlValues>; complete: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const shownRevision = state.page.publicationRevision;
   const ownAhead = ahead && ahead.revision > shownRevision ? ahead : null;
+  const baseRevision = ownAhead?.complete ? ownAhead.revision : shownRevision;
   const local: Partial<ControlValues> = { ...ownAhead?.values, ...pending };
   const values: ControlValues = { ...state.effective.values, ...local };
   const published = state.page.publishedAt !== null;
@@ -96,39 +98,38 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
       errorFallback: tr('controls.saveFailed'),
       suppressErrorToast: quietWhenStale,
     });
-    const sayRefused = () => showToast({ type: 'error', message: tc('conflict.switchSetBack') });
+    const setBack = async (message: string) => {
+      setPending({});
+      showToast({ type: 'error', message });
+      await onReload();
+    };
     try {
       let saved: TrustPageDraft | undefined;
-      let base = ownAhead;
+      let retried = false;
       try {
-        saved = await send(ownAhead?.revision ?? shownRevision);
+        saved = await send(baseRevision);
       } catch (err) {
         if (!isStaleRevision(err)) throw err;
         const fresh = await getTrustPage(orgFetch, orgId).catch((readErr: unknown) => {
           console.error('[TrustControlsSection] re-read after a stale save failed', readErr);
           return null;
         });
-        if (!fresh || !unchangedElsewhere(key, fresh)) {
-          setPending({});
-          sayRefused();
-          await onReload();
-          return;
-        }
+        if (!fresh) return await setBack(tc('conflict.switchUnread'));
+        if (!unchangedElsewhere(key, fresh)) return await setBack(tc('conflict.switchSetBack'));
         // Something else on the page changed, not this value: the switch stands.
-        base = null;
+        retried = true;
         saved = await send(fresh.page.publicationRevision);
       }
-      // After a retry the other shown values can be old, and after a reset the inherited value is not known here:
-      // then the next switch must not pass as up to date, so only an unbroken chain of own saves moves ahead.
-      const unbroken = value !== null && saved && saved.publicationRevision === (ownAhead?.revision ?? shownRevision) + 1;
-      if (unbroken && saved) setAhead({ revision: saved.publicationRevision, values: { ...base?.values, [key]: value } });
+      // After a retry the other shown values can be old: the switch shows what was saved, but the next one is checked
+      // against the server again. After a reset the inherited value is not known here, so nothing moves ahead.
+      if (saved && value !== null) {
+        setAhead({ revision: saved.publicationRevision, values: { ...ownAhead?.values, [key]: value }, complete: !retried && saved.publicationRevision === baseRevision + 1 });
+      }
       // Refresh so publicationRevision is current before the next publish.
       await onReload();
     } catch (err) {
       if (isStaleRevision(err)) {
-        setPending({});
-        sayRefused();
-        await onReload();
+        await setBack(tc('conflict.switchChangedAgain'));
       } else {
         handleActionError(err, tr('controls.saveFailed'));
       }
