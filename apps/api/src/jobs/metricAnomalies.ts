@@ -10,13 +10,13 @@ import {
   type MetricAnomalyTrigger,
 } from '../services/metricAnomalies';
 import { getBullMQConnection } from '../services/redis';
+import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 import { registerEpisodeCloseAlertHandler } from '../services/metricAnomalyEpisodeAlerts';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const METRIC_ANOMALIES_QUEUE = 'metric-anomalies';
-const SCAN_CRON_PATTERN = '*/10 * * * *';
 const SCAN_INTERVAL_MINUTES = 10;
 const RAW_BUCKET_MINUTES = 5;
 
@@ -30,10 +30,10 @@ const RAW_BUCKET_MINUTES = 5;
  *
  * 15 minutes is the smallest value that still cannot drop a bucket: `to` is
  * floored to a 5-minute boundary and advances 10 minutes per tick, so
- * `[11:45,12:00)` is followed by `[11:55,12:10)` — full coverage with exactly
- * one bucket of overlap. That one bucket is deliberate, not slack: it is the
- * grace period for rollups that land after the tick that would otherwise have
- * been their only chance.
+ * `[11:50,12:05)` (the 12:09 run) is followed by `[12:00,12:15)` — full
+ * coverage with exactly one bucket of overlap. That one bucket is deliberate,
+ * not slack: it is the grace period for rollups that land after the tick that
+ * would otherwise have been their only chance.
  *
  * Trade-off, stated plainly: the old 30-minute window self-healed a missed tick
  * for 20 minutes. This one does not — a tick that is skipped, coalesced, or
@@ -287,7 +287,7 @@ async function scheduleMetricAnomaliesScan(): Promise<void> {
     },
     {
       jobId: 'metric-anomalies-scan-orgs',
-      repeat: { pattern: SCAN_CRON_PATTERN },
+      repeat: { pattern: jobSchedule('metric-anomaly-scan') },
       removeOnComplete: { count: 20 },
       removeOnFail: { count: 100 },
     }

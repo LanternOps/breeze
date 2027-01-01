@@ -544,6 +544,33 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     expect(unused, 'registry slots that no job registers (delete them)').toEqual([]);
   });
 
+  it('keeps the fleet-wide telemetry scans off the shared five-minute boundary', () => {
+    // Every sub-hourly `every:` tick and the metric rollups land on minutes
+    // = 0 (mod 5). The two heavy 10-minute scans used to start there as well,
+    // and the database saturated for 10-20 seconds each time.
+    const patternsOf = (file: string): string[] =>
+      SITES.filter((s) => s.file.endsWith(file)).flatMap((s) => s.patterns);
+    const minutesOf = (pattern: string): number[] =>
+      fireTimes(pattern, 1).map((at) => new Date(at).getUTCMinutes());
+
+    const anomalies = patternsOf('apps/api/src/jobs/metricAnomalies.ts');
+    const findings = patternsOf('apps/api/src/jobs/fleetFindings.ts');
+    expect(anomalies).toEqual([jobSchedule('metric-anomaly-scan')]);
+    expect(findings).toEqual([jobSchedule('fleet-findings-scan')]);
+
+    for (const pattern of [...anomalies, ...findings]) {
+      const minutes = minutesOf(pattern);
+      expect(minutes.length, `'${pattern}' must still run every 10 minutes`).toBeGreaterThanOrEqual(143);
+      expect(minutes.filter((m) => m % 5 === 0), `'${pattern}' fires on the shared boundary`).toEqual([]);
+    }
+
+    // Order matters: rollups (= 0 mod 5) feed the anomaly scan, and its rows
+    // feed the findings scan.
+    const [anomalyMinute, findingsMinute] = [minutesOf(anomalies[0]!)[0]! % 10, minutesOf(findings[0]!)[0]! % 10];
+    expect(anomalyMinute % 5, 'leave the rollups time to finish').toBeGreaterThanOrEqual(3);
+    expect((findingsMinute - anomalyMinute + 10) % 10, 'findings start soon after the anomaly scan').toBe(2);
+  });
+
   it('never fires two coarse schedules in the same minute', () => {
     // ONE pass over BOTH tiers, with no allowlist. Splitting it by tier was the
     // bug the first round of this test shipped with: it proved daily-vs-daily
