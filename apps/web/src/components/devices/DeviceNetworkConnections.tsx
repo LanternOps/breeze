@@ -132,7 +132,6 @@ function reportedAt(connections: readonly ReportedConnection[]): string | null {
   ), null);
 }
 
-/** The network connections a device reported last: the route sends every one, so the list searches, sorts and pages here. */
 /** The protocols and states of the connections shown; before there are any, the usual ones. Both read as the device names them. */
 export function connectionFilterFields(t: TFunction, rows: ReadonlyArray<{ protocol: string | null; state?: string | null }> = []): FilterFieldDefinition[] {
   const field = (key: 'protocol' | 'state', label: string, usual: string[]): FilterFieldDefinition => {
@@ -149,6 +148,7 @@ export function connectionFilterFields(t: TFunction, rows: ReadonlyArray<{ proto
   ];
 }
 
+/** The network connections a device reported last: the route sends every one, so the list searches, sorts and pages here. */
 export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConnectionsProps) {
   const { t } = useTranslation('devices');
   const read = useRead<ReportedConnection[]>(`/devices/${deviceId}/connections`, async (url, signal) => {

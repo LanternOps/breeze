@@ -17,7 +17,6 @@ vi.mock('../../stores/auth', () => ({
   // The shared list of deliverables reads the organization store.
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
-  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
       selector({ user: { permissions: state.permissions } }),
