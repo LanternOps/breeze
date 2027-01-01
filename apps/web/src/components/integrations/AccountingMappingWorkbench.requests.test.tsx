@@ -1,7 +1,7 @@
 // A mapping decides who is billed: what each action of a row sends, with which
 // ids, and to whom it is offered, whatever the list around the rows looks like.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useAuthStore } from "../../stores/auth";
 import { isOff, psaRow as rowOf, psaRowAction as actionOf } from "../psa/psaListTestKit";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
@@ -154,7 +154,7 @@ describe("which action of an accounting mapping is offered, and to whom", () => 
     expect(await offered("Record 1")).toEqual(ACTIONS);
     session.denied = ["accounting:manage", "organizations:write"];
     session.scope = "system";
-    document.body.innerHTML = "";
+    cleanup();
     await open("customers");
     expect(await offered("Record 1")).toEqual(ACTIONS);
   });

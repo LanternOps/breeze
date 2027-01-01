@@ -9,7 +9,8 @@ let scope: "system" | "partner" | "organization" | null = "partner";
 // authority the invoice-push routes require, so both hide without invoices:write.
 let canWriteInvoices = true;
 
-vi.mock("../../stores/auth", () => ({
+vi.mock("../../stores/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../stores/auth")>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
