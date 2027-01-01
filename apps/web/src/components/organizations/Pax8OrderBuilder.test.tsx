@@ -348,7 +348,7 @@ describe('the question before an order is placed', () => {
     const view = render(<Pax8OrderBuilder bundle={bundle} products={[product]} onReload={onReload} onBack={vi.fn()} />);
     return { ...view, onReload };
   };
-  const withCancellation = () => {
+  const withCancellation = (): Pax8OrderBundle => {
     const bundle = orderBundle({ submitStates: ['pending', 'pending'] });
     return { ...bundle, lines: [bundle.lines[0]!, { ...bundle.lines[1]!, action: 'cancel', pax8ProductId: null, targetSubscriptionId: 'sub-3' }] };
   };
@@ -438,7 +438,7 @@ describe('the question before an order is placed', () => {
     show(bundle);
     await ask();
     const [first, second] = bundle.lines;
-    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: { ...bundle, lines: [first, { ...second, cancelDate: '2027-02-01' }] } }));
+    vi.mocked(getPax8Order).mockImplementation(async () => answer({ data: { ...bundle, lines: [first!, { ...second!, cancelDate: '2027-02-01' }] } }));
     fireEvent.click(screen.getByTestId('pax8-submit-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/order has changed since/) }));
     expect(submitPax8Order).not.toHaveBeenCalled();
