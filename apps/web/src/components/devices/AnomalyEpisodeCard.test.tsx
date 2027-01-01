@@ -146,7 +146,7 @@ describe('AnomalyEpisodeCard', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: /stop snoozing/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^dismiss for 7 days$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^dismiss for 7 days/i })).toBeNull();
     expect(screen.getByText(/Dismissed/)).toBeTruthy();
   });
 
