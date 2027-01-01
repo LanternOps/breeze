@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ObjectAction } from '../../shared/list/types';
 import type { SoftwareTitleActionContext } from './registry';
+import { useSiteLimited } from './useSiteLimited';
 import { titleKeyFromRowId, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
 
 /** "Create Policy": opens the software policy editor with the title as a blocklist entry. */
@@ -9,9 +10,10 @@ export function useCreatePolicyTitleAction(ctx: SoftwareTitleActionContext): {
   actions: ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[];
 } {
   const { t } = useTranslation('policies');
-  const { openPolicies } = ctx;
+  const { openPolicies, orgId, siteId } = ctx;
+  const siteLimited = useSiteLimited(orgId, siteId);
   const actions = useMemo<ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[]>(
-    () => [
+    () => siteLimited ? [] : [
       {
         id: 'createPolicy',
         label: t('software.softwareInventory.createPolicy'),
@@ -27,7 +29,7 @@ export function useCreatePolicyTitleAction(ctx: SoftwareTitleActionContext): {
         },
       },
     ],
-    [t, openPolicies],
+    [t, openPolicies, siteLimited],
   );
   return { actions };
 }

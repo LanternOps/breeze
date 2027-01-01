@@ -8,7 +8,9 @@ import { db } from '../db';
 import {
   DR_READ_CANDIDATE_CHUNK_SIZE,
   DR_READ_MAX_CANDIDATE_PAGES,
+  DR_READ_MAX_CANDIDATES,
   collectReadableDrRows,
+  scanReadableDrRows,
   drReadSiteCeiling,
   filterReadableDrExecutions,
   filterReadableDrPlans,
@@ -135,6 +137,26 @@ describe('collectReadableDrRows — bounded candidate scan', () => {
 
     expect(loads).toBe(1);
     expect(visible).toHaveLength(2);
+  });
+
+  it.each([
+    ['the last candidate read, at the cap', DR_READ_MAX_CANDIDATE_PAGES + 1, 0, `row-${DR_READ_MAX_CANDIDATES - 1}`],
+    ['nothing, at the end of the table', DR_READ_MAX_CANDIDATE_PAGES - 1, 0, null],
+    ['nothing, when the limit was filled', DR_READ_MAX_CANDIDATE_PAGES + 1, 5, null],
+  ])('says where it stopped: %s', async (_case, pages, visiblePerPage, stoppedAt) => {
+    let loads = 0;
+    const scan = await scanReadableDrRows({
+      limit: 5,
+      load: async () => {
+        const from = (loads++) * DR_READ_CANDIDATE_CHUNK_SIZE;
+        return loads > pages ? [] : Array.from({ length: DR_READ_CANDIDATE_CHUNK_SIZE }, (_, i) => ({
+          id: `row-${from + i}`, createdAt: new Date(1_000_000 - from - i),
+        }));
+      },
+      filter: async (rows) => rows.slice(0, visiblePerPage),
+    });
+    expect(scan.rows).toHaveLength(visiblePerPage);
+    expect(scan.stoppedAt?.id ?? null).toBe(stoppedAt);
   });
 
   it('stops on a short page (end of table)', async () => {

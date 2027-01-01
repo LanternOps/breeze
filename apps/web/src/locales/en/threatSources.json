@@ -1,0 +1,21 @@
+{
+  "lookedAt": "Sources",
+  "breezeScans": "Breeze scans",
+  "stale": "Breeze last read {{source}} on {{when}}. Newer threats can be missing.",
+  "neverRead": "Breeze has not read {{source}} yet. Its threats can be missing.",
+  "disconnected": "{{source}} is disconnected.",
+  "hidden_one": "{{formatted}} older finding is not shown.",
+  "hidden_other": "{{formatted}} older findings are not shown.",
+  "show_one": "Show it.",
+  "show_other": "Show them.",
+  "siteLimited": "Threats without a device are not shown to you, because you see only some sites.",
+  "none": "No open threats",
+  "noneShown": "No open threats to show",
+  "lookedAtList": "Sources: {{sources}}.",
+  "partial": "Breeze gets only part of the threats of {{source}}.",
+  "connectionUnknown": "You cannot see whether {{source}} is connected.",
+  "syncUnknown": "You cannot see whether Breeze has read everything from {{source}}.",
+  "notKnown": "It is not known which sources this list looked at, so threats can be missing.",
+  "onlyBreeze": "No other source is connected.",
+  "openIntegrations": "Open Integrations"
+}

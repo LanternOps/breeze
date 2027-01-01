@@ -1,14 +1,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./RemediationModal', () => ({ default: () => null }));
 
+afterEach(() => { window.location.hash = ''; });
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const makeFinding = (id: string, filePath: string) => ({
@@ -35,6 +40,7 @@ const page = (rows: unknown[]) => ({
 
 describe('FindingsTab access state + stale rows (#9697)', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });
@@ -49,19 +55,19 @@ describe('FindingsTab access state + stale rows (#9697)', () => {
   it('clears the previous rows when a later fetch fails', async () => {
     fetchMock.mockResolvedValueOnce(res(page([makeFinding('f1', '/home/u/stale-row.txt')])));
     render(<FindingsTab />);
-    expect(await screen.findByText('/home/u/stale-row.txt')).toBeInTheDocument();
+    expect((await screen.findAllByText('/home/u/stale-row.txt')).length).toBeGreaterThan(0);
 
     fetchMock.mockResolvedValue(res({ error: 'boom' }, 500));
     fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'high' } });
 
-    expect(await screen.findByText('Failed to fetch findings')).toBeInTheDocument();
+    expect(await screen.findByTestId('sensitive-findings-state-error')).toHaveTextContent('boom');
     expect(screen.queryByText('/home/u/stale-row.txt')).not.toBeInTheDocument();
   });
 
   it('drops the previous rows when a later fetch is a 403', async () => {
     fetchMock.mockResolvedValueOnce(res(page([makeFinding('f1', '/home/u/stale-row.txt')])));
     render(<FindingsTab />);
-    expect(await screen.findByText('/home/u/stale-row.txt')).toBeInTheDocument();
+    expect((await screen.findAllByText('/home/u/stale-row.txt')).length).toBeGreaterThan(0);
 
     fetchMock.mockResolvedValue(res({ error: 'denied' }, 403));
     fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'high' } });
@@ -81,45 +87,51 @@ describe('FindingsTab data-type labels (#9683)', () => {
       ]))
     );
     render(<FindingsTab />);
-    await screen.findByText('/a');
+    await screen.findAllByText('/a');
     const rows = screen.getAllByRole('row');
     expect(rows[1]).toHaveTextContent('PCI');
     expect(rows[2]).toHaveTextContent('Credentials');
   });
 });
 
+const markFalsePositive = (path: string) => {
+  fireEvent.click(screen.getAllByRole('button', { name: `Actions for ${path}` })[0]!);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Mark False Positive' }));
+};
+
 describe('FindingsTab quick actions (#9683)', () => {
   const OPEN = page([makeFinding('f1', '/home/u/quick.txt')]);
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });
 
-  it('Accept toasts success', async () => {
+  it('"Accept Risk" says that the risk was accepted', async () => {
     fetchMock.mockImplementation(async (url: string | URL | Request, init?: RequestInit) =>
       String(url) === '/sensitive-data/remediate' && init?.method === 'POST'
         ? res({ success: true })
         : res(OPEN)
     );
     render(<FindingsTab />);
-    await screen.findByText('/home/u/quick.txt');
-    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await screen.findAllByText('/home/u/quick.txt');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Accept Risk' })[0]!);
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Risk accepted' }))
     );
   });
 
-  it('FP success toasts "Marked as false positive"', async () => {
+  it('"Mark False Positive" in the menu of the row says that it was marked', async () => {
     fetchMock.mockImplementation(async (url: string | URL | Request, init?: RequestInit) =>
       String(url) === '/sensitive-data/remediate' && init?.method === 'POST'
         ? res({ success: true })
         : res(OPEN)
     );
     render(<FindingsTab />);
-    await screen.findByText('/home/u/quick.txt');
-    fireEvent.click(screen.getByRole('button', { name: 'FP' }));
+    await screen.findAllByText('/home/u/quick.txt');
+    markFalsePositive('/home/u/quick.txt');
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
@@ -135,8 +147,8 @@ describe('FindingsTab quick actions (#9683)', () => {
         : res(OPEN)
     );
     render(<FindingsTab />);
-    await screen.findByText('/home/u/quick.txt');
-    fireEvent.click(screen.getByRole('button', { name: 'FP' }));
+    await screen.findAllByText('/home/u/quick.txt');
+    markFalsePositive('/home/u/quick.txt');
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Remediation denied' }))
@@ -149,6 +161,6 @@ describe('FindingsTab device link (F2)', () => {
     fetchMock.mockReset();
     fetchMock.mockResolvedValue(res(page([makeFinding('f1', '/home/u/a.txt')])));
     render(<FindingsTab />);
-    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+    expect((await screen.findAllByRole('link', { name: 'host-1' }))[0]).toHaveAttribute('href', '/devices/dev-1');
   });
 });

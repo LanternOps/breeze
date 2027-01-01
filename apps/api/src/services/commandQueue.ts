@@ -3,6 +3,7 @@ import {
   assertInTransaction,
   db,
   getCurrentDbAccessContext,
+  runAfterDbContextCommit,
   runOutsideDbContext,
   withDbAccessContext,
   withSystemDbAccessContext,
@@ -833,6 +834,11 @@ export async function queueCommand(
      */
     suppressAiCommandAudit?: boolean;
     /**
+     * The caller's transaction decides whether this command exists: write its
+     * audit rows once that has committed, and none when it has not.
+     */
+    auditAfterCommit?: boolean;
+    /**
      * #13202 — SERVER-ONLY. The restart decision (services/restartBitLocker.ts,
      * called by `prepareDeviceCommand`) asks this restart to suspend BitLocker:
      * the key is added to the payload here, after the fence below has checked
@@ -963,6 +969,10 @@ export async function queueCommand(
   // users row is not a human actor, so labelling it 'user' would misreport the
   // dispatch (and, below, write an audit row claiming a user acted).
   const dispatchActor: 'user' | 'system' = safeUserId ? 'user' : 'system';
+  const whenWritten = (audit: () => void): void => {
+    if (options.auditAfterCommit) runAfterDbContextCommit('commandQueue.audit', audit);
+    else audit();
+  };
   if (!AUDITED_COMMANDS.has(type)) {
     recordCommandDispatch(type, dispatchActor);
   }
@@ -983,7 +993,7 @@ export async function queueCommand(
     const aiOrigin = options.aiOrigin;
     const aiCommandId = command.id;
     const aiActorId = safeUserId ?? (userId ?? null);
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -1009,7 +1019,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   if (command && AUDITED_COMMANDS.has(type)) {
@@ -1017,7 +1027,7 @@ export async function queueCommand(
     // Claimed up front, like createAuditLogAsync: the write below is
     // fire-and-forget and may land after the request has returned.
     markRequestAuditWritten();
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -1062,7 +1072,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   return command as QueuedCommand;
@@ -1160,6 +1170,9 @@ export type ObservedCommand = QueuedCommand & {
   neverSent?: true;
 };
 
+/** The first poll delay, which then backs off to `pollIntervalMs`: an agent often answers within milliseconds. */
+const FIRST_POLL_DELAY_MS = 10;
+
 /**
  * Wait for a command to complete with polling.
  *
@@ -1200,6 +1213,7 @@ async function observeCommandResult(
 ): Promise<ObservedCommand> {
   const startTime = Date.now();
   let lastObservedCommand: QueuedCommand | null = null;
+  let delayMs = FIRST_POLL_DELAY_MS;
 
   while (Date.now() - startTime < timeoutMs) {
     const [command] = await db
@@ -1225,7 +1239,8 @@ async function observeCommandResult(
     if (command.status === 'pending') await whilePending?.();
 
     // Wait before next poll
-    await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
+    await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, pollIntervalMs)));
+    delayMs *= 1.5;
   }
 
   // Timeout - update command status. device_commands is system-scoped and this
@@ -1327,6 +1342,8 @@ export async function queueCommandForExecution(
      * the result carries `deliver` for the caller to run after commit.
      */
     deferDelivery?: boolean;
+    /** See `DispatchDeviceCommandInput`. */
+    deliverWithinMs?: number;
     /** #5137 — see `DispatchDeviceCommandInput`. */
     requesterSession?: boolean;
     requesterScope?: 'partner';
@@ -1345,6 +1362,7 @@ export async function queueCommandForExecution(
     ...(options.expectedOrgId !== undefined ? { expectedOrgId: options.expectedOrgId } : {}),
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
+    ...(options.deliverWithinMs !== undefined ? { deliverWithinMs: options.deliverWithinMs } : {}),
     ...(options.requesterSession !== undefined ? { requesterSession: options.requesterSession } : {}),
     ...(options.requesterScope !== undefined ? { requesterScope: options.requesterScope } : {}),
   });
@@ -2007,6 +2025,8 @@ async function claimAndPushCommand(
   deviceId: string,
   type: CommandType | string,
   payload: CommandPayload,
+  /** The end of the caller's wait for the answer. */
+  waitEndsAt: () => Date,
 ): Promise<CommandResult | 'behind_older' | null> {
   const claimed = await claimPendingCommandForDelivery(command.id);
   if (claimed.status === 'held' && claimed.reason === 'behind_older_command') return 'behind_older';
@@ -2090,7 +2110,15 @@ async function claimAndPushCommand(
       }
     }
     if (disposition === 'not_delivered') {
-      await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
+      // An interactive command that goes on waiting (`expired`, below) gets the
+      // end of the wait as its delivery deadline (#15350): the wait closes the
+      // row, but not when this process stops during it, and the next heartbeat
+      // would then run what the user was told had failed.
+      if (INTERACTIVE_COMMAND_TYPES.has(type) && lastStatus === 'expired') {
+        await releaseClaimedCommandDelivery(command.id, claimed.executedAt, undefined, waitEndsAt());
+      } else {
+        await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
+      }
       console.warn('[commandQueue] dispatch did not deliver; claim released', {
         commandId: command.id,
         deviceId,
@@ -2188,9 +2216,11 @@ async function dispatchPreparedCommand(
     // command waits for the heartbeat, or until the older one has ended, and its
     // answer is polled for like any other.
     let whilePending: (() => Promise<void>) | undefined;
+    let waitStartedAt: number | undefined;
+    const waitEndsAt = () => new Date((waitStartedAt ?? Date.now()) + timeoutMs);
     if (device.agentId && dispatchViaWs) {
       const ordered = { id: command.id, type, agentId: device.agentId };
-      const push = () => claimAndPushCommand(command, deviceId, type, payload);
+      const push = () => claimAndPushCommand(command, deviceId, type, payload, waitEndsAt);
       const pushAnswer = await mustWaitBehindOlder(ordered) ? 'behind_older' : await push();
       if (pushAnswer === 'behind_older') whilePending = onceOlderHasEnded(ordered, timeoutMs, push);
       else if (pushAnswer) return pushAnswer;
@@ -2200,6 +2230,7 @@ async function dispatchPreparedCommand(
     await auditWritten;
 
     // Poll for result
+    waitStartedAt = Date.now();
     const result = await waitForCommandResult(command.id, timeoutMs, undefined, whilePending);
 
     if (result.status === 'cancelled') {

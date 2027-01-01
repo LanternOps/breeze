@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { AlertOctagon, AlertTriangle } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +13,16 @@ export interface ConfirmDialogProps {
   /** Label of the dismiss button. Defaults to Cancel. */
   cancelLabel?: string;
   variant?: 'destructive' | 'warning';
+  /**
+   * The answer is being sent. The question stays open until that has ended,
+   * for Cancel, Escape and a click beside it alike; `onClose` is not called.
+   */
   isLoading?: boolean;
+  /**
+   * For a question that is `isLoading` while it only reads something it shows:
+   * nothing is being sent, so it may be closed meanwhile. Confirm still waits.
+   */
+  closeWhileLoading?: boolean;
   /**
    * Blocks Confirm on a call-site precondition that is not "a request is in
    * flight" — e.g. BulkPurgeDialog's type-the-device-count gate. Kept separate
@@ -31,9 +40,23 @@ export interface ConfirmDialogProps {
    * which repeats the usage counts) rather than just click Confirm.
    */
   dialogTestId?: string;
+  /**
+   * For a question with a long list: its text scrolls inside the dialog, so the
+   * buttons stay on a short screen. Not for content that opens over the dialog
+   * (a menu, a combobox): the scrolling part would cut it off.
+   */
+  scrollBody?: boolean;
+  /**
+   * Opens with the focus on the dismiss button. For a dialog whose `children`
+   * hold an action of their own: the focus would start there, and a second
+   * Enter would run it.
+   */
+  startOnCancel?: boolean;
   /** Optional extra content (e.g. a note field) rendered under the message. */
   children?: ReactNode;
 }
+
+const stayOpen = () => {};
 
 export function ConfirmDialog({
   open,
@@ -45,9 +68,12 @@ export function ConfirmDialog({
   cancelLabel,
   variant = 'destructive',
   isLoading = false,
+  closeWhileLoading = false,
   confirmDisabled = false,
   confirmTestId,
   dialogTestId,
+  scrollBody = false,
+  startOnCancel = false,
   children,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('common');
@@ -71,6 +97,10 @@ export function ConfirmDialog({
   // Confirm enabled again. A passive effect runs a task later when the render
   // came from a network response, and a press in that gap hit a held latch and
   // did nothing, while the button looked enabled.
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // After the effect of `Dialog`, which notes where the focus was; Dialog leaves a focus that is inside alone.
+  useEffect(() => { if (open && startOnCancel) cancelRef.current?.focus(); }, [open, startOnCancel]);
+
   const confirmLatchRef = useRef(false);
   useLayoutEffect(() => {
     if (!open || !isLoading) confirmLatchRef.current = false;
@@ -117,9 +147,17 @@ export function ConfirmDialog({
     }
   }, [onConfirm, isLoading, title]);
 
+  // One answer for every way of closing: the window must not go while the page cannot say yet what came of it.
+  const held = isLoading && !closeWhileLoading;
+
   return (
-    <Dialog open={open} onClose={onClose} title={title} maxWidth="md" className="p-6">
-      <div className="flex gap-4" data-testid={dialogTestId}>
+    <Dialog open={open} onClose={held ? stayOpen : onClose} title={title} maxWidth="md" className={scrollBody ? 'flex max-h-full flex-col p-6' : 'p-6'}>
+      <div
+        className={scrollBody ? 'flex min-h-0 gap-4 overflow-y-auto' : 'flex gap-4'}
+        data-testid={dialogTestId}
+        // Reached by Tab, so the keyboard scrolls it too.
+        {...(scrollBody ? { tabIndex: 0, role: 'group', 'aria-label': title } : {})}
+      >
         <div
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
             variant === 'destructive' ? 'bg-destructive/10' : 'bg-warning/10'
@@ -132,17 +170,20 @@ export function ConfirmDialog({
             aria-hidden="true"
           />
         </div>
-        <div className="flex-1">
+        {/* Else a long name, or an address without a space, would push the text past the window's edge. */}
+        <div className="min-w-0 flex-1 break-words">
           <h3 className="text-base font-semibold text-foreground">{title}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">{message}</p>
+          {/* Not a <p>: call sites pass lists and paragraphs, which a <p> may not hold. */}
+          <div className="mt-1 text-sm text-muted-foreground">{message}</div>
           {children != null && <div className="mt-4">{children}</div>}
         </div>
       </div>
-      <div className="mt-6 flex justify-end gap-3">
+      <div className={`mt-6 flex justify-end gap-3${scrollBody ? ' shrink-0' : ''}`}>
         <button
+          ref={cancelRef}
           type="button"
-          onClick={isLoading ? undefined : onClose}
-          aria-disabled={isLoading}
+          onClick={held ? undefined : onClose}
+          aria-disabled={held}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
         >
           {cancelLabel ?? t('actions.cancel')}

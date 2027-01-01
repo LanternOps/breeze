@@ -7,10 +7,15 @@
  *    → a not-ready vendor creates NO deployment.
  * Removing one vendor while another stays enabled is covered by the
  * generator's approval_generation bump (the existing generation gate).
+ *
+ * #15438 — an uninstall of another policy leaves a title alone on the devices
+ * where such a generated policy installs it.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { recordPolicyAuditMock, resolveLinkMock, applicabilityMock } = vi.hoisted(() => ({
+const { recordPolicyAuditMock, resolveLinkMock, applicabilityMock, linksMock, inventoryMock } = vi.hoisted(() => ({
+  linksMock: vi.fn(async (_ids: readonly string[]) => new Map<string, string | null>()),
+  inventoryMock: vi.fn(),
   recordPolicyAuditMock: vi.fn(async (..._args: any[]) => {}),
   resolveLinkMock: vi.fn(),
   applicabilityMock: vi.fn(),
@@ -28,12 +33,7 @@ vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/bullmqUtils', () => ({ isReusableState: vi.fn(() => false) }));
 vi.mock('../services/softwarePolicyService', async (orig) => {
   const actual = await orig<typeof import('../services/softwarePolicyService')>();
-  return {
-    evaluateSoftwarePolicyArming: actual.evaluateSoftwarePolicyArming,
-    SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS: actual.SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
-    normalizeSoftwarePolicyRules: actual.normalizeSoftwarePolicyRules,
-    recordSoftwarePolicyAudit: recordPolicyAuditMock,
-  };
+  return { ...actual, getSoftwareInventoryByDeviceIds: inventoryMock, recordSoftwarePolicyAudit: recordPolicyAuditMock };
 });
 const { resolveTargetMock, createPolicyDeploymentMock } = vi.hoisted(() => ({
   resolveTargetMock: vi.fn(),
@@ -42,12 +42,16 @@ const { resolveTargetMock, createPolicyDeploymentMock } = vi.hoisted(() => ({
 vi.mock('../services/softwarePolicyInstallRemediation', () => ({
   resolvePolicyInstallTarget: resolveTargetMock,
   hasUnfinishedPolicyOwnedInstall: vi.fn(async () => false),
+  hasPolicyOwnedInstallSince: vi.fn(async () => false),
   createPolicyOwnedInstallDeployment: createPolicyDeploymentMock,
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveSecurityAgentsLinkForDevice: resolveLinkMock,
+  resolveSecurityAgentsLinksForDevices: linksMock,
+  resolveSoftwarePolicyForDevice: vi.fn(async () => 'pol-denial'),
 }));
 vi.mock('../services/securityAgents/managedRuleApplicability', () => ({
+  loadManagedRulePlatforms: async () => ({ readiness: () => ({ ok: true }) }),
   loadManagedRuleApplicability: applicabilityMock,
 }));
 
@@ -56,9 +60,11 @@ vi.mock('../db', () => ({
   db: { select: selectMock, update: updateMock, insert: vi.fn() },
   runOutsideDbContext: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  getCurrentDbAccessContext: () => undefined,
 }));
 
-import { processRemediateDeviceInstall } from './softwareRemediationWorker';
+import { queueCommand } from '../services/commandQueue';
+import { processRemediateDevice, processRemediateDeviceInstall } from './softwareRemediationWorker';
 
 const POLICY_ID = 'pol-managed';
 const DEVICE_ID = 'dev-1';
@@ -94,6 +100,7 @@ const COMPLIANCE = {
   deviceId: DEVICE_ID,
   violations: [{ type: 'missing', rule: { name: 'Huntress Agent*', catalogId: CATALOG }, severity: 'high' }],
   installRemediationStatus: 'pending',
+  lastChecked: new Date('2026-01-01T00:00:00.000Z'),
 };
 
 /** policy → device → compliance → organizations (partner-owned ownership check). */
@@ -195,5 +202,89 @@ describe('processRemediateDeviceInstall — managed (security agents) policy', (
     expect(resolveLinkMock).not.toHaveBeenCalled();
     expect(applicabilityMock).not.toHaveBeenCalled();
     expect(result.deploymentsCreated).toBe(1);
+  });
+});
+
+describe('processRemediateDevice — a wildcard denial over a managed title (#15438)', () => {
+  const AGENT = { name: 'Huntress Agent 7', version: '7.0', vendor: 'Huntress', catalogId: null };
+  const TOOLBAR = { name: 'Huntress Toolbar', version: '1.0', vendor: null, catalogId: null };
+  const RULE = { name: 'Huntress*', autoRemove: true };
+  const DENIAL = {
+    id: 'pol-denial', orgId: ORG_ID, partnerId: null, name: 'Denials', isActive: true, mode: 'blocklist', enforceMode: true,
+    remediationOptions: null, rules: { software: [RULE] },
+  };
+  const removed = () => vi.mocked(queueCommand).mock.calls.map((call) => (call[2] as { name: string }).name);
+  const lastStatus = () => setSpy.mock.calls.at(-1)![0];
+  const NOTE = { softwareName: AGENT.name, message: expect.stringMatching(/Breeze manages it/) };
+
+  /** policy → device → compliance → the managed policies → the device's system → the uninstalls in flight; an update returns the order that it uses up. */
+  function prime(titles: Array<typeof AGENT | typeof TOOLBAR>, order: unknown[] = [], policy: Record<string, unknown> = {}) {
+    const violations = titles.map((software) => ({ type: 'unauthorized', software, rule: { ...RULE, list: 'software' }, detectedAt: new Date(Date.now() - 3_600_000).toISOString() }));
+    const results = [
+      [{ ...DENIAL, ...policy }], [{ orgId: ORG_ID, isEphemeral: false }],
+      [{ id: 'cs-2', policyId: DENIAL.id, deviceId: DEVICE_ID, violations, lastRemediationAttempt: null, remediationStatus: 'pending' }],
+      [{ managedByLinkId: LINK_ID, rules: MANAGED_POLICY.rules }], [{ id: DEVICE_ID, osType: 'windows' }], [],
+    ];
+    let call = 0;
+    selectMock.mockImplementation(() => chain(results[Math.min(call++, results.length - 1)]));
+    setSpy = vi.fn(() => chain(order));
+    updateMock.mockImplementation(() => ({ set: setSpy }));
+    inventoryMock.mockResolvedValue(new Map([[DEVICE_ID, titles]]));
+  }
+  const automatic = () => processRemediateDevice({ type: 'remediate-device', policyId: DENIAL.id, deviceId: DEVICE_ID, trigger: 'auto' });
+  const ordered = () => processRemediateDevice({ type: 'remediate-device', policyId: DENIAL.id, deviceId: DEVICE_ID, trigger: 'manual', manualRequestId: 'req-1' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    linksMock.mockResolvedValue(new Map([[DEVICE_ID, LINK_ID]]));
+  });
+
+  it('the automatic uninstall leaves the managed title alone, and says so', async () => {
+    prime([AGENT, TOOLBAR]);
+    expect(await automatic()).toMatchObject({ commandsQueued: 1 });
+    expect(removed()).toEqual([TOOLBAR.name]);
+    expect(lastStatus()).toMatchObject({ remediationStatus: 'pending', remediationErrors: [NOTE] });
+  });
+
+  it('with only managed titles it queues nothing and counts no attempt', async () => {
+    prime([AGENT]);
+    expect(await automatic()).toMatchObject({ commandsQueued: 0, errors: 0 });
+    expect(removed()).toEqual([]);
+    expect(lastStatus()).toEqual({ remediationStatus: 'none', remediationErrors: [NOTE], uninstallRemediationAttempts: 0 });
+  });
+
+  it('says so also while the other titles still wait', async () => {
+    prime([AGENT, TOOLBAR], [], { remediationOptions: { gracePeriod: 48 } });
+    await automatic();
+    expect(removed()).toEqual([]);
+    expect(lastStatus()).toEqual({ remediationStatus: 'none', remediationErrors: [NOTE] });
+  });
+
+  it('only on the devices where the managed policy installs it', async () => {
+    linksMock.mockResolvedValue(new Map([[DEVICE_ID, 'another-link']]));
+    prime([AGENT, TOOLBAR]);
+    await automatic();
+    expect(removed()).toEqual([AGENT.name, TOOLBAR.name]);
+  });
+
+  it('Remediate leaves it alone, and the audit entry counts it', async () => {
+    prime([AGENT, TOOLBAR], [{ requestedByUserId: 'user-1', titles: [AGENT, TOOLBAR], createdAt: new Date() }]);
+    await ordered();
+    expect(removed()).toEqual([TOOLBAR.name]);
+    expect(lastStatus().remediationErrors).toEqual([NOTE]);
+    expect(lastAudit().details.titlesStaying).toMatchObject({ managed: 1, notAFinding: 0, names: [AGENT.name] });
+  });
+
+  it('an order from before orders named their titles leaves it alone too', async () => {
+    prime([AGENT, TOOLBAR], [{ requestedByUserId: 'user-1', titles: null, createdAt: new Date() }]);
+    await ordered();
+    expect(removed()).toEqual([TOOLBAR.name]);
+    expect(lastStatus().remediationErrors).toEqual([NOTE]);
+  });
+
+  it('the finding stays: no write touches the violations', async () => {
+    prime([AGENT]);
+    await automatic();
+    for (const [values] of setSpy.mock.calls) expect(values).not.toHaveProperty('violations');
   });
 });

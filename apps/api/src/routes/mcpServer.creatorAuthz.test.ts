@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, vi, beforeAll, beforeEach } from 'vitest';
 import { z as zod } from 'zod';
 import { validateApiKeyScopeDelegation } from '../services/apiKeyScopes';
 import type { ApiKeyAuthorizationResult } from '../services/apiKeyAuthorization';
@@ -19,6 +19,8 @@ import type { ApiKeyAuthorizationResult } from '../services/apiKeyAuthorization'
 // ai:execute strength even after that creator was demoted to read-only.
 
 const mocks = vi.hoisted(() => ({
+  /** What the test's API key carries: its scopes and, for a service key, its principal. */
+  key: { scopes: [] } as { scopes: string[]; principalType?: string; principalId?: string | null },
   getActiveOrgTenant: vi.fn(async (_orgId: string): Promise<{ orgId: string; partnerId: string } | null> => ({
     orgId: 'org-1',
     partnerId: 'partner-1',
@@ -133,36 +135,40 @@ vi.mock('../services/mcpToolExecutionLedger', () => ({
   completeMcpToolExecutionLedger: async () => undefined,
 }));
 
-function mockApiKey(scopes: string[], principal?: { principalType: string; principalId: string | null }) {
-  vi.doMock('../middleware/apiKeyAuth', () => ({
-    apiKeyAuthMiddleware: async (c: any, next: any) => {
-      c.set('apiKey', {
-        id: 'key-1',
-        orgId: 'org-1',
-        partnerId: null,
-        name: 'test',
-        keyPrefix: 'brz_test',
-        mcpDomains: null,
-        scopes,
-        rateLimit: 1000,
-        createdBy: 'creator-user',
-        ...(principal ?? {}),
-      });
-      c.set('apiKeyOrgId', 'org-1');
-      await next();
-    },
-    requireApiKeyScope: () => async (_c: any, next: any) => next(),
-  }));
-}
+vi.mock('../middleware/apiKeyAuth', () => ({
+  apiKeyAuthMiddleware: async (c: any, next: any) => {
+    c.set('apiKey', {
+      id: 'key-1',
+      orgId: 'org-1',
+      partnerId: null,
+      name: 'test',
+      keyPrefix: 'brz_test',
+      mcpDomains: null,
+      rateLimit: 1000,
+      createdBy: 'creator-user',
+      ...mocks.key,
+    });
+    c.set('apiKeyOrgId', 'org-1');
+    await next();
+  },
+  requireApiKeyScope: () => async (_c: any, next: any) => next(),
+}));
+
+// The import transforms and evaluates everything the route reaches, which takes
+// longer than one test may on a busy machine. So it happens once, here.
+let mcpServerRoutes: typeof import('./mcpServer')['mcpServerRoutes'];
+beforeAll(async () => {
+  delete process.env.IS_HOSTED;
+  ({ mcpServerRoutes } = await import('./mcpServer'));
+}, 120_000);
 
 async function callTool(
   scopes: string[],
   toolName: string,
   principal?: { principalType: string; principalId: string | null },
 ) {
-  mockApiKey(scopes, principal);
-  const mod = await import('./mcpServer');
-  return mod.mcpServerRoutes.request('/message', {
+  mocks.key = { scopes, ...principal };
+  return mcpServerRoutes.request('/message', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'X-API-Key': 'brz_test' },
     body: JSON.stringify({
@@ -176,17 +182,12 @@ async function callTool(
 
 describe('MCP org-scoped key: live scope re-clamp on top of #2510 null-deny (SR2-15)', () => {
   beforeEach(() => {
-    vi.resetModules();
     mocks.getActiveOrgTenant.mockClear();
     mocks.getUserPermissions.mockClear();
     mocks.checkToolPermission.mockClear();
     mocks.executeTool.mockClear();
     mocks.authorizeServicePrincipalKey.mockClear();
     delete process.env.IS_HOSTED;
-  });
-
-  afterEach(() => {
-    vi.doUnmock('../middleware/apiKeyAuth');
   });
 
   it('SR2-15: a permission-reduced creator cannot use a scope above their current permissions', async () => {
@@ -300,17 +301,12 @@ describe('MCP org-scoped key: live scope re-clamp on top of #2510 null-deny (SR2
 // -> tool dispatch), not just unit-tested in isolation.
 describe('MCP org-scoped key: service-principal branch (SR2-15 Task 5)', () => {
   beforeEach(() => {
-    vi.resetModules();
     mocks.getActiveOrgTenant.mockClear();
     mocks.getUserPermissions.mockClear();
     mocks.checkToolPermission.mockClear();
     mocks.executeTool.mockClear();
     mocks.authorizeServicePrincipalKey.mockClear();
     delete process.env.IS_HOSTED;
-  });
-
-  afterEach(() => {
-    vi.doUnmock('../middleware/apiKeyAuth');
   });
 
   it('dispatches a service-principal key via authorizeServicePrincipalKey, never the human resolver', async () => {

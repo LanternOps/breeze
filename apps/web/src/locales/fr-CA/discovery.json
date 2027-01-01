@@ -55,70 +55,14 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Approuver sélectionné ({{count}})",
-      "approving": "Approuvant...",
-      "clearAll": "Tout effacer",
-      "clearSelection": "Effacer la sélection",
-      "deselectAllVisible": "Désélectionner tout visible",
-      "dismissSelected": "Ignorer les éléments sélectionnés ({{count}})",
-      "dismissing": "Rejetons...",
-      "selectAllVisible": "Sélectionner tout visible",
-      "selectAllVisibleAssets": "Sélectionner tous les actifs visibles",
-      "selectAsset": "Sélectionner l’actif {{asset}}",
       "viewDetails": "Voir les détails"
-    },
-    "columns": {
-      "approval": "Approbation",
-      "host": "Animateur",
-      "lastSeen": "Dernière apparition"
-    },
-    "description": "Examinez les actifs détectés dans votre environnement.",
-    "search": "Rechercher un nom, une adresse IP ou MAC",
-    "empty": "Aucun bien découvert pour l’instant.",
-    "emptyFiltered": "Aucun élément ne correspond aux filtres actuels.",
-    "errors": {
-      "approve": "Impossible d’approuver l’actif",
-      "bulkApprove": "Impossible d’approuver certains actifs",
-      "bulkApproveUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été approuvés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
-      "bulkDismiss": "Impossible de licencier certains actifs",
-      "bulkDismissUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été ignorés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
-      "dismiss": "Impossible de licencier l’actif",
-      "fetch": "Impossible de récupérer les actifs découverts",
-      "generic": "Une erreur s’est produite"
-    },
-    "filters": {
-      "profile": "Profil",
-      "subnet": "Sous-réseau",
-      "noAddress": "Sans adresse",
-      "otherSubnets": "Autres sous-réseaux"
-    },
-    "loading": "Chargement des ressources découvertes...",
-    "monitored": "Surveillé",
-    "neverSeen": "Aucune détection enregistrée",
-    "tooManySelected": "Vous pouvez modifier au maximum {{limit}} actifs à la fois. {{count}} sont sélectionnés.",
-    "toasts": {
-      "approved": "{{count}} actifs approuvés",
-      "approved_one": "{{count}} actif approuvé",
-      "approved_other": "{{count}} actifs approuvés",
-      "approvedSome": "{{changed}} actifs approuvés sur {{total}}. Les autres n’ont pas été modifiés.",
-      "approvedUncounted": "Les actifs sélectionnés ont été approuvés",
-      "dismissed": "{{count}} actifs ignorés",
-      "dismissed_one": "{{count}} actif ignoré",
-      "dismissed_other": "{{count}} actifs ignorés",
-      "dismissedSome": "{{changed}} actifs ignorés sur {{total}}. Les autres n’ont pas été modifiés.",
-      "dismissedUncounted": "Les actifs sélectionnés ont été ignorés"
-    },
-    "title": "Actifs découverts",
-    "tryAgain": "Réessayer",
-    "agentInstalled": "Agent"
+    }
   },
   "discoveryJobList": {
     "actions": {
       "assets": "Actifs",
       "cancelJob": "Annuler la tâche",
       "cancelScanOf": "Annuler l’analyse de {{name}}",
-      "clearAll": "Tout effacer",
-      "clearFilter": "Effacer le filtre",
       "viewDiscoveredAssets": "Voir les actifs découverts"
     },
     "columns": {
@@ -138,20 +82,20 @@
       "keep": "Poursuivre l’analyse"
     },
     "description": "Suivez les analyses en cours et planifiées.",
+    "object": "tâches de découverte",
+    "search": "Rechercher par nom de profil",
     "empty": "Pas encore de travail de découverte.",
     "emptyForProfile": "Pas encore d’tâche pour ce profil.",
-    "emptyFiltered": "Aucune tâche ne correspond aux filtres actuels.",
     "subnetUnknown": "Les profils n’ont pas pu être chargés : les tâches de ce sous-réseau ne sont donc pas connues.",
+    "filterNotHere": "Les tâches de découverte ne peuvent pas être filtrées par ceci",
     "errors": {
       "cancelNamed": "L’analyse de « {{name}} » n’a pas pu être annulée",
       "fetch": "Impossible de récupérer les tâches de découverte",
       "generic": "Une erreur s’est produite"
     },
-    "filteredByProfile": "Filtré par profil :",
     "filters": {
       "subnet": "Sous-réseau"
     },
-    "loading": "Chargement des missions de découverte...",
     "toasts": {
       "cancelled": "Analyse de « {{name}} » annulée"
     },
@@ -164,7 +108,6 @@
       "pending": "En attente"
     },
     "title": "Tâches de découverte",
-    "tryAgain": "Réessayer",
     "unknownProfile": "Profil inconnu",
     "profileNameUnavailable": "Nom du profil indisponible"
   },
@@ -409,7 +352,6 @@
       "runProfile": "Exécuter {{name}}",
       "running": "En cours…",
       "runningProfile": "Exécution de {{name}} en cours",
-      "showAll": "Afficher tous les profils",
       "viewJobs": "Afficher les tâches"
     },
     "columns": {
@@ -423,12 +365,13 @@
     "configuredCount_other": "{{count}} profils configurés",
     "empty": "Aucun profil de découverte pour l’instant. Créez votre premier profil pour commencer à scanner.",
     "emptySite": "Ce site n’a aucun profil de découverte. Retirez le filtre de site pour voir les profils des autres sites.",
+    "filterNotHere": "Les profils de découverte ne peuvent pas être filtrés par ceci",
     "lastRun": "Dernière exécution : {{time}}",
-    "loading": "Chargement des profils de découverte...",
     "nextRun": "À suivre : {{time}}",
     "notRunYet": "Pas encore exécuté",
-    "onlyProfile": "Seul le profil {{name}} est affiché.",
+    "object": "profils de découverte",
     "profileNotListed": "Le profil ouvert ne figure pas dans cette liste. Il a peut-être été supprimé ou appartient à un autre site.",
+    "search": "Rechercher par nom ou sous-réseau",
     "scheduleHint": "Les planifications s’exécutent automatiquement ou à la demande",
     "status": {
       "active": "Actif",
@@ -436,8 +379,7 @@
       "draft": "Brouillon",
       "error": "Erreur"
     },
-    "title": "Profils de découverte",
-    "tryAgain": "Réessayer"
+    "title": "Profils de découverte"
   },
   "networkBaselinesPanel": {
     "actions": {
@@ -483,6 +425,7 @@
       "update": "Impossible de mettre à jour la base"
     },
     "everyHoursShort": "Chaque {{count}}h",
+    "filterNotHere": "Les bases réseau ne peuvent pas être filtrées par ceci",
     "fields": {
       "alertSettings": "Paramètres d’alerte",
       "enableScheduledScans": "Activez les scans programmés",
@@ -496,7 +439,6 @@
       "editTitle": "Modifier la base",
       "immutableHint": "Le site et le sous-réseau sont immuables après la création."
     },
-    "loading": "Chargement des bases réseau...",
     "messages": {
       "created": "Référence établie.",
       "deleted": "Ligne de base supprimée {{subnet}}.",
@@ -505,14 +447,21 @@
       "updated": "Paramètres de base mis à jour."
     },
     "next": "À suivre : {{time}}",
+    "object": "bases réseau",
     "shownOf": "{{shown}} bases affichées sur {{total}}",
     "shownMore": "{{shown}} bases affichées, il y en a d’autres",
+    "sortNeedsAll": "Chargez toutes les bases pour les trier.",
+    "listIsCut": "Cette liste n’est pas complète. La recherche ne porte que sur les bases déjà chargées.",
+    "noLoadedMatch": "Aucune des bases chargées ne correspond",
+    "pagerCountsLoaded": "Les numéros de page et les totaux ne comptent que les bases chargées.",
     "options": {
       "selectSite": "Site sélectionné"
     },
     "paused": "En pause",
     "scheduleBlocked": "Analyse récurrente en pause : nouvelle approbation requise",
+    "search": "Rechercher par sous-réseau ou site",
     "permissionManage": "Le serveur a refusé la dernière modification : la création, la modification, l’exécution et la suppression des bases sont donc désactivées ici. Votre rôle ne permet peut-être pas de modifier les appareils.",
+    "switchedOff": "Désactivé : le serveur a refusé la dernière modification",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -588,17 +537,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Acquitter",
-      "allBaselines": "Afficher toutes les modifications",
-      "acknowledgeSelected": "Mention de la sélection",
       "acknowledging": "En acquiesçant...",
       "details": "Détails",
       "goToProfiles": "Aller dans Profils",
       "link": "Lier",
-      "resetFilters": "Réinitialisation des filtres",
       "clearFilters": "Effacer les filtres",
       "loadMore": "Charger plus",
       "loadingMore": "Chargement de la suite...",
       "showAcknowledged": "Afficher aussi les événements reconnus"
+    },
+    "acknowledgeQuestion": {
+      "title": "Acquitter les événements cochés ({{count}})",
+      "message": "Ils sont marqués comme acquittés et quittent la liste des événements non acquittés. Cette action ne peut pas être annulée ici.",
+      "note": "Note pour tous (facultatif)"
     },
     "columns": {
       "detected": "Détecté",
@@ -606,6 +557,8 @@
       "linkedDevice": "Dispositif lié"
     },
     "description": "Examiner et trier les événements de changement de réseau à travers les profils de découverte.",
+    "object": "changements du réseau",
+    "filterNotHere": "Les changements du réseau ne peuvent pas être filtrés par ceci",
     "empty": {
       "alertingDisabled": "Les analyses de découverte n’enregistreront pas les modifications tant que l’alerte n’est pas activée sur un profil de découverte.",
       "enableAlerting": "Activer l’alerte",
@@ -622,19 +575,20 @@
       "acknowledgeSelected": "Impossible d’accuser réception des événements sélectionnés",
       "linkDevice": "Impossible de lier l’appareil",
       "loadChanges": "Impossible de charger les changements réseau",
-      "loadDevices": "Impossible de charger les appareils",
-      "loadMetadata": "Impossible de charger les métadonnées réseau",
       "loadProfileFilters": "Impossible de charger les filtres de profil",
       "loadMore": "Les événements suivants n’ont pas pu être chargés"
     },
     "eventsLoaded": "{{count}} événements chargés",
+    "pagerCountsLoaded": "Les numéros de page et les totaux ne comptent que les événements chargés.",
     "fields": {
-      "acknowledged": "Acquitté",
+      "baseline": "Base",
       "eventType": "Type d’événement",
       "profile": "Profil",
-      "since": "Puisque"
+      "since": "Depuis"
     },
-    "loading": "Changements de chargement du réseau...",
+    "sinceTime": "Depuis le {{time}}",
+    "oneBaseline": "Changements d’une seule base",
+    "beingRead": "Les événements de ce filtre sont en cours de chargement",
     "messages": {
       "acknowledgedCount": "Événement(s) {{count}} reconnu(s).",
       "deviceLinked": "Appareil lié.",
@@ -642,19 +596,11 @@
     },
     "noMac": "Pas de MAC",
     "notLinked": "Non lié",
-    "onlyBaseline": "Seules les modifications de la base {{subnet}} sont affichées.",
-    "onlyOneBaseline": "Seules les modifications d’une base sont affichées.",
     "options": {
-      "allProfiles": "Tous les profils",
-      "allSites": "Tous les sites",
-      "allTypes": "Tous types"
+      "allSites": "Tous les sites"
     },
     "permissionAcknowledge": "Le serveur a refusé la dernière confirmation : la confirmation est donc désactivée ici. Votre rôle ne permet peut-être pas de confirmer les alertes.",
     "permissionLink": "Le serveur a refusé d’associer l’appareil : l’association est donc désactivée ici. Votre rôle ne permet peut-être pas de modifier les appareils.",
-    "placeholders": {
-      "bulkNotes": "Notes optionnelles de reconnaissance, en bloc"
-    },
-    "selectedUnacknowledged": "{{count}} événement(s) non accusé de réception sélectionné",
     "status": {
       "acknowledged": "Acquitté",
       "unacknowledged": "Non reconnu"

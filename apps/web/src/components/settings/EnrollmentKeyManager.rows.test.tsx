@@ -46,7 +46,7 @@ const params = (url: string) => new URL(url, 'http://x').searchParams;
 
 let rows: ReturnType<typeof row>[];
 let limit: number;
-let defaultsOf: Record<string, { deviceCount: number; ttlMinutes: number } | undefined>;
+let defaultsOf: Record<string, { deviceCount: number; ttlMinutes: number; maxTtlMinutes?: number } | undefined>;
 let sites: object[];
 const lists = () => fetchMock.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/enrollment-keys?'));
 
@@ -93,7 +93,7 @@ const noClipboard = () => vi.stubGlobal('navigator', { ...navigator, clipboard: 
 describe('EnrollmentKeyManager — the site of a key', () => {
   it('leads to the site', async () => {
     await openPage();
-    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/s-1');
+    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/s-1');
   });
 
   it('is plain text for someone who may not open sites', async () => {
@@ -200,14 +200,14 @@ describe('EnrollmentKeyManager — create', () => {
 
   it('shows the defaults of the organization of the form', async () => {
     store.state.currentOrgId = A;
-    store.state.enrollmentDefaults = { deviceCount: 10, ttlMinutes: 60 };
-    defaultsOf[B] = { deviceCount: 7, ttlMinutes: 1440 };
+    store.state.enrollmentDefaults = { deviceCount: 10, ttlMinutes: 60, maxTtlMinutes: 525600 };
+    defaultsOf[B] = { deviceCount: 7, ttlMinutes: 1440, maxTtlMinutes: 525600 };
     await openCreate();
     expect(screen.getByPlaceholderText('10 (org default)')).toBeInTheDocument();
     chooseOrg(B);
     expect(screen.queryByPlaceholderText('10 (org default)')).toBeNull();
     expect(await screen.findByPlaceholderText('7 (org default)')).toBeInTheDocument();
-    expect(screen.getByText('Leave blank for 1 day (org default).')).toBeInTheDocument();
+    expect(screen.getByText('Leave blank for 1 day (org default). At most 365 days from now.')).toBeInTheDocument();
   });
 
   it('names no number as the default of an organization when it was not read', async () => {
@@ -221,7 +221,7 @@ describe('EnrollmentKeyManager — create', () => {
 
   it.each([
     ['partner', `/organizations/${B}#sites`],
-    ['organization', '/settings/sites'],
+    ['organization', '/sites'],
   ])('"Create a site" opens the sites of that organization (%s)', async (scope, href) => {
     session.scope = scope;
     sites = [];

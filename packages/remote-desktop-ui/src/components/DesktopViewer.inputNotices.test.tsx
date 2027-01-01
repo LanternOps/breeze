@@ -101,6 +101,18 @@ async function gated(over: Partial<RemoteDesktopHost> = {}) {
 const OVERFLOW = { type: 'notice', code: 'INPUT_OVERFLOW', message: 'E_SERVER too fast' };
 
 describe('the server refused some input (WebSocket)', () => {
+  it('says that a late click was skipped, but not over a line about lost input (#15126)', async () => {
+    const late = { type: 'notice', code: 'INPUT_CLICK_LATE', message: 'E_SERVER late' };
+    const s = await webSocket();
+    await s.message(late);
+    expect(line()).toBe(en.clickTooLate);
+    expect(document.body.textContent).not.toContain('E_SERVER');
+    expect(s.socket.close).not.toHaveBeenCalled();
+    await s.message(OVERFLOW);
+    await s.message(late);
+    expect(line()).toBe(en.inputRefused);
+  });
+
   it('says so in its own words, and the session goes on', async () => {
     const s = await webSocket();
     await s.message(OVERFLOW);

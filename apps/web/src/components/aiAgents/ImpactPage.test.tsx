@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { AiAgentImpactDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+// Reads for itself; what it decides is tested in ImpactPage.links.test.tsx.
+vi.mock('./useSiteLimit', () => ({ useSiteLimit: () => null }));
 
 // Pin the org-scope selectors so the page doesn't reach for a real store —
 // same pattern as RunsListPage.test.tsx.
@@ -230,6 +232,9 @@ describe('ImpactPage', () => {
     expect(screen.getByTestId('ai-impact-tile-est-seconds-saved')).not.toHaveAttribute('title');
 
     const disclosure = screen.getByTestId('ai-impact-est-seconds-saved-disclosure');
+    // The figure is a shared stat card: what it counts, and nothing to unfold inside it.
+    expect(screen.getByTestId('ai-impact-tile-est-seconds-saved')).not.toContainElement(disclosure);
+    expect(screen.getByTestId('ai-impact-tile-est-seconds-saved')).toHaveClass('h-full', 'shadow-xs');
     expect(disclosure).not.toHaveAttribute('open');
     expect(disclosure).toHaveTextContent('How is this estimated?');
     // Six priced outcomes, in minutes: 90s, 240s, 360s, 300s, 900s, 1800s.
@@ -603,7 +608,7 @@ describe('ImpactPage', () => {
     render(<ImpactPage />);
 
     const tile = await screen.findByTestId('ai-impact-tile-promote-eligible');
-    expect(screen.getByRole('link', { name: /promotion-eligible/i })).toBe(tile);
+    expect(screen.getByRole('link', { name: /promotion-eligible/i })).toContainElement(tile);
   });
 
   it('hides the per-org table when byOrg is empty', async () => {
@@ -1121,7 +1126,7 @@ describe('ImpactPage — promotion-eligible tile', () => {
 
     const tile = await screen.findByTestId('ai-impact-tile-promote-eligible');
     expect(tile).toHaveTextContent('5');
-    expect(tile.getAttribute('href')).toBe('/settings/ai-agents');
+    expect(tile.closest('a')).toHaveAttribute('href', '/settings/ai-agents');
   });
 
   it('renders 0 as a tile, not as a hidden one', async () => {

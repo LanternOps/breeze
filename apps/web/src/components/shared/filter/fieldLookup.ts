@@ -43,6 +43,7 @@ function sampleValue(field: FilterFieldDefinition, operator: FilterOperator): Fi
   const value = defaultFilterValue(field, operator);
   if (value && typeof value === 'object' && 'name' in value) return { name: 'a', version: '1' };
   if (value !== '') return value;
+  if (field.type === 'number') return 0;
   return field.type === 'date' || field.type === 'datetime' ? SAMPLE_DAY : 'a';
 }
 

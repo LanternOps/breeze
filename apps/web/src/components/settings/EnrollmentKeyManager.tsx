@@ -4,6 +4,7 @@ import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
 import { navigateTo } from '@/lib/navigation';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import AccessDenied from '../shared/AccessDenied';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -352,16 +353,23 @@ export default function EnrollmentKeyManager() {
 
   // datetime-local values are local wall-clock time without a zone, which is
   // exactly how `new Date(value)` parses them. `min` uses the same format.
-  const expiryMin = (() => {
-    const now = new Date();
+  const toLocalInput = (at: Date) => {
     const pad = (n: number) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  })();
+    return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  };
+  const expiryMin = toLocalInput(new Date());
   const expiryInPast = formExpiresAt !== '' && new Date(formExpiresAt).getTime() <= Date.now();
+  // The partner's cap (#2776). The server refuses a later date; unread, it alone knows.
+  const expiryLatest = enrollmentDefaults
+    ? new Date(Date.now() + enrollmentDefaults.maxTtlMinutes * 60_000)
+    : null;
+  const expiryTooLate =
+    formExpiresAt !== '' && expiryLatest !== null && new Date(formExpiresAt).getTime() > expiryLatest.getTime();
+  const expiryLimit = enrollmentDefaults ? formatDefaultDuration(enrollmentDefaults.maxTtlMinutes, i18n.language) : '';
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formSiteId || expiryInPast) return;
+    if (!formSiteId || expiryInPast || expiryTooLate) return;
     setSubmitting(true);
     try {
       const body: Record<string, unknown> = { name: formName, siteId: formSiteId };
@@ -452,8 +460,10 @@ export default function EnrollmentKeyManager() {
 
       const deletedName = selectedKey.name;
       setNewlyCreatedKey((prev) => (prev?.id === selectedKey.id ? null : prev));
-      await fetchKeys(currentPage);
+      // The question and the row go at once; the list is read behind them.
       handleCloseModal();
+      setKeys((shown) => shown.filter((key) => key.id !== selectedKey.id));
+      void fetchKeys(currentPage);
       showToast({ message: t('enrollmentKeys.deleted', { name: deletedName }), type: 'success' });
     } catch (err) {
       // The delete modal is a fixed z-50 overlay and stays open on failure, so
@@ -492,7 +502,8 @@ export default function EnrollmentKeyManager() {
           expiresAt: rotated.expiresAt as string | null | undefined,
         });
       }
-      await fetchKeys(currentPage);
+      // Not waited for: the other keys' questions are not held up by this read.
+      void fetchKeys(currentPage);
     } catch (err) {
       // The rotate dialog has already closed, so the page banner is visible
       // here; keep it alongside runAction's toast.
@@ -504,6 +515,9 @@ export default function EnrollmentKeyManager() {
       setSubmitting(false);
     }
   };
+
+  const asksDelete = modalMode === 'delete' && selectedKey !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
   const handleConfirmPurgeExpired = async (target: DeleteExpiredTarget & { expiredBefore: string }) => {
     setPurgeConfirmOpen(false);
@@ -731,7 +745,7 @@ export default function EnrollmentKeyManager() {
   const formSitesResolved = !sitesLoading && formOrgId !== '';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       <PageHeader
         title={t('enrollmentKeys.title')}
         description={
@@ -821,7 +835,8 @@ export default function EnrollmentKeyManager() {
               {keys.length === 0 ? (
                 <tr>
                   <td colSpan={showOrganization ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
-                    {hideExpired ? t('enrollmentKeys.emptyExpiredHidden') : t('enrollmentKeys.empty')}
+                    {/* The last key of a page went; the page that ends the list now is on its way. */}
+                    {totalPages > 1 ? t('enrollmentKeys.loading') : hideExpired ? t('enrollmentKeys.emptyExpiredHidden') : t('enrollmentKeys.empty')}
                   </td>
                 </tr>
               ) : (
@@ -991,7 +1006,8 @@ export default function EnrollmentKeyManager() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenDelete(key)}
-                                className="rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+                                disabled={submitting}
+                                className="rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50"
                               >
                                 {t('common:actions.delete')}
                               </button>
@@ -1108,7 +1124,7 @@ export default function EnrollmentKeyManager() {
                   <div className="mt-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink">
                     {t('enrollmentKeys.noSitesForOrg')}{' '}
                     <a
-                      href={isOrgSession ? '/settings/sites' : destinationTarget('sites', formOrgId)}
+                      href={isOrgSession ? '/sites' : destinationTarget('sites', formOrgId)}
                       onClick={(event) => claimSamePageHashClick(event)}
                       className="font-medium underline hover:no-underline"
                     >
@@ -1158,25 +1174,28 @@ export default function EnrollmentKeyManager() {
                 <label htmlFor={`${formId}-expires-at`} className="text-sm font-medium">{t('enrollmentKeys.expiresAt')}</label>
                 <input
                   id={`${formId}-expires-at`}
-                  aria-describedby={`${formId}-expires-at-help`}
+                  aria-describedby={`${formId}-expires-at-help${expiryInPast || expiryTooLate ? ` ${formId}-expires-at-error` : ''}`}
                   type="datetime-local"
                   data-testid="enrollment-key-expires-at"
                   value={formExpiresAt}
                   min={expiryMin}
-                  aria-invalid={expiryInPast}
+                  max={expiryLatest ? toLocalInput(expiryLatest) : undefined}
+                  aria-invalid={expiryInPast || expiryTooLate}
                   onChange={(e) => setFormExpiresAt(e.target.value)}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                 />
                 <p id={`${formId}-expires-at-help`} className="mt-1 text-xs text-muted-foreground">
                   {enrollmentDefaults
-                    ? t('enrollmentKeys.expiresAtHelp', {
+                    ? `${t('enrollmentKeys.expiresAtHelp', {
                         duration: formatDefaultDuration(enrollmentDefaults.ttlMinutes, i18n.language),
-                      })
+                      })} ${t('enrollmentKeys.expiresAtLimit', { duration: expiryLimit })}`
                     : t('enrollmentKeys.expiresAtHelpUnread')}
                 </p>
-                {expiryInPast && (
-                  <p role="alert" className="mt-1 text-xs text-destructive">
-                    {t('enrollmentKeys.expiresAtPast')}
+                {(expiryInPast || expiryTooLate) && (
+                  <p id={`${formId}-expires-at-error`} role="alert" className="mt-1 text-xs text-destructive">
+                    {expiryInPast
+                      ? t('enrollmentKeys.expiresAtPast')
+                      : t('enrollmentKeys.expiresAtTooLate', { duration: expiryLimit })}
                   </p>
                 )}
               </div>
@@ -1191,7 +1210,7 @@ export default function EnrollmentKeyManager() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast}
+                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast || expiryTooLate}
                   className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? t('enrollmentKeys.creating') : t('enrollmentKeys.createKey')}
@@ -1203,7 +1222,7 @@ export default function EnrollmentKeyManager() {
       {discardDialog}
 
       <ConfirmDialog
-        open={modalMode === 'delete' && selectedKey !== null}
+        open={asksDelete}
         onClose={() => { if (!submitting) handleCloseModal(); }}
         onConfirm={() => void handleConfirmDelete()}
         title={t('enrollmentKeys.deleteTitle')}

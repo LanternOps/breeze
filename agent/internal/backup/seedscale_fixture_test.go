@@ -63,6 +63,7 @@ func seedScaleFile(i int) (string, int64) {
 // Stream the base to disk. Spread unchanged files evenly, rounding down.
 func seedScaleFixture(t *testing.T, root string, count, baseCount, percent int) *BaseAttestation {
 	t.Helper()
+	shadow := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_VARIANT") == "shadow-paths"
 	f, err := os.Create("base.json")
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +120,9 @@ func seedScaleFixture(t *testing.T, root string, count, baseCount, percent int) 
 				Checksum:   digestBytes(zeros[:size]).SHA256,
 				Mode:       0644,
 			}
+			if shadow {
+				entry.OriginalPath = seedScaleLivePath(name)
+			}
 			if err := enc.Encode(entry); err != nil {
 				t.Fatal(err)
 			}
@@ -137,6 +141,16 @@ func seedScaleFixture(t *testing.T, root string, count, baseCount, percent int) 
 	return &BaseAttestation{ManifestKey: seedScaleBaseKey, ManifestSHA256: d.SHA256, ManifestSize: d.Size}
 }
 
+// A Windows backup reads each file through a shadow copy, so its entry holds
+// the path three times. With the longer root of this variant an entry has
+// about the 740 bytes measured on a real computer.
+const seedScaleShadowRoot = 85
+
+func seedScaleLivePath(name string) string {
+	rel := strings.TrimPrefix(name, seedScaleRoot+"/")
+	return `C:\Users\some.person\Documents\Company files\` + strings.ReplaceAll(rel, "/", `\`)
+}
+
 const (
 	seedScaleBase     = "snapshot-00000000-0000-4000-8000-000000000001"
 	seedScaleBaseKey  = snapshotRootDir + "/" + seedScaleBase + "/" + snapshotManifestKey
@@ -150,6 +164,50 @@ type seedScaleProvider struct {
 	planned, windows int
 	copyBytes        atomic.Int64
 	manifestBytes    atomic.Int64
+	manifest         seedScaleManifest
+	partStarted      seedScaleStamp
+}
+
+// seedScaleManifest describes what a run stored for its manifest.
+type seedScaleManifest struct {
+	Segmented                         bool
+	Parts                             int
+	RootBytes, StoredManifestBytes    int64
+	MaxPartBytes, MaxPartDecodedBytes int64
+	GzipRatio, PublishManifestSeconds float64
+}
+
+func (m *seedScaleManifest) read(root []byte) (logical int64, err error) {
+	var r manifestRoot
+	if json.Unmarshal(root, &r) != nil || r.FormatVersion != manifestFormatSegmented {
+		return 0, errors.New("not a segmented manifest")
+	}
+	m.Segmented, m.Parts, m.RootBytes = true, len(r.Files.Parts), int64(len(root))
+	m.StoredManifestBytes = storedPartBytes(r.Files.Parts)
+	for _, p := range r.Files.Parts {
+		m.MaxPartBytes, m.MaxPartDecodedBytes = max(m.MaxPartBytes, p.Bytes), max(m.MaxPartDecodedBytes, p.DecodedBytes)
+	}
+	m.GzipRatio = float64(r.Files.DecodedBytes) / float64(m.StoredManifestBytes)
+	return r.Files.DecodedBytes, nil
+}
+
+func (m seedScaleManifest) passed() bool {
+	return m.RootBytes <= 1<<20 && m.MaxPartDecodedBytes <= 32<<20 && m.MaxPartBytes <= 33<<20
+}
+
+// The capability is on unless the environment turns it off, and small runs
+// can lower the size above which a manifest is stored in parts.
+func seedScaleSegments() bool { return os.Getenv("BREEZE_BACKUP_ACCEPTANCE_SEGMENTS") != "off" }
+
+func seedScaleLimits(t *testing.T) (l manifestLimits) {
+	if raw := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_THRESHOLD"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 1 {
+			t.Fatalf("invalid manifest threshold %q", raw)
+		}
+		l.threshold = n
+	}
+	return l
 }
 
 func (p *seedScaleProvider) PrepareUploads(entries []providers.PlannedUpload) {
@@ -159,16 +217,31 @@ func (p *seedScaleProvider) PrepareUploads(entries []providers.PlannedUpload) {
 }
 
 func (p *seedScaleProvider) UploadWithDigest(ctx context.Context, local, remote string) (providers.UploadDigest, error) {
-	if isManifestPath(remote) {
+	root, part := isManifestPath(remote), strings.Contains(remote, "/manifest-parts/")
+	if root || part {
 		info, err := os.Stat(local)
 		if err != nil {
 			return providers.UploadDigest{}, err
 		}
-		p.copyBytes.Store(info.Size())
+		if p.copyBytes.Load() == 0 {
+			p.partStarted = seedScaleNow()
+		}
+		p.copyBytes.Store(max(p.copyBytes.Load(), info.Size()))
 	}
 	d, err := p.WriteProvider.UploadWithDigest(ctx, local, remote)
-	if err == nil && isManifestPath(remote) {
+	if err == nil && root {
 		p.manifestBytes.Store(d.Size)
+		p.manifest = seedScaleManifest{RootBytes: d.Size, StoredManifestBytes: d.Size, GzipRatio: 1}
+		if d.Size <= 1<<20 {
+			data, err := os.ReadFile(local)
+			if err != nil {
+				return d, err
+			}
+			if logical, err := p.manifest.read(data); err == nil {
+				p.manifestBytes.Store(logical)
+			}
+		}
+		p.manifest.PublishManifestSeconds = seedScaleSeconds(p.partStarted, seedScaleNow())
 	}
 	return d, err
 }
@@ -191,6 +264,9 @@ func newSeedScaleProvider(t *testing.T) *seedScaleProvider {
 		SnapshotID:        "snapshot-00000000-0000-4000-8000-000000000002",
 		PartSizeBytes:     64 << 20,
 		ConditionalWrites: true,
+	}
+	if seedScaleSegments() {
+		d.Capabilities = append(d.Capabilities, storagesession.CapabilityManifestSegments)
 	}
 	creds := storagesession.Credentials{AgentID: "agent-7c1d", AgentToken: "test", ControlPlaneOrigins: []string{seedScaleOrigin}}
 	client := &http.Client{Transport: seedScaleTransport{}}
@@ -218,10 +294,13 @@ func (tr seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error
 			w.WriteHeader(http.StatusNotFound)
 			return w.Result(), nil
 		}
-		if req.URL.Path != "/base" {
+		name := "base.json"
+		if part, ok := strings.CutPrefix(req.URL.Path, "/part/"); ok {
+			name = filepath.Join("parts", path.Base(part))
+		} else if req.URL.Path != "/base" {
 			return nil, fmt.Errorf("unexpected GET %s", req.URL)
 		}
-		f, err := os.Open("base.json")
+		f, err := os.Open(name)
 		if err != nil {
 			return nil, err
 		}
@@ -262,6 +341,9 @@ func (tr seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error
 			}
 			if obj["key"] == tr.baseKey {
 				obj["url"] = seedScaleOrigin + "/base"
+			}
+			if key, ok := obj["key"].(string); ok && strings.Contains(key, "/manifest-parts/") {
+				obj["url"] = seedScaleOrigin + "/part/" + path.Base(key)
 			}
 			obj["expiresAt"] = time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339)
 			headers := map[string]string{}

@@ -137,6 +137,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 import { Hono } from 'hono';
+import type { HTTPException } from 'hono/http-exception';
+import { httpExceptionResponse } from './httpExceptionResponse';
 import { authMiddleware, computeAccessibleOrgIds, requireScope, requirePermission, requireMfa, requireInteractiveSession, requireOrg, requirePartner, requireOrgAccess, requireSiteAccess, resolveOrgAccess, isMfaEnrollmentExemptPath, AuthContext, hasSatisfiedMfa } from './auth';
 import { verifyToken } from '../services/jwt';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
@@ -1355,6 +1357,28 @@ describe('requirePermission', () => {
     expect(res.status).toBe(403);
     const body = await res.text();
     expect(body).toBe('Permission denied');
+  });
+
+  it('names the missing permission in the JSON answer of the API (#14340)', async () => {
+    const app = new Hono();
+    app.onError((err, c) => httpExceptionResponse(err as HTTPException, c));
+    app.use(async (c: any, next: any) => {
+      c.set('auth', baseAuth);
+      await next();
+    });
+    app.use(requirePermission('devices', 'write'));
+    app.get('/test', (c) => c.json({ ok: true }));
+
+    vi.mocked(getUserPermissions).mockResolvedValue(mockPerms);
+    vi.mocked(hasPermission).mockReturnValue(false);
+
+    const res = await app.request('/test');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'Permission denied',
+      message: 'Permission denied',
+      missingPermission: 'devices:write',
+    });
   });
 
   // #11621: an opted-in denial names the grant and carries a code, on the

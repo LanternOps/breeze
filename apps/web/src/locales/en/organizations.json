@@ -322,10 +322,12 @@
         "saved": "Access settings saved.",
         "saveFailed": "Could not save the access settings.",
         "requestsHeading": "Requests",
-        "filterLabel": "Show",
-        "filterAll": "All requests",
+        "object": "access requests",
+        "search": "Search by name, email address, company or purpose",
+        "oneStatus": "This list takes one status at a time.",
+        "purposeMore": "Show all",
+        "purposeLess": "Show less",
         "empty": "No requests yet.",
-        "loadFailed": "Could not load the requests.",
         "ndaAccepted": "NDA accepted",
         "downloads": "Downloads: {{count}}",
         "expired": "Expired",
@@ -342,8 +344,7 @@
           "company": "Company",
           "purpose": "Purpose",
           "requested": "Requested",
-          "expires": "Expires",
-          "actions": "Actions"
+          "expires": "Expires"
         },
         "approve": "Approve",
         "approved": "Request approved. The requester was emailed a download link.",
@@ -861,10 +862,13 @@
       "success": "{{name}} restored — status: {{status}}.",
       "recreateRequiredNote": "Before it's fully usable again: {{items}}",
       "suspendedNote": "It was suspended before being archived, so it has been restored as suspended — resolve that before it resumes normal access.",
+      "erasureWithdrawnNote": "A permanent deletion of this organization was confirmed and had not begun. It is withdrawn, and nothing was deleted. If it is still wanted, it must be requested again.",
       "errors": {
         "restore": "Failed to restore the organization",
         "mfaRequired": "Restoring organizations requires multi-factor authentication. Enable MFA in your profile security settings, then try again.",
-        "purging": "This organization is already being permanently deleted and can no longer be restored."
+        "purging": "This organization is already being permanently deleted and can no longer be restored.",
+        "erasureBegun": "{{name}} cannot be restored: its permanent deletion has begun, and part of its data may be deleted already.",
+        "partlyErased": "{{name}} cannot be restored: its permanent deletion was interrupted, and part of its data may be deleted already."
       }
     },
     "add": {

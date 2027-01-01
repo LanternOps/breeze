@@ -39,6 +39,13 @@ describe('bodyLimitForPath', () => {
     }
   });
 
+  it('carves out the software policy remediate route at 4.5 MiB, exact path only (#15436)', () => {
+    expect(bodyLimitForPath('/api/v1/software-policies/7d2b1c4e-0a3f-4b5c-9d6e-1f2a3b4c5d6e/remediate')).toMatchObject({ rule: 'software-remediate', maxSize: 4.5 * MB });
+    for (const path of ['/api/v1/software-policies/x', '/api/v1/software-policies/x/check', '/api/v1/software-policies/x/remediate/preview']) {
+      expect(bodyLimitForPath(path).rule).toBe('default');
+    }
+  });
+
   it('applies the tight 1MB default to ordinary routes', () => {
     expect(bodyLimitForPath('/api/v1/devices')).toEqual({
       rule: 'default',

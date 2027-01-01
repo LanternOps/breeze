@@ -142,6 +142,7 @@ describe('buildCatalogIndex', () => {
       cpeProduct: null,
       catalogVendor: 'acme software',
       productTokens: new Set(['internal', 'tool']),
+      allWords: new Set(['internal', 'tool', 'acme', 'software']),
     });
     expect(idx.wordIndex.get('acme')).toEqual(new Set(['p-internal']));
   });
@@ -399,6 +400,22 @@ describe('resolve - Layer B (token) + guardrails', () => {
     expect(r).toMatchObject({ productId: 'p-acrobat', confidence: 'fuzzy', matchedVia: 'token' });
   });
 
+  // Vendor names are compared as text.
+  it.each(['constructor', '__proto__', 'Constructor Inc'])('compares the vendor name %s like any other', (vendor) => {
+    const own = buildCatalogIndex([
+      {
+        id: 'p-own',
+        normalizedName: 'toolbox',
+        normalizedVendor: vendor,
+        cpe: null,
+      },
+    ]);
+
+    expect(resolve('Chrome Toolbox', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Google Chrome', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Toolbox Beta', vendor, own, curated)).toMatchObject({ productId: 'p-own', confidence: 'fuzzy' });
+  });
+
   it('GUARDRAIL: tied token winners withhold', () => {
     const idxWithTie = buildCatalogIndex([
       {
@@ -469,6 +486,94 @@ describe('resolve - Layer B (token) + guardrails', () => {
         },
       ]);
       expect(resolve('VLC', 'VideoLAN', index, curated).productId).toBe('p-vlc');
+    });
+  });
+
+  describe('GUARDRAIL: an extra distinctive word means another program (#15622)', () => {
+    const product = (name: string, vendor: string, cpe: string | null = null): CatalogProduct => ({
+      id: name,
+      normalizedName: name,
+      normalizedVendor: vendor,
+      cpe,
+    });
+    const index = buildCatalogIndex([
+      product('google chrome', 'google', 'cpe:2.3:a:google:chrome'),
+      product('zoom', 'zoom', 'cpe:2.3:a:zoom:zoom'),
+      product('Xbox Gaming Services', 'microsoft'),
+      product('Windows Driver Kit (WDK)', 'microsoft'),
+      product('Azure Storage Explorer', 'microsoft'),
+      product('Visual C++ Redistributable Installer', 'microsoft'),
+    ]);
+
+    it.each([
+      ['Chrome Remote Desktop Host', 'Google LLC'],
+      ['Google Chrome OS Readiness Tool Bundle', 'Google LLC'],
+      ['Zoom Outlook Plugin', 'Zoom'],
+      ['Zoom Rooms', 'Zoom'],
+      ['Gaming Services Repair Tool for PC', 'Microsoft Corporation'],
+      ['Windows Software Development Kit - Windows 10.0.26100.1742', 'Microsoft Corporation'],
+    ])('withholds %s', (name, vendor) => {
+      expect(resolve(name, vendor, index, curated)).toEqual(NONE);
+    });
+
+    it.each([
+      ['Google Chrome', 'Google LLC', 'google chrome', 'curated'],
+      ['Zoom Workplace (64-bit)', 'Zoom', 'zoom', 'curated'],
+      ['Google Chrome Beta', 'Google LLC', 'google chrome', 'fuzzy'],
+      ['Microsoft Azure Storage Explorer', 'Microsoft Corporation', 'Azure Storage Explorer', 'fuzzy'],
+      [
+        'Microsoft Visual C++ 2013 Redistributable (x64) - 12.0.40664',
+        'Microsoft Corporation',
+        'Visual C++ Redistributable Installer',
+        'fuzzy',
+      ],
+    ])('still matches %s', (name, vendor, productId, confidence) => {
+      expect(resolve(name, vendor, index, curated)).toMatchObject({ productId, confidence });
+    });
+  });
+
+  describe('PowerShell and version numbers (#15623)', () => {
+    const msrc = (name: string): CatalogProduct => ({ id: name, normalizedName: name, normalizedVendor: 'microsoft', cpe: null });
+    const catalog = [
+      'PowerShell 7.7',
+      'PowerShell 7.10',
+      'PowerShell 7.6',
+      'PowerShell 7.5 installed on Windows',
+      'azl4 libvirt 11.6.0-7.azl4 on Azure Linux 4.0',
+      'azl4 explorer 1.0 on Azure Linux 4.0',
+      'Azure Storage Explorer',
+      'Contoso 7.6',
+    ].map(msrc);
+    const index = buildCatalogIndex(catalog);
+
+    it.each(['PowerShell 7-x64', 'PowerShell 7.6.11.0-x64', 'PowerShell 7-preview-x64', 'PowerShell'])(
+      'recognises %s and leaves the minor version to the installed version',
+      (name) => {
+        expect(resolve(name, 'Microsoft Corporation', index, curated)).toMatchObject({
+          productId: 'PowerShell 7.10',
+          matchedVia: 'version_line',
+        });
+      },
+    );
+
+    it.each([
+      ['Windows PowerShell 2.0 SDK', 'Microsoft Corporation'],
+      ['PowerShell Universal', 'Ironman Software'],
+      ['PowerShell 7-x64', 'Acme'],
+    ])('does not take %s of %s for PowerShell', (name, vendor) => {
+      expect(resolve(name, vendor, index, curated)).toEqual(NONE);
+    });
+
+    it('has no match when the catalog has no PowerShell', () => {
+      expect(resolve('PowerShell 7-x64', 'Microsoft Corporation', buildCatalogIndex([msrc('Contoso 7.6')]), curated)).toEqual(NONE);
+    });
+
+    it('never matches on digits alone', () => {
+      expect(resolve('Service 7.6 Client', 'Microsoft Corporation', index, curated)).toEqual(NONE);
+    });
+
+    it('does not let an Azure Linux package compete with a program', () => {
+      expect(resolve('Azure Explorer', 'Microsoft Corporation', index, curated).productId).toBe('Azure Storage Explorer');
     });
   });
 

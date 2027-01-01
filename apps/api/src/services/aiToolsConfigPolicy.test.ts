@@ -213,20 +213,20 @@ vi.mock('./configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: execRules.inForce,
   policyEffectivelyLinksExecutableRules: execRules.policyLinks,
 }));
-// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
-const { uninstalls } = vi.hoisted(() => ({
-  uninstalls: {
-    inForce: vi.fn(async (_id: string) => false),
-    policyLinks: vi.fn(async (_id: string) => false),
-    parentBrings: vi.fn(async (_id: string) => false),
-    listBrings: vi.fn(async (..._args: unknown[]) => false),
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
   },
 }));
-vi.mock('./configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: uninstalls.inForce,
-  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
-  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
-  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+vi.mock('./configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 
 vi.mock('./configurationPolicy', () => ({
@@ -3749,12 +3749,12 @@ describe('AI tools judge the person behind the session before bringing automatic
     execRules.inForce.mockReset().mockResolvedValue(false);
     execRules.policyLinks.mockReset().mockResolvedValue(false);
     execRules.perms.value = WRITE;
-    uninstalls.inForce.mockReset().mockImplementation(async (id: string) => id === SW_ARMED);
-    uninstalls.policyLinks.mockReset().mockResolvedValue(false);
+    changes.inForce.mockReset().mockImplementation(async (id: string) => (id === SW_ARMED ? 'uninstall' : null));
+    changes.policyLinks.mockReset().mockResolvedValue(null);
   });
   afterEach(() => {
-    uninstalls.inForce.mockReset().mockResolvedValue(false);
-    uninstalls.policyLinks.mockReset().mockResolvedValue(false);
+    changes.inForce.mockReset().mockResolvedValue(null);
+    changes.policyLinks.mockReset().mockResolvedValue(null);
   });
 
   function tools(policy: Record<string, unknown> = {}) {
@@ -3771,7 +3771,7 @@ describe('AI tools judge the person behind the session before bringing automatic
     validateAssignmentTargetMock.mockResolvedValue({ valid: true });
     authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
     assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
-    uninstalls.policyLinks.mockResolvedValue(true);
+    changes.policyLinks.mockResolvedValue('uninstall');
     const map = new Map<string, any>();
     registerConfigPolicyTools(map);
     const run = (auth: any) => {
@@ -3783,7 +3783,17 @@ describe('AI tools judge the person behind the session before bringing automatic
     expect((await run({ ...makeAuth(), token: { mfa: false } })).code).toBe('MFA_REQUIRED');
     expect((await run(agentRun())).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
     expect(assignPolicyMock).not.toHaveBeenCalled();
-    expect(uninstalls.policyLinks).toHaveBeenCalledWith(POLICY_ID);
+    expect(changes.policyLinks).toHaveBeenCalledWith(POLICY_ID);
+  });
+
+  it('a list that installs software by itself is refused with the text and code for installs', async () => {
+    changes.inForce.mockReset().mockImplementation(async (id: string) => (id === SW_ARMED ? 'install' : null));
+    const activate = async (auth: any = makeAuth()) => JSON.parse(await tools({ status: 'inactive', featureLinks: [swLink('l', SW_ARMED)] })
+      .get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, auth));
+    for (const auth of [makeAuth(), agentRun()]) {
+      expect(await activate(auth)).toMatchObject({ code: 'DEVICES_EXECUTE_REQUIRED', error: expect.stringContaining('installs software automatically') });
+    }
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
   });
 
   it('manage_configuration_policy: activating such a policy needs it', async () => {

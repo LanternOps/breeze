@@ -36,7 +36,7 @@ describe('TargetRow', () => {
 
   it.each([
     ['organization', `/organizations/${SITE}`],
-    ['site', `/settings/sites/${SITE}`],
+    ['site', `/sites/${SITE}`],
     ['device_group', devicesListHref({ orgId: 'org-b', cls: 'agent', filter: groupReference(SITE) })],
     ['device', `/devices/${SITE}`],
   ] as const)('the name of a %s opens it', (level, href) => {
