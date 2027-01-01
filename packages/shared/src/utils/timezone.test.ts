@@ -189,6 +189,27 @@ describe('listIanaTimezones', () => {
     expect(rest.every((zone) => isValidIanaTimezone(zone))).toBe(true);
   });
 
+  it('has each renamed zone once, under its name of today and in its place', () => {
+    const zones = listIanaTimezones();
+    for (const [former, current] of Object.entries(CURRENT_ZONE_NAMES)) {
+      expect(zones).not.toContain(former);
+      expect(zones.filter((zone) => zone === current)).toEqual([current]);
+    }
+    expect(zones[zones.indexOf('Asia/Kolkata') - 1]).toBe('Asia/Khandyga');
+  });
+
+  it('has a zone once when the runtime lists both of its names', async () => {
+    vi.resetModules();
+    const spy = vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['Asia/Calcutta', 'Asia/Dubai', 'Asia/Kolkata']);
+    try {
+      const fresh = await import('./timezone');
+      expect(fresh.listIanaTimezones()).toEqual(['UTC', 'Asia/Dubai', 'Asia/Kolkata']);
+    } finally {
+      spy.mockRestore();
+      vi.resetModules();
+    }
+  });
+
   it('returns a defensive copy so a caller mutating the result cannot poison the cache', () => {
     const original = listIanaTimezones().length;
     const first = listIanaTimezones();

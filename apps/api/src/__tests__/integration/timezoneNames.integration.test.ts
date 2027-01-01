@@ -1,7 +1,7 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { canonicalizeTimezone, CURRENT_ZONE_NAMES } from '@breeze/shared';
+import { canonicalizeTimezone, CURRENT_ZONE_NAMES, listIanaTimezones } from '@breeze/shared';
 import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   contracts, partners, portalBranding, serviceDeliverableOccurrences, serviceDeliverables,
@@ -40,6 +40,15 @@ describe('PostgreSQL knows every zone name that is given to it', () => {
     const listed = Intl.supportedValuesOf('timeZone');
     expect(listed.length).toBeGreaterThan(300);
     expect(await unknownToPostgres(listed.map((zone) => canonicalizeTimezone(zone)!))).toEqual([]);
+  });
+
+  it('the list to choose from, as it is shown', async () => {
+    const shown = listIanaTimezones();
+    expect(await unknownToPostgres(shown)).toEqual([]);
+    // The list of names is one thing, the conversion that the reads do another.
+    for (const zone of shown) {
+      await getTestDb().execute(sql`SELECT now() AT TIME ZONE ${zone}`);
+    }
   });
 });
 

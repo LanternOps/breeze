@@ -80,6 +80,41 @@ describe('TimezoneSelect', () => {
     expect(screen.getByTestId('tz-list')).toBeInTheDocument();
   });
 
+  // JavaScript lists some zones under a name they no longer have.
+  describe('a zone that was renamed', () => {
+    it('shows a stored former name as the name of today, selected and once', () => {
+      const onChange = setup('Asia/Calcutta');
+      expect(screen.getByTestId('tz-trigger')).toHaveTextContent('Asia/Kolkata');
+      expect(screen.getByTestId('tz-trigger')).toHaveAccessibleName('Timezone: Asia/Kolkata');
+      expect(screen.queryByTestId('tz-invalid')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('tz-trigger'));
+      expect(screen.getAllByTestId('tz-option-Asia/Kolkata')).toHaveLength(1);
+      expect(screen.queryByTestId('tz-option-Asia/Calcutta')).not.toBeInTheDocument();
+      // The cursor of the keyboard and of the screen reader starts on it.
+      const row = screen.getByTestId('tz-option-Asia/Kolkata').closest('[role="option"]');
+      expect(screen.getByTestId('tz-search')).toHaveAttribute('aria-activedescendant', row!.id);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it.each(['calcutta', 'Asia/Calcutta', 'kolkata'])('is found by %s', (query) => {
+      const onChange = setup();
+      fireEvent.click(screen.getByTestId('tz-trigger'));
+      fireEvent.change(screen.getByTestId('tz-search'), { target: { value: query } });
+      expect(screen.getByTestId('tz-list').querySelectorAll('[role="option"]')).toHaveLength(1);
+      fireEvent.keyDown(screen.getByTestId('tz-search'), { key: 'Enter' });
+      expect(onChange).toHaveBeenCalledWith('Asia/Kolkata');
+    });
+
+    it('a click outside after a search for the same zone changes nothing', () => {
+      const onChange = setup('Asia/Calcutta');
+      fireEvent.click(screen.getByTestId('tz-trigger'));
+      fireEvent.change(screen.getByTestId('tz-search'), { target: { value: 'kolkata' } });
+      fireEvent.mouseDown(document.body);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
   it('warns when the stored zone is one the API will reject', () => {
     setup('Mars/Olympus_Mons');
     // Otherwise the only symptom is an unrelated edit failing to save with a

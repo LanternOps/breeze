@@ -117,7 +117,8 @@ let cachedZones: string[] | null = null;
 
 // The full IANA zone list for pickers: `Intl.supportedValuesOf('timeZone')`
 // (~418 zones) with the 'UTC' sentinel prepended, since that call omits it (see
-// the note on `isValidIanaTimezone`). Result is cached — the underlying list is
+// the note on `isValidIanaTimezone`). A zone that was renamed stands there once,
+// under its name of today. Result is cached — the underlying list is
 // constant for the life of the process and building it is not free.
 //
 // Returns a fresh copy each call so a caller sorting/splicing the array in
@@ -130,7 +131,7 @@ export function listIanaTimezones(): string[] {
     // `supportedValuesOf` is ES2022; guard rather than assume, and treat a
     // throwing or empty implementation the same as a missing one.
     if (typeof Intl.supportedValuesOf === 'function') {
-      supported = [...Intl.supportedValuesOf('timeZone')];
+      supported = Intl.supportedValuesOf('timeZone').map((zone) => canonicalizeTimezone(zone) ?? zone);
     }
   } catch {
     supported = [];
