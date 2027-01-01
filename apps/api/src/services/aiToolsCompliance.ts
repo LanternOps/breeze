@@ -234,7 +234,7 @@ registerTool({
           },
           description: 'Software rule definitions',
         },
-        approved: { type: 'array', items: { type: 'object' }, description: 'Blocklist only: approved titles, rules as in software. Left out keeps them; send the list without a rule to take it out. New entries are refused.' },
+        approved: { type: 'array', items: { type: 'object' }, description: 'Blocklist only: approved titles, rules as in software. Left out keeps them; send the list without a rule to take it out.' },
         denied: { type: 'array', items: { type: 'object' }, description: 'Allowlist only: denied titles, rules as in software. Same handling as approved.' },
         allowUnknown: { type: 'boolean', description: 'Allow unmatched software in allowlist mode' },
         targetType: { type: 'string', enum: ['organization', 'site', 'device_group', 'devices'], description: 'Target scope' },

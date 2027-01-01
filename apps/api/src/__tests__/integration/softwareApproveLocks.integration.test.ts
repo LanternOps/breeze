@@ -14,6 +14,12 @@ import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
+
 const h = vi.hoisted(() => ({ recording: false, statements: [] as string[], asked: [] as string[] }));
 vi.mock('postgres', async (importOriginal) => {
   const actual = await importOriginal<typeof import('postgres')>();

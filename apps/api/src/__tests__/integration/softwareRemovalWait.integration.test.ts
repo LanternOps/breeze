@@ -17,6 +17,11 @@ vi.mock('../../services/softwarePolicyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../services/softwarePolicyService')>();
   return { ...original, markInactivePoliciesOutOfForce: vi.fn(original.markInactivePoliciesOutOfForce) };
 });
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
 
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {

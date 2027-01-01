@@ -49,8 +49,8 @@ import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { registerSoftwareInventoryTools } from '../../services/aiToolsSoftwareInventory';
-import { createAccessToken } from '../../services/jwt';
 import { getRedis } from '../../services/redis';
+import { denyInventorySoftware } from '../../services/softwareInventoryPolicy';
 import { createDevice } from './db-utils';
 import { getTestDb } from './setup';
 import { inToolContext, LIST_EDITOR, seedListAnswersWorld, toolAuth, type ListAnswersWorld, type RolePermission } from './softwareListAnswers.fixtures';
@@ -312,9 +312,10 @@ describe('while an older server may run', () => {
 
 describe('a Deny on the Default Allowlist', () => {
   const armed = { enforceMode: true, remediationOptions: { autoUninstall: true } };
-  const withoutMfa = () => createAccessToken({
-    sub: w.a.user.id, email: w.a.user.email, roleId: w.a.role.id, orgId, partnerId: w.a.partner.id, scope: 'organization', mfa: false, aep: 1, mep: 1, sid: randomUUID(),
-  });
+  /** The service without the routes: each route asks for MFA itself, before the service runs. */
+  const withoutMfa = (actor: 'user' | 'ai') => inToolContext(w.a, () => denyInventorySoftware({
+    auth: { ...toolAuth(w.a), token: { mfa: false } } as never, orgId, softwareName: APP.name, vendor: CORP, actorUserId: w.a.user.id, actor, audit: () => {},
+  }));
   async function assistant(action: string): Promise<Body> {
     const registry: Parameters<typeof registerSoftwareInventoryTools>[0] = new Map();
     registerSoftwareInventoryTools(registry);
@@ -330,21 +331,22 @@ describe('a Deny on the Default Allowlist', () => {
     for (const act of [() => single('deny'), () => bulk('deny', [APP])]) {
       expect(await storesNothing(act)).toMatchObject({ status: 403, body: { code: 'ARM_REMOVE_EXECUTE_DENIED' } });
     }
-    expect((await storesNothing(() => assistant('deny'))).error).toBeTruthy();
+    expect(await storesNothing(() => assistant('deny'))).toMatchObject({ error: expect.stringContaining('devices.execute') });
 
     await world();
     await device();
     await list('Allowlist', { software: [{ name: 'Kept', permittedOnly: true }], allowUnknown: true }, atSite(), armed);
     expect((await pass()).uninstalls).toEqual([]);
-    const token = await withoutMfa();
-    for (const act of [() => single('deny', APP, token), () => bulk('deny', [APP], token)]) {
-      const { status, body } = await storesNothing(act);
-      expect(status, JSON.stringify(body)).toBe(403);
-      expect(JSON.stringify(body)).toMatch(/mfa/i);
+    for (const actor of ['user', 'ai'] as const) {
+      expect(await storesNothing(() => withoutMfa(actor))).toMatchObject({ status: 403, body: { code: 'MFA_REQUIRED' } });
     }
     expect((await single('deny')).status).toBe(200);
     expect(await names('Allowlist')).toEqual({ software: ['Kept'], denied: [APP.name] });
     expect((await pass()).uninstalls).toHaveLength(1);
+    // The assistant of the same person, once the title is off the list again.
+    expect((await single('clear')).status).toBe(200);
+    expect(await assistant('deny')).toMatchObject({ success: true });
+    expect(await names('Allowlist')).toEqual({ software: ['Kept'], denied: [APP.name] });
   });
 
   it('links nothing and creates no blocklist, and a blocklist that is stored holds the denial too', async () => {
@@ -449,6 +451,18 @@ describe('"all matching" and the write agree', () => {
     ['both lists, with answers on one and on both', async () => {
       await list('Allowlist', { software: [{ ...onBoth, permittedOnly: true }, { ...onAllowlist, permittedOnly: true }, required], denied: [deniedOnBoth] } as never);
       await list('Blocklist', { software: [deniedOnBoth, other], approved: [onBoth, onBlocklist] } as never, atOrg());
+    }],
+    ['two lists of one name, which hold different answers', async () => {
+      await list('Blocklist', { software: [deniedOnBoth, other], approved: [onBoth] } as never, atOrg());
+      await list('Blocklist', { software: [deniedOnBoth], approved: [onBoth, onBlocklist] } as never);
+    }],
+    ['a list that is switched off beside an active one', async () => {
+      await list('Allowlist', { software: [{ ...onBoth, permittedOnly: true }], denied: [deniedOnBoth] } as never, undefined, { isActive: false });
+      await list('Blocklist', { software: [deniedOnBoth], approved: [onBoth] } as never, atOrg());
+    }],
+    ['rules for some versions only, and rules without a vendor', async () => {
+      await list('Allowlist', { software: [{ ...onBoth, permittedOnly: true, maxVersion: '3' }], denied: [{ ...deniedOnBoth, minVersion: '2' }, { name: other.name }] } as never);
+      await list('Blocklist', { software: [deniedOnBoth, other], approved: [onBoth, { name: onBlocklist.name }] } as never, atOrg());
     }],
   ];
   it.each(states.flatMap(([name, make]) => (['approve', 'deny', 'clear'] as const).map((action) => [action, name, make] as const)))('%s with %s', async (action, _name, make) => {

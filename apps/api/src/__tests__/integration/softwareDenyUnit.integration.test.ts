@@ -14,6 +14,12 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Every running server knows `approved` and `denied`; softwareSideBySide has the other answers.
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/serverFeatures')>()),
+  serverFeatureReady: vi.fn(async () => ({ ok: true })),
+}));
+
 // The compliance check keep removing queues is a BullMQ job.
 vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../jobs/softwareComplianceWorker')>()),
@@ -282,7 +288,7 @@ describe('the question', () => {
     const question = { error: expect.any(String), confirmCode: expect.stringMatching(/^[0-9a-f]{64}$/) };
     for (const [n, route] of routes.entries()) {
       const first = await storesNothing(() => route());
-      expect(first, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_DENY_OTHER_VENDORS', titles: vendorRows, titleCount: 1 } });
+      expect(first, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_DENY_OTHER_VENDORS', titles: vendorRows, titleCount: 1, policyName: 'Default Blocklist' } });
       const otherVendors = first.body.confirmCode as string;
       const second = await storesNothing(() => route({ otherVendors }));
       expect(second, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', takeover: facts, titleCount: 1 } });
@@ -644,7 +650,7 @@ describe('what the rule covers', () => {
       status: 409,
       body: {
         error: expect.stringContaining('This also denies'), code: 'SOFTWARE_DENY_OTHER_VENDORS',
-        titles: [{ name: APP.name, vendor: 'Alpha' }, { name: APP.name, vendor: 'Zeta' }], titleCount: 2,
+        titles: [{ name: APP.name, vendor: 'Alpha' }, { name: APP.name, vendor: 'Zeta' }], titleCount: 2, policyName: 'Default Blocklist',
         confirmCode: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
     });
