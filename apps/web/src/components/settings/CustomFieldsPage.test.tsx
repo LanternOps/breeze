@@ -45,7 +45,7 @@ function customField(overrides: Record<string, unknown> = {}) {
 const table = () => within(screen.getByTestId('custom-fields-table'));
 const rowIds = () => screen.queryAllByTestId(/^custom-fields-table-row-/).map((el) => el.getAttribute('data-testid')!.replace('custom-fields-table-row-', ''));
 const openEdit = async (id = 'f1') => {
-  fireEvent.click(within(await screen.findByTestId(`custom-fields-table-row-${id}`)).getByRole('button', { name: 'Edit' }));
+  fireEvent.click(within(await screen.findByTestId(`custom-fields-table-row-${id}`)).getByRole('button', { name: /^Edit: / }));
   await screen.findByRole('dialog');
 };
 const search = (value: string) => {
@@ -466,7 +466,7 @@ describe('CustomFieldsPage — the list', () => {
     await screen.findByTestId('custom-fields-table-row-f1');
     expect(screen.queryByTestId('custom-field-add')).toBeNull();
     expect(screen.queryByTestId('custom-field-import-rmm')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
     view.unmount();
 
