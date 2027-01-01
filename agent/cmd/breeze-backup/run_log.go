@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backupipc"
 	"github.com/breeze-rmm/agent/internal/logging"
 )
@@ -15,7 +17,7 @@ import (
 // logUnfinishedRun says in this helper's own log why a backup ended without a
 // result, whatever its kind. The server gets the reason, but it is needed here
 // as well. A run that saved its part before it was stopped is a success.
-func logUnfinishedRun(req backupipc.BackupCommandRequest, result backupipc.BackupCommandResult, stopped bool) {
+func logUnfinishedRun(req backupipc.BackupCommandRequest, result backupipc.BackupCommandResult, stopped bool, job *backup.BackupJob, elapsed time.Duration) {
 	if result.Success || !isBackupWorkload(req.CommandType) {
 		return
 	}
@@ -26,12 +28,17 @@ func logUnfinishedRun(req backupipc.BackupCommandRequest, result backupipc.Backu
 	if payload.JobID == "" {
 		payload.JobID = req.CommandID
 	}
-	level, message := slog.LevelWarn, "Backup run ended with an error"
+	level, message := slog.LevelError, "Backup run ended with an error"
 	// A run can also fail for a reason of its own after it was told to stop.
 	if stopped && (strings.HasPrefix(result.Stderr, "backup stopped") || strings.Contains(result.Stderr, context.Canceled.Error())) {
 		level, message = slog.LevelInfo, "Backup run was stopped on request"
 	}
-	logging.L("backup").Log(context.Background(), level, message, "jobId", payload.JobID, "commandType", req.CommandType, "reason", loggedReason(result.Stderr))
+	attrs := []any{"jobId", payload.JobID, "commandType", req.CommandType, "elapsedMs", elapsed.Milliseconds()}
+	// The other lines of a file backup carry its own id.
+	if job != nil {
+		attrs = append(attrs, "runId", job.ID, "phase", job.LastPhase)
+	}
+	logging.L("backup").Log(context.Background(), level, message, append(attrs, "reason", loggedReason(result.Stderr))...)
 }
 
 const maxLoggedReason = 4096
