@@ -43,7 +43,12 @@ import { buildDetailHash, detailHashParams, parseDetailHash, type SettingsSectio
 
 const NOT_CHECKED = findWebPages(null);
 
+/** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetailPageProps) {
+  return <NetworkAssetPage key={assetId} assetId={assetId} />;
+}
+
+function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
   usePageHistory();
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
@@ -170,8 +175,6 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
   };
 
   const timezone = resolveAssetTimezone(extras.siteTimezone);
-  // Never the one before it, not even for the frame before the read starts.
-  const shown = asset?.id === assetId ? asset : null;
 
   const overview = (asset: DiscoveredAsset) => {
     const openPorts = sortPorts(asset.openPorts ?? []);
@@ -337,7 +340,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         home={{ href: '/devices#class=network', label: t('networkDeviceDetailPage.backToAssets') }}
         copy={{ errorTitle: t('networkDeviceDetailPage.errors.load') }}
         testId="network-device-detail"
-        record={shown}
+        record={asset}
         status={status}
         refreshFailed={refreshFailed}
         reload={async (opts) => void (await fetchAsset({ background: opts?.silent }))}
@@ -380,12 +383,12 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         tabs={tabs}
       />
 
-      {shown && status === 'ready' && (
+      {asset && status === 'ready' && (
       <NetworkAssetSettingsModal
         open={settingsSection !== null}
         section={settingsSection}
-        assetId={shown.id}
-        asset={shown}
+        assetId={asset.id}
+        asset={asset}
         extras={extras}
         onSectionChange={(section) => openSettings(section)}
         onClose={closeSettings}

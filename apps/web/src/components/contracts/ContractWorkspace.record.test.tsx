@@ -9,7 +9,16 @@ vi.mock('../../stores/auth', async (original) => ({ ...(await original<object>()
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/components/wisp/WispTalkButton', () => ({ default: () => null }));
-vi.mock('./ContractEditor', () => ({ default: () => <input data-testid="stub-editor" /> }));
+/** The editor's `onChanged`, by its field: what an autosave calls when it ends. */
+const saved = vi.hoisted(() => new Map<Element, () => void>());
+vi.mock('./ContractEditor', () => ({
+  default: ({ onChanged }: { onChanged: () => void }) => (
+    <input
+      data-testid="stub-editor"
+      ref={(field) => { if (field) saved.set(field, onChanged); }}
+    />
+  ),
+}));
 vi.mock('./ContractDetail', () => ({ default: () => <div data-testid="stub-detail" /> }));
 vi.mock('../agreements/RecordSignedAgreementDialog', () => ({ default: (p: { open: boolean }) => (p.open ? <div data-testid="stub-record" /> : null) }));
 vi.mock('../agreements/SendAgreementDialog', () => ({ default: (p: { open: boolean }) => (p.open ? <div data-testid="stub-send" /> : null) }));
@@ -197,4 +206,36 @@ it('leads back to the list of contracts', async () => {
   open('active');
   await screen.findByTestId('contract-workspace-title');
   expect(screen.getByRole('link', { name: 'Contracts' })).toHaveAttribute('href', '/contracts');
+});
+
+it('an id in capitals opens the same contract, and a refresh of it keeps the editor', async () => {
+  fetchMock.mockImplementation(async (url: string) =>
+    json({ data: url === '/contracts/C1' ? { contract: { id: 'c1', orgId: 'org-9', name: 'Acme Retainer', status: 'draft' }, lines: [] } : [] }));
+  render(<ContractWorkspace contractId="C1" />);
+  const editor = await screen.findByTestId('stub-editor');
+  fireEvent.change(editor, { target: { value: 'Typed' } });
+  await act(async () => { saved.get(editor)?.(); });
+  expect(screen.getByTestId('stub-editor')).toHaveValue('Typed');
+});
+
+it('a save of the contract before it that ends late leaves the next one on the page, without its agreement or its open dialog', async () => {
+  const named = (id: string, name: string) => json({ data: { contract: { id, orgId: 'org-9', name, status: 'draft' }, lines: [] } });
+  let second!: (r: Response) => void;
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/contracts/c1') return Promise.resolve(named('c1', 'The first'));
+    if (url === '/contracts/c2') return new Promise<Response>((resolve) => { second = resolve; });
+    return Promise.resolve(json({ data: url.includes('contractId=c1') ? [{ id: 'd1', templateName: 'MSA', templateVersionNumber: 2, createdAt: '2026-06-01T00:00:00Z' }] : [] }));
+  });
+  const view = render(<ContractWorkspace contractId="c1" />);
+  const editor = await screen.findByTestId('stub-editor');
+  await screen.findByTestId('contract-under-agreement-pill');
+  await press('contract-send-agreement-open');
+  expect(screen.getByTestId('stub-send')).toBeInTheDocument();
+  view.rerender(<ContractWorkspace contractId="c2" />);
+  await waitFor(() => expect(second).toBeDefined());
+  await act(async () => { saved.get(editor)?.(); });
+  await act(async () => { second(named('c2', 'The second')); });
+  expect(await screen.findByTestId('contract-workspace-title')).toHaveTextContent('The second');
+  expect(screen.queryByTestId('contract-under-agreement-pill')).toBeNull();
+  expect(screen.queryByTestId('stub-send')).toBeNull();
 });

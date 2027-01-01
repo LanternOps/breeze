@@ -37,7 +37,12 @@ interface Props {
 
 const tabInHash = (hash: string): Tab | null => TAB_LABELS.find(({ value }) => value === hash)?.value ?? null;
 
+/** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function QuoteWorkspace({ id }: Props) {
+  return <QuoteRecord key={id} id={id} />;
+}
+
+function QuoteRecord({ id }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const organizations = useOrgStore((s) => s.organizations);
@@ -85,8 +90,6 @@ export default function QuoteWorkspace({ id }: Props) {
   const { stale, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
 
-  const idRef = useRef(id);
-  idRef.current = id;
   // A `quiet` reload (after an inline edit) refetches without leaving the page,
   // so the editor stays mounted — a loading state would remount the form and
   // discard the user's in-progress local state and cursor position. Only the
@@ -106,7 +109,6 @@ export default function QuoteWorkspace({ id }: Props) {
     // A failed quiet reload leaves the editor intact and mounted; the caller
     // decides whether to say more than that the page may be old.
     const failed = (failure: RecordStatus | null): false => {
-      if (idRef.current !== id) return false;
       if (quiet) reads.fail(seq);
       else if (failure) setStatus(failure);
       return false;
@@ -121,10 +123,10 @@ export default function QuoteWorkspace({ id }: Props) {
       if (!res.ok) return failed(loadErrorFromStatus(res.status, await res.json().catch(() => null)));
       const body = (await res.json()) as { data?: QuoteDetailData } | null;
       if (!body?.data?.quote) return failed({ kind: 'error', retryable: true });
-      // Of another quote, or superseded by a newer refetch that already landed:
+      // Superseded by a newer refetch that already landed:
       // dropping this payload is the correct outcome, and the view IS fresh — the
       // newer response made it so — so report success rather than a false alarm.
-      if (idRef.current !== id || !reads.accept(seq)) return true;
+      if (!reads.accept(seq)) return true;
       setDetail(body.data);
       setStatus('ready');
       return true;
@@ -196,8 +198,7 @@ export default function QuoteWorkspace({ id }: Props) {
         testId="quote-workspace"
         // Send (the money-moment) and the tabs never need a scroll hunt.
         pinned
-        // Never the one before it, not even for the frame before the read starts.
-        record={detail?.quote.id === id ? detail : null}
+        record={detail}
         status={status}
         reload={async (opts) => void (await fetchDetail(opts?.silent))}
         // The browser tab and the recently visited pages name it by number and title.

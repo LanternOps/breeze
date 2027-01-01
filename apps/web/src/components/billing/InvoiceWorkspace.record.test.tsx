@@ -220,3 +220,9 @@ describe('the frame of an invoice', () => {
     expect(screen.getAllByTestId('autopay-unapplied-banner')).toHaveLength(1);
   });
 });
+
+it('an id in capitals opens the same invoice', async () => {
+  fetchMock.mockImplementation(async (url: string) => json({ data: url === '/invoices/INV-1' ? invoice('sent') : [] }));
+  render(<InvoiceWorkspace id="INV-1" />);
+  expect(await screen.findByTestId('invoice-workspace-title')).toHaveTextContent('INV-0001');
+});

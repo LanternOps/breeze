@@ -38,6 +38,7 @@ export function useNetworkAsset(assetId: string) {
   const [refreshFailed, setRefreshFailed] = useState(false);
   // Only the newest read counts: an older answer, or one for the asset before, is dropped.
   const readSeq = useRef(0);
+  const loadedRef = useRef(false);
   // Text for the page's single polite live region — the only way screen
   // reader users hear about outcomes that don't otherwise move focus or
   // change what's on screen: a type save/reset, an unlink, opening the web UI
@@ -60,7 +61,8 @@ export function useNetworkAsset(assetId: string) {
   // save: it must not flash the loading state over content the operator is
   // already looking at, and a failure leaves the page as it is and says so.
   const fetchAsset = useCallback(async (opts?: { background?: boolean }): Promise<boolean> => {
-    const background = opts?.background ?? false;
+    // Without an asset on the page there is nothing to leave as it is.
+    const background = (opts?.background ?? false) && loadedRef.current;
     const seq = ++readSeq.current;
     const failed = (failure: RecordStatus | null): boolean => {
       // A newer read answers for the page by now.
@@ -85,6 +87,7 @@ export function useNetworkAsset(assetId: string) {
         return failed({ kind: 'error', message: stableT('networkDeviceDetailPage.errors.malformed'), retryable: true });
       }
       if (seq !== readSeq.current) return true;
+      loadedRef.current = true;
       setAsset(mapAsset(raw));
       setExtras({
         model: raw.model ?? null,

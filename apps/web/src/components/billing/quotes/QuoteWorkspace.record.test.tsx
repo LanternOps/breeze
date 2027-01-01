@@ -266,3 +266,27 @@ describe('the frame of a quote', () => {
     await waitFor(() => expect(document.title).toContain('Q-2026-0001 New laptops'));
   });
 });
+
+it('an id in capitals opens the same quote', async () => {
+  fetchMock.mockImplementation(async (url: string) => json({ data: url === '/quotes/Q-1' ? quote('sent') : [] }));
+  render(<QuoteWorkspace id="Q-1" />);
+  expect(await screen.findByTestId('quote-workspace-title')).toHaveTextContent('New laptops');
+});
+
+it('a late failure of an earlier read does not take the page away', async () => {
+  const waiting: Array<(r: Response) => void> = [];
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/quotes/q-1') return new Promise<Response>((resolve) => { waiting.push(resolve); });
+    return Promise.resolve(json({ data: url === '/quotes/q-2' ? quote('sent', { id: 'q-2', title: 'The second' }) : {} }));
+  });
+  const view = render(<QuoteWorkspace id="q-1" />);
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  view.rerender(<QuoteWorkspace id="q-2" />);
+  await screen.findByTestId('quote-workspace-title');
+  view.rerender(<QuoteWorkspace id="q-1" />);
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  await act(async () => { waiting[1]!(json({ data: quote('draft') })); });
+  await screen.findByTestId('quote-title');
+  await act(async () => { waiting[0]!(json({}, 500)); });
+  expect(screen.getByTestId('quote-title')).toBeInTheDocument();
+});

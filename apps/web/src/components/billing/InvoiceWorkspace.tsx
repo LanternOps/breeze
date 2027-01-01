@@ -48,7 +48,12 @@ function tabInHash(hash: string): Tab | null {
   return (match as Tab | undefined) ?? null;
 }
 
+/** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function InvoiceWorkspace({ id }: Props) {
+  return <InvoiceRecord key={id} id={id} />;
+}
+
+function InvoiceRecord({ id }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [detail, setDetail] = useState<InvoiceDetailData | null>(null);
@@ -90,8 +95,6 @@ export default function InvoiceWorkspace({ id }: Props) {
   // Set when the invoice on screen could not be read again.
   const { stale, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
-  const idRef = useRef(id);
-  idRef.current = id;
   // A `quiet` reload (after an inline edit) refetches without leaving the page,
   // so the editor stays mounted — a loading state would remount the form and
   // discard the user's in-progress local state and cursor position. Only the
@@ -101,7 +104,6 @@ export default function InvoiceWorkspace({ id }: Props) {
     const seq = reads.begin(done);
     // A failed quiet reload leaves the page intact and says that it may be old.
     const failed = (failure: RecordStatus | null) => {
-      if (idRef.current !== id) return;
       if (quiet) reads.fail(seq);
       else if (failure) setStatus(failure);
     };
@@ -113,7 +115,7 @@ export default function InvoiceWorkspace({ id }: Props) {
       const body = (await res.json()) as { data?: InvoiceDetailData } | null;
       if (!body?.data?.invoice) { failed({ kind: 'error', retryable: true }); return; }
       // Of another invoice, or older than what is on the page.
-      if (idRef.current !== id || !reads.accept(seq)) return;
+      if (!reads.accept(seq)) return;
       setDetail(body.data);
       setStatus('ready');
     } catch (err) {
@@ -183,8 +185,7 @@ export default function InvoiceWorkspace({ id }: Props) {
         testId="invoice-workspace"
         // Issue (the money-moment) and the tabs never need a scroll hunt.
         pinned
-        // Never the one before it, not even for the frame before the read starts.
-        record={detail?.invoice.id === id ? detail : null}
+        record={detail}
         status={status}
         reload={(opts) => fetchDetail(opts?.silent)}
         breadcrumbs={(d) => [{ label: t('invoiceWorkspace.backLabel'), href: '/billing/invoices' }, { label: titleOf(d) }]}
@@ -200,7 +201,7 @@ export default function InvoiceWorkspace({ id }: Props) {
               label: issuedOnly ? t('invoice.status.issued') : t(/* i18n-dynamic */ `invoice.status.${invoice.status}`),
             },
             // An issued invoice says who it was billed to; a draft names that in the editor.
-            scope: { orgId: invoice.orgId, orgName: (!isDraft && invoice.billToName) || undefined },
+            scope: { orgId: isDraft ? null : invoice.orgId, orgName: invoice.billToName || undefined },
             facts: hasSource
               ? [
                   <p className="flex min-w-0 max-w-full flex-wrap gap-x-3 text-sm text-muted-foreground" data-testid="invoice-workspace-source">

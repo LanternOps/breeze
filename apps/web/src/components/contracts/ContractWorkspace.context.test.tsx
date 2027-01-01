@@ -82,6 +82,7 @@ describe('ContractWorkspace names its organization (F1)', () => {
     render(<ContractWorkspace contractId="ct-1" />);
     await screen.findByTestId('contract-workspace-title');
     expect(screen.getByTestId('contract-workspace').textContent).not.toContain('org-1');
+    expect(screen.getByTestId('contract-workspace-org')).toHaveTextContent(/^Organization$/);
   });
 });
 

@@ -213,6 +213,14 @@ describe('InvoiceWorkspace', () => {
     expect(link).toHaveAttribute('href', '/organizations/org-1');
   });
 
+  it('a draft names its customer in the editor, not a second time above it', async () => {
+    fetchMock.mockImplementation(async (input: string) =>
+      json({ data: input === '/invoices/inv-1' ? invoice({ status: 'draft', orgId: 'org-1', billToName: 'Acme Corp' }) : [] }));
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-editor');
+    expect(screen.queryByTestId('invoice-workspace-customer')).toBeNull();
+  });
+
   it('keeps the draft editor MOUNTED (hidden, not unmounted) while another tab is active', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/catalog')) return json({ data: [] });

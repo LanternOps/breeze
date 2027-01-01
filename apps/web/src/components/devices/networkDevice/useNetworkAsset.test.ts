@@ -141,6 +141,15 @@ it('returns true for a successful refresh and false on failure while preserving 
   expect(result.current.refreshFailed).toBe(true);
 });
 
+it('a refresh that fails before the first read has answered ends the loading', async () => {
+  fetchWithAuthMock.mockImplementation(() => new Promise(() => {}));
+  const { result } = renderHook(() => useNetworkAsset(ASSET_ID));
+  expect(result.current.status).toBe('loading');
+  fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false));
+  await act(async () => { await result.current.fetchAsset({ background: true }); });
+  expect(result.current.status).toMatchObject({ kind: 'error', retryable: true });
+});
+
 describe('useNetworkAsset: the agents a web session can go through', () => {
   const agent = (id: string, name: string) => ({ id, displayName: name, status: 'online' });
   const urls = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices'));

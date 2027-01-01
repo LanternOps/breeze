@@ -184,3 +184,29 @@ it('shows its organization, its addresses by name, and its key figures on every 
     expect(screen.getByTestId('network-detail-stat-ports')).toBeInTheDocument();
   }
 });
+
+it('an id in capitals opens the same asset', async () => {
+  const upper = 'AAAAAAAA-1111-1111-1111-111111111111';
+  fetchMock.mockImplementation(async (url: string) => json({ data: url === `/discovery/assets/${upper}` ? { ...asset, id: upper.toLowerCase() } : [] }));
+  render(<NetworkDeviceDetailPage assetId={upper} />);
+  expect(await ready()).toHaveTextContent('Main Switch');
+});
+
+it('a save on the asset before it that ends late leaves the next one on the page', async () => {
+  const other = '22222222-2222-2222-2222-222222222222';
+  let second!: (r: Response) => void;
+  let decided!: (r: Response) => void;
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method) return new Promise<Response>((resolve) => { decided = resolve; });
+    if (url === `/discovery/assets/${other}`) return new Promise<Response>((resolve) => { second = resolve; });
+    return Promise.resolve(json({ data: url === `/discovery/assets/${ID}` ? { ...asset, approvalStatus: 'pending' } : [] }));
+  });
+  const view = render(<NetworkDeviceDetailPage assetId={ID} />);
+  await ready();
+  await act(async () => { fireEvent.click(screen.getByTestId('network-detail-approve')); });
+  view.rerender(<NetworkDeviceDetailPage assetId={other} />);
+  await waitFor(() => expect(second).toBeDefined());
+  await act(async () => { decided(json({ success: true })); });
+  await act(async () => { second(json({ data: { ...asset, id: other, label: 'The second' } })); });
+  expect(await ready()).toHaveTextContent('The second');
+});

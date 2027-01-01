@@ -35,7 +35,8 @@ interface Props {
 }
 
 export default function ContractWorkspace({ contractId }: Props) {
-  return contractId === 'new' ? <NewContract /> : <ContractRecord contractId={contractId} />;
+  // Another id is another page: nothing typed, open or still under way passes to it.
+  return contractId === 'new' ? <NewContract /> : <ContractRecord key={contractId} contractId={contractId} />;
 }
 
 /** The create form: there is no record yet, so none of the record's page either. */
@@ -87,10 +88,8 @@ function ContractRecord({ contractId }: Props) {
   // Mirrors `detail` for `load()` without making it a dependency: a background
   // refresh (editor autosave -> onChanged) must not change `load`'s identity and
   // retrigger the mount effect.
-  // Holds the id of the contract currently on screen, so a `contractId` prop
-  // change is treated as a fresh first load rather than a background refresh.
-  const shownIdRef = useRef<string | null>(null);
-  shownIdRef.current = detail?.contract.id ?? null;
+  const shownRef = useRef(false);
+  shownRef.current = detail !== null;
   // Sequence guard: overlapping refreshes (two quick autosaves) must not let a
   // slower, older response overwrite a newer one.
   const loadSeqRef = useRef(0);
@@ -104,7 +103,7 @@ function ContractRecord({ contractId }: Props) {
       setStatus({ kind: 'error', message: stableT('contracts.contractWorkspace.errors.missingContractId'), retryable: false });
       return;
     }
-    const background = shownIdRef.current === contractId;
+    const background = shownRef.current;
     const seq = ++loadSeqRef.current;
     const failed = (failure: RecordStatus | null, message = stableT('contracts.contractWorkspace.errors.loadContract')) => {
       if (seq !== loadSeqRef.current || !failure) return;
@@ -256,8 +255,7 @@ function ContractRecord({ contractId }: Props) {
         home={{ href: '/contracts', label: t('contracts.contractWorkspace.backToContractsText') }}
         copy={{ errorTitle: t('contracts.contractWorkspace.errors.loadContract') }}
         testId="contract-workspace"
-        // Never the one before it, not even for the frame before the read starts.
-        record={detail?.contract.id === contractId ? detail : null}
+        record={detail}
         status={status}
         refreshFailed={refreshFailed}
         reload={load}
