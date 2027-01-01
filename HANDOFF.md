@@ -187,3 +187,99 @@ An earlier `astro check` found one type error, in a new test; it was fixed befor
 **Not verified:** a browser, the layouts at the three widths, a screen reader, the Playwright specs, the whole web suite, and the API and integration suites (no API change). The documentation was searched for dashes and renamed controls; the pages on patches, UniFi, printers and AI stay true, so none changed.
 
 One private note for the orchestrator: look at `apps/api/src/services/circuits.ts`.
+
+# Round 2
+
+Four points from the independent review, in one commit on the same branch: `fix(web): four empty values claim only what the answer proves`. `main` was not merged and no pull request was opened. Where this section differs from the text above, this section holds.
+
+| point | file | what changed |
+|---|---|---|
+| 1 | `printers/PrinterUsageTable.tsx`, `PrintersPage.tsx` | The table gets `truncated` of the **usage** answer. When it is set, an empty list reads "Unknown", a list with entries stays as it is, and the organization line leaves out "N supplies replaced". Without the cut, "None" and the sum stay. |
+| 2 | `networkDevice/IdentityCard.tsx` | No discovery methods: "Not reported". No profile: always "Unknown". |
+| 3 | `patches/patchDeviceList.tsx` | Zero counts of a device that is open for a container image alone, with no patch data: "Unknown". Never scanned stays "Not reported"; compliant stays 0. |
+| 4 | `remote/SessionHistory.trueStates.test.tsx` | Rows and sums as the route sends them. No product code changed. |
+
+**Why, where it was a choice**
+
+- Point 1: `supplyHistoryTruncated` belongs to the other read (the fleet of printers, for the estimates) and says nothing about `replaced`. The usage answer has one flag for two cuts: too many rows, or too much supply history. When only the rows were cut, the replacements of the rows shown are complete, and the table still says "Unknown". That is careful, not wrong; a flag of its own needs the API. The CSV of a cut report leaves the cell empty, and its file name and a warning already say it is cut.
+- Point 2: the answer for one asset does not say whether it was entered by hand or found by a scan, so the two cannot be told apart. Sending the asset's `source` would allow "None".
+- Point 3: a device with an install time has a patch row, which the API takes as proof of a scan, so its zeros stay 0 also without a scan time.
+- Point 4: when no session has a duration, the sum and the average arrive as 0 and the page shows "<1s" for both. The test now holds that as it is. When some sessions have one, the average is over those only.
+
+**For the list of API wishes:** 0 bytes of a session row as 0; null for the sum and average of durations when no session has one; a flag for cut replacements alone; `source` in the answer for one asset; whether a device was ever scanned for patches. The earlier remark that a test already holds "0 B" for a row no longer applies: that test used an answer the API does not send. The code still shows "0 B" once the API sends 0.
+
+**Seen red**
+
+- Points 1, 2 and 3: one test each failed before the fix, 3 failed and 255 passed: "None" instead of "Unknown" (replaced), "None" instead of "Not reported" (methods), "Not reported" instead of "Unknown" (counts). In the first two the run stopped at the first wrong value, so the sum of replacements and the profile were not seen red on their own.
+- Point 4: the code was already right, so the two tests could not fail. With the code made wrong on purpose (null and 0 bytes as "Not reported") both failed; the code was then put back.
+- Not seen red, they hold what was right: a whole report keeps "None", and a zero beside an outstanding patch is a count.
+
+**Checks, after the last code change**
+
+| check | result |
+|---|---|
+| tests of `monitoring/printers`, `devices/networkDevice`, `patches` and `remote` (top level of each), the `NetworkDevice*` tests, and the source-reading tests | 338 of 338 files passed, 7258 tests passed, 1 todo |
+| of these, web tests that read source from disk | 200 of 200 files |
+| `pnpm lint` in `apps/web` | passed |
+| `pnpm pre-pr` | 61 passed, 0 failed, 0 skipped |
+
+Not verified: a browser, the Playwright specs, the whole web suite, and the API and integration suites. No second reviewer subagent ran for this round.
+
+**Look at in a browser:** Monitoring > Printers > Usage with a cut report (notice above the table); a network device entered by hand, scan details; Patches > Compliance with a device whose only open item is a container image.
+
+## Pull request text, corrected
+
+fix(web): dates follow the language, and an empty value says why it is empty
+
+```markdown
+## Summary
+
+- Dates and times in ten more places follow the console language and the clock setting instead of the browser's locale. A day without a time is the same day in every time zone, and a date that cannot be read says "Unknown", never "Invalid Date".
+- Sixteen more places no longer draw their own dash. They use `MissingValue` with the reason the API's null stands for: not reported, not applicable, unknown or none. A zero is shown as a value.
+- Both guard baselines get shorter: 10 lines out of `no-locale-date-time.txt`, 16 out of `no-local-missing-value.txt`.
+
+Small changes a reader can see: the patch counts of a scanned device show `0` instead of a dash, a printer usage report that was cut gives no sum of replaced supplies, a session total of 0 bytes shows "0 B", and the restore point badge follows the person's 12 or 24 hour clock.
+
+The invoice due date in the send preview stays in English, because the email it previews is always in English.
+
+## Linked Issues
+
+Refs #14941, #14905
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** how dates and empty cells read in 26 web components; no request, API or data change
+
+## Type of Change
+
+- [x] Bug fix
+
+## Testing
+
+- [x] Added new tests, each seen red first (exceptions are named below)
+- First round, `vitest run` over every test of the changed folders, `components/shared`, `lib/__tests__`, `lib/i18n`, `locales` and every web test that reads source from disk: 1310 files passed, 22883 tests passed, 1 todo
+- After the last code change, `vitest run` over the folders it touched and every web test that reads source from disk (200 files): 338 files passed, 7258 tests passed, 1 todo
+- `pnpm lint` in `apps/web`: no problem
+- `pnpm pre-pr`: 61 passed, 0 failed, 0 skipped (includes the web typecheck, `astro check`)
+- Review run: in-session reviewer subagent. It found reasons that claimed more than the API knows; six were fixed. A second, independent review led to four more corrections.
+
+**Not verified**
+
+- No browser run: layouts at 390, 1024 and 1280 px were not looked at.
+- Playwright specs were not run. No spec or page object reads a changed text.
+- The whole web suite, and the API and integration suites, were not run here and are left to CI.
+- These tests passed before the change and only hold what was right already: the day of the invoice due date, a restore point time that cannot be read, the printer usage report that was not cut, and a zero beside an outstanding patch. The two session history tests for missing and zero bytes were adapted to what the API sends and seen red against a deliberately wrong version.
+
+## Checklist
+
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] Settings rule 9: no setting is added or moved. `PartnerSettingsStatus` and `ArchiveOrgModal` only format a date; the count of places a setting is configured is unchanged.
+- [x] UI coherence: no page, table, filter, tab strip or overlay is added. Shared parts used: `MissingValue`, `lib/dateTimeFormat`. Hand-written formatters and empty marks added: 0.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01PmtbuuXzrN1WBQnUfUFUwy
+```
