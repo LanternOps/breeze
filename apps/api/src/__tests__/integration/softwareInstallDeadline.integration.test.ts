@@ -431,6 +431,13 @@ describe('a command that is given back', () => {
 
 // ── The reaper closes only what it read ─────────────────────────────────────
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => { resolve = onResolve; reject = onReject; });
+  return { promise, resolve, reject };
+}
+
 for (const [type, reapStale] of [
   ['software_install', reapStaleSoftwareInstallCommands], ['refresh_inventory', reapStaleDeviceCommands],
 ] as const) {
@@ -454,8 +461,8 @@ for (const [type, reapStale] of [
       const id = await waiting();
       await deadlineIn(id, 3000);
 
-      const claimMayCommit = Promise.withResolvers<void>();
-      const claimMade = Promise.withResolvers<Date>();
+      const claimMayCommit = deferred<void>();
+      const claimMade = deferred<Date>();
       const claiming = withSystemDbAccessContext(async () => {
         const claim = await claimPendingCommandForDelivery(id);
         if (claim.status !== 'claimed') throw new Error(claim.status);
@@ -465,8 +472,8 @@ for (const [type, reapStale] of [
       claiming.catch(claimMade.reject);
 
       const closed: string[] = [];
-      const read = Promise.withResolvers<void>();
-      const runMayGoOn = Promise.withResolvers<void>();
+      const read = deferred<void>();
+      const runMayGoOn = deferred<void>();
       stops.afterClosed = async (commandId) => {
         closed.push(commandId);
         if (commandId !== older) return;
