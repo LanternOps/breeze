@@ -79,10 +79,10 @@
     "trigger": "Auslöser",
     "inputs": "Eingaben",
     "inputType": {
-      "string": "Text",
+      "string": "Freitext",
       "number": "Nummer",
       "boolean": "Ja oder Nein",
-      "uuid": "ID"
+      "uuid": "Kennung"
     },
     "steps": "Schritte",
     "version": "Revision {{version}}",

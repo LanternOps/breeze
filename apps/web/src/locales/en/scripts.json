@@ -1496,10 +1496,6 @@
     "noDevices": "No target device that you can see.",
     "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
     "deviceUnnamed": "Device without a name",
-    "riskLow": "Low",
-    "riskMedium": "Medium",
-    "riskHigh": "High",
-    "riskCritical": "Critical",
     "reviewInApprovals": "Review in Approvals",
     "status": {
       "proposed": "Awaiting review",

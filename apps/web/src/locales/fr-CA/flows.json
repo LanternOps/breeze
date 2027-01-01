@@ -82,7 +82,7 @@
       "string": "Texte",
       "number": "Nombre",
       "boolean": "Oui ou non",
-      "uuid": "ID"
+      "uuid": "Identifiant"
     },
     "steps": "Étapes",
     "version": "Révision {{version}}",

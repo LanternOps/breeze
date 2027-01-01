@@ -288,7 +288,7 @@ describe('ScriptTestRunner', () => {
     fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
     fireEvent.click(screen.getByTestId('test-run-button'));
 
-    expect(await screen.findByText(/maintenance_suppressed/)).toBeInTheDocument();
+    expect(await screen.findByText('Skipped: device is in a maintenance window')).toBeInTheDocument();
     expect(onExecutionChange).not.toHaveBeenCalled();
     expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('/executions/'))).toBe(false);
   });

@@ -1496,10 +1496,6 @@
     "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
     "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
     "deviceUnnamed": "Dispositivo senza nome",
-    "riskLow": "Basso",
-    "riskMedium": "Medio",
-    "riskHigh": "Alto",
-    "riskCritical": "Critico",
     "reviewInApprovals": "Rivedi in Approvazioni",
     "status": {
       "proposed": "In attesa di revisione",

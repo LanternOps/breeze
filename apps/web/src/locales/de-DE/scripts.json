@@ -1496,10 +1496,6 @@
     "noDevices": "Kein für Sie sichtbares Zielgerät.",
     "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
     "deviceUnnamed": "Gerät ohne Namen",
-    "riskLow": "Niedrig",
-    "riskMedium": "Mittel",
-    "riskHigh": "Hoch",
-    "riskCritical": "Kritisch",
     "reviewInApprovals": "In Genehmigungen prüfen",
     "status": {
       "proposed": "Wartet auf Prüfung",

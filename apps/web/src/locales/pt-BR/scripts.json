@@ -1496,10 +1496,6 @@
     "noDevices": "Nenhum dispositivo alvo que você possa ver.",
     "visibleDevicesOnly": "Aqui e em Execuções aparecem apenas os dispositivos alvo que você pode ver. Pode haver outros.",
     "deviceUnnamed": "Dispositivo sem nome",
-    "riskLow": "Baixo",
-    "riskMedium": "Médio",
-    "riskHigh": "Alto",
-    "riskCritical": "Crítico",
     "reviewInApprovals": "Revisar em Aprovações",
     "status": {
       "proposed": "Aguardando revisão",

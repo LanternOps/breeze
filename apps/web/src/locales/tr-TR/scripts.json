@@ -1496,10 +1496,6 @@
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
     "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz",
-    "riskLow": "Düşük",
-    "riskMedium": "Orta",
-    "riskHigh": "Yüksek",
-    "riskCritical": "Kritik",
     "reviewInApprovals": "Onaylar’da incele",
     "status": {
       "proposed": "İnceleme bekliyor",

@@ -1496,10 +1496,6 @@
     "noDevices": "Aucun appareil ciblé que vous pouvez voir.",
     "visibleDevicesOnly": "Seuls les appareils ciblés que vous pouvez voir sont répertoriés, ici et sous Exécutions. Il peut y en avoir d’autres.",
     "deviceUnnamed": "Appareil sans nom",
-    "riskLow": "Faible",
-    "riskMedium": "Moyen",
-    "riskHigh": "Élevé",
-    "riskCritical": "Critique",
     "reviewInApprovals": "Examiner dans Approbations",
     "status": {
       "proposed": "En attente d’examen",

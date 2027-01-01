@@ -42,7 +42,7 @@ describe('the words of the flow pages', () => {
       usage: null, preApprovedStepIds: [], validation: { valid: true, issues: [], steps: [] }, definition: { version: 1, trigger: { type: 'manual' }, inputs, steps: [] },
     } as unknown as FlowRecord} />);
     const kinds = screen.getAllByRole('row').map((row) => row.querySelectorAll('td')[1]!.textContent);
-    expect(kinds).toEqual(['Text', 'Nummer', 'Ja oder Nein', 'ID']);
+    expect(kinds).toEqual(['Freitext', 'Nummer', 'Ja oder Nein', 'Kennung']);
   });
 
   it('the month of the run counts is a month, and the counts have the separators of the language', () => {

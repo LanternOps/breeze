@@ -206,7 +206,7 @@ describe('ScriptProposalApprovalCard — review failure and the human override',
     render(<ScriptProposalApprovalCard proposalId="p1" />);
     fireEvent.click(screen.getByTestId('script-proposal-override-run'));
     fireEvent.click(screen.getByTestId('script-proposal-override-confirm-submit'));
-    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('boom');
+    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('The request failed');
   });
 
   it('opens the save dialog in override mode, saying what the person is signing', async () => {
