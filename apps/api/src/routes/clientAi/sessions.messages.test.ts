@@ -773,4 +773,16 @@ describe('#5557 — atomic budget reservation on POST /client-ai/sessions/:id/me
       expect.objectContaining({ orgId: ORG_ID, reservationId: 'res-stopped' }),
     );
   });
+
+  it('a new message ends the watch a stop left behind, so its own changes reach the pane', async () => {
+    const { stopClientTurn, isClientTurnStopped } = await import('./sessionTurn');
+    const { SessionEventBus } = await import('../../services/sessionEventBus');
+    const active = activeSession as unknown as import('../../services/streamingSessionManager').ActiveSession;
+    Object.assign(activeSession, { eventBus: new SessionEventBus() });
+    Object.assign(managerMock, { interrupt: vi.fn(async () => ({ interrupted: true })) });
+    await stopClientTurn(active);
+    expect(isClientTurnStopped(active)).toBe(true);
+    expect((await postMessage({ content: 'hi' })).status).toBe(202);
+    expect(isClientTurnStopped(active)).toBe(false);
+  });
 });

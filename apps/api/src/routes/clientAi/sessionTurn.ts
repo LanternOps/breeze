@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { aiSessions } from '../../db/schema';
 import { noTurnInFlight } from '../../services/aiSessionExpiry';
+import { captureException } from '../../services/sentry';
 import { failPendingForSession } from '../../services/clientAiToolBridge';
 import { streamingSessionManager, type ActiveSession } from '../../services/streamingSessionManager';
 
@@ -19,8 +20,8 @@ import { streamingSessionManager, type ActiveSession } from '../../services/stre
  * unsettled and no turn here, another process may hold it, or the process that
  * held it is gone: then the answer is null, never a wrong `false`.
  *
- * Runs in the caller's DB context. Read it BEFORE the messages: after a
- * `false`, messages read later are complete.
+ * Runs in the caller's DB context. Read it BEFORE the messages: the answer of a
+ * turn that had ended by then is among messages read later.
  */
 export async function readTurnRunning(session: { id: string; orgId: string }): Promise<boolean | null> {
   if (streamingSessionManager.get(session.id)?.state === 'processing') return true;
@@ -41,51 +42,116 @@ export function runningClientSession(sessionId: string): ActiveSession | undefin
   return active?.state === 'processing' ? active : undefined;
 }
 
+/** How long a stop waits for the assistant to confirm, while the request holds a database connection. */
+const INTERRUPT_WAIT_MS = 10_000;
+
+/**
+ * A stop in force on a live session: from the press until the next message
+ * starts a turn (beginClientTurn) or the session goes away. It outlives the
+ * manager's own `userInterrupted`, which is cleared as soon as the turn's result
+ * is read, while a tool call of that turn can still be on its way.
+ */
+interface ActiveStop {
+  /** The stopped turn has told its end; the manager may still be cleaning up. */
+  ended: boolean;
+  /** The assistant confirmed an interrupt of this turn. */
+  confirmed: boolean;
+  /** The interrupt under way; a second press waits for the same one. */
+  interrupt: Promise<boolean> | null;
+  release: () => void;
+}
+const stops = new WeakMap<ActiveSession, ActiveStop>();
+
+/** True from the stop until the next message: no change of this session may reach the document. */
+export function isClientTurnStopped(active: ActiveSession): boolean {
+  return stops.has(active);
+}
+
+/** A new message took the turn slot: what it asks for is its own. Call it with the claim, before any await. */
+export function beginClientTurn(active: ActiveSession): void {
+  stops.get(active)?.release();
+}
+
 export type StopOutcome = 'stopped' | 'not_running' | 'failed';
 
 /**
  * End the running turn of `active`. The change that waits for the person is
  * closed first: a parked tool call would otherwise hold the turn open, and the
- * add-in could still have it applied.
+ * add-in's answer to it would still be taken.
  */
 export async function stopClientTurn(
   active: ActiveSession,
 ): Promise<{ outcome: StopOutcome; closedToolRequests: number }> {
   const sessionId = active.breezeSessionId;
-  // A second press while the first still ends the turn. Interrupting again
-  // would be harmless, but if it failed it would mark the stop as not asked for.
-  if (active.userInterrupted) {
-    return { outcome: 'stopped', closedToolRequests: failPendingForSession(sessionId, 'stopped') };
-  }
+  const stop = stops.get(active) ?? holdStop(active);
+  if (stop.ended) return { outcome: 'not_running', closedToolRequests: 0 };
 
-  const lateRequests = closeRequestsUntilTurnEnds(active);
   const closedToolRequests = failPendingForSession(sessionId, 'stopped');
-  const { interrupted } = await streamingSessionManager.interrupt(sessionId);
-  if (interrupted) return { outcome: 'stopped', closedToolRequests };
+  stop.interrupt ??= streamingSessionManager.interrupt(sessionId)
+    .then(({ interrupted }) => interrupted)
+    .finally(() => { stop.interrupt = null; });
+  const confirmed = await within(stop.interrupt, INTERRUPT_WAIT_MS);
 
-  lateRequests.cancel();
-  const stillRunning = runningClientSession(sessionId) === active;
+  if (confirmed === true) {
+    stop.confirmed = true;
+    return { outcome: 'stopped', closedToolRequests };
+  }
+  const stillRunning = !stop.ended && runningClientSession(sessionId) === active;
+  if (confirmed === false) {
+    // An earlier press was confirmed: the turn's end is still the person's stop,
+    // not a failure (the manager drops that mark when an interrupt fails).
+    if (stop.confirmed) active.userInterrupted = stillRunning;
+    else stop.release();
+  }
   return { outcome: stillRunning ? 'failed' : 'not_running', closedToolRequests };
 }
 
+/** `promise`, or undefined when it takes longer than `ms`. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * The assistant may ask for a change between the stop and the end of its turn
- * (the call was already on its way). Nobody will answer it, so it is closed as
- * it appears, until the turn ends or the session goes away. GET /:id/events
- * does not hand such a request to the pane.
+ * Keep the stop in force. What was already on its way when it was pressed is
+ * ended as it appears:
+ *  - a change the assistant still asks for is closed (nobody will answer it, and
+ *    GET /:id/events does not hand it to the pane);
+ *  - an answer that only starts now is interrupted: a message the assistant had
+ *    not begun when the interrupt reached it runs regardless of that interrupt.
  */
-function closeRequestsUntilTurnEnds(active: ActiveSession): { cancel: () => void } {
+function holdStop(active: ActiveSession): ActiveStop {
   const id = `client-ai-stop:${crypto.randomUUID()}`;
   const events = active.eventBus.subscribe(id);
-  void (async () => {
-    try {
-      for await (const event of events) {
-        if (event.type === 'done') return;
-        if (event.type === 'tool_request') failPendingForSession(active.breezeSessionId, 'stopped');
-      }
-    } finally {
+  const stop: ActiveStop = {
+    ended: false,
+    confirmed: false,
+    interrupt: null,
+    release: () => {
+      if (stops.get(active) === stop) stops.delete(active);
       active.eventBus.unsubscribe(id);
+    },
+  };
+  stops.set(active, stop);
+  void (async () => {
+    for await (const event of events) {
+      if (stops.get(active) !== stop) return;
+      if (event.type === 'done') stop.ended = true;
+      else if (event.type === 'tool_request') failPendingForSession(active.breezeSessionId, 'stopped');
+      else if (event.type === 'message_start') {
+        // Not through the manager: it refuses a session it already counts as idle.
+        await active.query.interrupt().catch((err: unknown) => captureException(err));
+      }
     }
+    // The session went away. The stop stays: a pane that reads slowly may still
+    // have a request of the stopped turn ahead of it.
   })();
-  return { cancel: () => active.eventBus.unsubscribe(id) };
+  return stop;
 }

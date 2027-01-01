@@ -93,6 +93,8 @@ vi.mock('../../services/clientAiDlp', () => ({ applyDlp: applyDlpMock }));
 
 import { clientAiSessionRoutes } from './sessions';
 import { SessionEventBus } from '../../services/sessionEventBus';
+import type { ActiveSession } from '../../services/streamingSessionManager';
+import { beginClientTurn } from './sessionTurn';
 import { makeResolvedModel } from '../../services/aiModels/__fixtures__/resolvedModel';
 import { defaultClientAiPolicy } from '../../services/clientAiPolicy';
 
@@ -137,10 +139,13 @@ beforeEach(() => {
   }));
 });
 
-type Live = { state: string; orgId: string; breezeSessionId: string; eventBus: SessionEventBus; userInterrupted?: boolean };
+type Live = { state: string; orgId: string; breezeSessionId: string; eventBus: SessionEventBus; userInterrupted?: boolean;
+  budgetReservationId?: string; query: { interrupt: ReturnType<typeof vi.fn> } };
 function makeLive(state = 'processing'): Live {
-  return { state, orgId: ORG_ID, breezeSessionId: SESSION_ID, eventBus: new SessionEventBus() };
+  return { state, orgId: ORG_ID, breezeSessionId: SESSION_ID, eventBus: new SessionEventBus(),
+    budgetReservationId: 'res-1', query: { interrupt: vi.fn(async () => undefined) } };
 }
+const asActive = (live: Live) => live as unknown as ActiveSession;
 const stop = (id = SESSION_ID) =>
   buildApp().request(`/client-ai/sessions/${id}/stop`, { method: 'POST', headers: AUTHED });
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -204,13 +209,77 @@ describe('POST /client-ai/sessions/:id/stop', () => {
     expect(await res.json()).toEqual({ stopped: false, reason: 'not_running' });
   });
 
-  it('a second press while the first still ends the turn is stopped too, and interrupts only once', async () => {
+  it('a second press while the first is under way shares it: one interrupt, one answer', async () => {
     managerMock.get.mockReturnValue(makeLive());
-    expect(await (await stop()).json()).toEqual({ stopped: true });
-    const second = await stop();
-    expect(second.status).toBe(200);
-    expect(await second.json()).toEqual({ stopped: true });
+    let finish!: (r: { interrupted: boolean }) => void;
+    managerMock.interrupt.mockImplementation(() => new Promise((r) => (finish = r)));
+    const both = [stop(), stop()];
+    await tick();
     expect(managerMock.interrupt).toHaveBeenCalledTimes(1);
+    finish({ interrupted: true });
+    for (const res of await Promise.all(both)) expect(await res.json()).toEqual({ stopped: true });
+  });
+
+  it('a second press never claims a stop that the first one failed to make', async () => {
+    managerMock.get.mockReturnValue(makeLive());
+    let finish!: (r: { interrupted: boolean }) => void;
+    managerMock.interrupt.mockImplementation(() => new Promise((r) => (finish = r)));
+    const both = [stop(), stop()];
+    await tick();
+    finish({ interrupted: false });
+    expect((await Promise.all(both)).map((res) => res.status)).toEqual([500, 500]);
+  });
+
+  it('pressed again because the answer still runs, it interrupts again', async () => {
+    managerMock.get.mockReturnValue(makeLive());
+    await stop();
+    expect(await (await stop()).json()).toEqual({ stopped: true });
+    expect(managerMock.interrupt).toHaveBeenCalledTimes(2);
+  });
+
+  it('an answer that only starts after the stop is interrupted as it starts', async () => {
+    const live = makeLive();
+    managerMock.get.mockReturnValue(live);
+    await stop();
+    live.eventBus.publish({ type: 'message_start', messageId: 'm1' });
+    await tick();
+    expect(live.query.interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it('a turn that has told its end but is still being cleaned up is not_running', async () => {
+    const live = makeLive();
+    managerMock.get.mockReturnValue(live);
+    await stop();
+    live.eventBus.publish({ type: 'done', stopped: true });
+    await tick();
+    managerMock.interrupt.mockClear();
+    expect(await (await stop()).json()).toEqual({ stopped: false, reason: 'not_running' });
+    expect(managerMock.interrupt).not.toHaveBeenCalled();
+  });
+
+  it('never stops the NEXT turn when the pressed-for one ended during the limit check', async () => {
+    const live = makeLive();
+    managerMock.get.mockReturnValue(live);
+    rateLimiterMock.mockImplementation(async () => {
+      live.budgetReservationId = 'res-2';
+      return { allowed: true, remaining: 9, resetAt: new Date() };
+    });
+    expect(await (await stop()).json()).toEqual({ stopped: false, reason: 'not_running' });
+    expect(managerMock.interrupt).not.toHaveBeenCalled();
+    expect(failPendingMock).not.toHaveBeenCalled();
+  });
+
+  it('does not wait forever for an assistant that does not answer the interrupt', async () => {
+    vi.useFakeTimers();
+    try {
+      managerMock.get.mockReturnValue(makeLive());
+      managerMock.interrupt.mockImplementation(() => new Promise(() => {}));
+      const pending = stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await pending).status).toBe(500);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a second press is never answered with a limit', async () => {
@@ -264,8 +333,16 @@ describe('POST /client-ai/sessions/:id/stop', () => {
     await tick();
     expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, 'stopped');
 
-    // The turn has ended: the next turn's changes are left alone.
-    live.eventBus.publish({ type: 'done' });
+    // Still closed after the turn has told its end: the call may be slower than that.
+    live.userInterrupted = false;
+    live.eventBus.publish({ type: 'done', stopped: true });
+    failPendingMock.mockClear();
+    live.eventBus.publish({ type: 'tool_request', toolUseId: 'later', toolName: 'write_range', input: {}, mutating: true });
+    await tick();
+    expect(failPendingMock).toHaveBeenCalledWith(SESSION_ID, 'stopped');
+
+    // The next message starts a turn of its own: its changes are left alone.
+    beginClientTurn(asActive(live));
     await tick();
     expect(live.eventBus.subscriberCount).toBe(0);
     failPendingMock.mockClear();
@@ -285,6 +362,11 @@ describe('POST /client-ai/sessions/:id/stop', () => {
 });
 
 describe('GET /:id/events after a stop', () => {
+  beforeEach(() => {
+    managerMock.interrupt.mockReset();
+    managerMock.interrupt.mockResolvedValue({ interrupted: true });
+  });
+
   it('does not hand the pane a change that was asked for after the stop', async () => {
     const live = makeLive();
     managerMock.get.mockReturnValue(live);
@@ -292,7 +374,9 @@ describe('GET /:id/events after a stop', () => {
     await tick();
     live.eventBus.publish({ type: 'tool_request', toolUseId: 'before', toolName: 'write_range', input: {}, mutating: true });
     await tick();
-    live.userInterrupted = true;
+    await stop();
+    // The manager forgets the stop as soon as it reads the turn's result.
+    live.userInterrupted = false;
     live.eventBus.publish({ type: 'tool_request', toolUseId: 'after', toolName: 'write_range', input: {}, mutating: true });
     live.eventBus.publish({ type: 'tool_completed', toolUseId: 'after', toolName: 'write_range', status: 'error', redactions: [] });
     await tick();

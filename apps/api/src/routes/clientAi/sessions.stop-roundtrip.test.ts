@@ -200,6 +200,7 @@ describe('POST /:id/stop on the real manager and the real bridge', () => {
     await ended();
     expect((await tools[0]!).isError).toBe(true);
     expect(_pendingCountForTests()).toBe(0);
-    expect(session.eventBus.subscriberCount).toBe(0);
+    streamingSessionManager.remove(m.SESSION_ID);
+    await vi.waitFor(() => expect(session.eventBus.subscriberCount).toBe(0));
   });
 });

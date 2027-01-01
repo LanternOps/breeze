@@ -84,7 +84,13 @@ import {
   sendClientMessageSchema,
   type ClientAiAuthContext,
 } from './schemas';
-import { readTurnRunning, runningClientSession, stopClientTurn } from './sessionTurn';
+import {
+  beginClientTurn,
+  isClientTurnStopped,
+  readTurnRunning,
+  runningClientSession,
+  stopClientTurn,
+} from './sessionTurn';
 import { CLIENT_AI_SSE_PING_INTERVAL_MS, toClientSseEvent } from './sse';
 import { loadToolExecutions, withToolStatus } from './toolStatus';
 import { aiProcessPin } from '../../middleware/aiProcessPin';
@@ -461,7 +467,7 @@ clientAiSessionRoutes.get('/:id', async (c) => {
   const session = await loadClientSession(sessionId, auth);
   if (!session) return c.json({ error: 'Session not found' }, 404);
 
-  // Read before the messages: after `false` the messages below are complete.
+  // Read before the messages, so that `false` never comes with an answer missing.
   const running = await readTurnRunning(session);
 
   // Messages were persisted in redacted form (spec §6) — return them as-is.
@@ -524,13 +530,17 @@ clientAiSessionRoutes.post('/:id/stop', async (c) => {
   const session = await loadClientSession(sessionId, auth);
   if (!session) return c.json({ error: 'Session not found' }, 404);
 
+  const notRunning = () => c.json({ stopped: false, reason: 'not_running' });
   const active = runningClientSession(sessionId);
-  if (!active) return c.json({ stopped: false, reason: 'not_running' });
+  if (!active) return notRunning();
 
-  // Only the press that ends the turn counts: a second one is never refused.
-  if (!active.userInterrupted) {
+  // Only the first press of a turn counts: a second one is never refused.
+  if (!isClientTurnStopped(active)) {
+    const pressedFor = active.budgetReservationId;
     const rateError = await checkClientStopRateLimit(auth.clientUserId, c.get('clientAiPolicy'));
-    if (rateError) return c.json({ error: rateError }, 429);
+    if (rateError && !isClientTurnStopped(active)) return c.json({ error: rateError }, 429);
+    // The turn may have ended meanwhile, and the next one is not to be stopped.
+    if (runningClientSession(sessionId) !== active || active.budgetReservationId !== pressedFor) return notRunning();
   }
 
   const { outcome, closedToolRequests } = await stopClientTurn(active);
@@ -541,7 +551,7 @@ clientAiSessionRoutes.post('/:id/stop', async (c) => {
     resourceId: sessionId,
     details: { outcome, closedToolRequests },
   });
-  return c.json(outcome === 'stopped' ? { stopped: true } : { stopped: false, reason: 'not_running' });
+  return outcome === 'stopped' ? c.json({ stopped: true }) : notRunning();
 });
 
 // ============================================
@@ -884,6 +894,9 @@ clientAiSessionRoutes.post(
       }
     }
 
+    // This message owns the turn now: a stop of the previous one is over.
+    beginClientTurn(activeSession);
+
     // Persist the REDACTED form only: result.text + result.redactions
     // (spec §6; Plan 3 Task 6 contract — the raw input is never stored).
     const contentBlocks: Record<string, unknown>[] = [];
@@ -1035,7 +1048,7 @@ clientAiSessionRoutes.get('/:id/events', async (c) => {
       for await (const event of events) {
         // Asked for after the person pressed Stop: it is being closed on the
         // server (sessionTurn.ts), so the pane must not offer or apply it.
-        if (event.type === 'tool_request' && activeSession.userInterrupted) continue;
+        if (event.type === 'tool_request' && isClientTurnStopped(activeSession)) continue;
         const sse = toClientSseEvent(event);
         if (sse) {
           await stream.writeSSE(sse);
