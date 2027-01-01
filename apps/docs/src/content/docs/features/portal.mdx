@@ -104,7 +104,7 @@ Each organization can enable or disable portal features independently through th
 | Feature | Default | Description |
 |---------|---------|-------------|
 | `enableTickets` | `true` | Allow portal users to submit and track support tickets |
-| `enableAssetCheckout` | `false` | Allow portal users to check out and return shared devices (parked: API only, no portal UI yet) |
+| `enableAssetCheckout` | `false` | Add a read-only **Equipment** page listing the devices checked out to the signed-in user. Checking devices out and in is not possible in the portal yet (parked: API only) -- see [Asset Checkout](#asset-checkout) |
 | `enableSelfService` | `true` | Allow portal users to view organization devices |
 | `enablePasswordReset` | `true` | Allow portal users to reset their password via email |
 | `enableTrustPageEditing` | `false` | **Customer trust page editing** (v0.124.0+): let the customer's admin contacts with a portal login edit the trust page draft -- security contact, website, hidden controls and what the page shows -- and withdraw the published page. You still publish their changes. Changing it needs MFA, and **Enable all visibility** leaves it off. See [Customer trust page editing](/security/trust-center-portal-editing/) |
@@ -117,18 +117,19 @@ The service-insight sections — Dashboard, Security, Backups, Reports, support 
 |--------|---------|------------------------|
 | **Dashboard** | Off | A service-health summary when they sign in |
 | **Devices** | Off (v0.114.0+) | The devices page — see [Devices](#devices) below |
-| **Network** | Off (v0.116.0+) | The network overview page — see [Network](#network) below |
+| **Network visibility** | Off (v0.116.0+) | The network overview page — see [Network](#network) below |
 | **Security** | Off | Security posture, protection, threats, and vulnerabilities |
 | **Backups** | Off | Backup coverage, verification, restore tests, and readiness |
 | **Reports** | Off | The ability to generate and download approved reports |
 | **Support usage** | Off | Month-to-date billable support-time totals, and SLA badges in the ticket list |
 | **Support hours** | Off | A read-only card inside the Support section showing prepaid block hours used and remaining. Requires **Support usage**. Not turned on by **Enable all visibility** -- switch it on per customer |
-| **Patch detail** | Off | A read-only list of each device's pending, installed and failed patches (title, severity, version, vendor KB link). **Sensitive:** every portal login for the organization sees which machines are missing patches, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows error text, failure counts, or anything about your patch policies, approvals or jobs, and patches the agent no longer reports (or that you skipped) are left out |
-| **Vulnerability detail** | Off | A read-only list of each device's open CVE findings with the CVE ID, description, severity, CVSS score, whether a patch is available, status and dates. **Sensitive:** every portal login for the organization sees which machines are vulnerable and how severe each finding is, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows exploit-intelligence data (known-exploited and exploit-likelihood flags), CVSS vectors, reference links, raw scanner records, your risk-acceptance notes or who accepted a finding, linked tickets, risk scores, or anything about remediation |
-| **Physical placement** | Off | A **Location** column in the network assets table (room, rack and rack position). Requires **Network**. **Sensitive:** it reveals the physical layout of the customer's environment, so **Enable all visibility** deliberately leaves it off -- switch it on per customer |
+| **Patch detail** | Off | Nothing yet: the portal has no page for it (API only for now). The API returns each device's pending, installed and failed patches (title, severity, version, vendor KB link). **Sensitive:** every portal login for the organization can read which machines are missing patches, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows error text, failure counts, or anything about your patch policies, approvals or jobs, and patches the agent no longer reports (or that you skipped) are left out |
+| **Vulnerability detail** | Off | Nothing yet: the portal has no page for it (API only for now). The API returns each device's open CVE findings with the CVE ID, description, severity, CVSS score, whether a patch is available, status and dates. **Sensitive:** every portal login for the organization can read which machines are vulnerable and how severe each finding is, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows exploit-intelligence data (known-exploited and exploit-likelihood flags), CVSS vectors, reference links, raw scanner records, your risk-acceptance notes or who accepted a finding, linked tickets, risk scores, or anything about remediation |
+| **Network alerts** | Off | Nothing yet: the portal has no page for it (API only for now). The network API adds active alert counts and linked open tickets to each network asset and site. Requires **Network visibility**. Not turned on by **Enable all visibility** |
+| **Physical placement** | Off | A **Location** column in the network assets table (room, rack and rack position). Requires **Network visibility**. **Sensitive:** it reveals the physical layout of the customer's environment, so **Enable all visibility** deliberately leaves it off -- switch it on per customer |
 | **Service** | Off | Scheduled deliverables, what was delivered, and key dates (v0.113.0+) |
 | **Documents** | Off | The documents you have shared with them, for download (v0.113.0+) |
-| **Hardware lifecycle** | Off | The live replacement plan for the customer's machines — see [Hardware Lifecycle](#hardware-lifecycle) below |
+| **Hardware lifecycle** | Off | The live replacement plan for the customer's machines. Requires **Reports** — see [Hardware Lifecycle](#hardware-lifecycle) below |
 | **Hardware health** | Off (v0.122.1+) | Component health, hardware events, disks and battery for their machines — API only for now, see [Hardware and performance data](#hardware-and-performance-data) |
 | **Hardware inventory** | Off (v0.122.1+) | Per-device make, model, processor, memory and network adapters — API only for now |
 | **Performance metrics** | Off (v0.122.1+) | Read-only CPU, memory, disk and network trends — API only for now |
@@ -148,7 +149,7 @@ The advanced visibility feature adds six read-only families, each behind its own
 | Patch detail | `enablePatchDetail` | **Sensitive: left off** |
 | Vulnerability detail | `enableVulnerabilityDetail` | **Sensitive: left off** |
 
-Patch detail and Vulnerability detail point at weaknesses (missing patches and open CVEs), and every portal login for the organization sees them, so they are never switched on by **Enable all visibility**. Turn them on per customer.
+Patch detail and Vulnerability detail point at weaknesses (missing patches and open CVEs), and every portal login for the organization can read them through the portal API, so they are never switched on by **Enable all visibility**. Turn them on per customer.
 
 To change them:
 
@@ -158,11 +159,22 @@ To change them:
 
 2. Open the **Customer Portal** tab (under **Portal & Branding**).
 
-3. In the **Visibility** panel, turn on the sections this customer should see. **Enable all visibility** turns them all on at once, except **Software inventory** and **Network alerts**, which you switch on individually.
+3. In the **Visibility** panel, turn on the sections this customer should see. **Enable all visibility** turns them on at once, except **Software inventory**, **Network alerts**, **Support hours**, **Patch detail**, **Vulnerability detail** and **Physical placement**, which you switch on individually.
 
 4. Save. The customer's next page load reflects the change.
 
 </Steps>
+
+Some switches work only together with another one, and the panel says so under the switch:
+
+| Switch | Needs |
+|--------|-------|
+| **Hardware lifecycle** | **Reports** |
+| **Network alerts** | **Network visibility** |
+| **Physical placement** | **Network visibility** |
+| **Support hours** | **Support usage** |
+
+You cannot turn one of these on while the switch it needs is off. When you turn the needed switch off, the ones that depend on it go off with it and the panel names them; turning it on again before you save brings them back. A switch that was stored on without the one it needs stays as it is until you change it, and has no effect meanwhile.
 
 You need the **Organizations: write** permission and a multi-factor confirmation to change these.
 
@@ -334,7 +346,7 @@ With Reports off, a customer who navigates to the reports URL is redirected to t
 
 ## Hardware Lifecycle
 
-With **Hardware lifecycle** visibility on, the customer sees a live replacement plan for the machines you manage for them: a status bar and schedule summary, then plan tables broken out by **Workstations and laptops** and, if the customer has any, **Servers**. Each table lists every device with its operating system, age, purchase date, warranty status, current status, and replacement timeline, color-coded (Replace now / Due soon / On track / Unknown) and with risk tags on devices whose OS has stopped or is about to stop receiving security updates. Below the tables, a **What we recommend** section calls out specific actions, and **Other equipment we manage** lists devices that aren't on a replacement timeline.
+With **Hardware lifecycle** and **Reports** visibility on, the customer sees a live replacement plan for the machines you manage for them: a status bar and schedule summary, then plan tables broken out by **Workstations and laptops** and, if the customer has any, **Servers**. Each table lists every device with its operating system, age, purchase date, warranty status, current status, and replacement timeline, color-coded (Replace now / Due soon / On track / Unknown) and with risk tags on devices whose OS has stopped or is about to stop receiving security updates. Below the tables, a **What we recommend** section calls out specific actions, and **Other equipment we manage** lists devices that aren't on a replacement timeline.
 
 A **Refresh** button regenerates the plan on demand. Device names link back to the device's entry in the portal's device list only when **Devices** visibility (or Self-service) is also on for that organization.
 
@@ -342,7 +354,7 @@ A **Refresh** button regenerates the plan on demand. Device names link back to t
 
 ## Hardware and performance data
 
-**Hardware health**, **Hardware inventory**, **Performance metrics** and **Software inventory** are visibility toggles for the customer's hardware and performance data. In v0.122.1 each one opens a read-only portal API for that organization; the customer portal does not have pages for them yet. Turning a toggle on today does not change what the customer sees in the portal's navigation, so you can enable them ahead of the pages shipping, or leave them off until then.
+**Hardware health**, **Hardware inventory**, **Performance metrics** and **Software inventory** are visibility toggles for the customer's hardware and performance data. In v0.122.1 each one opens a read-only portal API for that organization; the customer portal does not have pages for them yet. Turning a toggle on today does not change what the customer sees in the portal, but the customer's portal logins can already read the data through the API. You can enable them ahead of the pages shipping, or leave them off until then.
 
 - **Hardware health** returns per-device component health, hardware events, disks and battery. Health is worked out from the components the customer can see; serial numbers, firmware and internal collector detail are never returned.
 - **Hardware inventory** returns per-device make, model, processor, memory, network adapters and connection counts.
