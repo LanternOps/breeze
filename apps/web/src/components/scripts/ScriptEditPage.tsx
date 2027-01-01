@@ -249,7 +249,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   };
 
   const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: '/scripts' }) });
-  const links = useAskedLinks(dirty, (to) => setLeaving({ to }));
+  const links = useAskedLinks(dirty, (to, saved) => (saved ? void navigateTo(to) : setLeaving({ to })));
 
   const duplicatingRef = useRef(false);
   // #4887: duplicate the script being edited and land on the new copy — the
@@ -276,7 +276,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         const typedSince = dirtyRef.current && (!gaveUp || edits.current !== editsGivenUp);
         showToast({ message: typedSince ? t('scriptEditPage.toast.copyMade') : t('scriptEditPage.toast.duplicated'), type: 'success' });
         if (typedSince) links.ask(`/scripts/${cloned.id}`);
-        else setLeaving({ to: `/scripts/${cloned.id}` });
+        // A link that was clicked meanwhile is the later wish, and its edits were given up already.
+        else setLeaving({ to: links.take() ?? `/scripts/${cloned.id}` });
       } else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.duplicate'));
@@ -453,7 +454,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         // The form takes its defaults when it mounts: a draft gets a form of its own.
         key={draft ? 'draft' : 'form'}
         onSubmit={handleSubmit}
-        onSaved={() => void navigateTo('/scripts')}
+        // Not where the person is already on the way to another page.
+        onSaved={() => { if (!leaving) void navigateTo(links.take() ?? '/scripts'); }}
         onSavedWithMore={goOnWithCreated}
         onEdit={noteEdit}
         onCancel={cancel.requestClose}
