@@ -451,13 +451,11 @@
     "title": "İşler",
     "description": "Zamanlanmış, isteğe bağlı, webhook ve olay tabanlı işler.",
     "actions": {
-      "new": "Yeni iş",
-      "deleting": "Siliniyor..."
+      "new": "Yeni iş"
     },
     "deleteDialog": {
       "title": "İşi sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "Bu işlem geri alınamaz."
+      "message": "“{{name}}” silinsin mi? Bu işlem geri alınamaz."
     },
     "tabs": {
       "ariaLabel": "İş türleri",

@@ -451,13 +451,11 @@
     "title": "Tâches",
     "description": "Tâches planifiées, à la demande, par webhook et par événement.",
     "actions": {
-      "new": "Nouvelle tâche",
-      "deleting": "Suppression…"
+      "new": "Nouvelle tâche"
     },
     "deleteDialog": {
       "title": "Supprimer la tâche",
-      "confirmPrefix": "Voulez-vous vraiment supprimer",
-      "confirmSuffix": "Cette action est irréversible."
+      "message": "Supprimer « {{name}} » ? Cette action est irréversible."
     },
     "tabs": {
       "ariaLabel": "Types de tâches",

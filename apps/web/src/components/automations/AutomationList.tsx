@@ -143,6 +143,12 @@ function formatDate(dateString: string, timezone: string, t: ScriptsT): string {
   return date.toLocaleDateString([], { timeZone: timezone });
 }
 
+/** The item goes with its menu: a window it opens gives the focus back to the menu's button. */
+function focusMenuButton(item: HTMLElement) {
+  const button = item.parentElement?.previousElementSibling;
+  if (button instanceof HTMLElement) button.focus();
+}
+
 export default function AutomationList({
   automations,
   read,
@@ -495,7 +501,8 @@ export default function AutomationList({
                             <div className="absolute right-0 top-full z-10 mt-1 w-40 rounded-md border bg-card shadow-lg">
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={(event) => {
+                                  focusMenuButton(event.currentTarget);
                                   onViewHistory?.(automation);
                                   setMenuOpenId(null);
                                 }}
@@ -509,7 +516,8 @@ export default function AutomationList({
                                 disabled={locked}
                                 title={locked ? lockedHint : undefined}
                                 data-testid={`automation-delete-${automation.id}`}
-                                onClick={() => {
+                                onClick={(event) => {
+                                  focusMenuButton(event.currentTarget);
                                   onDelete?.(automation);
                                   setMenuOpenId(null);
                                 }}

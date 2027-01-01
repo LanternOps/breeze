@@ -451,13 +451,11 @@
     "title": "Trabajos",
     "description": "Trabajos programados, bajo demanda, por webhook y por eventos.",
     "actions": {
-      "new": "Nuevo trabajo",
-      "deleting": "Eliminando..."
+      "new": "Nuevo trabajo"
     },
     "deleteDialog": {
       "title": "Eliminar trabajo",
-      "confirmPrefix": "¿Está seguro de que desea eliminar?",
-      "confirmSuffix": "Esta acción no se puede deshacer."
+      "message": "¿Eliminar «{{name}}»? Esta acción no se puede deshacer."
     },
     "tabs": {
       "ariaLabel": "Tipos de trabajo",

@@ -451,13 +451,11 @@
     "title": "Jobs",
     "description": "Jobs agendados, sob demanda, por webhook e por evento.",
     "actions": {
-      "new": "Novo job",
-      "deleting": "Excluindo..."
+      "new": "Novo job"
     },
     "deleteDialog": {
       "title": "Excluir job",
-      "confirmPrefix": "Tem certeza de que deseja excluir",
-      "confirmSuffix": "Esta ação não pode ser desfeita."
+      "message": "Excluir “{{name}}”? Esta ação não pode ser desfeita."
     },
     "tabs": {
       "ariaLabel": "Tipos de job",

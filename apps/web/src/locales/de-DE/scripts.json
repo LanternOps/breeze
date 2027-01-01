@@ -451,13 +451,11 @@
     "title": "Aufträge",
     "description": "Geplante, manuelle, Webhook- und ereignisgesteuerte Aufträge.",
     "actions": {
-      "new": "Neuer Auftrag",
-      "deleting": "Löschen..."
+      "new": "Neuer Auftrag"
     },
     "deleteDialog": {
       "title": "Auftrag löschen",
-      "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "confirmSuffix": "Diese Aktion kann nicht rückgängig gemacht werden."
+      "message": "„{{name}}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden."
     },
     "tabs": {
       "ariaLabel": "Auftragstypen",

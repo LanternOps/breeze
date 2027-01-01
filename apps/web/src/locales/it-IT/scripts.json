@@ -451,13 +451,11 @@
     "title": "Attività",
     "description": "Attività pianificate, su richiesta, via webhook e basate su eventi.",
     "actions": {
-      "new": "Nuova attività",
-      "deleting": "Eliminazione..."
+      "new": "Nuova attività"
     },
     "deleteDialog": {
       "title": "Elimina attività",
-      "confirmPrefix": "Vuoi davvero eliminare",
-      "confirmSuffix": "Questa azione non può essere annullata."
+      "message": "Eliminare “{{name}}”? Questa azione non può essere annullata."
     },
     "tabs": {
       "ariaLabel": "Tipi di attività",

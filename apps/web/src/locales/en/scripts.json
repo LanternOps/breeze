@@ -451,13 +451,11 @@
     "title": "Jobs",
     "description": "Scheduled, on-demand, webhook and event-driven jobs.",
     "actions": {
-      "new": "New job",
-      "deleting": "Deleting..."
+      "new": "New job"
     },
     "deleteDialog": {
       "title": "Delete job",
-      "confirmPrefix": "Are you sure you want to delete",
-      "confirmSuffix": "This action cannot be undone."
+      "message": "Delete “{{name}}”? This action cannot be undone."
     },
     "tabs": {
       "ariaLabel": "Job types",
