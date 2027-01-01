@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { QUOTE_ACCEPT_ON_BEHALF_METHODS, type QuoteAcceptOnBehalfMethod } from '@breeze/shared';
@@ -66,9 +66,13 @@ interface Props {
   autoEmailInvoiceOnAccept?: boolean;
   /** #9256: from the quote detail payload; `false` = no email transport. Omitted = unknown (no fetch). */
   emailConfigured?: boolean;
+  /** Asked at the confirmation: true = the quote may not be accepted right now, and the person was told why. */
+  refused?: () => boolean;
   /** Called after a successful accept, so the workspace can reload and switch
    *  to the converted view. Never called on failure. */
   onAccepted: () => void;
+  /** Called as soon as the acceptance is recorded, before the notice about other contracts. */
+  onDocumentDone?: () => void;
 }
 
 /** Records a customer's acceptance that arrived outside the portal — verbally,
@@ -84,7 +88,7 @@ interface Props {
  *
  *  Its own file: QuoteActions.tsx is already 1551 lines, and this surface has a
  *  fetch, a form and five conditional consequences of its own. */
-export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, recipients, autoEmailInvoiceOnAccept, emailConfigured, onAccepted }: Props) {
+export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, recipients, autoEmailInvoiceOnAccept, emailConfigured, refused, onAccepted, onDocumentDone }: Props) {
   const { t } = useTranslation('billing');
   const [method, setMethod] = useState<QuoteAcceptOnBehalfMethod>('verbal');
   const [reference, setReference] = useState('');
@@ -112,18 +116,21 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
   const hasRecipients = recipients.length > 0;
 
   // Reset to the quote's own values each time the dialog opens, so a cancelled
-  // attempt doesn't leave last time's reference sitting in the field.
+  // attempt doesn't leave last time's reference sitting in the field. Only then:
+  // a read of the quote behind the open dialog must not take what was typed.
+  const initial = useRef({ signerName: '', signerEmail: '' });
+  initial.current = { signerName: quote.billToName ?? '', signerEmail: recipients[0] ?? '' };
   useEffect(() => {
     if (!open) return;
     setMethod('verbal');
     setReference('');
-    setSignerName(quote.billToName ?? '');
-    setSignerEmail(recipients[0] ?? '');
+    setSignerName(initial.current.signerName);
+    setSignerEmail(initial.current.signerEmail);
     setSubmitting(false);
     setEvidenceFile(null);
     setEvidenceError(null);
     setOverlapNotice(null);
-  }, [open, quote.billToName, recipients]);
+  }, [open]);
 
   const currency = quote.currencyCode ?? 'USD';
   const invoiceAmount = formatMoney(quote.dueOnAcceptanceTotal ?? quote.oneTimeTotal, currency);
@@ -144,7 +151,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
   }, [t]);
 
   const submit = useCallback(async () => {
-    if (submitting || !ready) return;
+    if (submitting || !ready || refused?.()) return;
     setSubmitting(true);
     try {
       const accepted = await runAction({
@@ -199,6 +206,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
         },
         onUnauthorized: UNAUTHORIZED,
       });
+      onDocumentDone?.();
       // The accept succeeded — an evidence upload failure past this point must
       // never undo it or block the caller's reload. Best-effort, own toast.
       if (evidenceFile) {
@@ -227,7 +235,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, ready, quote.id, method, reference, signerName, signerEmail, evidenceFile, onAccepted, autoEmail, hasRecipients, t]);
+  }, [submitting, ready, quote.id, method, reference, signerName, signerEmail, evidenceFile, refused, onAccepted, onDocumentDone, autoEmail, hasRecipients, t]);
 
   if (overlapNotice) {
     // The accept already happened: every way out of this view must run

@@ -304,8 +304,10 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         successMessage: t("accountingConnection.providerDisconnected", { provider: providerName }),
         onUnauthorized,
       });
-      await load();
+      // Also when the status cannot be read again, this is no connection to disconnect.
+      setStatus((shown) => shown && { ...shown, status: "disconnected" });
       onConnectionChanged?.();
+      await load();
     } catch (err) {
       if (isMfaError(err))
         setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));

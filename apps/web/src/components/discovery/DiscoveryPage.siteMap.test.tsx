@@ -14,7 +14,10 @@ import { topologySettingsFixture } from '../topology/topologyFixtures';
 const SITE_A = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const SITE_B = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 
 const orgStoreState = {
   currentOrgId: 'org-1' as string | null,
