@@ -44,7 +44,7 @@ Every profile is owned in exactly one of two ways, chosen when you create it:
 
 The **Profiles** tab lists the profiles of the organization chosen in the header, together with the partner-wide ones. When the header shows all organizations, each profile names the organization that owns it. **New profile**, **Edit** and **Delete** appear only for people whose role allows them.
 
-Partner-wide profiles carry an **All orgs** badge in the profile list. Because a partner-wide profile reaches across all your customers, creating, editing, or deleting one requires full partner access.
+Partner-wide profiles carry a **Partner-wide** badge in the profile list. Because a partner-wide profile reaches across all your customers, creating, editing, or deleting one requires full partner access.
 
 <Aside type="caution">
   Ownership is fixed at creation. You can rename a profile or change what it protects, but you cannot later convert an organization profile into a partner-wide one (or vice versa) — create a new profile instead.
@@ -58,18 +58,20 @@ Profiles live on the **Profiles** tab of the **Backup** dashboard.
 
 <Steps>
 1. Open **Backup → Device Backup → Profiles**. Each profile shows its owner badge, the sources it enables, and how many configuration policies currently use it ("Used by N configuration policies"), with the names of those you may see.
-2. Click to create a profile. Start from a template card — **Server**, **Windows Workstation**, **macOS Workstation**, **Linux Server**, or **Blank** — which pre-fills the editor. Everything remains editable.
-3. Choose the owner scope (**This organization** or **All organizations**), name the profile, and enable the sources it should protect.
+2. Click **New profile**. Start from a template card — **Whole machine (Linux)**, **Whole machine (Windows)**, **Server**, **Windows Workstation**, **macOS Workstation**, **Linux Server**, or **Blank** — which pre-fills the editor. Everything remains editable.
+3. Choose the **Availability** (**This organization** or **All organizations**), name the profile, and enable the sources it should protect.
 4. Save. The profile is now available to assign from any configuration policy's Backup tab.
 </Steps>
 
-A profile that is in use by one or more policies cannot be deleted until it is unlinked from them — the delete is blocked inline and says how many policies use it. If a policy was linked only after you opened the page, the message names the policies, each with a link.
+A profile that is in use by one or more policies cannot be deleted until it is unlinked from them. A message says how many policies use it and names them, each with a link.
+
+Switch off **Active** to retire a profile without deleting it: policies that use it keep it, but it cannot be chosen for another policy.
 
 ---
 
 ## Applying a Profile in a Policy
 
-Profiles are applied to devices through a **configuration policy's Backup tab**, which has been redesigned into four clearly titled groups:
+Profiles are applied to devices through a **configuration policy's Backup tab**, which has four groups:
 
 | Group | Purpose |
 |-------|---------|
@@ -78,7 +80,7 @@ Profiles are applied to devices through a **configuration policy's Backup tab**,
 | **Schedule & retention** | When backups run and how long restore points are kept. |
 | **Protection** | Legal hold / immutability (snapshot protection). |
 
-In the **Source** group you choose between **Use a profile** — selecting one of your reusable profiles from a set of cards — and **Custom selection**, which keeps the older per-policy source editor for one-off cases.
+In the **Source** group you choose between **Use a profile** — selecting one of your reusable profiles from a set of cards — and **Custom selection**, which sets one source in the policy itself.
 
 ### Whole machine templates
 
@@ -105,7 +107,7 @@ The **Destination** group presents each configured storage destination as a sele
 
 ### Org Default Destination
 
-You can mark one destination per organization as its **default**. Policies that don't name an explicit destination — and every **partner-wide** policy — fall back to each device's org default at backup time.
+You can mark one destination per organization as its **default**: switch on **Set as org default** when you create or edit the destination. Policies that don't name an explicit destination — and every **partner-wide** policy — fall back to each device's org default at backup time.
 
 <Aside type="caution">
   A partner-wide backup policy relies on each organization having a default destination. If an organization has none, its backups fail with a loud error rather than being silently skipped. Set a default destination under each organization's backup destinations before rolling out a partner-wide policy.
@@ -117,7 +119,7 @@ You can mark one destination per organization as its **default**. Policies that 
 
 When a profile enables more than one source, Breeze runs **one backup job per enabled source** on each device, rather than a single combined job.
 
-This matters in practice: a device covered by Files **and** System State **and** SQL Server now produces three independent backup jobs, each succeeding or failing on its own. Previously a device with several sources selected could end up with only one working backup. The Backup tab states this directly — "A policy using this profile runs one backup job per enabled source." Jobs run in a fixed order (Files, then System State, then SQL Server, then Hyper-V) and are de-duplicated per device and source.
+This matters in practice: a device covered by Files **and** System State **and** SQL Server produces three independent backup jobs, each succeeding or failing on its own. The Backup tab states this directly — "A policy using this profile runs one backup job per enabled source." Jobs run in a fixed order (Files, then System State, then SQL Server, then Hyper-V) and are de-duplicated per device and source.
 
 ---
 
