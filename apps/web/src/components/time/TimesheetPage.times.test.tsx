@@ -422,6 +422,7 @@ describe('refusals', () => {
     save();
     await waitFor(() => expect(patches()).toHaveLength(1));
     fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await screen.findByTestId('timesheet-day-2026-06-03');
     await act(async () => { settle(); });
     expect(await screen.findByTestId('timesheet-entry-te-1')).toBeInTheDocument();
@@ -506,6 +507,7 @@ describe('after the save', () => {
     save();
     await waitFor(() => expect(patches()).toHaveLength(1));
     fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await screen.findByTestId('timesheet-day-2026-06-03');
     await act(async () => { settle(); });
     expect(await screen.findByTestId('timesheet-entry-te-1')).toBeInTheDocument();

@@ -48,7 +48,8 @@ import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePageHistory } from '../../lib/usePageHistory';
-import { useUnsavedForms } from '../settings/unsavedForms';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -167,6 +168,9 @@ const timesTyped = (edit: TimesEdit): boolean => {
 // ---------------------------------------------------------------------------
 
 type TimesheetView = 'week' | 'unapproved';
+/** Names one week of one technician. */
+const viewKeyOf = (week: string, tech: string | null) => `${week}|${tech ?? ''}`;
+
 const viewFromHash = (hash: string): TimesheetView =>
   parseHashGrammar(hash, []).params.view?.[0] === 'unapproved' ? 'unapproved' : 'week';
 
@@ -251,6 +255,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
     [canLogTime],
   );
   const [logOpen, setLogOpen] = useState(false);
+  // Whether something is typed in the Log time form.
+  const [logTyped, setLogTyped] = useState(false);
   // The day an entry was just logged on: marked, and brought into view once its
   // week has been read.
   const [loggedDay, setLoggedDay] = useState<string | null>(null);
@@ -267,7 +273,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   // #14909: the sheet, its ticks, an open edit and an open delete confirm
   // (#8133) belong to one week and technician. Dropped during render, not in an
   // effect, so no frame shows them under the heading of another choice.
-  const viewKey = `${week}|${tech ?? ''}`;
+  const viewKey = viewKeyOf(week, tech);
   const [shownView, setShownView] = useState(viewKey);
   if (shownView !== viewKey) {
     setShownView(viewKey);
@@ -277,6 +283,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
     setLoading(true);
     setLoadError(false);
     setDenied(false);
+  }
+  // Leaving the view was asked about, so what is typed in Log time goes with it.
+  // Only a move to the day of its own entry (`showEntryDay`) keeps the form.
+  const [logView, setLogView] = useState(viewKey);
+  if (logView !== viewKey) {
+    setLogView(viewKey);
+    if (logTyped) setLogOpen(false);
   }
   const selection = useListSelection<TsEntry>({
     getRowId: entryId,
@@ -419,6 +432,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       void loadSheet(now.week, now.tech);
     } else {
       setWeek(entryWeek);
+      setLogView(viewKeyOf(entryWeek, now.tech));
       writeHash(entryWeek, now.tech);
     }
   }, [isMine, loadSheet]);
@@ -492,14 +506,18 @@ function WeekTimesheet({ active }: { active: boolean }) {
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
   // Another week or technician that the address asks for (Open in week, Back)
   // closes the form: asked first.
-  const { register: registerForm, leaveViewDialog } = useUnsavedForms({
+  const { register: registerForm, leaveView, leaveViewDialog } = useUnsavedForms({
     view: viewKey,
     viewOf: (hash) => {
       const next = parseHash(hash);
-      return `${next.week}|${next.tech ?? tech ?? ''}`;
+      return viewKeyOf(next.week, next.tech ?? tech);
     },
   });
   useEffect(() => { registerForm('entry', editDirty); }, [registerForm, editDirty]);
+  // Log time is the only form below that signs on itself.
+  const registerLog = useCallback((id: string, dirty: boolean) => { registerForm(id, dirty); setLogTyped(dirty); }, [registerForm]);
+  // Closing it loses nothing of an entry that is being changed, so it asks for itself only.
+  const { requestClose: closeLog, discardDialog: closeLogDialog } = useDiscardGuard({ dirty: logTyped, onClose: () => setLogOpen(false) });
   const startEdit = useCallback((entry: TsEntry) => {
     // Its box goes while it is edited; a tick nobody sees must not be approved.
     selectionRef.current.untickRows([entry]);
@@ -684,6 +702,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   return (
     <>
     {leaveViewDialog}
+    {closeLogDialog}
     <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
       <div className="flex flex-wrap items-center gap-2">
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
@@ -693,7 +712,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         {users.length > 0 && (
           <select
             value={tech ?? ''}
-            onChange={(e) => handleTechChange(e.target.value)}
+            onChange={(e) => { const next = e.target.value; leaveView(() => handleTechChange(next)); }}
             aria-label={t('longTail.time.TimesheetPage.selectTechnician')}
             data-testid="timesheet-tech-select"
             className="h-8 rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
@@ -709,7 +728,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={goToPrevWeek}
+            onClick={() => leaveView(goToPrevWeek)}
             data-testid="timesheet-prev-week"
             aria-label={t('longTail.time.TimesheetPage.previousWeek')}
             className="rounded-md border px-2.5 py-1.5 text-sm hover:bg-muted"
@@ -719,7 +738,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
           <span className="px-2 text-sm" data-testid="timesheet-week-label">{t('longTail.time.TimesheetPage.weekOf', { week: weekLabel })}</span>
           <button
             type="button"
-            onClick={goToNextWeek}
+            onClick={() => leaveView(goToNextWeek)}
             data-testid="timesheet-next-week"
             aria-label={t('longTail.time.TimesheetPage.nextWeek')}
             className="rounded-md border px-2.5 py-1.5 text-sm hover:bg-muted"
@@ -728,7 +747,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
           </button>
           <button
             type="button"
-            onClick={goToThisWeek}
+            // Already there: nothing closes.
+            onClick={() => (week === mondayUtc(new Date()) ? goToThisWeek() : leaveView(goToThisWeek))}
             data-testid="timesheet-this-week"
             className="rounded-md border px-2.5 py-1.5 text-sm hover:bg-muted"
           >
@@ -738,7 +758,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         {canLogTime && (
           <button
             type="button"
-            onClick={() => setLogOpen((open) => !open)}
+            onClick={() => (logOpen ? closeLog() : setLogOpen(true))}
             aria-expanded={logOpen}
             data-testid="timesheet-log-time"
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -750,12 +770,14 @@ function WeekTimesheet({ active }: { active: boolean }) {
 
       {canLogTime && logOpen && (
         <section className="w-full max-w-md rounded-lg border bg-card p-4" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
-          <TicketQuickTimeEntry
-            chooseTicket
-            testIdPrefix="timesheet-log"
-            onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
-            onNotKnown={(logged) => showEntryDay(logged, false)}
-          />
+          <UnsavedFormsContext.Provider value={registerLog}>
+            <TicketQuickTimeEntry
+              chooseTicket
+              testIdPrefix="timesheet-log"
+              onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
+              onNotKnown={(logged) => showEntryDay(logged, false)}
+            />
+          </UnsavedFormsContext.Provider>
         </section>
       )}
 

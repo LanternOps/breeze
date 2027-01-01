@@ -16,6 +16,7 @@ import { clockTimeOf, earliestLogDay, entrySpan, localDayOf, longestEntryOf, tim
 import TicketChoice, { type ChosenTicket } from './TicketChoice';
 import BillingOutcome, { type BillingOutcomeStamp } from '../time/BillingOutcome';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
+import { useUnsavedForm } from '../settings/unsavedForms';
 
 export type QuickTimeDefaults = (BillingOutcomeStamp & { workTypeId?: string | null }) | null;
 
@@ -53,7 +54,8 @@ function Problem({ id, children }: { id: string; children: string }) {
  * Log time on a ticket: day, minutes, description, work type, rate, billable.
  * The one place the quick time entry is written (POST /time-entries), shared by
  * the Time & billing section, the composer's Log time and the timesheet.
- * `entrySpan` decides when an entry of an earlier day starts.
+ * `entrySpan` decides when an entry of an earlier day starts. A page that gives
+ * `UnsavedFormsContext` is told whether something is typed.
  */
 export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTicket = false, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', onLogged, onNotKnown }: Props) {
   const { t } = useTranslation('tickets');
@@ -172,6 +174,12 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     return { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem };
   };
   const { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem } = planAt(new Date());
+  // What the page filled in itself (the day, the ticket's defaults) is nobody's work.
+  const typed = minutes !== '' || description !== '' || chosen !== null || workTypeChanged
+    || day !== today || chosenStart !== null
+    || (billableOverride !== undefined && billableOverride !== (defaults?.isBillable ?? true))
+    || (rateDirty && rate !== (workTypeChanged ? '' : defaultRate ?? ''));
+  useUnsavedForm(typed);
   const showDayProblem = (asked || dayLeft) && dayProblem;
   const minutesProblem = lengthProblem ?? (asked && minutesMissing ? t('ticketTimeBilling.minutesMissing') : null);
   const startShown = isEarlier ? chosenStart ?? clockTimeOf(entrySpan(day, lengthProblem || minutesMissing ? 1 : mins).start) : '';
