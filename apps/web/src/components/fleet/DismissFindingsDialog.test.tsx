@@ -6,7 +6,7 @@ import DismissFindingsDialog from './DismissFindingsDialog';
 
 const open = (props: Partial<Parameters<typeof DismissFindingsDialog>[0]> = {}) => {
   const onConfirm = vi.fn();
-  render(<DismissFindingsDialog count={50} canNote running={false} onConfirm={onConfirm} onClose={() => {}} {...props} />);
+  render(<DismissFindingsDialog count={50} gone={0} severalOrganizations={false} running={false} onConfirm={onConfirm} onClose={() => {}} {...props} />);
   return onConfirm;
 };
 const field = () => screen.getByRole('textbox', { name: 'Why are you dismissing this? (required)' });
@@ -32,7 +32,7 @@ describe('DismissFindingsDialog', () => {
   });
 
   it('asks for it across organizations too, and says that each of them gets it', () => {
-    const onConfirm = open({ canNote: false });
+    const onConfirm = open({ severalOrganizations: true });
     expect(field()).toHaveAccessibleDescription(/belong to several organizations.*Do not name a customer/);
     fireEvent.click(confirm());
     expect(onConfirm).not.toHaveBeenCalled();

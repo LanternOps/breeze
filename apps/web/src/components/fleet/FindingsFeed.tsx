@@ -35,6 +35,7 @@ import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { showToast } from '../shared/Toast';
 
 const findingId = (finding: FleetFinding): string => finding.id;
 const isDismissable = (finding: FleetFinding): boolean => ACTIVE_STATUSES.includes(finding.status);
@@ -137,14 +138,19 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
   // Only what is on screen, as it is now: never a row as it was when it was ticked.
   const ticked = selectable ? (findings ?? []).filter((f) => selection.isSelected(f.id)) : [];
 
-  const [question, setQuestion] = useState<{ view: string; findings: FleetFinding[] } | null>(null);
+  const [question, setQuestion] = useState<{ view: string; findings: FleetFinding[]; gone: number } | null>(null);
   const [dismissing, setDismissing] = useState(false);
-  // The question is about the findings it was asked for: it goes when the list,
-  // or one of them, is not what it was.
-  const stands = question !== null && question.view === view && selectable &&
-    question.findings.every((asked) => ticked.some((f) => f.id === asked.id && isDismissable(f)));
-  if (question && !stands && !dismissing) setQuestion(null);
-  const asked = question !== null && (stands || (dismissing && question.view === view)) ? question : null;
+  // The question goes with the list it was asked on. A new read of that list only
+  // takes out the findings that are no longer there to dismiss, and counts them.
+  const stands = question !== null && question.view === view && selectable && findings !== null;
+  if (question && !dismissing) {
+    const left = question.findings.filter((f) => dismissableIds?.has(f.id));
+    if (!stands) setQuestion(null);
+    else if (left.length < question.findings.length) {
+      setQuestion({ view, findings: left, gone: question.gone + question.findings.length - left.length });
+    }
+  }
+  const asked = question !== null && question.findings.length > 0 && (stands || (dismissing && question.view === view)) ? question : null;
 
   const dismissAction: ObjectAction<FleetFinding, unknown> = {
     id: 'dismiss',
@@ -152,7 +158,7 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
     appliesTo: isSelectable,
     surfaces: ['bulk'],
     matching: false,
-    run: async () => setQuestion({ view, findings: ticked.filter(isDismissable) }),
+    run: async () => setQuestion({ view, findings: ticked.filter(isDismissable), gone: 0 }),
   };
   const tickedRows = new Map(ticked.map((f) => [f.id, { row: f, facts: null }]));
 
@@ -162,6 +168,13 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
   // The button that opened the question goes with the ticks: focus stays in this part of the page.
   const titleRef = useRef<HTMLHeadingElement>(null);
   const answered = useRef(false);
+  const nothingLeft = question?.findings.length === 0;
+  useEffect(() => {
+    if (!nothingLeft) return;
+    answered.current = true;
+    showToast({ type: 'warning', message: t('fleetFindingFilters.dismiss.allGone') });
+    setQuestion(null);
+  }, [nothingLeft, t]);
   useEffect(() => {
     if (question || !answered.current) return;
     answered.current = false;
@@ -356,7 +369,8 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
       {asked && (
         <DismissFindingsDialog
           count={asked.findings.length}
-          canNote={new Set(asked.findings.map((f) => f.orgId)).size === 1}
+          gone={asked.gone}
+          severalOrganizations={new Set(asked.findings.map((f) => f.orgId)).size > 1}
           running={dismissing}
           onConfirm={(note) => void dismissAsked(note)}
           onClose={() => setQuestion(null)}

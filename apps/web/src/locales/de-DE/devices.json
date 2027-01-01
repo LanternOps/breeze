@@ -2224,6 +2224,7 @@
     "eGSourceName": "z.B. Quellenname",
     "startDate": "Startdatum",
     "endDate": "Enddatum",
+    "timeZoneOfDevice": "Zeiten in der Zeitzone des Geräts: {{zone}}",
     "deviceLogs": "Geräteprotokolle",
     "s": "s",
     "loadingDeviceLogs": "Geräteprotokolle werden geladen...",

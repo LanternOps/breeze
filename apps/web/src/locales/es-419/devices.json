@@ -2224,6 +2224,7 @@
     "eGSourceName": "p.ej. nombre de la fuente",
     "startDate": "Fecha de inicio",
     "endDate": "Fecha de finalización",
+    "timeZoneOfDevice": "Las horas están en la zona horaria del dispositivo: {{zone}}",
     "deviceLogs": "Registros de dispositivos",
     "s": "s",
     "loadingDeviceLogs": "Cargando registros del dispositivo...",

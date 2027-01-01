@@ -2224,6 +2224,7 @@
     "eGSourceName": "par exemple, nom de la source",
     "startDate": "Date de début",
     "endDate": "Date de fin",
+    "timeZoneOfDevice": "Les heures sont dans le fuseau horaire de l’appareil : {{zone}}",
     "deviceLogs": "Journaux de l’appareil",
     "s": "s",
     "loadingDeviceLogs": "Chargement des journaux de l’appareil...",
