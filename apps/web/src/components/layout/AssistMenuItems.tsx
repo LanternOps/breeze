@@ -1,0 +1,58 @@
+import { BookOpen, Sparkles } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useAiStore } from '../../stores/aiStore';
+import { useHelpStore } from '../../stores/helpStore';
+import { requestDockFocus } from './dockFocus';
+
+const ITEM = 'flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted';
+
+interface AssistMenuItemsProps {
+  canUseAi: boolean;
+  /** Closes the menu and gives the focus to its button, before the tool opens: the tool gives it back there. */
+  onChosen: () => void;
+}
+
+/**
+ * Breeze AI and Help in the account menu. On a phone the header has no room for
+ * their buttons beside a running timer; the buttons and these are never both there.
+ */
+export default function AssistMenuItems({ canUseAi, onChosen }: AssistMenuItemsProps) {
+  const { t } = useTranslation('common');
+  const { isOpen: isAiOpen, toggle: toggleAi } = useAiStore();
+  const { isOpen: isHelpOpen, toggle: toggleHelp } = useHelpStore();
+
+  return (
+    <div className="border-t p-1">
+      {canUseAi && (
+        <button
+          type="button"
+          data-testid="account-menu-ai"
+          aria-pressed={isAiOpen}
+          className={ITEM}
+          onClick={() => {
+            onChosen();
+            toggleAi();
+            // The dock takes the focus for Help by itself, but for the chat only when asked.
+            if (!isAiOpen) requestDockFocus();
+          }}
+        >
+          <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span>{t('layout.header.ai')}</span>
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="account-menu-help"
+        aria-pressed={isHelpOpen}
+        className={ITEM}
+        onClick={() => {
+          onChosen();
+          toggleHelp();
+        }}
+      >
+        <BookOpen className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        <span>{t('layout.header.help')}</span>
+      </button>
+    </div>
+  );
+}

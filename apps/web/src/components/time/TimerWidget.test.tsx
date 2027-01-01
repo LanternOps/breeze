@@ -331,3 +331,75 @@ describe('the window "Stop timer" while the person types', () => {
     expect(screen.queryByText(GONE)).toBeNull();
   });
 });
+
+describe('in a narrow window', () => {
+  const original = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  });
+  afterEach(() => { window.matchMedia = original; vi.useRealTimers(); });
+  const started = (secondsAgo: number) => ({ ...makeRunning(), startedAt: new Date(Date.now() - secondsAgo * 1000).toISOString() });
+
+  it('is one button with the clock, and the window it opens has the time and the ticket', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(started(4320)));
+    render(<TimerWidget />);
+    const button = await screen.findByTestId('timer-widget-stop');
+    expect(screen.getAllByRole('button')).toEqual([button]);
+    expect(screen.queryByRole('link')).toBeNull();
+    await waitFor(() => expect(button).toHaveTextContent(/1:12:0\d/));
+    fireEvent.click(button);
+    const stop = screen.getByRole('dialog', { name: 'Stop timer' });
+    expect(stop).toHaveTextContent(/1:12:0\d/);
+    expect(screen.getByRole('link', { name: 'T-2026-0042' })).toHaveAttribute('href', '/tickets/tk-1');
+    expect(stop).toContainElement(screen.getByRole('link'));
+    expect(screen.getByTestId('timer-stop-description')).toHaveFocus();
+  });
+
+  it('has a name that changes with the minute, not with the second', async () => {
+    vi.useFakeTimers();
+    fetchWithAuth.mockResolvedValue(jsonRes(started(4320)));
+    render(<TimerWidget />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const button = screen.getByTestId('timer-widget-stop');
+    expect(button).toHaveAccessibleName('Timer running, 1 hour 12 minutes');
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(button).toHaveTextContent('1:12:30');
+    expect(button).toHaveAccessibleName('Timer running, 1 hour 12 minutes');
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(button).toHaveAccessibleName('Timer running, 1 hour 13 minutes');
+  });
+
+  it('names a timer that has just started, and a full hour', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(started(5)));
+    const { unmount } = render(<TimerWidget />);
+    expect(await screen.findByRole('button', { name: 'Timer running, 0 minutes' })).toBeInTheDocument();
+    unmount();
+    fetchWithAuth.mockResolvedValue(jsonRes(started(3600)));
+    render(<TimerWidget />);
+    expect(await screen.findByRole('button', { name: 'Timer running, 1 hour' })).toBeInTheDocument();
+  });
+
+  it('the ticket in the window closes it, but never with text that is not saved', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(started(90)));
+    render(<div onClick={(e) => e.preventDefault()}><TimerWidget /></div>);
+    fireEvent.click(await screen.findByTestId('timer-widget-stop'));
+    fireEvent.change(screen.getByTestId('timer-stop-description'), { target: { value: 'fixed' } });
+    fireEvent.click(screen.getByTestId('timer-widget-ticket'));
+    expect(screen.getByTestId('timer-stop-description')).toHaveValue('fixed');
+    fireEvent.change(screen.getByTestId('timer-stop-description'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('timer-widget-ticket'));
+    expect(screen.queryByTestId('timer-stop-popover')).toBeNull();
+  });
+
+  it('shows no time of another timer in a window whose timer is gone', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(started(4320)));
+    render(<TimerWidget />);
+    fireEvent.click(await screen.findByTestId('timer-widget-stop'));
+    fetchWithAuth.mockResolvedValue(jsonRes({ ...started(60), id: 'te-2', ticketId: 'tk-2', ticketNumber: 'T-2' }));
+    await act(async () => { window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT)); });
+    await waitFor(() => expect(screen.getByTestId('timer-widget-stop')).toHaveTextContent(/01:0\d/));
+    const stop = screen.getByRole('dialog');
+    expect(stop).not.toHaveTextContent(/\d:\d\d/);
+    expect(stop).toHaveTextContent('T-2026-0042');
+  });
+});

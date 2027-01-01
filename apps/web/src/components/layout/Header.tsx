@@ -27,6 +27,7 @@ import OrgSwitcher from './OrgSwitcher';
 import NotificationCenter from './NotificationCenter';
 import TimerWidget from '../time/TimerWidget';
 import CommandPalette from './CommandPalette';
+import AssistMenuItems from './AssistMenuItems';
 import SupportModal from '../support/SupportModal';
 import {
   useAuthStore,
@@ -36,6 +37,7 @@ import {
 } from '../../stores/auth';
 import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useJwtClaims } from '../../lib/authScope';
 import { claimDock, releaseDock, useDockStore } from '../../stores/dockStore';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
@@ -124,6 +126,9 @@ export default function Header() {
   const pageTicketId = useTicketSessionStore(s => s.pageTicketId);
   const { isOpen: isHelpOpen, toggle: toggleHelp } = useHelpStore();
   const { isMobileMenuOpen, toggleMobileMenu } = useUiStore();
+  // Below Tailwind's `sm` Breeze AI and Help are in the account menu: with a
+  // running timer their buttons lay over the menu button, the organization and the search.
+  const isPhone = useMediaQuery('(max-width: 639.98px)');
 
   // Mark as mounted after hydration to avoid SSR/client mismatch
   useEffect(() => {
@@ -410,8 +415,10 @@ export default function Header() {
   }
 
   return (
-    <header className="flex h-16 items-center justify-between gap-2 border-b bg-card px-2 sm:px-4 md:px-6">
-      <div className={`flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-150 sm:gap-4 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
+    // max-md:relative: on a phone the panels of the organizations and of the timer
+    // are placed from the edges of the header, which are those of the window.
+    <header className="flex h-16 items-center justify-between gap-2 border-b bg-card px-2 max-md:relative sm:px-4 md:px-6">
+      <div className={`flex min-w-0 flex-1 items-center gap-1 transition-opacity duration-150 sm:gap-4 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
         {/* Hamburger menu — visible only on mobile (< 768px) */}
         <button
           type="button"
@@ -437,9 +444,9 @@ export default function Header() {
         </div>
       </div>
 
-      <div className={`flex shrink-0 items-center gap-1 transition-opacity duration-150 sm:gap-2 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
+      <div className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 sm:gap-2 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
         {/* AI Assistant */}
-        {mounted && isAuthenticated && canUseAi && (
+        {mounted && isAuthenticated && canUseAi && !isPhone && (
           <button
             type="button"
             data-tour="ai-assistant"
@@ -458,7 +465,7 @@ export default function Header() {
         )}
 
         {/* Help & Docs — grouped with the AI assistant as the "assist" tools */}
-        {mounted && isAuthenticated && (
+        {mounted && isAuthenticated && !isPhone && (
           <button
             type="button"
             onClick={toggleHelp}
@@ -511,8 +518,8 @@ export default function Header() {
         {mounted && isAuthenticated && <TimerWidget />}
         {mounted && isAuthenticated && <NotificationCenter />}
 
-        {/* Theme Picker */}
-        <div className="relative" ref={themeRef}>
+        {/* Theme Picker. On a phone it makes room for a carried reply; the profile page has the same choice. */}
+        <div className={`relative ${carried ? 'max-sm:hidden' : ''}`} ref={themeRef}>
           <button
             type="button"
             ref={themeTriggerRef}
@@ -581,7 +588,7 @@ export default function Header() {
             type="button"
             ref={userTriggerRef}
             onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-2 rounded-md p-2 hover:bg-muted"
+            className="flex items-center gap-2 rounded-md p-0.5 hover:bg-muted sm:p-2"
             title={t('layout.header.accountMenu')}
             aria-label={t('layout.header.accountMenu')}
             aria-expanded={showUserMenu}
@@ -603,7 +610,7 @@ export default function Header() {
           </button>
 
           {showUserMenu && (
-            <div ref={userPanelRef} className="absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border bg-popover shadow-lg">
+            <div ref={userPanelRef} className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-4.5rem)] w-64 overflow-y-auto rounded-lg border bg-popover shadow-lg">
               {/* User Info Section */}
               <div className="border-b p-4">
                 <div className="flex items-center gap-3">
@@ -657,6 +664,16 @@ export default function Header() {
                   <span>{t('nav.sectionSettings')}</span>
                 </a>
               </div>
+
+              {isPhone && isAuthenticated && (
+                <AssistMenuItems
+                  canUseAi={canUseAi}
+                  onChosen={() => {
+                    setShowUserMenu(false);
+                    userTriggerRef.current?.focus();
+                  }}
+                />
+              )}
 
               {/* Security */}
               <div className="border-t p-1">

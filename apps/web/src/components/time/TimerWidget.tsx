@@ -10,6 +10,9 @@ import { ActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { formatElapsedSeconds } from '../../lib/timeFormat';
+import { formatNumber } from '../../lib/i18n/format';
+import { cn } from '@/lib/utils';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { showToast } from '../shared/Toast';
 
 const POLL_MS = 60_000;
@@ -23,6 +26,15 @@ async function readRunningTimer(): Promise<RunningTimer | null> {
   return body.data;
 }
 
+/** "1 hour 12 minutes", in the reader's language. Without seconds: it is a name, and it changes each minute. */
+function spokenDuration(totalSeconds: number): string {
+  const minutes = Math.max(0, Math.floor(totalSeconds / 60));
+  const part = (value: number, unit: 'hour' | 'minute') => formatNumber(value, { style: 'unit', unit, unitDisplay: 'long' });
+  const hours = Math.floor(minutes / 60);
+  if (hours === 0) return part(minutes, 'minute');
+  return minutes % 60 === 0 ? part(hours, 'hour') : `${part(hours, 'hour')} ${part(minutes % 60, 'minute')}`;
+}
+
 export default function TimerWidget() {
   const { t } = useTranslation('common');
   const { can } = usePermissions();
@@ -31,6 +43,9 @@ export default function TimerWidget() {
   // (e.g. Org Viewer) would 403 on every page, so don't issue the request.
   // 'unresolved' (token not restored yet) also waits rather than guessing.
   const jwt = useJwtClaims();
+  // Below Tailwind's `md` the widget is one button with the clock: with the
+  // ticket beside it, the header lay over its own menu button, organization and search.
+  const compact = useMediaQuery('(max-width: 767.98px)');
   // It also needs time_entries:read, which read-only partner roles such as
   // Partner Viewer lack (#10295); permissions still loading count as "not yet".
   const timersAvailable =
@@ -161,21 +176,54 @@ export default function TimerWidget() {
     }
   };
 
-  return (
-    <div className="relative flex items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1" data-testid="timer-widget">
-      <Clock className="h-3.5 w-3.5 text-primary" aria-hidden />
+  const clock = (
+    <>
+      <Clock className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
       <span className="font-mono text-xs tabular-nums" data-testid="timer-widget-elapsed">{formatElapsedSeconds(elapsed)}</span>
-      {shown.ticketId && (
-        <a href={`/tickets/${shown.ticketId}`} className="max-w-32 truncate text-xs text-primary hover:underline" data-testid="timer-widget-ticket" title={shown.ticketSubject ?? undefined}>
-          {shown.ticketNumber ?? t('longTail.time.TimerWidget.ticketFallback')}
-        </a>
-      )}
-      <button type="button" ref={buttonRef} onClick={openStop} className="rounded p-0.5 text-muted-foreground hover:text-destructive" title={t('longTail.time.TimerWidget.stopTimer')} aria-label={t('longTail.time.TimerWidget.stopTimer')} aria-expanded={popoverOpen} aria-haspopup="dialog" data-testid="timer-widget-stop">
-        <Square className="h-3.5 w-3.5" aria-hidden />
+    </>
+  );
+  const ticketLink = (of: RunningTimer, className: string, onClick?: () => void) => of.ticketId && (
+    <a href={`/tickets/${of.ticketId}`} onClick={onClick} className={cn('truncate hover:underline', className)} data-testid="timer-widget-ticket" title={of.ticketSubject ?? undefined}>
+      {of.ticketNumber ?? t('longTail.time.TimerWidget.ticketFallback')}
+    </a>
+  );
+  const buttonName = compact && timer
+    ? t('longTail.time.TimerWidget.running', { duration: spokenDuration(elapsed) })
+    : t('longTail.time.TimerWidget.stopTimer');
+  // The window stays open over the ticket when it holds something that is not saved.
+  const closeUntouched = () => {
+    if (!stopping && !gone && timer && description === (timer.description ?? '') && billable === timer.isBillable) setStopFor(null);
+  };
+
+  return (
+    // Compact, the window is placed from the edge of the header (`max-md:relative`), not from the button.
+    <div className={compact ? 'shrink-0' : 'relative flex items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1'} data-testid="timer-widget">
+      {!compact && clock}
+      {!compact && ticketLink(shown, 'max-w-32 text-xs text-primary')}
+      <button
+        type="button"
+        ref={buttonRef}
+        onClick={openStop}
+        className={compact
+          ? 'flex h-9 items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-1.5 hover:bg-primary/10'
+          : 'rounded p-0.5 text-muted-foreground hover:text-destructive'}
+        title={buttonName}
+        aria-label={buttonName}
+        aria-expanded={popoverOpen}
+        aria-haspopup="dialog"
+        data-testid="timer-widget-stop"
+      >
+        {compact ? clock : <Square className="h-3.5 w-3.5" aria-hidden />}
       </button>
       {subject && (
-        <div ref={popoverRef} role="dialog" aria-label={t('longTail.time.TimerWidget.stopTimer')} className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border bg-popover p-3 shadow-lg" data-testid="timer-stop-popover">
+        <div ref={popoverRef} role="dialog" aria-label={t('longTail.time.TimerWidget.stopTimer')} className={cn('absolute top-full z-50 rounded-lg border bg-popover p-3 shadow-lg', compact ? 'right-2 mt-1 w-[min(18rem,calc(100vw-1rem))]' : 'right-0 mt-2 w-72')} data-testid="timer-stop-popover">
           <p className="mb-2 text-sm font-medium">{t('longTail.time.TimerWidget.stopTimer')}</p>
+          {compact && (
+            <div className="mb-2 flex min-w-0 items-center gap-3 text-sm">
+              {!gone && <span className="font-mono tabular-nums">{formatElapsedSeconds(elapsed)}</span>}
+              {ticketLink(subject, 'leading-9 text-primary-ink', closeUntouched)}
+            </div>
+          )}
           <BillingOutcome stamp={subject} overrides={canManageBilling && billable !== subject.isBillable ? { isBillable: billable } : undefined} testId="timer-stop-outcome" />
           <textarea ref={textareaRef} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('longTail.time.TimerWidget.descriptionPlaceholder')} rows={2} aria-label={t('common:labels.description')} className="mb-2 w-full rounded-md border bg-background px-2 py-1.5 text-sm" data-testid="timer-stop-description" />
           <label className="mb-3 flex items-center gap-2 text-sm">
