@@ -62,6 +62,17 @@ async function settle() {
 }
 
 describe('OnboardPersonLauncher', () => {
+  it('a form that is open stays, with what was typed, when the role is read again and may not start it', async () => {
+    routes({ flag: true, workflows: [workflow('identity_onboarding', 'ready')] });
+    const { rerender } = render(<OnboardPersonLauncher orgId={ORG} source="org" />);
+    fireEvent.click(await screen.findByTestId('launch-onboard-person-org'));
+    fireEvent.change(await screen.findByTestId('start-recipe-display-name'), { target: { value: 'Alex' } });
+    viewer.permissions = [{ resource: 'ai_agents', action: 'read' }];
+    rerender(<OnboardPersonLauncher orgId={ORG} source="org" />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.getByTestId('start-recipe-display-name')).toHaveValue('Alex');
+  });
+
   it.each([
     ['org', <OnboardPersonLauncher orgId={ORG} source="org" />],
     ['ticket', <OnboardPersonLauncher orgId={ORG} source="ticket" requesterContactId={REQUESTER} requesterLabel="Morgan Manager" />],

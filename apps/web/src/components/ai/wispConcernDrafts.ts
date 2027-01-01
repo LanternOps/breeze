@@ -18,9 +18,11 @@ interface Drafts {
   open: Record<DraftField, string | null>;
   /** The text, by concern. */
   text: Record<DraftField, Record<string, string>>;
+  /** The concern with an action on its way, also one that the panel before this one sent. */
+  sending: string | null;
 }
 
-const NO_DRAFTS: Drafts = { open: { outcome: null, note: null }, text: { outcome: {}, note: {} } };
+const NO_DRAFTS: Drafts = { open: { outcome: null, note: null }, text: { outcome: {}, note: {} }, sending: null };
 
 export const useWispConcernDrafts = create<Drafts>(() => NO_DRAFTS);
 

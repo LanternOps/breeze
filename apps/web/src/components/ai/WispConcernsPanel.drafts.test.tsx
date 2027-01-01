@@ -22,6 +22,7 @@ import { useDockStore } from '@/stores/dockStore';
 import { runLogoutHooks } from '@/stores/logoutHooks';
 import { ActionError } from '@/lib/runAction';
 import WispCompanionShell from '../wisp/WispCompanionShell';
+import { useWispConcernDrafts } from './wispConcernDrafts';
 import { WispConcernsPanel } from './WispConcernsPanel';
 
 const concern = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -157,16 +158,46 @@ describe('WispConcernsPanel: typed text while the rail makes room', () => {
     expect(note('a')).toBeNull();
   });
 
-  it('the outcome goes when somebody else closed the concern, also if it is opened again', async () => {
-    list(concern('a'));
+  it('a send that is still on its way holds the field when the rail comes back, and then the list is read again', async () => {
+    list(concern('a'), concern('b'));
     await mount();
     typeOutcome('a', 'Replaced the disk');
-    list(concern('a', { status: 'resolved' }));
+    let sent!: () => void;
+    api.resolveWispConcern.mockReturnValue(new Promise<void>((r) => { sent = r; }));
+    fireEvent.click(screen.getByTestId('wisp-concern-resolve-submit-a'));
     await makeRoom();
+    expect(outcome('a')).toHaveAttribute('readonly');
+    expect(screen.getByTestId('wisp-concern-resolve-submit-a')).toBeDisabled();
+    list(concern('b'));
+    await act(async () => { sent(); });
+    await waitFor(() => expect(screen.getAllByTestId('wisp-concern-row').map((r) => r.dataset.concernId)).toEqual(['b']));
+    expect(screen.getByTestId('wisp-concern-resolve-b')).toBeEnabled();
+  });
+
+  it('the outcome goes when somebody else closed the concern; the note can still be sent, so it stays', async () => {
+    // The list of live concerns leaves a closed one out; "Show all" has it.
+    api.loadWispConcerns.mockImplementation(async (_grant: string, statuses: string[]) => ({
+      concerns: statuses.includes('resolved') ? [concern('a', { status: 'resolved' }), concern('b')] : [concern('b')], needsYouCount: null,
+    }));
+    api.loadWispConcerns.mockResolvedValueOnce({ concerns: [concern('a'), concern('b')], needsYouCount: null });
+    await mount();
+    typeOutcome('a', 'Replaced the disk');
+    typeNote('a', 'Known maintenance');
+    await makeRoom();
+    fireEvent.click(screen.getByTestId('wisp-concerns-filter'));
+    await waitFor(() => expect(note('a')).toHaveValue('Known maintenance'));
     expect(outcome('a')).toBeNull();
+    expect(useWispConcernDrafts.getState().text.outcome).toEqual({});
+  });
+
+  it('a note that somebody else has answered meanwhile goes', async () => {
     list(concern('a'));
+    await mount();
+    typeNote('a', 'Known maintenance');
+    list(concern('a', { recipient: { nudgeCount: 0, snoozedUntil: null, digestOnly: false, feedback: 'useful' } }));
     await makeRoom();
-    expect(outcome('a')).toBeNull();
+    expect(note('a')).toBeNull();
+    expect(useWispConcernDrafts.getState().text.note).toEqual({});
   });
 
   it('nothing is left after a sign-out', async () => {

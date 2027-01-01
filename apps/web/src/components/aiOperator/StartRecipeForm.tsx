@@ -94,7 +94,11 @@ export function useMayStartIdentityRecipe(): boolean {
   return can('ai_agents', 'write') && can('organizations', 'write');
 }
 
-/** The close button of the form: see `onUnsaved`. `started` comes before the way to the task: nothing is lost by it. */
+/**
+ * The close button of the form: see `onUnsaved`. `started` comes before the way
+ * to the task, on which nothing is lost. It is false when the form was given up
+ * before the answer came: the person is somewhere else then, and stays there.
+ */
 function useFormClose({ onClose, onUnsaved }: StartRecipeFormProps, edited: boolean, busy: boolean) {
   const [isStarted, setIsStarted] = useState(false);
   const dirty = edited && !isStarted;
@@ -102,10 +106,19 @@ function useFormClose({ onClose, onUnsaved }: StartRecipeFormProps, edited: bool
   report.current = onUnsaved;
   useEffect(() => { report.current?.({ dirty, busy }); }, [dirty, busy]);
   useEffect(() => () => report.current?.(NOTHING_UNSAVED), []);
-  const started = () => flushSync(() => {
-    setIsStarted(true);
-    report.current?.({ dirty: false, busy: true });
-  });
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => { isMounted.current = false; };
+  }, []);
+  const started = (): boolean => {
+    if (!isMounted.current) return false;
+    flushSync(() => {
+      setIsStarted(true);
+      report.current?.({ dirty: false, busy: true });
+    });
+    return true;
+  };
   return { ...useDiscardGuard({ dirty: dirty && !onUnsaved, busy: busy && !onUnsaved, onClose: () => onClose?.() }), started };
 }
 
@@ -426,7 +439,7 @@ function OffboardingStartRecipeForm(props: StartRecipeFormProps) {
           return typeof id === 'string' ? t('startRecipe.duplicate') : message;
         },
       });
-      started();
+      if (!started()) return;
       await navigateTo(`/operator/tasks/${taskId}`);
     } catch (err) {
       if (err instanceof ActionError && err.status === 409 && err.code === 'OPERATOR_DUPLICATE_LIVE_TASK') {
@@ -939,7 +952,7 @@ function OnboardingStartRecipeForm(props: StartRecipeFormProps) {
           return undefined;
         },
       });
-      started();
+      if (!started()) return;
       await navigateTo(`/operator/tasks/${taskId}`);
     } catch (err) {
       if (err instanceof ActionError && err.code === 'OPERATOR_DUPLICATE_LIVE_TASK') {
@@ -1061,7 +1074,10 @@ export default function StartRecipeForm(props: StartRecipeFormProps) {
   const { t } = useTranslation('aiOperator');
   const mayStart = useMayStartIdentityRecipe();
   const { permissions } = usePermissions();
-  if (!mayStart && props.launch.kind === 'library') {
+  // An open form keeps what was typed when the role is read again.
+  const [wasOffered, setWasOffered] = useState(mayStart);
+  if (mayStart && !wasOffered) setWasOffered(true);
+  if (!mayStart && !wasOffered && props.launch.kind === 'library') {
     // Its card offers no start then, but a link opens it. Until the permissions are known, nothing is said about them.
     return permissions === undefined ? null : (
       <div className="flex items-start justify-between gap-2 rounded-lg border bg-card p-4 text-sm shadow-xs">

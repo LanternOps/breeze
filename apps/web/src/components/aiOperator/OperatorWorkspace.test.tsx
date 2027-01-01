@@ -21,7 +21,7 @@ vi.mock('@/lib/navigation', async (original) => ({ ...(await original<typeof imp
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+import { applyOrgSwitch, orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { asksBeforeLeaving } from '../settings/unsavedFormsFixture';
 import OperatorWorkspace from './OperatorWorkspace';
 
@@ -199,19 +199,98 @@ describe('OperatorWorkspace: a start form in the Library that holds text', () =>
   const type = () => fireEvent.change(person(), { target: { value: 'Dana' } });
   const question = () => screen.queryByTestId('settings-discard-dialog');
 
-  it('asks before the page is left, by a link or for another organization; untouched it asks nothing', async () => {
+  /** The browser's own question at a full page load or a closed tab. */
+  const browserAsks = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it('asks before the page is left; untouched or emptied again it asks nothing', async () => {
     await openForm();
     expect(asksBeforeLeaving()).toBe(false);
+    expect(browserAsks()).toBe(false);
     type();
     expect(asksBeforeLeaving()).toBe(true);
+    expect(browserAsks()).toBe(true);
     fireEvent.change(person(), { target: { value: '' } });
     expect(asksBeforeLeaving()).toBe(false);
+    expect(browserAsks()).toBe(false);
+  });
+
+  it('a link asks first; refused, it is not followed', async () => {
+    await openForm();
+    type();
+    const link = document.createElement('a');
+    link.href = '/devices';
+    document.body.append(link);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      expect(fireEvent.click(link)).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(person()).toHaveValue('Dana');
+    } finally {
+      confirm.mockRestore();
+      link.remove();
+    }
+  });
+
+  it('another organization asks first; refused, the organization and the text stay', async () => {
+    await openForm();
+    type();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      await act(() => applyOrgSwitch('22222222-2222-4222-8222-222222222222', 'Switched'));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(useOrgStore.getState().currentOrgId).toBe(ORG);
+      expect(person()).toHaveValue('Dana');
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('Back while a start is on its way, then another recipe: the late answer leaves the new form alone', async () => {
+    await openForm();
+    type();
+    fireEvent.click(screen.getByTestId('start-recipe-preview-button'));
+    await waitFor(() => expect(screen.getByTestId('start-recipe-submit')).toBeEnabled());
+    const answers = fetchMock.getMockImplementation()!;
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation((url, init) => (String(url) === '/ai/operator/tasks' ? new Promise<Response>((r) => { answer = r; }) : answers(url, init)));
+    navigateTo.mockClear();
+    fireEvent.click(screen.getByTestId('start-recipe-submit'));
+    await waitFor(() => expect(answer).toBeDefined());
+    act(() => { window.history.back(); });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+    fireEvent.click(screen.getByTestId('recipe-start-identity_onboarding'));
+    fireEvent.change(await screen.findByTestId('start-recipe-display-name'), { target: { value: 'Alex' } });
+    await act(async () => { answer(json({ taskId: 'task-new', replayed: false }, 202)); await new Promise((r) => setTimeout(r, 0)); });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.getByTestId('start-recipe-display-name')).toHaveValue('Alex');
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.click(screen.getByTestId('start-recipe-close'));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+  });
+
+  it('a form that is open stays, with what was typed, when the role is read again and may not start it', async () => {
+    const before = viewer.permissions;
+    const { rerender } = await openForm();
+    type();
+    try {
+      viewer.permissions = [{ resource: 'ai_agents', action: 'read' }];
+      rerender(<OperatorWorkspace />);
+      await act(async () => {});
+      expect(person()).toHaveValue('Dana');
+    } finally {
+      viewer.permissions = before;
+    }
   });
 
   it('a step back in the browser asks first; refused, the text stays', async () => {
     await openForm();
     type();
-    act(() => { window.location.hash = '#tab=library'; });
+    act(() => { window.history.back(); });
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(question()).toBeNull());
@@ -222,7 +301,7 @@ describe('OperatorWorkspace: a start form in the Library that holds text', () =>
   it('a step back after "Discard" closes the form, and nothing is asked any more', async () => {
     await openForm();
     type();
-    act(() => { window.location.hash = '#tab=library'; });
+    act(() => { window.history.back(); });
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
     expect(window.location.hash).toBe('#tab=library');
@@ -300,7 +379,7 @@ describe('OperatorWorkspace: a start form in the Library that holds text', () =>
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(asked).toEqual([false]);
-    // A full page load starts a moment later, and asks the browser.
-    expect(asksBeforeLeaving()).toBe(false);
+    // A full page load starts a moment later: the browser does not ask either.
+    expect(browserAsks()).toBe(false);
   });
 });
