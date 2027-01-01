@@ -5,12 +5,15 @@ import type { RunContextValue } from '@/components/common/RunContext';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
+import { isPastDeadline } from './executionStatus';
 export type { ExecutionStatus } from '@breeze/shared';
 
 // #4767 — the only statuses a Stop request is meaningful against. `cancelling`
 // is offered no new stop: it gets the disabled "Stopping…" in its place.
 const CANCELLABLE_STATUSES: ReadonlySet<ExecutionStatus> = new Set<ExecutionStatus>(['pending', 'queued', 'running']);
-export const isStoppable = (run: Pick<ScriptExecution, 'status'>): boolean => CANCELLABLE_STATUSES.has(run.status);
+/** Not one that waited past its deadline either: its device will not get it any more. */
+export const isStoppable = (run: Pick<ScriptExecution, 'status' | 'deliverBy'>): boolean =>
+  CANCELLABLE_STATUSES.has(run.status) && !isPastDeadline(run.status, run.deliverBy);
 
 // #2698: per-run summary of the script custom-field write-back. Mirrors
 // `ScriptCustomFieldWriteSummary` in apps/api/src/db/schema/scripts.ts — kept
@@ -108,9 +111,9 @@ export function executionReason(e: Pick<ScriptExecution, 'status' | 'errorMessag
 
 /** When a run that still waits for its device expires; null for one that does not wait, or whose deadline has passed (#14316). */
 export function expiryOf({ status, deliverBy }: Pick<ScriptExecution, 'status' | 'deliverBy'>): Date | null {
-  if (!deliverBy || (status !== 'queued' && status !== 'pending')) return null;
+  if (!deliverBy || (status !== 'queued' && status !== 'pending') || isPastDeadline(status, deliverBy)) return null;
   const when = new Date(deliverBy);
-  return when.getTime() > Date.now() ? when : null;
+  return Number.isNaN(when.getTime()) ? null : when;
 }
 
 export function formatDuration(seconds?: number): string {

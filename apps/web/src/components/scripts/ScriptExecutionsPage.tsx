@@ -372,6 +372,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
           onStop={canRun ? (run) => stop.ask([run], 'one') : undefined}
           record={details.record}
           onReadAgain={details.readAgain}
+          mayBeOld={details.mayBeOld}
         />
       )}
       {stop.question}

@@ -350,6 +350,7 @@ function DeviceScriptRuns({ deviceId, deviceName, orgId, timezone, highlightExec
           onStop={canRun ? (run) => stop.ask([run], 'one') : undefined}
           record={details.record}
           onReadAgain={details.readAgain}
+          mayBeOld={details.mayBeOld}
           listHasOutput={runs.some((run) => run.id === details.run?.id) && isExecutionFinished(details.run.status)}
           loadOrigin={loadOrigin}
         />

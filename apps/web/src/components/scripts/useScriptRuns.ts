@@ -71,6 +71,10 @@ export function useScriptRuns(scriptId: string, status: ExecutionStatusFilter, o
   const [refusals, setRefusals] = useState(0);
   const [refreshToken, setRefreshToken] = useState(0);
   const [reading, setReading] = useState(0);
+  // The count before a read of the list is on its way.
+  const [counting, setCounting] = useState(false);
+  // The tab was hidden when the count was there: both are made when the person comes back.
+  const [owed, setOwed] = useState(false);
   const readAgain = useCallback(() => setRefreshToken((n) => n + 1), []);
 
   // `wanted` counts what changed here (a stop, a start): a read that began before it does not show it.
@@ -176,19 +180,26 @@ export function useScriptRuns(scriptId: string, status: ExecutionStatusFilter, o
     : waiting || othersOpen ? WAITING_POLL_INTERVAL_MS : null;
   useQuietPoll({
     active: everyMs !== null && shown !== null,
-    busy,
-    everyMs: everyMs ?? 0,
+    busy: busy || counting,
+    everyMs: owed ? 0 : everyMs ?? 0,
     read: () => {
+      setOwed(false);
       if (everyMs !== WAITING_POLL_INTERVAL_MS || !byStatus) {
         readAgain();
         return;
       }
       const path = askedPath.current;
       const startsBefore = starts.current;
+      setCounting(true);
       // The list is read after the question, so it has the run that ended last.
       void hasOpenRuns(scriptId).then((open) => {
+        setCounting(false);
         // Another page or filter by now: it reads for itself.
         if (path !== askedPath.current) return;
+        if (document.visibilityState !== 'visible') {
+          setOwed(true);
+          return;
+        }
         counted.current = { path, open, starts: startsBefore };
         readAgain();
       });

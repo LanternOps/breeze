@@ -10,7 +10,7 @@ import {
 import { ExitCode, RunExpiry } from './scriptRunColumns';
 import type { RunRecordState } from './useOpenRun';
 import {
-  executionDetailStatusConfig, isExecutionFinished, resolveEffectiveExecutionStatus, resolveExecutionStatusDescription, resolveExecutionStatusLabel,
+  executionDetailStatusConfig, isExecutionFinished, isPastDeadline, resolveEffectiveExecutionStatus, resolveExecutionStatusDescription, resolveExecutionStatusLabel,
 } from './executionStatus';
 import { AiInitiatorChip } from '@/components/common/AiInitiatorChip';
 import { RunContextChip } from '@/components/common/RunContext';
@@ -34,7 +34,9 @@ type ExecutionDetailsProps = {
   onStop?: (execution: ScriptExecution) => void;
   /** How far the read of the run's own record is, which a list leaves out. */
   record?: RunRecordState;
-  onReadAgain?: () => void;
+  onReadAgain?: () => unknown;
+  /** The run could not be read again several times: what is shown may be from before. */
+  mayBeOld?: boolean;
   /** The list that the run was opened from sends the output with each run: it is known without the record. */
   listHasOutput?: boolean;
   /** Reads who decided the run, when its chip is opened. */
@@ -262,6 +264,7 @@ export default function ExecutionDetails({
   onStop,
   record = 'ready',
   onReadAgain,
+  mayBeOld = false,
   listHasOutput = false,
   loadOrigin,
 }: ExecutionDetailsProps) {
@@ -277,6 +280,8 @@ export default function ExecutionDetails({
   // #13159 — cancelled while still queued: nothing ran, so no duration/exit.
   const neverRan = isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus);
   const finished = isExecutionFinished(execution.status);
+  // It did not run, and the banner says why: there is no output to wait for or to miss.
+  const notPickedUp = isPastDeadline(execution.status, execution.deliverBy);
   const noValue = <MissingValue reason={finished && !neverRan ? 'notReported' : 'notApplicable'} />;
   const seconds = computeDurationSeconds(execution);
   const reason = executionReason(execution);
@@ -356,6 +361,14 @@ export default function ExecutionDetails({
           </div>
         </div>
 
+        {mayBeOld && onReadAgain && (
+          <ReadFailed
+            variant="warning"
+            message={t('common:stateParts.error.refreshFailed')}
+            onRetry={onReadAgain}
+            testId="execution-details-stale"
+          />
+        )}
         {record === 'error' && listHasOutput && onReadAgain && (
           <ReadFailed
             variant="warning"
@@ -429,7 +442,7 @@ export default function ExecutionDetails({
         <RestorePointInline outcome={execution.restorePoint} />
 
         {/* Output Sections */}
-        <div className="space-y-4">
+        {!notPickedUp && <div className="space-y-4">
           <h3 className="text-sm font-semibold">{t('executionDetails.output.title')}</h3>
 
           {outputNotice === 'loading' && (
@@ -472,7 +485,7 @@ export default function ExecutionDetails({
               purgedNote={purgedNote}
             />
           )}
-        </div>
+        </div>}
 
         <CustomFieldWriteSummarySection result={execution.customFieldResult} />
       </div>

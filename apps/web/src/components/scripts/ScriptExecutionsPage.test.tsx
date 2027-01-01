@@ -487,7 +487,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
 
     const running = { ...listRow, status: 'running', duration: undefined, exitCode: undefined };
 
-    it('the first read, answered after the second, does not take the output away', async () => {
+    it('a first read that is answered after the run ended is waited for, and the read after it brings the output', async () => {
       let ended = false;
       const answers: Array<(response: Response) => void> = [];
       fetchWithAuthMock.mockImplementation(async (url: string) => {
@@ -501,9 +501,14 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
       await waitFor(() => expect(answers).toHaveLength(1));
       ended = true;
       await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-      expect(answers).toHaveLength(2);
-      await act(async () => answers[1]!(jsonResponse({ ...listRow, stdout: 'WRITTEN AT THE END' })));
+      // One read at a time: the second waits for the first.
+      expect(answers).toHaveLength(1);
       await act(async () => answers[0]!(jsonResponse({ ...running, stdout: null })));
+      // That answer is from before the end: it neither sets the run going again nor says that it wrote nothing.
+      noOutputClaimed();
+      expect(screen.queryByTestId('cancel-execution')).toBeNull();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[1]!(jsonResponse({ ...listRow, stdout: 'WRITTEN AT THE END' })));
       expect(screen.getByText('WRITTEN AT THE END')).toBeInTheDocument();
       expect(screen.queryByTestId('execution-output-waiting')).toBeNull();
     });

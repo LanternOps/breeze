@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton: islands hydrate independently.
 import '../../lib/i18n';
 import { ObjectList, type ObjectAction, type ObjectListProps } from '../shared/list';
+import { isPastDeadline } from './executionStatus';
 import { executionDeviceName, isStoppable, runDateTime, type ScriptExecution } from './scriptRun';
 import { scriptRunColumns, type RunColumnId, type RunColumnsOptions } from './scriptRunColumns';
 import type { StopRuns } from './useStopRuns';
@@ -54,7 +55,11 @@ export default function ExecutionHistory({
     return at ? `${name}, ${runDateTime(at, timezone)}` : name;
   };
   const stoppable = (run: ScriptExecution) => isStoppable(run)
-    || { reason: run.status === 'cancelling' ? t('executionHistory.status.cancelling') : t('executionHistory.stopMany.hasEnded') };
+    || {
+      reason: run.status === 'cancelling' ? t('executionHistory.status.cancelling')
+        : isPastDeadline(run.status, run.deliverBy) ? t('executionDetails.statusDescription.notPickedUp')
+        : t('executionHistory.stopMany.hasEnded'),
+    };
 
   const byId = (ids: readonly string[]) => ids.flatMap((id) => rows.find((run) => run.id === id) ?? []);
   const onOne = (run: (row: ScriptExecution) => void): ObjectAction<ScriptExecution, RunsQuery>['run'] => async (targets) => {
