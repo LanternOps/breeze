@@ -89,7 +89,7 @@ The backup health list on the Backup page now sorts all rows at once, also those
 8. **An unknown `order` without `sort` is a 400** that names the parameter; before, the parameter was ignored.
 9. **The final message stays until it is closed** when it has reasons or names. It shows three names for each reason, because the message is cut after three lines.
 10. **A run waits after "too many requests"** (up to a minute, five tries for each device) and ends after five starts in a row without an answer. The rest is counted as "not sent".
-11. **Ordering uses the summary's existing limit** of 50,000 rows for each source.
+11. **Ordering uses the summary's existing limit** of 50,000 rows for each source. What happens at that limit: see Round 2, point 1.
 
 ## Pull request text
 
@@ -104,22 +104,24 @@ Finding `/backup` F42: the backup health list could not be sorted while only a p
 - `GET /backup/health/devices` takes `sort` (the 13 columns that the table sorts) and `order`. The rows are ordered over the read that the summary makes anyway; there is no second query.
 - The cursor carries the order, the value of the last row, its name and its key. One of another order is a 400 with `cursor_order_mismatch`. The organization and site checks come first and are the ones of the list without an order.
 - Without `sort` the answer and its cursor are unchanged. The answer to a request with `sort` names the order in `orderedBy`.
+- A list with more rows than one read takes (50,000 of one source) is answered as one without `sort`: same rows, same cursor, no `orderedBy`. Its pages reach every row.
 
 **Web**
-- With a server that names the order, every head sorts at once. With an older server the page works as before.
-- Rows can be ticked by whoever has `devices:execute`. "Back up now" starts one row, or several after one question: at most 5 requests at a time, one message at the end. A request without an answer is "not known".
+- With a server that names the order, every head sorts at once. Where the answer names none (an older server, a list too long to be ordered) the page works as before.
+- An answer is shown only in the order that the page asks for now, and only to the person it was read for.
+- Rows can be ticked by whoever has `devices:execute`. "Back up now" starts one row, or several after one question: at most 5 requests at a time, one message at the end. A request without an answer, or with a success that cannot be read, is "not known".
 - The row menu opens the device and its Backup tab.
 - After a start the list is read once more behind the rows.
 
 No migration. No new setting.
 
 **Evidence**
-- API unit tests of the list, the portal, the report and other readers: 20 files, 686 passed. Contract tests: 293 files, 9669 passed, 3 skipped.
-- Real database: 6 suites, 192 passed. The new one walks all pages in every order with equal values over the page borders, two organizations, rows without a value and a caller who is limited to one site.
-- Web: `components/backup`, `components/shared`, `lib/i18n`, `locales`: 233 files, 4811 passed. Tests that read the source from disk: 196 files, 4290 passed, 1 todo.
-- `packages/shared`: 437 files, 10190 passed, 1 skipped. `astro check`: 0 errors. API typecheck of the sources: passed.
-- `pnpm pre-pr`: 64 passed, 1 failed (the API typecheck did not finish; no type error was reported).
-- Layout at 390, 1024 and 1280 px in a browser with made-up answers: nothing pushes the page sideways.
+- API unit tests of the list, the portal, the report and other readers: 20 files, 692 passed. Contract tests: 293 files, 9670 passed, 3 skipped.
+- Real database: 6 suites, 193 passed. The new one walks all pages in every order with equal values over the page borders, two organizations, rows without a value and a caller who is limited to one site, and reads a list that is longer than one read takes.
+- Web: `components/backup`, `components/shared`, `lib`, `locales`: 526 files, 9661 passed, 1 todo. Tests that read the source from disk: 196 of 196 files, 4290 passed, 1 todo.
+- `astro check`: 0 errors. API typecheck of the sources, and of the four changed API test files: passed. eslint on the changed files: clean.
+- `packages/shared` (437 files, 10190 passed, 1 skipped) and `pnpm pre-pr` (64 passed, 1 failed: the API typecheck did not finish and reported no type error) ran before the last round of changes.
+- Layout at 390, 1024 and 1280 px in a browser with made-up answers, before the last round of changes: nothing pushes the page sideways.
 
 **Not verified**
 - The full typecheck of the API tests, the whole API unit suite and the whole web suite are left to CI.
@@ -130,3 +132,43 @@ No migration. No new setting.
 
 https://claude.ai/code/session_013fj5MkqZt4LJHMoQXn7jaT
 ```
+
+## Round 2
+
+New head of `fix/backup-health-order-and-actions`: `5cdf886123378eb5c9fa94a7989f0f9b7758b2d0`. `origin/main` was merged first. No pull request; its text above is adapted.
+
+| point | result | what it does now |
+|---|---|---|
+| 1. More rows than one read takes | fixed | When a source reaches the limit, a request with `sort` is answered as one without: same rows, same cursor, no `orderedBy`. A cursor of the ordered walk gets the 400 `cursor_order_mismatch`. The limit is unchanged. |
+| 2. Only an answer of the order asked for now | fixed | `orderedBy` is compared with the address before the rows are taken. When the order changed meanwhile, the list is read again and the rows on screen stay until then. |
+| 3. The person belongs to the key of the list | fixed | Rows, counts and ticks go when another person signs in, and a late answer for the former one is dropped. While nobody is signed in, nothing is shown and nothing is asked for. |
+| 4. A start whose answer cannot be read | fixed | A success without a readable body, with an empty one or with one that is no object counts as "gave no answer". |
+| 5. The help text | fixed | MFA only where the organization requires it. A reload brings back the filters, the order and a page within the first 2,000 rows. It also says when a very long list can be sorted. |
+
+**Three things to know**
+- Point 1 needed one more rule. The page sends `sort` with every request, so also with the cursor of the list without an order. The server takes that pair when the list is too long to be ordered, otherwise "Load more" would start again at page one each time. Where the server sorts, the pair is still a 400, now after the read instead of before it.
+- While such a list cannot be sorted, the shared table takes the chosen order out of the address, as with an older server.
+- One more fault of mine was found and fixed: when the filter or the organization changed during the quiet read after a start and the reads failed, the page stayed in its loading state. It now shows the error with Retry.
+
+**Seen red**
+- Before the change: point 1, three route tests (answered as without a sort on the first and on a later page; the refused cursor) and the tests of the read model at the limit, for each source; point 2, its test (no second read was made); point 3, three tests (another person, a late answer, nobody signed in); point 4, its three tests ("started" instead of "gave no answer").
+- By a fault put into the finished code: the real-database test of point 1 (the limit ignored), and the test of the loading state.
+- Not seen red: "goes on through a list that the server gives without an order" (its first failure was a wrong expectation of mine) and "reads once, and keeps the page of the address, on a page that the server drew without a person". Both guard behaviour that was right before. Point 5 is text and has no test.
+
+**Checks, on the final code** (after them only one sentence of the help text changed; the tests that read the docs ran again and pass)
+
+| check | result |
+|---|---|
+| API unit: the list, the portal, the report, the other readers | 20 of 20 files, 692 passed |
+| API contract tests | 293 of 293 files, 9670 passed, 3 skipped |
+| Real database: every suite that names `backupHealth` | 6 of 6 files, 193 passed |
+| Web: `components/backup`, `components/shared`, `lib` (whole), `locales` | 526 of 526 files, 9661 passed, 1 todo |
+| Web tests that read the source from disk | 196 of 196 files, 4290 passed, 1 todo |
+| Web type check (`astro check`) | 0 errors, 0 warnings |
+| API type check, sources | passed |
+| The four API test files of this branch as a program of their own | passed |
+| eslint, the changed files of the API and the web | clean |
+
+**Did not run in this round:** the type check of all API tests, the whole API and web unit suites, `pnpm pre-pr`, `packages/shared` (only a comment changed there), Playwright, a browser (the layout did not change), and a start against a real agent. No second review was made. `origin/main` moved by five commits after the merge; they touch none of these files and are not merged.
+
+No process was stopped with `pkill -f`.
