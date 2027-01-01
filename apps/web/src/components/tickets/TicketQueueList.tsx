@@ -134,23 +134,27 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
                 Hidden until row hover, keyboard focus on the row, or an active
                 selection (brief §6). */}
             {onToggleSelect && (
-              <input
-                type="checkbox"
-                tabIndex={-1}
-                aria-hidden="true"
-                checked={bulkSelectedIds?.has(ticket.id) ?? false}
-                onChange={() => onToggleSelect(ticket.id)}
-                onClick={(e) => e.stopPropagation()}
-                disabled={selectionOff !== undefined}
-                title={selectionOff ?? t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
-                data-testid={`ticket-select-${ticket.id}`}
-                className={cn(
-                  'absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary transition-opacity disabled:cursor-not-allowed',
-                  anyBulkSelected || bulkSelectedIds?.has(ticket.id)
-                    ? 'opacity-100'
-                    : 'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100'
-                )}
-              />
+              // With no pointer to hover with the box always shows, and the whole
+              // gutter takes the tap: beside a 16px box it would open the ticket.
+              <label className="pointer-events-none absolute inset-y-0 left-0 z-10 flex w-9 items-center pl-3 [@media(hover:none)]:pointer-events-auto">
+                <input
+                  type="checkbox"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  checked={bulkSelectedIds?.has(ticket.id) ?? false}
+                  onChange={() => onToggleSelect(ticket.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  disabled={selectionOff !== undefined}
+                  title={selectionOff ?? t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
+                  data-testid={`ticket-select-${ticket.id}`}
+                  className={cn(
+                    'pointer-events-auto h-4 w-4 cursor-pointer accent-primary transition-opacity disabled:cursor-not-allowed',
+                    anyBulkSelected || bulkSelectedIds?.has(ticket.id)
+                      ? 'opacity-100'
+                      : 'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 [@media(hover:none)]:opacity-100'
+                  )}
+                />
+              </label>
             )}
             {/* role="option" + roving tabIndex + onKeyDown give the row a
                 button's focus and Enter/Space activation. Keep it free of nested
@@ -176,14 +180,14 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
               }}
               data-testid={`ticket-row-${ticket.id}`}
               className={cn(
-                // Narrow list: the owner / SLA / age cluster drops under the two
-                // text lines so the subject keeps the row's width.
-                'flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary @xl:flex-nowrap',
+                // Until the list is about 900px wide the owner / SLA / age cluster
+                // stands under the two text lines, so the subject keeps the row's width.
+                'flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary @4xl:flex-nowrap',
                 onToggleSelect && 'pl-9', // reserve the checkbox gutter
                 ticket.id === selectedId && 'bg-primary/10 hover:bg-primary/10' // active row; brand tint reserved for it
               )}
             >
-              <div className="min-w-0 flex-1 basis-full @xl:basis-0">
+              <div className="min-w-0 flex-1 basis-full @4xl:basis-0">
                 <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} />
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs">

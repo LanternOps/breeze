@@ -295,11 +295,10 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
     const root = await screen.findByTestId('ticket-workbench');
-    expect(root.className).toContain('max-sm:overflow-y-auto');
-    expect(screen.getByTestId('ticket-workbench-tabs').className).toContain('max-sm:sticky');
+    expect(root).toHaveClass('overflow-y-auto');
+    expect(screen.getByTestId('ticket-workbench-tabs')).toHaveClass('sticky', 'top-0');
     const zone = screen.getByTestId('ticket-composer-zone');
-    expect(zone.className).toContain('max-sm:sticky');
-    expect(zone.className).toContain('max-sm:bottom-0');
+    expect(zone).toHaveClass('sticky', 'bottom-0');
   });
 
   it('phone width: a linked message lands clear of the pinned tab bar and composer (#14081)', async () => {

@@ -14,6 +14,9 @@ import { PRIORITY_OPTIONS, STATUS_OPTIONS, assignableUsers, translatedPriorityLa
 
 const SELECT = 'h-8 min-w-0 rounded-md border bg-background px-2 py-1 text-xs font-medium leading-tight';
 
+/** The status colour has an edge of 1.2 to 1.9:1; a field needs 3:1, as the assignee select beside it has. */
+const STATUS_EDGE = 'border-muted-foreground';
+
 const VALUE = 'inline-flex h-8 items-center rounded-md border px-2 text-xs font-medium';
 
 /** The subject heading's id: the queue host moves keyboard focus here when it
@@ -233,7 +236,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
             value={statusValue}
             onChange={(e) => onCustomStatusChange(e.target.value)}
             disabled={merged}
-            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color)}
+            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, STATUS_EDGE)}
             data-testid="ticket-workbench-status"
             aria-label={t('common:labels.status')}
           >
@@ -251,7 +254,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
             value={statusValue}
             onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
             disabled={merged}
-            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color)}
+            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, STATUS_EDGE)}
             data-testid="ticket-workbench-status"
             aria-label={t('common:labels.status')}
           >
