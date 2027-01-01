@@ -732,6 +732,7 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `GET` | `/software/catalog/search` | Search catalog |
 | `GET` | `/software/catalog/:id/versions` | List versions |
 | `POST` | `/software/catalog/:id/versions` | Add version |
+| `DELETE` | `/software/catalog/:id/versions/:versionId` | Delete a version; `409` for the latest one and for one that a deployment used |
 | `POST` | `/software/catalog/:id/versions/uploads` | Start a chunked installer upload (then `PUT` chunks and complete). The session belongs to the catalog item's owner; on a partner-wide package it ignores `?orgId` and requires full partner access |
 | `POST` | `/software/catalog/:id/versions/upload` | Single-request multipart installer upload, same ownership rules |
 | `GET` | `/software/catalog/:id` | Get software details |
