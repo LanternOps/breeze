@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Hesap silme talepleri",
       "description": "Kiracınızda Breeze hesaplarını silmek isteyen kullanıcılar. Bunları işlenmek üzere sıraya koymayı onaylayın veya nedenini açıklayan bir notla reddedin.",
+      "object": "hesap silme talepleri",
       "filterLabel": "Duruma göre filtrele",
       "refresh": "Yenile",
-      "retry": "Tekrar deneyin",
-      "errors": {
-        "network": "Ağ hatası",
-        "requestFailed": "İstek başarısız oldu ({{status}})"
-      },
       "status": {
         "pending": "Beklemede",
         "processing": "İşleniyor",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Kullanıcı",
+        "organization": "Organizasyon",
         "requested": "İstendi",
-        "processBy": "İşlemi gerçekleştiren",
+        "processBy": "Son işlem tarihi",
         "reason": "Sebep",
-        "status": "Durum",
-        "action": "Eylem"
+        "status": "Durum"
       },
+      "sortNotHere": "En yeni talepler en üsttedir ve sıralanamaz.",
       "noReasonGiven": "Sebep belirtilmedi",
       "review": "İncele",
-      "pagination": {
-        "showing": "{{from}}–{{to}} / {{total}} gösteriliyor",
-        "previous": "Önceki",
-        "next": "Sonraki"
-      }
+      "reviewOf": "İncele: {{name}} kişisinin talebi",
+      "reviewOne": "İncele: talep"
     },
     "orgConnectedAppsPage": {
       "title": "Bağlantılı uygulamalar (kurum çapında)",
@@ -548,7 +542,8 @@
       "description": "Wisp yetkilerinin ve bugünkü etkinliğin iş ortağı bazında genel görünümü. Salt okunur.",
       "refresh": "Yenile",
       "retry": "Yeniden dene",
-      "loading": "Yükleniyor...",
+      "object": "iş ortakları",
+      "search": "İş ortağına göre ara",
       "empty": "Henüz Wisp yetkisi olan iş ortağı yok",
       "disabled": "Wisp bu dağıtımda etkin değil (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -871,12 +866,35 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Yüklenen iş ortakları: {{loaded}}. Daha fazlası var.",
+      "loadedAll": "Kuyruktaki iş ortakları: {{loaded}}",
       "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
     },
     "sendingDomainsAdmin": {
+      "title": "İş ortaklarının gönderim alan adları",
+      "object": "gönderim alan adları",
+      "search": "Alan adı veya iş ortağına göre ara",
+      "empty": "Henüz hiçbir iş ortağı gönderim alan adı eklemedi.",
+      "requiresPlatformAdmin": "Platform yöneticisi olarak oturum açın",
+      "columns": {
+        "partner": "İş ortağı",
+        "domain": "Alan adı",
+        "status": "Durum",
+        "messages": "7 günlük iletiler",
+        "bounceRate": "Geri dönme oranı",
+        "complaints": "Şikâyetler"
+      },
+      "sortNotHere": "Bir iş ortağının sayıları sıralanamaz. İş ortağı, alan adı veya duruma göre sıralayın.",
       "suspended": "{{domain}} askıya alındı",
       "unsuspended": "{{domain}} için askıya alma kaldırıldı",
       "forceReleased": "{{domain}} zorla serbest bırakıldı",
+      "unsuspend": "Askıyı kaldır",
+      "running": "Bu alan adı için bir işlem hâlâ sürüyor.",
+      "errors": {
+        "suspend": "{{domain}} askıya alınamadı",
+        "unsuspend": "{{domain}} için askı kaldırılamadı",
+        "forceRelease": "{{domain}} zorla serbest bırakılamadı"
+      },
       "suspendConfirm": {
         "title": "{{domain}} askıya alınsın mı?",
         "message": "{{partner}} tarafından {{domain}} üzerinden gönderilen e-postalar şu andan itibaren bekletilir ve gönderilmez. Alan adının askıya alınmasını kaldırdığınızda yeniden gönderilebilir.",
@@ -1221,7 +1239,7 @@
       "office_addin_binding": "Office eklenti bağlaması",
       "office_addin_session": "Office eklenti oturumu",
       "org_document": "Kuruluş belgesi",
-      "organization": "Kuruluş",
+      "organization": "Organizasyon",
       "organization_external_link": "Kuruluş harici bağlantısı",
       "pam_org_config": "PAM kuruluş ayarları",
       "pam_rule": "PAM kuralı",

@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Kontolöschanträge",
       "description": "Benutzer in Ihrem Mandanten, die die Löschung ihres Breeze-Kontos beantragt haben. Genehmigen Sie Anträge, um sie zur Verarbeitung einzureihen, oder lehnen Sie sie mit einer Begründung ab.",
+      "object": "Kontolöschanträge",
       "filterLabel": "Nach Status filtern",
       "refresh": "Aktualisieren",
-      "retry": "Erneut versuchen",
-      "errors": {
-        "network": "Netzwerkfehler",
-        "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
-      },
       "status": {
         "pending": "Ausstehend",
         "processing": "In Verarbeitung",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Benutzer",
+        "organization": "Organisation",
         "requested": "Beantragt",
         "processBy": "Zu verarbeiten bis",
         "reason": "Begründung",
-        "status": "Status",
-        "action": "Aktion"
+        "status": "Status"
       },
+      "sortNotHere": "Die neuesten Anträge stehen zuerst. Sie können nicht sortiert werden.",
       "noReasonGiven": "Keine Begründung angegeben",
       "review": "Prüfen",
-      "pagination": {
-        "showing": "{{from}}–{{to}} von {{total}} werden angezeigt",
-        "previous": "Zurück",
-        "next": "Weiter"
-      }
+      "reviewOf": "Prüfen: Antrag von {{name}}",
+      "reviewOne": "Prüfen: Antrag"
     },
     "orgConnectedAppsPage": {
       "title": "Verbundene Apps (organisationsweit)",
@@ -548,7 +542,8 @@
       "description": "Übersicht der Wisp-Berechtigungen und der heutigen Aktivität pro Partner. Nur Lesezugriff.",
       "refresh": "Aktualisieren",
       "retry": "Erneut versuchen",
-      "loading": "Wird geladen...",
+      "object": "Partner",
+      "search": "Nach Partner suchen",
       "empty": "Noch keine Partner mit Wisp-Berechtigungen",
       "disabled": "Wisp ist auf dieser Bereitstellung nicht aktiviert (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -871,12 +866,35 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Geladene Partner: {{loaded}}. Es gibt weitere.",
+      "loadedAll": "Partner in der Warteschlange: {{loaded}}",
       "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
     },
     "sendingDomainsAdmin": {
+      "title": "Versanddomains der Partner",
+      "object": "Versanddomains",
+      "search": "Nach Domain oder Partner suchen",
+      "empty": "Noch kein Partner hat eine Versanddomain hinzugefügt.",
+      "requiresPlatformAdmin": "Melden Sie sich als Plattformadministrator an",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Domain",
+        "status": "Status",
+        "messages": "Nachrichten (7 Tage)",
+        "bounceRate": "Bounce-Rate",
+        "complaints": "Beschwerden"
+      },
+      "sortNotHere": "Die Zahlen eines Partners können nicht sortiert werden. Sortieren Sie nach Partner, Domain oder Status.",
       "suspended": "{{domain}} wurde gesperrt",
       "unsuspended": "Die Sperre von {{domain}} wurde aufgehoben",
       "forceReleased": "{{domain}} wurde zwangsweise freigegeben",
+      "unsuspend": "Sperre aufheben",
+      "running": "Für diese Domain läuft noch eine Aktion.",
+      "errors": {
+        "suspend": "{{domain}} konnte nicht gesperrt werden",
+        "unsuspend": "Die Sperre von {{domain}} konnte nicht aufgehoben werden",
+        "forceRelease": "{{domain}} konnte nicht zwangsweise freigegeben werden"
+      },
       "suspendConfirm": {
         "title": "{{domain}} sperren?",
         "message": "E-Mails, die {{partner}} über {{domain}} sendet, werden ab sofort zurückgehalten und nicht versendet. Sie können erst wieder versendet werden, wenn Sie die Sperre der Domain aufheben.",

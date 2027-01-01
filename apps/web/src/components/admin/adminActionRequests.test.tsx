@@ -33,6 +33,7 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
+import { adminRow, adminRowAction } from './adminListTestKit';
 import {
   answer, blockedApp, deletionRequest, deletionUrl, killState, listRow, noContent, partner, price, pressRowAction, serve, writesOf,
 } from './adminPagesTestServer';
@@ -273,15 +274,16 @@ describe('third-party catalog', () => {
 });
 
 describe('partner trust queue', () => {
+  const press = async (name: string) => fireEvent.click(adminRowAction(await adminRow('Example MSP'), name)!);
   const open = async (over: Partial<typeof partner> = {}) => {
     server({ '/admin/trust/queue': { partners: [{ ...partner, ...over }], nextCursor: null } }, () => answer({ success: true, trustState: 'trusted' }));
     render(<TrustQueue />);
-    await screen.findByText('Example MSP');
+    await adminRow('Example MSP');
   };
   /** Opens the window of the action and fills it in. */
-  const answerWith = (action: string, reason: string, email?: string) => {
-    click(action);
-    type(screen.getByTestId('trust-queue-action-reason'), reason);
+  const answerWith = async (action: string, reason: string, email?: string) => {
+    await press(action);
+    type(await screen.findByTestId('trust-queue-action-reason'), reason);
     if (email !== undefined) type(screen.getByTestId('trust-queue-action-email'), email);
     expect(writes()).toEqual([]);
     clickId('trust-queue-action-confirm');
@@ -289,32 +291,32 @@ describe('partner trust queue', () => {
 
   it('approve of a restricted partner sends the reason as typed, and the override', async () => {
     await open();
-    answerWith('Approve', ' looked at it ');
+    await answerWith('Approve', ' looked at it ');
     await sayYes('trust-queue-override-confirm');
     await sent('/admin/partners/partner%2F1/trust/promote', { method: 'POST', headers: JSON_HEADERS, body: { reason: ' looked at it ', override: true } });
   });
 
   it('approve of another partner sends no override', async () => {
     await open({ trustState: 'probation' });
-    answerWith('Approve', 'looked at it');
+    await answerWith('Approve', 'looked at it');
     await sent('/admin/partners/partner%2F1/trust/promote', { method: 'POST', headers: JSON_HEADERS, body: { reason: 'looked at it' } });
   });
 
   it('restrict', async () => {
     await open();
-    answerWith('Restrict', 'needs a look');
+    await answerWith('Restrict', 'needs a look');
     await sent('/admin/partners/partner%2F1/trust/restrict', { method: 'POST', headers: JSON_HEADERS, body: { reason: 'needs a look' } });
   });
 
   it('suspend sends the reason and the email of the admin, both as typed', async () => {
     await open();
-    answerWith('Suspend', ' confirmed by hand ', ' Admin@example.com ');
+    await answerWith('Suspend', ' confirmed by hand ', ' Admin@example.com ');
     await sent('/admin/partners/partner%2F1/suspend-for-abuse', { method: 'POST', headers: JSON_HEADERS, body: { reason: ' confirmed by hand ', confirmEmail: ' Admin@example.com ' } });
   });
 
   it('restore names every flag of the restriction', async () => {
     await open();
-    click('Restore');
+    await press('Restore');
     await sayYes('trust-queue-restore-confirm');
     await sent('/admin/partners/partner%2F1/trust/fraud-flag-restore', { method: 'POST', headers: JSON_HEADERS, body: { flagIds: ['f1', 'f2'] } });
   });

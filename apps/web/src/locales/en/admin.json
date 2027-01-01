@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Account deletion requests",
       "description": "Users in your tenant who've asked to delete their Breeze account. Approve to queue them for processing, or reject with a note explaining why.",
+      "object": "account deletion requests",
       "filterLabel": "Filter by status",
       "refresh": "Refresh",
-      "retry": "Try again",
-      "errors": {
-        "network": "Network error",
-        "requestFailed": "Request failed ({{status}})"
-      },
       "status": {
         "pending": "Pending",
         "processing": "Processing",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "User",
+        "organization": "Organization",
         "requested": "Requested",
         "processBy": "Process by",
         "reason": "Reason",
-        "status": "Status",
-        "action": "Action"
+        "status": "Status"
       },
+      "sortNotHere": "The requests come newest first and cannot be sorted.",
       "noReasonGiven": "No reason given",
       "review": "Review",
-      "pagination": {
-        "showing": "Showing {{from}}–{{to}} of {{total}}",
-        "previous": "Previous",
-        "next": "Next"
-      }
+      "reviewOf": "Review the request of {{name}}",
+      "reviewOne": "Review the request"
     },
     "orgConnectedAppsPage": {
       "title": "Connected apps (org-wide)",
@@ -548,7 +542,8 @@
       "description": "Per-partner overview of Wisp grants and today's activity. Read-only.",
       "refresh": "Refresh",
       "retry": "Retry",
-      "loading": "Loading...",
+      "object": "partners",
+      "search": "Search by partner",
       "empty": "No partners have Wisp grants yet",
       "disabled": "Wisp is not enabled on this deployment (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -871,12 +866,35 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Partners loaded: {{loaded}}. There are more.",
+      "loadedAll": "Partners in the queue: {{loaded}}",
       "loadMoreFailed": "More partners could not be loaded"
     },
     "sendingDomainsAdmin": {
+      "title": "Partner sending domains",
+      "object": "sending domains",
+      "search": "Search by domain or partner",
+      "empty": "No partner has added a sending domain yet.",
+      "requiresPlatformAdmin": "Sign in as a platform admin",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Domain",
+        "status": "Status",
+        "messages": "7-day messages",
+        "bounceRate": "Bounce rate",
+        "complaints": "Complaints"
+      },
+      "sortNotHere": "The numbers of a partner cannot be sorted. Sort by partner, domain or status.",
       "suspended": "Suspended {{domain}}",
       "unsuspended": "Unsuspended {{domain}}",
       "forceReleased": "Force released {{domain}}",
+      "unsuspend": "Unsuspend",
+      "running": "An action for this domain is still running.",
+      "errors": {
+        "suspend": "Unable to suspend {{domain}}",
+        "unsuspend": "Unable to unsuspend {{domain}}",
+        "forceRelease": "Unable to force release {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Suspend {{domain}}?",
         "message": "Mail that {{partner}} sends from {{domain}} is held from now on and does not go out. It can go out again after you unsuspend the domain.",

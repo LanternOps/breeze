@@ -1,10 +1,16 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+}));
 
+import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import WispAdminPage from './WispAdminPage';
+import { wispPartner } from './adminPagesTestServer';
 
 function jsonRes(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -42,13 +48,23 @@ const grants = {
   ],
 };
 
-beforeEach(() => fetchWithAuth.mockReset());
+beforeEach(() => {
+  fetchWithAuth.mockReset();
+  window.history.replaceState(null, '', '/admin/wisp');
+  window.localStorage.clear();
+  useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
+  useOrgStore.setState({ organizations: [], organizationsLoaded: true });
+});
+
+/** The rows stand in the table and, for a phone, as cards: what the table shows. */
+const inTable = () => within(screen.getByTestId('wisp-admin-table'));
+const findInTable = async (testId: string) => (await screen.findAllByTestId(testId)).find((part) => part.closest('table'))!;
 
 describe('WispAdminPage', () => {
   it('the loaded heading carries the wisp Beta badge', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes(overview));
     render(<WispAdminPage />);
-    await screen.findByTestId(`wisp-admin-partner-row-${P1}`);
+    await screen.findByTestId(`wisp-admin-table-row-${P1}`);
     expect(screen.getByRole('heading', { level: 1 })).toContainElement(screen.getByTestId('maturity-badge-wisp'));
   });
 
@@ -69,13 +85,13 @@ describe('WispAdminPage', () => {
       return Promise.resolve(jsonRes({ error: `unexpected ${String(url)}` }, 500));
     });
     render(<WispAdminPage />);
-    const row = await screen.findByTestId(`wisp-admin-partner-row-${P1}`);
-    expect(screen.getByTestId(`wisp-admin-partner-row-${P2}`)).toBeTruthy();
+    const row = await screen.findByTestId(`wisp-admin-table-row-${P1}`);
+    expect(screen.getByTestId(`wisp-admin-table-row-${P2}`)).toBeTruthy();
     expect(row.textContent).toContain('Acme MSP');
-    expect(screen.queryByTestId(`wisp-admin-grants-${P1}`)).toBeNull();
+    expect(inTable().queryByTestId(`wisp-admin-grants-${P1}`)).toBeNull();
 
-    fireEvent.click(row);
-    const panel = await screen.findByTestId(`wisp-admin-grants-${P1}`);
+    fireEvent.click(within(row).getByRole('button', { name: 'Acme MSP' }));
+    const panel = await findInTable(`wisp-admin-grants-${P1}`);
     await waitFor(() => expect(panel.textContent).toContain('Ada Lovelace'));
     expect(panel.textContent).toContain('Partner-wide');
     expect(panel.textContent).toContain('bbbbbbbb');
@@ -83,12 +99,12 @@ describe('WispAdminPage', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(`/admin/wisp/grants?partnerId=${P1}`);
 
     // Status, paused reason, budget and tick map through their labels per grant.
-    const g1 = screen.getByTestId('wisp-admin-grant-g1');
+    const g1 = inTable().getByTestId('wisp-admin-grant-g1');
     expect(g1.textContent).toContain('Active');
     expect(g1.textContent).toContain('—');
     expect(g1.textContent).toContain('500');
     expect(g1.textContent).toContain('15');
-    const g2 = screen.getByTestId('wisp-admin-grant-g2');
+    const g2 = inTable().getByTestId('wisp-admin-grant-g2');
     expect(g2.textContent).toContain('Paused');
     expect(g2.textContent).toContain('Budget exhausted');
     expect(g2.textContent).toContain('100');
@@ -105,16 +121,16 @@ describe('WispAdminPage', () => {
     }));
     render(<WispAdminPage />);
 
-    const p1 = await screen.findByTestId(`wisp-admin-paused-${P1}`);
+    const p1 = await findInTable(`wisp-admin-paused-${P1}`);
     expect(p1.textContent).toContain('3');
     expect(p1.textContent).toContain('Budget exhausted: 2');
     expect(p1.textContent).toContain('Grantor suspended: 1');
 
-    const p2 = screen.getByTestId(`wisp-admin-paused-${P2}`);
+    const p2 = inTable().getByTestId(`wisp-admin-paused-${P2}`);
     expect(p2.textContent).toBe('0');
     expect(p2.getAttribute('title')).toBeNull();
 
-    expect(screen.getByTestId(`wisp-admin-paused-${P3}`).textContent).toContain('future_reason: 4');
+    expect(inTable().getByTestId(`wisp-admin-paused-${P3}`).textContent).toContain('future_reason: 4');
   });
 
   it('shows a per-partner grants error with retry, and re-fetches on re-expand after an error', async () => {
@@ -130,22 +146,22 @@ describe('WispAdminPage', () => {
       return Promise.resolve(jsonRes({ error: `unexpected ${String(url)}` }, 500));
     });
     render(<WispAdminPage />);
-    const toggle = await screen.findByTestId(`wisp-admin-partner-toggle-${P1}`);
+    const toggle = await findInTable(`wisp-admin-partner-toggle-${P1}`);
 
     // 1st fetch: HTTP 500 → error state, not "no grants".
     fireEvent.click(toggle);
-    await screen.findByTestId(`wisp-admin-grants-retry-${P1}`);
-    expect(screen.getByTestId(`wisp-admin-grants-${P1}`).textContent).not.toContain('This partner has no grants');
+    await findInTable(`wisp-admin-grants-retry-${P1}`);
+    expect(inTable().getByTestId(`wisp-admin-grants-${P1}`).textContent).not.toContain('This partner has no grants');
 
     // Collapse and re-expand after an error re-fetches; 2nd fetch throws → still error.
     fireEvent.click(toggle);
     fireEvent.click(toggle);
     await waitFor(() => expect(grantsCalls).toBe(2));
-    await screen.findByTestId(`wisp-admin-grants-retry-${P1}`);
+    await findInTable(`wisp-admin-grants-retry-${P1}`);
 
     // Retry succeeds.
-    fireEvent.click(screen.getByTestId(`wisp-admin-grants-retry-${P1}`));
-    await waitFor(() => expect(screen.getByTestId(`wisp-admin-grants-${P1}`).textContent).toContain('Ada Lovelace'));
+    fireEvent.click(inTable().getByTestId(`wisp-admin-grants-retry-${P1}`));
+    await waitFor(() => expect(inTable().getByTestId(`wisp-admin-grants-${P1}`).textContent).toContain('Ada Lovelace'));
     expect(grantsCalls).toBe(3);
   });
 
@@ -156,15 +172,15 @@ describe('WispAdminPage', () => {
       return Promise.resolve(jsonRes({ error: `unexpected ${String(url)}` }, 500));
     });
     render(<WispAdminPage />);
-    const toggle = await screen.findByTestId(`wisp-admin-partner-toggle-${P1}`);
+    const toggle = await findInTable(`wisp-admin-partner-toggle-${P1}`);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(toggle);
-    await screen.findByTestId(`wisp-admin-grants-${P1}`);
+    await findInTable(`wisp-admin-grants-${P1}`);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
     fireEvent.click(toggle);
-    expect(screen.queryByTestId(`wisp-admin-grants-${P1}`)).toBeNull();
+    expect(inTable().queryByTestId(`wisp-admin-grants-${P1}`)).toBeNull();
     // Collapsing and the one expand fetched grants exactly once.
     expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/admin/wisp/grants'))).toHaveLength(1);
   });
@@ -189,7 +205,7 @@ describe('WispAdminPage', () => {
         Promise.resolve(url === '/admin/wisp/overview' ? jsonRes(overview) : jsonRes(body, status)),
       );
       const { unmount } = render(<WispAdminPage />);
-      fireEvent.click(await screen.findByTestId(`wisp-admin-partner-toggle-${P1}`));
+      fireEvent.click(await findInTable(`wisp-admin-partner-toggle-${P1}`));
       await screen.findByTestId(testId);
       unmount();
     }
@@ -232,8 +248,8 @@ describe('WispAdminPage', () => {
       Promise.resolve(url === '/admin/wisp/overview' ? jsonRes(overview) : jsonRes({ error: 'Not Found' }, 404)),
     );
     render(<WispAdminPage />);
-    fireEvent.click(await screen.findByTestId(`wisp-admin-partner-toggle-${P1}`));
-    await screen.findByTestId(`wisp-admin-grants-retry-${P1}`);
+    fireEvent.click(await findInTable(`wisp-admin-partner-toggle-${P1}`));
+    await findInTable(`wisp-admin-grants-retry-${P1}`);
     expect(screen.queryByTestId('wisp-admin-disabled')).toBeNull();
     spy.mockRestore();
   });
@@ -244,7 +260,7 @@ describe('WispAdminPage', () => {
     render(<WispAdminPage />);
     await screen.findByTestId('wisp-admin-error');
     fireEvent.click(screen.getByTestId('wisp-admin-retry'));
-    await screen.findByTestId(`wisp-admin-partner-row-${P1}`);
+    await screen.findByTestId(`wisp-admin-table-row-${P1}`);
   });
 
   it('shows the empty state', async () => {
@@ -252,5 +268,94 @@ describe('WispAdminPage', () => {
     render(<WispAdminPage />);
     const el = await screen.findByTestId('wisp-admin-empty');
     expect(el.textContent).toContain('No partners have Wisp grants yet');
+  });
+});
+
+describe('as a shared list', () => {
+  const many = Array.from({ length: 60 }, (_, i) => wispPartner({
+    partnerId: `p${i}`, partnerName: `Partner ${String(i).padStart(2, '0')}`, openConcerns: i === 55 ? 99 : 0, pausedGrants: i === 41 ? { user_paused: 12 } : {},
+  }));
+  const serve = (partners: unknown[] = many) => fetchWithAuth.mockImplementation(async (url: string) => jsonRes(url.startsWith('/admin/wisp/grants') ? grants : { partners }));
+  const names = () => within(screen.getByTestId('wisp-admin-table')).getAllByRole('button', { name: /^Partner \d\d$/ }).map((button) => button.textContent);
+
+  it('turns the pages in the browser and says how many partners there are', async () => {
+    serve();
+    render(<WispAdminPage />);
+    expect(await screen.findByTestId('wisp-admin-pager-range')).toHaveTextContent('1–50 of 60');
+    fireEvent.click(screen.getByTestId('wisp-admin-pager-next'));
+    await waitFor(() => expect(names()).toHaveLength(10));
+    expect(window.location.hash).toContain('page=2');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds a partner of another page by name, and keeps the search in the address', async () => {
+    serve();
+    render(<WispAdminPage />);
+    await screen.findByTestId('wisp-admin-table');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by partner' }), { target: { value: ' PARTNER 57 ' } });
+    await waitFor(() => expect(names()).toEqual(['Partner 57']));
+    expect(window.location.hash).toContain('q=');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['openConcerns', 'Partner 55'], ['pausedGrants', 'Partner 41']])('sorts all partners by %s, not only those of the page', async (column, first) => {
+    serve();
+    render(<WispAdminPage />);
+    await screen.findByTestId('wisp-admin-table');
+    for (let presses = 0; presses < 2 && names()[0] !== first; presses += 1) {
+      fireEvent.click(screen.getByTestId(`wisp-admin-table-sort-${column}`));
+    }
+    await waitFor(() => expect(names()[0]).toBe(first));
+  });
+
+  it('Refresh keeps the rows, the search and the open partner while it reads', async () => {
+    serve();
+    render(<WispAdminPage />);
+    await screen.findByTestId('wisp-admin-table');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by partner' }), { target: { value: 'Partner 57' } });
+    await waitFor(() => expect(names()).toEqual(['Partner 57']));
+    fireEvent.click(inTable().getByTestId('wisp-admin-partner-toggle-p57'));
+    await waitFor(() => expect(inTable().getByTestId('wisp-admin-grants-p57')).toHaveTextContent('Ada Lovelace'));
+
+    const settle = new Map<string, (answer: Response) => void>();
+    fetchWithAuth.mockImplementation((url: string) => new Promise<Response>((resolve) => { settle.set(url, resolve); }));
+    fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+    expect(names()).toEqual(['Partner 57']);
+    expect(inTable().getByTestId('wisp-admin-grants-p57')).toHaveTextContent('Ada Lovelace');
+    // The counts of a partner and the grants below them are of the same moment.
+    settle.get('/admin/wisp/overview')!(jsonRes({ partners: many.map((partner) => ({ ...partner, activeGrants: 77 })) }));
+    settle.get('/admin/wisp/grants?partnerId=p57')!(jsonRes({ grants: [{ ...grants.grants[0], grantorName: 'Grace Hopper' }] }));
+    await waitFor(() => expect(screen.getByTestId('wisp-admin-table-row-p57')).toHaveTextContent('77'));
+    await waitFor(() => expect(inTable().getByTestId('wisp-admin-grants-p57')).toHaveTextContent('Grace Hopper'));
+    expect(names()).toEqual(['Partner 57']);
+  });
+
+  it('an older answer never replaces a newer one', async () => {
+    const settle: ((answer: Response) => void)[] = [];
+    fetchWithAuth.mockImplementation(() => new Promise<Response>((resolve) => { settle.push(resolve); }));
+    render(<WispAdminPage />);
+    fireEvent.click(screen.getByTestId('wisp-admin-refresh'));
+    settle[1]!(jsonRes({ partners: [wispPartner({ partnerName: 'Newer' })] }));
+    await screen.findByTestId('wisp-admin-table');
+    settle[0]!(jsonRes({ error: 'boom' }, 500));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId('wisp-admin-error')).toBeNull();
+    expect(inTable().getByRole('button', { name: 'Newer' })).toBeInTheDocument();
+  });
+
+  it('a phone gets a card for each partner, which opens the grants too', async () => {
+    serve([wispPartner({ partnerId: 'p9' })]);
+    render(<WispAdminPage />);
+    const cards = within(await screen.findByTestId('wisp-admin-cards'));
+    fireEvent.click(cards.getByRole('button', { name: 'Acme MSP' }));
+    await waitFor(() => expect(cards.getByTestId('wisp-admin-grants-p9')).toHaveTextContent('Ada Lovelace'));
+  });
+
+  it('names the organization of a grant that the viewer knows, as a link to its record', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-uuid-1234', name: 'Example Customer' }] as never, organizationsLoaded: true });
+    serve([wispPartner({ partnerId: 'p9' })]);
+    render(<WispAdminPage />);
+    fireEvent.click(await findInTable('wisp-admin-partner-toggle-p9'));
+    await waitFor(() => expect(inTable().getByRole('link', { name: 'Example Customer' })).toHaveAttribute('href', expect.stringContaining('org-uuid-1234')));
   });
 });

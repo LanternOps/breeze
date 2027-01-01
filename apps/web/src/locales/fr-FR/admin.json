@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Demandes de suppression de compte",
       "description": "Utilisateurs dans votre locataire qui ont demandé à supprimer leur compte Breeze. Approuver pour les mettre en file d’attente pour traitement, ou refuser avec une note expliquant pourquoi.",
+      "object": "demandes de suppression de compte",
       "filterLabel": "Filtrer par statut",
       "refresh": "Actualiser",
-      "retry": "Réessayer",
-      "errors": {
-        "network": "Erreur réseau",
-        "requestFailed": "Demande échouée ({{status}})"
-      },
       "status": {
         "pending": "En attente",
         "processing": "Traitement",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Utilisateur",
+        "organization": "Organisation",
         "requested": "Demandé",
         "processBy": "À traiter avant le",
         "reason": "Raison",
-        "status": "Statut",
-        "action": "Action"
+        "status": "Statut"
       },
+      "sortNotHere": "Les demandes les plus récentes sont en premier et ne peuvent pas être triées.",
       "noReasonGiven": "Aucune raison donnée",
-      "review": "Critique",
-      "pagination": {
-        "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
-        "previous": "Précédent",
-        "next": "Suivant"
-      }
+      "review": "Examiner",
+      "reviewOf": "Examiner la demande de {{name}}",
+      "reviewOne": "Examiner la demande"
     },
     "orgConnectedAppsPage": {
       "title": "Applications connectées (à l’échelle de l’organisation)",
@@ -548,7 +542,8 @@
       "description": "Vue d'ensemble par partenaire des autorisations Wisp et de l'activité du jour. Lecture seule.",
       "refresh": "Actualiser",
       "retry": "Réessayer",
-      "loading": "Chargement...",
+      "object": "partenaires",
+      "search": "Rechercher par partenaire",
       "empty": "Aucun partenaire n'a encore d'autorisation Wisp",
       "disabled": "Wisp n'est pas activé sur ce déploiement (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -871,12 +866,35 @@
       }
     },
     "trustQueue": {
+      "loadedMore": "Partenaires chargés : {{loaded}}. Il y en a d’autres.",
+      "loadedAll": "Partenaires dans la file : {{loaded}}",
       "loadMoreFailed": "Impossible de charger plus de partenaires"
     },
     "sendingDomainsAdmin": {
+      "title": "Domaines d’envoi des partenaires",
+      "object": "domaines d’envoi",
+      "search": "Rechercher par domaine ou partenaire",
+      "empty": "Aucun partenaire n’a encore ajouté de domaine d’envoi.",
+      "requiresPlatformAdmin": "Connectez-vous en tant qu’administrateur de la plateforme",
+      "columns": {
+        "partner": "Partenaire",
+        "domain": "Domaine",
+        "status": "Statut",
+        "messages": "Messages sur 7 jours",
+        "bounceRate": "Taux de rebond",
+        "complaints": "Plaintes"
+      },
+      "sortNotHere": "Les chiffres d’un partenaire ne peuvent pas être triés. Triez par partenaire, domaine ou statut.",
       "suspended": "{{domain}} a été suspendu",
       "unsuspended": "La suspension de {{domain}} a été levée",
       "forceReleased": "{{domain}} a été libéré de force",
+      "unsuspend": "Lever la suspension",
+      "running": "Une action est encore en cours pour ce domaine.",
+      "errors": {
+        "suspend": "Impossible de suspendre {{domain}}",
+        "unsuspend": "Impossible de lever la suspension de {{domain}}",
+        "forceRelease": "Impossible de forcer la libération de {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Suspendre {{domain}} ?",
         "message": "Les e-mails que {{partner}} envoie depuis {{domain}} sont retenus dès maintenant et ne partent pas. Ils pourront repartir une fois la suspension du domaine levée.",
