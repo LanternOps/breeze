@@ -1026,7 +1026,7 @@
       "pushover": "Pushover"
     },
     "typeLabel": "Type",
-    "noAlertsYet": "Ne reçoit encore aucune alerte : aucune ligne de routage active ne le sélectionne. Les notifications dans Breeze arrivent quand même.",
+    "noAlertsYet": "Ne reçoit encore aucune alerte, sauf d’un moniteur qui le désigne lui-même : aucune ligne de routage active ne le sélectionne. Les notifications dans Breeze arrivent quand même.",
     "goToRouting": "Aller au routage"
   },
   "notificationChannelsPage": {

@@ -989,7 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Bildirim kanalı bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook için bir tane oluşturun, ardından onu bir yönlendirme kuralında seçin.",
-    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal: her kuruluş onu kullanabilir. Bir yönlendirme kuralında veya “Diğer tümü” satırında seçildiğinde uyarı iletir.",
+    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal: her kuruluş onu kullanabilir. Bir yönlendirme kuralında veya “Diğer her şey” satırında seçildiğinde uyarı iletir.",
     "testing": "Test ediliyor...",
     "test": "Testi",
     "editChannel": "Kanalı düzenle",
@@ -1026,7 +1026,7 @@
       "pushover": "Pushover"
     },
     "typeLabel": "Tür",
-    "noAlertsYet": "Henüz uyarı almıyor: hiçbir etkin yönlendirme satırı onu seçmiyor. Breeze içindeki bildirimler yine de ulaşır.",
+    "noAlertsYet": "Onu doğrudan seçen bir monitör dışında henüz uyarı almıyor: hiçbir etkin yönlendirme satırı onu seçmiyor. Breeze içindeki bildirimler yine de ulaşır.",
     "goToRouting": "Yönlendirmeye git"
   },
   "notificationChannelsPage": {
@@ -1039,7 +1039,7 @@
     "notificationRoutingRules": "Bildirim Yönlendirme Kuralları",
     "routeAlertsToSpecificChannelsBasedOn": "Uyarıları önem derecesine göre belirli kanallara yönlendirin. İlk eşleşen kural kazanır.",
     "rule": "kuralı",
-    "newChannelsRequireRouting": "Yeni kanallar, bir yönlendirme kuralında veya “Diğer tümü” satırında seçilene kadar uyarı iletmez.",
+    "newChannelsRequireRouting": "Yeni kanallar, bir yönlendirme kuralında veya “Diğer her şey” satırında seçilene kadar uyarı iletmez.",
     "addRoutingRule": "Yönlendirme Kuralı Ekle",
     "partnerWideRuleRoutesAlertsFromEvery": "İş ortağı çapında kural — her kuruluştan gelen uyarıları yönlendirir",
     "disabled": "Devre Dışı",

@@ -70,20 +70,50 @@ function devicesInView(auth: AuthContext, { orgId, siteId }: MonitorCoverageQuer
 
 const inGroup = (groupIds: SQL) => sql`EXISTS (SELECT 1 FROM ${deviceGroupMemberships} WHERE ${deviceGroupMemberships.deviceId} = ${devices.id} AND ${deviceGroupMemberships.groupId} IN (${groupIds}))`;
 
-/** An alert rule outside the monitors that the evaluator would return for the device. */
-function standaloneRule(): SQL {
-  return sql`EXISTS (SELECT 1 FROM ${alertRules} WHERE ${and(
-    alertRuleOwnedBy(devices.orgId, organizations.partnerId),
-    ...liveAlertRuleConditions(),
-    notSystemManagedRule(),
-    or(
-      eq(alertRules.targetType, 'all'),
-      and(eq(alertRules.targetType, 'org'), eq(alertRules.targetId, devices.orgId)),
-      and(eq(alertRules.targetType, 'site'), eq(alertRules.targetId, devices.siteId)),
-      and(eq(alertRules.targetType, 'device'), eq(alertRules.targetId, devices.id)),
-      and(eq(alertRules.targetType, 'group'), inGroup(sql`${alertRules.targetId}`)),
-    ),
-  )})`;
+/**
+ * The organizations in which an alert rule outside the monitors reaches a
+ * device, as the evaluator would return it. The rules are read once: those for
+ * all devices or for an organization settle it without a look at the devices.
+ */
+async function organizationsWithRule(inView: SQL, orgs: ReadonlyArray<{ orgId: string; partnerId: string }>): Promise<Set<string>> {
+  const rules = await db
+    .selectDistinct({
+      orgId: alertRules.orgId, partnerId: alertRules.partnerId, targetType: alertRules.targetType, targetId: alertRules.targetId,
+    })
+    .from(alertRules)
+    .where(and(
+      or(
+        inArray(alertRules.orgId, orgs.map(({ orgId }) => orgId)),
+        and(isNull(alertRules.orgId), inArray(alertRules.partnerId, [...new Set(orgs.map(({ partnerId }) => partnerId))])),
+      ),
+      ...liveAlertRuleConditions(),
+      notSystemManagedRule(),
+      inArray(alertRules.targetType, ['all', 'org', 'site', 'group', 'device']),
+    ));
+  const owns = (rule: (typeof rules)[number], org: { orgId: string; partnerId: string }) =>
+    rule.orgId === null ? rule.partnerId === org.partnerId : rule.orgId === org.orgId;
+  const reached = new Set(orgs.filter((org) => rules.some((rule) => owns(rule, org)
+    && (rule.targetType === 'all' || (rule.targetType === 'org' && rule.targetId === org.orgId)))).map(({ orgId }) => orgId));
+  const left = orgs.filter((org) => !reached.has(org.orgId)
+    && rules.some((rule) => owns(rule, org) && ['site', 'group', 'device'].includes(rule.targetType)));
+  if (left.length === 0) return reached;
+  const rows = await db
+    .selectDistinct({ orgId: devices.orgId })
+    .from(devices)
+    .innerJoin(organizations, eq(organizations.id, devices.orgId))
+    .innerJoin(alertRules, and(
+      alertRuleOwnedBy(devices.orgId, organizations.partnerId),
+      ...liveAlertRuleConditions(),
+      notSystemManagedRule(),
+      or(
+        and(eq(alertRules.targetType, 'site'), eq(alertRules.targetId, devices.siteId)),
+        and(eq(alertRules.targetType, 'device'), eq(alertRules.targetId, devices.id)),
+        and(eq(alertRules.targetType, 'group'), inGroup(sql`${alertRules.targetId}`)),
+      ),
+    ))
+    .where(and(inView, inArray(devices.orgId, left.map(({ orgId }) => orgId))));
+  for (const { orgId } of rows) reached.add(orgId);
+  return reached;
 }
 
 /** Every assignment of an active policy that carries an enabled monitor, its own or its parent's. */
@@ -177,15 +207,12 @@ export async function readMonitorCoverage(auth: AuthContext, query: MonitorCover
   const recommendedOnly = query.recommendedOnly ?? false;
   const inView = devicesInView(auth, query);
   const orgs = await db
-    .select({
-      orgId: devices.orgId,
-      byRule: recommendedOnly ? sql<boolean>`false` : sql<boolean>`bool_or(${standaloneRule()})`,
-    })
+    .selectDistinct({ orgId: devices.orgId, partnerId: organizations.partnerId })
     .from(devices)
     .innerJoin(organizations, eq(organizations.id, devices.orgId))
-    .where(inView)
-    .groupBy(devices.orgId);
-  const watched = new Set(orgs.filter((org) => org.byRule).map((org) => org.orgId));
+    .where(inView);
+  if (orgs.length === 0) return [];
+  const watched = recommendedOnly ? new Set<string>() : await organizationsWithRule(inView, orgs);
   if (watched.size === orgs.length) return orgs.map(({ orgId }) => ({ orgId, watched: 'yes' }));
 
   const assignments = await reachingAssignments(recommendedOnly);

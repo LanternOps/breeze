@@ -76,6 +76,35 @@ describe('a new policy for all organizations', () => {
     expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('');
   });
 
+  it('does not keep that name either when the monitor picked next is of one organization', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input === '/monitor-definitions'
+      ? [{ id: 'm1', name: 'CPU', orgId: null }, { id: 'm2', name: 'Own', orgId: 'org-a' }] : [] }));
+    dialog({ monitorId: undefined, preselectedGroupId: 'g1' });
+    await screen.findByRole('option', { name: /CPU/ });
+    fireEvent.change(screen.getByTestId('deploy-monitor-monitor-select'), { target: { value: 'm1' } });
+    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'partner' } });
+    fireEvent.change(screen.getByTestId('deploy-monitor-monitor-select'), { target: { value: 'm2' } });
+    expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('organization');
+    expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('');
+  });
+
+  it('opened again, starts afresh and not on a second policy', async () => {
+    const props = { monitorId: 'm1', orgId: null, onClose: vi.fn(), onDeployed };
+    serve();
+    const view = render(<DeployMonitorDialog {...props} open />);
+    await waitFor(() => expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked());
+    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'partner' } });
+    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+    await waitFor(() => expect(onDeployed).toHaveBeenCalledOnce());
+    view.rerender(<DeployMonitorDialog {...props} open={false} />);
+    serve(ACTIVE);
+    view.rerender(<DeployMonitorDialog {...props} open />);
+    await screen.findByRole('option', { name: 'Servers (Acme)' });
+    expect(screen.getByTestId('deploy-monitor-mode-existing')).toBeChecked();
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('organization');
+  });
+
   it('is not offered for a monitor of one organization', () => {
     dialog({ orgId: 'org-a' });
     fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));

@@ -989,7 +989,7 @@
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Nenhum canal de notificação encontrado. Tente ajustar a pesquisa ou os filtros.",
     "noChannelsYet": "Ainda não há canais de notificação. Crie um para e-mail, Slack, Teams ou webhook e depois selecione-o em uma regra de roteamento.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro: todas as organizações podem usá-lo. Ele entrega alertas quando é selecionado em uma regra de roteamento ou na linha “Todo o restante”.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro: todas as organizações podem usá-lo. Ele entrega alertas quando é selecionado em uma regra de roteamento ou na linha “Todo o resto”.",
     "testing": "Testando...",
     "test": "Testar",
     "editChannel": "Editar canal",
@@ -1026,7 +1026,7 @@
       "pushover": "Pushover"
     },
     "typeLabel": "Tipo",
-    "noAlertsYet": "Ainda não recebe alertas: nenhuma linha de roteamento ativa o seleciona. As notificações dentro do Breeze chegam mesmo assim.",
+    "noAlertsYet": "Ainda não recebe alertas, exceto de um monitor que o indique diretamente: nenhuma linha de roteamento ativa o seleciona. As notificações dentro do Breeze chegam mesmo assim.",
     "goToRouting": "Ir para o roteamento"
   },
   "notificationChannelsPage": {
@@ -1039,7 +1039,7 @@
     "notificationRoutingRules": "Regras de roteamento de notificações",
     "routeAlertsToSpecificChannelsBasedOn": "Encaminhe alertas para canais específicos com base na gravidade. A primeira regra correspondente vence.",
     "rule": "regra",
-    "newChannelsRequireRouting": "Novos canais não entregam alertas até serem selecionados em uma regra de roteamento ou na linha “Todo o restante”.",
+    "newChannelsRequireRouting": "Novos canais não entregam alertas até serem selecionados em uma regra de roteamento ou na linha “Todo o resto”.",
     "addRoutingRule": "Adicionar regra de roteamento",
     "partnerWideRuleRoutesAlertsFromEvery": "Regra de todo o parceiro — encaminha alertas de todas as organizações",
     "disabled": "Desativado",

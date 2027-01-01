@@ -30,7 +30,7 @@ describe('a channel that no routing row selects', () => {
   it('says that it gets no alerts yet, and leads to the routing', () => {
     section([channel('used'), channel('unused')], { rules: [rule(['used'])], policies: [] });
     expect(notes()).toHaveLength(1);
-    expect(notes()[0]).toHaveTextContent('Gets no alerts yet');
+    expect(notes()[0]).toHaveTextContent('Gets no alerts yet, except from a monitor that names it itself: no active routing row selects it.');
     expect(notes()[0]).toHaveTextContent('Notifications inside Breeze arrive all the same.');
     expect(notes()[0]!.closest('[data-channel]')).toHaveAttribute('data-channel', 'unused');
     fireEvent.click(within(notes()[0]!).getByRole('button', { name: 'Go to routing' }));

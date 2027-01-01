@@ -1026,7 +1026,7 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "noAlertsYet": "Gets no alerts yet: no active routing row selects it. Notifications inside Breeze arrive all the same.",
+    "noAlertsYet": "Gets no alerts yet, except from a monitor that names it itself: no active routing row selects it. Notifications inside Breeze arrive all the same.",
     "goToRouting": "Go to routing"
   },
   "notificationChannelsPage": {

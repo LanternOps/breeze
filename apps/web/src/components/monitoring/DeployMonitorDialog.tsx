@@ -192,9 +192,13 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
       .catch(() => setMonitorsError(t('deploy.errors.loadMonitors')));
   }, [open, monitorId, several, t]);
 
-  // The dialog stays mounted while it is closed: a typed name belongs to the opening it was typed in.
+  // The dialog stays mounted while it is closed: what was typed and chosen belongs to that opening.
   useEffect(() => {
     if (open) return;
+    setMode(null);
+    setLevel('organization');
+    setTargetId('');
+    setSelectedPolicyId('');
     setPolicyName('');
     setNameTyped(false);
   }, [open]);
@@ -218,7 +222,8 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
         : level === 'site'
           ? sites.find((s) => s.id === targetId)?.name
           : groups.find((g) => g.id === targetId)?.name;
-    if (targetName) setPolicyName(t('deploy.defaultName', { target: targetName }));
+    // A suggestion for the target before is not one for this.
+    setPolicyName(targetName ? t('deploy.defaultName', { target: targetName }) : '');
   }, [open, mode, level, targetId, sites, groups, nameTyped, t]);
 
   const inactiveToast = (id: string) => ({
@@ -473,8 +478,6 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
                 onChange={(e) => {
                   setLevel(e.target.value as TargetLevel);
                   setTargetId('');
-                  // A suggestion for the target before is not one for this.
-                  if (!nameTyped) setPolicyName('');
                 }}
               >
                 {(['organization', 'site', 'device_group', ...(offersAllOrganizations ? ['partner' as const] : [])] as const).map((lvl) => (

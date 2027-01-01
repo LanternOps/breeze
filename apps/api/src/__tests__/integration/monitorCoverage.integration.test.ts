@@ -7,7 +7,7 @@
 import './setup';
 import { randomUUID } from 'crypto';
 import { describe, expect, it } from 'vitest';
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   alertRules, alertTemplates, configPolicyAssignments, configPolicyFeatureLinks, configPolicyMonitors,
@@ -195,6 +195,61 @@ describe('readMonitorCoverage (real Postgres)', () => {
     const who = { partnerId: partner.id, orgIds: [ruled.id, builtIn.id] };
     expect(await coverage(who)).toEqual({ [ruled.id]: 'yes', [builtIn.id]: 'no' });
     expect(await coverage(who, { recommendedOnly: true })).toEqual({ [ruled.id]: 'no', [builtIn.id]: 'no' });
+  });
+
+  it('follows a rule for every target, also one of the partner for a person of one organization', async () => {
+    const partner = await createPartner();
+    const [site, device, group, wide, bare] = [await addOrg(partner.id), await addOrg(partner.id), await addOrg(partner.id), await addOrg(partner.id), await addOrg(partner.id)];
+    await system(async () => {
+      const [row] = await db.insert(deviceGroups).values({ orgId: group.id, name: 'Some', type: 'static' }).returning();
+      await db.insert(deviceGroupMemberships).values({ groupId: row!.id, deviceId: group.devices[0]!.id, orgId: group.id });
+      const [template] = await db.insert(alertTemplates).values({
+        partnerId: partner.id, name: `t-${randomUUID().slice(0, 8)}`, conditions: {}, severity: 'high', titleTemplate: 't', messageTemplate: 'm',
+      }).returning();
+      const rule = { templateId: template!.id, name: 'r', isActive: true };
+      await db.insert(alertRules).values([
+        { ...rule, orgId: site.id, targetType: 'site', targetId: site.siteId },
+        { ...rule, orgId: device.id, targetType: 'device', targetId: device.devices[0]!.id },
+        { ...rule, orgId: group.id, targetType: 'group', targetId: row!.id },
+        // Names the site of another organization than its own.
+        { ...rule, orgId: bare.id, targetType: 'site', targetId: site.siteId },
+        { ...rule, partnerId: partner.id, targetType: 'org', targetId: wide.id },
+      ]);
+    });
+    const orgIds = [site.id, device.id, group.id, wide.id, bare.id];
+    expect(await coverage({ partnerId: partner.id, orgIds })).toEqual({ ...Object.fromEntries(orgIds.map((id) => [id, 'yes'])), [bare.id]: 'no' });
+    expect(await coverage({ partnerId: partner.id, orgIds: [wide.id], scope: 'organization' })).toEqual({ [wide.id]: 'yes' });
+  });
+
+  it('follows a closer link that replaces a wider one of the same kind, and only that kind', async () => {
+    const partner = await createPartner();
+    const other = await createPartner();
+    const [replaced, kept] = [await addOrg(partner.id), await addOrg(partner.id)];
+    const added = await addOrg(other.id);
+    for (const [owner, inheritance, closer] of [[partner, 'replace', replaced], [other, 'cumulative', added]] as const) {
+      const monitor = await addMonitor({ partnerId: owner.id });
+      await addPolicy({ partnerId: owner.id }, [monitor], [{ level: 'partner', targetId: owner.id }], { inheritance });
+      await addPolicy({ orgId: closer.id }, [], [{ level: 'organization', targetId: closer.id }], { inheritance: 'replace' });
+    }
+    expect(await coverage({ partnerId: partner.id, orgIds: [replaced.id, kept.id] })).toEqual({ [replaced.id]: 'no', [kept.id]: 'yes' });
+    expect(await coverage({ partnerId: other.id, orgIds: [added.id] })).toEqual({ [added.id]: 'yes' });
+  });
+
+  it('reaches a device that a person admitted to a reviewed group, without a membership row', async () => {
+    const partner = await createPartner();
+    const org = await addOrg(partner.id);
+    const monitor = await addMonitor({ orgId: org.id });
+    const [group] = await system(() => db.insert(deviceGroups).values({
+      orgId: org.id, name: 'Reviewed', type: 'dynamic', filterFieldsUsed: ['hostname'],
+      filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'adm' }] },
+    }).returning());
+    await addPolicy({ orgId: org.id }, [monitor], [{ level: 'device_group', targetId: group!.id }]);
+    const who = { partnerId: partner.id, orgIds: [org.id] };
+    expect(await coverage(who)).toEqual({ [org.id]: 'no' });
+    await system(() => db.execute(sql`
+      INSERT INTO device_group_admissions (group_id, device_id, org_id, state, group_revision)
+      VALUES (${group!.id}::uuid, ${org.devices[0]!.id}::uuid, ${org.id}::uuid, 'admitted', 1)`));
+    expect(await coverage(who)).toEqual({ [org.id]: 'yes' });
   });
 
   it('recommendedOnly asks for the built-in monitors, without those that a backup brings along', async () => {

@@ -1026,7 +1026,7 @@
       "pushover": "Pushover"
     },
     "typeLabel": "Tipo",
-    "noAlertsYet": "Aún no recibe alertas: ninguna fila de enrutamiento activa lo selecciona. Las notificaciones dentro de Breeze llegan de todos modos.",
+    "noAlertsYet": "Aún no recibe alertas, salvo de un monitor que lo indique directamente: ninguna fila de enrutamiento activa lo selecciona. Las notificaciones dentro de Breeze llegan de todos modos.",
     "goToRouting": "Ir al enrutamiento"
   },
   "notificationChannelsPage": {

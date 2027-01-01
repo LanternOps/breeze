@@ -1026,7 +1026,7 @@
       "pushover": "Pushover"
     },
     "typeLabel": "Tipo",
-    "noAlertsYet": "Non riceve ancora avvisi: nessuna riga di instradamento attiva lo seleziona. Le notifiche dentro Breeze arrivano comunque.",
+    "noAlertsYet": "Non riceve ancora avvisi, tranne da un monitor che lo indica direttamente: nessuna riga di instradamento attiva lo seleziona. Le notifiche dentro Breeze arrivano comunque.",
     "goToRouting": "Vai all’instradamento"
   },
   "notificationChannelsPage": {

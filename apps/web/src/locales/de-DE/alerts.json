@@ -1026,7 +1026,7 @@
       "pushover": "Pushover"
     },
     "typeLabel": "Typ",
-    "noAlertsYet": "Erhält noch keine Warnungen: Keine aktive Routing-Zeile wählt ihn aus. Benachrichtigungen in Breeze kommen trotzdem an.",
+    "noAlertsYet": "Erhält noch keine Warnungen, außer von einem Monitor, der ihn selbst nennt: Keine aktive Routing-Zeile wählt ihn aus. Benachrichtigungen in Breeze kommen trotzdem an.",
     "goToRouting": "Zur Weiterleitung"
   },
   "notificationChannelsPage": {
