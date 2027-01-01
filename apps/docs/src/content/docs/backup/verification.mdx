@@ -19,11 +19,11 @@ A backup you can't restore is worthless. The Verification tab helps you continuo
 
 ## Verification Types
 
-Go to **Backup > Device Backup > Verification** to access verification controls.
+Start a check on the device's **Backup** tab. **Backup > Device Backup > Verification** shows the failed checks and the devices with low readiness for the organization.
 
 | Type | Duration | What it checks | Impact |
 |------|----------|----------------|--------|
-| **Integrity check** | Fast (minutes) | Downloaded object size and SHA-256 checksum compared against the manifest, plus file counts and manifest consistency | None — no data is restored |
+| **Integrity check** | Depends on snapshot size and download speed | File sizes and available SHA-256 checksums against the manifest, plus file counts and manifest consistency | Downloads file contents without restoring them |
 | **Test restore** | Medium (10+ min) | Extracts the full snapshot to a temporary location, verifies each object against the manifest, and measures restore time | Low — uses temp space, no production impact |
 
 <Aside type="note">
@@ -37,18 +37,17 @@ Go to **Backup > Device Backup > Verification** to access verification controls.
 ### Running a Verification
 
 <Steps>
-1. Go to **Backup > Device Backup > Verification**.
-2. Click **Run Integrity Check** or **Test Restore**.
-3. Confirm the action in the dialog.
-4. The verification appears in the history table with a status of **Running**.
-5. When complete, the status updates to **Passed**, **Failed**, or **Partial**.
+1. Open the device and go to its **Backup** tab.
+2. Under **Verification Actions**, click **Integrity Check** or **Test Restore**. The check starts at once.
+3. The verification appears in **Verification History** with a status of **Running**.
+4. When complete, the status updates to **Passed**, **Failed**, or **Partial**.
 </Steps>
 
 If the device is offline, Breeze shows `Device is offline. Verification requires a connected agent.` and the verification buttons stay disabled. If command dispatch fails for another reason, Breeze shows the dispatch error and lets you retry after the underlying issue is fixed.
 
 ### Verification History
 
-The history table shows all past verifications with:
+The history lists the newest 50 verifications of the device with:
 - Verification type
 - Status (Pending, Running, Passed, Failed, Partial)
 - Start time and duration
@@ -63,10 +62,12 @@ Breeze runs verifications automatically on a schedule:
 
 | Check | Frequency | What it does |
 |-------|-----------|-------------|
-| **Post-backup integrity** | Every 10 minutes | Validates the most recent completed backup when the device is available |
+| **Post-backup integrity** | Every 10 minutes | Queues an integrity check for each completed backup job without one, not just the latest job |
 | **Scheduled test restore** | Planned daily at 03:38 UTC, run over the following 20 hours | Test-restores each device's latest backup on a rolling schedule (see below) |
 | **Readiness score recalculation** | Daily at 02:18 UTC | Updates recovery readiness scores for all devices |
 | **Timeout detection** | Every 5 minutes | Flags verifications that have been running too long |
+
+Plan for the full snapshot size when estimating download traffic. The agent downloads each file in the snapshot from the storage provider, including unchanged files carried forward from earlier backups. An incremental backup can therefore take much longer to verify than to upload.
 
 No setup is needed — automated verifications run as soon as backup is configured. If a device is offline when a scheduled verification window arrives, Breeze skips that run and logs the skip instead of creating a synthetic verification record.
 

@@ -55,62 +55,8 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Aprovar selecionados ({{count}})",
-      "approving": "Aprovando...",
-      "clearAll": "Limpar tudo",
-      "clearSelection": "Limpar seleção",
-      "deselectAllVisible": "Desmarcar todos os visíveis",
-      "dismissSelected": "Dispensar selecionados ({{count}})",
-      "dismissing": "Dispensando...",
-      "selectAllVisible": "Selecionar todos os visíveis",
-      "selectAllVisibleAssets": "Selecionar todos os ativos visíveis",
-      "selectAsset": "Selecionar ativo {{asset}}",
       "viewDetails": "Ver detalhes"
-    },
-    "columns": {
-      "approval": "Aprovação",
-      "host": "Máquina",
-      "lastSeen": "Visto por último"
-    },
-    "description": "Revise os ativos detectados em seu ambiente.",
-    "search": "Buscar por nome, endereço IP ou MAC",
-    "empty": "Nenhum ativo descoberto ainda.",
-    "emptyFiltered": "Nenhum ativo corresponde aos filtros atuais.",
-    "errors": {
-      "approve": "Falha ao aprovar o ativo",
-      "bulkApprove": "Falha ao aprovar os ativos selecionados",
-      "bulkApproveUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram aprovados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
-      "bulkDismiss": "Falha ao dispensar os ativos selecionados",
-      "bulkDismissUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram descartados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
-      "dismiss": "Falha ao dispensar o ativo",
-      "fetch": "Falha ao buscar os ativos descobertos",
-      "generic": "Ocorreu um erro"
-    },
-    "filters": {
-      "profile": "Perfil",
-      "subnet": "Sub-rede",
-      "noAddress": "Sem endereço",
-      "otherSubnets": "Outras sub-redes"
-    },
-    "loading": "Carregando ativos descobertos...",
-    "monitored": "Monitorado",
-    "neverSeen": "Nenhuma detecção registrada",
-    "tooManySelected": "É possível alterar no máximo {{limit}} ativos por vez. {{count}} estão selecionados.",
-    "toasts": {
-      "approved": "{{count}} ativos aprovados",
-      "approved_one": "{{count}} ativo aprovado",
-      "approved_other": "{{count}} ativos aprovados",
-      "approvedSome": "{{changed}} de {{total}} ativos aprovados. Os demais não foram alterados.",
-      "approvedUncounted": "Os ativos selecionados foram aprovados",
-      "dismissed": "{{count}} ativos descartados",
-      "dismissed_one": "{{count}} ativo descartado",
-      "dismissed_other": "{{count}} ativos descartados",
-      "dismissedSome": "{{changed}} de {{total}} ativos descartados. Os demais não foram alterados.",
-      "dismissedUncounted": "Os ativos selecionados foram descartados"
-    },
-    "title": "Ativos descobertos",
-    "tryAgain": "Tentar novamente",
-    "agentInstalled": "Agente"
+    }
   },
   "discoveryJobList": {
     "actions": {

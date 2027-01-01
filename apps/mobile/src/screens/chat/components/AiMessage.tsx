@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -24,9 +24,11 @@ interface Props {
    */
   turnLive?: boolean;
   inFlightTool: { toolUseId: string; toolName: string; input?: Record<string, unknown> } | null;
-  onRetry?: () => void;
-  onPlanDecide?: (approved: boolean) => Promise<string | null>;
-  onPlanStop?: () => Promise<string | null>;
+  // These take the message id so the list can pass the same function to every
+  // row: a closure per row would defeat the memo below.
+  onRetry?: (messageId: string) => void;
+  onPlanDecide?: (messageId: string, approved: boolean) => Promise<string | null>;
+  onPlanStop?: (messageId: string) => Promise<string | null>;
 }
 
 const noPlanAction = async () => null;
@@ -37,7 +39,8 @@ const noPlanAction = async () => null;
 // joins a message's text blocks with "\n\n"), completed tool events (rendered
 // as ToolIndicator), the plan card, then either a pulse (waiting for first
 // delta) or an in-flight tool caption.
-export function AiMessage({ message, turnLive, inFlightTool, onRetry, onPlanDecide, onPlanStop }: Props) {
+// Memoized: a finished message keeps its props while a later one streams.
+export const AiMessage = memo(function AiMessage({ message, turnLive, inFlightTool, onRetry, onPlanDecide, onPlanStop }: Props) {
   const theme = useApprovalTheme('dark');
   // The plan card stands in for the propose_action_plan tool row and its
   // RUNNING caption: while the server waits on the plan, the card says so.
@@ -88,8 +91,8 @@ export function AiMessage({ message, turnLive, inFlightTool, onRetry, onPlanDeci
         <PlanCard
           plan={message.plan}
           live={turnLive ?? message.isStreaming}
-          onDecide={onPlanDecide ?? noPlanAction}
-          onStop={onPlanStop ?? noPlanAction}
+          onDecide={onPlanDecide ? (approved) => onPlanDecide(message.id, approved) : noPlanAction}
+          onStop={onPlanStop ? () => onPlanStop(message.id) : noPlanAction}
         />
       ) : null}
 
@@ -115,7 +118,7 @@ export function AiMessage({ message, turnLive, inFlightTool, onRetry, onPlanDeci
 
       {message.failed ? (
         <Pressable
-          onPress={onRetry}
+          onPress={onRetry ? () => onRetry(message.id) : undefined}
           style={{
             paddingHorizontal: spacing[6],
             paddingTop: spacing[2],
@@ -130,4 +133,4 @@ export function AiMessage({ message, turnLive, inFlightTool, onRetry, onPlanDeci
       ) : null}
     </Animated.View>
   );
-}
+});

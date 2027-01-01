@@ -732,6 +732,7 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `GET` | `/software/catalog/search` | Search catalog |
 | `GET` | `/software/catalog/:id/versions` | List versions |
 | `POST` | `/software/catalog/:id/versions` | Add version |
+| `DELETE` | `/software/catalog/:id/versions/:versionId` | Delete a version; `409` for the latest one and for one that a deployment used |
 | `POST` | `/software/catalog/:id/versions/uploads` | Start a chunked installer upload (then `PUT` chunks and complete). The session belongs to the catalog item's owner; on a partner-wide package it ignores `?orgId` and requires full partner access |
 | `POST` | `/software/catalog/:id/versions/upload` | Single-request multipart installer upload, same ownership rules |
 | `GET` | `/software/catalog/:id` | Get software details |
@@ -1166,17 +1167,17 @@ Pax8 integration and ordering routes require partner or system scope plus `billi
 |---|---|---|---|
 | `GET` | `/pax8/integration` | No | Get the active integration and credential-presence/sync-status fields |
 | `POST` | `/pax8/integration` | Yes | Create or update the integration; queues an initial sync when active |
-| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? | error? }` |
+| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? \| error? }` |
 | `POST` | `/pax8/sync` | Yes | Queue a company, subscription, and product sync; returns `{ queued, jobId, integrationId }` |
 | `GET` | `/pax8/companies` | No | List company mappings and non-PII ordering-readiness flags |
 | `POST` | `/pax8/companies/map` | Yes | Map, unmap, or ignore a Pax8 company |
 | `GET` | `/pax8/subscriptions` | No | List subscription observations, contract-line linkage, and Breeze billing quantities |
 | `POST` | `/pax8/subscriptions/link` | Yes | Link or re-point a subscription snapshot to a manual contract line |
 | `DELETE` | `/pax8/subscriptions/link` | Yes | Unlink a subscription snapshot (idempotent) |
-| `GET` | `/pax8/products` | No | List up to 200 active catalog items mapped to Pax8 products |
+| `GET` | `/pax8/products` | No | List active catalog items mapped to Pax8 products: the first 200, or a page with `search`, `productIds`, `page` and `limit` (at most 100), which adds `pagination.total` |
 | `GET` | `/pax8/products/:productId/provision-details` | No | Read live Pax8 provisioning-field metadata for a product |
 | `GET` | `/pax8/products/:productId/dependencies` | No | Read live Pax8 commitment/dependency rules for a product |
-| `GET` | `/pax8/orders` | No | List orders; optional `orgId` returns that organization's history |
+| `GET` | `/pax8/orders` | No | List orders; optional `orgId` returns that organization's history. The newest 100, or a page with `page` and `limit` (at most 100), which adds `pagination.total` |
 | `GET` | `/pax8/orders/:id` | No | Get `{ order, lines }` for an accessible order |
 | `POST` | `/pax8/orders` | Yes | Create or reuse the organization's mutable direct order |
 | `POST` | `/pax8/orders/:id/lines` | Yes | Stage a new subscription, quantity change, or cancellation on a mutable direct order |

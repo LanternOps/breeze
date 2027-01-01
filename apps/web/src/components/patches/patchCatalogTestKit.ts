@@ -116,7 +116,9 @@ export async function answerCatalog(url: string, answer: (url: string) => Promis
   const filter = params.get('filter');
   // The API knows neither word, and takes no value twice in a list as long as all of them.
   if (filter && /"(declined|unrated)"/.test(filter)) return new Response('{"error":"Validation failed"}', { status: 400 });
-  const rows = body.data as Raw[];
+  const all = body.data as Raw[];
+  // A row that says nothing of its devices counts as needed.
+  const rows = params.get('needed') === 'true' ? all.filter((row) => row.outstandingDeviceCount !== 0) : all;
   const page = catalogPage(rows, (row) => normalizePatch(row, 0), {
     search: params.get('search') ?? '',
     filter: filter ? asPageFilter(JSON.parse(filter) as FilterConditionGroup) as FilterConditionGroup : null,
@@ -125,6 +127,7 @@ export async function answerCatalog(url: string, answer: (url: string) => Promis
     page: Number(params.get('page') ?? 1),
     limit: selection ? Math.max(1, rows.length) : Number(params.get('limit')),
   });
+  page.pagination.catalogTotal = all.length;
   return json(selection ? selectionOf(page.data) : page);
 }
 

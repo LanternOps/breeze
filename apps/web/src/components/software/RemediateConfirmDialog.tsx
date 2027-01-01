@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { softwarePolicyDisplayName } from "./softwarePolicyName";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import {
@@ -207,7 +208,7 @@ export default function RemediateConfirmDialog({
     message = t("software.remediateConfirm.message", {
       count,
       uninstallCount: preview!.uninstallCount,
-      name: policy.name,
+      name: softwarePolicyDisplayName(policy.name),
       mode: modeLabel,
     });
   }
@@ -222,7 +223,7 @@ export default function RemediateConfirmDialog({
       open={open}
       onClose={onClose}
       onConfirm={() => void handleConfirm()}
-      title={t("software.remediateConfirm.title", { name: policy.name })}
+      title={t("software.remediateConfirm.title", { name: softwarePolicyDisplayName(policy.name) })}
       message={message}
       confirmLabel={t("software.remediateConfirm.confirm", { count })}
       variant="destructive"
@@ -254,7 +255,7 @@ export default function RemediateConfirmDialog({
           <p className="font-medium text-foreground">
             {t("software.remediateConfirm.summary", {
               count,
-              name: policy.name,
+              name: softwarePolicyDisplayName(policy.name),
               mode: modeLabel,
             })}
           </p>

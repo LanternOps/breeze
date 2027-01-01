@@ -102,6 +102,7 @@ import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isV
 import type { IpAllowlistStatus, ResolvedEnrollmentDefaults, SupportedLocale } from '@breeze/shared';
 import { ERROR_CODES, siteLocationFieldsShape, siteLocationPairIsConsistent, SITE_LOCATION_PAIR_MESSAGE, DEFAULT_SIGNUP_INTENT } from '@breeze/shared';
 import { siteLocationRoutes } from './siteLocation';
+import { partnerRequiresSso } from './auth/ssoPolicy';
 import { partnerSettingsInheritanceRoutes } from './partnerSettingsInheritance';
 import { getEnrollmentDefaultsForOrg } from '../services/enrollmentDefaults';
 import { isValidIpOrCidr } from '../services/ipMatch';
@@ -1105,6 +1106,11 @@ orgRoutes.get('/partners/me', requireScope('partner'), requirePartner, requireOr
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
+  // #13413 — the "MFA isn't required" reminder stands down when no password
+  // sign-in is possible. Asked only while the policy is off.
+  const security = (partner.settings as { security?: { requireMfa?: unknown } } | null)?.security;
+  const ssoRequired = security?.requireMfa === true ? undefined : await partnerRequiresSso(partner.id);
+
   // #6111 — a session timeout stored above the 720-minute ceiling reads back clamped.
   // wispEnabled (Wisp W03): computed per request, not a column — the web nav gate
   // for the Wisp memory page, sat beside the platform-granted aiForOfficeEnabled.
@@ -1112,6 +1118,7 @@ orgRoutes.get('/partners/me', requireScope('partner'), requirePartner, requireOr
     ...withPartnerPageSize(partner),
     settings: clampSessionTimeoutInSettings(partner.settings),
     wispEnabled: wispEnabled(),
+    ...(ssoRequired === undefined ? {} : { ssoRequired }),
   }));
 });
 

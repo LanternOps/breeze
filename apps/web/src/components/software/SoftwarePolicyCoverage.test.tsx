@@ -100,6 +100,26 @@ describe("SoftwarePolicyCoverageBadge", () => {
     warn.mockRestore();
   });
 
+  it("leads to the configuration policy of each policy that wins, and gives one without a name as text", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ data: { assignedDeviceCount: 5, appliesToDeviceCount: 0, overriddenBy: [WINNER, { ...WINNER, policyId: null, name: null, configPolicyId: "c-hidden", configPolicyName: null }] } }),
+    );
+    render(<SoftwarePolicyCoverageBadge policyId="p-links" />);
+    const by = await screen.findByTestId("software-policy-overridden-by");
+    expect(within(by).getByRole("link", { name: "Default Allowlist Config" })).toHaveAttribute("href", "/configuration-policies/c-allow");
+    expect(within(by).getAllByRole("link")).toHaveLength(1);
+    expect(by).toHaveTextContent('Overridden by "Default Allowlist" (Default Allowlist Config), another software policy');
+  });
+
+  it("asks once for a policy that is drawn as a row and as a card", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ data: { assignedDeviceCount: 5, appliesToDeviceCount: 3, overriddenBy: [] } }),
+    );
+    render(<><SoftwarePolicyCoverageBadge policyId="p-two" /><SoftwarePolicyCoverageBadge policyId="p-two" /></>);
+    expect(await screen.findAllByText("Applies to 3 devices")).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("labels a partner-wide winner and an unreadable winner", async () => {
     fetchMock.mockResolvedValueOnce(
       json({
@@ -205,6 +225,8 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
 
     await openRowMenu("Zoom");
     fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
@@ -235,6 +257,8 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
 
     await openRowMenu("Zoom");
     fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
@@ -255,6 +279,8 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
 
     await openRowMenu("Zoom");
     fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
+    // It has no publisher, so it is asked first.
+    fireEvent.click(await screen.findByTestId("software-titles-ticked-confirm-submit"));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),

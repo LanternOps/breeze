@@ -49,8 +49,8 @@ vi.mock('../db', () => ({
   }),
 }));
 
-vi.mock('./featureConfigResolver', () => ({
-  checkDeviceMaintenanceWindow: vi.fn().mockResolvedValue({ active: false, suppressScripts: false }),
+vi.mock('./maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 
 vi.mock('./tenantVariableResolution', () => ({
@@ -287,6 +287,37 @@ describe('executeScriptOnDevices — commit before send (#7103)', () => {
     }));
     // Batch slot spent for the refused device.
     expect(updateSets.some((set) => 'devicesFailed' in set)).toBe(true);
+  });
+
+  it('sends to at most four devices at once, each with its own outcome and in the requested order', async () => {
+    const ids = Array.from({ length: 11 }, (_, n) => `d${n}`);
+    selectDevices(ids);
+    stubDispatch((id) => (id === 'd1' ? 'throw' : id === 'd2' ? 'secret_gate_unavailable' : id === 'd3' ? 'no_agent' : 'sent'));
+    const create = vi.mocked(dispatchScriptToDevice).getMockImplementation()!;
+    let open = 0;
+    let most = 0;
+    vi.mocked(dispatchScriptToDevice).mockImplementation(async (input: any) => {
+      const made = await create(input) as any;
+      const ignoredParameters = [`unused-${input.device.id}`];
+      return { ...made, ignoredParameters, deliver: async () => {
+        most = Math.max(most, ++open);
+        // Later devices answer first.
+        await new Promise((resolve) => setTimeout(resolve, 12 - Number(input.device.id.slice(1))));
+        try { return { ...await made.deliver(), ignoredParameters }; } finally { open -= 1; }
+      } };
+    });
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ids, auth, runInDbContext });
+
+    expect(most).toBe(4);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ignoredParameters).toEqual(ids.filter((id) => id !== 'd2').map((id) => `unused-${id}`));
+    expect(result.admission.targets.map((t) => [t.requestedDeviceId, t.delivery ?? t.reasonCode])).toEqual(ids.map((id) => [
+      id, id === 'd2' ? 'secret_gate_unavailable' : id === 'd1' || id === 'd3' ? 'queued_offline' : 'delivered',
+    ]));
+    expect(insertedValues.filter((v) => v.status === 'failed').map((v) => v.deviceId)).toEqual(['d2']);
+    expect(updateSets.filter((set) => 'devicesFailed' in set)).toHaveLength(1);
   });
 
   it('without a runner (in-transaction callers) keeps the immediate send', async () => {

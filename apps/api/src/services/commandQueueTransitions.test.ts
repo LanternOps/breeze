@@ -75,11 +75,10 @@ describe('command queue state transitions', () => {
   it('times out pending commands too', async () => {
     vi.useFakeTimers();
 
-    const limit = vi.fn()
-      .mockResolvedValueOnce([{ id: 'cmd-1', status: 'pending', type: 'mssql_backup' }])
-      .mockResolvedValueOnce([{ id: 'cmd-1', status: 'pending', type: 'mssql_backup' }])
-      .mockResolvedValueOnce([{ id: 'cmd-1', status: 'pending', type: 'mssql_backup' }])
-      .mockResolvedValueOnce([{ id: 'cmd-1', status: 'failed', result: { status: 'timeout' } }]);
+    const deadline = Date.now() + 250;
+    const limit = vi.fn(async () => [Date.now() < deadline
+      ? { id: 'cmd-1', status: 'pending', type: 'mssql_backup' }
+      : { id: 'cmd-1', status: 'failed', result: { status: 'timeout' } }]);
 
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
@@ -99,7 +98,7 @@ describe('command queue state transitions', () => {
     } as any);
 
     const promise = waitForCommandResult('cmd-1', 250, 100);
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(350);
     await promise;
 
     expect(returning).toHaveBeenCalledTimes(1);

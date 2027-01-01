@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 
-import type { TicketSlaPerformanceSummary } from '@breeze/shared';
+import { createDeliverableSchema, type TicketSlaPerformanceSummary } from '@breeze/shared';
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   portalBranding, reportRuns, reports, serviceDeliverableEvidence, serviceDeliverableOccurrences,
@@ -38,10 +38,11 @@ import {
   listPortalRuns, PortalReportNotFoundError, renderRunCsv, renderRunPdf,
 } from '../../services/portal/reportsSelfService';
 import { generateManagedEvidenceReport } from '../../services/reportGenerationService';
-import { deliverOccurrence, removeEvidence } from '../../services/serviceDeliverableService';
+import { createDeliverable, deliverOccurrence, removeEvidence, updateDeliverable } from '../../services/serviceDeliverableService';
 import {
   assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions,
 } from './db-utils';
+import { pdfText } from '../pdfText';
 
 // publishEvent writes to a Redis stream — spy on it (deliverableSweep precedent).
 vi.mock('../../services/eventBus', async (importOriginal) => {
@@ -62,6 +63,13 @@ const asPortalUserOf = <T>(orgId: string, fn: () => Promise<T>) =>
   runOutsideDbContext(() => withDbAccessContext(portalOrgDbAccessContext(orgId), fn));
 
 interface Tenant { partnerId: string; orgId: string; techId: string }
+
+/** The request context of the partner's technician, so RLS applies to the writes. */
+const asTechOf = <T>(t: Tenant, fn: () => Promise<T>) =>
+  runOutsideDbContext(() => withDbAccessContext({
+    scope: 'partner', orgId: null, accessibleOrgIds: [t.orgId], accessiblePartnerIds: [t.partnerId],
+    userId: t.techId, currentPartnerId: t.partnerId,
+  }, fn));
 
 async function seedTenant(): Promise<Tenant> {
   const partner = (await createPartner())!;
@@ -232,6 +240,30 @@ describe('ticket_sla_performance evidence on real Postgres (#11018 W2)', () => {
     expect(s.breaches.rows).toHaveLength(2);
   });
 
+  // #11566: the deliverable form picks a TYPE. An org set up by hand has no
+  // definition yet; the second deliverable adopts the first one's.
+  runDb('a deliverable created with an evidence report type provisions the definition once', async () => {
+    const t = await seedTenant();
+    const actor = { userId: t.techId, partnerId: null, accessibleOrgIds: [t.orgId] };
+    const input = createDeliverableSchema.parse({
+      name: 'SLA review', cadence: 'monthly', anchorDueDate: '2026-10-31', effectiveFrom: '2026-10-01',
+      autoEvidenceReportType: 'ticket_sla_performance',
+    });
+    const first = await asTechOf(t, () => createDeliverable(t.orgId, input, actor));
+    const second = await asTechOf(t, () => createDeliverable(t.orgId, { ...input, name: 'SLA review 2' }, actor));
+    // A refused write (the name is taken) leaves the definitions as they are.
+    await expect(asTechOf(t, () => createDeliverable(t.orgId, { ...input, autoEvidenceReportType: 'vulnerability_management' }, actor)))
+      .rejects.toMatchObject({ code: 'DUPLICATE_NAME' });
+    const definitions = await getTestDb().select().from(reports).where(eq(reports.orgId, t.orgId));
+    expect(definitions).toHaveLength(1);
+    expect(definitions[0]).toMatchObject({ type: 'ticket_sla_performance', portalSelfService: true, createdBy: t.techId });
+    expect([first.autoEvidenceReportId, second.autoEvidenceReportId]).toEqual([definitions[0]!.id, definitions[0]!.id]);
+
+    const patched = await asTechOf(t, () => updateDeliverable(t.orgId, second.id, { autoEvidenceReportType: 'vulnerability_management' }, actor));
+    expect(patched.autoEvidenceReportId).not.toBe(definitions[0]!.id);
+    expect(await getTestDb().select().from(reports).where(eq(reports.orgId, t.orgId))).toHaveLength(2);
+  });
+
   runDb('the run is hidden from the portal until the occurrence is delivered, then listed', async () => {
     const t = await seedTenant();
     await seedOutcomes(t);
@@ -255,7 +287,7 @@ describe('ticket_sla_performance evidence on real Postgres (#11018 W2)', () => {
 
     // Through the SLA arm of buildReportPdf, not the generic table renderer.
     const pdf = await asPortalUserOf(t.orgId, () => renderRunPdf(run.id, t.orgId, 'UTC'));
-    expect(pdf.toString('latin1')).toContain('Service Level Performance');
+    expect(pdfText(pdf)).toContain('Service Level Performance');
     const csv = await asPortalUserOf(t.orgId, () => renderRunCsv(run.id, t.orgId));
     // Customer-facing header row, not the raw row keys.
     const header = csv.split('\n')[0]!;
@@ -338,10 +370,10 @@ describe('ticket_sla_performance evidence on real Postgres (#11018 W2)', () => {
     expect(summary.breaches.rows.every((r) => r.subject === null)).toBe(true);
 
     const pdf = await asPortalUserOf(t.orgId, () => renderRunPdf(run.id, t.orgId, 'UTC'));
-    const pdfText = pdf.toString('latin1');
-    expect(pdfText).toContain(breachedNumber);
-    expect(pdfText).not.toContain(SECRET_SUBJECT);
-    expect(pdfText).not.toContain('Payroll');
+    const text = pdfText(pdf);
+    expect(text).toContain(breachedNumber);
+    expect(text).not.toContain(SECRET_SUBJECT);
+    expect(text).not.toContain('Payroll');
 
     const csv = await asPortalUserOf(t.orgId, () => renderRunCsv(run.id, t.orgId));
     expect(csv).not.toContain(SECRET_SUBJECT);

@@ -51,6 +51,10 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // own-org path; it gets the strict organizations:read gate, which refuses it.
   "middleware/orgReadOrOwnOrgRead.ts:if (auth.scope !== 'organization' || !auth.orgId || isAutomationPrincipal(auth)) {": 'automation',
 
+  // Global search returns flows only to a caller the flow routes accept, and
+  // their requireScope refuses a machine principal.
+  'routes/search.ts:const machinePrincipal = isAutomationPrincipal(auth);': 'automation',
+
   // --- RBAC / human-only / MFA gates ---------------------------------------
   // No role: the token-less fallbacks would grant everything.
   'services/aiGuardrails.ts:if (isAutomationPrincipal(auth)) {': 'automation',
