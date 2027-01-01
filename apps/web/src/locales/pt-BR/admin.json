@@ -219,15 +219,15 @@
       "breezeTested": "Testado pela Breeze",
       "filterUnsupported": "Esta lista só pode ser filtrada por Testado pela Breeze.",
       "dismiss": "Dispensar",
-      "loading": "Carregando catálogo…",
-      "empty": "Nenhuma entrada do catálogo corresponde aos filtros atuais.",
+      "object": "entradas do catálogo",
+      "empty": "O catálogo ainda não tem entradas.",
+      "sortNotHere": "O catálogo é sempre ordenado por fornecedor e depois por pacote.",
       "deleteDialog": {
         "title": "Excluir {{name}} do catálogo?",
         "message": "{{name}} ({{packageId}}) é removido para todos os clientes deste servidor. Os patches dele perdem o nome e a gravidade que esta entrada fornecia."
       },
       "errors": {
         "load": "Falha ao carregar catálogo",
-        "queueTestStatus": "Falha ao enfileirar teste ({{status}})",
         "queueTest": "Falha ao enfileirar teste",
         "deleteEntry": "Falha ao excluir entrada"
       },
@@ -236,8 +236,10 @@
         "testQueued": "Teste enfileirado para {{name}}. Consultando resultado…",
         "deleted": "{{name}} foi excluído do catálogo."
       },
-      "prompt": {
-        "runSmokeTest": "Em qual versão deseja executar o teste de verificação de {{name}}?"
+      "testDialog": {
+        "title": "Executar o teste de verificação de {{name}}?",
+        "message": "O Breeze instala esta versão de {{packageId}} na máquina de teste e mostra o resultado na coluna do último teste.",
+        "version": "Versão a testar"
       },
       "platformAdmin": {
         "title": "Acesso de administrador da plataforma necessário",
@@ -251,8 +253,7 @@
         "wingetId": "ID do Winget",
         "severity": "Severidade",
         "status": "Status",
-        "lastTest": "Último teste",
-        "actions": "Ações"
+        "lastTest": "Último teste"
       },
       "severity": {
         "critical": "crítica",
@@ -273,6 +274,7 @@
         "retest": "Testar novamente",
         "runSmokeTest": "Executar teste de verificação",
         "edit": "Editar",
+        "editRow": "Editar {{name}}",
         "delete": "Excluir"
       }
     },
@@ -1484,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Resultado"
       },
+      "newestFirst": "Mais recentes primeiro",
       "expanded": {
         "fullDetails": "Detalhes completos",
         "session": "Sessão",
@@ -1607,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversão de alertas legados",
+    "description": "Veja a prévia de cada parceiro e registre os resultados na lista de verificação da versão.",
+    "object": "parceiros",
+    "search": "Buscar parceiros por nome",
+    "preview": "Prévia",
+    "previewRow": "Prévia de {{name}}",
+    "busy": "Aguarde o término da solicitação em andamento.",
+    "empty": "Ainda não há parceiros.",
+    "unauthorized": "É necessário um administrador da plataforma",
+    "columns": {
+      "partner": "Parceiro",
+      "pendingRows": "Linhas pendentes",
+      "pendingPolicies": "Políticas pendentes",
+      "lastResult": "Último resultado"
+    },
+    "result": "{{converted}} convertidas · {{unconvertible}} não convertíveis",
+    "question": "Converter os alertas legados de {{name}}?",
+    "scope": "Linhas: {{rows}}, políticas: {{policies}}; convertíveis: {{convertible}}.",
+    "standalone": "Independente",
+    "leftovers": "As fontes que não podem ser convertidas ficam agora para revisão ou aposentadoria manual. Uma versão futura processa as restantes.",
+    "convert": "Converter o escopo revisado",
+    "converted": "Conversão concluída",
+    "errors": {
+      "preview": "Falha na prévia",
+      "convert": "Falha na conversão",
+      "request": "Falha na solicitação de conversão"
+    }
+  },
   "patchAdvisories": {
     "title": "Avisos de patches",
     "description": "Versões que falham em dispositivos de vários parceiros. Os candidatos aparecem aqui para revisão.",
     "note": "Os candidatos são calculados para revisão e não são aplicados até serem ativados. Um aviso ativo aparece para todo parceiro que tem o pacote na sua frota até expirar ou ser retirado.",
-    "loading": "Carregando avisos de patches",
+    "object": "avisos",
+    "search": "Buscar avisos por pacote ou versão",
     "loadFailed": "Não foi possível carregar os avisos de patches.",
-    "refreshFailed": "Não foi possível atualizar a lista. Mostrando o último resultado.",
+    "sortNotHere": "As contagens são calculadas para as linhas desta página, por isso a lista não pode ser ordenada por elas.",
+    "filterNotHere": "Esta lista só pode ser limitada a um estado por vez.",
+    "busy": "Aguarde o término da alteração em andamento.",
     "unauthorized": "Os avisos de patches estão disponíveis apenas para administradores da plataforma.",
     "empty": "Ainda não há avisos.",
     "columns": {
@@ -1623,8 +1658,7 @@
       "state": "Estado",
       "partners": "Parceiros",
       "devices": "Dispositivos",
-      "expires": "Expira",
-      "actions": "Ações"
+      "expires": "Expira"
     },
     "severity": {
       "removes_app": "Remove o aplicativo",

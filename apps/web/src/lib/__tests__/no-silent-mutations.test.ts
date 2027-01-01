@@ -426,18 +426,21 @@ const TARGET_GLOBS = [
   'src/components/admin/LlmProviderCatalog.tsx',
   'src/components/admin/OrgConnectedAppsPage.tsx',
   'src/components/admin/ThirdPartyCatalogEditor.tsx',
+  'src/components/admin/ThirdPartyCatalogTestDialog.tsx',
   'src/components/admin/UserDevicesPage.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.
   'src/components/monitors/NetworkCheckConversionBanner.tsx',
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
+  'src/components/snmp/SNMPTemplateList.tsx',
   'src/components/sites/record/SiteDetailsTab.tsx',
   'src/components/sites/record/SitePoliciesTab.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
   'src/components/remote/RemoteToolsPage.tsx',
+  'src/components/discovery/NetworkChangesPanel.tsx',
   'src/components/discovery/NetworkBaselinesPanel.tsx',
   // Cancelling a scan reported nothing.
   'src/components/discovery/DiscoveryJobList.tsx',

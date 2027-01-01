@@ -219,15 +219,15 @@
       "breezeTested": "Von Breeze getestet",
       "filterUnsupported": "Diese Liste lässt sich nur nach „Von Breeze getestet“ filtern.",
       "dismiss": "Schließen",
-      "loading": "Katalog wird geladen…",
-      "empty": "Keine Katalogeinträge entsprechen den aktuellen Filtern.",
+      "object": "Katalogeinträge",
+      "empty": "Der Katalog hat noch keine Einträge.",
+      "sortNotHere": "Der Katalog ist immer nach Anbieter und dann nach Paket sortiert.",
       "deleteDialog": {
         "title": "{{name}} aus dem Katalog löschen?",
         "message": "{{name}} ({{packageId}}) wird für alle Kunden auf diesem Server entfernt. Patches dafür verlieren den Namen und den Schweregrad aus diesem Eintrag."
       },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "queueTestStatus": "Test konnte nicht eingereiht werden ({{status}})",
         "queueTest": "Test konnte nicht eingereiht werden",
         "deleteEntry": "Eintrag konnte nicht gelöscht werden"
       },
@@ -236,8 +236,10 @@
         "testQueued": "Test für {{name}} eingereiht. Ergebnis wird abgefragt…",
         "deleted": "{{name}} wurde aus dem Katalog gelöscht."
       },
-      "prompt": {
-        "runSmokeTest": "Für welche Version soll der Smoke-Test für {{name}} ausgeführt werden?"
+      "testDialog": {
+        "title": "Smoke-Test für {{name}} ausführen?",
+        "message": "Breeze installiert {{packageId}} in dieser Version auf dem Testrechner und zeigt das Ergebnis unter „Letzter Test“.",
+        "version": "Zu testende Version"
       },
       "platformAdmin": {
         "title": "Zugriff als Plattformadministrator erforderlich",
@@ -251,8 +253,7 @@
         "wingetId": "Winget-ID",
         "severity": "Schweregrad",
         "status": "Status",
-        "lastTest": "Letzter Test",
-        "actions": "Aktionen"
+        "lastTest": "Letzter Test"
       },
       "severity": {
         "critical": "kritisch",
@@ -273,6 +274,7 @@
         "retest": "Erneut testen",
         "runSmokeTest": "Smoke-Test ausführen",
         "edit": "Bearbeiten",
+        "editRow": "{{name}} bearbeiten",
         "delete": "Löschen"
       }
     },
@@ -1484,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Ergebnis"
       },
+      "newestFirst": "Neueste zuerst",
       "expanded": {
         "fullDetails": "Vollständige Details",
         "session": "Sitzung",
@@ -1607,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Konvertierung alter Alarmregeln",
+    "description": "Prüfen Sie jeden Partner in der Vorschau und halten Sie die Ergebnisse in der Release-Checkliste fest.",
+    "object": "Partner",
+    "search": "Partner nach Namen suchen",
+    "preview": "Vorschau",
+    "previewRow": "Vorschau für {{name}}",
+    "busy": "Warten Sie, bis die laufende Anfrage abgeschlossen ist.",
+    "empty": "Noch keine Partner.",
+    "unauthorized": "Plattformadministrator erforderlich",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Ausstehende Zeilen",
+      "pendingPolicies": "Ausstehende Richtlinien",
+      "lastResult": "Letztes Ergebnis"
+    },
+    "result": "{{converted}} konvertiert · {{unconvertible}} nicht konvertierbar",
+    "question": "Alte Alarmregeln von {{name}} konvertieren?",
+    "scope": "Zeilen: {{rows}}, Richtlinien: {{policies}}; davon konvertierbar: {{convertible}}.",
+    "standalone": "Eigenständig",
+    "leftovers": "Nicht konvertierbare Quellen bleiben jetzt zur Prüfung oder manuellen Stilllegung. Eine künftige Version verarbeitet die Reste.",
+    "convert": "Geprüften Umfang konvertieren",
+    "converted": "Konvertierung abgeschlossen",
+    "errors": {
+      "preview": "Vorschau fehlgeschlagen",
+      "convert": "Konvertierung fehlgeschlagen",
+      "request": "Konvertierungsanfrage fehlgeschlagen"
+    }
+  },
   "patchAdvisories": {
     "title": "Patch-Hinweise",
     "description": "Versionen, die auf Geräten mehrerer Partner fehlschlagen. Kandidaten erscheinen hier zur Prüfung.",
     "note": "Kandidaten werden zur Prüfung berechnet und erst nach der Aktivierung durchgesetzt. Ein aktiver Hinweis wird jedem Partner angezeigt, der das Paket in seinem Bestand hat, bis er abläuft oder zurückgezogen wird.",
-    "loading": "Patch-Hinweise werden geladen",
+    "object": "Hinweise",
+    "search": "Hinweise nach Paket oder Version suchen",
     "loadFailed": "Die Patch-Hinweise konnten nicht geladen werden.",
-    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Das letzte Ergebnis wird angezeigt.",
+    "sortNotHere": "Die Anzahlen werden nur für die Zeilen dieser Seite ermittelt, daher lässt sich die Liste nicht danach sortieren.",
+    "filterNotHere": "Diese Liste lässt sich nur auf einen Status zugleich eingrenzen.",
+    "busy": "Warten Sie, bis die laufende Änderung abgeschlossen ist.",
     "unauthorized": "Patch-Hinweise sind nur für Plattformadministratoren verfügbar.",
     "empty": "Noch keine Hinweise.",
     "columns": {
@@ -1623,8 +1658,7 @@
       "state": "Status",
       "partners": "Partner",
       "devices": "Geräte",
-      "expires": "Läuft ab",
-      "actions": "Aktionen"
+      "expires": "Läuft ab"
     },
     "severity": {
       "removes_app": "Entfernt die App",

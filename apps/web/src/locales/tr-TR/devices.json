@@ -763,7 +763,6 @@
     "impact": "Etki",
     "enabled": "Etkin",
     "disabled": "Devre Dışı",
-    "text": "—",
     "bootHistory": "Önyükleme Geçmişi",
     "timestamp": "Zaman Damgası",
     "totalTime": "Toplam Süre",
@@ -2290,19 +2289,18 @@
     "assignPolicy": "Bir yapılandırma ilkesi atayın"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Tüm Protokoller",
-    "allStates": "Tüm Eyaletler",
     "empty": "Aktif ağ bağlantısı bildirilmedi.",
-    "emptyFiltered": "Filtrelerinizle eşleşen bağlantı yok.",
-    "loading": "Ağ bağlantıları yükleniyor...",
+    "object": "bağlantılar",
+    "oneValue": "Bu liste aynı anda yalnızca bir protokole ve bir duruma göre filtrelenebilir.",
+    "reported": "Bildirilme zamanı: {{time}}",
     "searchPlaceholder": "İşleme, adrese, bağlantı noktasına göre arayın...",
     "table": {
       "local": "Yerel",
       "pid": "Pid",
       "process": "Süreç",
       "protocol": "Protokol",
-      "remote": "Uzaktan",
-      "state": "Eyalet"
+      "remote": "Uzak",
+      "state": "Durum"
     },
     "title": "Aktif Ağ Bağlantıları"
   },
@@ -3543,6 +3541,7 @@
       "approvedAnnouncement": "Varlık onaylandı",
       "dismissedAnnouncement": "Varlık yok sayıldı"
     },
+    "backToAssets": "Cihazlar ve Varlıklar sayfasına dön",
     "backToDevices": "Cihazlara geri dön",
     "confirmUnlink": "Bu cihazın bağlantısı kaldırılsın mı?",
     "confirmUnlinkMessage": "Keşfedilen varlık ile yönetilen cihaz ayrı öğeler olarak gösterilecek. Bu varlığı tekrar bağlayana kadar otomatik bağlama devre dışı kalacak.",
@@ -3591,14 +3590,13 @@
       "pollingInterval": "Sorgulama aralığı",
       "snmpTransport": "SNMP aktarımı"
     },
-    "goBack": "Geri dön",
     "live": {
       "webUiOpened": "Web arayüzü yeni bir sekmede açıldı",
       "refreshed": "Varlık ayrıntıları yenilendi"
     },
-    "loading": "Ağ varlığı yükleniyor...",
     "manuallySet": "Manüel olarak ayarlandı",
     "manuallySetWithDetected": "Manuel olarak ayarlandı · tarama algılandı {{type}}",
+    "object": "ağ varlığı",
     "networkDevice": "Ağ Varlığı",
     "notConfigured": "Yapılandırılmadı",
     "notLinked": "Henüz yönetilen bir cihaza bağlanmadı.",

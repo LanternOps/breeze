@@ -250,6 +250,31 @@ describe('changing an opened group\'s rule', () => {
     expect(writes().filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
   });
 
+  it('can be closed while Reload reads the group, which changes nothing', async () => {
+    patchResponse = response({ error: 'changed', code: 'GROUP_CHANGED' }, 409);
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await screen.findByTestId('update-group-confirm-conflict');
+
+    rereadResponse = new Promise<Response>(() => {}) as unknown as Response;
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') }));
+    await waitFor(() => expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument());
+  });
+
+  it('stays open while the update is sent', async () => {
+    patchResponse = new Promise<Response>(() => {}) as unknown as Response;
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.getByTestId('update-group-confirm')).toBeInTheDocument();
+  });
+
   it('changes nothing when the confirmation is cancelled', async () => {
     await editRuleThenChange('g-org');
     await openUpdateConfirm();

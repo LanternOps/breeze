@@ -763,7 +763,6 @@
     "impact": "Auswirkungen",
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
-    "text": "—",
     "bootHistory": "Boot-Verlauf",
     "timestamp": "Zeitstempel",
     "totalTime": "Gesamtzeit",
@@ -2290,11 +2289,10 @@
     "assignPolicy": "Konfigurationsrichtlinie zuweisen"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Alle Protokolle",
-    "allStates": "Alle Statuswerte",
     "empty": "Keine aktiven Netzwerkverbindungen gemeldet.",
-    "emptyFiltered": "Keine Verbindung entspricht Ihren Filtern.",
-    "loading": "Netzwerkverbindungen werden geladen...",
+    "object": "Verbindungen",
+    "oneValue": "Diese Liste lässt sich nur nach jeweils einem Protokoll und einem Status filtern.",
+    "reported": "Gemeldet am {{time}}",
     "searchPlaceholder": "Nach Prozess, Adresse oder Port suchen...",
     "table": {
       "local": "Lokal",
@@ -3543,6 +3541,7 @@
       "approvedAnnouncement": "Asset genehmigt",
       "dismissedAnnouncement": "Asset verworfen"
     },
+    "backToAssets": "Zurück zu Geräte & Assets",
     "backToDevices": "Zurück zu den Geräten",
     "confirmUnlink": "Verknüpfung dieses Geräts aufheben?",
     "confirmUnlinkMessage": "Der Discovery-Eintrag und das verwaltete Gerät werden danach als separate Einträge angezeigt. Die automatische Verknüpfung bleibt für dieses Gerät deaktiviert, bis Sie es erneut verknüpfen.",
@@ -3591,14 +3590,13 @@
       "pollingInterval": "Abfrageintervall",
       "snmpTransport": "SNMP-Verbindung"
     },
-    "goBack": "Zurück",
     "live": {
       "webUiOpened": "Web-Oberfläche in neuem Tab geöffnet",
       "refreshed": "Asset-Details aktualisiert"
     },
-    "loading": "Netzwerk-Asset wird geladen...",
     "manuallySet": "Manuell eingestellt",
     "manuallySetWithDetected": "Manuell eingestellt · Scan erkannt {{type}}",
+    "object": "Netzwerk-Asset",
     "networkDevice": "Netzwerk-Asset",
     "notConfigured": "Nicht konfiguriert",
     "notLinked": "Noch nicht mit einem verwalteten Gerät verknüpft.",

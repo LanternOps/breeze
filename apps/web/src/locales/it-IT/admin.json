@@ -219,15 +219,15 @@
       "breezeTested": "Testato da Breeze",
       "filterUnsupported": "Questo elenco può essere filtrato solo per Testato da Breeze.",
       "dismiss": "Ignora",
-      "loading": "Caricamento catalogo…",
-      "empty": "Nessuna voce del catalogo corrisponde ai filtri correnti.",
+      "object": "voci del catalogo",
+      "empty": "Il catalogo non contiene ancora voci.",
+      "sortNotHere": "Il catalogo è sempre ordinato per fornitore e poi per pacchetto.",
       "deleteDialog": {
         "title": "Eliminare {{name}} dal catalogo?",
         "message": "{{name}} ({{packageId}}) viene rimosso per tutti i clienti di questo server. Le sue patch perdono il nome e la gravità forniti da questa voce."
       },
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "queueTestStatus": "Impossibile accodare il test ({{status}})",
         "queueTest": "Impossibile accodare il test",
         "deleteEntry": "Impossibile eliminare la voce"
       },
@@ -236,8 +236,10 @@
         "testQueued": "Test accodato per {{name}}. Polling del risultato…",
         "deleted": "{{name}} eliminato dal catalogo."
       },
-      "prompt": {
-        "runSmokeTest": "Per quale versione vuoi eseguire lo smoke test di {{name}}?"
+      "testDialog": {
+        "title": "Eseguire lo smoke test di {{name}}?",
+        "message": "Breeze installa questa versione di {{packageId}} sul computer di test e mostra il risultato nella colonna dell’ultimo test.",
+        "version": "Versione da testare"
       },
       "platformAdmin": {
         "title": "Accesso amministratore piattaforma richiesto",
@@ -251,8 +253,7 @@
         "wingetId": "Winget ID",
         "severity": "Severità",
         "status": "Stato",
-        "lastTest": "Ultimo test",
-        "actions": "Azioni"
+        "lastTest": "Ultimo test"
       },
       "severity": {
         "critical": "critica",
@@ -273,6 +274,7 @@
         "retest": "Ripeti test",
         "runSmokeTest": "Esegui smoke test",
         "edit": "Modifica",
+        "editRow": "Modifica {{name}}",
         "delete": "Elimina"
       }
     },
@@ -1484,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Esito"
       },
+      "newestFirst": "Prima i più recenti",
       "expanded": {
         "fullDetails": "Dettagli completi",
         "session": "Sessione",
@@ -1607,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversione avvisi legacy",
+    "description": "Visualizza l’anteprima di ogni partner e annota i risultati nella checklist della versione.",
+    "object": "partner",
+    "search": "Cerca partner per nome",
+    "preview": "Anteprima",
+    "previewRow": "Anteprima di {{name}}",
+    "busy": "Attendi il termine della richiesta in corso.",
+    "empty": "Nessun partner per ora.",
+    "unauthorized": "È richiesto un amministratore della piattaforma",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Righe in sospeso",
+      "pendingPolicies": "Criteri in sospeso",
+      "lastResult": "Ultimo risultato"
+    },
+    "result": "{{converted}} convertite · {{unconvertible}} non convertibili",
+    "question": "Convertire gli avvisi legacy di {{name}}?",
+    "scope": "Righe: {{rows}}, criteri: {{policies}}; convertibili: {{convertible}}.",
+    "standalone": "Autonomo",
+    "leftovers": "Le origini non convertibili restano ora da esaminare o ritirare manualmente. Una versione futura elabora quelle rimanenti.",
+    "convert": "Converti l’ambito esaminato",
+    "converted": "Conversione completata",
+    "errors": {
+      "preview": "Anteprima non riuscita",
+      "convert": "Conversione non riuscita",
+      "request": "Richiesta di conversione non riuscita"
+    }
+  },
   "patchAdvisories": {
     "title": "Avvisi sulle patch",
     "description": "Versioni che falliscono sui dispositivi di più partner. I candidati compaiono qui per la revisione.",
     "note": "I candidati sono calcolati per la revisione e non vengono applicati finché non sono attivati. Un avviso attivo viene mostrato a ogni partner che ha il pacchetto nel proprio parco fino alla scadenza o al ritiro.",
-    "loading": "Caricamento degli avvisi sulle patch",
+    "object": "avvisi",
+    "search": "Cerca avvisi per pacchetto o versione",
     "loadFailed": "Impossibile caricare gli avvisi sulle patch.",
-    "refreshFailed": "Impossibile aggiornare l'elenco. Viene mostrato l'ultimo risultato.",
+    "sortNotHere": "I conteggi sono calcolati per le righe di questa pagina, quindi l’elenco non può essere ordinato in base a essi.",
+    "filterNotHere": "Questo elenco può essere limitato a un solo stato alla volta.",
+    "busy": "Attendi il termine della modifica in corso.",
     "unauthorized": "Gli avvisi sulle patch sono disponibili solo agli amministratori della piattaforma.",
     "empty": "Nessun avviso per ora.",
     "columns": {
@@ -1623,8 +1658,7 @@
       "state": "Stato",
       "partners": "Partner",
       "devices": "Dispositivi",
-      "expires": "Scade",
-      "actions": "Azioni"
+      "expires": "Scade"
     },
     "severity": {
       "removes_app": "Rimuove l'app",

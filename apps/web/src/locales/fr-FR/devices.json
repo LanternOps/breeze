@@ -763,7 +763,6 @@
     "impact": "Impact",
     "enabled": "Activé",
     "disabled": "Désactivé",
-    "text": "—",
     "bootHistory": "Historique des bottes",
     "timestamp": "Horodatage",
     "totalTime": "Temps total",
@@ -2290,18 +2289,17 @@
     "assignPolicy": "Attribuer une stratégie de configuration"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Tous les protocoles",
-    "allStates": "Tous les États",
     "empty": "Aucune connexion réseau active signalée.",
-    "emptyFiltered": "Aucune connexion ne correspond à vos filtres.",
-    "loading": "Chargement des connexions réseau...",
+    "object": "connexions",
+    "oneValue": "Cette liste ne peut être filtrée que par un protocole et un état à la fois.",
+    "reported": "Signalé le {{time}}",
     "searchPlaceholder": "Rechercher par processus, adresse ou port...",
     "table": {
       "local": "Local",
       "pid": "Pid",
       "process": "Processus",
       "protocol": "Protocole",
-      "remote": "Télécommande",
+      "remote": "Distant",
       "state": "État"
     },
     "title": "Connexions réseau actives"
@@ -3543,6 +3541,7 @@
       "approvedAnnouncement": "Actif approuvé",
       "dismissedAnnouncement": "Actif ignoré"
     },
+    "backToAssets": "Retour à Dispositifs et actifs",
     "backToDevices": "Retour aux appareils",
     "confirmUnlink": "Déconnecter cet appareil ?",
     "confirmUnlinkMessage": "L'actif découvert et l'appareil géré s'afficheront comme des éléments distincts. La liaison automatique restera désactivée pour cet actif jusqu'à ce que vous le liiez à nouveau.",
@@ -3591,14 +3590,13 @@
       "pollingInterval": "Intervalle d’interrogation",
       "snmpTransport": "Transport SNMP"
     },
-    "goBack": "Retour",
     "live": {
       "webUiOpened": "L'interface Web s'est ouverte dans un nouvel onglet",
       "refreshed": "Détails de l'actif actualisés"
     },
-    "loading": "Chargement de l’actif réseau...",
     "manuallySet": "Réglé manuellement",
     "manuallySetWithDetected": "Réglé manuellement · balayage détecté {{type}}",
+    "object": "actif réseau",
     "networkDevice": "Actif réseau",
     "notConfigured": "Non configuré",
     "notLinked": "Pas encore lié à un appareil géré.",

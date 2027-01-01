@@ -8,7 +8,7 @@
 // and their failures are logged with the request id and sent to Sentry, never thrown back into a committed flow.
 // The MSP can Resend a grant.
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   PERMISSION_GRANTS, TRUST_ACCESS_GRANT_TTL_DAYS, TRUST_ACCESS_VERIFY_TTL_HOURS, normalizeTrustPagePayload,
@@ -20,6 +20,8 @@ import {
   trustPages, trustPageSnapshots, users,
 } from '../../../db/schema';
 import type { TrustPageAccessRequestRow } from '../../../db/schema/trustPages';
+import { chosenOrder, textOrder } from '../../../utils/listSort';
+import { escapeLike } from '../../../utils/sql';
 import { createAuditLogAsync } from '../../auditService';
 import { captureException } from '../../sentry';
 import { ANONYMOUS_ACTOR_ID } from '../../auditEvents';
@@ -399,24 +401,72 @@ export interface TrustAccessRequestListItem {
   expiresAt: string | null; expired: boolean;
 }
 
+function toListItem(r: TrustPageAccessRequestRow, now: Date): TrustAccessRequestListItem {
+  const iso = (d: Date | null) => d?.toISOString() ?? null;
+  const expiresAt = r.status === 'approved' ? r.grantExpiresAt
+    : r.status === 'pending_verification' ? new Date(r.updatedAt.getTime() + VERIFY_TTL_MS) : null;
+  return {
+    id: r.id, status: r.status, requesterEmail: r.requesterEmail, requesterName: r.requesterName, requesterCompany: r.requesterCompany,
+    purpose: r.purpose, ndaAccepted: r.ndaAcceptedAt !== null, createdAt: r.createdAt.toISOString(),
+    emailVerifiedAt: iso(r.emailVerifiedAt), decidedAt: iso(r.decidedAt), decisionNote: r.decisionNote, grantExpiresAt: iso(r.grantExpiresAt),
+    revokedAt: iso(r.revokedAt), downloadCount: r.downloadCount, lastDownloadedAt: iso(r.lastDownloadedAt),
+    grantedDocumentIds: r.grantedDocumentIds ?? [],
+    expiresAt: iso(expiresAt), expired: expiresAt !== null && expiresAt.getTime() <= now.getTime(),
+  };
+}
+
 /** MSP inbox, newest first (≤100). Caller's db context. Expiry is computed from timestamps, never stored as a status. */
 export async function listAccessRequests(orgId: string, status: TrustPageAccessRequestRow['status'] | undefined, now: Date): Promise<TrustAccessRequestListItem[]> {
   const rows = await db.select().from(trustPageAccessRequests)
     .where(and(eq(trustPageAccessRequests.orgId, orgId), status ? eq(trustPageAccessRequests.status, status) : undefined))
     .orderBy(sql`${trustPageAccessRequests.createdAt} DESC`, asc(trustPageAccessRequests.id)).limit(100);
-  const iso = (d: Date | null) => d?.toISOString() ?? null;
-  return rows.map((r) => {
-    const expiresAt = r.status === 'approved' ? r.grantExpiresAt
-      : r.status === 'pending_verification' ? new Date(r.updatedAt.getTime() + VERIFY_TTL_MS) : null;
-    return {
-      id: r.id, status: r.status, requesterEmail: r.requesterEmail, requesterName: r.requesterName, requesterCompany: r.requesterCompany,
-      purpose: r.purpose, ndaAccepted: r.ndaAcceptedAt !== null, createdAt: r.createdAt.toISOString(),
-      emailVerifiedAt: iso(r.emailVerifiedAt), decidedAt: iso(r.decidedAt), decisionNote: r.decisionNote, grantExpiresAt: iso(r.grantExpiresAt),
-      revokedAt: iso(r.revokedAt), downloadCount: r.downloadCount, lastDownloadedAt: iso(r.lastDownloadedAt),
-      grantedDocumentIds: r.grantedDocumentIds ?? [],
-      expiresAt: iso(expiresAt), expired: expiresAt !== null && expiresAt.getTime() <= now.getTime(),
-    };
-  });
+  return rows.map((r) => toListItem(r, now));
+}
+
+export const TRUST_ACCESS_REQUEST_SORTS = ['status', 'requester', 'company', 'requested', 'expires'] as const;
+export interface AccessRequestPageQuery {
+  status?: TrustPageAccessRequestRow['status'];
+  /** Part of the name, the mail address, the company or the purpose. */
+  search?: string;
+  sort?: (typeof TRUST_ACCESS_REQUEST_SORTS)[number];
+  order?: 'asc' | 'desc';
+  limit: number;
+  offset: number;
+}
+
+// The order of a request's life, which is also what needs somebody first.
+const LIFE_ORDER: SQL = sql`CASE ${trustPageAccessRequests.status} WHEN 'pending_approval' THEN 0 WHEN 'pending_verification' THEN 1 WHEN 'approved' THEN 2 WHEN 'denied' THEN 3 ELSE 4 END`;
+const OPEN_FIRST: SQL = sql`CASE ${trustPageAccessRequests.status} WHEN 'pending_approval' THEN 0 WHEN 'pending_verification' THEN 1 ELSE 2 END`;
+/** As `toListItem` computes it. */
+const EXPIRES: SQL = sql`CASE ${trustPageAccessRequests.status} WHEN 'approved' THEN ${trustPageAccessRequests.grantExpiresAt} WHEN 'pending_verification' THEN ${trustPageAccessRequests.updatedAt} + make_interval(hours => ${sql.raw(String(TRUST_ACCESS_VERIFY_TTL_HOURS))}) END`;
+
+/** One page of the same inbox and how many requests match: the open ones first, then the newest. Caller's db context. */
+export async function pageAccessRequests(orgId: string, query: AccessRequestPageQuery, now: Date): Promise<{ requests: TrustAccessRequestListItem[]; total: number }> {
+  const wanted = query.search ? `%${escapeLike(query.search)}%` : null;
+  const matching = and(
+    eq(trustPageAccessRequests.orgId, orgId),
+    query.status ? eq(trustPageAccessRequests.status, query.status) : undefined,
+    wanted === null ? undefined : or(
+      ilike(trustPageAccessRequests.requesterName, wanted),
+      ilike(trustPageAccessRequests.requesterEmail, wanted),
+      ilike(trustPageAccessRequests.requesterCompany, wanted),
+      ilike(trustPageAccessRequests.purpose, wanted),
+    ),
+  );
+  const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(trustPageAccessRequests).where(matching);
+  const rows = await db.select().from(trustPageAccessRequests).where(matching)
+    .orderBy(
+      ...chosenOrder({
+        status: LIFE_ORDER,
+        requester: textOrder(trustPageAccessRequests.requesterName),
+        company: textOrder(trustPageAccessRequests.requesterCompany),
+        requested: trustPageAccessRequests.createdAt,
+        expires: EXPIRES,
+      }, query),
+      OPEN_FIRST, desc(trustPageAccessRequests.createdAt), asc(trustPageAccessRequests.id),
+    )
+    .limit(query.limit).offset(query.offset);
+  return { requests: rows.map((r) => toListItem(r, now)), total: Number(counted?.total ?? 0) };
 }
 
 // ---------------------------------------------------------------------------------------------- grant (anonymous)

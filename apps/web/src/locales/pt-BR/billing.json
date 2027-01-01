@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "ID do contrato ausente",
         "notFound": "Contrato não encontrado.",
-        "loadContract": "Falha ao carregar contrato",
-        "unavailable": "Contrato indisponível."
+        "loadContract": "Falha ao carregar contrato"
       },
+      "object": "contrato",
       "backToContracts": "← Contratos",
       "backToContractsText": "Voltar para contratos",
       "newContract": "Novo contrato",
@@ -435,6 +435,7 @@
       "loading": "Carregando…",
       "loadError": "Não foi possível carregar o relatório de divergências de moeda.",
       "loadMore": "Carregar mais",
+      "shownSoFar": "Contratos mostrados até agora: {{shown}}. Há mais.",
       "emptyTitle": "Nenhuma divergência de moeda",
       "emptyBody": "Todos os contratos estão registrados na moeda de faturamento da sua organização.",
       "eligible": "Pronto para reregistrar",
@@ -498,12 +499,13 @@
       "description": "Seu contrato mestre e seus termos padrão. Adicione um a um orçamento e o cliente o assina junto com a proposta; a cópia assinada fica arquivada no contrato que esse orçamento cria.",
       "newTemplate": "Novo modelo de acordo",
       "includeArchived": "Mostrar arquivados",
+      "object": "modelos de acordo",
+      "search": "Pesquisar modelos por nome, descrição ou proprietário",
       "allOrgs": "Todas as orgs",
       "ownerOrg": "Organização",
       "noVersions": "Ainda sem versões",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Arquivar",
-      "loadError": "Falha ao carregar os modelos de acordo",
       "createError": "Falha ao criar o modelo",
       "created": "Modelo criado",
       "archiveError": "Falha ao arquivar o modelo",
@@ -547,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Acordos assinados",
-      "description": "Acordos assinados ainda não vinculados a um contrato. Vincule cada um para que apareça no contrato que ele rege.",
-      "empty": {
-        "title": "Nenhum acordo assinado sem vínculo",
-        "description": "Os acordos assinados aparecem aqui até serem vinculados a um contrato."
-      },
-      "loadError": "Não foi possível carregar os acordos assinados.",
       "columns": {
         "template": "Modelo",
         "signer": "Signatário",
@@ -732,6 +727,8 @@
       "title": "Acordos assinados",
       "description": "Todos os acordos que seus clientes assinaram. Vincule um a um contrato para que apareça no contrato que ele rege.",
       "unlinkedOnly": "Somente sem vínculo",
+      "object": "acordos assinados",
+      "search": "Pesquisar por modelo, organização, orçamento ou contrato",
       "empty": {
         "title": "Nenhum acordo assinado ainda",
         "description": "Um acordo é assinado quando o cliente aceita um orçamento que o contém."
@@ -855,6 +852,8 @@
         "expires": "Expira",
         "status": "Status"
       },
+      "object": "solicitações de acordo",
+      "search": "Pesquisar solicitações por modelo, rótulo ou organização",
       "status": {
         "draft": "Rascunho",
         "sent": "Aguardando assinatura",
@@ -874,7 +873,6 @@
           "description": "As solicitações recusadas, anuladas ou expiradas aparecem aqui."
         }
       },
-      "loadError": "Não foi possível carregar as solicitações de acordo.",
       "recipientsMore": "+{{count}} outros",
       "notSent": "Não enviado",
       "declinedReason": "Recusado: {{reason}}",
@@ -1426,6 +1424,7 @@
         "title": "Linhas não atribuídas"
       },
       "unsavedField": {
+        "line": "Item {{line}}: {{field}}",
         "lines": "Itens"
       },
       "callout": {
@@ -1557,6 +1556,8 @@
       "currencyUnknown": "A moeda de liquidação da sua conta Stripe ainda não foi armazenada em cache, então não foi possível compará-la com este orçamento em {{documentCurrency}}. Atualize os dados da conta Stripe em Configurações → Integrações para habilitar a verificação.",
       "acceptOnBehalf": {
         "button": "Aceitar em nome do cliente",
+        "savingHint": "Salvando alterações… “Aceitar em nome do cliente” será liberado quando tudo estiver salvo.",
+        "unsavedHint": "“{{field}}” tem uma alteração não salva — “Aceitar em nome do cliente” será liberado quando ela for salva.",
         "emptyDraftTitle": "Adicione pelo menos um item antes de aceitar.",
         "emptySentTitle": "Este orçamento não tem itens. Use Revisar orçamento para emitir uma versão com itens.",
         "errorQuoteEmpty": "Este orçamento não tem itens. Feche esta caixa de diálogo e adicione um item, ou use Revisar orçamento se ele já foi enviado.",
@@ -1956,18 +1957,17 @@
       "backLabel": "Cotações",
       "backToQuotes": "Voltar para cotações",
       "draftTitle": "Cotação em rascunho",
+      "unsavedConfirm": "Esta cotação tem uma alteração não salva. Sair desta página e descartá-la?",
       "errors": {
         "loadFailed": "Falha ao carregar cotação",
-        "missingId": "ID da cotação ausente",
-        "notFound": "Cotação não encontrada.",
-        "unavailable": "Cotação indisponível."
+        "missingId": "ID da cotação ausente"
       },
+      "object": "cotação",
       "tabs": {
         "editor": "Editor",
         "preview": "Visualização",
         "detail": "Detalhes"
       },
-      "loading": "Carregando orçamento…",
       "revisionBanner": "Esta é uma revisão de {{number}}. Enviá-la substituirá o original e desativará o link que o cliente já possui.",
       "stale": {
         "done": "A alteração foi feita, mas não foi possível ler esta cotação novamente. O que você vê aqui pode estar desatualizado.",
@@ -2145,6 +2145,7 @@
     },
     "linesScrollAria": "Linhas da fatura — role para os lados para ver mais colunas",
     "unsavedField": {
+      "line": "Item {{line}}: {{field}}",
       "lines": "Itens"
     },
     "lineDetail": {
@@ -2494,12 +2495,12 @@
     "backLabel": "Faturas",
     "backToInvoices": "Voltar para faturas",
     "draftTitle": "Fatura em rascunho",
+    "unsavedConfirm": "Esta fatura tem uma alteração não salva. Sair desta página e descartá-la?",
     "errors": {
       "loadFailed": "Falha ao carregar fatura",
-      "missingId": "ID da fatura ausente",
-      "notFound": "Fatura não encontrada.",
-      "unavailable": "Fatura indisponível."
+      "missingId": "ID da fatura ausente"
     },
+    "object": "fatura",
     "tabs": {
       "editor": "Editor",
       "preview": "Visualização",
@@ -2780,9 +2781,6 @@
     "readOnlyNoPartnerWideNotice": "As configurações de faturamento valem para todas as organizações, então alterá-las exige acesso total às organizações do parceiro. Você tem acesso somente leitura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Voltar para {{label}}"
-    },
     "sortableTh": {
       "ascending": "crescente",
       "descending": "decrescente",

@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import deDevices from '@/locales/de-DE/devices.json';
 import dePolicies from '@/locales/de-DE/policies.json';
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 const DE_CARD = deDevices.deviceEffectiveConfigTab.containment;
 const DE_TAB = dePolicies.configurationPolicies.featureTabs.containmentTab;
@@ -117,7 +118,7 @@ describe('DeviceEffectiveConfigTab containment card (#11101)', () => {
     respondWith(STORED);
     render(<DeviceEffectiveConfigTab deviceId="dev-1" />);
     await screen.findByTestId('effective-config-containment-card');
-    expect(screen.getByTestId('chain-feature-contributed')).toHaveTextContent('Containment');
+    expect(tableScreen.getByTestId('chain-feature-contributed')).toHaveTextContent('Containment');
   });
 
   it('renders translated copy in a non-English locale (no raw keys, no English leftovers)', async () => {

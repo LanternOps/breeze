@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Missing contract id",
         "notFound": "Contract not found.",
-        "loadContract": "Failed to load contract",
-        "unavailable": "Contract unavailable."
+        "loadContract": "Failed to load contract"
       },
+      "object": "contract",
       "backToContracts": "← Contracts",
       "backToContractsText": "Back to contracts",
       "newContract": "New contract",
@@ -435,6 +435,7 @@
       "loading": "Loading…",
       "loadError": "Could not load the currency mismatch report.",
       "loadMore": "Load more",
+      "shownSoFar": "Contracts shown so far: {{shown}}. There are more.",
       "emptyTitle": "No currency mismatches",
       "emptyBody": "Every contract is stamped in its organization's billing currency.",
       "eligible": "Ready to restamp",
@@ -498,12 +499,13 @@
       "description": "Your MSA and standard terms. Add one to a quote and the customer signs it with the proposal; the signed copy is filed against the contract that quote creates.",
       "newTemplate": "New agreement template",
       "includeArchived": "Show archived",
+      "object": "agreement templates",
+      "search": "Search templates by name, description or owner",
       "allOrgs": "All orgs",
       "ownerOrg": "Organization",
       "noVersions": "No versions yet",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archive",
-      "loadError": "Failed to load agreement templates",
       "createError": "Failed to create the template",
       "created": "Template created",
       "archiveError": "Failed to archive the template",
@@ -547,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Signed agreements",
-      "description": "Signed agreements not yet linked to a contract. Link each one so it shows on the contract it governs.",
-      "empty": {
-        "title": "No unlinked signed agreements",
-        "description": "Signed agreements appear here until they're linked to a contract."
-      },
-      "loadError": "Could not load signed agreements.",
       "columns": {
         "template": "Template",
         "signer": "Signer",
@@ -732,6 +727,8 @@
       "title": "Signed agreements",
       "description": "Every agreement your customers have signed. Link one to a contract so it shows on the contract it governs.",
       "unlinkedOnly": "Unlinked only",
+      "object": "signed agreements",
+      "search": "Search by template, organization, quote or contract",
       "empty": {
         "title": "No signed agreements yet",
         "description": "An agreement is signed when a customer accepts a quote that carries one."
@@ -855,6 +852,8 @@
         "expires": "Expires",
         "status": "Status"
       },
+      "object": "agreement requests",
+      "search": "Search requests by template, label or organization",
       "status": {
         "draft": "Draft",
         "sent": "Awaiting signature",
@@ -874,7 +873,6 @@
           "description": "Requests that were declined, voided or ran past their expiry show up here."
         }
       },
-      "loadError": "Couldn’t load agreement requests.",
       "recipientsMore": "+{{count}} more",
       "notSent": "Not sent",
       "declinedReason": "Declined: {{reason}}",
@@ -1426,6 +1424,7 @@
         "title": "Unassigned lines"
       },
       "unsavedField": {
+        "line": "Line {{line}}: {{field}}",
         "lines": "Line items"
       },
       "callout": {
@@ -1557,6 +1556,8 @@
       "currencyUnknown": "Your Stripe account's settlement currency hasn't been cached, so it couldn't be checked against this {{documentCurrency}} quote. Refresh your Stripe account details under Settings → Integrations to enable the mismatch check.",
       "acceptOnBehalf": {
         "button": "Accept on behalf",
+        "savingHint": "Saving changes… Accept on behalf unlocks when everything is saved.",
+        "unsavedHint": "“{{field}}” has an unsaved change — Accept on behalf unlocks once it saves.",
         "emptyDraftTitle": "Add at least one item before accepting.",
         "emptySentTitle": "This quote has no items. Use Revise quote to issue a version with items.",
         "errorQuoteEmpty": "This quote has no items. Close this dialog and add an item, or use Revise quote if it was already sent.",
@@ -1966,18 +1967,17 @@
       "backLabel": "Quotes",
       "backToQuotes": "Back to quotes",
       "draftTitle": "Draft quote",
+      "unsavedConfirm": "This quote has an edit that is not saved. Leave this page and discard it?",
       "errors": {
         "loadFailed": "Failed to load quote",
-        "missingId": "Missing quote id",
-        "notFound": "Quote not found.",
-        "unavailable": "Quote unavailable."
+        "missingId": "Missing quote id"
       },
+      "object": "quote",
       "tabs": {
         "editor": "Editor",
         "preview": "Preview",
         "detail": "Details"
       },
-      "loading": "Loading quote…",
       "revisionBanner": "This is a revision of {{number}}. Sending it will replace the original and disable the link the customer already has.",
       "stale": {
         "done": "Your change went through, but this quote could not be read again. What you see here may be old.",
@@ -2145,6 +2145,7 @@
     },
     "linesScrollAria": "Invoice lines — scroll sideways for more columns",
     "unsavedField": {
+      "line": "Line {{line}}: {{field}}",
       "lines": "Line items"
     },
     "lineDetail": {
@@ -2494,12 +2495,12 @@
     "backLabel": "Invoices",
     "backToInvoices": "Back to invoices",
     "draftTitle": "Draft invoice",
+    "unsavedConfirm": "This invoice has an edit that is not saved. Leave this page and discard it?",
     "errors": {
       "loadFailed": "Failed to load invoice",
-      "missingId": "Missing invoice id",
-      "notFound": "Invoice not found.",
-      "unavailable": "Invoice unavailable."
+      "missingId": "Missing invoice id"
     },
+    "object": "invoice",
     "tabs": {
       "editor": "Editor",
       "preview": "Preview",
@@ -2780,9 +2781,6 @@
     "readOnlyNoPartnerWideNotice": "Billing settings apply to all organizations, so changing them requires full partner org access. You have view-only access."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Back to {{label}}"
-    },
     "sortableTh": {
       "ascending": "Ascending",
       "descending": "Descending",

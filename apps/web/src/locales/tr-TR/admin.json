@@ -219,15 +219,15 @@
       "breezeTested": "Breeze-test edildi",
       "filterUnsupported": "Bu liste yalnızca Breeze tarafından test edilme durumuna göre filtrelenebilir.",
       "dismiss": "Kapat",
-      "loading": "Katalog yükleniyor…",
-      "empty": "Mevcut filtrelerle eşleşen katalog girişi yok.",
+      "object": "katalog girişleri",
+      "empty": "Katalogda henüz giriş yok.",
+      "sortNotHere": "Katalog her zaman önce satıcıya, sonra pakete göre sıralanır.",
       "deleteDialog": {
         "title": "{{name}} katalogdan silinsin mi?",
         "message": "{{name}} ({{packageId}}) bu sunucudaki tüm müşteriler için kaldırılır. Yamaları, bu kaydın verdiği adı ve önem derecesini kaybeder."
       },
       "errors": {
         "load": "Katalog yüklenemedi",
-        "queueTestStatus": "Test sıraya alınamadı ({{status}})",
         "queueTest": "Test sıraya alınamadı",
         "deleteEntry": "Giriş silinemedi"
       },
@@ -236,8 +236,10 @@
         "testQueued": "Test {{name}} için sıraya alındı. Sonuç için oylama…",
         "deleted": "{{name}} katalogdan silindi."
       },
-      "prompt": {
-        "runSmokeTest": "{{name}} için duman testini hangi sürümde çalıştırın?"
+      "testDialog": {
+        "title": "{{name}} için duman testi çalıştırılsın mı?",
+        "message": "Breeze, {{packageId}} paketinin bu sürümünü test makinesine kurar ve sonucu son test sütununda gösterir.",
+        "version": "Test edilecek sürüm"
       },
       "platformAdmin": {
         "title": "Platform yöneticisi erişimi gerekli",
@@ -251,8 +253,7 @@
         "wingetId": "Winget Kimliği",
         "severity": "Önem",
         "status": "Durum",
-        "lastTest": "Son test",
-        "actions": "Eylemler"
+        "lastTest": "Son test"
       },
       "severity": {
         "critical": "kritik",
@@ -273,6 +274,7 @@
         "retest": "Yeniden test edin",
         "runSmokeTest": "Duman testini çalıştırın",
         "edit": "Düzenle",
+        "editRow": "Düzenle: {{name}}",
         "delete": "Sil"
       }
     },
@@ -1484,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Sonuç"
       },
+      "newestFirst": "Önce en yeni",
       "expanded": {
         "fullDetails": "Tüm Ayrıntılar",
         "session": "Oturum",
@@ -1607,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Eski uyarı dönüştürme",
+    "description": "Her iş ortağının önizlemesine bakın ve sonuçları sürüm kontrol listesine kaydedin.",
+    "object": "iş ortakları",
+    "search": "İş ortaklarını ada göre ara",
+    "preview": "Önizleme",
+    "previewRow": "Önizleme: {{name}}",
+    "busy": "Süren isteğin bitmesini bekleyin.",
+    "empty": "Henüz iş ortağı yok.",
+    "unauthorized": "Platform yöneticisi gerekli",
+    "columns": {
+      "partner": "İş ortağı",
+      "pendingRows": "Bekleyen satırlar",
+      "pendingPolicies": "Bekleyen politikalar",
+      "lastResult": "Son sonuç"
+    },
+    "result": "{{converted}} dönüştürüldü · {{unconvertible}} dönüştürülemez",
+    "question": "{{name}} için eski uyarılar dönüştürülsün mü?",
+    "scope": "Satır: {{rows}}, politika: {{policies}}; dönüştürülebilir: {{convertible}}.",
+    "standalone": "Bağımsız",
+    "leftovers": "Dönüştürülemeyen kaynaklar şimdi inceleme veya elle emekliye ayırma için kalır. Gelecekteki bir sürüm kalanları işler.",
+    "convert": "İncelenen kapsamı dönüştür",
+    "converted": "Dönüştürme tamamlandı",
+    "errors": {
+      "preview": "Önizleme başarısız oldu",
+      "convert": "Dönüştürme başarısız oldu",
+      "request": "Dönüştürme isteği başarısız oldu"
+    }
+  },
   "patchAdvisories": {
     "title": "Yama bildirimleri",
     "description": "Birden çok iş ortağının cihazlarında başarısız olan sürümler. Adaylar incelenmek üzere burada görünür.",
     "note": "Adaylar inceleme için hesaplanır ve etkinleştirilene kadar uygulanmaz. Etkin bir bildirim, süresi dolana veya geri çekilene kadar paketi filosunda bulunan her iş ortağına gösterilir.",
-    "loading": "Yama bildirimleri yükleniyor",
+    "object": "bildirimler",
+    "search": "Bildirimleri pakete veya sürüme göre ara",
     "loadFailed": "Yama bildirimleri yüklenemedi.",
-    "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
+    "sortNotHere": "Sayılar yalnızca bu sayfadaki satırlar için hesaplanır, bu yüzden liste bunlara göre sıralanamaz.",
+    "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre daraltılabilir.",
+    "busy": "Süren değişikliğin bitmesini bekleyin.",
     "unauthorized": "Yama bildirimleri yalnızca platform yöneticilerine açıktır.",
     "empty": "Henüz bildirim yok.",
     "columns": {
@@ -1623,8 +1658,7 @@
       "state": "Durum",
       "partners": "İş ortakları",
       "devices": "Cihazlar",
-      "expires": "Bitiş",
-      "actions": "Eylemler"
+      "expires": "Bitiş"
     },
     "severity": {
       "removes_app": "Uygulamayı kaldırır",

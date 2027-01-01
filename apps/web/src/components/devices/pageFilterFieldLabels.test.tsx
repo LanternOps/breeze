@@ -12,6 +12,8 @@ import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
+import { accountingMappingFilterFields } from '../integrations/AccountingMappingList';
+import { pax8CompanyFilterFields } from '../integrations/Pax8CompanyList';
 import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
@@ -21,8 +23,13 @@ import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
 import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
+import { patchAdvisoryFilterFields } from '../admin/patchAdvisoryFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { networkCheckFilterFields } from '../monitors/networkCheckFilter';
+import { peripheralEventFilterFields } from '../peripherals/peripheralEvents';
+import { peripheralPolicyFilterFields } from '../peripherals/peripheralPolicyFilter';
+import { snmpTemplateFilterFields } from '../snmp/SNMPTemplateList';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
 import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
@@ -33,10 +40,14 @@ import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
+import { discoveryJobFilterFields, discoveryProfileFilterFields, networkChangeFilterFields } from '../discovery/discoveryFilterFields';
 import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
 import { printerFilterFields } from '../networkAssets/printerFilters';
 import { invoiceFilterFields } from '../billing/invoiceListFilter';
 import { quoteFilterFields } from '../billing/quotes/quoteColumns';
+import { catalogItemFilterFields } from '../settings/CatalogItemsTab';
+import { deliverableFilterFields } from '../deliverables/DeliverableTable';
+import { trustAccessFilterFields } from '../trustCenter/TrustAccessRequestList';
 import { contractFilterFields } from '../contracts/contractColumns';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
@@ -50,12 +61,15 @@ import { factFamilyLabel } from './facts';
 import { factFilterFields } from './facts/factRequest';
 import { SECURITY_FACT_COLUMNS } from './facts/security';
 import { postureFilterFields } from './fleetPostureList';
+import { apiKeyFilterFields } from '../settings/ApiKeyList';
+import { tenantVariableFilterFields } from '../settings/TenantVariablesPage';
 import { psaConnectionFilterFields } from '../psa/PsaConnectionList';
 import { psaTicketFilterFields } from '../psa/PsaTicketList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
 import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
+import { connectionFilterFields } from './DeviceNetworkConnections';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
 import { PageFilterFieldsContext } from './pageFilterFields';
@@ -81,7 +95,9 @@ const securityFactFilterFields: Factory = (t) =>
  * A new page's factory is added here (the scan below fails until it is).
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
+  accountingMappingFilterFields: { factory: (t) => accountingMappingFilterFields(t, 'QuickBooks'), ns: 'integrations' },
   alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
+  apiKeyFilterFields: { factory: apiKeyFilterFields, ns: 'settings' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
@@ -89,8 +105,17 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
+  patchAdvisoryFilterFields: { factory: patchAdvisoryFilterFields, ns: 'admin' },
+  catalogItemFilterFields: { factory: catalogItemFilterFields, ns: 'settings' },
+  connectionFilterFields: { factory: (t) => connectionFilterFields(t), ns: 'devices' },
+  deliverableFilterFields: { factory: deliverableFilterFields, ns: 'deliverables' },
+  trustAccessFilterFields: { factory: trustAccessFilterFields, ns: 'organizations' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  networkCheckFilterFields: { factory: networkCheckFilterFields as Factory, ns: 'common' },
+  peripheralEventFilterFields: { factory: (t) => peripheralEventFilterFields(t, null), ns: 'peripherals' },
+  peripheralPolicyFilterFields: { factory: peripheralPolicyFilterFields, ns: 'peripherals' },
+  snmpTemplateFilterFields: { factory: snmpTemplateFilterFields, ns: 'common' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
   policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
@@ -111,6 +136,22 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
     }, null),
     ns: 'networkAssets',
   },
+  discoveryProfileFilterFields: {
+    factory: (t) => discoveryProfileFilterFields(t, { profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone' }),
+    ns: 'discovery',
+  },
+  discoveryJobFilterFields: {
+    factory: (t) => discoveryJobFilterFields(t, {
+      profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone', subnets: ['192.0.2.0/24'],
+    }),
+    ns: 'discovery',
+  },
+  networkChangeFilterFields: {
+    factory: (t) => networkChangeFilterFields(t, {
+      profileNames: { p1: 'Weekly scan' }, profileNamesState: 'known', askedProfile: 'gone', baseline: { id: 'b1', subnet: null },
+    }),
+    ns: 'discovery',
+  },
   printerFilterFields: {
     factory: (t) => printerFilterFields(t, {
       organizations: [{ id: 'o1', name: 'Acme' }],
@@ -124,6 +165,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
+  pax8CompanyFilterFields: { factory: pax8CompanyFilterFields, ns: 'integrations' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchJobFilterFields: { factory: patchJobFilterFields, ns: 'patches' },
   patchJobResultFilterFields: { factory: patchJobResultFilterFields, ns: 'patches' },
@@ -134,6 +176,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   psaTicketFilterFields: { factory: psaTicketFilterFields as Factory, ns: 'common' },
   runFilterFields: { factory: runFilterFields, ns: 'settings' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
+  tenantVariableFilterFields: { factory: tenantVariableFilterFields, ns: 'settings' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
   softwareTitleFilterFields: { factory: softwareTitleFilterFields, ns: 'policies' },
 };

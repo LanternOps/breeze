@@ -147,11 +147,7 @@ describe('DeviceLinkedProfilesTab', () => {
       );
     });
 
-    it('closes the dialog on a FAILED dissolve so the error toast is not hidden behind it', async () => {
-      // The Toast island and the Dialog portal are both z-50 and the portal is
-      // appended later, so a modal left open paints over the only failure signal
-      // runAction gives the user. Leaving it open turns a failed destructive
-      // action into a silent no-op.
+    it('keeps the question open on a FAILED dissolve, to be sent again; the error toast stands above it', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(groupPayload)); // initial load
       runActionMock.mockRejectedValueOnce(new Error('boom')); // DELETE fails
 
@@ -161,12 +157,9 @@ describe('DeviceLinkedProfilesTab', () => {
       fireEvent.click(screen.getByTestId('linked-profiles-dissolve'));
       fireEvent.click(await screen.findByTestId('linked-profiles-dissolve-confirm'));
 
-      // Dialog is gone (toast is visible), the failure was handled, and the
-      // group was NOT optimistically removed from the UI.
-      await waitFor(() =>
-        expect(screen.queryByTestId('linked-profiles-dissolve-confirm')).not.toBeInTheDocument(),
-      );
-      expect(handleActionError).toHaveBeenCalled();
+      // The failure was told, and the group was NOT taken out of the page.
+      await waitFor(() => expect(handleActionError).toHaveBeenCalled());
+      expect(screen.getByTestId('linked-profiles-dissolve-confirm')).toBeInTheDocument();
       expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument();
     });
 

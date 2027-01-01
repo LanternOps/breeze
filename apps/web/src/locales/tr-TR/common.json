@@ -151,8 +151,12 @@
     "bulletList": "Madde işaretli liste",
     "orderedList": "Numaralı liste",
     "link": "Bağlantı",
-    "linkPrompt": "Bir URL girin (http:// veya https://)",
+    "linkAdd": "Bağlantı ekle",
+    "linkChange": "Bağlantıyı değiştir",
+    "linkAddress": "Adres",
+    "linkRemove": "Bağlantıyı kaldır",
     "linkInvalid": "Yalnızca http:// ve https:// bağlantılarına izin verilir",
+    "linkTooLong": "Bu adresle metin çok uzun oluyor. Daha kısa bir adres kullanın.",
     "insertTable": "Tablo",
     "addRow": "Satır ekle",
     "deleteRow": "Satırı sil",
@@ -1180,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Şimdi kontrolü çalıştır",
+          "runCheckNowNamed": "Şimdi kontrolü çalıştır: {{name}}",
           "viewDetails": "Ayrıntıları görüntüle",
           "newCheck": "Yeni denetim"
         },
         "assetFilter": "Monitörler seçilen varlığa göre filtreleniyor.",
+        "searchPlaceholder": "Ad, hedef veya varlığa göre arayın",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir türe ve bir duruma göre filtrelenebilir.",
         "empty": {
           "action": "Monitör oluştur.",
           "prefix": "Henüz ağ denetimi yok."
@@ -1196,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
           "triggerCheck": "Denetim tetiklenemedi"
-        },
-        "filters": {
-          "allStatus": "Tüm Durumlar",
-          "allTypes": "Tüm Türler"
         },
         "headers": {
           "interval": "Aralık",
@@ -2326,7 +2329,12 @@
           "templateDeleted": "\"{{name}}\" şablonu silindi"
         },
         "builtIn": "Dahili",
-        "loading": "SNMP şablonları yükleniyor...",
+        "custom": "Özel",
+        "source": "Kaynak",
+        "builtInNote": "Yerleşik şablonlar değiştirilemez ve silinemez. Ne okuduğunu görmek için birini açın.",
+        "object": "SNMP şablonları",
+        "searchPlaceholder": "Ad, satıcı veya cihaz türüne göre arayın",
+        "filterNotHere": "Bu liste aynı anda yalnızca bir kaynağa göre filtrelenebilir.",
         "title": "SNMP Şablonlar",
         "templatesAvailable": "{{count}} şablonları mevcut",
         "addTemplate": "Şablon ekle",
@@ -3174,8 +3182,7 @@
           "upstreamInvalidResponse": "Destek hizmeti beklenmeyen bir yanıt verdi. Lütfen tekrar deneyin.",
           "rateLimited": "Çok fazla istek var. Lütfen birkaç dakika bekleyip tekrar deneyin.",
           "invalidBody": "Lütfen konuyu ve mesajınızı girin.",
-          "sendFailed": "Destek isteği gönderilemedi. Lütfen tekrar deneyin.",
-          "requestFailed": "Destek isteği başarısız oldu"
+          "sendFailed": "Destek isteği gönderilemedi. Lütfen tekrar deneyin."
         },
         "title": "Destek ekibiyle iletişime geçin",
         "sendingAs": "Farklı olarak gönderiliyor",

@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "ID contratto mancante",
         "notFound": "Contratto non trovato.",
-        "loadContract": "Impossibile caricare il contratto",
-        "unavailable": "Contratto non disponibile."
+        "loadContract": "Impossibile caricare il contratto"
       },
+      "object": "contratto",
       "backToContracts": "← Contratti",
       "backToContractsText": "Torna ai contratti",
       "newContract": "Nuovo contratto",
@@ -435,6 +435,7 @@
       "loading": "Caricamento…",
       "loadError": "Impossibile caricare il report delle discrepanze di valuta.",
       "loadMore": "Carica altro",
+      "shownSoFar": "Contratti mostrati finora: {{shown}}. Ce ne sono altri.",
       "emptyTitle": "Nessuna discrepanza di valuta",
       "emptyBody": "Ogni contratto è registrato nella valuta di fatturazione della sua organizzazione.",
       "eligible": "Pronto per la ri-registrazione",
@@ -498,12 +499,13 @@
       "description": "Il tuo contratto quadro e le tue condizioni standard. Aggiungine uno a un preventivo e il cliente lo firma insieme alla proposta; la copia firmata viene archiviata nel contratto che quel preventivo crea.",
       "newTemplate": "Nuovo modello di accordo",
       "includeArchived": "Mostra archiviati",
+      "object": "modelli di accordo",
+      "search": "Cerca modelli per nome, descrizione o proprietario",
       "allOrgs": "Tutte le org",
       "ownerOrg": "Organizzazione",
       "noVersions": "Nessuna versione",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivia",
-      "loadError": "Impossibile caricare i modelli di accordo",
       "createError": "Impossibile creare il modello",
       "created": "Modello creato",
       "archiveError": "Impossibile archiviare il modello",
@@ -547,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Accordi firmati",
-      "description": "Accordi firmati non ancora collegati a un contratto. Collega ciascuno perché compaia sul contratto che regola.",
-      "empty": {
-        "title": "Nessun accordo firmato non collegato",
-        "description": "Gli accordi firmati vengono mostrati qui finché non sono collegati a un contratto."
-      },
-      "loadError": "Impossibile caricare gli accordi firmati.",
       "columns": {
         "template": "Modello",
         "signer": "Firmatario",
@@ -732,6 +727,8 @@
       "title": "Accordi firmati",
       "description": "Tutti gli accordi firmati dai tuoi clienti. Collegane uno a un contratto perché compaia sul contratto che regola.",
       "unlinkedOnly": "Solo non collegati",
+      "object": "accordi firmati",
+      "search": "Cerca per modello, organizzazione, preventivo o contratto",
       "empty": {
         "title": "Nessun accordo firmato per ora",
         "description": "Un accordo è firmato quando un cliente accetta un preventivo che lo contiene."
@@ -855,6 +852,8 @@
         "expires": "Scade",
         "status": "Stato"
       },
+      "object": "richieste di accordo",
+      "search": "Cerca richieste per modello, etichetta o organizzazione",
       "status": {
         "draft": "Bozza",
         "sent": "In attesa di firma",
@@ -874,7 +873,6 @@
           "description": "Le richieste rifiutate, annullate o scadute compaiono qui."
         }
       },
-      "loadError": "Impossibile caricare le richieste di accordo.",
       "recipientsMore": "+{{count}} altri",
       "notSent": "Non inviato",
       "declinedReason": "Rifiutato: {{reason}}",
@@ -1426,6 +1424,7 @@
         "title": "Righe non assegnate"
       },
       "unsavedField": {
+        "line": "Riga {{line}}: {{field}}",
         "lines": "Righe"
       },
       "callout": {
@@ -1557,6 +1556,8 @@
       "currencyUnknown": "La valuta di regolamento del tuo account Stripe non è ancora in cache, quindi non è stato possibile confrontarla con questo preventivo in {{documentCurrency}}. Aggiorna i dettagli dell'account Stripe in Impostazioni → Integrazioni per abilitare il controllo.",
       "acceptOnBehalf": {
         "button": "Accetta per conto del cliente",
+        "savingHint": "Salvataggio delle modifiche… «Accetta per conto del cliente» si sblocca quando tutto è salvato.",
+        "unsavedHint": "«{{field}}» contiene una modifica non salvata — «Accetta per conto del cliente» si sblocca una volta salvata.",
         "emptyDraftTitle": "Aggiungi almeno un elemento prima dell'accettazione.",
         "emptySentTitle": "Questo preventivo non contiene elementi. Usa Rivedi preventivo per emettere una versione con elementi.",
         "errorQuoteEmpty": "Questo preventivo non contiene elementi. Chiudi questa finestra e aggiungi un elemento, oppure usa Rivedi preventivo se è già stato inviato.",
@@ -1966,18 +1967,17 @@
       "backLabel": "Preventivi",
       "backToQuotes": "Torna ai preventivi",
       "draftTitle": "Preventivo in bozza",
+      "unsavedConfirm": "Questo preventivo contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
       "errors": {
         "loadFailed": "Impossibile caricare il preventivo",
-        "missingId": "ID preventivo mancante",
-        "notFound": "Preventivo non trovato.",
-        "unavailable": "Preventivo non disponibile."
+        "missingId": "ID preventivo mancante"
       },
+      "object": "preventivo",
       "tabs": {
         "editor": "Editor",
         "preview": "Anteprima",
         "detail": "Dettaglio"
       },
-      "loading": "Caricamento del preventivo…",
       "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già.",
       "stale": {
         "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati.",
@@ -2145,6 +2145,7 @@
     },
     "linesScrollAria": "Righe della fattura — scorri lateralmente per altre colonne",
     "unsavedField": {
+      "line": "Riga {{line}}: {{field}}",
       "lines": "Righe"
     },
     "lineDetail": {
@@ -2494,12 +2495,12 @@
     "backLabel": "Fatture",
     "backToInvoices": "Torna alle fatture",
     "draftTitle": "Fattura in bozza",
+    "unsavedConfirm": "Questa fattura contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
     "errors": {
       "loadFailed": "Impossibile caricare la fattura",
-      "missingId": "ID fattura mancante",
-      "notFound": "Fattura non trovata.",
-      "unavailable": "Fattura non disponibile."
+      "missingId": "ID fattura mancante"
     },
+    "object": "fattura",
     "tabs": {
       "editor": "Editor",
       "preview": "Anteprima",
@@ -2780,9 +2781,6 @@
     "readOnlyNoPartnerWideNotice": "Le impostazioni di fatturazione si applicano a tutte le organizzazioni, quindi modificarle richiede l'accesso completo alle organizzazioni del partner. Hai accesso in sola lettura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Torna a {{label}}"
-    },
     "sortableTh": {
       "ascending": "Crescente",
       "descending": "Decrescente",

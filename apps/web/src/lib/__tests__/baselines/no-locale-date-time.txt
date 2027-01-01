@@ -1,6 +1,4 @@
 components/automations/AutomationRunHistory.tsx
-components/settings/OrgPortalUsersEditor.tsx
-components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/SoftwareVersionManager.tsx
 lib/dateTimeFormat.ts
 lib/hydration-safe.ts

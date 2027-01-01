@@ -7,6 +7,10 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import NetworkDeviceDetailPage from './NetworkDeviceDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
 
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: null } }),
+  getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }),
+}));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -99,7 +103,7 @@ describe('NetworkDeviceDetailPage accessibility', () => {
 
   it('labels the overview tabpanel by its own tab button, not a duplicate aria-label', async () => {
     await renderLoaded();
-    const panel = screen.getByTestId('network-detail-overview');
+    const panel = screen.getByTestId('network-detail-overview').closest('[role="tabpanel"]')!;
     const labelledBy = panel.getAttribute('aria-labelledby');
     expect(labelledBy).toBeTruthy();
     expect(document.getElementById(labelledBy!)).not.toBeNull();
@@ -110,7 +114,7 @@ describe('NetworkDeviceDetailPage accessibility', () => {
   it('keeps aria-labelledby resolvable for a tab that overflowed into "More"', async () => {
     await renderLoaded();
     openMonitoringTab();
-    const panel = await screen.findByTestId('network-detail-monitoring');
+    const panel = (await screen.findByTestId('network-detail-monitoring')).closest('[role="tabpanel"]')!;
     const labelledBy = panel.getAttribute('aria-labelledby');
     expect(labelledBy).toBeTruthy();
     expect(document.getElementById(labelledBy!)).not.toBeNull();
@@ -125,7 +129,7 @@ describe('NetworkDeviceDetailPage accessibility', () => {
   it('moves focus to the Monitoring panel when View OIDs is used', async () => {
     await renderLoaded();
     await userEvent.click(await screen.findByTestId('network-detail-view-oids'));
-    const panel = await screen.findByTestId('network-detail-monitoring');
+    const panel = (await screen.findByTestId('network-detail-monitoring')).closest('[role="tabpanel"]')!;
     await waitFor(() => expect(document.activeElement).toBe(panel));
   });
 
@@ -154,11 +158,12 @@ describe('NetworkDeviceDetailPage accessibility', () => {
     expect(screen.getByRole('tabpanel', { name: 'Monitoring' })).toBeTruthy();
   });
 
-  it('keeps the live region a single polite announcer', async () => {
+  it('keeps the live region for outcomes a single polite announcer', async () => {
     await renderLoaded();
     const live = screen.getByTestId('network-detail-live');
     expect(live).toHaveAttribute('aria-live', 'polite');
     expect(live).toHaveAttribute('aria-atomic', 'true');
-    expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
+    // The record header has one of its own, which reads out a changed status only.
+    expect(document.querySelectorAll('[aria-live="polite"]:not([data-status-change])')).toHaveLength(1);
   });
 });

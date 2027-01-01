@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import AccountDeletionRequestDetail from './AccountDeletionRequestDetail';
 import AiKillSwitch from './AiKillSwitch';
 import LlmProviderCatalog from './LlmProviderCatalog';
+import MonitorConversionAdmin from './MonitorConversionAdmin';
 import OrgConnectedAppsPage from './OrgConnectedAppsPage';
+import PatchAdvisoriesAdmin from './PatchAdvisoriesAdmin';
 import SystemPage from './system/SystemPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
@@ -18,6 +20,8 @@ const PAGES: Array<[string, ReactElement]> = [
   ['the connected apps', <OrgConnectedAppsPage />],
   ['the system page', <SystemPage />],
   ['the package catalog', <ThirdPartyCatalog />],
+  ['the patch advisories', <PatchAdvisoriesAdmin />],
+  ['the monitor conversion', <MonitorConversionAdmin />],
   ['the trust queue', <TrustQueue />],
   ["the user's phones", <UserDevicesPage userId="u1" />],
 ];

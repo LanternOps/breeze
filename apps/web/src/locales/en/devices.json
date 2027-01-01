@@ -763,7 +763,6 @@
     "impact": "Impact",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "text": "—",
     "bootHistory": "Boot History",
     "timestamp": "Timestamp",
     "totalTime": "Total Time",
@@ -2290,11 +2289,10 @@
     "assignPolicy": "Assign a configuration policy"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "All Protocols",
-    "allStates": "All States",
     "empty": "No active network connections reported.",
-    "emptyFiltered": "No connections match your filters.",
-    "loading": "Loading network connections...",
+    "object": "connections",
+    "oneValue": "This list can only be filtered by one protocol and one state at a time.",
+    "reported": "Reported {{time}}",
     "searchPlaceholder": "Search by process, address, port...",
     "table": {
       "local": "Local",
@@ -3763,6 +3761,7 @@
       "openMonitoringSettings": "Edit monitoring settings",
       "openLinkSettings": "Manage this link"
     },
+    "backToAssets": "Back to Devices & Assets",
     "backToDevices": "Back to devices",
     "confirmUnlink": "Unlink this device?",
     "confirmUnlinkMessage": "The discovery asset and the managed device will be shown as separate items. Auto-linking stays off for this asset until you link it again.",
@@ -3811,14 +3810,13 @@
       "pollingInterval": "Polling interval",
       "snmpTransport": "SNMP"
     },
-    "goBack": "Go back",
     "live": {
       "webUiOpened": "Web UI opened in a new tab",
       "refreshed": "Asset details refreshed"
     },
-    "loading": "Loading network asset...",
     "manuallySet": "Manually set",
     "manuallySetWithDetected": "Manually set · scan detected {{type}}",
+    "object": "network asset",
     "networkDevice": "Network Asset",
     "notConfigured": "Not configured",
     "notLinked": "Not linked to a managed device yet.",

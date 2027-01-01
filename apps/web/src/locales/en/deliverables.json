@@ -10,7 +10,11 @@
     "nextDue": "Next due",
     "lastDelivered": "Last delivered",
     "status": "Status",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "service deliverables",
+    "search": "Search by name or description",
+    "searchWithContract": "Search by name, description or contract",
+    "oneStatus": "This list takes one status at a time."
   },
   "cadence": {
     "monthly": "Monthly",

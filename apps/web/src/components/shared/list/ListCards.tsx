@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { CardActions, CardField, DataCard } from '../ResponsiveTable';
 import { ListSortSelect } from './ListSortSelect';
+import { SelectPageBox } from './SelectBoxes';
 import { TICKED_CARD_CLASS, type ListRowSelection, type ListSort } from './parts';
 import type { ListColumn, RowLayout } from './types';
 import { useRowRefresh } from './useRowRefresh';
@@ -20,6 +21,8 @@ export interface ListCardsProps<Row> {
   renderRowActions?(row: Row, rowIndex: number): ReactNode;
   /** A row's lead, group edge and line after it (#14460), as in the table. */
   rowLayout?(row: Row): RowLayout | undefined;
+  /** The page is being read: the box for the whole page waits. */
+  busy?: boolean;
   testId: string;
 }
 
@@ -81,17 +84,20 @@ const RowCard = memo(function RowCard<Row>({
         <DataCard className={cn(ticked && TICKED_CARD_CLASS, grouped && GROUP_EDGE_CARD)}>
           <div className="flex items-start gap-3">
             {onToggleRow && (
-              <input
-                type="checkbox"
-                className="mt-0.5 h-5 w-5 shrink-0"
-                data-testid={`${testId}-card-select-${id}`}
-                aria-label={t('list.selection.selectRow', { name })}
-                checked={ticked}
-                disabled={reason !== null}
-                title={reason ?? undefined}
-                onChange={() => {}}
-                onClick={(e) => onToggleRow(row, e.shiftKey)}
-              />
+              // A finger needs 40 px: the area goes 10 px past the box on each side, over the padding of the card.
+              <label className="relative mt-0.5 h-5 w-5 shrink-0 before:absolute before:-inset-2.5 before:content-['']">
+                <input
+                  type="checkbox"
+                  className="block h-5 w-5"
+                  data-testid={`${testId}-card-select-${id}`}
+                  aria-label={t('list.selection.selectRow', { name })}
+                  checked={ticked}
+                  disabled={reason !== null}
+                  title={reason ?? undefined}
+                  onChange={() => {}}
+                  onClick={(e) => onToggleRow(row, e.shiftKey)}
+                />
+              </label>
             )}
             <div className="min-w-0 flex-1">
               {title &&
@@ -138,7 +144,7 @@ const RowCard = memo(function RowCard<Row>({
   );
 }) as <Row>(props: RowCardProps<Row>) => JSX.Element;
 
-/** Phone layout of the shared list: one card per row, plus a sort select. */
+/** Phone layout of the shared list: one card per row, under a sort select and the box that ticks the page. */
 export function ListCards<Row>({
   columns,
   rows,
@@ -148,6 +154,7 @@ export function ListCards<Row>({
   selection,
   renderRowActions,
   rowLayout,
+  busy = false,
   testId,
 }: ListCardsProps<Row>) {
   const { t } = useTranslation('common');
@@ -164,6 +171,10 @@ export function ListCards<Row>({
           onSortChange={onSortChange}
           testId={`${testId}-sort`}
         />
+      )}
+      {selection && rows.length > 0 && (
+        // In line with the boxes of the cards.
+        <SelectPageBox selection={selection} disabled={busy} testId={`${testId}-select-page`} className="mb-1 flex min-h-11 gap-3 px-4" />
       )}
       <ul role="list" className="space-y-2">
         {rows.map((row, index) => {

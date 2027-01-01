@@ -517,6 +517,8 @@ describe('OverflowTabs', () => {
     };
     afterEach(() => {
       window.matchMedia = originalMatchMedia;
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
     });
 
     const mixed: OverflowTab[] = [
@@ -538,6 +540,65 @@ describe('OverflowTabs', () => {
       expect(screen.getByTestId('t-b-count')).toHaveTextContent('3');
       fireEvent.click(screen.getByRole('button', { name: /more/i }));
       expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Delta']);
+    });
+
+    /** A strip whose four tabs stand at 0, 108, 198 and 360, and which snaps to the start of a tab. */
+    function strip(width: number) {
+      const starts: Record<string, [number, number]> = { a: [0, 96], b: [108, 186], c: [198, 328], d: [360, 479] };
+      const state = { width, scrollLeft: 0, resize: () => {} };
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(private run: () => void) {}
+        observe(el: Element) { if (el.getAttribute('role') === 'tablist') state.resize = this.run; }
+        disconnect() {}
+      });
+      const isStrip = (el: Element) => el.getAttribute('role') === 'tablist';
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return isStrip(this) ? state.width : 1000; });
+      vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => state.scrollLeft);
+      vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(function (this: Element, to: number) {
+        const snaps = Object.values(starts).map(([start]) => start);
+        if (isStrip(this)) state.scrollLeft = snaps.reduce((best, start) => (Math.abs(start - to) < Math.abs(best - to) ? start : best));
+      });
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const [from, to] = starts[this.getAttribute('data-testid')?.replace('t-', '') ?? ''] ?? [state.scrollLeft, state.scrollLeft + state.width];
+        return { left: 16 + from - state.scrollLeft, right: 16 + to - state.scrollLeft } as DOMRect;
+      });
+      const whole = (id: string) => starts[id]![0] >= state.scrollLeft && starts[id]![1] <= state.scrollLeft + state.width;
+      return { state, whole };
+    }
+    const four: OverflowTab[] = ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id.toUpperCase(), icon: null }));
+
+    it('the open tab stands in the strip as a whole, also after the strip has snapped', () => {
+      stubViewport(true);
+      const { state, whole } = strip(281);
+      const { rerender } = render(<OverflowTabs tabs={four} activeTab="c" onTabChange={() => {}} testIdPrefix="t-" mobileMode="scroll" />);
+      expect(whole('c')).toBe(true);
+      expect(state.scrollLeft).toBe(108);
+      rerender(<OverflowTabs tabs={four} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" mobileMode="scroll" />);
+      expect(state.scrollLeft).toBe(0);
+    });
+
+    it('it is brought back when the strip gets narrower, or the counts of other tabs move it', () => {
+      stubViewport(true);
+      const { state, whole } = strip(358);
+      const props = { activeTab: 'c', onTabChange: () => {}, testIdPrefix: 't-', mobileMode: 'scroll' as const };
+      const { rerender } = render(<OverflowTabs tabs={four} {...props} />);
+      expect(state.scrollLeft).toBe(0);
+      state.width = 281; // the "More" button has come
+      act(() => state.resize());
+      expect(whole('c')).toBe(true);
+      state.scrollLeft = 0;
+      rerender(<OverflowTabs tabs={four.map((tab) => (tab.id === 'a' ? { ...tab, count: 3 } : tab))} {...props} />);
+      expect(whole('c')).toBe(true);
+    });
+
+    it('a strip that a person scrolled by hand stays where it is while nothing changes', () => {
+      stubViewport(true);
+      const { state } = strip(281);
+      const props = { activeTab: 'a', onTabChange: () => {}, testIdPrefix: 't-', mobileMode: 'scroll' as const };
+      const { rerender } = render(<OverflowTabs tabs={four} {...props} />);
+      state.scrollLeft = 198;
+      rerender(<OverflowTabs tabs={four.map((tab) => ({ ...tab }))} {...props} />);
+      expect(state.scrollLeft).toBe(198);
     });
 
     it('at md and up: behaves exactly like the width-collapsing default', () => {

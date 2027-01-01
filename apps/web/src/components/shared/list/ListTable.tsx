@@ -73,6 +73,8 @@ export interface ListTableProps<Row> {
   cards: ReactNode;
   /** A refetch is running. */
   busy?: boolean;
+  /** The next page is on its way: the box for the whole page waits for it. */
+  selectPageDisabled?: boolean;
   tbodyRef?: Ref<HTMLTableSectionElement>;
   onBodyKeyDown?: KeyboardEventHandler<HTMLTableSectionElement>;
   onBodyFocus?: FocusEventHandler<HTMLTableSectionElement>;
@@ -222,6 +224,7 @@ export function ListTable<Row>({
   renderRowActions,
   cards,
   busy = false,
+  selectPageDisabled = false,
   tbodyRef,
   onBodyKeyDown,
   onBodyFocus,
@@ -265,6 +268,7 @@ export function ListTable<Row>({
                 ref={pageBoxRef}
                 type="checkbox"
                 checked={selection.pageState === 'all'}
+                disabled={selectPageDisabled}
                 onChange={() => selection.onTogglePage()}
                 aria-label={t('list.selection.selectPage')}
                 data-testid={`${testId}-select-page`}
