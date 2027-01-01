@@ -566,6 +566,28 @@ describe('in force', () => {
   });
 });
 
+describe('a device that the list takes over is held by another writer', () => {
+  it.each([
+    ['keep removing', (_id: string, confirm?: Body) => keepRemoving(confirm ? { confirm } : {})],
+    ['a removal with keep removing', (id: string, confirm?: Body) => post('/remove', { ...APP, deviceIds: [id], keepRemoving: true, ...(confirm ? { confirm } : {}) })],
+  ] as const)('its wait cannot be started, so nothing is stored and nothing is queued (%s)', async (_way, act) => {
+    const id = await device();
+    await installed(id, APP);
+    await other();
+    const listId = await list();
+    const old = new Date('2026-01-01T00:00:00Z');
+    await getTestDb().insert(softwareComplianceStatus).values({ deviceId: id, policyId: listId, status: 'violation', lastChecked: old, inForceSince: old });
+    const { body } = await act(id);
+    const held = await storesNothing(() => getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM software_compliance_status WHERE device_id = ${id}::uuid FOR UPDATE`);
+      return act(id, { takeover: body.confirmCode });
+    }));
+    expect(held).toMatchObject({ status: 409, body: { code: 'SOFTWARE_POLICY_CHANGED' } });
+    expect((await act(id, { takeover: body.confirmCode })).status).toBe(200);
+    expect((await getTestDb().select().from(softwareComplianceStatus))[0]!.inForceSince!.getTime()).toBeGreaterThan(old.getTime());
+  });
+});
+
 describe('rows stay inside the organization', () => {
   it('a Deny in A, with yes and without, leaves the rows of every other owner as they are', async () => {
     await device();
