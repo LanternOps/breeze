@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Missing contract id",
         "notFound": "Contract not found.",
-        "loadContract": "Failed to load contract",
-        "unavailable": "Contract unavailable."
+        "loadContract": "Failed to load contract"
       },
+      "object": "contract",
       "backToContracts": "← Contracts",
       "backToContractsText": "Back to contracts",
       "newContract": "New contract",

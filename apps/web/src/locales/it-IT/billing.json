@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "ID contratto mancante",
         "notFound": "Contratto non trovato.",
-        "loadContract": "Impossibile caricare il contratto",
-        "unavailable": "Contratto non disponibile."
+        "loadContract": "Impossibile caricare il contratto"
       },
+      "object": "contratto",
       "backToContracts": "← Contratti",
       "backToContractsText": "Torna ai contratti",
       "newContract": "Nuovo contratto",

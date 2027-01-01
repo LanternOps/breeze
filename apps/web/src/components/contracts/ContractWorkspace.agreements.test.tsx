@@ -94,7 +94,9 @@ describe.each(['active', 'draft'])('agreements in the page of a %s contract', (s
     await waitFor(() => chosen('signed'));
 
     fireEvent.click(screen.getByTestId('agreements-status-pending'));
-    fireEvent.click(screen.getByTestId('contract-record-signed-open'));
+    // Beside the one button in front, the others stand in the header's menu.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByTestId('contract-record-signed-open'));
     fireEvent.click(await screen.findByTestId('stub-recorded'));
     await waitFor(() => expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true'));
   });

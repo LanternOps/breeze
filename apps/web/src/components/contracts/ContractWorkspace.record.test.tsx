@@ -141,3 +141,60 @@ it('a contract is read once, with its agreements, and nothing is written', async
   expect(urls.filter((u) => u === '/contracts/c1')).toHaveLength(1);
   expect(urls.filter((u) => u.includes('contractId=c1'))).toHaveLength(1);
 });
+
+describe('a contract that cannot be shown', () => {
+  const answer = (status: number, body: unknown = {}) => {
+    window.history.replaceState(null, '', '/contracts/c1');
+    fetchMock.mockImplementation(async (url: string) => (url === '/contracts/c1' ? json(body, status) : json({ data: [] })));
+  };
+  const toList = () => screen.getByRole('link', { name: 'Back to contracts' });
+
+  it('gone: says so, with the way to the list and no Retry', async () => {
+    answer(404);
+    render(<ContractWorkspace contractId="c1" />);
+    expect(await screen.findByText('This contract was not found')).toBeInTheDocument();
+    expect(toList()).toHaveAttribute('href', '/contracts');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('no access: says so, and not that it failed or is gone', async () => {
+    answer(403);
+    render(<ContractWorkspace contractId="c1" />);
+    expect(await screen.findByTestId('contract-workspace-forbidden')).toBeInTheDocument();
+    expect(toList()).toHaveAttribute('href', '/contracts');
+    expect(screen.queryByText('This contract was not found')).toBeNull();
+  });
+
+  it.each([
+    ['the server fails', 500, {}],
+    ['the answer holds no contract', 200, { data: {} }],
+  ])('not read, because %s: Retry reads it again and shows it', async (_why, status, body) => {
+    answer(status, body);
+    render(<ContractWorkspace contractId="c1" />);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    answer(200, { data: { contract: { id: 'c1', orgId: 'org-9', name: 'Acme Retainer', status: 'active' }, lines: [] } });
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('contract-workspace-title')).toHaveTextContent('Acme Retainer');
+  });
+});
+
+it('a late answer for the contract before it never shows under the next one', async () => {
+  let late!: (r: Response) => void;
+  const named = (id: string, name: string) => json({ data: { contract: { id, orgId: 'org-9', name, status: 'active' }, lines: [] } });
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/contracts/c1') return new Promise<Response>((resolve) => { late = resolve; });
+    return Promise.resolve(url === '/contracts/c2' ? named('c2', 'The second') : json({ data: [] }));
+  });
+  const view = render(<ContractWorkspace contractId="c1" />);
+  await waitFor(() => expect(late).toBeDefined());
+  view.rerender(<ContractWorkspace contractId="c2" />);
+  expect(await screen.findByTestId('contract-workspace-title')).toHaveTextContent('The second');
+  await act(async () => { late(named('c1', 'The first')); });
+  expect(screen.getByTestId('contract-workspace-title')).toHaveTextContent('The second');
+});
+
+it('leads back to the list of contracts', async () => {
+  open('active');
+  await screen.findByTestId('contract-workspace-title');
+  expect(screen.getByRole('link', { name: 'Contracts' })).toHaveAttribute('href', '/contracts');
+});

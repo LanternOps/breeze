@@ -262,7 +262,7 @@ export default function QuoteDetail({ detail, onChanged, actionsInHeader }: Prop
         {/* The Totals card keeps the shadow and the large "due" figure so it reads
             as the anchor; the surrounding meta/from/terms cards are flatter (border
             only) so the rail isn't a stack of equal-weight boxes. */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="rounded-lg border bg-card p-4" data-testid="quote-detail-summary">
             <div className="mb-3 flex items-center justify-between">
               <StatusPill

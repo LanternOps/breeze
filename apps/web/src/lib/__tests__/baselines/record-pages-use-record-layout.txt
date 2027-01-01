@@ -1,7 +1,6 @@
 components/admin/AccountDeletionRequestDetail.tsx
 components/aiAgents/RunDetailPage.tsx
 components/aiOperator/OperatorTaskDetail.tsx
-components/contracts/ContractWorkspace.tsx
 components/devices/NetworkDeviceDetailPage.tsx
 components/flows/FlowRunPage.tsx
 components/scripts/ScriptProposalDetail.tsx

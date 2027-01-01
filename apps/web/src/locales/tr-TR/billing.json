@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Sözleşme kimliği eksik",
         "notFound": "Sözleşme bulunamadı.",
-        "loadContract": "Sözleşme yüklenemedi",
-        "unavailable": "Sözleşme mevcut değil."
+        "loadContract": "Sözleşme yüklenemedi"
       },
+      "object": "sözleşme",
       "backToContracts": "← Sözleşmeler",
       "backToContractsText": "Sözleşmelere geri dön",
       "newContract": "Yeni sözleşme",

@@ -36,7 +36,12 @@ export const RECORD_ROOTS: readonly RecordRoot[] = [
   { object: 'security incident', route: 'incidents/[id]', root: 'components/incidents/IncidentDetailPage.tsx' },
   { object: 'invoice', route: 'billing/invoices/[id]', root: 'components/billing/InvoiceWorkspace.tsx' },
   { object: 'quote', route: 'billing/quotes/[id]', root: 'components/billing/quotes/QuoteWorkspace.tsx' },
-  { object: 'contract', route: 'contracts/[id]', root: 'components/contracts/ContractWorkspace.tsx' },
+  {
+    object: 'contract',
+    route: 'contracts/[id]',
+    root: 'components/contracts/ContractWorkspace.tsx',
+    variant: 'its sections one below the other, or the form that edits them, none behind a tab',
+  },
   {
     object: 'account deletion request',
     route: 'admin/account-deletion-requests/[id]',

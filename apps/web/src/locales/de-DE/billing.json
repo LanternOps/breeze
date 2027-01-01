@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Fehlende Vertrags-ID",
         "notFound": "Vertrag nicht gefunden.",
-        "loadContract": "Der Vertrag konnte nicht geladen werden",
-        "unavailable": "Vertrag nicht verfügbar."
+        "loadContract": "Der Vertrag konnte nicht geladen werden"
       },
+      "object": "Vertrag",
       "backToContracts": "← Verträge",
       "backToContractsText": "Zurück zu den Verträgen",
       "newContract": "Neuer Vertrag",
