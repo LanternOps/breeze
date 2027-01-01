@@ -60,6 +60,8 @@ export interface ListTableProps<Row> {
   rows: readonly Row[];
   getRowId(row: Row): string;
   sort: ListSort | null;
+  /** The sort key whose order is being read; the rows, and `sort`, are still of the one before. */
+  sortPendingKey?: string;
   /** The caller flips the direction. */
   onSort(key: string): void;
   /** null = unknown. */
@@ -106,6 +108,7 @@ export function ListTable<Row>({
   rows,
   getRowId,
   sort,
+  sortPendingKey,
   onSort,
   total,
   offset,
@@ -176,6 +179,7 @@ export function ListTable<Row>({
                 sortKey={col.sortKey}
                 activeSort={sort?.key}
                 direction={sort?.dir ?? 'asc'}
+                busy={sortPendingKey === col.sortKey}
                 onSort={onSort}
                 align={col.align}
                 namespace="common"

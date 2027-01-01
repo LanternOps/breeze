@@ -280,3 +280,96 @@ describe('the name of the row in its menu', () => {
     expect(menu.hasAttribute('title')).toBe(tooltip);
   });
 });
+
+describe('the head says which order the rows on screen are in', () => {
+  const sorted = (key: string, dir: string, count = 3) => fruits(count, `${key}-${dir}`.replace('-', ''));
+  /** A server that answers when the test lets it. */
+  const lateServer = () => {
+    const waiting: { asked: ListQueryState; give(): void; refuse(err: unknown): void }[] = [];
+    const load = (asked: ListQueryState) => new Promise<Page<Fruit>>((resolve, reject) => {
+      const { key, dir } = asked.sort ?? { key: 'own', dir: 'order' };
+      waiting.push({ asked, give: () => resolve({ rows: sorted(key, dir), total: 3 }), refuse: reject });
+    });
+    const answer = async (act_: 'give' | 'refuse' = 'give', err?: unknown) => {
+      await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+      await act(async () => { waiting.splice(0).at(-1)![act_](err); });
+    };
+    return { answer, waiting, source: { kind: 'server' as const, supports: () => ({ ok: true as const }), toServerQuery: (state: ListQueryState) => state, load } };
+  };
+  const head = (id: string) => screen.getByTestId(`fruit-table-sort-${id}`).closest('th')!;
+  const choice = () => screen.getByTestId('fruit-cards-sort') as HTMLSelectElement;
+  const first = () => within(table()).getAllByRole('row')[1]!.textContent;
+
+  it('keeps the order of the rows until those of the new one are there, and says that they are being read', async () => {
+    const server = lateServer();
+    render(<List source={server.source} defaultSort={{ key: 'name', dir: 'asc' }} />);
+    await server.answer();
+    expect(head('name')).toHaveAttribute('aria-sort', 'ascending');
+    expect(head('name')).not.toHaveAttribute('aria-busy');
+
+    await userEvent.click(screen.getByTestId('fruit-table-sort-weight'));
+    expect(first()).toContain('nameasc 1');
+    expect(head('name')).toHaveAttribute('aria-sort', 'ascending');
+    expect(head('weight')).toHaveAttribute('aria-sort', 'none');
+    expect(head('weight')).toHaveAttribute('aria-busy', 'true');
+    expect(choice()).toHaveValue('name:asc');
+    expect(choice()).toHaveAttribute('aria-busy', 'true');
+
+    await server.answer();
+    expect(first()).toContain('weightasc 1');
+    expect(head('weight')).toHaveAttribute('aria-sort', 'ascending');
+    expect(head('weight')).not.toHaveAttribute('aria-busy');
+    expect(head('name')).toHaveAttribute('aria-sort', 'none');
+    expect(choice()).toHaveValue('weight:asc');
+    expect(choice()).not.toHaveAttribute('aria-busy');
+  });
+
+  it('turns the same column round only with its rows, and a second press counts from the first', async () => {
+    const server = lateServer();
+    render(<List source={server.source} defaultSort={{ key: 'name', dir: 'asc' }} />);
+    await server.answer();
+    await userEvent.click(screen.getByTestId('fruit-table-sort-name'));
+    expect(head('name')).toHaveAttribute('aria-sort', 'ascending');
+    expect(head('name')).toHaveAttribute('aria-busy', 'true');
+    await server.answer();
+    expect(head('name')).toHaveAttribute('aria-sort', 'descending');
+
+    await userEvent.click(screen.getByTestId('fruit-table-sort-weight'));
+    await userEvent.click(screen.getByTestId('fruit-table-sort-weight'));
+    await server.answer();
+    expect(first()).toContain('weightdesc 1');
+    expect(head('weight')).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  it('stays as it was when the server refuses the order', async () => {
+    const server = lateServer();
+    render(<List source={server.source} />);
+    await server.answer();
+    expect(head('weight')).toHaveAttribute('aria-sort', 'none');
+    await userEvent.click(screen.getByTestId('fruit-table-sort-weight'));
+    await server.answer('refuse', { kind: 'invalid', message: 'no', refused: 'sort' });
+    await server.answer();
+    expect(first()).toContain('ownorder 1');
+    expect(head('weight')).toHaveAttribute('aria-sort', 'none');
+    expect(head('weight')).not.toHaveAttribute('aria-busy');
+    expect(choice()).toHaveValue('');
+  });
+
+  it('turning the page marks no column', async () => {
+    const server = lateServer();
+    const source = { ...server.source, load: (asked: ListQueryState) => server.source.load(asked).then((page) => ({ ...page, total: 200 })) };
+    render(<List source={source} defaultSort={{ key: 'name', dir: 'asc' }} />);
+    await server.answer();
+    await nextPage();
+    expect(document.querySelectorAll('th[aria-busy], select[aria-busy]')).toHaveLength(0);
+    expect(head('name')).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('changes at once in a list that has all its rows', async () => {
+    render(<List defaultSort={{ key: 'name', dir: 'asc' }} />);
+    await userEvent.click(screen.getByTestId('fruit-table-sort-weight'));
+    expect(head('weight')).toHaveAttribute('aria-sort', 'ascending');
+    expect(names()[0]).toBe('Fruit 60');
+    expect(document.querySelector('th[aria-busy]')).toBeNull();
+  });
+});

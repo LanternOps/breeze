@@ -313,6 +313,7 @@ const NOTHING_LOADED = {
   error: null,
   query: null,
   shownState: null,
+  answered: true,
   current: false,
   matching: null,
   sorted: null,
@@ -750,6 +751,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     // `prefs.setSort` is stable; the shown state's sort and the load flags decide.
   }, [shownSort, data.loading, data.error, data.shownState]);
 
+  // The head names the order of the rows on screen. One that the source does not know leaves the query, and the rows, as they are.
+  const sortOnItsWay = !sortsPageOnly && data.shownState !== null && !data.answered && !sameSort(shownSort ?? null, sort);
+  const headSort = sortOnItsWay ? (shownSort ?? null) : sort;
+  // The pressed column; where the order was taken away, the one that gives it up.
+  const sortPendingKey = sortOnItsWay ? (sort ?? headSort)?.key : undefined;
+
   // A sort the server refuses (from the URL, the saved preferences or a click)
   // falls back to the default order, once per refused sort: the URL loses it,
   // a saved copy is cleared, and the list loads again. A refusal of the query
@@ -1037,7 +1044,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             columns={shown}
             rows={drawnRows}
             getRowId={getRowId}
-            sort={sort}
+            sort={headSort}
+            sortPendingKey={sortPendingKey}
             onSort={setSort}
             total={data.total}
             offset={(hash.page - 1) * pageSize}
@@ -1055,7 +1063,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                 columns={shown}
                 rows={drawnRows}
                 getRowId={getRowId}
-                sort={sort}
+                sort={headSort}
+                sortPending={sortOnItsWay}
                 onSortChange={setCardSort}
                 selection={drawnSelection}
                 renderRowActions={renderRowActions}
