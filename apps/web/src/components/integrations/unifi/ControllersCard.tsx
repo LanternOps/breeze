@@ -85,7 +85,7 @@ export default function ControllersCard({
                 title={col.lastPollError ?? undefined}
                 data-testid="unifi-controller-status"
               >
-                {col.status}
+                {t(/* i18n-dynamic */ `unifiIntegration.collectorStatus.${col.status}`, { defaultValue: col.status })}
                 {col.lastPollAt
                   ? ` · ${formatDateTime(col.lastPollAt)}`
                   : ""}

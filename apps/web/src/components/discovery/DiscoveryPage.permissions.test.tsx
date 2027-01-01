@@ -9,6 +9,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
+import { assetRow, assetSummary } from './discoveryAssetFixtures';
 import { useAuthStore } from '@/stores/auth';
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -38,10 +39,7 @@ const ROWS: Record<string, unknown[]> = {
     scanSchedule: { enabled: true, intervalHours: 24, nextScanAt: null }, alertSettings: {},
     createdAt: '2026-09-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z',
   }],
-  '/discovery/assets': [{
-    id: 'a-1', hostname: 'printer-9', ipAddress: '10.0.0.9', assetType: 'printer', approvalStatus: 'pending', isOnline: true,
-    profileId: 'p-1', profileName: 'HQ sweep', profileSubnets: ['10.0.0.0/24'],
-  }],
+  '/network/assets': [{ ...assetRow(1, { type: 'printer' }), name: 'printer-9' }],
   '/network/changes': [{
     id: 'c-1', orgId: 'org-1', siteId: SITE, baselineId: 'b-1', profileId: 'p-1', eventType: 'new_device', ipAddress: '10.9.0.7',
     macAddress: null, hostname: 'printer-7', acknowledged: false, detectedAt: '2026-09-01T00:00:00.000Z', createdAt: '2026-09-01T00:00:00.000Z', linkedDeviceId: null,
@@ -51,6 +49,7 @@ const ROWS: Record<string, unknown[]> = {
 beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
+    if (String(url).startsWith('/network/assets/summary')) return json({ data: assetSummary() });
     const path = Object.keys(ROWS).find((key) => String(url).split('?')[0] === key);
     const rows = path ? ROWS[path]! : [];
     return json({ data: rows, pagination: { total: rows.length } });
@@ -65,6 +64,9 @@ const open = async (tab: string) => {
   window.history.replaceState(null, '', `/discovery#${tab}`);
   render(<DiscoveryPage />);
   await screen.findByTestId('responsive-table-desktop');
+  // The buttons for several assets come with the first tick.
+  const box = screen.queryByTestId('network-assets-table-select-a1');
+  if (box) fireEvent.click(box);
 };
 
 /** What stands in the row for everyone, and each action with its permission. */
@@ -85,11 +87,10 @@ const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, perm
   {
     tab: 'assets', row: 'printer-9',
     actions: [
-      ['Select all', 'devices:write', () => screen.queryByRole('button', { name: 'Select all visible' })],
-      ['Approve selected', 'devices:write', () => screen.queryByRole('button', { name: /^Approve selected/ })],
-      ['Dismiss selected', 'devices:write', () => screen.queryByRole('button', { name: /^Dismiss selected/ })],
+      ['Select the page', 'devices:write', () => screen.queryByTestId('network-assets-table-select-page')],
+      ['Approve selected', 'devices:write', () => screen.queryByTestId('network-assets-bulk-action-approve')],
+      ['Dismiss selected', 'devices:write', () => screen.queryByTestId('network-assets-bulk-action-dismiss')],
       ['the tick boxes', 'devices:write', () => table().queryAllByRole('checkbox')[0] ?? null],
-      ['the tick boxes of the cards', 'devices:write', () => within(screen.getByTestId('responsive-table-cards')).queryAllByRole('checkbox')[0] ?? null],
     ],
   },
   {

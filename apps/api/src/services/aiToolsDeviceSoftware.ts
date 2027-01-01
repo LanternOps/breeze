@@ -21,7 +21,8 @@
  */
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { softwareInventory } from '../db/schema';
+import { deviceSoftwareInventoryState, softwareInventory } from '../db/schema';
+import { inventoryStateJoin, softwareLastSeen } from './softwareInventoryFreshness';
 import type { AiTool } from './aiTools';
 import { verifyDeviceAccess } from './aiTools';
 import { aiQueueCommand } from './aiDispatch';
@@ -86,9 +87,10 @@ export function registerDeviceSoftwareTools(aiTools: Map<string, AiTool>): void 
             installDate: softwareInventory.installDate,
             isManaged: softwareInventory.isManaged,
             scope: softwareInventory.scope,
-            lastSeen: softwareInventory.lastSeen,
+            lastSeen: softwareLastSeen(),
           })
           .from(softwareInventory)
+          .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
           .where(where)
           .orderBy(asc(softwareInventory.name), asc(softwareInventory.id))
           .limit(limit)

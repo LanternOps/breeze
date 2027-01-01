@@ -326,4 +326,10 @@ describe('the captured requester stays server-side (#5137)', () => {
     expect(out).not.toHaveProperty('authorizationSubject');
     expect(out).toMatchObject({ id: 'cmd-1', createdBy: 'u1' });
   });
+
+  it('nor queueSeq, which counts the commands of every tenant (#16022)', () => {
+    const out = sanitizeCommandForHistory({ id: 'cmd-1', type: 'refresh_inventory', payload: null, result: null, queueSeq: 42 });
+    expect(out).not.toHaveProperty('queueSeq');
+    expect(out).toMatchObject({ id: 'cmd-1' });
+  });
 });

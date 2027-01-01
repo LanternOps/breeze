@@ -186,6 +186,7 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   device_oem_update_status: handled('install_state', 'the new install inherits no vendor tool, owed reboot or armed not-returned monitor'),
   device_ownership_epoch_closures: history('PAM ownership lineage, immutable'),
   device_ownership_epochs: history('PAM ownership lineage, immutable'),
+  device_patch_compliance: handled('install_state', 'judged from the old install\'s patches and scans; reset until the new install is judged'),
   device_patches: handled('install_state', 'patch inventory of the old OS is cleared'),
   device_pool_assignment_events: history('holding-area ledger, append-only'),
   device_reattach_intents: handled('rebind_confirm', 'the confirm settles the intent naming the target; no other intent can be open on a device (§4.3, wave 1b)'),

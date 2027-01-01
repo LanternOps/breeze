@@ -14,6 +14,7 @@ import HashLink from '../shared/HashLink';
 import { EmptyState, NoMatchState } from '../shared/states';
 import { encodePatchListHash } from './patchesHash';
 import type { RingAppRule } from './RingAppRulesSection';
+import RingWithoutPolicyNote from './RingWithoutPolicyNote';
 
 export type UpdateRingStatus = 'active' | 'disabled';
 
@@ -73,6 +74,8 @@ export type UpdateRingItem = {
   /** Put the previous version back when an update removes the app (#14129). Absent: on. */
   restorePreviousOnMissing?: boolean;
   deviceCount?: number;
+  /** Whether a configuration policy uses the ring. Absent: not known to this viewer. */
+  usedByPolicy?: boolean;
   /** Patches the ring holds with no end date (#13079). Absent: not read, or the read failed. */
   heldIndefinitely?: RingHeldCount;
   updatedAt?: string;
@@ -284,6 +287,7 @@ export default function UpdateRingList({
                         </div>
                       )}
                     </button>
+                    {ring.usedByPolicy === false && <RingWithoutPolicyNote className="mt-1" />}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {ring.deferralDays === 0

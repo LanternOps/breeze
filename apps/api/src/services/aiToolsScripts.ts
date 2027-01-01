@@ -1974,7 +1974,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'registry_operations',
-      description: 'Read or modify Windows registry keys and values on a device. Actions: read_key, get_value, set_value, create_key, delete_key.',
+      description: 'Read or modify Windows registry keys and values on a device. Actions: read_key, get_value, set_value, create_key, delete_key. read_key also returns lastModified: when the key itself was last written (UTC). Windows keeps no time per value and not who wrote it; older agents leave it out.',
       input_schema: {
         type: 'object' as const,
         properties: {

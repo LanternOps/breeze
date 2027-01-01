@@ -833,3 +833,84 @@ describe('site declarations (site location W1)', () => {
     expect(cards[0]!.group).toMatchObject({ basis: 'declared_site_network', members: [] });
   });
 });
+
+describe('devices only the neighbour caches know (#7842)', () => {
+  const NOW = new Date('2026-10-02T12:00:00.000Z');
+  const context = (endpointId: string) => topologyOsContextKey(endpointId, 'default');
+  type Cache = Partial<NeighborObserverBaseline> & { only?: Partial<NeighborRowInput>[]; truncated?: boolean };
+  const row = (n: number, index: number, entry: Partial<NeighborRowInput>): NeighborRowInput => ({ rowKey: `n:${n}:${index}`, address: '10.1.2.50', family: 'ipv4', zone: null,
+    interfaceKey: `if:${n}`, mac: '00:11:22:33:44:55', state: 'reachable', isRouter: null, ...entry });
+  const cache = (n: number, { only = [], truncated = false, ...overrides }: Cache = {}): NeighborObserverBaseline => ({
+    sourceId: id('5a', n), observerNodeId: E(n), observerLabel: `obs-${n}`, producerId: E(n), contextKey: 'default', addressFamily: 'any',
+    outcome: 'complete', omittedRowCount: 0, rowsTruncated: false, confirmedAt: `2026-10-02T11:5${n}:00.000Z`, expiresAt: '2026-10-02T12:10:00.000Z',
+    rows: [], cacheOnly: { rows: only.map((entry, index) => row(n, index, entry)), truncated },
+    interfaces: { expiresAt: '2026-10-02T12:10:00.000Z', rows: [{ interfaceKey: `if:${n}`, name: 'eth0', kind: 'ethernet', adminState: 'up', operState: 'up',
+      currentMac: `02:00:00:00:00:0${n}`, addresses: [{ address: `10.1.2.${200 + n}`, prefixLength: 24, family: 'ipv4', zone: null, state: 'preferred' }] }] },
+    interfaceIds: { [`if:${n}`]: I(n) }, ...overrides });
+  function site(observers: Observer[], caches: NeighborObserverBaseline[], extra: Partial<PresentationGroupInput> = {}): PresentationGroupInput {
+    const base = lan(observers, extra);
+    return { ...base, memberships: base.memberships.map((m) => ({ ...m, context: context(m.endpointId) })), routes: base.routes.map((r) => ({ ...r, context: context(r.endpointId) })),
+      inventoryPairs: extra.inventoryPairs ?? [], neighbors: { baselines: caches, limited: false } };
+  }
+  const two: Observer[] = [{ n: 1, prefix: '10.1.2.0/24', gateway: '10.1.2.1' }, { n: 2, prefix: '10.1.2.0/24', gateway: '10.1.2.1' }];
+  const card = (input: PresentationGroupInput) => networks(build(input, { now: NOW }).nodes)[0]!;
+
+  it('lists one row per MAC with its latest observer, and changes no node, member, count or edge', () => {
+    const input = site(two, [cache(1, { only: [{}, { address: '10.1.2.51' }] }), cache(2, { only: [{ state: 'stale' }, { address: '10.1.2.60', mac: '00:11:22:33:44:66' }] })]);
+    const built = build(input, { now: NOW });
+    const found = networks(built.nodes)[0]!;
+    expect(found.group!.cacheOnly).toEqual({ deviceCount: 2, coverage: 'complete', rows: [
+      { mac: '00:11:22:33:44:55', addresses: ['10.1.2.50', '10.1.2.51'], addressCount: 2, observerCount: 2, observerNodeId: E(2), observerLabel: 'obs-2', interfaceName: 'eth0',
+        state: 'stale', confirmedAt: '2026-10-02T11:52:00.000Z', expiresAt: '2026-10-02T12:10:00.000Z' },
+      { mac: '00:11:22:33:44:66', addresses: ['10.1.2.60'], addressCount: 1, observerCount: 1, observerNodeId: E(2), observerLabel: 'obs-2', interfaceName: 'eth0',
+        state: 'reachable', confirmedAt: '2026-10-02T11:52:00.000Z', expiresAt: '2026-10-02T12:10:00.000Z' }] });
+    for (const node of built.nodes) expect(presentationNodeSchema.safeParse(node).success).toBe(true);
+    const without = build(site(two, [cache(1), cache(2)]), { now: NOW });
+    const { cacheOnly: _rows, ...group } = found.group!;
+    expect({ ...found, group }).toEqual(networks(without.nodes)[0]);
+    expect(built.nodes).toHaveLength(without.nodes.length);
+    expect(built.edges).toEqual(without.edges);
+    expect(presentationGroupMembers(input, refOf(found.frontierToken), NOW)).toEqual(presentationGroupMembers(site(two, []), refOf(found.frontierToken), NOW));
+  });
+
+  it('leaves out next hops, the gateway MAC behind another address and the observers\' own interfaces', () => {
+    const gatewayMac = '00:00:5e:00:01:01';
+    const found = card(site(two, [cache(1, { rows: [row(1, 9, { address: '10.1.2.1', mac: gatewayMac })],
+      only: [{ address: '10.1.2.1', mac: gatewayMac }, { address: '10.1.2.2', mac: gatewayMac }, { address: '10.1.2.202' }, { address: '10.1.2.70', mac: '02:00:00:00:00:02' }] }), cache(2)]));
+    expect(found.group!.cacheOnly).toBeUndefined();
+  });
+
+  it('applies the row qualification and freshness rules', () => {
+    const bad = [{ state: 'incomplete' }, { mac: null }, { mac: 'ff:ff:ff:ff:ff:ff' }, { address: '10.1.2.255' }, { address: '10.9.9.9' }, { interfaceKey: 'if:other' }];
+    expect(card(site(two, [cache(1, { only: bad })])).group!.cacheOnly).toBeUndefined();
+    expect(card(site(two, [cache(1, { only: [{}], expiresAt: '2026-10-02T11:59:00.000Z' })])).group!.cacheOnly).toBeUndefined();
+    expect(card(site(two, [cache(1, { only: [{}], contextKey: 'netns-b' })])).group!.cacheOnly).toBeUndefined();
+  });
+
+  it('puts a row on the card of its own observer when a range is split', () => {
+    const split: Observer[] = [{ n: 1, prefix: '10.1.2.0/24', gateway: '10.1.2.1' }, { n: 2, prefix: '10.1.2.0/24', gateway: '10.1.2.254' }];
+    const cards = networks(build(site(split, [cache(1), cache(2, { only: [{}] })]), { now: NOW }).nodes);
+    expect(cards).toHaveLength(2);
+    for (const entry of cards) expect(entry.group!.cacheOnly?.deviceCount).toBe(entry.group!.gatewayAddresses[0] === '10.1.2.254' ? 1 : undefined);
+  });
+
+  it('marks only its own list limited when that list is cut, so placements still work', () => {
+    const phone = { unplaced: [{ endpointId: E(40), addresses: ['10.1.2.80'] }], inventoryPairs: [{ endpointId: E(40), ip: '10.1.2.80', mac: '00:11:22:33:44:88' }] };
+    const found = card(site(two, [cache(1, { rows: [row(1, 9, { address: '10.1.2.80', mac: '00:11:22:33:44:88' })], only: [{}], truncated: true }), cache(2)], phone));
+    expect(found.group!.cacheOnly).toMatchObject({ deviceCount: 1, coverage: 'limited' });
+    expect(found.group!.neighborCoverage).toBe('complete');
+    expect(found.group!.members.find((m) => m.nodeId === E(40))!.placement).toBe('neighbor_seen');
+    expect(card(site(two, [cache(1, { only: [{}], omittedRowCount: 3 })])).group!.cacheOnly!.coverage).toBe('limited');
+  });
+
+  it('lists 50 rows of a card and 500 of a response while the counts stay exact', () => {
+    const macs = (n: number, count: number) => range(count).map((i) => ({ address: `10.${n}.${i >> 8}.${(i & 255) || 1}`, mac: `00:11:${n.toString(16).padStart(2, '0')}:00:${(i >> 8).toString(16).padStart(2, '0')}:${(i & 255).toString(16).padStart(2, '0')}` }));
+    const observers = range(12).map((n) => ({ n, prefix: `10.${n}.0.0/16` }));
+    const caches = observers.map(({ n }) => { const base = cache(n, { only: macs(n, 60), confirmedAt: '2026-10-02T11:55:00.000Z' });
+      base.interfaces!.rows[0]!.addresses = [{ address: `10.${n}.200.1`, prefixLength: 16, family: 'ipv4', zone: null, state: 'preferred' }]; return base; });
+    const cards = networks(build(site(observers, caches), { now: NOW }).nodes);
+    expect(cards).toHaveLength(12);
+    expect(cards.map((entry) => entry.group!.cacheOnly!.deviceCount)).toEqual(range(12).map(() => 60));
+    expect(cards.map((entry) => entry.group!.cacheOnly!.rows.length)).toEqual([...range(10).map(() => 50), 0, 0]);
+  });
+});

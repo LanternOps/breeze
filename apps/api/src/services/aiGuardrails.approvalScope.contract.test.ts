@@ -1604,7 +1604,7 @@ const W11_EXPECTED: Record<string, Record<string, W02Class>> = {
   manage_security_recommendations: { list: 't1', complete: 't2', dismiss: 't2' },
   // create has no delete or cancel (QW6); decide_item only records, completion (human-only) revokes.
   manage_access_reviews: { list: 't1', get: 't1', create: 'supervised', decide_item: 't2' },
-  // create arms the daily collect_audit_policy sweep (QW3); request_apply writes one pending row a second person approves.
+  // create arms the daily collect_audit_policy sweep (QW3); request_apply writes one pending row a person approves.
   manage_audit_baselines: { list: 't1', compliance: 't1', device_results: 't1', create: 'supervised', request_apply: 't2' },
   manage_compliance_policies: { deactivate: 'supervised' },
   manage_security_policies: { list: 't1', create: 'supervised', update: 'supervised' },

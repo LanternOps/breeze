@@ -62,6 +62,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Set by "Add checklist" on a ticket without one (#14412).
+  const [started, setStarted] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newDetail, setNewDetail] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -124,6 +126,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
 
   // Reset add/edit form state when switching tickets, same as TicketPartsCard.
   useEffect(() => {
+    setStarted(false);
     setNewLabel('');
     setNewDetail('');
     setPendingDelete(null);
@@ -366,15 +369,27 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     }
   };
 
-  // A ticket with no checklist gains no clutter — unless a template exists, in
-  // which case the card is the only reachable way to get one. A ticket whose
-  // checklist FAILED to load is neither, and must not disappear silently.
+  // A ticket with no checklist gains no card — unless a template exists, in
+  // which case the card offers it. Without one, a single quiet "Add checklist"
+  // opens the card (#14412). A ticket whose checklist FAILED to load is
+  // neither, and must not disappear silently.
   if (orgScope) return null;
   const hasTemplates = Array.isArray(templates) && templates.length > 0;
   // `templatesFailed` keeps the card mounted: "we could not find out" must not
   // render identically to "there are none".
-  if (!loading && !loadFailed && total === 0 && (readOnly || (mode === 'full' && !hasTemplates && !templatesFailed))) {
-    return null;
+  if (!loading && !loadFailed && total === 0 && (readOnly || (mode === 'full' && !hasTemplates && !templatesFailed && !started))) {
+    // Until the templates are known, nothing: the card may be about to show.
+    if (readOnly || templates === null) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => setStarted(true)}
+        className="mt-3 text-xs text-muted-foreground underline hover:text-foreground"
+        data-testid="ticket-checklist-start"
+      >
+        {t('card.start')}
+      </button>
+    );
   }
 
   const compact = compactMode;
@@ -414,7 +429,17 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       )}
 
       {total === 0 ? (
-        <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-checklist-empty">{t('card.empty')}</p>
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-checklist-empty">
+          {t('card.empty')}
+          {!compact && templates !== null && !hasTemplates && (
+            <>
+              {' '}
+              <a href="/settings/ticketing#templates" className="underline hover:text-foreground" data-testid="ticket-checklist-templates-link">
+                {t('card.createTemplate')}
+              </a>
+            </>
+          )}
+        </p>
       ) : (
         <ul className="mt-2 space-y-1.5">
           {items.map((item, index) => {
@@ -567,6 +592,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             placeholder={t('card.addPlaceholder')}
             aria-label={t('card.addPlaceholder')}
             className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs"
+            autoFocus={started && total === 0}
             data-testid="ticket-checklist-add-input"
           />
           <button
