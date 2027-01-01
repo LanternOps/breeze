@@ -69,14 +69,15 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 import { runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { writeRouteAudit } from '../services/auditEvents';
 import { auditLogRoutes } from './auditLogs';
 
 const app = new Hono().route('/audit-logs', auditLogRoutes);
 
-function row(id: string, orgId: string | null, action = 'user.login') {
+function row(id: string, orgId: string | null, action = 'user.login', partnerId: string | null = orgId ? null : PARTNER) {
   return {
     log: {
-      id, orgId, partnerId: orgId ? null : PARTNER, timestamp: new Date('2026-12-27T10:00:00Z'), actorType: 'user', actorId: 'actor',
+      id, orgId, partnerId, timestamp: new Date('2026-12-27T10:00:00Z'), actorType: 'user', actorId: 'actor',
       actorEmail: 'tech@example.test', action, resourceType: 'user', resourceId: null, resourceName: null, details: {},
       ipAddress: null, userAgent: null, result: 'success', errorMessage: null, initiatedBy: null,
     },
@@ -89,14 +90,18 @@ const post = (body: Record<string, unknown>) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.rows = [row('of-org', ORG), row('of-partner', null)];
+  state.rows = [row('of-org', ORG), row('of-partner', null), row('of-platform', null, 'user.login', null)];
   state.organizations = [{ id: ORG, name: 'Acme Dental' }];
   state.nameWheres = [];
 });
 
 describe('an entry says whose it is', () => {
-  const whose = (entries: Array<Record<string, unknown>>) => entries.map((entry) => [entry.id, entry.orgId]);
-  const expected = [['of-org', ORG], ['of-partner', null]];
+  // `scope` tells the two without an organization apart. It is absent beside an organization, and no id of a partner is given.
+  const whose = (entries: Array<Record<string, unknown>>) => entries.map((entry) => {
+    expect(JSON.stringify(entry)).not.toContain(PARTNER);
+    return [entry.id, entry.orgId, 'scope' in entry ? entry.scope : 'absent'];
+  });
+  const expected = [['of-org', ORG, 'absent'], ['of-partner', null, 'partner'], ['of-platform', null, 'platform']];
 
   it.each([
     ['the list', '/audit-logs', 'entries'],
@@ -112,14 +117,15 @@ describe('an entry says whose it is', () => {
   });
 
   it('the report of compliance', async () => {
-    state.rows = [row('of-org', ORG, 'data.access'), row('of-partner', null, 'data.access')];
+    state.rows = [row('of-org', ORG, 'data.access'), row('of-partner', null, 'data.access'), row('of-platform', null, 'data.access', null)];
     const body = await (await app.request('/audit-logs/reports/compliance')).json() as { recentEvents: Array<Record<string, unknown>> };
     expect(whose(body.recentEvents)).toEqual(expected);
   });
 
-  it.each([['of-org', ORG], ['of-partner', null]])('one entry: %s', async (id, orgId) => {
-    state.rows = [row(id, orgId)];
-    expect(await (await app.request(`/audit-logs/logs/${id}`)).json()).toMatchObject({ id, orgId });
+  it.each([0, 1, 2])('one entry: %i', async (index) => {
+    state.rows = [state.rows[index]!];
+    const { id } = state.rows[0]!.log;
+    expect(whose([await (await app.request(`/audit-logs/logs/${id}`)).json() as Record<string, unknown>])).toEqual([expected[index]]);
   });
 
   it('the JSON export, with no read of names', async () => {
@@ -141,10 +147,10 @@ describe('the exported file names the organization', () => {
     ['GET', () => app.request('/audit-logs/export')],
     ['POST', () => post({ format: 'csv' })],
   ])('%s: id and name after the columns there were', async (_name, request) => {
-    state.rows = [row('of-org', ORG), row('of-partner', null), row('of-deleted', GONE)];
+    state.rows = [row('of-org', ORG), row('of-partner', null), row('of-platform', null, 'user.login', null), row('of-deleted', GONE)];
     const csv = await (await request()).text();
     expect(header(csv)).toEqual(COLUMNS);
-    expect(lastCells(csv)).toEqual([`"${ORG}","Acme Dental"`, '"",""', `"${GONE}",""`]);
+    expect(lastCells(csv)).toEqual([`"${ORG}","Acme Dental"`, '"",""', '"",""', `"${GONE}",""`]);
   });
 
   it('reads the names of all lines in one query, each organization once, in the context of the caller', async () => {
@@ -179,8 +185,47 @@ describe('the exported file names the organization', () => {
     expect(state.nameWheres).toHaveLength(reads * 2); // none for a column nobody gets
   });
 
+  it('keeps a name with a comma, a quote and a line break in one cell', async () => {
+    state.organizations = [{ id: ORG, name: 'Acme, "North"\nDental' }];
+    state.rows = [row('of-org', ORG), row('of-partner', null)];
+    const lines = (await (await app.request('/audit-logs/export?columns=id,orgId,orgName')).text());
+    expect(lines).toBe(`"id","orgId","orgName"\n"of-org","${ORG}","Acme, ""North""\nDental"\n"of-partner","",""`);
+  });
+
+  it('JSON with chosen columns gives null for no organization, as a whole entry does, and the other columns as text', async () => {
+    const { data } = await (await post({ format: 'json', columns: ['id', 'resourceId', 'orgId', 'orgName'] })).json() as { data: unknown[] };
+    expect(data).toEqual([
+      { id: 'of-org', resourceId: '', orgId: ORG, orgName: 'Acme Dental' },
+      { id: 'of-partner', resourceId: '', orgId: null, orgName: '' },
+      { id: 'of-platform', resourceId: '', orgId: null, orgName: '' },
+    ]);
+  });
+
   it('writes a name that a spreadsheet would run as text', async () => {
     state.organizations = [{ id: ORG, name: '=1+1' }];
     expect(lastCells(await (await app.request('/audit-logs/export')).text())[0]).toBe(`"${ORG}","'=1+1"`);
+  });
+});
+
+describe('the audit entry of an export names the columns that were sent', () => {
+  const recorded = () => (vi.mocked(writeRouteAudit).mock.calls[0]![1].details as { columns: string[] }).columns;
+
+  it('without the name of the organization for whole JSON entries, which have its id alone', async () => {
+    await post({ format: 'json' });
+    expect(recorded()).toContain('orgId');
+    expect(recorded()).not.toContain('orgName');
+  });
+
+  it('without the details that were left out', async () => {
+    await post({ format: 'json', includeDetails: false });
+    expect(recorded()).not.toContain('details');
+  });
+
+  it.each([
+    ['CSV', { format: 'csv' }],
+    ['JSON with that column chosen', { format: 'json', columns: ['id', 'orgName'] }],
+  ])('with it for %s', async (_name, body) => {
+    await post(body);
+    expect(recorded().at(-1)).toBe('orgName');
   });
 });

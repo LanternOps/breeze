@@ -25,7 +25,7 @@ import { Hono } from 'hono';
 import { describe, it, expect } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { auditLogs, organizations, partnerUsers } from '../../db/schema';
+import { auditLogs, organizations, partnerUsers, users } from '../../db/schema';
 import { aiRoutes } from '../../routes/ai';
 import { auditLogRoutes } from '../../routes/auditLogs';
 import { createAccessToken } from '../../services/jwt';
@@ -49,7 +49,7 @@ import { getTestDb } from './setup';
 
 const app = new Hono().route('/audit-logs', auditLogRoutes).route('/ai', aiRoutes);
 
-type Scope = 'partner' | 'organization';
+type Scope = 'partner' | 'organization' | 'system';
 
 async function mintClient(scope: Scope, partnerId: string, orgId: string, orgAccess: 'all' | 'selected' = 'all') {
   const user = await createUser({
@@ -57,6 +57,7 @@ async function mintClient(scope: Scope, partnerId: string, orgId: string, orgAcc
     orgId: scope === 'organization' ? orgId : null,
     email: `audit-7696-${randomUUID()}@example.com`,
   });
+  if (scope === 'system') await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, user.id));
   const role = await createRole({
     scope,
     partnerId: scope === 'partner' ? partnerId : undefined,
@@ -67,13 +68,13 @@ async function mintClient(scope: Scope, partnerId: string, orgId: string, orgAcc
     await assignUserToPartner(user.id, partnerId, role.id, orgAccess);
     if (orgAccess === 'selected') await getTestDb().update(partnerUsers).set({ orgIds: [orgId] }).where(eq(partnerUsers.userId, user.id));
   }
-  else await assignUserToOrganization(user.id, orgId, role.id);
+  if (scope === 'organization') await assignUserToOrganization(user.id, orgId, role.id);
   const token = await createAccessToken({
     sub: user.id,
     email: user.email,
     roleId: role.id,
     orgId: scope === 'organization' ? orgId : null,
-    partnerId,
+    partnerId: scope === 'system' ? null : partnerId,
     scope,
     mfa: true,
     aep: 1,
@@ -328,6 +329,23 @@ describe('Audit Trail routes — partner-scoped rows (#7696)', () => {
     expect(await lastCells(partner)).toEqual(['"",""', ofOrg].sort());
     // A person of one organization reads the name of their own.
     expect(await lastCells(await mintClient('organization', f.partnerA.id, f.orgA1.id))).toEqual([ofOrg]);
+  });
+
+  it('tells an entry of the platform from one of a partner, without an id of the partner', async () => {
+    const f = await fixture();
+    const scopes = new Map<string, unknown>([[f.ids.partnerA, 'partner'], [f.ids.platform, 'platform'], [f.ids.orgA1, undefined]]);
+    const check = (rows: Array<Record<string, unknown>>, ids: string[], label: string) => {
+      const found = rows.filter((r) => ids.includes(String(r.id)));
+      expect(found.map((r) => [r.id, r.scope]).sort(), label).toEqual(ids.map((id) => [id, scopes.get(id)]).sort());
+      expect(JSON.stringify(found), label).not.toContain(f.partnerA.id);
+    };
+    const admin = await mintClient('system', f.partnerA.id, f.orgA1.id);
+    const list = await admin.get(`/audit-logs?limit=100&action=${encodeURIComponent(f.marker)}`);
+    expect(list.status).toBe(200);
+    check((await list.json()).entries, [f.ids.partnerA, f.ids.platform, f.ids.orgA1], 'administrator of the installation');
+    // The fast path of the dashboard reads its rows with a statement of its own.
+    const partner = await mintClient('partner', f.partnerA.id, f.orgA1.id);
+    check((await (await partner.get('/audit-logs/logs?limit=100&skipCount=true')).json()).data, [f.ids.partnerA, f.ids.orgA1], 'fast path');
   });
 
   it('the file has the id but no name of an organization that is never shown to people', async () => {

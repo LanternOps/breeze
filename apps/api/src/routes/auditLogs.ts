@@ -273,6 +273,14 @@ function isUpdateAction(action: string): boolean {
   return action === 'update' || action.endsWith('.update');
 }
 
+/**
+ * Whose an entry is. Without an organization it belongs to the whole partner, or
+ * to the platform itself when it has no partner either; `scope` tells the two apart.
+ */
+function ownerOf({ orgId, partnerId }: DbRow['log']): { orgId: string } | { orgId: null; scope: 'partner' | 'platform' } {
+  return orgId ? { orgId } : { orgId: null, scope: partnerId ? 'partner' : 'platform' };
+}
+
 function flattenEntry(row: DbRow) {
   const log = row.log;
   const rawDetails = log.details as Record<string, unknown> | null;
@@ -280,7 +288,7 @@ function flattenEntry(row: DbRow) {
   const details = redactedDetails(log);
   return {
     id: log.id,
-    orgId: log.orgId ?? null,
+    ...ownerOf(log),
     timestamp: log.timestamp.toISOString(),
     action: log.action,
     resource: log.resourceName ?? log.resourceType,
@@ -312,8 +320,7 @@ function toFullEntry(row: DbRow, includeDetails = true) {
   const actorName = resolveActorName(row, details);
   const entry: Record<string, unknown> = {
     id: log.id,
-    // Null on an entry of the whole partner.
-    orgId: log.orgId ?? null,
+    ...ownerOf(log),
     timestamp: log.timestamp.toISOString(),
     user: {
       id: log.actorId,
@@ -802,8 +809,9 @@ function pickExportColumns(
   columns: AuditExportColumn[],
   includeDetails: boolean,
   lookups: ExportLookups
-): Record<string, string> {
-  const record = toExportRecord(row, includeDetails, lookups);
+): Record<string, string | null> {
+  // A cell of a file can only be empty; JSON says that there is no organization as a whole entry does.
+  const record = { ...toExportRecord(row, includeDetails, lookups), orgId: row.log.orgId ?? null };
   return Object.fromEntries(columns.map((column) => [column, record[column]]));
 }
 
@@ -1095,7 +1103,7 @@ auditLogRoutes.post(
         ...(cut ? { matchedCount: matched } : {}),
         filters: body.filters ?? {},
         dateRange: body.dateRange ?? {},
-        columns: exportColumns,
+        columns: wholeEntries ? exportColumns.filter((column) => column !== 'orgName') : exportColumns,
         includeDetails: body.includeDetails
       }
     });
