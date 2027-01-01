@@ -1867,6 +1867,7 @@
       "scope": "Escopo",
       "allOrganizations": "Todas as organizações",
       "partnerWidePolicyParenthetical": "(política para todo o parceiro)",
+      "chooseOrganization": "Escolha a organização para a qual é esta política.",
       "thisOrganizationOnly": "Somente esta organização",
       "name": "Nome",
       "policyNamePlaceholder": "Nome da política",
@@ -1892,6 +1893,7 @@
       "schedule": "Agendamento",
       "active": "Ativa"
     },
+    "emptyNone": "Ainda não há políticas.",
     "empty": "Ainda não há políticas. Crie uma para começar.",
     "badges": {
       "partnerWideTitle": "Política para todo o parceiro — verifica dispositivos em todas as organizações",
@@ -1995,6 +1997,7 @@
       "showAll_other": "Mostrar todos os {{count}} achados"
     },
     "newest": "Mostrando as {{shown}} varreduras mais recentes. As mais antigas não aparecem na lista.",
+    "emptyNone": "Ainda não há varreduras.",
     "empty": "Ainda não há varreduras. Crie uma nova varredura para começar."
   },
   "sensitiveDataSensitiveDataPage": {

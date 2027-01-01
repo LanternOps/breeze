@@ -1867,6 +1867,7 @@
       "scope": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
       "partnerWidePolicyParenthetical": "(criterio a livello di Partner)",
+      "chooseOrganization": "Scegliere l’organizzazione a cui è destinato questo criterio.",
       "thisOrganizationOnly": "Solo questa organizzazione",
       "name": "Nome",
       "policyNamePlaceholder": "Nome criterio",
@@ -1892,6 +1893,7 @@
       "schedule": "Pianificazione",
       "active": "Attivo"
     },
+    "emptyNone": "Nessun criterio ancora.",
     "empty": "Nessun criterio ancora. Creane uno per iniziare.",
     "badges": {
       "partnerWideTitle": "Criterio a livello di Partner: scansiona dispositivi in ogni organizzazione",
@@ -1995,6 +1997,7 @@
       "showAll_other": "Mostra tutti i {{count}} rilevamenti"
     },
     "newest": "Sono mostrate le {{shown}} scansioni più recenti. Quelle precedenti non sono in elenco.",
+    "emptyNone": "Nessuna scansione ancora.",
     "empty": "Nessuna scansione ancora. Crea una nuova scansione per iniziare."
   },
   "sensitiveDataSensitiveDataPage": {

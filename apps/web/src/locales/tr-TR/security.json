@@ -1867,6 +1867,7 @@
       "scope": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWidePolicyParenthetical": "(iş ortağı çapında politika)",
+      "chooseOrganization": "Bu politikanın ait olduğu kuruluşu seçin.",
       "thisOrganizationOnly": "Yalnızca bu kuruluş",
       "name": "Ad",
       "policyNamePlaceholder": "Politika adı",
@@ -1892,6 +1893,7 @@
       "schedule": "Program",
       "active": "Aktif"
     },
+    "emptyNone": "Henüz politika yok.",
     "empty": "Henüz politika yok. Başlamak için bir tane oluşturun.",
     "badges": {
       "partnerWideTitle": "İş ortağı çapında politika — her kuruluştaki cihazları tarar",
@@ -1995,6 +1997,7 @@
       "showAll_other": "{{count}} bulgunun tümünü göster"
     },
     "newest": "En yeni {{shown}} tarama gösteriliyor. Daha eskileri listelenmez.",
+    "emptyNone": "Henüz tarama yok.",
     "empty": "Henüz tarama yok. Başlamak için yeni bir tarama oluşturun."
   },
   "sensitiveDataSensitiveDataPage": {

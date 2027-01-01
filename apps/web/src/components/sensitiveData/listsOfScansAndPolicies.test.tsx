@@ -10,7 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import { useAuthStore } from '../../stores/auth';
-import { answer, serve, type Handler } from '../security/readStatesTestKit';
+import { answer, FAULTS, serve, type Handler } from '../security/readStatesTestKit';
 import PoliciesTab from './PoliciesTab';
 import SensitiveDataPage from './SensitiveDataPage';
 
@@ -161,5 +161,38 @@ describe('Policies', () => {
     expect(screen.getByText(/needs permission to run actions on devices/)).toBeInTheDocument();
     fireEvent.change(screen.getByDisplayValue('Interval'), { target: { value: 'manual' } });
     expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+  });
+});
+
+describe('a later page when the list cannot be read again', () => {
+  const toPage2 = async () => {
+    await table();
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+  };
+
+  it.each(FAULTS)('Scans keeps its page and rows under a notice after %s', async (_name, fault) => {
+    openAt('#scans');
+    await toPage2();
+    routes['/sensitive-data/scans'] = fault;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByTestId('sensitive-scans-stale');
+    expect((await table()).getByRole('link', { name: 'Open scan 00000060' })).toBeInTheDocument();
+    expect(window.location.hash).toContain('page=2');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect((await table()).getByRole('link', { name: 'Open scan 00000000' })).toBeInTheDocument();
+  });
+
+  it.each(FAULTS)('Policies keeps its page and rows under a notice after %s', async (_name, fault) => {
+    const many = Array.from({ length: 60 }, (_, i) => policy(`Policy ${i}`));
+    routes['/sensitive-data/policies'] = (url, init) => (init?.method ? answer({ data: {} }) : answer({ data: many }));
+    openAt('#policies');
+    await toPage2();
+    routes['/sensitive-data/policies'] = (url, init) => (init?.method ? answer({ data: {} }) : fault(url));
+    fireEvent.click((await table()).getByRole('switch', { name: 'Active: Policy 55' }));
+    await screen.findByTestId('sensitive-policies-stale');
+    await waitFor(async () => expect((await table()).getByRole('switch', { name: 'Active: Policy 55' })).toBeEnabled());
+    expect(window.location.hash).toContain('page=2');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect((await table()).getByRole('switch', { name: 'Active: Policy 0' })).toBeInTheDocument();
   });
 });

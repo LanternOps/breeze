@@ -131,6 +131,10 @@ export default function FindingsTab() {
 
   // "There are none" is said only of what was asked for now.
   const reading = <LoadingState layout="rows" columns={6} testId="sensitive-findings-searching" />;
+  const asked = search.trim();
+  const none = !current ? reading
+    : asked ? <FindingsNoMatch search={asked} onClearFilters={clearAll} />
+      : <FindingsEmpty filtered={filterKey !== ''} onClearFilters={clearAll} />;
   const columns = useFindingColumns({ labels, showOrg, factsOf, onConnect: connect.open });
 
   if (forbidden) return <SensitiveDataAccessDenied />;
@@ -201,8 +205,9 @@ export default function FindingsTab() {
             );
           }}
           states={{
-            empty: current ? <FindingsEmpty filtered={filterKey !== ''} onClearFilters={clearAll} /> : reading,
-            noMatch: current ? <FindingsNoMatch search={search.trim()} onClearFilters={clearAll} /> : reading,
+            // Only spaces are no search, so the list's own "no match" is not one either.
+            empty: none,
+            noMatch: none,
           }}
           testId="sensitive-findings"
         />

@@ -10,7 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import { useAuthStore } from '../../stores/auth';
-import { answer, deferred, serve, settle, type Handler } from '../security/readStatesTestKit';
+import { answer, deferred, FAULTS, serve, settle, type Handler } from '../security/readStatesTestKit';
 import FindingsTab from './FindingsTab';
 
 const finding = (id: string, filePath: string) => ({
@@ -135,15 +135,35 @@ describe('the search of the findings', () => {
     await new Promise((done) => setTimeout(done, 350));
     expect(asked().filter((query) => query.has('search'))).toEqual([]);
   });
+
+  it('says why there are none, not that nothing matches, when spaces are all that was typed', async () => {
+    routes['/sensitive-data/report'] = () => answer({ data: [], pagination: { total: 0 } });
+    routes['/sensitive-data/scans'] = () => answer({ data: [] });
+    window.location.hash = '#findings&q=%20%20';
+    render(<FindingsTab />);
+    expect(await screen.findByText('Nothing has been scanned yet')).toBeInTheDocument();
+    expect(screen.queryByTestId('sensitive-findings-no-match')).toBeNull();
+  });
+
+  it('still says that nothing matches when a filter is set beside the spaces', async () => {
+    routes['/sensitive-data/report'] = () => answer({ data: [], pagination: { total: 0 } });
+    window.location.hash = '#findings&risk=low&q=%20%20';
+    render(<FindingsTab />);
+    expect(await screen.findByTestId('sensitive-findings-no-match')).toBeInTheDocument();
+  });
 });
 
 describe('a page that cannot be read', () => {
-  it('offers the first page, since the pager is gone', async () => {
-    routes['/sensitive-data/report'] = (url) => (url.includes('page=1&') ? answer({ data: ALL, pagination: { total: 300 } }) : answer({}, 500));
-    await start();
+  it.each(FAULTS)('takes the rows away and keeps a way back after %s', async (_name, fault) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    routes['/sensitive-data/report'] = (url) => (url.includes('page=1&') ? answer({ data: ALL, pagination: { total: 300 } }) : fault(url));
+    const { container } = await start();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await screen.findByTestId('sensitive-findings-state-error');
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryAllByText(/other-1\.txt/)).toHaveLength(0);
+    expect(window.location.hash).toContain('page=2');
+    expect(container.textContent).not.toMatch(/No findings|No sensitive data found|Nothing has been scanned|\{\{/);
     fireEvent.click(screen.getByRole('button', { name: 'First page' }));
     await screen.findByRole('table');
     expect(screen.queryByTestId('sensitive-findings-state-error')).toBeNull();

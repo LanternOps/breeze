@@ -42,7 +42,7 @@ export function usePolicyAccess() {
     if (verdict !== true) return verdict.reason;
     return policy.isActive ? null : scheduleRefusal(policy.schedule);
   };
-  return { mayWrite, /** Known not to be allowed: not merely still being read. */ refused: permissions !== undefined && !mayWrite, changeable, toggleRefusal, scheduleRefusal };
+  return { mayWrite, /** Known not to be allowed to make or change a policy of every organization. */ partnerWideRefused, /** Known not to be allowed: not merely still being read. */ refused: permissions !== undefined && !mayWrite, changeable, toggleRefusal, scheduleRefusal };
 }
 
 interface PolicyColumnsProps {
@@ -50,11 +50,13 @@ interface PolicyColumnsProps {
   dataTypeLabel: (value: string) => string;
   mayWrite: boolean;
   refusalOf: (policy: Policy) => string | null;
+  /** A change of this policy is on its way. */
+  isSwitching: (policyId: string) => boolean;
   onToggle: (policy: Policy) => void;
 }
 
 /** The route answers with every policy, so the columns sort over all of them. */
-export function policyColumns({ t, dataTypeLabel, mayWrite, refusalOf, onToggle }: PolicyColumnsProps): ListColumn<Policy>[] {
+export function policyColumns({ t, dataTypeLabel, mayWrite, refusalOf, isSwitching, onToggle }: PolicyColumnsProps): ListColumn<Policy>[] {
   const scheduleLabel = ({ schedule }: Policy): string => {
     if (schedule?.type === 'interval') return t('sensitiveDataPoliciesTab.schedule.everyMinutes', { minutes: schedule.intervalMinutes });
     if (schedule?.type !== 'cron') return t('sensitiveDataPoliciesTab.schedule.manual');
@@ -116,7 +118,7 @@ export function policyColumns({ t, dataTypeLabel, mayWrite, refusalOf, onToggle 
           <Switch
             checked={policy.isActive}
             onToggle={() => onToggle(policy)}
-            disabled={!mayWrite || refusal !== null}
+            disabled={!mayWrite || refusal !== null || isSwitching(policy.id)}
             title={mayWrite ? refusal ?? undefined : undefined}
             ariaLabel={t('sensitiveDataLabels.a11y.togglePolicyActive', { name: policy.name })}
           />

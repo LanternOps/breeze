@@ -1867,6 +1867,7 @@
       "scope": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWidePolicyParenthetical": "(partnerweite Richtlinie)",
+      "chooseOrganization": "Wählen Sie die Organisation, für die diese Richtlinie gilt.",
       "thisOrganizationOnly": "Nur diese Organisation",
       "name": "Name",
       "policyNamePlaceholder": "Richtlinienname",
@@ -1892,6 +1893,7 @@
       "schedule": "Zeitplan",
       "active": "Aktiv"
     },
+    "emptyNone": "Noch keine Richtlinien.",
     "empty": "Noch keine Richtlinien. Erstellen Sie zunächst eine Richtlinie.",
     "badges": {
       "partnerWideTitle": "Partnerweite Richtlinie – scannt Geräte in jeder Organisation",
@@ -1995,6 +1997,7 @@
       "showAll_other": "Alle {{count}} Befunde anzeigen"
     },
     "newest": "Es werden die neuesten {{shown}} Scans angezeigt. Ältere sind nicht aufgeführt.",
+    "emptyNone": "Noch keine Scans.",
     "empty": "Noch keine Scans. Erstellen Sie zunächst einen neuen Scan."
   },
   "sensitiveDataSensitiveDataPage": {

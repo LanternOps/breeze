@@ -183,7 +183,7 @@ export default function ScansTab() {
               getRowId={(scan) => scan.id}
               getRowLabel={(scan) => shortScanId(scan.id)}
               rowSelection={false}
-              states={{ empty: <EmptyState title={t('sensitiveDataScansTab.empty')} testId="sensitive-scans-empty" /> }}
+              states={{ empty: <EmptyState title={mayRun ? t('sensitiveDataScansTab.empty') : t('sensitiveDataScansTab.emptyNone')} testId="sensitive-scans-empty" /> }}
               testId="sensitive-scans-list"
             />
             {scans.length >= MOST && (

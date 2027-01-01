@@ -1867,6 +1867,7 @@
       "scope": "Alcance",
       "allOrganizations": "Todas las organizaciones",
       "partnerWidePolicyParenthetical": "(política en todo el socio)",
+      "chooseOrganization": "Elija la organización para la que es esta política.",
       "thisOrganizationOnly": "Esta organización sólo",
       "name": "Nombre",
       "policyNamePlaceholder": "Nombre de la política",
@@ -1892,6 +1893,7 @@
       "schedule": "Cronograma",
       "active": "Activo"
     },
+    "emptyNone": "Aún no hay políticas.",
     "empty": "Aún no hay políticas. Cree uno para comenzar.",
     "badges": {
       "partnerWideTitle": "Política en todo el socio: analiza dispositivos en cada organización",
@@ -1995,6 +1997,7 @@
       "showAll_other": "Mostrar los {{count}} hallazgos"
     },
     "newest": "Se muestran los {{shown}} escaneos más recientes. Los anteriores no aparecen en la lista.",
+    "emptyNone": "Aún no hay escaneos.",
     "empty": "Aún no hay escaneos. Cree un nuevo escaneo para comenzar."
   },
   "sensitiveDataSensitiveDataPage": {

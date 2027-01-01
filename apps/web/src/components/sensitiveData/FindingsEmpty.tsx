@@ -13,7 +13,6 @@ const SCANS_URL = '/sensitive-data/scans?limit=200';
 /** The search found nothing: what was searched for and where, and one way out of the search and the filters. */
 export function FindingsNoMatch({ search, onClearFilters }: { search: string; onClearFilters: () => void }) {
   const { t } = useTranslation('security');
-  if (!search) return <FindingsEmpty filtered onClearFilters={onClearFilters} />;
   return (
     <EmptyState
       title={t('common:stateParts.noMatch.titleFor', { object: t('common:stateParts.objects.findings') })}

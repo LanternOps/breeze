@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
@@ -19,6 +19,7 @@ import { rowsIn } from '../security/readListBody';
 import { ObjectList } from '../shared/list/ObjectList';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
 import { EmptyState, ReadRegion, readBody, useRead } from '../shared/states';
+import { PolicyOrganization } from './PolicyOrganization';
 import { policyColumns, usePolicyAccess, type Policy } from './policyColumns';
 
 type FormState = {
@@ -80,6 +81,12 @@ export default function PoliciesTab() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const [ownerScope, setOwnerScope] = useState<'organization' | 'partner'>('organization');
+  // Someone who may not manage policies of every organization names one instead.
+  const asksOrg = isPartnerScope && access.partnerWideRefused;
+  const [policyOrg, setPolicyOrg] = useState<string | null>(null);
+  const [orgHeld, setOrgHeld] = useState(false);
+  const orgSelect = useRef<HTMLSelectElement>(null);
+  const [formNumber, setFormNumber] = useState(0);
 
   const read = useRead(
     '/sensitive-data/policies',
@@ -87,11 +94,26 @@ export default function PoliciesTab() {
     { keepOnFailure: (rows) => rows.length > 0 },
   );
 
+  // The policies whose Active change is on its way: until it was refused, or the list was read
+  // again. Before that the row shows the old state, and a click would send the same change twice.
+  const switching = useRef(new Map<string, 'sent' | 'saved'>());
+  const [, redraw] = useState(0);
+  const mark = (id: string, state: 'sent' | 'saved' | null) => {
+    if (state) switching.current.set(id, state);
+    else switching.current.delete(id);
+    redraw((n) => n + 1);
+  };
+  useEffect(() => {
+    for (const [id, state] of switching.current) if (state === 'saved') mark(id, null);
+  }, [read.data, read.error]);
+
   const openCreate = () => {
     setEditingId(null);
     setForm(defaultForm);
     opened.current = defaultForm;
     setOwnerScope(defaultOwnerScope);
+    setOrgHeld(false);
+    setFormNumber((n) => n + 1);
     setShowForm(true);
   };
 
@@ -138,6 +160,11 @@ export default function PoliciesTab() {
 
   const handleSave = async () => {
     if (!form.name.trim()) return;
+    if (!editingId && asksOrg && !policyOrg) {
+      setOrgHeld(true);
+      orgSelect.current?.focus();
+      return;
+    }
     setSaving(true);
     setError(undefined);
     const saveFallback = t('sensitiveDataPoliciesTab.errors.savePolicy', {
@@ -158,7 +185,7 @@ export default function PoliciesTab() {
         isActive: form.isActive,
         schedule,
         // Create-only: updates never move a policy between ownership axes.
-        ...(editingId ? {} : isPartnerScope ? { ownerScope } : {}),
+        ...(editingId || !isPartnerScope ? {} : asksOrg ? { ownerScope: 'organization', orgId: policyOrg } : { ownerScope }),
       };
 
       const url = editingId ? `/sensitive-data/policies/${editingId}` : '/sensitive-data/policies';
@@ -217,6 +244,8 @@ export default function PoliciesTab() {
   };
 
   const handleToggleActive = async (policy: Policy) => {
+    if (switching.current.has(policy.id)) return;
+    mark(policy.id, 'sent');
     const fallback = t('sensitiveDataPoliciesTab.errors.updatePolicy', {
       defaultValue: 'Failed to update policy',
     });
@@ -232,13 +261,15 @@ export default function PoliciesTab() {
         onUnauthorized: handleSessionExpired,
       });
       setError(undefined);
+      mark(policy.id, 'saved');
       read.reload();
     } catch (err) {
+      mark(policy.id, null);
       reportFailure(err, fallback);
     }
   };
 
-  const columns = policyColumns({ t, dataTypeLabel, refusalOf: access.toggleRefusal, mayWrite: access.mayWrite, onToggle: handleToggleActive });
+  const columns = policyColumns({ t, dataTypeLabel, refusalOf: access.toggleRefusal, isSwitching: (id) => switching.current.has(id), mayWrite: access.mayWrite, onToggle: handleToggleActive });
   const rowActions = (policies: Policy[]): ObjectAction<Policy, unknown>[] => {
     const act = (open: (policy: Policy) => void) => async (targets: ActionTargets<unknown>) => {
       const policy = targets.mode === 'ids' ? policies.find(({ id }) => id === targets.ids[0]) : undefined;
@@ -302,7 +333,8 @@ export default function PoliciesTab() {
           </h3>
           <div className="mt-4 grid gap-4">
             {/* Ownership scope — partner-scope creators only, create-only (#2131) */}
-            {!editingId && isPartnerScope && (
+            {!editingId && asksOrg && <PolicyOrganization key={formNumber} held={orgHeld} selectRef={orgSelect} onChange={setPolicyOrg} />}
+            {!editingId && isPartnerScope && !asksOrg && (
               <fieldset className="space-y-2 rounded-md border p-4" data-testid="sensitive-policy-owner">
                 <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
                   {t('sensitiveDataPoliciesTab.form.scope', { defaultValue: 'Scope' })}
@@ -475,7 +507,7 @@ export default function PoliciesTab() {
             getRowLabel={(policy) => policy.name}
             actions={rowActions(policies)}
             rowSelection={false}
-            states={{ empty: <EmptyState title={t('sensitiveDataPoliciesTab.empty')} testId="sensitive-policies-empty" /> }}
+            states={{ empty: <EmptyState title={access.mayWrite ? t('sensitiveDataPoliciesTab.empty') : t('sensitiveDataPoliciesTab.emptyNone')} testId="sensitive-policies-empty" /> }}
             testId="sensitive-policies-list"
           />
         )}

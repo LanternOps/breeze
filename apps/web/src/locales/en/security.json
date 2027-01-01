@@ -1867,6 +1867,7 @@
       "scope": "Scope",
       "allOrganizations": "All organizations",
       "partnerWidePolicyParenthetical": "(partner-wide policy)",
+      "chooseOrganization": "Choose the organization this policy is for.",
       "thisOrganizationOnly": "This organization only",
       "name": "Name",
       "policyNamePlaceholder": "Policy name",
@@ -1892,6 +1893,7 @@
       "schedule": "Schedule",
       "active": "Active"
     },
+    "emptyNone": "No policies yet.",
     "empty": "No policies yet. Create one to get started.",
     "badges": {
       "partnerWideTitle": "Partner-wide policy — scans devices in every organization",
@@ -1995,6 +1997,7 @@
       "showAll_other": "Show all {{count}} findings"
     },
     "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
+    "emptyNone": "No scans yet.",
     "empty": "No scans yet. Create a new scan to get started."
   },
   "sensitiveDataSensitiveDataPage": {

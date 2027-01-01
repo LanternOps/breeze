@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import CreateScanModal from './CreateScanModal';
+import { useAuthStore } from '../../stores/auth';
 import DashboardTab from './DashboardTab';
 import FindingsTab from './FindingsTab';
 import PoliciesTab from './PoliciesTab';
@@ -125,6 +126,28 @@ describe('Findings: why there are none', () => {
     await settle();
     expect(screen.getAllByText('/new.txt').length).toBeGreaterThan(0);
     expect(screen.queryByText('/home/a.txt')).toBeNull();
+  });
+});
+
+describe.each([
+  ['Scans', ScansTab, '/sensitive-data/scans', 'No scans yet.', 'devices:execute'],
+  ['Policies', PoliciesTab, '/sensitive-data/policies', 'No policies yet.', 'devices:write'],
+] as const)('%s: an empty list', (_name, Tab, url, none, permission) => {
+  const signIn = (...permissions: string[]) => useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map((p) => ({ resource: p.split(':')[0], action: p.split(':')[1] })) } } as never);
+
+  it('says only that there are none to a person who may not create one', async () => {
+    signIn('devices:read');
+    serve(fetchWithAuth, { [url]: scans() });
+    render(<Tab />);
+    expect(await screen.findByText(none)).toBeInTheDocument();
+    expect(screen.queryByText(/to get started/)).toBeNull();
+  });
+
+  it('tells a person who may to create one', async () => {
+    signIn(permission);
+    serve(fetchWithAuth, { [url]: scans() });
+    render(<Tab />);
+    expect(await screen.findByText(/to get started/)).toBeInTheDocument();
   });
 });
 
