@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 
 import SensitiveDataPage from './SensitiveDataPage';
 import FindingsTab from './FindingsTab';
+import PoliciesTab from './PoliciesTab';
 import ScansTab from './ScansTab';
 
 it('renders on the server, where there is no address to read', () => {
@@ -19,4 +20,5 @@ it('renders on the server, where there is no address to read', () => {
   expect(html).toContain('Findings');
   renderToString(<FindingsTab />);
   renderToString(<ScansTab />);
+  renderToString(<PoliciesTab />);
 });

@@ -29,6 +29,7 @@ import type { ContactCreatedVia } from '@breeze/shared';
 import { contacts, type Contact } from '../../db/schema/contacts';
 import { sites } from '../../db/schema/orgs';
 import { pgErrorCode } from '../../utils/pgErrors';
+import { chosenOrder, textOrder } from '../../utils/listSort';
 import {
   BILLING_ROLE,
   currentBillingContactId,
@@ -406,7 +407,7 @@ export async function listContacts(
   exec: ContactExecutor,
   orgId: string,
   filters: ContactListFilters,
-  page: { limit: number; offset: number },
+  page: { limit: number; offset: number; sort?: 'name' | 'email' | 'title'; order?: 'asc' | 'desc' },
 ): Promise<ContactRecord[]> {
   return exec
     .select(contactColumns())
@@ -414,7 +415,9 @@ export async function listContacts(
     .where(contactListWhere(orgId, filters))
     // `id` last so the order is total: two contacts can share a name and a
     // creation timestamp, and a non-total order makes paging drop/repeat rows.
-    .orderBy(asc(contacts.name), asc(contacts.createdAt), asc(contacts.id))
+    .orderBy(...chosenOrder({
+      name: textOrder(contacts.name), email: textOrder(contacts.email), title: textOrder(contacts.title),
+    }, page), asc(contacts.name), asc(contacts.createdAt), asc(contacts.id))
     .limit(page.limit)
     .offset(page.offset) as Promise<ContactRecord[]>;
 }

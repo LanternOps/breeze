@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { SOFTWARE_POLICY_STATUSES, softwarePolicyStatusFilterSchema } from '@breeze/shared';
+import { SOFTWARE_POLICY_STATUSES, softwareListConfirmSchema, softwarePolicyStatusFilterSchema } from '@breeze/shared';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { writeRouteAudit, type RouteAuditInput } from '../services/auditEvents';
@@ -56,10 +56,7 @@ const approveSchema = z.object({
   vendor: z.string().max(200).optional(),
 });
 
-const denySchema = z.object({
-  softwareName: z.string().min(1).max(500),
-  vendor: z.string().max(200).optional(),
-});
+const denySchema = approveSchema.extend({ confirm: softwareListConfirmSchema.optional() });
 
 const deviceDrilldownQuerySchema = z.object({
   siteId: z.string().guid().optional(),
@@ -158,7 +155,7 @@ softwareInventoryRoutes.post('/deny', requireSoftwareInventoryWrite, requireMfa(
   if (!canMutateOrgWideGovernance(auth)) {
     return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
   }
-  const { softwareName, vendor } = c.req.valid('json');
+  const { softwareName, vendor, confirm } = c.req.valid('json');
 
   const org = await resolveInventoryWriteOrg(c, auth);
   if (org instanceof Response) return org;
@@ -170,6 +167,7 @@ softwareInventoryRoutes.post('/deny', requireSoftwareInventoryWrite, requireMfa(
     vendor,
     actorUserId: auth.user?.id ?? null,
     audit: routeAudit(c),
+    confirm,
   });
   return c.json(result.body, result.status);
 });

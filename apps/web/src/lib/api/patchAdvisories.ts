@@ -1,3 +1,4 @@
+import { readBody } from '../../components/shared/states/useRead';
 import { fetchWithAuth } from '../../stores/auth';
 
 export type AdvisoryState = 'candidate' | 'active' | 'withdrawn' | 'expired';
@@ -27,24 +28,37 @@ export interface AdminPatchAdvisory {
   counts: { windowDays: number; partners: number; devices: number; attempts: number };
 }
 
-/** Why a list read did not produce rows: the caller is not a platform admin, or the read failed. */
-export class AdvisoryListError extends Error {
-  constructor(readonly kind: 'unauthorized' | 'error', message: string) {
-    super(message);
-    this.name = 'AdvisoryListError';
+/** The list read was refused: the caller is not a platform admin. */
+export class AdvisoryListRefused extends Error {
+  constructor(status: number) {
+    super(`patch advisories: ${status}`);
+    this.name = 'AdvisoryListRefused';
   }
+}
+
+/** What `GET /admin/patch-advisories` sorts by. The counts are computed for the rows of one page, so they are not among them. */
+export type AdvisorySort = 'package' | 'version' | 'severity' | 'state' | 'expires';
+export interface AdvisoryQuery {
+  limit: number;
+  offset: number;
+  search?: string;
+  state?: AdvisoryState;
+  /** Absent: candidates first, then active ones, each newest first. */
+  sort?: AdvisorySort;
+  order?: 'asc' | 'desc';
 }
 
 // Advisories are instance-level: the list route rejects any query key it does not know, and
 // `fetchWithAuth` would otherwise add the ambient `?orgId=` to every request.
-export async function listPatchAdvisories(): Promise<AdminPatchAdvisory[]> {
-  const res = await fetchWithAuth('/admin/patch-advisories', { skipOrgIdInjection: true });
-  if (res.status === 401 || res.status === 403) throw new AdvisoryListError('unauthorized', `patch advisories: ${res.status}`);
-  if (!res.ok) throw new AdvisoryListError('error', `patch advisories: ${res.status}`);
-  const body = (await res.json()) as { data?: AdminPatchAdvisory[] };
-  // A 200 with no list is a failed read, not "no advisories".
-  if (!Array.isArray(body.data)) throw new AdvisoryListError('error', 'patch advisories: malformed response');
-  return body.data;
+export async function listPatchAdvisories(query: AdvisoryQuery, signal?: AbortSignal): Promise<{ rows: AdminPatchAdvisory[]; total: number }> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value));
+  const res = await fetchWithAuth(`/admin/patch-advisories?${params}`, { skipOrgIdInjection: true, signal });
+  if (res.status === 401 || res.status === 403) throw new AdvisoryListRefused(res.status);
+  const body = await readBody<{ data?: AdminPatchAdvisory[]; pagination?: { total?: number } }>(res);
+  // A 200 with no list, or with no total, is a failed read, not "no advisories".
+  if (!Array.isArray(body?.data) || typeof body.pagination?.total !== 'number') throw new Error('patch advisories: malformed response');
+  return { rows: body.data, total: body.pagination.total };
 }
 
 const post = (id: string, action: 'activate' | 'withdraw' | 'publish-approval', body?: unknown) =>

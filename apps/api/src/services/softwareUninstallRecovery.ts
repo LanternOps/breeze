@@ -62,6 +62,50 @@ export async function findLostUninstalls(
   return new Set(await waitingForNothing(policyId, unqueued));
 }
 
+/**
+ * When the last uninstall of the policy was sent to each of these devices, for
+ * a device whose row stamp (`last_remediation_attempt`) is of a later moment at
+ * which nothing was tried. Two write such a stamp:
+ *
+ *  - a result (routes/agents/helpers.ts), in the transaction that ends its
+ *    command; also that of a person's removal that names the policy;
+ *  - "remediate now", right after it wrote its request. Its job may never run.
+ *
+ * An automatic job dispatches no sooner than a minute after a stamp, the
+ * shortest cooldown, so its own stamp is not taken for one of these. A device
+ * that is not in the answer has the stamp of an attempt, also of one that failed
+ * before it left a command, or no command that would tell more.
+ */
+export async function lastUninstallSentBeforeStamp(policyId: string, deviceIds: string[]): Promise<Map<string, Date>> {
+  const sent = new Map<string, Date>();
+  const ownCommand = sql`${deviceCommands.payload}->>'complianceStatusId' = ${softwareComplianceStatus.id}::text`;
+  const stamp = softwareComplianceStatus.lastRemediationAttempt;
+  for (let n = 0; n < deviceIds.length; n += CHUNK) {
+    const rows = await db
+      .select({
+        deviceId: deviceCommands.deviceId,
+        sentAt: sql<Date | null>`max(${deviceCommands.createdAt}) FILTER (WHERE ${ownCommand})`.mapWith(deviceCommands.createdAt),
+      })
+      .from(deviceCommands)
+      .innerJoin(softwareComplianceStatus, and(
+        eq(softwareComplianceStatus.policyId, policyId),
+        eq(softwareComplianceStatus.deviceId, deviceCommands.deviceId),
+      ))
+      .where(and(
+        inArray(deviceCommands.deviceId, deviceIds.slice(n, n + CHUNK)),
+        eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),
+        sql`(${ownCommand} OR ${deviceCommands.payload}->>'policyId' = ${policyId})`,
+      ))
+      .groupBy(deviceCommands.deviceId, softwareComplianceStatus.id)
+      .having(sql`bool_or(${deviceCommands.completedAt} BETWEEN ${stamp} - interval '1 minute' AND ${stamp})
+        OR EXISTS (SELECT 1 FROM ${softwareRemediationRequests} WHERE ${softwareRemediationRequests.policyId} = ${softwareComplianceStatus.policyId}
+          AND ${softwareRemediationRequests.deviceId} = ${softwareComplianceStatus.deviceId}
+          AND ${softwareRemediationRequests.createdAt} AT TIME ZONE 'UTC' BETWEEN ${stamp} - interval '1 minute' AND ${stamp})`);
+    for (const row of rows) if (row.sentAt) sent.set(row.deviceId, row.sentAt);
+  }
+  return sent;
+}
+
 /** Devices whose row still waits, with no uninstall underway that settles the row and no request that is still good. */
 async function waitingForNothing(policyId: string, deviceIds: string[]): Promise<string[]> {
   const found: string[] = [];

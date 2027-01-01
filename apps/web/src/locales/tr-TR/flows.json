@@ -99,6 +99,7 @@
     "slug": "Kısa ad"
   },
   "step": {
+    "numbered": "Adım {{n}}: {{what}}",
     "tool": "Araç",
     "tier": "Düzey {{tier}}",
     "approval": "Onay",
@@ -314,7 +315,6 @@
   "runDetail": {
     "title": "Akış çalıştırması",
     "object": "akış çalıştırması",
-    "back": "Çalıştırmalara dön",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
     "openApprovals": "Onayları aç",
     "openRequest": "İsteği aç",
@@ -422,9 +422,7 @@
     "notFound": "Çalıştırma bulunamadı.",
     "alreadyTerminal": "Bu çalıştırma zaten sona erdi.",
     "loadFailed": "Bu çalıştırma yüklenemedi.",
-    "retry": "Yeniden dene",
     "version": "Revizyon {{version}} (yayın {{seq}})",
-    "org": "Kuruluş: {{org}}",
     "waitingUntil": "{{time}} tarihine kadar bekliyor",
     "queuedNote": "Sırada. Boş bir çalıştırma yuvası bekleniyor.",
     "paused": "Canlı güncellemeler duraklatıldı.",
