@@ -120,9 +120,9 @@ export function useMappingMove({ current, orgName, isSaving, read, send, moveTex
       open
       onClose={() => setMove(null)}
       onConfirm={() => void change(move.id, move.name, move.fromOrgId, move.orgId)}
-      title={t(move.orgId ? "mappingMove.title" : "mappingMove.unmapTitle", { name: move.name })}
+      title={move.orgId ? t("mappingMove.title", { name: move.name }) : t("mappingMove.unmapTitle", { name: move.name })}
       message={move.orgId ? moveText(move) : unmapText(move)}
-      confirmLabel={t(move.orgId ? "mappingMove.action" : "mappingMove.unmapAction")}
+      confirmLabel={move.orgId ? t("mappingMove.action") : t("mappingMove.unmapAction")}
       isLoading={saving}
       dialogTestId={`${testId}-move`}
       confirmTestId={`${testId}-move-confirm`}
