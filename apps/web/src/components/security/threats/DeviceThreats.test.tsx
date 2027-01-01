@@ -136,30 +136,30 @@ describe('the actions', () => {
 
   it('a Breeze threat: the command names the organization of the device, the list is read again and the tab is told once', async () => {
     standOn(OTHER_ORG);
-    const onActionSent = vi.fn();
-    show({ onActionSent });
+    const onChanged = vi.fn();
+    show({ onChanged });
     await loaded();
     await quarantine(BREEZE);
     await waitFor(() => expect(reads()).toHaveLength(2));
     expect(posts().map(({ url, org }) => [url.pathname, org])).toEqual([[`/security/threats/${BREEZE.id}/quarantine`, EXAMPLE_ORG.id]]);
     await settle();
-    expect(onActionSent).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(table().getByTestId(`finding-state-${BREEZE.key}`)).toHaveTextContent('Quarantine sent');
   });
 
   it('a SentinelOne threat: the same', async () => {
     standOn(null);
-    const onActionSent = vi.fn();
-    show({ onActionSent });
+    const onChanged = vi.fn();
+    show({ onChanged });
     await loaded();
     await quarantine(S1);
-    await waitFor(() => expect(onActionSent).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(posts()).toMatchObject([{ body: { orgId: EXAMPLE_ORG.id, action: 'quarantine', threatIds: [S1.id] } }]);
   });
 
   it('a question that is not confirmed sends nothing and tells nobody', async () => {
-    const onActionSent = vi.fn();
-    show({ onActionSent });
+    const onChanged = vi.fn();
+    show({ onChanged });
     await loaded();
     fireEvent.click(menuOf(BREEZE)!);
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Quarantine' }));
@@ -167,7 +167,7 @@ describe('the actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await settle();
     expect(posts()).toEqual([]);
-    expect(onActionSent).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('with the EDR switch off a SentinelOne threat is listed without actions', async () => {
@@ -191,9 +191,9 @@ describe('the actions', () => {
 
 it('asked for the newest threats, it reads again with the filter and the order of the address', async () => {
   window.location.hash = listHash({ severity: ['critical'] }) + '&findings.sort=detectedAt.asc';
-  const { rerender } = show({ refreshes: 0 });
+  const { rerender } = show({ refreshToken: 0 });
   await loaded();
-  rerender(<DeviceThreats deviceId={EXAMPLE_DEVICE.id} orgId={EXAMPLE_ORG.id} refreshes={1} />);
+  rerender(<DeviceThreats deviceId={EXAMPLE_DEVICE.id} orgId={EXAMPLE_ORG.id} refreshToken={1} />);
   await waitFor(() => expect(reads()).toHaveLength(2));
   expect(reads()[1]!.url.search).toBe(reads()[0]!.url.search);
   expect(sent.filter(({ url }) => url.pathname === '/devices/options')).toHaveLength(1);

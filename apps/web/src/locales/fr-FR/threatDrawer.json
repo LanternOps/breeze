@@ -3,6 +3,7 @@
   "loadFailed": "La menace n’a pas pu être chargée",
   "goneTitle": "Cette menace n’est pas ici",
   "goneDescription": "Elle n’existe plus, ou vous n’avez pas le droit de la voir.",
+  "goneOnDevice": "Elle n’existe plus, vous n’avez pas le droit de la voir, ou ce n’est pas une menace de cet appareil.",
   "path": "Chemin du fichier",
   "process": "Processus",
   "closed": "Fermée",

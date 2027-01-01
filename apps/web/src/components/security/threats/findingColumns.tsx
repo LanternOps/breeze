@@ -22,6 +22,8 @@ const STATE_TONE: Record<FindingState, string> = {
 
 /** Shown until the person chooses columns; the rest are in the column chooser. */
 export const DEFAULT_FINDING_COLUMNS = ['threat', 'severity', 'state', 'source', 'device', 'organization', 'incident', 'found'];
+/** On the record of a device these two are the same in every row. */
+export const DEVICE_FINDING_COLUMNS = DEFAULT_FINDING_COLUMNS.filter((id) => id !== 'device' && id !== 'organization');
 
 export interface FindingColumnsOptions {
   t: FindingTranslate;

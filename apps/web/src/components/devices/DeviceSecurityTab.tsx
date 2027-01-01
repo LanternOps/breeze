@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Loader2,
@@ -67,9 +67,14 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
   const { permissions, can } = usePermissions();
   const mayExecute = permissions === undefined || can('devices', 'execute');
   const [threatActionsSent, setThreatActionsSent] = useState(0);
-  const [refreshes, setRefreshes] = useState(0);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const threats = useRef<HTMLDivElement>(null);
+  const reviewThreats = () => {
+    threats.current?.focus({ preventScroll: true });
+    threats.current?.scrollIntoView?.({ block: 'start' });
+  };
   const threatList = (
-    <DeviceThreats deviceId={deviceId} orgId={orgId} refreshes={refreshes} onActionSent={() => setThreatActionsSent((n) => n + 1)} />
+    <DeviceThreats ref={threats} deviceId={deviceId} orgId={orgId} refreshToken={refreshToken} onChanged={() => setThreatActionsSent((n) => n + 1)} />
   );
 
   const fetchSecurityData = useCallback(async () => {
@@ -156,7 +161,7 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
   if (!ENABLE_ENDPOINT_AV_FEATURES) {
     return (
       <div className="space-y-6">
-        <DeviceSecurityStatus deviceId={deviceId} showAvActions={false} />
+        <DeviceSecurityStatus deviceId={deviceId} showAvActions={false} onReviewThreats={reviewThreats} />
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <RecoveryKeysPanel deviceId={deviceId} timezone={timezone} />
         </div>
@@ -171,7 +176,7 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
 
   return (
     <div className="space-y-6">
-      <DeviceSecurityStatus deviceId={deviceId} showAvActions />
+      <DeviceSecurityStatus deviceId={deviceId} showAvActions onReviewThreats={reviewThreats} />
       <div className="rounded-lg border bg-card p-4 shadow-xs">
         <RecoveryKeysPanel deviceId={deviceId} timezone={timezone} />
       </div>
@@ -197,7 +202,7 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
               type="button"
               onClick={() => {
                 void fetchSecurityData();
-                setRefreshes((n) => n + 1);
+                setRefreshToken((n) => n + 1);
               }}
               disabled={loading}
               className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"

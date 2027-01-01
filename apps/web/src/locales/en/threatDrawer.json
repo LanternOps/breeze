@@ -3,6 +3,7 @@
   "loadFailed": "The threat could not be loaded",
   "goneTitle": "This threat is not here",
   "goneDescription": "It is gone, or you may not see it.",
+  "goneOnDevice": "It is gone, you may not see it, or it is not a threat of this device.",
   "path": "File path",
   "process": "Process",
   "closed": "Closed",

@@ -23,13 +23,14 @@ import { FilterSelect } from '../../shared/FilterSelect';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import { LoadingState } from '../../shared/states/LoadingState';
 import { useFindingActions } from './findingActions';
-import { DEFAULT_FINDING_COLUMNS, findingColumns } from './findingColumns';
+import { DEFAULT_FINDING_COLUMNS, DEVICE_FINDING_COLUMNS, findingColumns } from './findingColumns';
 import { FindingDrawer } from './FindingDrawer';
 import { ALL_STATES, DEFAULT_FINDING_SORT, findingFilterFields } from './findingFilters';
 import { FINDINGS_PREFIX, OPEN_KEY } from './findingLinks';
 import { FindingSourceNotes, FindingsEmpty } from './FindingSourceNotes';
 import { createFindingsSource } from './findingsSource';
 import { useIncidentAction } from './incidentAction';
+import { useListReads } from './useListReads';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -198,9 +199,13 @@ export interface FindingListProps {
   /** The person's columns, order and page size are kept under this name. */
   listId: string;
   testId: string;
+  /** Count it up to read the rows again in place: ticks, page and open questions stay. */
+  refreshToken?: number;
+  /** An action of the list or of its drawer was sent and is answered, "Create incident" included. */
+  onChanged?(): void;
 }
 
-export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, testId }: FindingListProps): JSX.Element {
+export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, testId, refreshToken: asked = 0, onChanged }: FindingListProps): JSX.Element {
   const { t } = useTranslation('threats');
   const scope = useOrgScope();
   // Nothing is requested until the header has settled, so a first load never
@@ -217,9 +222,15 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
     () => createFindingsSource({ t: stableT, orgId, deviceId, onAnswer: (next) => setHeard({ place, answer: next }) }),
     [stableT, orgId, deviceId, place],
   );
-  const [refreshToken, setRefreshToken] = useState(0);
-  const readAgain = useCallback(() => setRefreshToken((n) => n + 1), []);
+  const [own, setOwn] = useState(0);
+  const readAgain = useCallback(() => setOwn((n) => n + 1), []);
+  const refreshToken = asked + own;
+  const reads = useListReads(source.list, refreshToken, readAgain);
   const { rowOf } = source;
+  const changed = () => {
+    readAgain();
+    onChanged?.();
+  };
 
   // The open finding is in the address: Back closes it, and a link opens it whatever the list shows.
   const [openKey, setOpenKey] = useHashState<FindingKey | null>(null, openKeyOf);
@@ -240,15 +251,16 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
     if (switched) close();
   }, [settled, place, close]);
 
-  const own = useFindingActions({ rowOf, onChanged: readAgain, focusTarget: () => region.current });
-  const incidents = useIncidentAction({ rowOf, onChanged: readAgain });
-  const actions = [...own.actions, ...incidents.actions];
+  const sent = useFindingActions({ rowOf, onChanged: changed, focusTarget: () => region.current });
+  const incidents = useIncidentAction({ rowOf, onChanged: changed });
+  const actions = [...sent.actions, ...incidents.actions];
   const { can } = usePermissions();
   const mayTick = actions.some(({ surfaces, permission }) => {
     const [resource, action] = (permission ?? '').split(':') as Parameters<typeof can>;
     return surfaces.includes('bulk') && (!permission || can(resource, action));
   });
-  const columns = findingColumns({ t, onOpen: open, pendingOf: own.pendingOf, incidentOf: incidents.incidentOf });
+  const defaultColumns = deviceId ? DEVICE_FINDING_COLUMNS : DEFAULT_FINDING_COLUMNS;
+  const columns = findingColumns({ t, onOpen: open, pendingOf: sent.pendingOf, incidentOf: incidents.incidentOf });
 
   // The list hands its filter to the toolbar alone; the notes and the empty text change it too.
   const list = useRef<ListToolbarApi | null>(null);
@@ -257,7 +269,7 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
   const region = useRef<HTMLDivElement>(null);
   const keepFocus = () => region.current?.focus({ preventScroll: true });
 
-  if (!settled) return <LoadingState layout="rows" columns={DEFAULT_FINDING_COLUMNS.length} testId={`${testId}-settling`} />;
+  if (!settled) return <LoadingState layout="rows" columns={defaultColumns.length} testId={`${testId}-settling`} />;
   return (
     <div ref={region} tabIndex={-1} role="group" aria-label={t('threats:title')} className="space-y-3 focus:outline-none">
       {answer && !forbidden && (
@@ -272,13 +284,14 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
         />
       )}
       <ObjectList<FindingRow, string>
+        key={reads.listKey}
         listId={listId}
         hashPrefix={FINDINGS_PREFIX}
         label={t('threats:title')}
         object={t('common:stateParts.objects.threats')}
         columns={columns}
-        defaultColumns={DEFAULT_FINDING_COLUMNS}
-        source={source.list}
+        defaultColumns={defaultColumns}
+        source={reads.source}
         sourceKey={JSON.stringify([ownOrgId, deviceId])}
         getRowId={(row) => row.key}
         getRowLabel={(row) => row.title}
@@ -312,9 +325,9 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
         onForbiddenChange={setForbidden}
         testId={testId}
       />
-      {own.dialog}
+      {sent.dialog}
       {incidents.dialog}
-      <FindingDrawer findingKey={openKey} onClose={close} onChanged={readAgain} />
+      <FindingDrawer findingKey={openKey} orgId={ownOrgId} deviceId={deviceId} onClose={close} onChanged={changed} />
     </div>
   );
 }

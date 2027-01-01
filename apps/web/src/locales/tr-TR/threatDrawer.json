@@ -3,6 +3,7 @@
   "loadFailed": "Tehdit yüklenemedi",
   "goneTitle": "Bu tehdit burada değil",
   "goneDescription": "Artık yok veya görme izniniz yok.",
+  "goneOnDevice": "Artık yok, görme izniniz yok veya bu cihaza ait bir tehdit değil.",
   "path": "Dosya yolu",
   "process": "İşlem",
   "closed": "Kapatıldı",

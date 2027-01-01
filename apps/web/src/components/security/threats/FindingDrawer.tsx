@@ -26,6 +26,10 @@ import { readFinding } from './readFinding';
 export interface FindingDrawerProps {
   /** The finding that is open; null for none. */
   findingKey: FindingKey | null;
+  /** The organization its list is fixed to. Absent: the one that the header stands on. */
+  orgId?: string;
+  /** The device its list is fixed to: a finding of another one is not shown. */
+  deviceId?: string;
   onClose(): void;
   /** An action was sent from the drawer: the list is read again. */
   onChanged(): void;
@@ -36,7 +40,7 @@ const STATE_ROLE: Record<FindingState, StatusPillRole> = { open: 'danger', in_pr
 const LINK = 'text-sm font-medium text-primary hover:underline';
 
 /** All that is known about one finding, beside the list. */
-export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerProps): JSX.Element | null {
+export function FindingDrawer({ findingKey, orgId, deviceId, onClose, onChanged }: FindingDrawerProps): JSX.Element | null {
   const { t } = useTranslation(['threatDrawer', 'threatFilters']);
   const scope = useOrgScope();
   const { can } = usePermissions();
@@ -44,20 +48,24 @@ export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerP
   const known = useRef(new Map<string, FindingRow>());
 
   // Not before the organization is known, which the request names.
-  const readKey = findingKey === null || scope.status === 'loading' ? null : JSON.stringify([findingKey, scope.orgId]);
+  const waits = orgId === undefined && scope.status === 'loading';
+  const readKey = findingKey === null || waits ? null : JSON.stringify([findingKey, orgId ?? scope.orgId, deviceId]);
   const read = useRead<FindingDetail | 'gone'>(
     readKey,
     async (_key, signal) => {
       // The key comes from the address, where anybody can write anything.
       const parsed = findingKey && parseFindingKey(findingKey);
       if (!parsed) return 'gone';
-      const finding = await readFinding(parsed.kind, parsed.id, { signal, noRoute: t('threatFilters:read.noRoute') });
-      if (finding !== 'gone') known.current.set(finding.key, finding);
+      const finding = await readFinding(parsed.kind, parsed.id, { orgId, signal, noRoute: t('threatFilters:read.noRoute') });
+      // A link can name any finding that the viewer may see.
+      if (finding === 'gone' || (deviceId !== undefined && finding.device?.id !== deviceId)) return 'gone';
+      known.current.set(finding.key, finding);
       return finding;
     },
     { keepOnFailure: (finding) => finding !== 'gone' },
   );
 
+  const goneText = deviceId !== undefined ? t('goneOnDevice') : orgId === undefined && scope.scope === 'org' ? t('goneInOrganization') : t('goneDescription');
   const changed = () => {
     read.reload();
     onChanged();
@@ -84,7 +92,7 @@ export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerP
           <ReadRegion read={read} label={t('finding')} errorTitle={t('loadFailed')} layout="block" testId={TEST_ID}>
             {(data) =>
               data === 'gone' ? (
-                <EmptyState variant="plain" title={t('goneTitle')} description={scope.scope === 'org' ? t('goneInOrganization') : t('goneDescription')} testId={`${TEST_ID}-gone`} />
+                <EmptyState variant="plain" title={t('goneTitle')} description={goneText} testId={`${TEST_ID}-gone`} />
               ) : (
                 <FindingBody
                   finding={data}
