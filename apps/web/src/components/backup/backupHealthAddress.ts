@@ -65,22 +65,28 @@ export const healthListHash = (hash: string, filters: HealthFilters): string =>
 /**
  * The filters that list exactly the rows a part counts: the bars already count
  * within the chosen filters, so a part narrows them. Null when the list shows
- * nothing but these rows already.
+ * nothing but these rows already, or can show none of them.
  */
 export function narrowToPart(filters: HealthFilters, part: BarPart): HealthFilters | null {
   const within = <T,>(chosen: readonly T[], counted: readonly T[] | undefined) =>
     (!counted ? chosen : chosen.length === 0 ? counted : chosen.filter((value) => counted.includes(value)));
   const next = { ...filters, lastStatus: within(filters.lastStatus, part.lastStatus), recency: within(filters.recency, part.recency) };
+  // A list without a value means every value: it would be wider than the part.
+  if ((part.lastStatus && next.lastStatus.length === 0) || (part.recency && next.recency.length === 0)) return null;
   const same = next.lastStatus.length === filters.lastStatus.length && next.recency.length === filters.recency.length;
   return same ? null : next;
 }
 
-/** The part of the status bar that the filters are, if they are one; `withAge` when the age belongs to it. */
-export function statusPartOf({ lastStatus, recency }: HealthFilters): { id: BackupStatusBucketId; withAge: boolean } | null {
+/**
+ * The part of the status bar that the filters are or lie within, if there is one. `ages`: those that belong to the
+ * part. The filters can name fewer of them, as "Never" within "No recent backup".
+ */
+export function statusPartOf({ lastStatus, recency }: HealthFilters): { id: BackupStatusBucketId; ages?: readonly BackupRecency[] } | null {
   const sameSet = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((value) => b.includes(value));
   for (const { id } of STATUS_BUCKETS) {
     const part = partOfStatusBucket(id);
-    if (sameSet(lastStatus, part.lastStatus ?? []) && (!part.recency || sameSet(recency, part.recency))) return { id, withAge: Boolean(part.recency) };
+    const within = !part.recency || (recency.length > 0 && recency.every((age) => part.recency?.includes(age)));
+    if (within && sameSet(lastStatus, part.lastStatus ?? [])) return { id, ages: part.recency };
   }
   return null;
 }

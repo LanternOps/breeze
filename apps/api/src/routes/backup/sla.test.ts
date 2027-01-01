@@ -550,7 +550,10 @@ describe('sla routes', () => {
       const total = chainMock([{ total: 0 }]);
       selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(total);
 
-      expect((await read(`/events?state=${state}`)).status).toBe(200);
+      const res = await read(`/events?state=${state}`);
+      expect(res.status).toBe(200);
+      // The sign for the page that this server knows the filter.
+      expect((await res.json()).state).toBe(state);
 
       expect(whereOf(rows).conditions).toContainEqual(condition);
       expect(whereOf(total)).toEqual(whereOf(rows));
@@ -559,7 +562,9 @@ describe('sla routes', () => {
     it('lists both without a state', async () => {
       const rows = chainMock([]);
       selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 0 }]));
-      await read('/events');
+      const answer = await (await read('/events')).json();
+      // An answer to a question without a state stays as it was.
+      expect(Object.keys(answer)).toEqual(['data', 'pagination']);
       expect(JSON.stringify(whereOf(rows))).not.toContain('resolved_at');
     });
 
@@ -606,7 +611,7 @@ describe('sla routes', () => {
       expect((await (await read('/dashboard')).json()).data.activeBreaches).toBe(0);
 
       const res = await read('/events?state=open&limit=10');
-      expect(await res.json()).toEqual({ data: [], pagination: { limit: 10, offset: 0, count: 0, total: 0 } });
+      expect(await res.json()).toEqual({ data: [], pagination: { limit: 10, offset: 0, count: 0, total: 0 }, state: 'open' });
     });
 
     it('takes the sites of the sign-in before those of the role', async () => {

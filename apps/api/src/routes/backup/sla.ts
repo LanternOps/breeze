@@ -336,9 +336,11 @@ slaRoutes.get(
     if (query.deviceId && allowedDeviceIds && !allowedDeviceIds.includes(query.deviceId)) {
       return c.json({ error: 'Device not found or access denied' }, 403);
     }
+    // The sign for the page that this server knows the filter: one that does not gives every event.
+    const applied = query.state && { state: query.state };
     // "Active breaches" is 0 for a reader without any device, so its list is empty.
     if (query.state === 'open' && allowedDeviceIds?.length === 0) {
-      return c.json({ data: [], pagination: { limit, offset, count: 0, total: 0 } });
+      return c.json({ data: [], pagination: { limit, offset, count: 0, total: 0 }, ...applied });
     }
     const conditions = [eq(backupSlaEvents.orgId, orgId)];
 
@@ -387,6 +389,7 @@ slaRoutes.get(
     return c.json({
       data: await attachDeviceNames(orgId, rows),
       pagination: { limit, offset, count: rows.length, total: counted?.total ?? rows.length },
+      ...applied,
     });
   }
 );

@@ -28,7 +28,7 @@ import { listBackupVerifications } from './verificationService';
 import { isCriticalBackupDevice } from './criticality';
 import { evaluateLowReadinessInMemory, evaluateLowReadinessInRedis } from './readinessLowState';
 import { sharedStateUsesRedis } from '../../services/sharedStateBackend';
-import { loadBareMetalEvidence, type BareMetalEvidenceSummary } from '../../services/bareMetalReadinessEvidence';
+import { loadBareMetalEvidence, type BareMetalEvidenceSummary, type NumberedRiskFactor } from '../../services/bareMetalReadinessEvidence';
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -398,7 +398,8 @@ async function emitLowReadinessIfNeeded(
       readinessScore: readiness.readinessScore,
       estimatedRtoMinutes: readiness.estimatedRtoMinutes,
       estimatedRpoMinutes: readiness.estimatedRpoMinutes,
-      riskFactors: readiness.riskFactors
+      // The fields that the event always had: its number fields are for the page only.
+      riskFactors: readiness.riskFactors.map(({ code, severity, message }) => ({ code, severity, message }))
     },
     'readiness-score-calculator'
   );
@@ -524,26 +525,32 @@ export async function recomputeRecoveryReadinessForDevice(
   const baseScore = Math.round((passRate * 55) + (restoreQuality * 30) + (recencyQuality * 15));
   const readinessScore = clamp(baseScore - (failureCount * 6) - (hasRecentRestoreTest ? 0 : MISSING_RESTORE_PROOF_PENALTY), 0, 100);
 
-  const riskFactors: RecoveryRiskFactor[] = [];
+  // The number of a sentence also stands beside it, for the page that says it in another language.
+  const riskFactors: NumberedRiskFactor[] = [];
   if (failureCount > 0) {
     riskFactors.push({
       code: 'recent_verification_failure',
       severity: 'high',
-      message: `${failureCount} recent verification run(s) failed.`
+      message: `${failureCount} recent verification run(s) failed.`,
+      count: failureCount
     });
   }
   if (ageDays > 14) {
+    const days = Math.floor(ageDays);
     riskFactors.push({
       code: 'stale_verification',
       severity: ageDays > 30 ? 'high' : 'medium',
-      message: `Last verification is ${Math.floor(ageDays)} day(s) old.`
+      message: `Last verification is ${days} day(s) old.`,
+      days
     });
   }
   if (avgRestoreSeconds !== null && avgRestoreSeconds > 20 * 60) {
+    const minutes = Math.ceil(avgRestoreSeconds / 60);
     riskFactors.push({
       code: 'rto_above_target',
       severity: avgRestoreSeconds > 45 * 60 ? 'high' : 'medium',
-      message: `Average restore duration is ${Math.ceil(avgRestoreSeconds / 60)} minute(s).`
+      message: `Average restore duration is ${minutes} minute(s).`,
+      minutes
     });
   }
 

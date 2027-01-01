@@ -1,6 +1,7 @@
 // The filter of the list of SLA breach events: one state at a time.
 import type { TFunction } from 'i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
+import { writeHashKeys } from '@/lib/hashParams';
 import { oneValuePerField } from '../patches/oneValueFilter';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import type { QuickFilter } from '../shared/filter/types';
@@ -12,8 +13,14 @@ type SlaEventState = (typeof STATES)[number];
 const stateIs = (value: SlaEventState) => ({ field: 'state', operator: 'equals' as const, value });
 const stateLabels = (t: TFunction): Record<SlaEventState, string> => ({ open: t('backup:sLADashboard.active'), resolved: t('backup:sLADashboard.resolved') });
 
-/** The SLA tab with the events that "Active Breaches" counts. */
-export const ACTIVE_BREACHES_HASH = `sla&events.filters=${encodeListFilter({ operator: 'AND', conditions: [stateIs('open')] })}`;
+/** The prefix of the list's keys in the address. */
+export const SLA_EVENTS_HASH_PREFIX = 'events';
+
+/** The address with the events that "Active Breaches" counts, from their first page. What else it holds stays, as the order of the configurations. */
+export const activeBreachesHash = (hash: string): string => writeHashKeys(hash, {
+  [`${SLA_EVENTS_HASH_PREFIX}.filters`]: [encodeListFilter({ operator: 'AND', conditions: [stateIs('open')] })],
+  [`${SLA_EVENTS_HASH_PREFIX}.page`]: null,
+}, []);
 
 export const slaEventSupports = (reason: string) => oneValuePerField({ state: STATES }, reason);
 

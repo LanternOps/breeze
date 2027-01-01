@@ -13,18 +13,20 @@ import { isPrivateCheckpoint } from './backupSeedProtection';
  * `count` is the number of rows of `GET /backup/snapshots`, which the overview
  * opens from it: that list holds a part of an unfinished first backup, whose
  * files can be restored one by one, and leaves out a private part of a later
- * one. Such a part is no complete backup, so it never adds to `deviceIds`.
+ * one. Such a part is no complete backup, so it never adds to `deviceIds`:
+ * `firstBackupUnfinished` says that a device here has one.
  */
-export async function readRestorePoints(orgId: string, deviceScope?: SQL): Promise<{ count: number; deviceIds: string[] }> {
+export async function readRestorePoints(orgId: string, deviceScope?: SQL): Promise<{ count: number; deviceIds: string[]; firstBackupUnfinished: boolean }> {
   const [row] = await db
     .select({
       count: sql<number>`count(*)::int`,
       deviceIds: sql<string[] | null>`jsonb_agg(distinct ${backupSnapshots.deviceId}) filter (where ${devices.status} <> 'decommissioned' and ${backupSnapshots.integrityStatus} <> 'attestation_failed' and ${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint')`,
+      firstBackupUnfinished: sql<boolean | null>`bool_or(${devices.status} <> 'decommissioned' and ${backupSnapshots.coverageKind} is not distinct from 'seed_checkpoint')`,
     })
     .from(backupSnapshots)
     .leftJoin(devices, eq(devices.id, backupSnapshots.deviceId))
     .where(and(eq(backupSnapshots.orgId, orgId), deviceScope, sql`not ${isPrivateCheckpoint()}`));
-  return { count: row?.count ?? 0, deviceIds: row?.deviceIds ?? [] };
+  return { count: row?.count ?? 0, deviceIds: row?.deviceIds ?? [], firstBackupUnfinished: row?.firstBackupUnfinished ?? false };
 }
 
 /**
