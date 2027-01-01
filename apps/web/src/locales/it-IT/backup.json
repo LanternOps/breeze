@@ -1947,6 +1947,8 @@
     "statusTitle": "Stato",
     "recencyTitle": "Ultimo backup riuscito",
     "openPart": "{{field}}: {{part}} ({{value}}). Mostra nell'elenco",
+    "atLeast": "almeno {{value}}",
+    "countsAreLowerLimits": "Non è stato possibile contare tutti i backup. Ogni numero qui è un limite minimo.",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} endpoint su {{total}} hanno un backup recente",
     "definition": "«Recente» indica un backup riuscito nelle ultime 48 ore. Lo stato di un dispositivo riflette la sua ultima esecuzione: può avere un backup recente e mostrare comunque Critico se quell’esecuzione è fallita.",

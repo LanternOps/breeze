@@ -317,7 +317,7 @@ describe('GET /backup/health/devices', () => {
       const ask = (query: string) => app.request(`/backup/health/devices?health=critical&limit=25&${query}`);
       beforeEach(() => {
         authState.allowedSiteIds = [SITE_A];
-        orderedMock.mockResolvedValue({ complete: false, summary: emptySummary });
+        orderedMock.mockResolvedValue({ complete: false, summary: { ...emptySummary, incomplete: true } });
         listMock.mockResolvedValue({ rows: [{ key: KEY, stale: false }], nextCursor: further });
       });
 
@@ -327,9 +327,9 @@ describe('GET /backup/health/devices', () => {
         listMock.mockClear();
         const res = await ask(`sort=errors&order=desc${cursorOf}`);
         expect(res.status).toBe(200);
-        // The same answer, and the sign that this server knows the filters of the bars.
+        // The same answer, the sign that this server knows the filters of the bars, and the one that the numbers are too small.
         const plain = JSON.parse(unsorted);
-        expect(await res.json()).toEqual({ ...plain, data: { ...plain.data, barFilters: true } });
+        expect(await res.json()).toEqual({ ...plain, data: { ...plain.data, summary: { ...emptySummary, incomplete: true }, barFilters: true } });
         expect(unsorted).not.toContain('orderedBy');
         expect(listMock.mock.calls).toEqual([call]);
       });

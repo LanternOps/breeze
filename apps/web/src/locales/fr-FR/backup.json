@@ -1947,6 +1947,8 @@
     "statusTitle": "Statut",
     "recencyTitle": "Dernière sauvegarde réussie",
     "openPart": "{{field}} : {{part}} ({{value}}). Afficher dans la liste",
+    "atLeast": "au moins {{value}}",
+    "countsAreLowerLimits": "Toutes les sauvegardes n’ont pas pu être comptées. Chaque nombre affiché ici est un minimum.",
     "filterChip": "{{field}} : {{values}}",
     "coverage": "{{covered}} des {{total}} postes ont une sauvegarde récente",
     "definition": "« Récente » signifie une sauvegarde réussie au cours des 48 dernières heures. L’état d’un appareil reflète sa dernière exécution : il peut avoir une sauvegarde récente et afficher tout de même Critique si cette exécution a échoué.",

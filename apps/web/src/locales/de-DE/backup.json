@@ -1947,6 +1947,8 @@
     "statusTitle": "Status",
     "recencyTitle": "Letzte erfolgreiche Sicherung",
     "openPart": "{{field}}: {{part}} ({{value}}). In der Liste anzeigen",
+    "atLeast": "mindestens {{value}}",
+    "countsAreLowerLimits": "Es konnten nicht alle Sicherungen gezählt werden. Jede Zahl hier ist eine Untergrenze.",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} von {{total}} Endgeräten haben eine aktuelle Sicherung",
     "definition": "„Aktuell“ bedeutet eine erfolgreiche Sicherung in den letzten 48 Stunden. Der Zustand eines Geräts richtet sich nach seinem letzten Lauf – es kann also eine aktuelle Sicherung haben und trotzdem „Kritisch“ anzeigen, wenn dieser Lauf fehlgeschlagen ist.",

@@ -33,6 +33,9 @@ function mergeRows(shown: BackupHealthRow[], read: BackupHealthRow[]): BackupHea
   return [...new Map([...shown, ...read].map((row) => [row.key, row])).values()];
 }
 
+/** `incomplete`, sent only then: there were more rows than the server counts at once, so each number is a lower limit. */
+type CountedSummary = BackupHealthSummary & { incomplete?: boolean };
+
 const sameOrder = (a: BackupHealthOrder, b: BackupHealthOrder) => a.sort === b.sort && a.order === b.order;
 
 /** Holds the place of the counts while a list is read, so that the filters below them do not jump. */
@@ -55,6 +58,7 @@ function BarGroup({
   testIdPrefix,
   buckets,
   label,
+  atLeast,
   filtersOf,
   onOpen,
 }: {
@@ -62,6 +66,8 @@ function BarGroup({
   testIdPrefix: string;
   buckets: Array<{ id: string; count: number; percent: number; className: string }>;
   label: (id: string) => string;
+  /** The counts are of a part of the rows only. */
+  atLeast: boolean;
   /** The filters that list what a part counts; null for a part that opens nothing. */
   filtersOf: (id: string) => HealthFilters | null;
   onOpen: (event: MouseEvent, filters: HealthFilters) => void;
@@ -72,7 +78,8 @@ function BarGroup({
       <h3 className="text-base font-semibold text-foreground">{title}</h3>
       <div className="mt-4 space-y-3">
         {buckets.map((bucket) => {
-          const filters = bucket.count > 0 ? filtersOf(bucket.id) : null;
+          const filters = bucket.count > 0 || atLeast ? filtersOf(bucket.id) : null;
+          const count = atLeast ? t('backupHealth.atLeast', { value: formatNumber(bucket.count) }) : null;
           const line = 'flex items-center justify-between gap-3 text-sm';
           const text = (
             <>
@@ -80,10 +87,14 @@ function BarGroup({
                 {label(bucket.id)}
               </span>
               <span className="text-xs text-muted-foreground">
-                <span>{bucket.count}</span>
-                <span> · </span>
-                <span>{bucket.percent}</span>
-                <span>%</span>
+                {count ?? (
+                  <>
+                    <span>{bucket.count}</span>
+                    <span> · </span>
+                    <span>{bucket.percent}</span>
+                    <span>%</span>
+                  </>
+                )}
               </span>
             </>
           );
@@ -92,7 +103,7 @@ function BarGroup({
             {filters ? (
               <HashLink
                 hash={healthListHash('#overview', filters)}
-                aria-label={t('backupHealth.openPart', { field: title, part: label(bucket.id), value: formatNumber(bucket.count) })}
+                aria-label={t('backupHealth.openPart', { field: title, part: label(bucket.id), value: count ?? formatNumber(bucket.count) })}
                 onClick={(event) => onOpen(event, filters)}
                 className={cn('group', line)}
               >
@@ -118,7 +129,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
 }) {
   const { t } = useTranslation('backup');
   const [rows, setRows] = useState<BackupHealthRow[]>([]);
-  const [summary, setSummary] = useState<BackupHealthSummary | null>(null);
+  const [summary, setSummary] = useState<CountedSummary | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   // Whether the server can list what a part of a bar counts.
   const [barFilters, setBarFilters] = useState(false);
@@ -409,6 +420,11 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           <p data-testid="backup-health-definition" className="text-xs text-muted-foreground">
             {t('backupHealth.definition')}
           </p>
+          {shownSummary.incomplete && (
+            <p data-testid="backup-health-at-least" className="text-sm text-muted-foreground">
+              {t('backupHealth.countsAreLowerLimits')}
+            </p>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-2">
             <BarGroup
@@ -416,6 +432,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
               testIdPrefix="backup-health-status"
               buckets={statusBuckets(shownSummary.byStatus, shownSummary.byStatusBucket)}
               label={(id) => t(/* i18n-dynamic */ `backupHealth.status.${id}`)}
+              atLeast={Boolean(shownSummary.incomplete)}
               filtersOf={(id) => filtersOfPart(partOfStatusBucket(id as BackupStatusBucketId))}
               onOpen={openPart}
             />
@@ -424,6 +441,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
               testIdPrefix="backup-health-recency"
               buckets={recencyBuckets(shownSummary.byRecency)}
               label={(id) => t(/* i18n-dynamic */ `backupHealth.recency.${id}`)}
+              atLeast={Boolean(shownSummary.incomplete)}
               filtersOf={(id) => filtersOfPart({ recency: [id as BackupRecency] })}
               onOpen={openPart}
             />

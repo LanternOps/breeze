@@ -1947,6 +1947,8 @@
     "statusTitle": "Status",
     "recencyTitle": "Último backup bem-sucedido",
     "openPart": "{{field}}: {{part}} ({{value}}). Mostrar na lista",
+    "atLeast": "pelo menos {{value}}",
+    "countsAreLowerLimits": "Não foi possível contar todos os backups. Cada número aqui é um limite mínimo.",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} de {{total}} endpoints têm um backup recente",
     "definition": "“Recente” significa um backup bem-sucedido nas últimas 48 horas. A integridade de um dispositivo reflete sua última execução, então ele pode ter um backup recente e ainda mostrar Crítico se essa execução falhou.",

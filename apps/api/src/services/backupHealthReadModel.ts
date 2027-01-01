@@ -688,7 +688,8 @@ export async function summarizeBackupHealth(
  *
  * A source that reaches the limit of one read may have rows behind it, which no
  * page of this order would ever show. Nothing is ordered then (`complete: false`):
- * the walk of `listBackupHealthRows` is the one that reaches them.
+ * the walk of `listBackupHealthRows` is the one that reaches them. The counts are of
+ * the rows that were read, so the summary says that they are lower limits (`incomplete`).
  */
 export async function listOrderedBackupHealth(
   scope: BackupHealthScope,
@@ -696,7 +697,7 @@ export async function listOrderedBackupHealth(
   page: { by: BackupHealthOrder; after: OrderedBackupHealthCursor | null; limit: number },
 ): Promise<
   | { complete: true; rows: BackupHealthRow[]; nextCursor: string | null; summary: BackupHealthSummary }
-  | { complete: false; summary: BackupHealthSummary }
+  | { complete: false; summary: BackupHealthSummary & { incomplete: true } }
 > {
   if (scope.orgIds.length === 0 || scope.siteIds?.length === 0) {
     return { complete: true, rows: [], nextCursor: null, summary: emptyBackupHealthSummary() };
@@ -704,7 +705,7 @@ export async function listOrderedBackupHealth(
   const now = opts.now ?? new Date();
   const all = await readScopeRows(scope, opts, now);
   const summary = foldBackupHealthSummary(all.rows);
-  if (!all.complete) return { complete: false, summary };
+  if (!all.complete) return { complete: false, summary: { ...summary, incomplete: true } };
   const { rows, nextCursor } = pageOfOrderedRows(all.rows, page.by, page.after, Math.max(1, page.limit), opts.filter);
   await attachHistory(rows, now, all.largeBackups);
   return { complete: true, rows, nextCursor, summary };

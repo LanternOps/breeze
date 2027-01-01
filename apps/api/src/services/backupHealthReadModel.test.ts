@@ -613,7 +613,50 @@ describe('listOrderedBackupHealth', () => {
     queue(...legs());
     const answer = await listOrderedBackupHealth({ orgIds: [ORG_A] }, { now: NOW }, page);
     queue(...legs());
-    expect(answer).toEqual({ complete: false, summary: await summarizeBackupHealth({ orgIds: [ORG_A] }, { now: NOW }) });
+    const counted = await summarizeBackupHealth({ orgIds: [ORG_A] }, { now: NOW });
+    // The technicians' page is told that the numbers are too small; the answer of the other readers stays as it was.
+    expect(answer).toEqual({ complete: false, summary: { ...counted, incomplete: true } });
+    expect(counted).not.toHaveProperty('incomplete');
+    warn.mockRestore();
+  });
+
+  it('counts at least as many as there are, and the list behind the number holds every one of them, past both limits', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Two of the three failed devices lie behind what one read of the numbers takes, and far behind what one page of the list goes through.
+    const failed = new Set([100, BACKUP_HEALTH_SUMMARY_MAX_ROWS + 200, BACKUP_HEALTH_SUMMARY_MAX_ROWS + 201]);
+    const id = (i: number) => `d-${String(i).padStart(6, '0')}`;
+    const fleet = Array.from({ length: BACKUP_HEALTH_SUMMARY_MAX_ROWS + 300 }, (_, i) =>
+      breezeRow({ deviceId: id(i), name: id(i), jobStatus: failed.has(i) ? 'failed' : 'completed' }));
+    let from = 0;
+    /** The Breeze leg gives the rows behind those of the read before; the provider and the history have none. */
+    selectMock.mockImplementation((columns?: Record<string, unknown>) => {
+      const chain = chainMock(columns);
+      chain.then = (ok: (v: unknown) => unknown) => {
+        const limit = chain.limit.mock.calls[0]?.[0] as number | undefined;
+        if (!limit || !columns || !('largeBackups' in columns)) return Promise.resolve([]).then(ok);
+        from += limit;
+        return Promise.resolve(fleet.slice(from - limit, from)).then(ok);
+      };
+      return chain;
+    });
+    const scope = { orgIds: [ORG_A] };
+    const answer = await listOrderedBackupHealth(scope, { now: NOW }, page);
+    expect(answer).toMatchObject({ complete: false, summary: { incomplete: true, byStatusBucket: { unsuccessful: 1 } } });
+
+    from = 0;
+    const filter = { lastStatus: ['failed' as const] };
+    const answers: string[][] = [];
+    let cursor: string | null = null;
+    do {
+      const list: Awaited<ReturnType<typeof listBackupHealthRows>> = await listBackupHealthRows(scope, { filter, page: { limit: 200, cursor }, now: NOW });
+      answers.push(list.rows.map((row) => row.deviceId!));
+      cursor = list.nextCursor;
+    } while (cursor && answers.length < 20);
+    expect(cursor).toBeNull();
+    expect(answers.flat()).toEqual([...failed].map(id));
+    // Answers without a row on the way: the page goes on reading behind them.
+    expect(answers.slice(1, -1).every((rows) => rows.length === 0)).toBe(true);
+    expect(answers.length).toBeGreaterThan(2);
     warn.mockRestore();
   });
 
@@ -621,6 +664,7 @@ describe('listOrderedBackupHealth', () => {
     queue([], atTheLimit((id) => providerRow({ id })).slice(1), [], []);
     const answer = await listOrderedBackupHealth({ orgIds: [ORG_A] }, { now: NOW }, page);
     expect(answer).toMatchObject({ complete: true, nextCursor: expect.any(String) });
+    expect(answer.summary).not.toHaveProperty('incomplete');
   });
 });
 

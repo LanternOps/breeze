@@ -1947,6 +1947,8 @@
     "statusTitle": "Durum",
     "recencyTitle": "Son başarılı yedekleme",
     "openPart": "{{field}}: {{part}} ({{value}}). Listede göster",
+    "atLeast": "en az {{value}}",
+    "countsAreLowerLimits": "Tüm yedekler sayılamadı. Buradaki her sayı bir alt sınırdır.",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{total}} uç noktadan {{covered}} tanesinin güncel yedeği var",
     "definition": "“Yakın zamanlı”, son 48 saatte başarılı bir yedekleme anlamına gelir. Bir cihazın durumu son çalıştırmasını yansıtır; bu nedenle yakın zamanlı bir yedeği olsa bile o çalıştırma başarısız olduysa Kritik görünebilir.",

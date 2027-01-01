@@ -1947,6 +1947,8 @@
     "statusTitle": "Estado",
     "recencyTitle": "Última copia de seguridad correcta",
     "openPart": "{{field}}: {{part}} ({{value}}). Mostrar en la lista",
+    "atLeast": "al menos {{value}}",
+    "countsAreLowerLimits": "No se pudieron contar todas las copias de seguridad. Cada número de aquí es un límite inferior.",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} de {{total}} endpoints tienen una copia de seguridad reciente",
     "definition": "«Reciente» significa una copia de seguridad exitosa en las últimas 48 horas. El estado de un dispositivo refleja su última ejecución, por lo que puede tener una copia reciente y aun así mostrar Crítico si esa ejecución falló.",

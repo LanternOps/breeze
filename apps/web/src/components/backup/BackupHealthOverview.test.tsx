@@ -499,6 +499,27 @@ describe('BackupHealthOverview', () => {
       expect(asked().get('lastStatus')).toBe('completed');
     });
 
+    it('says "at least" for the numbers of a list that was cut off, and keeps the links', async () => {
+      const cut = { rows: [row()], nextCursor: 'c1', barFilters: true };
+      respond({ ...cut, summary: { ...summary(), incomplete: true } });
+      const { unmount } = render(<BackupHealthOverview orgId="org-1" />);
+      const failed = await screen.findByTestId('backup-health-status-unsuccessful');
+      expect(failed).toHaveTextContent('at least 3');
+      // A share of a part of the rows says nothing about all of them.
+      expect(failed).not.toHaveTextContent('%');
+      expect(part('status-unsuccessful')).toHaveAccessibleName('Status: Unsuccessful (at least 3). Show in the list');
+      expect(screen.getByTestId('backup-health-recency-never')).toHaveTextContent('at least 1');
+      // None was among the rows that were counted, and there can be some behind them.
+      expect(part('status-in_progress')).toHaveAttribute('href', expect.stringContaining('health.lastStatus=in_progress'));
+      expect(screen.getByTestId('backup-health-at-least')).toHaveTextContent('Not all backups could be counted. Each number here is a lower limit.');
+      unmount();
+
+      respond({ ...cut, nextCursor: null });
+      render(<BackupHealthOverview orgId="org-1" />);
+      expect(await screen.findByTestId('backup-health-status-unsuccessful')).not.toHaveTextContent('at least');
+      expect(screen.queryByTestId('backup-health-at-least')).toBeNull();
+    });
+
     it('shows the filter as chips, each of which can be removed', async () => {
       serveFleet();
       render(<BackupHealthOverview orgId="org-1" />);
