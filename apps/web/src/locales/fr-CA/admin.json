@@ -541,7 +541,8 @@
       "description": "Vue d'ensemble par partenaire des autorisations Wisp et de l'activité du jour. Lecture seule.",
       "refresh": "Actualiser",
       "retry": "Réessayer",
-      "loading": "Chargement...",
+      "object": "partenaires",
+      "search": "Rechercher par partenaire",
       "empty": "Aucun partenaire n'a encore d'autorisation Wisp",
       "disabled": "Wisp n'est pas activé sur ce déploiement (BREEZE_WISP_ENABLED).",
       "errors": {

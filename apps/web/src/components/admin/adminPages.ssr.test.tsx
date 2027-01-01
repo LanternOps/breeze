@@ -11,6 +11,7 @@ import SendingDomainsAdmin from './SendingDomainsAdmin';
 import SystemPage from './system/SystemPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
+import WispAdminPage from './WispAdminPage';
 import UserDevicesPage from './UserDevicesPage';
 
 const PAGES: Array<[string, ReactElement]> = [
@@ -20,6 +21,7 @@ const PAGES: Array<[string, ReactElement]> = [
   ['the provider catalog', <LlmProviderCatalog />],
   ['the connected apps', <OrgConnectedAppsPage />],
   ['the sending domains', <SendingDomainsAdmin />],
+  ['the Wisp overview', <WispAdminPage />],
   ['the system page', <SystemPage />],
   ['the package catalog', <ThirdPartyCatalog />],
   ['the trust queue', <TrustQueue />],

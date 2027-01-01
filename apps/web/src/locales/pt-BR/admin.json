@@ -541,7 +541,8 @@
       "description": "Visão geral por parceiro das concessões do Wisp e da atividade de hoje. Somente leitura.",
       "refresh": "Atualizar",
       "retry": "Tentar novamente",
-      "loading": "Carregando...",
+      "object": "parceiros",
+      "search": "Pesquisar por parceiro",
       "empty": "Nenhum parceiro tem concessões do Wisp ainda",
       "disabled": "O Wisp não está habilitado nesta implantação (BREEZE_WISP_ENABLED).",
       "errors": {

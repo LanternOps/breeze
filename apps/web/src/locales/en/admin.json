@@ -541,7 +541,8 @@
       "description": "Per-partner overview of Wisp grants and today's activity. Read-only.",
       "refresh": "Refresh",
       "retry": "Retry",
-      "loading": "Loading...",
+      "object": "partners",
+      "search": "Search by partner",
       "empty": "No partners have Wisp grants yet",
       "disabled": "Wisp is not enabled on this deployment (BREEZE_WISP_ENABLED).",
       "errors": {

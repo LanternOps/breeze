@@ -541,7 +541,8 @@
       "description": "Panoramica per partner delle autorizzazioni Wisp e dell'attività di oggi. Sola lettura.",
       "refresh": "Aggiorna",
       "retry": "Riprova",
-      "loading": "Caricamento...",
+      "object": "partner",
+      "search": "Cerca per partner",
       "empty": "Nessun partner ha ancora autorizzazioni Wisp",
       "disabled": "Wisp non è abilitato in questa distribuzione (BREEZE_WISP_ENABLED).",
       "errors": {

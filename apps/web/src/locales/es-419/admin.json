@@ -541,7 +541,8 @@
       "description": "Resumen por socio de las concesiones de Wisp y la actividad de hoy. Solo lectura.",
       "refresh": "Actualizar",
       "retry": "Reintentar",
-      "loading": "Cargando...",
+      "object": "partners",
+      "search": "Buscar por partner",
       "empty": "Aún no hay socios con concesiones de Wisp",
       "disabled": "Wisp no está habilitado en esta implementación (BREEZE_WISP_ENABLED).",
       "errors": {

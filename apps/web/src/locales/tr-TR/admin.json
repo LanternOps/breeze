@@ -541,7 +541,8 @@
       "description": "Wisp yetkilerinin ve bugünkü etkinliğin iş ortağı bazında genel görünümü. Salt okunur.",
       "refresh": "Yenile",
       "retry": "Yeniden dene",
-      "loading": "Yükleniyor...",
+      "object": "iş ortakları",
+      "search": "İş ortağına göre ara",
       "empty": "Henüz Wisp yetkisi olan iş ortağı yok",
       "disabled": "Wisp bu dağıtımda etkin değil (BREEZE_WISP_ENABLED).",
       "errors": {
