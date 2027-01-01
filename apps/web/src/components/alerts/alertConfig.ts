@@ -1,6 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
 import { formatDate as formatUserDate, formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { i18n } from '@/lib/i18n';
+import { CHIP_TONE } from '../shared/chipTones';
 
 export type AlertSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type AlertStatus = 'active' | 'acknowledged' | 'resolved' | 'suppressed' | 'dismissed';
@@ -54,23 +55,23 @@ export const severityConfig: Record<
 export const statusConfig: Record<AlertStatus, { label: string; color: string }> = {
   active: {
     label: 'Active',
-    color: 'bg-destructive/15 text-destructive border-destructive/30 dark:bg-destructive/20 dark:border-destructive/30',
+    color: CHIP_TONE.danger,
   },
   acknowledged: {
     label: 'Acknowledged',
-    color: 'bg-warning/15 text-warning border-warning/30 dark:bg-warning/20 dark:border-warning/30',
+    color: CHIP_TONE.warning,
   },
   resolved: {
     label: 'Resolved',
-    color: 'bg-success/15 text-success border-success/30 dark:bg-success/20 dark:border-success/30',
+    color: CHIP_TONE.success,
   },
   suppressed: {
     label: 'Suppressed',
-    color: 'bg-muted text-muted-foreground border-border',
+    color: CHIP_TONE.neutral,
   },
   dismissed: {
     label: 'Dismissed',
-    color: 'bg-muted text-muted-foreground border-border',
+    color: CHIP_TONE.neutral,
   },
 };
 
