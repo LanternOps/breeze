@@ -183,11 +183,14 @@
       "partner": "All organizations (partner-wide)",
       "organization": "This organization only"
     },
+    "cloneName": "Copy of {{name}}",
+    "cloneNoRecovery": "The original monitor has a custom recovery condition that a new monitor cannot take over. Set when this monitor clears before you create it.",
     "actions": {
       "save": "Save monitor",
       "saving": "Saving…",
       "create": "Create monitor",
       "test": "Test on a device",
+      "clone": "Clone",
       "delete": "Delete"
     },
     "errors": {

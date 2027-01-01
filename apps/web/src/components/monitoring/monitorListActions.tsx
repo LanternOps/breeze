@@ -25,6 +25,9 @@ export type MonitorRow = {
   attachmentCount?: number;
 };
 
+/** A new monitor that starts as a copy of this one; MonitorEditor reads the key. */
+export const cloneMonitorHref = (id: string): string => `/alerts/monitors/new#clone=${encodeURIComponent(id)}`;
+
 type BulkAction = 'enable' | 'disable' | 'delete';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -148,6 +151,17 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   const actions: ObjectAction<MonitorRow, never>[] = [
     toggle('enable', t('common:actions.enable'), (ids) => switchBulk('enable', ids)),
     toggle('disable', t('common:actions.disable'), setPendingDisable),
+    {
+      id: 'clone',
+      label: t('monitoring:editor.actions.clone'),
+      permission: WRITE,
+      appliesTo: () => true,
+      surfaces: ['row'],
+      run: async (targets) => {
+        const [id] = idsOf(targets);
+        if (id) void navigateTo(cloneMonitorHref(id));
+      },
+    },
     {
       id: 'attach',
       label: t('monitoring:deploy.attachToPolicy'),

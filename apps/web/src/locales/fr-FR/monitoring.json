@@ -183,11 +183,14 @@
       "partner": "Toutes les organisations (à l’échelle des partenaires)",
       "organization": "Cette organisation seulement"
     },
+    "cloneName": "Copie de {{name}}",
+    "cloneNoRecovery": "Le moniteur d’origine a une condition de rétablissement personnalisée qu’un nouveau moniteur ne peut pas reprendre. Définissez quand ce moniteur se rétablit avant de le créer.",
     "actions": {
       "save": "Enregistrer le moniteur",
       "saving": "Enregistrement...",
       "create": "Créer un moniteur",
       "test": "Tester sur un appareil",
+      "clone": "Cloner",
       "delete": "Supprimer"
     },
     "errors": {

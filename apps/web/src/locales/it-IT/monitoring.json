@@ -183,11 +183,14 @@
       "partner": "Tutte le organizzazioni (partner-wide)",
       "organization": "Solo questa organizzazione"
     },
+    "cloneName": "Copia di {{name}}",
+    "cloneNoRecovery": "Il monitor originale ha una condizione di ripristino personalizzata che un nuovo monitor non può riprendere. Imposta quando questo monitor si risolve prima di crearlo.",
     "actions": {
       "save": "Salva monitor",
       "saving": "Salvataggio…",
       "create": "Crea monitor",
       "test": "Prova su un dispositivo",
+      "clone": "Clona",
       "delete": "Elimina"
     },
     "errors": {

@@ -183,11 +183,14 @@
       "partner": "Alle Organisationen (partnerweit)",
       "organization": "Nur diese Organisation"
     },
+    "cloneName": "Kopie von {{name}}",
+    "cloneNoRecovery": "Der ursprüngliche Monitor hat eine eigene Wiederherstellungsbedingung, die ein neuer Monitor nicht übernehmen kann. Legen Sie fest, wann dieser Monitor aufgehoben wird, bevor Sie ihn erstellen.",
     "actions": {
       "save": "Monitor speichern",
       "saving": "Wird gespeichert…",
       "create": "Monitor erstellen",
       "test": "Auf einem Gerät testen",
+      "clone": "Klonen",
       "delete": "Löschen"
     },
     "errors": {
