@@ -87,7 +87,6 @@
     "refreshFailed": "La liste n’a pas pu être actualisée.",
     "incomplete": "Des billets ont changé pendant la lecture de la liste. Elle est peut-être incomplète.",
     "showMore": "Afficher plus",
-    "searchLabel": "Rechercher dans les billets de cet appareil",
     "statusFilter": {
       "any": "Tous les statuts",
       "allOpen": "Tous les billets ouverts",

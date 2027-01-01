@@ -87,7 +87,6 @@
     "refreshFailed": "No se pudo actualizar la lista.",
     "incomplete": "Algunos tickets cambiaron mientras se leía la lista. Es posible que esté incompleta.",
     "showMore": "Mostrar más",
-    "searchLabel": "Buscar en los tickets de este dispositivo",
     "statusFilter": {
       "any": "Todos los estados",
       "allOpen": "Todos los abiertos",

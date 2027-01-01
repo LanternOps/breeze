@@ -87,7 +87,6 @@
     "refreshFailed": "The list could not be refreshed.",
     "incomplete": "Tickets changed while the list was read. It may be incomplete.",
     "showMore": "Show more",
-    "searchLabel": "Search this device's tickets",
     "statusFilter": {
       "any": "Every status",
       "allOpen": "All open",
