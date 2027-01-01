@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isDeviceOwned } from '../../services/alertOwner';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -41,6 +42,7 @@ import { noticesDueAfterSnooze, putOffBySnooze } from '../../services/alertNotic
 import { isAlertStale, staleAlertColumn, staleAlertCondition, staleAlertFields, staleAlertFilter } from '../../services/alertStaleness';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { publishEvent } from '../../services/eventBus';
+import { stageEvents, type StagedEvent } from '../../services/eventOutbox';
 import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
 import { latestVerdictsForAlerts, projectAlertAiVerdictSummary } from '../../services/aiAgents/alertVerdicts';
 import { alertSummaryQuerySchema, listAlertsSchema, resolveAlertSchema, suppressAlertSchema, unsuppressAlertSchema, bulkAlertActionSchema, type AlertSeverityValue, type AlertStatusValue } from './schemas';
@@ -925,6 +927,7 @@ alertsRoutes.post(
     // #13532 — the part of `skippedIds` an `onlyIfStale` resolve left open
     // because the alert is no longer stale.
     const notStaleIds: string[] = [];
+    const events: StagedEvent[] = [];
 
     for (const alert of accessible) {
       try {
@@ -1033,27 +1036,21 @@ alertsRoutes.post(
             alert, suppressedBy: auth.user.id, suppressedUntil, source: 'alerts-route', now,
           });
         } else if (action === 'acknowledge' || action === 'resolve') {
-          try {
-            await publishEvent(
-              action === 'acknowledge' ? 'alert.acknowledged' : 'alert.resolved',
-              alert.orgId,
-              {
-                alertId: alert.id,
-                ruleId: alert.ruleId,
-                deviceId: alert.deviceId,
-                ...(action === 'acknowledge'
-                  ? { acknowledgedBy: auth.user.id }
-                  : { resolvedBy: auth.user.id, resolvedAt: now.toISOString(), triggeredAt: alert.triggeredAt.toISOString() }),
-              },
-              'alerts-route',
-              { userId: auth.user.id }
-            );
-          } catch (eventErr) {
-            console.error(
-              `[alerts/bulk] Failed to publish ${action} event for alert ${alert.id}:`,
-              eventErr instanceof Error ? eventErr.message : eventErr
-            );
-          }
+          events.push({
+            type: action === 'acknowledge' ? 'alert.acknowledged' : 'alert.resolved',
+            orgId: alert.orgId,
+            payload: {
+              alertId: alert.id,
+              ruleId: alert.ruleId,
+              deviceId: alert.deviceId,
+              ...(action === 'acknowledge'
+                ? { acknowledgedBy: auth.user.id }
+                : { resolvedBy: auth.user.id, resolvedAt: now.toISOString(), triggeredAt: alert.triggeredAt.toISOString() }),
+            },
+            source: 'alerts-route',
+            options: { eventId: randomUUID(), userId: auth.user.id },
+            generatedId: true,
+          });
         }
 
         await emitAlertStateFeedback({
@@ -1091,6 +1088,10 @@ alertsRoutes.post(
         failedIds.push(alert.id);
       }
     }
+
+    // Published in order after the commit. Not caught: a failed insert fails the
+    // request, so no alert changes without its event.
+    await stageEvents(events);
 
     // ONE AUDIT RECORD PER ORG, carrying only that org's ids.
     //

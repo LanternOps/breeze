@@ -185,6 +185,7 @@ vi.mock('../../services/alertCooldown', () => ({
 }));
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../../services/eventBus', () => ({ publishEvent: vi.fn() }));
+vi.mock('../../services/eventOutbox', () => ({ stageEvents: vi.fn() }));
 vi.mock('../../services/mlFeedbackEmitters', () => ({
   emitAlertStateFeedback: vi.fn(),
   emitCorrelationFeedback: vi.fn(),
