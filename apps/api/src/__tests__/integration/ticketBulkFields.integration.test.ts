@@ -16,7 +16,6 @@ import { getTestDb } from './setup';
 
 afterEach(clearStatementFaults);
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const admin = () => getTestDb() as any;
 
 async function seed() {
