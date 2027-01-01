@@ -1,5 +1,5 @@
 // apps/web/src/components/backup/BackupHealthOverview.tsx
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -125,10 +125,12 @@ function BarGroup({
   );
 }
 
-export default function BackupHealthOverview({ orgId, readAgain }: {
+export default function BackupHealthOverview({ orgId, readAgain, filtersRef: givenFiltersRef }: {
   orgId: string | null;
   /** Another number reads the list again. */
   readAgain?: number;
+  /** The row of the filters, for a page that leads there; it takes the focus. */
+  filtersRef?: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useTranslation('backup');
   const [rows, setRows] = useState<BackupHealthRow[]>([]);
@@ -343,7 +345,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   };
 
   const filtersOfPart = (part: BarPart) => (barFilters ? narrowToPart(filters, part) : null);
-  const filtersRef = useRef<HTMLDivElement>(null);
+  const ownFiltersRef = useRef<HTMLDivElement>(null);
+  const filtersRef = givenFiltersRef ?? ownFiltersRef;
   const firstFilterRef = useRef<HTMLSelectElement>(null);
   const openPart = (event: MouseEvent, next: HealthFilters) => {
     // Another tab gets the address of the link.
@@ -454,7 +457,14 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         </>
       )}
 
-      <div ref={filtersRef} tabIndex={-1} data-testid="backup-health-filters" className="flex flex-wrap items-center gap-3">
+      <div
+        ref={filtersRef}
+        role="group"
+        aria-label={t('backupHealth.filtersLabel')}
+        tabIndex={-1}
+        data-testid="backup-health-filters"
+        className="flex flex-wrap items-center gap-3"
+      >
         <select
           ref={firstFilterRef}
           data-testid="backup-health-filter-health"
