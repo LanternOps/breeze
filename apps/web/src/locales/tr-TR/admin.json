@@ -1554,6 +1554,7 @@
       "searchUsers": "Kullanıcıları arayın",
       "loadingUsers": "Kullanıcılar yükleniyor...",
       "noUsersFound": "Kullanıcı bulunamadı",
+      "keepText": "“{{text}}” metnini koru",
       "allUsers": "Tüm kullanıcılar",
       "usersFailed": "Kullanıcılar yüklenemedi.",
       "usersDenied": "Kullanıcı listesine erişiminiz yok.",

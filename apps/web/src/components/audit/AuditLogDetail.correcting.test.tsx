@@ -20,7 +20,7 @@ const entry = (extra: Partial<AuditLogEntry> = {}): AuditLogEntry => ({
 });
 
 const show = (value: AuditLogEntry) => {
-  render(<AuditLogDetail entry={value} isOpen onClose={() => {}} />);
+  render(<AuditLogDetail linkableUsers={new Set()} entry={value} isOpen onClose={() => {}} />);
   return screen.getByTestId('audit-detail-result');
 };
 

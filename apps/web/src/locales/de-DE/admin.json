@@ -1554,6 +1554,7 @@
       "searchUsers": "Benutzer suchen",
       "loadingUsers": "Benutzer werden geladen...",
       "noUsersFound": "Keine Benutzer gefunden",
+      "keepText": "Text „{{text}}“ beibehalten",
       "allUsers": "Alle Benutzer",
       "usersFailed": "Die Benutzer konnten nicht geladen werden.",
       "usersDenied": "Sie haben keinen Zugriff auf die Liste der Benutzer.",
