@@ -1022,6 +1022,15 @@
     "scopeCue": {
       "viewing": "Viewing a {{org}} device",
       "switch": "Switch to {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Cancel restart",
+      "keep": "Keep it",
+      "title": "Cancel the scheduled restart?",
+      "message": "The restart of {{device}} at {{time}} will not happen. Updates that need a restart keep waiting for one, and Breeze can schedule another later, for example after the next patch run.",
+      "sent": "{{device}} was told to cancel its restart. The badge goes with its next report.",
+      "offline": "The device is not online, so its restart cannot be cancelled now.",
+      "error": "Could not cancel the restart"
     }
   },
   "deviceEdrPanel": {

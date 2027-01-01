@@ -1022,6 +1022,15 @@
     "scopeCue": {
       "viewing": "Sie sehen ein Gerät von {{org}}",
       "switch": "Zu {{org}} wechseln"
+    },
+    "cancelRestart": {
+      "action": "Neustart abbrechen",
+      "keep": "Beibehalten",
+      "title": "Geplanten Neustart abbrechen?",
+      "message": "Der Neustart von {{device}} um {{time}} findet nicht statt. Updates, die einen Neustart brauchen, warten weiter darauf, und Breeze kann später einen neuen planen, zum Beispiel nach dem nächsten Patch-Lauf.",
+      "sent": "{{device}} wurde angewiesen, den Neustart abzubrechen. Die Anzeige verschwindet mit der nächsten Meldung des Geräts.",
+      "offline": "Das Gerät ist nicht online, daher kann der Neustart jetzt nicht abgebrochen werden.",
+      "error": "Der Neustart konnte nicht abgebrochen werden"
     }
   },
   "deviceEdrPanel": {

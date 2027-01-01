@@ -1022,6 +1022,15 @@
     "scopeCue": {
       "viewing": "Stai visualizzando un dispositivo di {{org}}",
       "switch": "Passa a {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Annulla riavvio",
+      "keep": "Mantienilo",
+      "title": "Annullare il riavvio programmato?",
+      "message": "Il riavvio di {{device}} alle {{time}} non avverrà. Gli aggiornamenti che richiedono un riavvio continuano ad attenderlo, e Breeze può programmarne un altro più tardi, per esempio dopo la prossima esecuzione delle patch.",
+      "sent": "A {{device}} è stato chiesto di annullare il riavvio. L’indicazione sparisce con il suo prossimo rapporto.",
+      "offline": "Il dispositivo non è online, quindi il riavvio non può essere annullato ora.",
+      "error": "Impossibile annullare il riavvio"
     }
   },
   "deviceEdrPanel": {

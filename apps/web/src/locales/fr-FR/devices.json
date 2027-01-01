@@ -1022,6 +1022,15 @@
     "scopeCue": {
       "viewing": "Vous consultez un appareil de {{org}}",
       "switch": "Passer à {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Annuler le redémarrage",
+      "keep": "Le garder",
+      "title": "Annuler le redémarrage programmé ?",
+      "message": "Le redémarrage de {{device}} prévu à {{time}} n’aura pas lieu. Les mises à jour qui en ont besoin continuent de l’attendre, et Breeze peut en programmer un autre plus tard, par exemple après la prochaine exécution des correctifs.",
+      "sent": "{{device}} a reçu l’ordre d’annuler son redémarrage. L’indication disparaît avec son prochain rapport.",
+      "offline": "L’appareil n’est pas en ligne, son redémarrage ne peut donc pas être annulé maintenant.",
+      "error": "Impossible d’annuler le redémarrage"
     }
   },
   "deviceEdrPanel": {

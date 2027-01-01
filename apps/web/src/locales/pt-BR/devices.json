@@ -1022,6 +1022,15 @@
     "scopeCue": {
       "viewing": "Você está vendo um dispositivo de {{org}}",
       "switch": "Mudar para {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Cancelar reinicialização",
+      "keep": "Manter",
+      "title": "Cancelar a reinicialização agendada?",
+      "message": "A reinicialização de {{device}} às {{time}} não vai acontecer. As atualizações que precisam de uma reinicialização continuam esperando por ela, e o Breeze pode agendar outra depois, por exemplo após a próxima execução de patches.",
+      "sent": "{{device}} recebeu a ordem de cancelar a reinicialização. O aviso some com o próximo relatório do dispositivo.",
+      "offline": "O dispositivo não está online, então a reinicialização não pode ser cancelada agora.",
+      "error": "Não foi possível cancelar a reinicialização"
     }
   },
   "deviceEdrPanel": {
