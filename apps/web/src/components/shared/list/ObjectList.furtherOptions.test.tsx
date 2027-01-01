@@ -204,3 +204,42 @@ describe('ticks that stay over a search (keepSelectionOverSearch)', () => {
     await waitFor(() => expect(screen.queryByTestId('fruit-bulk')).toBeNull());
   });
 });
+
+describe('the box in the head over all pages (selectAllRows), and the rows on the page for the toolbar', () => {
+  const actions: ObjectAction<Fruit, unknown>[] = [{ id: 'eat', label: 'Eat', appliesTo: () => true, surfaces: ['bulk'], run: vi.fn() }];
+  const every = { label: 'Select all fruits' };
+
+  it('ticks every row of every page, and unticks them all again', async () => {
+    render(<List actions={actions} selectAllRows={every} />);
+    const box = within(table()).getByRole('checkbox', { name: 'Select all fruits' });
+    await userEvent.click(box);
+    expect(screen.getByTestId('fruit-bulk-count')).toHaveTextContent('60 selected');
+    await nextPage();
+    expect(screen.getByTestId('fruit-table-select-f60')).toBeChecked();
+    await userEvent.click(screen.getByTestId('fruit-table-select-f60'));
+    expect(box).toHaveProperty('indeterminate', true);
+    await userEvent.click(box);
+    await userEvent.click(box);
+    expect(screen.queryByTestId('fruit-bulk')).toBeNull();
+  });
+
+  it('takes only the rows that match the search and can be ticked, with the same words on a phone', async () => {
+    render(<List actions={actions} selectAllRows={every} isSelectable={(row) => (row.id === 'f10' ? { reason: 'Gone' } : true)} />);
+    search('Fruit 1');
+    await waitFor(() => expect(names()).toHaveLength(11));
+    await userEvent.click(within(screen.getByTestId('fruit-cards')).getByRole('checkbox', { name: 'Select all fruits' }));
+    expect(screen.getByTestId('fruit-bulk-count')).toHaveTextContent('10 selected');
+  });
+
+  it('without it the box is of the page', async () => {
+    render(<List actions={actions} />);
+    await userEvent.click(screen.getByTestId('fruit-table-select-page'));
+    expect(screen.getByTestId('fruit-bulk-count')).toHaveTextContent('50 selected');
+  });
+
+  it('tells the toolbar which rows are on the page', async () => {
+    render(<List actions={actions} toolbar={(api) => <p data-testid="where">{api.pageRowIds?.join(' ')}</p>} />);
+    await nextPage();
+    expect(screen.getByTestId('where')).toHaveTextContent('f51 f52 f53 f54 f55 f56 f57 f58 f59 f60');
+  });
+});

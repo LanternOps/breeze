@@ -162,7 +162,7 @@ export function ListTable<Row>({
                 disabled={selectPageDisabled || selection.pageReason != null}
                 title={selection.pageReason || undefined}
                 onChange={() => selection.onTogglePage()}
-                aria-label={t('list.selection.selectPage')}
+                aria-label={selection.pageLabel ?? t('list.selection.selectPage')}
                 data-testid={`${testId}-select-page`}
                 className={checkboxClass}
               />

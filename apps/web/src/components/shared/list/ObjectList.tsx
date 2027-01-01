@@ -81,6 +81,8 @@ export interface ListToolbarApi {
   selection: ListToolbarSelection;
   /** The order in use; null is the source's own. */
   sort?: ListSort | null;
+  /** The rows drawn on this page, by id: for a text about ticked or marked rows that are on another one. */
+  pageRowIds?: string[];
 }
 
 export type ListToolbarSelection =
@@ -149,6 +151,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    * screen. For a static source: "all matching" is a choice of one search, so on a server source this does nothing.
    */
   keepSelectionOverSearch?: boolean;
+  /**
+   * The box in the head, and the one over the phone cards, ticks every row that matches, over all pages, and is
+   * called `label`. For a static source, which has every row; not with `arrangeRows`. Absent: the rows of the page.
+   */
+  selectAllRows?: { label: string };
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
   /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
@@ -354,6 +361,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     rowSelection = true,
     allMatching = true,
     keepSelectionOverSearch = false,
+    selectAllRows,
     bulkEmptyHint,
     bulkInlineCount,
     bulkBarInList,
@@ -792,6 +800,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         : // Every ticked row, also those ticked without row facts (a list that gives none).
           { mode: 'ids', rowIds: [...selection.tickedRows().keys()] },
     sort,
+    pageRowIds: drawnRows.map(getRowId),
   };
 
   let view: ListViewState | null = null;
@@ -834,16 +843,18 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (ticksRefused) clearTicks();
   }, [ticksRefused, clearTicks]);
 
-  const tickable = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
-  // Why no row drawn can be ticked: what the rows say when they all say the same.
-  const reasons = new Set(tickable === 0 ? drawnRows.map((row) => selection.selectableReason(row)) : []);
+  const boxRows = (selectAllRows ? data.sorted : null) ?? drawnRows;
+  const tickable = boxRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Why no row of the box can be ticked: what the rows say when they all say the same.
+  const reasons = new Set(tickable === 0 ? boxRows.map((row) => selection.selectableReason(row)) : []);
   const pageReason = reasons.size > 1 ? t('list.selection.noneSelectable') : ([...reasons][0] ?? null);
   const listSelection = {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
     onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: drawnRows }),
-    pageState: selection.pageState(drawnRows),
-    onTogglePage: () => selection.togglePage(drawnRows),
+    pageState: selection.pageState(boxRows),
+    onTogglePage: () => selection.togglePage(boxRows),
+    pageLabel: selectAllRows?.label,
     pageReason,
     rowLabel,
   };
