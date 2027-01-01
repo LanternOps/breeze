@@ -226,6 +226,8 @@
   "requests.thread.keysMac": "Der Zeilenschalter beginnt eine neue Zeile. ⌘ Zeilenschalter sendet.",
   "computer.notKnown": "Verbindung noch nicht bekannt",
   "computer.copyFailed": "Kopieren nicht möglich. Versuchen Sie es erneut oder notieren Sie die Angaben.",
+  "requests.thread.replySent": "Ihre Antwort wurde gesendet.",
+  "requests.list.draft": "Entwurf",
   "requests.proposal.label": "Vorgeschlagene Anfrage: {subject}",
   "requests.proposal.included": "Enthalten: der Name dieses Computers, Ihr Kontoname und diese Zusammenfassung.",
   "requests.proposal.reads": "{partnerName} kann diese Unterhaltung ebenfalls lesen, so wie sie im Moment des Sendens vorliegt.",

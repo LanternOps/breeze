@@ -226,6 +226,8 @@
   "requests.thread.keysMac": "Retour commence une nouvelle ligne. ⌘ Retour envoie.",
   "computer.notKnown": "État de la connexion pas encore connu",
   "computer.copyFailed": "Impossible de copier. Réessayez ou notez l’information.",
+  "requests.thread.replySent": "Votre réponse a été envoyée.",
+  "requests.list.draft": "Brouillon",
   "requests.proposal.label": "Demande suggérée : {subject}",
   "requests.proposal.included": "Inclus : le nom de cet ordinateur, le nom de votre compte et ce résumé.",
   "requests.proposal.reads": "{partnerName} peut aussi lire cette conversation, telle qu'elle est au moment où vous envoyez la demande.",

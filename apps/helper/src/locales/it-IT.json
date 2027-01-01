@@ -226,6 +226,8 @@
   "requests.thread.keysMac": "Invio inizia una nuova riga. ⌘ Invio invia il messaggio.",
   "computer.notKnown": "Stato della connessione non ancora noto",
   "computer.copyFailed": "Impossibile copiare. Riprova o prendi nota.",
+  "requests.thread.replySent": "La tua risposta è stata inviata.",
+  "requests.list.draft": "Bozza",
   "requests.proposal.label": "Richiesta suggerita: {subject}",
   "requests.proposal.included": "Incluso: il nome di questo computer, il nome del tuo account e questo riepilogo.",
   "requests.proposal.reads": "{partnerName} può leggere anche questa conversazione, così com'è nel momento in cui invii la richiesta.",

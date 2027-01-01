@@ -226,6 +226,8 @@
   "requests.thread.keysMac": "Return yeni satır başlatır. ⌘ Return gönderir.",
   "computer.notKnown": "Bağlantı durumu henüz bilinmiyor",
   "computer.copyFailed": "Kopyalanamadı. Tekrar deneyin veya not alın.",
+  "requests.thread.replySent": "Yanıtınız gönderildi.",
+  "requests.list.draft": "Taslak",
   "requests.proposal.label": "Önerilen talep: {subject}",
   "requests.proposal.included": "Dahil edilenler: bu bilgisayarın adı, hesap adınız ve bu özet.",
   "requests.proposal.reads": "{partnerName}, siz talebi gönderdiğiniz andaki haliyle bu konuşmayı da okuyabilir.",

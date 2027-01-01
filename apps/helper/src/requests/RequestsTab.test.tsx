@@ -174,9 +174,29 @@ describe('Send a request', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(useRequestsStore.getState().view).toEqual({ kind: 'list' });
     expect(useRequestsStore.getState().draftImage).toBe(image);
-    expect(screen.getByRole('button', { name: 'New request' })).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'New request' }));
+    expect(screen.getByRole('button', { name: 'New request Draft' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'New request Draft' }));
     expect(text()).toHaveValue('Printer');
+  });
+
+  it('New request is marked while a draft is kept, and not after Delete draft or Send', async () => {
+    await openForm();
+    const mark = () => screen.queryByRole('button', { name: 'New request Draft' });
+    expect(mark()).toBeNull();
+    act(() => useRequestsStore.getState().setDraft({ wantsPerson: true })); // nothing the person made
+    expect(mark()).toBeNull();
+    fireEvent.change(text(), { target: { value: 'Printer' } });
+    expect(mark()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    fireEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Delete draft' }));
+    expect(mark()).toBeNull();
+
+    act(() => useRequestsStore.getState().show({ kind: 'form' }));
+    fireEvent.change(text(), { target: { value: 'Printer' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'No' }));
+    api({ 'GET /': res(200, { requests: [] }), 'POST /': res(201, summary()), [`GET /${A}`]: res(200, thread()), [`POST /${A}/read`]: res(200, {}) });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send to Northwind IT' })));
+    expect(screen.getByRole('button', { name: 'New request' })).toBeInTheDocument();
   });
 
   it('Delete draft asks first; Keep draft and Esc change nothing', async () => {

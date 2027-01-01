@@ -13,7 +13,7 @@ export function ComputerCard() {
   const t = useT();
   const facts = useThisComputer();
   const account = useOsAccount();
-  const { copied, copy } = useCopy();
+  const { copied, failed, copy } = useCopy();
 
   const signedIn = account.realName ?? (account.username || facts.local?.account.username) ?? null;
   const ip = facts.local?.ipAddresses[0] ?? null;
@@ -40,6 +40,11 @@ export function ComputerCard() {
             {copied === 'name' ? t('home.computer.copied') : t('home.computer.copy')}
           </button>
         </div>
+      )}
+      {failed && (
+        <p className="ws-card-note" role="alert">
+          {t('computer.copyFailed')}
+        </p>
       )}
       <dl className="ws-kv">
         {signedIn && (

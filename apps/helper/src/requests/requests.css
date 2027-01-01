@@ -42,3 +42,12 @@
   flex: 1 1 200px;
   margin: 0;
 }
+
+/* On New request while a draft is kept. */
+.ws-request-draft {
+  margin-left: 4px;
+  padding: 0 6px;
+  font-size: var(--ws-text-11);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}

@@ -226,6 +226,8 @@
   "requests.thread.keysMac": "Return inicia uma nova linha. ⌘ Return envia.",
   "computer.notKnown": "Conexão ainda não conhecida",
   "computer.copyFailed": "Não foi possível copiar. Tente novamente ou anote.",
+  "requests.thread.replySent": "Sua resposta foi enviada.",
+  "requests.list.draft": "Rascunho",
   "requests.proposal.label": "Solicitação sugerida: {subject}",
   "requests.proposal.included": "Incluído: o nome deste computador, o nome da sua conta e este resumo.",
   "requests.proposal.reads": "{partnerName} também pode ler esta conversa, como ela estiver no momento em que você enviar a solicitação.",

@@ -74,7 +74,8 @@ export default function AppShell() {
       go('requests');
       const requests = useRequestsStore.getState();
       requests.show({ kind: 'form' });
-      if (prefill) {
+      // Cancel keeps the draft, so this text may be in it already.
+      if (prefill && !requests.draft.text.includes(prefill)) {
         const cur = requests.draft.text;
         requests.setDraft({ text: cur.trim() ? `${prefill}${cur}` : prefill });
       }

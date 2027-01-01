@@ -304,4 +304,91 @@ describe('This computer is read again', () => {
     unmount();
     delete (navigator as unknown as Record<string, unknown>).connection;
   });
+
+  describe('until the server answers again', () => {
+    const asked = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'helper_fetch').length;
+    const local = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'get_this_computer').length;
+
+    it('reads about every 30 seconds while the window shows, without blinking, and stops once online', async () => {
+      mockDevice(LOCAL, 'offline');
+      const { result } = renderHook(() => useThisComputer());
+      await advance(0);
+      expect(result.current.connection).toBe('offline');
+      await advance(29_900);
+      expect(asked()).toBe(1);
+      let answer!: (v: unknown) => void;
+      vi.mocked(invoke).mockImplementation(async (c) => (c === 'get_this_computer' ? LOCAL : new Promise((r) => (answer = r))));
+      await advance(10_200);
+      expect(asked()).toBe(2);
+      expect(result.current.connection).toBe('offline'); // the last answer stands while it asks by itself
+      await act(async () => answer({ status: 200, body: JSON.stringify(SERVER()) }));
+      expect(result.current.connection).toBe('online');
+      await advance(300_000);
+      expect(asked()).toBe(2);
+    });
+
+    it('goes on after an error answer, never more often than every 30 seconds', async () => {
+      vi.mocked(invoke).mockImplementation(async (c) => (c === 'get_this_computer' ? LOCAL : { status: 502, body: '' }));
+      const { result } = renderHook(() => useThisComputer());
+      await advance(300_000);
+      expect(result.current.connection).toBe('unknown');
+      expect(asked()).toBeGreaterThanOrEqual(8);
+      expect(asked()).toBeLessThanOrEqual(11);
+    });
+
+    it('reads nothing behind a hidden window or page, and reads when it is shown', async () => {
+      mockDevice(LOCAL, 'offline');
+      const { result } = renderHook(() => useThisComputer());
+      await advance(0);
+      win.showing = false;
+      await advance(300_000);
+      expect(asked()).toBe(1);
+      expect(local()).toBe(1);
+      win.showing = true;
+      await act(async () => win.shown.forEach((cb) => cb()));
+      await advance(0);
+      expect(asked()).toBe(2);
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      await advance(300_000);
+      expect(asked()).toBe(2);
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      mockDevice(LOCAL, SERVER);
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+      await advance(0);
+      expect(result.current.connection).toBe('online');
+    });
+
+    it('the second read after a network change is not made behind a window hidden meanwhile', async () => {
+      mockDevice(LOCAL, SERVER);
+      renderHook(() => useThisComputer());
+      await advance(0);
+      await act(async () => void window.dispatchEvent(new Event('online')));
+      await advance(0);
+      expect(asked()).toBe(2);
+      win.showing = false;
+      await advance(60_000);
+      expect(asked()).toBe(2);
+    });
+
+    it('gives up on an answer after 30 seconds and asks again', async () => {
+      vi.mocked(invoke).mockImplementation(async (c) => (c === 'get_this_computer' ? LOCAL : new Promise(() => {})));
+      const { result } = renderHook(() => useThisComputer());
+      await advance(29_900);
+      expect(result.current.connection).toBe('unknown');
+      await advance(200);
+      expect(result.current.connection).toBe('offline');
+      mockDevice(LOCAL, SERVER);
+      await advance(40_100);
+      expect(result.current.connection).toBe('online');
+    });
+
+    it('stops when the view goes away', async () => {
+      mockDevice(LOCAL, 'offline');
+      const { unmount } = renderHook(() => useThisComputer());
+      await advance(0);
+      unmount();
+      await advance(300_000);
+      expect(asked()).toBe(1);
+    });
+  });
 });

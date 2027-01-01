@@ -227,6 +227,8 @@
   "requests.thread.keysMac": "Return starts a new line. ⌘ Return sends.",
   "computer.notKnown": "Connection not known yet",
   "computer.copyFailed": "Couldn't copy. Try again, or write it down.",
+  "requests.thread.replySent": "Your reply was sent.",
+  "requests.list.draft": "Draft",
   "requests.proposal.label": "Suggested request: {subject}",
   "requests.proposal.included": "Included: this computer's name, your account name and this summary.",
   "requests.proposal.reads": "{partnerName} can also read this conversation, as it is when you send.",

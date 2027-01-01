@@ -82,7 +82,8 @@ export async function sendProposal(id: string, onSent: (requestId: string) => vo
 
 /**
  * The chat could not be attached: start the send form with the card's
- * summary (ahead of any text already in the form) and its wantsPerson.
+ * summary (ahead of any text already in the form, unless it is in there from
+ * an earlier press) and its wantsPerson.
  */
 export function proposalToSendForm(id: string): void {
   const c = card(id);
@@ -90,7 +91,7 @@ export function proposalToSendForm(id: string): void {
   const requests = useRequestsStore.getState();
   const current = requests.draft.text;
   requests.setDraft({
-    text: current.trim() ? `${c.summary}\n\n${current}` : c.summary,
+    text: current.includes(c.summary) ? current : current.trim() ? `${c.summary}\n\n${current}` : c.summary,
     ...(c.proposal.wantsPerson ? { wantsPerson: true } : {}),
   });
   requests.show({ kind: 'form' });

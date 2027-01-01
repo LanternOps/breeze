@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
-import { helperRequest } from '../lib/helperFetch';
-import { onWindowShown, windowShowing } from '../requests/windowShowing';
+import { helperRequest, type AgentConfig } from '../lib/helperFetch';
+import { REQUEST_TIMEOUT_MS } from '../requests/requestsStore';
+import { showingNow, tryLater } from '../requests/tryLater';
+import { onWindowShown } from '../requests/windowShowing';
 import { useChatStore } from '../stores/chatStore';
 
 /*
@@ -15,7 +17,9 @@ import { useChatStore } from '../stores/chatStore';
  *
  * A laptop sleeps and wakes in another network while this window is only
  * hidden, so both are read again each time the view opens, the window is
- * shown, or the network changes while it is showing.
+ * shown, or the network changes while it is showing. Until the server answers,
+ * they are read again every 30 to 40 seconds while the window shows
+ * (`tryLater`); the next read after a good answer needs one of those events.
  */
 
 /** Rust `this_computer::ThisComputer` (a Rust test pins the keys). */
@@ -45,7 +49,8 @@ export interface ThisComputerState {
   lastCheckIn: string | null;
   /**
    * `unknown` until the server answers, and when its answer was an error or
-   * nothing could be asked. "Offline" is taken back as each read starts;
+   * nothing could be asked. "Offline" is taken back as a read starts, except
+   * one that repeats by itself, where the last answer stands until the next;
    * "online" only when the answer takes longer than `UNKNOWN_AFTER_MS`.
    */
   connection: Connection;
@@ -146,6 +151,21 @@ export function resetThisComputerForTests(): void {
   localNewest = null;
 }
 
+/** `device-info`, given up after the time a request may take: a stalled one must not hold the next back. */
+async function askServer(config: AgentConfig): ReturnType<typeof helperRequest> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      helperRequest(config, `${config.api_url.replace(/\/$/, '')}/api/v1/helper/device-info`, { method: 'GET' }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), REQUEST_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** One press on the tray can report "shown" twice (focus and visibility): the second reads nothing. */
 const SHOWN_AGAIN_MS = 2_000;
 /** A network change is reported before the new address is always there: read once more after this. */
@@ -199,19 +219,21 @@ export function useThisComputer(): ThisComputerState {
     let settle: ReturnType<typeof setTimeout> | undefined;
     let unknown: ReturnType<typeof setTimeout> | undefined;
     let hinted: ReturnType<typeof setTimeout> | undefined;
+    let stopLater: (() => void) | undefined;
 
-    const readServer = async (wanted: () => boolean) => {
+    const readServer = async (wanted: () => boolean, repeated: boolean) => {
       clearTimeout(unknown);
       if (!agentConfig || waitingForToken) {
         setConnection('unknown');
         return;
       }
-      setConnection((now) => (now === 'online' ? now : 'unknown'));
-      unknown = setTimeout(() => setConnection('unknown'), UNKNOWN_AFTER_MS);
-      const url = `${agentConfig.api_url.replace(/\/$/, '')}/api/v1/helper/device-info`;
+      if (!repeated) {
+        setConnection((now) => (now === 'online' ? now : 'unknown'));
+        unknown = setTimeout(() => setConnection('unknown'), UNKNOWN_AFTER_MS);
+      }
       let answered = false;
       try {
-        const res = await helperRequest(agentConfig, url, { method: 'GET' });
+        const res = await askServer(agentConfig);
         answered = true;
         if (!res.ok) throw new Error(`device-info ${res.status}`);
         const data = JSON.parse(res.body) as Record<string, unknown>;
@@ -243,12 +265,15 @@ export function useThisComputer(): ThisComputerState {
         // nothing was sent: neither is "Offline".
         const sent = !['error', 'connecting', 'waiting-for-token'].includes(useChatStore.getState().connectionState);
         setConnection(answered || !sent ? 'unknown' : 'offline');
+        // Behind a hidden window this ends; showing it reads again.
+        stopLater = tryLater(() => read(true));
       } finally {
         if (wanted()) setServerDone(true);
       }
     };
 
-    const read = () => {
+    const read = (repeated = false) => {
+      stopLater?.();
       const mine = ++newest;
       const wanted = () => live && mine === newest;
       lastRead = Date.now();
@@ -259,7 +284,7 @@ export function useThisComputer(): ThisComputerState {
           setLocalDone(true);
         });
       }
-      void readServer(wanted);
+      void readServer(wanted, repeated);
     };
 
     read();
@@ -268,18 +293,22 @@ export function useThisComputer(): ThisComputerState {
         if (Date.now() - lastRead >= SHOWN_AGAIN_MS) read();
       },
       () =>
-        void windowShowing().then((showing) => {
+        void showingNow().then((showing) => {
           // Behind a hidden window nothing is read: showing it reads.
           if (!live || !showing) return;
           read();
           clearTimeout(settle);
-          settle = setTimeout(read, NETWORK_SETTLE_MS);
+          settle = setTimeout(() => {
+            void showingNow().then((still) => {
+              if (live && still) read();
+            });
+          }, NETWORK_SETTLE_MS);
         }),
       () => {
         if (!inTauri()) return;
         clearTimeout(hinted);
         hinted = setTimeout(async () => {
-          if (!(await windowShowing())) return;
+          if (!(await showingNow())) return;
           const before = localCached?.ipAddresses.join();
           const facts = await readLocal();
           // Only other addresses mean another network: then the server is asked too.
@@ -292,6 +321,7 @@ export function useThisComputer(): ThisComputerState {
       clearTimeout(settle);
       clearTimeout(unknown);
       clearTimeout(hinted);
+      stopLater?.();
       stop();
     };
   }, [agentConfig, waitingForToken]);

@@ -195,9 +195,24 @@ export function RequestThread({ id }: { id: string }) {
       ) : (
         <LiveLine live={thread.live ?? null} closed={request.state === 'done'} lost={stale} />
       )}
+      <ReplySent id={request.id} />
       <ShotNotMoved id={request.id} />
       <ReplyBox id={request.id} ended={!!ended} />
     </section>
+  );
+}
+
+/**
+ * "Your reply was sent.", when the refresh after it did not bring it. A live
+ * region of its own, so a change of the line above does not read it out again.
+ */
+function ReplySent({ id }: { id: string }) {
+  const t = useT();
+  const unseen = useRequestsStore((s) => s.repliesUnseen[id] === 'unseen');
+  return (
+    <div role="status" data-testid="request-reply-sent">
+      {unseen && <p className="ws-request-live-line">{t('requests.thread.replySent')}</p>}
+    </div>
   );
 }
 

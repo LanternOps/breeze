@@ -226,6 +226,8 @@
   "requests.thread.keysMac": "Retorno agrega una línea nueva. ⌘ Retorno envía.",
   "computer.notKnown": "Aún no se conoce el estado de la conexión",
   "computer.copyFailed": "No se pudo copiar. Inténtalo de nuevo o anótalo.",
+  "requests.thread.replySent": "Tu respuesta se envió.",
+  "requests.list.draft": "Borrador",
   "requests.proposal.label": "Solicitud sugerida: {subject}",
   "requests.proposal.included": "Incluido: el nombre de esta computadora, el nombre de tu cuenta y este resumen.",
   "requests.proposal.reads": "{partnerName} también puede leer esta conversación tal como esté cuando envíes la solicitud.",

@@ -129,10 +129,22 @@ describe('Home', () => {
     expect(screen.getByRole('button', { name: /My requests/ })).toBeInTheDocument();
   });
 
+  it('a failed copy is said on the computer card until a copy works', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(wrap(<HomeTab />));
+    const card = await screen.findByTestId('home-computer');
+    const copy = await within(card).findByRole('button', { name: 'Copy the computer name' });
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    await act(async () => void fireEvent.click(copy));
+    expect(within(card).getByRole('alert')).toHaveTextContent("Couldn't copy.");
+    await act(async () => void fireEvent.click(copy));
+    expect(within(card).queryByRole('alert')).toBeNull();
+  });
+
   it('Home shows the computer name with a Copy button that copies it', async () => {
     render(wrap(<HomeTab />));
     const card = await screen.findByTestId('home-computer');
-    expect(within(card).getByText('DANA-LT-042')).toBeInTheDocument();
+    expect(await within(card).findByText('DANA-LT-042')).toBeInTheDocument();
     expect(within(card).getByText('Dana Lopez')).toBeInTheDocument();
     expect(within(card).getByText('Windows 11 23H2')).toBeInTheDocument();
     await act(async () => {

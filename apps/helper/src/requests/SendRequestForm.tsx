@@ -5,7 +5,7 @@ import { useOsAccount } from '../home/osAccount';
 import { useT } from '../i18n/uiContext';
 import { usePartnerName } from '../shell/identity';
 import { RequestError } from './RequestError';
-import { CONTACT_HINT_MAX, REQUEST_TEXT_MAX, canSend, useRequestsStore } from './requestsStore';
+import { CONTACT_HINT_MAX, REQUEST_TEXT_MAX, canSend, hasDraft as draftKept, useRequestsStore } from './requestsStore';
 import { ScreenshotPicker } from './ScreenshotPicker';
 import './requests.css';
 
@@ -34,7 +34,7 @@ export function SendRequestForm() {
   );
   const ready = canSend(draft) && !sending;
   const missing = !draft.text.trim() ? 'requests.form.needText' : draft.blocking === null ? 'requests.form.needAnswer' : null;
-  const hasDraft = !!draft.text || draft.blocking !== null || !!draft.contactHint || !!draftImage;
+  const hasDraft = draftKept(draft, draftImage);
 
   const [asking, setAsking] = useState(false);
   const keepButton = useRef<HTMLButtonElement>(null);
