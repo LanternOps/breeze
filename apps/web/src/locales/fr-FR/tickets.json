@@ -248,11 +248,11 @@
     "deleteConfirmMessage": "{{description}} ({{quantity}} × {{price}}) sera définitivement retiré du ticket. Cette action est irréversible.",
     "addPart": "Ajouter la partie",
     "fromCatalogPrefix": "Extrait du catalogue :",
-    "unlink": "Délier",
-    "catalogPlaceholder": "Ajouter à partir du catalogue (optionnel)",
+    "unlink": "Dissocier",
+    "catalogPlaceholder": "Ajouter à partir du catalogue (facultatif)",
     "quantity": "Quantité",
     "unitPrice": "Prix unitaire",
-    "costPlaceholder": "Coût (optionnel)",
+    "costPlaceholder": "Coût (facultatif)",
     "cost": "Coût",
     "missing": {
       "description": "Saisissez une description.",
@@ -269,9 +269,9 @@
       "added": "Partie ajoutée",
       "updateFailedSentence": "Impossible de mettre à jour la partie.",
       "addFailedSentence": "Impossible d’ajouter une pièce.",
-      "deleteFailed": "Impossible de supprimer la partie",
+      "deleteFailed": "Impossible de supprimer la pièce",
       "deleted": "Partie supprimée",
-      "deleteFailedSentence": "Impossible de supprimer une partie."
+      "deleteFailedSentence": "Impossible de supprimer la pièce."
     },
     "linkedUnnamed": "article lié",
     "catalogUnread": "Le catalogue n'a pas pu être lu. Vous pouvez toujours saisir la pièce à la main."
@@ -310,7 +310,7 @@
     "rateWithCurrency": "Taux horaire ({{currency}})",
     "rateInvalid": "Saisissez un taux de 0 ou plus.",
     "noRateWarning": "Aucun taux horaire — le temps facturable sans taux ne peut pas être facturé.",
-    "descriptionPlaceholder": "Description (optionnelle)",
+    "descriptionPlaceholder": "Description (facultative)",
     "techFallback": "Technicien",
     "running": "En cours",
     "entryCount_one": "{{count}} entrée",
@@ -370,14 +370,14 @@
     "convertFailed": "Conversion en ticket échouée. Réessayez.",
     "ticketCreated": "Ticket créé à partir d’un e-mail",
     "dismissFailed": "Impossible d’ignorer. Réessayez.",
-    "dismissed": "Email entrant rejeté",
+    "dismissed": "E-mail entrant rejeté",
     "parseStatus": {
       "quarantined": "Mise en quarantaine",
       "failed": "Échec"
     },
     "friendly": {
       "orgNotAccessible": "Cette organisation n’est pas disponible sous le nom de votre partenaire.",
-      "rowNotFound": "Ce courriel entrant n’est plus disponible.",
+      "rowNotFound": "Cet e-mail entrant n’est plus disponible.",
       "rowAlreadyResolved": "Ce mail entrant était déjà traité. Actualiser de la liste.",
       "noSender": "Cet e-mail n’a pas d’adresse expéditrice utilisable, il ne peut donc pas devenir un ticket. Écartez-le ou faites un suivi hors groupe."
     }
@@ -385,7 +385,7 @@
   "createTicketPage": {
     "title": "Créer un ticket",
     "orgsLoadFailed": "Les organisations n’ont pas réussi à charger.",
-    "selectOrganization": "Organisation sélectionnée",
+    "selectOrganization": "Sélectionner une organisation",
     "orgChange": {
       "title": "Changer l’organisation pour {{org}} ?",
       "titleNone": "Retirer l’organisation ?",
@@ -396,14 +396,14 @@
       "confirm": "Changer d’organisation",
       "keep": "Garder l’organisation"
     },
-    "subject": "Sujet",
-    "requesterOptional": "Demandeur (optionnel)",
+    "subject": "Objet",
+    "requesterOptional": "Demandeur (facultatif)",
     "defaultYou": "Par défaut (vous)",
     "someoneElse": "Quelqu’un d’autre...",
     "requesterName": "Nom du demandeur",
-    "emailOptional": "Email (optionnel)",
-    "requesterEmail": "Email du demandeur",
-    "deviceOptional": "Appareil (optionnel)",
+    "emailOptional": "E-mail (facultatif)",
+    "requesterEmail": "E-mail du demandeur",
+    "deviceOptional": "Appareil (facultatif)",
     "deviceChecking": "L’appareil est encore en cours de vérification.",
     "deviceUnread": "Impossible de vérifier l’appareil choisi. Réessayez ou retirez l’appareil.",
     "linkedDeviceLost": "L’appareil lié n’a pas pu être chargé pour cette organisation. Le ticket n’a aucun appareil tant que vous n’en liez pas un.",
@@ -415,7 +415,7 @@
     "createTicket": "Créer un ticket",
     "creationFailed": "La création de tickets a échoué. Réessayez.",
     "createdToast": "Ticket {{number}} créé",
-    "startFromForm": "Commencez par un formulaire (optionnel)",
+    "startFromForm": "Commencez par un formulaire (facultatif)",
     "formsFailed": "Impossible de charger les formulaires d’admission.",
     "blankTicketOption": "Ticket vierge",
     "answerErrors": {
@@ -463,11 +463,11 @@
     "unreadReplies": "Réponses non lues",
     "waitingForTechnician": "En attente d’un technicien",
     "title": "Tickets",
-    "siteDevicesTitle": "Tickets des appareils de cet emplacement",
+    "siteDevicesTitle": "Tickets des appareils de ce site",
     "createTicket": "Créer un ticket",
     "reviewQueue": "File d’attente pour les révisions",
     "archived": "Archivé",
-    "searchPlaceholder": "Rechercher par numéro ou sujet",
+    "searchPlaceholder": "Rechercher par numéro ou objet",
     "assigneeLockedTitle": "Cet onglet filtre déjà par assigné",
     "sortTickets": "Trier les tickets",
     "loadFailed": "Les tickets n’ont pas été chargés.",
@@ -489,7 +489,7 @@
       "message": "{{status}} — désormais sous {{tab}}",
       "view": "Voir dans {{tab}}"
     },
-    "ticketingSettings": "Paramètres de ticketterie",
+    "ticketingSettings": "Paramètres des tickets",
     "assignFailed": "Assignation échouée. Réessayez.",
     "assignedToYou": "Le ticket {{number}} vous a été attribué",
     "restoreFailed": "Échec de la restauration. Réessayez.",
@@ -503,7 +503,7 @@
     },
     "sort": {
       "triage": "Ordre de triage",
-      "newest": "Les dernières premières",
+      "newest": "Plus récents en premier",
       "oldest": "Les plus anciens d’abord",
       "updated": "Mis à jour récemment",
       "due": "Date d’accouchement"
@@ -623,7 +623,7 @@
     "importedOnly": "Importés uniquement"
   },
   "ticketWorkbench": {
-    "ticketSubject": "Sujet du ticket",
+    "ticketSubject": "Objet du ticket",
     "subjectEditButton": "Modifier le sujet",
     "openFullPage": "Ouvrir la page entière",
     "priorityLabel": "Priorité",
@@ -683,7 +683,7 @@
       "open": "Passer à une autre organisation...",
       "label": "Passage à l’organisation",
       "selectOrganization": "Organisation sélectionnée...",
-      "confirm": "Bouge",
+      "confirm": "Déplacer",
       "failed": "Coup échoué. Réessayez.",
       "moved": "Ticket déplacé vers {{organization}}",
       "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si le ticket a été déplacé. Il est relu.",
@@ -793,7 +793,7 @@
       "category": "Catégorie : {{category}}",
       "confidence": "{{percent}} % confiance",
       "notRight": "Pas bien",
-      "applying": "En postulant...",
+      "applying": "Application...",
       "suggestedCategory": "Catégorie suggérée",
       "applyFailed": "Je n’ai pas pu appliquer la suggestion de triage des tickets.",
       "applied": "Suggestion de triage des tickets appliquée",
@@ -853,7 +853,7 @@
       "submit": "Résoudre le ticket"
     },
     "pending": {
-      "reasonLabel": "Qu’attendez-vous ? (optionnel)",
+      "reasonLabel": "Qu’attendez-vous ? (facultatif)",
       "setPending": "Mettre en attente",
       "putOnHold": "Suspendre"
     },
@@ -866,12 +866,12 @@
       "contactsOf": "Contacts de {{org}}",
       "someoneElse": "Quelqu’un d’autre...",
       "nameAria": "Nom du demandeur",
-      "emailPlaceholder": "Email (optionnel)",
-      "emailAria": "Email du demandeur"
+      "emailPlaceholder": "E-mail (facultatif)",
+      "emailAria": "E-mail du demandeur"
     },
     "device": {
       "none": "Aucun appareil",
-      "unlink": "Délier",
+      "unlink": "Dissocier",
       "link": "Lier un appareil",
       "change": "Changer l'appareil",
       "cancel": "Annuler",
@@ -1032,7 +1032,7 @@
       "decidedOnBehalf": "Enregistré par {{user}} au nom de {{signer}} · {{method}} · {{reference}}",
       "method": {
         "verbal": "Oral",
-        "email": "Courriel",
+        "email": "E-mail",
         "signedDocument": "Document signé",
         "other": "Autre"
       },
@@ -1056,9 +1056,9 @@
       "deny": "Refusée",
       "method": "Comment a-t-elle été donnée ?",
       "reference": "Référence",
-      "referencePlaceholder": "p. ex. appel du 12 oct., objet du courriel, numéro de document",
+      "referencePlaceholder": "p. ex. appel du 12 oct., objet de l’e-mail, numéro de document",
       "signerName": "Nom du client",
-      "signerEmail": "Courriel du client (facultatif)",
+      "signerEmail": "E-mail du client (facultatif)",
       "note": "Note (facultatif)",
       "submit": "Enregistrer la décision",
       "recorded": "Décision enregistrée",
@@ -1100,7 +1100,7 @@
       "duplicate_of": "est un doublon de"
     },
     "searchLabel": "Rechercher un ticket dans cette organisation",
-    "searchPlaceholder": "Rechercher par numéro ou sujet",
+    "searchPlaceholder": "Rechercher par numéro ou objet",
     "searching": "Recherche en cours…",
     "searchFailed": "La recherche a échoué. Réessayez.",
     "noResults": "Aucun ticket correspondant.",

@@ -117,7 +117,7 @@
     "trace_route": "Trace du chemin routé"
   },
   "healthStatus": {
-    "healthy": "En bonne santé",
+    "healthy": "Sain",
     "degraded": "Dégradé",
     "failed_check": "Vérification échouée",
     "unknown": "Non mesuré"
@@ -283,7 +283,7 @@
       "collection_failed": "Une collecte a échoué.",
       "collection_partial_limit": "Une collecte a atteint sa limite de lignes ; certaines lignes ont été omises.",
       "collection_partial": "Une collecte n’a renvoyé qu’une partie de ses tables.",
-      "collection_not_attempted": "Une portée demandée n’a pas été tentée.",
+      "collection_not_attempted": "Un périmètre demandé n’a pas été tenté.",
       "collection_stale": "La preuve physique n’a pas été confirmée récemment.",
       "credentials_missing": "Aucun identifiant SNMP utilisable n’est configuré pour un appareil.",
       "credentials_rejected": "Un appareil a refusé les identifiants SNMP configurés.",
@@ -413,7 +413,7 @@
       "conflict": "Cette politique a changé depuis que vous l'avez ouverte. Rechargez-la et vérifiez-la à nouveau.",
       "reload": "Recharger",
       "recipe": "Vérification",
-      "subject": "Sujet",
+      "subject": "Objet",
       "subjects": {
         "reported_gateway": "Passerelle signalée",
         "configured_dns": "DNS configuré",
@@ -620,7 +620,7 @@
       "queued": "En file d'attente",
       "running": "En cours",
       "completed": "Terminée",
-      "failed": "Échouée",
+      "failed": "Échec",
       "cancelled": "Annulée",
       "expired": "Expirée"
     }

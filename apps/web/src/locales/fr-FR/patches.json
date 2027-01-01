@@ -9,7 +9,7 @@
     "actions": {
       "approve": {
         "label": "Approuver",
-        "description": "Autorisez ce patch à être déployé automatiquement ou lors de la prochaine fenêtre de maintenance."
+        "description": "Autorisez ce correctif à être déployé automatiquement ou lors de la prochaine fenêtre de maintenance."
       },
       "decline": {
         "label": "Refuser",
@@ -41,7 +41,7 @@
     },
     "allRings": {
       "label": "Effacer toutes les approbations d’anneaux",
-      "description": "Révoque également l’approbation de ce correctif dans tous les autres anneaux de mise à jour de ce partenaire, pas seulement dans la portée actuelle."
+      "description": "Révoque également l’approbation de ce correctif dans tous les autres anneaux de mise à jour de ce partenaire, pas seulement dans le périmètre actuel."
     },
     "confirm": {
       "title": "Confirmer l’approbation du correctif",
@@ -136,8 +136,8 @@
       "noInstall": "Aucune installation enregistrée"
     },
     "confirm": {
-      "title": "Confirmez l’action de la flotte",
-      "scanAction": "Scanner pour des patchs",
+      "title": "Confirmez l’action sur le parc",
+      "scanAction": "Scanner pour des correctifs",
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
       "messageMany": "{{action}} sur {{count}} appareils dans {{org}} ?",
@@ -199,8 +199,8 @@
     }
   },
   "patchInstallHistory": {
-    "title": "Historique des opérations Patch",
-    "empty": "Aucune opération de patch trouvée.",
+    "title": "Historique des opérations de correctifs",
+    "empty": "Aucune opération de correctif trouvée.",
     "object": "opérations de correctifs",
     "sortNotHere": "Les opérations les plus récentes sont en premier. Cette liste ne peut pas encore être triée autrement.",
     "filterNotHere": "Cette liste accepte une opération et un statut à la fois.",
@@ -212,7 +212,7 @@
     },
     "actions": {
       "refresh": "Actualiser",
-      "refreshing": "Rafraîchissant..."
+      "refreshing": "Actualisation..."
     },
     "operationTypes": {
       "install": "Installation",
@@ -241,7 +241,7 @@
       "version_unreadable": "Ce paquet a des versions retenues et l’appareil n’a pas pu lire quelle version lui était proposée ; il n’a donc rien installé."
     },
     "table": {
-      "operation": "Fonctionnement",
+      "operation": "Opération",
       "status": "Statut",
       "patches": "Correctifs",
       "duration": "Durée",
@@ -273,7 +273,7 @@
       "completed": "Terminée le",
       "error": "Erreur",
       "reboot": "Redémarrage",
-      "empty": "Aucun résultat détaillé des patchs n’est disponible.",
+      "empty": "Aucun résultat détaillé des correctifs n’est disponible.",
       "table": {
         "patch": "Correctif",
         "kb": "KB",
@@ -284,7 +284,7 @@
   },
   "patchList": {
     "title": "Correctifs",
-    "summary": "{{shown}} de {{total}} patchs",
+    "summary": "{{shown}} de {{total}} correctifs",
     "loading": "Chargement des correctifs...",
     "emptyTitle": "Aucun correctif pour le moment",
     "emptyDescription": "Les correctifs apparaissent ici dès qu’un appareil a été analysé à la recherche de mises à jour.",
@@ -332,7 +332,7 @@
     },
     "actions": {
       "chooseDevices": "Choisir les appareils à corriger",
-      "review": "Critique",
+      "review": "Examiner",
       "unapprove": "Annuler l’approbation",
       "details": "Détails",
       "approveCount": "Approuvez {{count}}",
@@ -377,7 +377,7 @@
       "loading": "Chargement des appareils…",
       "error": "Impossible de charger la liste des appareils.",
       "showing": "{{shown}} sur {{total}} affichés",
-      "loadMore": "En charger plus",
+      "loadMore": "Charger plus",
       "lastChecked": "Dernière vérification : {{when}}",
       "openAsList": "Ouvrir en liste"
     },
@@ -461,7 +461,7 @@
       "heldVersions": "Versions suspendues"
     },
     "actions": {
-      "runScan": "Lancer Scan",
+      "runScan": "Lancer une analyse",
       "scanning": "En train de scanner...",
       "newRing": "Nouvel anneau",
       "scan": "Analyser",
@@ -500,21 +500,21 @@
       "bulkDeclined_other": "{{count}} correctifs refusés"
     },
     "scan": {
-      "confirmTitle": "Confirmez le scan du patch",
+      "confirmTitle": "Confirmez le scan du correctif",
       "selectedOrganization": "L’organisation sélectionnée",
-      "confirmMessageOne": "Scanner les patchs sur un appareil {{count}} dans {{org}} ?",
+      "confirmMessageOne": "Scanner les correctifs sur un appareil {{count}} dans {{org}} ?",
       "confirmMessageMany": "Scanner les correctifs sur {{count}} appareils dans {{org}} ?",
       "confirmMessageMultiOrg": "Scanner les correctifs sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
       "failedFallback": "Échec du scan des correctifs",
-      "deviceOne": "Dispositif",
-      "deviceMany": "Dispositifs",
+      "deviceOne": "Appareil",
+      "deviceMany": "Appareils",
       "failedToQueue": "{{count}} n’a pas réussi à faire la queue",
       "skipped": "{{count}} sauté (pas d’accès / non trouvé)",
       "failedZero": "Échec du scan de la mise en boucle : 0 de {{requested}} {{noun}} en file d’attente.",
-      "failedZeroWithShortfall": "Échec du balayage de patch : 0 de {{requested}} {{noun}} en file d’attente ({{shortfall}}).",
-      "queuedPartial": "Scan de patch en file d’attente pour {{queued}} de {{requested}} {{noun}} — {{shortfall}}.",
+      "failedZeroWithShortfall": "Échec du balayage de correctif : 0 de {{requested}} {{noun}} en file d’attente ({{shortfall}}).",
+      "queuedPartial": "Scan de correctif en file d’attente pour {{queued}} de {{requested}} {{noun}} — {{shortfall}}.",
       "dispatchedSuffix": ", {{count}} envoyé immédiatement",
-      "queuedSuccess": "Scan de patch en file d’attente pour {{queued}} {{noun}}{{dispatchSuffix}}."
+      "queuedSuccess": "Scan de correctif en file d’attente pour {{queued}} {{noun}}{{dispatchSuffix}}."
     },
     "ringModal": {
       "editTitle": "Modifier l’anneau de mise à jour",
@@ -560,7 +560,7 @@
       "scheduled": "Planifié",
       "running": "En cours",
       "completed": "Terminé",
-      "failed": "Échoué",
+      "failed": "Échec",
       "cancelled": "Annulé"
     },
     "devicesSummary": "{{completed}}/{{total}} terminés",
@@ -612,7 +612,7 @@
     "skipReasonNone": "Aucune raison n’a été enregistrée.",
     "skipReasonUnknown": "Ignoré pour une raison qui n’a pas encore de texte ici : {{code}}",
     "skipReasons": {
-      "no_approved_patches": "Rien à installer : aucune mise à jour n’était en attente sur cet appareil, ou ses approbations et les règles de l’anneau ou de la stratégie n’en autorisaient aucune. Vérifiez ses mises à jour en attente et les approbations.",
+      "no_approved_patches": "Rien à installer : aucune mise à jour n’était en attente sur cet appareil, ou ses approbations et les règles de l’anneau ou de la politique n’en autorisaient aucune. Vérifiez ses mises à jour en attente et les approbations.",
       "ring_deleted": "Non envoyé à l’appareil : l’anneau de mise à jour a été supprimé.",
       "ring_disabled": "Non envoyé à l’appareil : l’anneau de mise à jour a été désactivé. Réactiver l’anneau ne rétablit pas cette installation ; relancez-la.",
       "ring_unavailable": "Non envoyé à l’appareil : l’anneau de mise à jour avait été supprimé ou désactivé.",
@@ -630,9 +630,9 @@
       "run_not_started_in_time": "Non envoyé : l’exécution n’a pas commencé dans les 30 minutes suivant son heure et a été fermée.",
       "run_stopped_before_device": "Non envoyé : l’exécution s’est terminée ou a été interrompue avant le tour de cet appareil. Une exécution lance des installations pendant 6 heures au maximum, ou jusqu’à la prochaine exécution planifiée, 10 à la fois sur chaque site.",
       "maintenance_window": "L’exécution a commencé en retard et une fenêtre de maintenance retenait les correctifs sur cet appareil.",
-      "policy_no_longer_applies": "Quand le tour de cet appareil est venu, la stratégie de correctifs de l’exécution ne s’appliquait plus à lui.",
-      "invalid_patch_sources": "Les sources de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les sources dans la stratégie de correctifs, puis relancez la tâche.",
-      "invalid_patch_app_rules": "Les règles d’applications enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les règles d’applications de l’anneau de mise à jour et de la stratégie de correctifs, puis relancez la tâche.",
+      "policy_no_longer_applies": "Quand le tour de cet appareil est venu, la politique de correctifs de l’exécution ne s’appliquait plus à lui.",
+      "invalid_patch_sources": "Les sources de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les sources dans la politique de correctifs, puis relancez la tâche.",
+      "invalid_patch_app_rules": "Les règles d’applications enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les règles d’applications de l’anneau de mise à jour et de la politique de correctifs, puis relancez la tâche.",
       "invalid_patch_categories": "Les catégories de mises à jour enregistrées avec cette tâche étaient illisibles, donc rien n’a été installé. Vérifiez les catégories de l’anneau de mise à jour, puis relancez la tâche.",
       "superseded_by_next_occurrence": "Non envoyé à l’appareil : l’exécution planifiée suivante a pris le relais avant que l’appareil ne récupère cette installation. Il n’y a rien à faire.",
       "job_timed_out_device": "Non envoyé à l’appareil : cette exécution a été clôturée avant.",
@@ -745,14 +745,14 @@
       "productWindows10": "Windows 10",
       "releaseLabel": "Version",
       "releasePlaceholder": "25H2",
-      "pinNote": "Windows Update sur chaque appareil est configuré pour cibler cette version (stratégie de version cible de Windows Update for Business). À moins que le paramètre « Breeze est la seule source Windows Update » de la stratégie soit activé, Windows peut télécharger et installer la version selon son propre calendrier, hors de l'approbation Breeze.",
+      "pinNote": "Windows Update sur chaque appareil est configuré pour cibler cette version (politique de version cible de Windows Update for Business). À moins que le paramètre « Breeze est la seule source Windows Update » de la politique soit activé, Windows peut télécharger et installer la version selon son propre calendrier, hors de l'approbation Breeze.",
       "validation": {
         "release": "Saisissez une version comme 25H2."
       }
     },
     "approvalPolicy": {
       "title": "Politique d’approbation",
-      "description": "Ce qui est approuvé automatiquement dans cet anneau, et combien de temps il faut conserver un patch après sa sortie chez le fabricant. Le principe par défaut s’applique à toutes les catégories ; Ajoutez une dérogation pour traiter un autre type différemment.",
+      "description": "Ce qui est approuvé automatiquement dans cet anneau, et combien de temps il faut conserver un correctif après sa sortie chez le fabricant. Le principe par défaut s’applique à toutes les catégories ; Ajoutez une dérogation pour traiter un autre type différemment.",
       "allCategories": "Toutes les catégories",
       "default": "Par défaut",
       "severityNote": "Les sévérités ne s'appliquent qu'aux mises à jour du système d'exploitation. Les mises à jour d'applications tierces sont contrôlées par l'interrupteur ci-dessous — elles ne sont pas contrôlées par sévérité.",
@@ -808,14 +808,14 @@
       "ring": "Anneau",
       "deferral": "Report",
       "deadline": "Échéance",
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "updated": "Mise à jour",
       "autoApprove": "Approbation auto",
       "heldIndefinitely": "Retenus indéfiniment"
     },
     "badges": {
       "manual": "Manuelle",
-      "os": "SE : {{severities}}",
+      "os": "OS : {{severities}}",
       "thirdParty": "Applications tierces",
       "appRules_one": "{{count}} règle d'application",
       "appRules_other": "{{count}} règles d'application",
@@ -835,13 +835,13 @@
     "pinnedApplicationsNeedAVersion": "Les applications épinglées ont besoin d’une version.",
     "addApplication": "Ajouter une application",
     "searchCatalogAndDetectedApplications": "Rechercher dans le catalogue et les applications détectées...",
-    "searching": "Cherche...",
+    "searching": "Recherche...",
     "catalog": "Catalogue",
     "couldnTLoadApplicationsYouCanStill": "Impossible de charger les applications — vous pouvez toujours ajouter par paquet ID ci-dessous.",
-    "noMatches": "Pas d’allumettes.",
+    "noMatches": "Aucun résultat.",
     "orEnterAPackageIDManually": "Ou entrer un colis ID manuellement",
     "removeRuleFor": "Supprimer la règle pour {{application}}",
-    "scopeNote": "Ces règles s'appliquent à chaque appareil dont la stratégie de configuration est liée à cet anneau.",
+    "scopeNote": "Ces règles s'appliquent à chaque appareil dont la politique de configuration est liée à cet anneau.",
     "linuxPackage": "Paquet Linux",
     "appPackage": "Paquet d’application",
     "manualRuleType": "Type de règle",
@@ -893,14 +893,14 @@
     },
     "never": "Jamais",
     "scheduleNotHandedBack": "Breeze n’a pas pu rendre la planification de l’outil du fabricant",
-    "pendingRefreshHint": "Breeze n'a pas encore déterminé la stratégie de mises à jour du fabricant de cet appareil. Son état s'affiche une fois l'actualisation terminée.",
+    "pendingRefreshHint": "Breeze n'a pas encore déterminé la politique de mises à jour du fabricant de cet appareil. Son état s'affiche une fois l'actualisation terminée.",
     "pendingNotice_one": "{{count}} appareil est encore en cours d’évaluation et s'affiche comme tel jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
     "pendingNotice_other": "{{count}} appareils sont encore en cours d’évaluation et s'affichent comme tels jusqu'à la fin. Cliquez sur Actualiser pour voir le reste une fois terminé.",
     "refresh": "Actualiser",
     "actions": {
       "view": "Voir les mises à jour des fabricants"
     },
-    "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la stratégie de mises à jour des fabricants des appareils affichés En cours d’évaluation.",
+    "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la politique de mises à jour des fabricants des appareils affichés En cours d’évaluation.",
     "refreshError": "Impossible d’actualiser les états des mises à jour des fabricants. Les décomptes ne sont pas disponibles."
   },
   "missingApps": {

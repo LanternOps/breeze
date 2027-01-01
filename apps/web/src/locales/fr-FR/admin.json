@@ -54,19 +54,19 @@
         "approveTitle": "Approuver la suppression ?",
         "rejectTitle": "Rejeter la suppression ?",
         "approveDescription": "L’approbation met ce compte en attente pour suppression. La suppression elle-même se fait hors bande ; vous ne pouvez pas annuler cela depuis l’interface une fois qu’elle a détecté la requête.",
-        "rejectDescription": "Refuser annule la demande. L’utilisateur recevra votre note par email expliquant pourquoi sa demande a été refusée.",
+        "rejectDescription": "Refuser annule la demande. L’utilisateur recevra votre note par e-mail expliquant pourquoi sa demande a été refusée.",
         "emailLabel": "Tapez l’adresse e-mail de l’utilisateur pour confirmer",
         "noteLabel": "Note",
-        "optionalSuffix": "(optionnel)",
-        "approvePlaceholder": "Contexte interne optionnel pour le journal d’audit...",
-        "rejectPlaceholder": "Pourquoi refusez-vous ? Ceci est envoyé par email à l’utilisateur.",
+        "optionalSuffix": "(facultatif)",
+        "approvePlaceholder": "Contexte interne facultatif pour le journal d’audit...",
+        "rejectPlaceholder": "Pourquoi refusez-vous ? Ceci est envoyé par e-mail à l’utilisateur.",
         "approve": "Approuver",
         "reject": "Rejeter"
       }
     },
     "accountDeletionRequestsList": {
       "title": "Demandes de suppression de compte",
-      "description": "Utilisateurs dans votre locataire qui ont demandé à supprimer leur compte Breeze. Approuver pour les mettre en file d’attente pour traitement, ou refuser avec une note expliquant pourquoi.",
+      "description": "Utilisateurs dans votre tenant qui ont demandé à supprimer leur compte Breeze. Approuver pour les mettre en file d’attente pour traitement, ou refuser avec une note expliquant pourquoi.",
       "object": "demandes de suppression de compte",
       "filterLabel": "Filtrer par statut",
       "refresh": "Actualiser",
@@ -167,7 +167,7 @@
       }
     },
     "quarantinedDevices": {
-      "title": "Dispositifs en quarantaine",
+      "title": "Appareils en quarantaine",
       "description": "Appareils mis en quarantaine en raison de certificats mTLS expirés ou non valides. Approuvez la réémission des certificats ou refusez la mise hors service.",
       "refresh": "Actualiser",
       "success": {
@@ -205,7 +205,7 @@
       "title": "Catalogue de paquets tiers",
       "description": "Breeze des métadonnées sélectionnées pour des logiciels tiers détectés par winget sur des agents.",
       "scopeNote": "Ce catalogue fournit uniquement un nom convivial, l'éditeur, la catégorie et la gravité par défaut d'un correctif tiers signalé par un appareil. Il ne détermine pas quelles applications sont mises à jour, et les applications absentes de cette liste apparaissent quand même dans Correctifs. Les mises à jour proviennent des sources de correctifs d'une politique de configuration, d'un anneau de mise à jour et de ce que winget, Chocolatey ou Homebrew signalent sur l'appareil. Les installations winget par utilisateur sont détectées, mais jamais mises à jour.",
-      "totalEntries": "Total des participations :",
+      "totalEntries": "Total des entrées :",
       "refresh": "Actualiser",
       "addPackage": "Ajouter un package",
       "searchPlaceholder": "Rechercher par nom, vendeur ou winget ID...",
@@ -239,7 +239,7 @@
         "title": "Accès administrateur de plateforme requis",
         "prefix": "Le catalogue tiers est géré par des administrateurs de plateformes Breeze. Votre compte",
         "role": "Un administrateur d’organisation/partenaire",
-        "suffix": "Peut consulter le catalogue sélectionné via des flux de patch normaux mais ne peut pas le modifier directement."
+        "suffix": "Peut consulter le catalogue sélectionné via des flux de correctif normaux mais ne peut pas le modifier directement."
       },
       "table": {
         "vendor": "Fournisseur",
@@ -262,7 +262,7 @@
         "pass": "Réussite",
         "fail": "échec",
         "inconclusive": "Inconclusif",
-        "skipped": "Sauté"
+        "skipped": "Ignoré"
       },
       "actions": {
         "retest": "Retester",
@@ -312,7 +312,7 @@
       "title": "Appareils de confiance",
       "backToUsers": "Retour aux utilisateurs",
       "retry": "Réessayer",
-      "unknownDevice": "Dispositif inconnu",
+      "unknownDevice": "Appareil inconnu",
       "thisUser": "cet utilisateur",
       "blockThisDevice": "Bloquer cet appareil",
       "empty": "Cet utilisateur n’a pas d’appareils appariés.",
@@ -329,7 +329,7 @@
       },
       "unauthorized": {
         "title": "Interdit",
-        "description": "Vous n’avez pas la permission de gérer cet utilisateur. Assurez-vous d’être connecté en tant qu’administrateur d’une organisation ou d’un partenaire et que cet utilisateur est dans votre locataire."
+        "description": "Vous n’avez pas la permission de gérer cet utilisateur. Assurez-vous d’être connecté en tant qu’administrateur d’une organisation ou d’un partenaire et que cet utilisateur est dans votre tenant."
       },
       "description": {
         "prefix": "Appareils mobiles appariés par",
@@ -413,7 +413,7 @@
         "collapse": "Masquer les révisions",
         "addRevision": "Ajouter une révision",
         "activate": "Activer",
-        "list": "Répertorier",
+        "list": "Lister",
         "delist": "Retirer",
         "verify": "Lancer la vérification"
       },
@@ -487,7 +487,7 @@
         "cancel": "Annuler",
         "running": "En cours…",
         "passed": "Réussie",
-        "failed": "Échouée",
+        "failed": "Échec",
         "revision": "Révision"
       }
     },
@@ -569,7 +569,7 @@
         "error": "Impossible de charger les autorisations",
         "empty": "Ce partenaire n'a aucune autorisation",
         "grantor": "Autorisant",
-        "scope": "Portée",
+        "scope": "Périmètre",
         "status": "Statut",
         "pausedReason": "Motif de la pause",
         "expires": "Expire",
@@ -903,7 +903,7 @@
       },
       "ipClasses": {
         "residential": "résidentielle",
-        "business": "professionnelle",
+        "business": "Activité",
         "hosting": "hébergement",
         "vpn": "VPN",
         "tor": "Tor",
@@ -1115,12 +1115,12 @@
       "device.reboot.bitlocker_resume_failed": "Impossible de réactiver BitLocker",
       "device.reboot.bitlocker_other": "Rapport BitLocker de redémarrage",
       "device.reboot.bitlocker_agent_too_old": "Redémarrage non envoyé : l’agent est trop ancien pour suspendre BitLocker",
-      "device.reboot.bitlocker_policy_unavailable": "Impossible de lire la stratégie BitLocker ; redémarrage habituel",
+      "device.reboot.bitlocker_policy_unavailable": "Impossible de lire la politique BitLocker ; redémarrage habituel",
       "script.execution.cancel": "Exécution de script annulée",
       "script.execution.cancel.unconfirmed": "Arrêt du script non confirmé",
-      "config_policy.assign": "Stratégie de configuration affectée",
-      "config_policy.unassign": "Affectation de la stratégie de configuration retirée",
-      "config_policy.assignment_update": "Affectation de la stratégie de configuration modifiée",
+      "config_policy.assign": "Politique de configuration affectée",
+      "config_policy.unassign": "Affectation de la politique de configuration retirée",
+      "config_policy.assignment_update": "Affectation de la politique de configuration modifiée",
       "backup.job.run": "Sauvegarde lancée",
       "backup.job.cancel": "Sauvegarde annulée",
       "maintenance_occurrence.start": "Fenêtre de maintenance commencée",
@@ -1222,7 +1222,7 @@
       "agent_version": "Version de l'agent",
       "agreement_request": "Demande d'accord",
       "ai_action_plan": "Plan d'action AI",
-      "ai_agent": "Agent AI",
+      "ai_agent": "Agent IA",
       "ai_agent_impact": "Impact de l'agent AI",
       "ai_agent_impact_weights": "Pondérations d'impact de l'agent AI",
       "ai_agent_run": "Exécution d'agent AI",
@@ -1232,7 +1232,7 @@
       "ai_credit_debit": "Débit de crédits AI",
       "ai_data_policies": "Politiques de données AI",
       "ai_execution": "Exécution AI",
-      "ai_kill_state": "Arrêt d'urgence AI",
+      "ai_kill_state": "Coupe-circuit IA",
       "ai_memory_blocks": "Mémoire AI",
       "ai_operator_task": "Tâche de l'opérateur IA",
       "ai_platform_model": "Modèle de plateforme AI",
@@ -1251,7 +1251,7 @@
       "api_key": "Clé API",
       "api_process": "Processus de l’API",
       "approval_request": "Demande d'approbation",
-      "asset_checkout": "Sortie d'actif",
+      "asset_checkout": "Prêt de matériel",
       "audit_baseline": "Référentiel d'audit",
       "audit_baseline_apply_approval": "Approbation du référentiel d'audit",
       "audit_log": "Journal d'audit",
@@ -1289,10 +1289,10 @@
       "client_ai_session": "Conversation AI client",
       "client_ai_tenant_mapping": "Correspondance de tenant AI client",
       "client_ai_usage": "Utilisation AI client",
-      "config_policy_alert_rules": "Règle d'alerte de stratégie",
-      "config_policy_automations": "Automatisation de stratégie",
-      "config_policy_feature_link": "Lien de fonctionnalité de stratégie",
-      "config_policy_monitoring_watches": "Surveillance de stratégie",
+      "config_policy_alert_rules": "Règle d'alerte de politique",
+      "config_policy_automations": "Automatisation de politique",
+      "config_policy_feature_link": "Lien de fonctionnalité de politique",
+      "config_policy_monitoring_watches": "Surveillance de politique",
       "configuration_policy": "Politique de configuration",
       "contact": "Contact",
       "contract": "Contrat",
@@ -1533,7 +1533,7 @@
         "action": "Action",
         "resource": "Ressource",
         "details": "Détails",
-        "ipAddress": "IP Adresse"
+        "ipAddress": "Adresse IP"
       },
       "errors": {
         "status": "{{status}} {{statusText}}",
@@ -1650,7 +1650,7 @@
       },
       "results": {
         "success": "Réussie",
-        "failure": "Échouée",
+        "failure": "Échec",
         "denied": "Refusée",
         "dispatched": "Envoyée"
       },
@@ -1677,7 +1677,7 @@
     },
     "columns": {
       "feature": "Fonctionnalité",
-      "everyone": "Tous",
+      "everyone": "Tout le monde",
       "thisPartner": "Ce partenaire",
       "switchedOn": "Activé"
     },

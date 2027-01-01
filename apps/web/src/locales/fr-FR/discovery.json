@@ -1,7 +1,7 @@
 {
   "assetDetailModal": {
     "assetInfoTitle": "Informations sur les actifs",
-    "confirmUnlink": "Déconnecter cet appareil ?",
+    "confirmUnlink": "Dissocier cet appareil ?",
     "detailsUnavailableDescription": "Nous n’avons pas pu charger cet actif réseau. Il a peut-être été supprimé ou vous n’y avez pas accès.",
     "detailsUnavailableTitle": "Détails indisponibles",
     "deviceDetailsTitle": "Détails de l’actif réseau",
@@ -72,7 +72,7 @@
       "newAssets": "Nouveaux actifs",
       "profile": "Profil",
       "progress": "Progrès",
-      "scheduled": "Programmé",
+      "scheduled": "Planifié",
       "started": "Démarré"
     },
     "confirmCancel": {
@@ -100,7 +100,7 @@
       "cancelled": "Analyse de « {{name}} » annulée"
     },
     "status": {
-      "scheduled": "Programmé",
+      "scheduled": "Planifié",
       "running": "En cours",
       "completed": "Terminée",
       "failed": "Échec",
@@ -166,7 +166,7 @@
     },
     "tabs": {
       "assets": "Actifs",
-      "baselines": "Lignes de base",
+      "baselines": "Références",
       "changes": "Changements réseau",
       "jobs": "Tâches",
       "profiles": "Profils",
@@ -213,7 +213,7 @@
     },
     "cadence": {
       "daily": "Quotidien",
-      "hourly": "À l’heure",
+      "hourly": "Toutes les heures",
       "interval": "Intervalle personnalisé",
       "monthly": "Mensuelle",
       "weekly": "Hebdomadaire",
@@ -232,7 +232,7 @@
     "fields": {
       "authPassphrase": "Phrase secrète Auth",
       "authProtocol": "Protocole d’authentification",
-      "community": "Corde communautaire",
+      "community": "Chaîne de communauté",
       "dayOfMonth": "Jour du mois",
       "dayOfWeek": "Jour de la semaine",
       "methods": "Méthodes de découverte",
@@ -249,7 +249,7 @@
       "subnets": "Sous-réseaux à scanner",
       "time": "Temps",
       "timeout": "Temps mort (ms)",
-      "timezone": "Fuse horaire",
+      "timezone": "Fuseau horaire",
       "username": "Nom d’utilisateur",
       "scanAgent": "Agent d'analyse"
     },
@@ -405,7 +405,7 @@
     "alertsSummary": "Alertes : {{alerts}}",
     "columns": {
       "knownDevices": "Actifs connus",
-      "lastScan": "Dernier scan",
+      "lastScan": "Dernière analyse",
       "schedule": "Calendrier",
       "subnet": "Sous-réseau"
     },
@@ -481,8 +481,8 @@
     "actions": {
       "acknowledge": "Acquitter",
       "acknowledging": "Acquittement...",
-      "linkDevice": "Dispositif de liaison",
-      "linking": "En liant..."
+      "linkDevice": "Appareil de liaison",
+      "linking": "Association..."
     },
     "alreadyAcknowledged": "Cet événement est déjà reconnu.",
     "alertRaised": "Une alerte a été déclenchée",
@@ -497,10 +497,10 @@
       "acknowledgedAt": "Reconnu à",
       "alert": "Alerte",
       "assetType": "Type d’actif",
-      "linkedDevice": "Dispositif lié",
+      "linkedDevice": "Appareil lié",
       "subnet": "Sous-réseau"
     },
-    "linkManagedDeviceTitle": "Dispositif géré par le lien",
+    "linkManagedDeviceTitle": "Appareil géré par le lien",
     "noNotes": "Aucune note enregistrée.",
     "noStates": "Rien n’a été enregistré sur cet actif avant ou après la modification.",
     "notLinked": "Non lié",
@@ -511,7 +511,7 @@
     "openAlert": "Ouvrir l’alerte",
     "openDevice": "Ouvrir l’appareil",
     "placeholders": {
-      "ackNotes": "Notes de remerciement optionnelles"
+      "ackNotes": "Notes de remerciement facultatives"
     },
     "previousState": "État précédent",
     "stateColumns": {
@@ -554,7 +554,7 @@
     "columns": {
       "detected": "Détecté",
       "event": "Événement",
-      "linkedDevice": "Dispositif lié"
+      "linkedDevice": "Appareil lié"
     },
     "description": "Examiner et trier les événements de changement de réseau à travers les profils de découverte.",
     "object": "modifications du réseau",
@@ -639,12 +639,12 @@
       "selectSingleSiteTitle": "Sélectionnez un site unique pour ajouter des nœuds manuels",
       "viewDetails": "Voir les détails"
     },
-    "addNodeAria": "Nœud d’ajout :",
-    "addNodeLabel": "Nœud d’ajouter",
+    "addNodeAria": "Ajouter un nœud :",
+    "addNodeLabel": "Ajouter un nœud",
     "adjacencyNote": "Les lignes de connexion n’apparaissent que lorsque l’adjacence réelle est mesurée (LLDP/CDP/SNMP). Aucun n’a encore été collecté, donc les actifs sont regroupés par sous-réseau sans liens inférés.",
     "allDevices": "Tous les appareils ({{count}})",
     "canvasAriaEmpty": "Carte topologique du réseau : aucun appareil encore découvert.",
-    "canvasAriaWithDevices": "Carte topologique du réseau : {{count}} dispositif{{suffix}}. Utilisez la liste des appareils ci-dessous pour inspecter chaque appareil avec le clavier.",
+    "canvasAriaWithDevices": "Carte topologique du réseau : {{count}} appareil{{suffix}}. Utilisez la liste des appareils ci-dessous pour inspecter chaque appareil avec le clavier.",
     "confidence": "{{confidence}} confiance",
     "connectHint": "Appuyez sur un autre nœud pour vous connecter",
     "connection": "Connexion",
@@ -677,7 +677,7 @@
       "lldpCdp": "LLDP/CDP",
       "title": "Légende"
     },
-    "loading": "Topologie de chargement...",
+    "loading": "Chargement de la topologie...",
     "manualBadge": "Manuel",
     "measuredAdjacency": "Adjacence mesurée",
     "measuredNotEditable": "Mesuré par balayage — non modifiable",
@@ -710,7 +710,7 @@
   "assetTypes": {
     "workstation": "Poste de travail",
     "server": "Serveur",
-    "printer": "Imprimeur",
+    "printer": "Imprimante",
     "router": "Routeur",
     "switch": "Commutateur",
     "firewall": "Pare-feu",

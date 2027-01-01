@@ -68,14 +68,14 @@
           "percentUsed": "Utilisé (%)",
           "freeGb": "Libre (Go)",
           "totalGb": "Capacité (Go)",
-          "lastSeenAt": "Vu pour la dernière fois",
+          "lastSeenAt": "Dernière apparition",
           "lastSeenDays": "Jours depuis le dernier contact",
           "checkedAt": "Vérifié",
           "cveIds": "ID de CVE",
           "cveCount": "Nombre de CVE",
           "cveId": "CVE",
           "cvssScore": "Score CVSS",
-          "osType": "Type de SE",
+          "osType": "Type de OS",
           "openCriticalCount": "CVE critiques ouvertes"
         }
       },
@@ -97,7 +97,7 @@
           "approved": "Approuvé",
           "executing": "En cours d'exécution",
           "completed": "Terminé",
-          "failed": "Échoué",
+          "failed": "Échec",
           "rejected": "Refusé",
           "stopped": "Arrêté"
         }
@@ -134,7 +134,7 @@
     },
     "headerLinks": {
       "fixMemoryReport": "Mémoire des correctifs",
-      "fleetDesignReport": "Conception de flotte"
+      "fleetDesignReport": "Conception du parc"
     },
     "stop": {
       "action": "Arrêter",
@@ -242,8 +242,8 @@
     "empty": "Aucun principal de service pour le moment. Créez-en un pour commencer.",
     "name": "Nom",
     "principalDescription": "Description",
-    "scopes": "Portées",
-    "noScopes": "Aucune portée accordée",
+    "scopes": "Périmètres",
+    "noScopes": "Aucun périmètre accordé",
     "statuses": {
       "active": "Actif",
       "disabled": "Désactivé",
@@ -258,7 +258,7 @@
     "expiredOn": "Expiré le {{date}}. Ses clés ne fonctionnent plus et aucune nouvelle clé ne peut être émise.",
     "neverExpires": "N’expire jamais",
     "sourceCidrs": "IP ou CIDR sources (une par ligne)",
-    "writeScopeRestrictionsRequired": "La portée enrollment-keys:write exige une date d'expiration et au moins une IP ou un CIDR source.",
+    "writeScopeRestrictionsRequired": "Le périmètre enrollment-keys:write exige une date d'expiration et au moins une IP ou un CIDR source.",
     "expiresAt": "Expire le",
     "expiryIncomplete": "Choisissez une date et une heure complètes ou videz le champ.",
     "save": "Enregistrer",
@@ -298,17 +298,17 @@
     "principalExpiredTooltip": "Ce principal de service a expiré. Il lui faut d’abord une date d’expiration ultérieure.",
     "principalDisabledTooltip": "Ce principal de service est désactivé. Il faut d’abord le réactiver.",
     "keyExpiredTooltip": "Une clé expirée ne peut pas être renouvelée.",
-    "ownerOnlyScopeTooltip": "Seul {{owner}} peut ajouter des portées",
-    "ownerOnlyEditNotice": "Vous pouvez renommer, restreindre ou raccourcir ce principal. Seul {{owner}} peut ajouter des portées, prolonger son expiration ou assouplir ses IP sources.",
+    "ownerOnlyScopeTooltip": "Seul {{owner}} peut ajouter des périmètres",
+    "ownerOnlyEditNotice": "Vous pouvez renommer, restreindre ou raccourcir ce principal. Seul {{owner}} peut ajouter des périmètres, prolonger son expiration ou assouplir ses IP sources.",
     "ownerOnlyWidening": "Seul {{owner}} peut prolonger l'expiration ou assouplir les IP sources. Annulez ces modifications pour enregistrer.",
-    "presetsHint": "Partez d'un préréglage, puis ajustez les portées ci-dessous. Les préréglages ne font que cocher les cases.",
+    "presetsHint": "Partez d'un préréglage, puis ajustez les périmètres ci-dessous. Les préréglages ne font que cocher les cases.",
     "presets": {
       "docs-sync": {
         "label": "Synchronisation de documentation et d'actifs en lecture seule",
         "description": "Accès en lecture aux organisations, sites, appareils, inventaire, configuration, scripts, configuration des sauvegardes et champs personnalisés."
       },
       "provisioning": {
-        "label": "Provisionnement de locataires",
+        "label": "Provisionnement de tenants",
         "description": "L'ensemble en lecture, plus la création d'organisations et de sites et la génération de clés d'inscription. Les clés d'inscription exigent une date d'expiration et des adresses IP sources."
       },
       "alert-feed": {
@@ -325,12 +325,12 @@
       },
       "custom": {
         "label": "Personnalisé",
-        "description": "Effacer la sélection et choisir chaque portée vous-même."
+        "description": "Effacer la sélection et choisir chaque périmètre vous-même."
       }
     },
     "scopeDescriptions": {
       "organizations_read": "Noms, slugs et types des organisations, pour toutes les organisations accessibles au principal.",
-      "sites_read": "Sites (emplacements) et leurs détails.",
+      "sites_read": "Sites (sites) et leurs détails.",
       "devices_read": "Fiches d'appareils : nom d'hôte, système d'exploitation, matériel et appartenance aux groupes.",
       "inventory_read": "Inventaire matériel et logiciel collecté depuis les appareils.",
       "configuration_read": "Politiques de configuration et leurs affectations.",
@@ -346,7 +346,7 @@
       "contracts_write": "Lire, créer et modifier des contrats et des lignes de contrat, et supprimer des lignes. Activation, mise en pause et annulation impossibles.",
       "tickets_write": "Créer, mettre à jour, assigner, changer le statut et commenter des tickets. Suppression et déplacement de tickets impossibles.",
       "alerts_write": "Accuser réception et résoudre les alertes dans toutes les organisations accessibles au principal de service. Ne permet pas de lire les détails des alertes (alerts:read), de les suspendre, de les ignorer ni de les supprimer.",
-      "ai_read": "Se connecter au point de terminaison MCP et utiliser les outils en lecture seule. Requis par toutes les autres portées ai:*.",
+      "ai_read": "Se connecter au point de terminaison MCP et utiliser les outils en lecture seule. Requis par tous les autres périmètres ai:*.",
       "ai_write": "Outils MCP qui modifient des données.",
       "ai_execute": "Outils MCP qui exécutent des actions sur les appareils.",
       "ai_execute_admin": "Outils MCP qui exécutent des actions d'administration. À accorder uniquement à un client en qui vous avez entièrement confiance."
@@ -385,9 +385,9 @@
   },
   "partner": {
     "regional": {
-      "title": "Contextes régionaux",
+      "title": "Paramètres régionaux",
       "description": "Ces paramètres par défaut s’appliquent aux nouvelles organisations et sites.",
-      "timezone": "Fuse horaire",
+      "timezone": "Fuseau horaire",
       "dateFormat": "Format de date",
       "dateFormats": {
         "us": "États-Unis",
@@ -669,14 +669,14 @@
         "modelId": "ID du modèle",
         "modelIdHelp": "Exactement comme le point de terminaison l'attend, par exemple qwen2.5-coder:7b.",
         "modelIdInvalid": "Utilisez uniquement des lettres, des chiffres et . _ : / @ + -, sans espaces.",
-        "displayName": "Nom affiché (facultatif)",
+        "displayName": "Nom d’affichage (facultatif)",
         "pricesHint": "Facultatif. Dollars américains par million de jetons. Renseignez les quatre champs, ou laissez-les tous vides et définissez un prix avant d'activer.",
         "added": "Modèle ajouté",
         "failed": "Impossible d'ajouter le modèle."
       }
     },
     "offering": {
-      "displayName": "Nom affiché",
+      "displayName": "Nom d’affichage",
       "displayNameHint": "Laissez vide pour utiliser le nom du fournisseur. Identifiant du modèle : {{modelId}}",
       "envManaged": "Ce modèle est géré par les variables d'environnement MCP_LLM_*. Son nom et son prix y sont définis et ne peuvent pas être modifiés ici.",
       "pricesTitle": "Prix",
@@ -981,7 +981,7 @@
     "roles": {
       "triage": "Triage (premier examen)",
       "analysis": "Analyse (enquêter et planifier)",
-      "remediation": "Remédiation (agir sur les appareils)"
+      "remediation": "Correction (agir sur les appareils)"
     }
   },
   "partnerDefaults": {
@@ -1015,7 +1015,7 @@
     "enable": "Activez l’expédition centralisée du journal d’événements",
     "endpoint": "URL du point de terminaison des journaux",
     "indexPrefix": "Préfixe d’index",
-    "apiKey": "API Clé",
+    "apiKey": "Clé API",
     "username": "Nom d’utilisateur (authentification de base)",
     "password": "Mot de passe (authentification de base)",
     "notSet": "Non défini — les organisations se configurent individuellement",
@@ -1071,7 +1071,7 @@
     "company": "Entreprise",
     "companyName": "Nom de l’entreprise",
     "address": "Adresse",
-    "addressDescription": "Utilisé pour des PDF de marque, des factures et des pieds de page d’email.",
+    "addressDescription": "Utilisé pour des PDF de marque, des factures et des pieds de page d’e-mail.",
     "street1": "Rue 1",
     "street2": "Rue 2",
     "city": "Ville",
@@ -1191,7 +1191,7 @@
     "requireMfa": "Exiger MFA pour tous les utilisateurs",
     "allowIdpStepUp": "Autoriser la MFA du fournisseur d'identité pour déplacer des appareils",
     "allowIdpStepUpHelp": "Les techniciens du partenaire peuvent vérifier les déplacements avec une MFA récente d'un fournisseur OIDC lié et explicitement approuvé. Désactivé par défaut. L'inscription Breeze et les autres actions sensibles restent inchangées.",
-    "ipAllowlist": "IP Liste des autorisés",
+    "ipAllowlist": "Liste d’autorisation IP",
     "inactiveWarning": "Allowlist configuré mais <strong>inactive</strong> — le API ne voit pas de vraies IP clients. Configurez le proxy trust (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) pour qu’il prenne effet.",
     "statusUnavailable": "Je n’ai pas pu vérifier le statut de liste autorisée. Le serveur applique toujours toute liste d’autorisation enregistrée — vérifiez que votre propre IP est couvert avant d’enregistrer.",
     "allowlistPlaceholder": "Entrez une plage de IP ou CIDR par ligne. Laissez le vide pour que chaque organisation décide.",
@@ -1205,8 +1205,8 @@
   },
   "partnerNotifications": {
     "notSet": "Non défini — les organisations se configurent individuellement",
-    "fromAddress": "Extrait de l’adresse",
-    "replyTo": "Discours de réponse",
+    "fromAddress": "Adresse d’expédition",
+    "replyTo": "Adresse de réponse",
     "useCustomSmtp": "Utiliser un serveur SMTP personnalisé",
     "smtpHost": "Hôte SMTP",
     "smtpPort": "Port SMTP",
@@ -1332,7 +1332,7 @@
         "description": "Adresse d’expédition, SMTP et valeurs par défaut de Slack et Pushover"
       },
       "ticketing": {
-        "label": "Ticketterie",
+        "label": "Tickets",
         "description": "Statuts, SLA, catégories, formulaires",
         "linkCta": "Gérer les paramètres de tickets →"
       },
@@ -1633,7 +1633,7 @@
     "repliesMailboxHint": "Les gens et les réponses automatiques répondent parfois à l'adresse d'expéditeur : faites de chacune une vraie boîte ou un alias.",
     "identityDomain": "Domaine vérifié",
     "identityLocalPart": "Adresse",
-    "identityDisplayName": "Nom affiché",
+    "identityDisplayName": "Nom d’affichage",
     "identityDisplayNamePlaceholder": "Acme Support",
     "identityReplyTo": "Adresse Reply-To (facultatif)",
     "identityFrom": "Envoie depuis {{address}}",
@@ -1705,7 +1705,7 @@
     "save": "Enregistrer l’identité visuelle",
     "logos": "Logos",
     "lightLogo": "Logo en mode lumière",
-    "lightLogoDescription": "Affiché sur des fonds clairs dans les emails et le portail.",
+    "lightLogoDescription": "Affiché sur des fonds clairs dans les e-mails et le portail.",
     "logoHelp": "SVG ou PNG, recommandé 512x512.",
     "darkLogo": "Logo en mode sombre",
     "darkLogoDescription": "Affiché sur des fonds sombres et en mode sombre.",
@@ -1716,7 +1716,7 @@
     "primaryColor": "Couleur primaire",
     "secondaryColor": "Couleur secondaire",
     "customCss": "Personnalisé CSS (avancé)",
-    "customCssHelp": "CSS est injecté dans votre portail et les modèles d’email après l’enregistrement.",
+    "customCssHelp": "CSS est injecté dans votre portail et les modèles d’e-mail après l’enregistrement.",
     "livePreview": "Aperçu en direct",
     "emailPreview": "Aperçu du modèle d’e-mail",
     "lightLogoPreview": "Aperçu du logo de la lumière",
@@ -1801,7 +1801,7 @@
     "sitesLoadFailed": "Impossible de charger les sites de cette organisation.",
     "retrySites": "Réessayer",
     "createASite": "Créer un site",
-    "maxUsage": "Utilisation maximale (optionnelle)",
+    "maxUsage": "Utilisation maximale (facultative)",
     "defaultDeviceLimit": "{{count}} (valeur par défaut de l’organisation)",
     "defaultDeviceLimitUnread": "Valeur par défaut de l’organisation, ou 1 appareil",
     "expiresAtHelp": "Laissez vide pour {{duration}} (valeur par défaut de l’organisation).",
@@ -1809,7 +1809,7 @@
     "usageFromDefault": "par défaut",
     "usageFromDefaultTitle": "La limite d’appareils provient de la valeur par défaut de l’organisation.",
     "maxUsageHelp": "Nombre maximal d’agents pouvant s’inscrire avec cette clé.",
-    "expiresAt": "Expire à (optionnel)",
+    "expiresAt": "Expire à (facultatif)",
     "creating": "Création…",
     "deleteTitle": "Supprimer la clé d’inscription",
     "deleteConfirm": "Voulez-vous vraiment supprimer <name>{{name}}</name> ? Cette action ne peut être annulée.",
@@ -1945,14 +1945,14 @@
   "inboundEmail": {
     "saveError": "Impossible d’enregistrer les paramètres des e-mails entrants : votre session peut nécessiter une nouvelle vérification MFA. Réessayez.",
     "orgNotAccessible": "Cette organisation n’est pas disponible sous le nom de votre partenaire.",
-    "saved": "Paramètres des emails entrants enregistrés",
+    "saved": "Paramètres des e-mails entrants enregistrés",
     "changeAddressConfirm": "Les clients qui utilisent {{current}} pourront toujours vous joindre. Les nouvelles réponses seront envoyées depuis {{next}}.",
     "addressUpdated": "Adresse entrante mise à jour",
     "addressCopied": "Adresse entrante copiée",
     "addressNotCopied": "L’adresse n’a pas été copiée. Sélectionnez-la et copiez-la vous-même.",
-    "loadFailed": "Les paramètres des emails entrants n’ont pas réussi à se charger.",
-    "title": "Courriels entrants",
-    "description": "Transformez les emails adressés à votre adresse entrante en tickets.",
+    "loadFailed": "Les paramètres des e-mails entrants n’ont pas réussi à se charger.",
+    "title": "E-mails entrants",
+    "description": "Transformez les e-mails adressés à votre adresse entrante en tickets.",
     "enable": "Activez l’e-mail-to-ticket",
     "address": "Adresse entrante",
     "localPart": "Adresse entrante : partie locale",
@@ -1979,9 +1979,9 @@
     "editEmailTemplates": "L'e-mail d'accusé de réception s'édite sous Modèles d'e-mail.",
     "editEmailTemplatesLink": "Modifier les modèles d'e-mail",
     "autoresponseMessage": "Message d’autoréponse",
-    "subject": "Sujet",
+    "subject": "Objet",
     "subjectPlaceholder": "Nous avons reçu votre demande : {{ticket_subject}}",
-    "body": "Carrosserie",
+    "body": "Corps",
     "bodyPlaceholder": "Merci {{requester_name}} — nous avons ouvert le ticket {{ticket_number}}.",
     "insert": "Insérer :",
     "preview": "Aperçu",
@@ -1989,14 +1989,14 @@
     "saveAutoresponse": "Enregistrer la réponse automatique",
     "variables": {
       "ticket_number": "Numéro de ticket",
-      "ticket_subject": "Sujet du ticket",
+      "ticket_subject": "Objet du ticket",
       "requester_name": "Nom du demandeur",
-      "requester_email": "Email du demandeur",
+      "requester_email": "E-mail du demandeur",
       "org_name": "Nom de l’organisation",
       "partner_name": "Nom de l’entreprise"
     },
     "sample": {
-      "ticketSubject": "Email qui ne se synchronise pas",
+      "ticketSubject": "E-mail qui ne se synchronise pas",
       "requesterName": "Demandeur d’exemple",
       "partnerName": "Votre entreprise"
     },
@@ -2028,7 +2028,7 @@
     "disconnectTitle": "Déconnecter la boîte aux lettres ?",
     "disconnectMessage": "Les e-mails envoyés à {{address}} ne deviennent plus des tickets et les réponses ne partent plus de cette boîte. Les tickets existants restent. Pour l’utiliser à nouveau, il faut la reconnecter.",
     "title": "Boîte aux lettres de support Microsoft 365",
-    "description": "Connectez votre boîte au service partagée afin que l’email client devienne un ticket et que les réponses soient envoyées depuis celle-ci. Aucun changement de MX ou de transfert n’est requis.",
+    "description": "Connectez votre boîte au service partagée afin que l’e-mail client devienne un ticket et que les réponses soient envoyées depuis celle-ci. Aucun changement de MX ou de transfert n’est requis.",
     "changeNeedsPartnerWide": "Connecter, tester à nouveau, modifier ou déconnecter une boîte aux lettres exige un accès complet aux organisations du partenaire.",
     "status": {
       "pending_consent": "Sous réserve de consentement",
@@ -2046,7 +2046,7 @@
     "retest": "Retester",
     "gatewayTitle": "Passerelle de messagerie (facultatif)",
     "gatewayHint": "Si le courrier arrive dans cette boîte via une passerelle en ligne comme Avanan, Mimecast, Proofpoint ou Barracuda, la vérification de Microsoft rejette du courrier légitime. Indiquez le domaine de scellement ARC de la passerelle, c'est-à-dire la valeur d= de l'en-tête ARC-Seal d'un message qu'elle a remis, et Breeze utilisera son verdict. Laissez ce champ vide si vous n'avez pas de passerelle.",
-    "gatewayWarning": "N'ajoutez qu'une passerelle par laquelle tout le courrier entrant de ce locataire doit passer : limitez d'abord la remise entrante dans Exchange à la passerelle à l'aide d'un connecteur. Sinon, Breeze ne peut pas distinguer le courrier remis par la passerelle de celui envoyé directement à Exchange.",
+    "gatewayWarning": "N'ajoutez qu'une passerelle par laquelle tout le courrier entrant de ce tenant doit passer : limitez d'abord la remise entrante dans Exchange à la passerelle à l'aide d'un connecteur. Sinon, Breeze ne peut pas distinguer le courrier remis par la passerelle de celui envoyé directement à Exchange.",
     "gatewayLabel": "Domaines de scellement ARC approuvés",
     "gatewayPlaceholder": "gateway.exemple.com",
     "gatewaySave": "Enregistrer la liste des passerelles",
@@ -2059,8 +2059,8 @@
     "empty": "Aucune boîte aux lettres n’est encore connectée.",
     "address": "Adresse de boîte aux lettres",
     "addressPlaceholder": "support@yourmsp.com",
-    "displayName": "Nom d’affichage (optionnel)",
-    "namePlaceholder": "Soutien",
+    "displayName": "Nom d’affichage (facultatif)",
+    "namePlaceholder": "Support",
     "connect": "Connecter",
     "loadFailed": "Impossible de charger les boîtes aux lettres."
   },
@@ -2089,7 +2089,7 @@
   },
   "gmailMailbox": {
     "title": "Boîte aux lettres d'assistance Google Workspace",
-    "description": "Connectez une boîte aux lettres Google Workspace pour que les courriels des clients deviennent des tickets. La délégation à l'échelle du domaine est utilisée : aucune modification MX ou de transfert, et aucune redirection OAuth.",
+    "description": "Connectez une boîte aux lettres Google Workspace pour que les e-mails des clients deviennent des tickets. La délégation à l'échelle du domaine est utilisée : aucune modification MX ou de transfert, et aucune redirection OAuth.",
     "changeNeedsPartnerWide": "Connecter, modifier ou déconnecter une boîte aux lettres exige un accès complet aux organisations du partenaire.",
     "connectHint": "La boîte aux lettres est lue avec la connexion par compte de service Google Workspace de l'organisation sélectionnée, qui détient donc ses identifiants. Pour une boîte aux lettres appartenant au partenaire (comme votre propre help@), choisissez l'organisation dont l'espace Workspace contient la boîte. Saisissez la boîte aux lettres d'assistance partagée pour la connecter.",
     "status": {
@@ -2116,8 +2116,8 @@
     "selectOrg": "Sélectionnez une organisation",
     "address": "Adresse de boîte aux lettres",
     "addressPlaceholder": "assistance@example.com",
-    "displayName": "Nom d’affichage (optionnel)",
-    "namePlaceholder": "Soutien",
+    "displayName": "Nom d’affichage (facultatif)",
+    "namePlaceholder": "Support",
     "connect": "Connecter",
     "credentialOrg": "Identifiants : connexion Google Workspace de {{org}}",
     "credentialOrgUnknown": "une organisation que vous ne pouvez pas voir",
@@ -2159,7 +2159,7 @@
       "4": "L4 — clé matérielle + code PIN"
     },
     "unreachableLevelHint": "Les niveaux qu’un appareil d’approbateur ne peut pas atteindre pour un niveau de risque sont indisponibles.",
-    "requireEnrollment": "Exiger un dispositif d’approbateur enregistré (appliquer — bloquer les approbations sous-assurées)",
+    "requireEnrollment": "Exiger un appareil d’approbateur enregistré (appliquer — bloquer les approbations sous-assurées)",
     "enforcement": {
       "inherit": "Valeur par défaut de la plateforme",
       "required": "Obligatoire",
@@ -2252,7 +2252,7 @@
     "policies": {
       "title": "Politiques par défaut",
       "fields": {
-        "deviceCompliance": "Conformité des dispositifs",
+        "deviceCompliance": "Conformité des appareils",
         "dataProtection": "Protection des données",
         "accessControl": "Contrôle d’accès"
       },
@@ -2339,7 +2339,7 @@
     },
     "authentication": {
       "title": "Authentification",
-      "apiKey": "API Clé",
+      "apiKey": "Clé API",
       "usernamePassword": "Nom d’utilisateur / Mot de passe",
       "apiKeyPlaceholder": "Saisie API",
       "username": "Nom d’utilisateur",
@@ -2370,7 +2370,7 @@
     "save": "Enregistrer les paramètres",
     "managedByPartner": "Géré par un partenaire",
     "email": {
-      "title": "Paramètres de l’email",
+      "title": "Paramètres de l’e-mail",
       "fromAddress": "D’après l’adresse",
       "replyTo": "Adresse de réponse",
       "useCustomSmtp": "Utiliser un serveur SMTP personnalisé",
@@ -2446,7 +2446,7 @@
         "patchesApplied": "Correctifs appliqués ce mois-ci",
         "backup": "Dernière sauvegarde vérifiée",
         "service": "Services rendus (90 jours)",
-        "support": "Assistance"
+        "support": "Support"
       },
       "tileStatus": {
         "noData": "Pas encore disponible",
@@ -2504,7 +2504,7 @@
           "description": "Les clients peuvent ouvrir et suivre les tickets de support depuis le portail."
         },
         "enableAssetCheckout": {
-          "label": "Vérification des actifs",
+          "label": "Prêt de matériel",
           "description": "Les clients peuvent emprunter et réinstaller les appareils."
         },
         "enableSelfService": {
@@ -2621,7 +2621,7 @@
     "support": {
       "title": "Contact support",
       "description": "Montré aux clients dans le portail.",
-      "email": "Email de support",
+      "email": "E-mail de support",
       "phone": "Téléphone d’assistance",
       "welcomeMessage": "Message de bienvenue",
       "deviceContact": "Les appareils affichent les coordonnées d’assistance de {{partnerName}} définies dans les paramètres du partenaire.",
@@ -2657,12 +2657,12 @@
       "grantBrowserAccess": "Donner l’accès par navigateur"
     },
     "fields": {
-      "nameOptional": "Nom (optionnel)",
-      "messageOptional": "Message (optionnel)"
+      "nameOptional": "Nom (facultatif)",
+      "messageOptional": "Message (facultatif)"
     },
     "placeholders": {
       "email": "customer@example.com",
-      "message": "Note personnelle pour l’email d’invitation"
+      "message": "Note personnelle pour l’e-mail d’invitation"
     },
     "disableDialog": {
       "title": "Désactiver l’utilisateur du portail",
@@ -2713,7 +2713,7 @@
       "addRule": "Ajouter une règle",
       "patternLabel": "Motif (CIDR : port-plage)",
       "patternPlaceholder": "192.168.1.0/24:5900-5910",
-      "descriptionPlaceholder": "Description optionnelle",
+      "descriptionPlaceholder": "Description facultative",
       "empty": "(Règles sans liste autorisée)",
       "managedByPolicy": "(géré par la politique)",
       "fromAsset": "de {{asset}}",
@@ -2734,7 +2734,7 @@
     },
     "tunnels": {
       "title": "Tunnels actifs",
-      "refreshing": "Rafraîchissant...",
+      "refreshing": "Actualisation...",
       "empty": "(Aucun tunnel actif)",
       "newestOnly": "Seuls les {{count}} tunnels les plus récents sont lus, et certains peuvent appartenir à d'autres organisations. Ce site peut en avoir d'autres.",
       "close": "Tunnel fermé",
@@ -2777,7 +2777,7 @@
     "stepSummary": "Étape {{current}} sur {{total}}",
     "reviewName": "Nom de la revue",
     "q12024AccessReview": "Revue de l’accès au premier trimestre 2024",
-    "descriptionOptional": "Description (optionnelle)",
+    "descriptionOptional": "Description (facultative)",
     "describeThePurposeOfThisAccessReview": "Décrivez l’objectif de cette revue d’accès...",
     "searchReviewers": "Rechercher des réviseurs",
     "noReviewersFound": "Aucun réviseur trouvé.",
@@ -2847,7 +2847,7 @@
     "pending": "En attente",
     "approved": "Approuvée",
     "revoked": "Révoquée",
-    "reasonForBulkActionOptional": "Raison de l’action en vrac (optionnelle)",
+    "reasonForBulkActionOptional": "Raison de l’action en vrac (facultative)",
     "approveSelected": "Approuver la sélection",
     "revokeSelected": "Révoquer la sélection",
     "clear": "Effacer",
@@ -2861,7 +2861,7 @@
     "reason": "Raison",
     "more": "plus",
     "showFewer": "Afficher moins",
-    "reasonOptional": "Raison (optionnelle)",
+    "reasonOptional": "Raison (facultative)",
     "approve": "Approuver",
     "revoke": "Révoquer",
     "noUsersMatchThisFilter": "Aucun utilisateur ne correspond à ce filtre.",
@@ -2959,14 +2959,14 @@
     "msgsHrPerOrg": "Messages et RH par organisation",
     "toolRateLimitMultiplier": "Multiplicateur des limites de débit par outil",
     "toolRateLimitMultiplierHelp": "Augmente chaque limite de débit IA et MCP par outil selon ce facteur (1–10). Ne réduit ni ne supprime jamais une limite.",
-    "saveBudget": "Économiser le budget",
+    "saveBudget": "Enregistrer le budget",
     "savedSuccessfully": "Enregistré avec succès",
     "allBudgetSettingsAreManagedByYourPartner": "Tous les réglages budgétaires sont gérés par votre partenaire",
     "recentSessions": "Sessions récentes",
     "showFlaggedOnly": "Afficher uniquement les sessions signalées",
     "title": "Titre",
     "model": "Modèle",
-    "turns": "Virages",
+    "turns": "Tours",
     "cost": "Coût",
     "status": "Statut",
     "flagged": "Signalée",
@@ -3109,7 +3109,7 @@
       "research": "Intégré. Étudie un problème sur un appareil à la demande d’un technicien et propose des correctifs sûrs. N’exécute jamais rien.",
       "troubleshoot": "Intégré. Travaille en arrière-plan sur un appareil lorsque Wisp le lui confie. Chaque modification souhaitée est une demande qu'une personne approuve.",
       "researchLink": "Ouvrir la mémoire des correctifs",
-      "designerLink": "Ouvrir la conception de flotte"
+      "designerLink": "Ouvrir la conception du parc"
     },
     "emptyState": {
       "title": "Aucun agent pour l’instant",
@@ -3120,7 +3120,7 @@
       "legend": "Ce que cet agent peut faire",
       "off": "Désactivé",
       "offConsequence": "Rien ne s’exécute.",
-      "shadow": "Ombre",
+      "shadow": "Mode fantôme",
       "shadowConsequence": "Observe et propose ; une personne approuve tout.",
       "act": "Action",
       "actConsequence": "Exécute les opérations autorisées sans clic. Aucune annulation automatique.",
@@ -3264,7 +3264,7 @@
     "kinds": {
       "triage": "Tri des alertes",
       "patch": "Correctifs",
-      "helpdesk": "Centre d’assistance",
+      "helpdesk": "Support",
       "designer": "Concepteur du parc",
       "research": "Recherche de correctifs",
       "troubleshoot": "Dépannage d'appareil"
@@ -3395,7 +3395,7 @@
         "running": "En cours",
         "awaiting_approval": "En attente d'approbation",
         "completed": "Terminé",
-        "failed": "Échoué",
+        "failed": "Échec",
         "cancelled": "Annulé",
         "expired": "Expiré",
         "skipped": "Ignoré",
@@ -3542,13 +3542,13 @@
           "blocked_by_category": "Exclue par les règles de catégorie de l'anneau",
           "managed_by_vendor_updates": "Géré par les mises à jour du constructeur",
           "blocked_by_app_rule": "Bloquée par une règle d'application",
-          "blocked_by_feature_update_policy": "Exclu par la stratégie de mises à jour de fonctionnalités Windows de l'anneau",
+          "blocked_by_feature_update_policy": "Exclu par la politique de mises à jour de fonctionnalités Windows de l'anneau",
           "held_version": "Cette version est retenue",
           "awaiting_manual_approval": "En attente d'approbation manuelle",
           "awaiting_device_report": "En attente d'un nouveau signalement de l'appareil",
           "explicitly_declined": "Refusé explicitement",
           "no_ring_resolved": "L'appareil n'a aucun anneau de mise à jour",
-          "ring_reference_invalid": "L'anneau de mise à jour de la stratégie est invalide",
+          "ring_reference_invalid": "L'anneau de mise à jour de la politique est invalide",
           "unsupported_user_scope": "Installation par utilisateur que Breeze ne peut pas encore appliquer",
           "device_not_in_org": "Appareil absent de cette organisation",
           "deferred_by_decision": "Reporté : attend sa date ou une nouvelle décision"
@@ -3639,11 +3639,11 @@
           },
           "result": {
             "ok": "OK",
-            "failed": "Échoué"
+            "failed": "Échec"
           },
           "execution": {
             "succeeded": "Réussi",
-            "failed": "Échoué",
+            "failed": "Échec",
             "timeout": "Délai dépassé",
             "unknown": "Inconnu"
           },
@@ -4010,7 +4010,7 @@
         "notRunRunning": "Non exécuté : le service était en cours d’exécution",
         "notRunUnconfirmed": "Non exécuté : arrêt du service non confirmé",
         "notRunOther": "Approuvé, non exécuté pour une autre raison",
-        "held": "Ont tenu",
+        "held": "Maintenus",
         "didNotHold": "N’ont pas tenu",
         "unknown": "Impossible de déterminer",
         "checking": "Vérification en cours",
@@ -4184,7 +4184,7 @@
       "error": "Les preuves d’habilitation n’ont pas pu être chargées.",
       "retry": "Réessayer",
       "noBaselineTitle": "Aucun agent de référence pour l’instant",
-      "noBaseline": "Le suivi d’habilitation démarre dès qu’un agent de référence à l’échelle du partenaire de ce type existe. Créez-en un avec la portée « Toutes les organisations » pour commencer à suivre les preuves de cette organisation.",
+      "noBaseline": "Le suivi d’habilitation démarre dès qu’un agent de référence à l’échelle du partenaire de ce type existe. Créez-en un avec le périmètre « Toutes les organisations » pour commencer à suivre les preuves de cette organisation.",
       "orgRequired": "Choisissez une seule organisation dans le sélecteur d’organisations pour voir ses preuves d’habilitation.",
       "empty": "Aucune preuve n’a encore été enregistrée pour cet agent.",
       "readOnlyNote": "L’exécution préautorisée est désactivée sur ce déploiement ; ces chiffres sont fournis à titre indicatif.",
@@ -4260,7 +4260,7 @@
     "catalog": {
       "capabilities": {
         "alerts_monitoring": {
-          "label": "Alertes et supervision",
+          "label": "Alertes et surveillance",
           "description": "Afficher et gérer les alertes, les règles d'alerte et les moniteurs de disponibilité ou de services sur l'ensemble du parc."
         },
         "services_startup": {
@@ -4289,7 +4289,7 @@
         },
         "security_response": {
           "label": "Réponse de sécurité",
-          "description": "Enquêter sur les menaces et y répondre : isoler des postes, lancer des analyses de sécurité et appliquer des remédiations CIS."
+          "description": "Enquêter sur les menaces et y répondre : isoler des postes, lancer des analyses de sécurité et appliquer des corrections CIS."
         },
         "backup_recovery": {
           "label": "Sauvegarde et restauration",
@@ -4335,7 +4335,7 @@
         "analyze_fleet_metrics": "Analyse des indicateurs du parc",
         "analyze_metrics": "Analyse des indicateurs du poste",
         "analyze_screen": "Analyse d'écran",
-        "apply_cis_remediation": "Remédiation CIS",
+        "apply_cis_remediation": "Correction CIS",
         "apply_configuration_policy": "Appliquer une politique de configuration",
         "assign_security_training": "Assigner une formation à la sécurité",
         "browse_device_event_log": "Parcourir le journal d'événements d'un poste",
@@ -4482,7 +4482,7 @@
         "list_organizations": "Liste des organisations",
         "list_playbooks": "Liste des playbooks",
         "list_quotes": "Liste des devis",
-        "list_remediation_suggestions": "Suggestions de remédiation",
+        "list_remediation_suggestions": "Suggestions de correction",
         "list_remote_sessions": "Sessions à distance",
         "list_script_templates": "Liste des modèles de scripts",
         "list_scripts": "Liste des scripts",
@@ -4591,7 +4591,7 @@
         "query_monitors": "Interroger les moniteurs",
         "query_mssql_instances": "Instances MSSQL",
         "query_psa_status": "État de la connexion PSA",
-        "query_vaults": "Coffres-forts locaux",
+        "query_vaults": "Coffres locaux",
         "query_webhooks": "Liste des webhooks",
         "raise_concern": "Signaler un point de vigilance Wisp",
         "read_artifact": "Lire un résultat enregistré",
@@ -4650,8 +4650,8 @@
       },
       "actions": {
         "apply_cis_remediation": {
-          "apply": "Appliquer la remédiation CIS",
-          "rollback": "Annuler la remédiation CIS"
+          "apply": "Appliquer la correction CIS",
+          "rollback": "Annuler la correction CIS"
         },
         "browse_device_event_log": {
           "get_event": "Détails de l'événement",
@@ -4738,7 +4738,7 @@
           "evaluation": "Évaluation de la fiabilité",
           "history": "Historique de fiabilité",
           "list": "Lister les scores de fiabilité des postes",
-          "offenders": "Postes les moins fiables",
+          "offenders": "Appareils les moins fiables",
           "org_summary": "Résumé de fiabilité de l'organisation"
         },
         "get_service_monitoring_status": {
@@ -5683,30 +5683,30 @@
   },
   "apiKeyForm": {
     "devicesRead": "Appareils : Lecture",
-    "devicesWrite": "Dispositifs : Écriture",
+    "devicesWrite": "Appareils : Écriture",
     "aIRead": "IA : Lisez",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Interrogez les appareils, alertes et métriques via l’IA/MCP",
     "aIWrite": "IA : Écrire",
     "createAutomationsAndManageAlertsViaAIMCP": "Créez des automatisations et gérez les alertes via l’IA/MCP",
     "aIExecute": "IA : Exécuter",
     "executeCommandsAndScriptsViaAIMCP": "Exécuter des commandes et des scripts via IA/MCP",
-    "aPIKeyCreated": "API Clé créée",
+    "aPIKeyCreated": "Clé API créée",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Votre nouvelle clé API a été créée avec succès.",
     "aPIKeyRotated": "Clé API renouvelée",
     "keyHasANewValue": "« {{name}} » a une nouvelle clé. L’ancienne ne fonctionne plus.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Cette clé ne sera affichée qu’une seule fois. Veuillez les copier et les stocker en toute sécurité.",
-    "yourAPIKey": "Votre API Clé",
+    "yourAPIKey": "Votre Clé API",
     "copied": "Copié",
     "copy": "Copier",
     "copyFailed": "La clé n’a pas été copiée. Sélectionnez-la ci-dessus et copiez-la à la main avant de fermer cette fenêtre.",
     "done": "Terminé",
     "name": "Nom",
-    "myAPIKey": "Ma API Clé",
+    "myAPIKey": "Ma Clé API",
     "expiration": "Expiration",
     "neverExpires": "Ne expire jamais",
     "rateLimitRequestsPerHour": "Limite de requêtes par heure",
     "rateLimitHint": "Facultatif. Si le champ reste vide, la clé peut faire {{limit}} requêtes par heure.",
-    "scopes": "Champs d’action",
+    "scopes": "Périmètres",
     "selectAll": "Sélectionner tout",
     "clearAll": "Tout effacer",
     "adminOnly": "Réservé à l’administration",
@@ -5721,12 +5721,12 @@
     "closeWithoutCopying": "Fermer sans copier la clé ?"
   },
   "apiKeyList": {
-    "aPIKeys": "API Clés",
+    "aPIKeys": "Clés API",
     "object": "clés d’API",
     "searchByName": "Rechercher par nom",
     "name": "Nom",
     "keyPrefix": "Préfixe de tonalité",
-    "scopes": "Champs d’action",
+    "scopes": "Périmètres",
     "created": "Création",
     "lastUsed": "Dernière utilisation",
     "status": "Statut",
@@ -5740,13 +5740,13 @@
     "active": "Active",
     "revoked": "Révoquée",
     "expired": "Expirée",
-    "statusFilterLabel": "État de la clé",
+    "statusFilterLabel": "Statut de la clé",
     "expires": "Expiration",
     "neverExpires": "Jamais",
     "organizationUnknown": "Nom de l'organisation non disponible"
   },
   "apiKeysPage": {
-    "aPIKeys": "API Clés",
+    "aPIKeys": "Clés API",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Gérez API les clés pour l’accès programmatique à votre compte.",
     "createKey": "Créer une clé",
     "createAPIKey": "Créer une clé API",
@@ -5754,7 +5754,7 @@
     "name": "Nom",
     "keyPrefix": "Préfixe de tonalité",
     "status": "Statut",
-    "scopes": "Champs d’action",
+    "scopes": "Périmètres",
     "created": "Création",
     "createdBy": "Créée par",
     "lastUsed": "Dernière utilisation",
@@ -5766,7 +5766,7 @@
     "thisWillGenerateANewKeyAndInvalidateTheCurrentOneImmedia": "? Cela générera une nouvelle clé et invalidera immédiatement la clé actuelle.",
     "anyApplicationsUsingThisKeyWillNeedToBeUpdatedWithTheNew": "Toute application utilisant cette clé devra être mise à jour avec la nouvelle clé.",
     "cancel": "Annuler",
-    "revokeAPIKey": "Révoquer API Clé",
+    "revokeAPIKey": "Révoquer Clé API",
     "areYouSureYouWantToRevoke": "Êtes-vous sûr de vouloir révoquer ?",
     "thisActionCannotBeUndone": "? Cette action ne peut être annulée.",
     "anyApplicationsUsingThisKeyWillImmediatelyLoseAccess": "Toute application utilisant cette clé perdra immédiatement l’access.",
@@ -5774,8 +5774,8 @@
     "failedToFetchAPIKeys": "Impossible de récupérer les clés API",
     "noOrganizationSelected": "Aucune organisation sélectionnée",
     "failedToRotateAPIKey": "Impossible de faire pivoter clé API",
-    "failedToRevokeAPIKey": "Impossible de révoquer API clé",
-    "failedToCreateAPIKey": "Impossible de créer API clé",
+    "failedToRevokeAPIKey": "Impossible de révoquer clé API",
+    "failedToCreateAPIKey": "Impossible de créer clé API",
     "createANewAPIKeyWithSpecificPermissions": "Créez une nouvelle clé API avec des permissions spécifiques.",
     "never": "Jamais",
     "default": "Par défaut",
@@ -5815,8 +5815,8 @@
     "saving": "Enregistrement...",
     "save": "Enregistrer",
     "registering": "Enregistrement...",
-    "registerThisDevice": "Enregistrez cet appareil",
-    "revokeDevice": "Révoquer le dispositif",
+    "registerThisDevice": "Enregistrer cet appareil",
+    "revokeDevice": "Révoquer l’appareil",
     "incorrectCode": "Code incorrect.",
     "incorrectPassword": "Mot de passe incorrect.",
     "passkeyVerificationFailed": "Échec de la vérification par clé d’accès — veuillez réessayer.",
@@ -5845,8 +5845,8 @@
     "new": "Nouveau",
     "name": "Nom",
     "category": "Catégorie",
-    "optional": "(optionnel)",
-    "body": "Carrosserie",
+    "optional": "(facultatif)",
+    "body": "Corps",
     "insert": "Insérer :",
     "cancel": "Annuler",
     "loading": "Chargement.",
@@ -5863,7 +5863,7 @@
     "delete": "Supprimer",
     "deleteTitle": "Supprimer la réponse préfabriquée ?",
     "deleteMessage": "Plus personne de votre équipe ne pourra insérer « {{name}} » dans une réponse. Cette action est irréversible.",
-    "saving": "Sauvetage",
+    "saving": "Enregistrement…",
     "save": "Enregistrer"
   },
   "catalogDistributorDrawer": {
@@ -5894,7 +5894,7 @@
     "name": "Nom",
     "eGManagedWorkstation": "par exemple : Poste de travail géré",
     "description": "Description",
-    "optional": "(optionnel)",
+    "optional": "(facultatif)",
     "customerFacingDetailsShownOnQuotesAndInvoices": "Les détails en contact avec le client sont affichés sur les devis et les factures.",
     "cleansUpWordingAmpFormattingYourNumbersAmpSpecsStayYouRe": "Nettoie la formulation et la mise en forme — vos chiffres et spécifications restent ; Vous révisez avant que cela ne s’applique.",
     "sKU": "SKU",
@@ -5910,7 +5910,7 @@
     "saveTheItemFirstThenAddAProductImage": "enregistrez d’abord l’article, puis ajoutez une image produit.",
     "thisItemIsABundle": "Cet élément est un paquet",
     "groupsOtherCatalogItemsSoldTogether": "Regroupe d’autres articles de catalogue vendus ensemble.",
-    "taxable": "Imposable",
+    "taxable": "Taxable",
     "taxableHint": "Les nouvelles lignes reprennent cette valeur. Les lignes des devis et des factures gardent la leur ; la prochaine facture issue d’un contrat reprend la nouvelle valeur de l’article. Les pièces des tickets sont toujours facturées comme imposables.",
     "taxableBundleHint": "Un paquet ajouté à une facture est toujours imposable, quel que soit ce choix. Les nouvelles lignes reprennent cette valeur. Les lignes des devis et des factures gardent la leur ; la prochaine facture issue d’un contrat reprend la nouvelle valeur de l’article. Les pièces des tickets sont toujours facturées comme imposables.",
     "itemsIncludedInThisBundle": "Articles inclus dans ce pack",
@@ -5928,7 +5928,7 @@
     "noOverridesEveryOrganizationIsBilledTheBasePrice": "Aucune dérogation — chaque organisation se voit facturer le prix de base.",
     "selectOrganization": "Organisation sélectionnée...",
     "overridePrice": "Prix de dépassement",
-    "set": "Décor",
+    "set": "Définir",
     "allOrganizationsHaveAnOverride": "Toutes les organisations ont une dérogation.",
     "cancel": "Annuler",
     "noImageYet": "Pas encore d’image.",
@@ -6008,8 +6008,8 @@
     "type": "Type",
     "sKU": "SKU",
     "cost": "Coût",
-    "bundle": "Fibré",
-    "notTaxable": "Non imposable",
+    "bundle": "Lot",
+    "notTaxable": "Non taxable",
     "loadingComponents": "Chargement des composants.",
     "couldnRsquoTLoadComponents": "Impossible de charger les composants.",
     "retry": "Réessayer",
@@ -6054,8 +6054,8 @@
     "newPasswordMustBeDifferentFromCurrentPassword": "Le nouveau mot de passe doit être différent du mot de passe actuel",
     "tooWeak": "Trop faible",
     "weak": "Faible",
-    "fair": "D’accord",
-    "good": "Bien",
+    "fair": "Moyen",
+    "good": "Bon",
     "strong": "Fort",
     "enterAPassword": "Saisissez un mot de passe",
     "changePassword": "Changer le mot de passe",
@@ -6198,7 +6198,7 @@
     "phoneNumberVerified": "Numéro de téléphone vérifié",
     "sMSMFAEnabled": "SMS MFA activé",
     "sending": "Envoi…",
-    "sendCode": "Code d’envoi",
+    "sendCode": "Envoyer le code",
     "verifying": "Vérification...",
     "verifyPhone": "Vérifier le téléphone",
     "enabling": "Facilitant...",
@@ -6353,7 +6353,7 @@
     "save": "Enregistrer",
     "deleting": "Suppression…",
     "delete": "Supprimer",
-    "adding": "Ajoutant...",
+    "adding": "Ajout...",
     "userAvatar": "Avatar utilisateur",
     "failedToStartMfaHttp": "Impossible de démarrer MFA configuration (HTTP {{status}})",
     "failedToEnableMfaHttp": "Impossible d’activer MFA (HTTP {{status}})",
@@ -6407,7 +6407,7 @@
     "systemRoles": "Rôles du système",
     "customRoles": "Rôles personnalisés",
     "createRole": "Créer un rôle",
-    "ownerScope": "Portée",
+    "ownerScope": "Périmètre",
     "ownerScopePartner": "Partenaire",
     "ownerScopePartnerHelp": "Pour votre propre personnel. Attribuez-le dans la page Utilisateurs.",
     "ownerScopeOrganization": "Organisation",
@@ -6536,7 +6536,7 @@
       "recover_agent": "Récupérer l’agent (redémarrage par le watchdog)",
       "delete": "Supprimer",
       "execute": "Exécuter",
-      "acknowledge": "Accuser réception",
+      "acknowledge": "Acquitter",
       "invite": "Inviter",
       "access": "Accéder",
       "export": "Exporter",
@@ -6551,7 +6551,7 @@
       "decide": "Décider",
       "create": "Créer",
       "approve": "Approuver",
-      "manage_policy": "Gérer la stratégie",
+      "manage_policy": "Gérer la politique",
       "credentials": "Gérer les identifiants",
       "use": "Utiliser"
     }
@@ -6600,7 +6600,7 @@
     "stepUpAcrHelp": "Facultatif, pour les fournisseurs OIDC gérés par le partenaire dont la MFA est approuvée. Saisissez l'ACR exact associé à une MFA obligatoire à chaque vérification. Dans Keycloak, associez-le à un niveau d'authentification MFA avec LoA Max Age 0 et incluez acr, auth_time et amr (mfa ou phr) dans le jeton d'ID signé. Une session MFA mémorisée ne doit pas satisfaire ce contexte. Laissez le champ vide pour utiliser uniquement les facteurs Breeze.",
     "providerNameIsRequired": "Le nom du fournisseur est requis",
     "issuerMustBeAUrl": "Saisissez une adresse complète, par exemple https://your-tenant.okta.com",
-    "emailAttributeIsRequired": "L’attribut email est requis",
+    "emailAttributeIsRequired": "L’attribut e-mail est requis",
     "nameAttributeIsRequired": "L’attribut nom est requis",
     "customConfiguration": "Configuration personnalisée",
     "azureADEntraID": "Azure AD / Entra ID",
@@ -6633,17 +6633,17 @@
     "clientSecret": "Secret client",
     "yourClientSecret": "votre-secret-client",
     "leaveBlankToKeepExisting": "(laisser vide pour continuer à exister)",
-    "scopes": "Champs d’action",
-    "openidProfileEmail": "Email de profil OpenID",
-    "spaceSeparatedListOfOAuthScopesToRequest": "Liste séparée en espace des portées OAuth à demander",
+    "scopes": "Périmètres",
+    "openidProfileEmail": "E-mail de profil OpenID",
+    "spaceSeparatedListOfOAuthScopesToRequest": "Liste, séparée par des espaces, des périmètres OAuth à demander",
     "attributeMapping": "Cartographie des attributs",
     "mapIdentityProviderClaimsToUserAttributes": "Les revendications du fournisseur d’identité cartographique aux attributs de l’utilisateur",
-    "emailAttribute": "Attribut Email",
+    "emailAttribute": "Attribut E-mail",
     "email": "E-mail",
     "displayNameAttribute": "Attribut du nom d’affichage",
     "name": "Nom",
     "firstNameAttribute": "Attribut du prénom",
-    "optional": "(optionnel)",
+    "optional": "(facultatif)",
     "givenName": "given_name",
     "lastNameAttribute": "Attribut du nom de famille",
     "familyName": "family_name",
@@ -6705,14 +6705,14 @@
     "partnerWideProviderUsedForTechnicianLoginAcrossAllOrgani": "Fournisseur à l’échelle du partenaire — utilisé pour la connexion des techniciens dans toutes les organisations",
     "partner": "Partenaire",
     "enforced": "Appliqué",
-    "optional": "Optionnel",
+    "optional": "Facultatif",
     "edit": "Modifier",
     "test": "Tester",
     "delete": "Supprimer",
     "allStatuses": "Tous les statuts",
     "deactivate": "Désactiver",
     "activate": "Activez",
-    "statusFilterLabel": "État du fournisseur"
+    "statusFilterLabel": "Statut du fournisseur"
   },
   "ssoProvidersPage": {
     "failedToFetchSSOProviders": "Impossible de récupérer les fournisseurs SSO",
@@ -6818,7 +6818,7 @@
     "aPIKeyHeaders": "En-têtes de clé API",
     "bearerToken": "Jeton porteur",
     "basicAuth": "Authentification de base",
-    "aPIKey": "API clé",
+    "aPIKey": "clé API",
     "aPISecret": "Secret API",
     "accountID": "Compte ID",
     "testPath": "Chemin d’essai",
@@ -6838,7 +6838,7 @@
     "sellPrice": "Prix de vente",
     "costBasis": "Coût de base",
     "markupPercent": "Pourcentage de marge",
-    "taxable": "Imposable",
+    "taxable": "Taxable",
     "cleanUpNameAmpDescriptionWithAI": "Nettoyage du nom et de la description avec l’IA",
     "searchTheWebByProductNameOrSKUToRewriteTheRawDistributor": "Rechercher sur le Web par nom de produit ou SKU afin de reformuler le texte brut du distributeur. Les prix restent inchangés.",
     "description": "Description",
@@ -6848,11 +6848,11 @@
     "tDSYNNEXConnectionTestFailed": "Test de connexion TD SYNNEX échoué.",
     "tDSYNNEXItemImportFailed": "Importation d’éléments TD SYNNEX échouée.",
     "tDSYNNEXSearchFailed": "Recherche TD SYNNEX échouée.",
-    "saving": "Enregistrer.",
+    "saving": "Enregistrement…",
     "saveSettings": "Enregistrer les paramètres",
     "testing": "Test.",
     "testConnection": "Tester la connexion",
-    "searching": "À la recherche.",
+    "searching": "Recherche…",
     "searchProducts": "Rechercher des produits",
     "unknownVendor": "Fournisseur inconnu",
     "nA": "N/A",
@@ -6894,12 +6894,12 @@
     "tDSYNNEXPricingItemImportFailed": "TD SYNNEX : Importation d’articles tarifaires échouée.",
     "tDSYNNEXPricingSettingsFailedToLoad": "TD SYNNEX Les paramètres tarifaires ne se sont pas chargés.",
     "tDSYNNEXPricingLookupFailed": "Échec de la recherche tarifaire TD SYNNEX.",
-    "saving": "Enregistrer.",
+    "saving": "Enregistrement…",
     "saveSettings": "Enregistrer les paramètres",
     "testing": "Test.",
     "testConnection": "Tester la connexion",
     "lookingUp": "Je regarde en haut.",
-    "lookUp": "Regarde en haut",
+    "lookUp": "Rechercher",
     "uSD": "USD",
     "nA": "N/A",
     "importing": "Importer.",
@@ -7032,7 +7032,7 @@
     "statusInactive": "Ce statut est désactivé."
   },
   "ticketingSettingsPage": {
-    "ticketingSettings": "Paramètres de ticketterie",
+    "ticketingSettings": "Paramètres des tickets",
     "configureTicketStatusesPrioritySLADefaultsCategoriesAndB": "Configurez les statuts des tickets, les priorités SLA par défaut, les catégories et les exportations de facturation."
   },
   "ticketingSettingsTabs": {
@@ -7041,7 +7041,7 @@
     "prioritiesSLAs": "Priorités & SLA",
     "categories": "Catégories",
     "export": "Exporter",
-    "inboundEmail": "Email entrant",
+    "inboundEmail": "E-mail entrant",
     "cannedResponses": "Réponses préfabriquées",
     "checkingAccess": "Vérification de votre accès...",
     "timeTracking": "Suivi du temps",
@@ -7054,7 +7054,7 @@
     "heading": "Formulaires d’admission",
     "subheading": "Champs personnalisés collectés lors de la création d’un ticket. Partagez un formulaire à travers toutes les organisations ou délimitez-le à une seule organisation.",
     "newForm": "Nouvelle forme",
-    "scopeLegend": "Portée",
+    "scopeLegend": "Périmètre",
     "allOrgsOption": "Toutes les organisations",
     "partnerWideHint": "(à l’échelle du partenaire)",
     "orgOnlyOption": "Cette organisation uniquement",
@@ -7065,7 +7065,7 @@
     "limitOrgsLabel": "Limite à des organisations spécifiques",
     "allowlistOrgsLoadFailedNotice": "Les organisations n’ont pas réussi à se charger, donc la liste des autorisations ne peut pas encore être modifiée.",
     "nameLabel": "Nom",
-    "optional": "(optionnel)",
+    "optional": "(facultatif)",
     "descriptionLabel": "Description",
     "categoryLabel": "Catégorie",
     "noCategoryOption": "Aucune catégorie",
@@ -7093,7 +7093,7 @@
       "select": "sélectionner",
       "checkbox": "Case à cocher",
       "date": "Date",
-      "number": "Nombre"
+      "number": "nombre"
     },
     "keyLabel": "Clé : {{key}}",
     "required": "Obligatoire",
@@ -7102,13 +7102,13 @@
     "more": "Plus",
     "less": "Moins",
     "remove": "Retirer",
-    "helpTextPlaceholder": "Texte d’aide (optionnel)",
-    "placeholderInputPlaceholder": "Espace provisoire (optionnel)",
+    "helpTextPlaceholder": "Texte d’aide (facultatif)",
+    "placeholderInputPlaceholder": "Espace provisoire (facultatif)",
     "optionsPlaceholder": "Une option par ligne",
     "previewHeading": "Aperçu",
     "previewEmpty": "Ajoutez des champs pour voir une aperçu.",
     "save": "Enregistrer",
-    "saving": "Sauvetage",
+    "saving": "Enregistrement…",
     "cancel": "Annuler",
     "loading": "Chargement.",
     "loadFailed": "Impossible de charger les formulaires d’admission.",
@@ -7126,10 +7126,10 @@
     "categoryFallback": "Catégorie",
     "edit": "Modifier",
     "delete": "Supprimer",
-    "confirmDelete": "Confirmer supprimer",
+    "confirmDelete": "Confirmer la suppression",
     "validation": {
       "nameRequired": "Un nom est requis.",
-      "selectOrgRequired": "Sélectionnez une organisation pour un formulaire à portée d’organisation.",
+      "selectOrgRequired": "Sélectionnez une organisation pour un formulaire à périmètre d’organisation.",
       "limitOrgsRequired": "Sélectionnez au moins une organisation ou décochez « Limiter à certaines organisations ».",
       "fieldPrefix": "Champ {{path}} : ",
       "unknownFieldKey": "Le modèle de titre fait référence au champ inconnu « {{tokenSyntax}} ». Clés disponibles : {{keys}}.",
@@ -7173,7 +7173,7 @@
       "description": "Les sessions dépassant la limite sont automatiquement déconnectées."
     },
     "ipAllowlist": {
-      "title": "IP liste des permis",
+      "title": "Liste d’autorisation IP",
       "placeholder": "Saisissez un IP par ligne",
       "description": "Laissez la page vide pour autoriser toutes les adresses IP. Utilisez la notation CIDR pour permettre les distances."
     },
@@ -7189,11 +7189,11 @@
       "saved": "Paramètres mTLS enregistrés avec succès.",
       "lifetime": {
         "title": "Durée de vie du certificat",
-        "label": "Vie (jours)",
+        "label": "Durée de validité (jours)",
         "description": "Combien de temps chaque certificat mTLS d’agent reste valide avant qu’un renouvellement ne soit requis. Des durées de vie plus courtes améliorent la sécurité mais augmentent la fréquence des renouvellements. Le délai par défaut est de 90 jours."
       },
       "expiredPolicy": {
-        "title": "Stratégie relative aux certificats expirés",
+        "title": "Politique relative aux certificats expirés",
         "label": "À l’expiration d’un certificat",
         "autoReissue": "Réédition automatique",
         "quarantine": "Quarantaine",
@@ -7244,7 +7244,7 @@
       "billingDescription": "Adresse fiscale et de facturation",
       "pax8": "Marché Pax8",
       "pax8Description": "Abonnements et commandes",
-      "cloudTenants": "Locataires cloud",
+      "cloudTenants": "Tenants cloud",
       "cloudTenantsDescription": "Ouvre Intégrations et passe l’en-tête à cette organisation",
       "extensions": "Modules d'extension",
       "extensionsDescription": "Sections d'extensions tierces",
@@ -7267,7 +7267,7 @@
       "communications": "Communications",
       "notifications": "Notifications",
       "notificationsDescription": "E-mail, Slack, webhooks",
-      "ticketing": "Ticketterie",
+      "ticketing": "Tickets",
       "ticketingDescription": "SLA et les dérogations de facturation",
       "ai": "IA",
       "aiDescription": "Budget de Breeze AI, limites de fréquence et mode d’approbation"
@@ -7289,7 +7289,7 @@
       "started": "Démarré le {{date}}",
       "noContractDates": "Aucune saisie",
       "openContracts": "Ouvrir les contrats et la facturation",
-      "organizationId": "Organisation ID",
+      "organizationId": "ID de l’organisation",
       "copyOrganizationId": "Copier l’ID de l’organisation",
       "organizationIdHelp": "Utilisez ce ID lors d’une invitation ou d’une configuration d’intégrations."
     },
@@ -7419,7 +7419,7 @@
       "product": "Produit",
       "breeze": "Quantité Breeze",
       "pax8": "Valeur Pax8",
-      "status": "État",
+      "status": "Statut",
       "observed": "Dernière observation",
       "unknownProduct": "Produit inconnu",
       "unknownStatus": "Inconnu",
@@ -7612,9 +7612,9 @@
     },
     "status": {
       "active": "Active",
-      "trial": "Procès",
+      "trial": "Essai",
       "suspended": "Suspendu",
-      "churned": "Tourné",
+      "churned": "Perdue",
       "offboarding": "Départ en cours"
     },
     "help": {
@@ -7708,7 +7708,7 @@
       "purging": "Purge en cours"
     },
     "sites": {
-      "loading": "Sites de chargement..."
+      "loading": "Chargement des sites..."
     },
     "siteModal": {
       "editTitle": "Modifier le site",
@@ -7844,7 +7844,7 @@
     }
   },
   "siteDetailPage": {
-    "loading": "Site de chargement...",
+    "loading": "Chargement du site...",
     "backToOrganizations": "Retour aux organisations",
     "backToSites": "Retour aux sites",
     "breadcrumbs": {
@@ -7870,7 +7870,7 @@
     "tabs": {
       "details": "Détails",
       "policies": "Politiques de configuration",
-      "devices": "Dispositifs"
+      "devices": "Appareils"
     },
     "details": {
       "title": "Informations sur le site",
@@ -7890,7 +7890,7 @@
       "priority": "Priorité",
       "assignTitle": "Politique d’attribution",
       "policy": "Politique",
-      "selectPolicy": "Choisissez une stratégie...",
+      "selectPolicy": "Choisissez une politique...",
       "assigning": "Assignation...",
       "assign": "Politique d’attribution",
       "remove": "Retirer l'affectation de politique",
@@ -7912,7 +7912,7 @@
       "filterOnly": "{{names}} uniquement"
     },
     "devices": {
-      "title": "Dispositifs",
+      "title": "Appareils",
       "assigned": "Appareils attribués à ce site",
       "viewAll": "Voir tous les appareils"
     },
@@ -7961,7 +7961,7 @@
     }
   },
   "siteForm": {
-    "description": "Seul le nom du site est requis. L’adresse et le contact sont optionnels — vous pourrez les remplir plus tard.",
+    "description": "Seul le nom du site est requis. L’adresse et le contact sont facultatifs — vous pourrez les remplir plus tard.",
     "actions": {
       "save": "Enregistrer le site"
     },
@@ -7971,7 +7971,7 @@
     },
     "fields": {
       "name": "Nom du site",
-      "timezone": "Fuse horaire",
+      "timezone": "Fuseau horaire",
       "addressLine1": "Ligne d’adresse 1",
       "addressLine2": "Ligne d’adresse 2",
       "city": "Ville",
@@ -7998,7 +7998,7 @@
   "sites": {
     "page": {
       "title": "Sites",
-      "description": "Les emplacements où se trouvent vos appareils. Ouvrez un site pour voir ses détails et ses appareils.",
+      "description": "Les sites où se trouvent vos appareils. Ouvrez un site pour voir ses détails et ses appareils.",
       "organizationColumn": "Organisation",
       "pickOrg": "Organisation",
       "pickOrgPlaceholder": "Choisissez une organisation",
@@ -8027,10 +8027,10 @@
       "open": "Ouvrir"
     },
     "columns": {
-      "timezone": "Fuse horaire",
+      "timezone": "Fuseau horaire",
       "address": "Adresse",
       "contact": "Interlocuteur",
-      "devices": "Dispositifs"
+      "devices": "Appareils"
     },
     "empty": "Aucun site trouvé. Ajoutez un site pour commencer."
   },
@@ -8248,7 +8248,7 @@
         "description": "Entrée texte simple ou multiligne"
       },
       "number": {
-        "label": "Numéro",
+        "label": "Nombre",
         "description": "Valeur numérique avec option min/max"
       },
       "boolean": {
@@ -8287,17 +8287,17 @@
       "dropdownChoices": "Choix déroulants",
       "choiceLabel": "Libellé",
       "choiceValue": "Valeur",
-      "minValue": "Valeur minimale (optionnelle)",
-      "maxValue": "Valeur maximale (optionnelle)",
-      "maxLength": "Longueur maximale (optionnelle)",
-      "pattern": "Patron (regex, optionnel)",
+      "minValue": "Valeur minimale (facultative)",
+      "maxValue": "Valeur maximale (facultative)",
+      "maxLength": "Longueur maximale (facultative)",
+      "pattern": "Patron (regex, facultatif)",
       "patternPlaceholder": "par exemple, ^[A-Z]{2}-\\d{4}$",
-      "deviceTypes": "Types d’appareils (optionnel)",
+      "deviceTypes": "Types d’appareils (facultatif)",
       "deviceTypesHelp": "Laisser vide pour s’afficher sur tous les types d’appareils",
       "requiredField": "Champ requis",
       "scriptWrite": "Autoriser les scripts à écrire dans ce champ",
       "scriptWriteHelp": "Les scripts exécutés sur un appareil peuvent définir ce champ en affichant ::breeze:custom-fields:: {\"key\": \"value\"}. La valeur apparaît aussi dans la sortie enregistrée du script — n’y inscrivez jamais de secret.",
-      "minLength": "Longueur minimale (optionnelle)"
+      "minLength": "Longueur minimale (facultative)"
     },
     "delete": {
       "title": "Supprimer le champ personnalisé",
@@ -8323,10 +8323,10 @@
     "placeholders": {
       "mac": "AA :BB :CC :DD :EE :FF",
       "label": "Étiquette (par exemple l’ordinateur portable de John)",
-      "notes": "Notes (optionnelles)"
+      "notes": "Notes (facultatives)"
     },
     "columns": {
-      "macAddress": "MAC Adresse",
+      "macAddress": "Adresse MAC",
       "label": "Libellé",
       "notes": "Notes"
     },
@@ -8701,7 +8701,7 @@
     "retry": "Réessayer",
     "empty": "Aucun technicien n'a encore lié le complément Outlook.",
     "user": "Utilisateur",
-    "entraTenant": "Locataire Entra",
+    "entraTenant": "Tenant Entra",
     "boundOn": "Lié le",
     "mfaVerified": "MFA vérifiée",
     "actions": "Actions",
@@ -9068,7 +9068,7 @@
     }
   },
   "ticketingHubPage": {
-    "heading": "Paramètres de tickets",
+    "heading": "Paramètres des tickets",
     "description": "Statuts, SLA, catégories, formulaires d'admission, e-mail, modèles et saisie du temps, appliqués à toutes vos organisations."
   },
   "catalogDefaultsCard": {
@@ -9328,7 +9328,7 @@
     },
     "columns": {
       "feature": "Fonctionnalité",
-      "state": "État",
+      "state": "Statut",
       "source": "Provenance",
       "expires": "Expiration",
       "limits": "Limites"
@@ -9539,7 +9539,7 @@
     "loadFailed": "Échec du chargement de la mémoire.",
     "truncated": "Seules les {{count}} mémoires mises à jour le plus récemment sont affichées.",
     "columns": {
-      "subject": "Sujet",
+      "subject": "Objet",
       "type": "Type",
       "status": "Statut",
       "confidence": "Confiance",
@@ -9882,9 +9882,9 @@
     },
     "denyDialog": {
       "title": "Refuser la demande d’accès",
-      "message": "Refuser la demande de {{email}} ? La personne recevra un courriel indiquant que la demande n’a pas été approuvée.",
-      "bulkMessage_one": "Refuser {{count}} demande ? La personne recevra un courriel indiquant que la demande n’a pas été approuvée.",
-      "bulkMessage_other": "Refuser {{count}} demandes ? Chaque personne recevra un courriel indiquant que la demande n’a pas été approuvée."
+      "message": "Refuser la demande de {{email}} ? La personne recevra un e-mail indiquant que la demande n’a pas été approuvée.",
+      "bulkMessage_one": "Refuser {{count}} demande ? La personne recevra un e-mail indiquant que la demande n’a pas été approuvée.",
+      "bulkMessage_other": "Refuser {{count}} demandes ? Chaque personne recevra un e-mail indiquant que la demande n’a pas été approuvée."
     },
     "toasts": {
       "approved": "Accès approuvé pour {{email}}.",
@@ -10043,7 +10043,7 @@
     "retry": "Réessayer",
     "refreshFailed": "Impossible d'actualiser. Les informations affichées ne sont peut-être pas à jour.",
     "needsTenant": "Prouvez ci-dessus le tenant Microsoft de cette organisation avant de configurer le provisionnement.",
-    "tenantUrl": "URL du locataire",
+    "tenantUrl": "URL du tenant",
     "noBaseUrl": "L’adresse publique de l’API n’est pas configurée, l’URL du tenant ne peut donc pas être affichée. Demandez à votre administrateur de définir PUBLIC_API_URL.",
     "counts": "{{provisioned}} provisionnés · {{deactivated}} désactivés par l’annuaire",
     "secretOnce": "Copiez ce jeton maintenant et collez-le dans le champ Jeton secret de l’application Entra. Il ne sera plus affiché.",

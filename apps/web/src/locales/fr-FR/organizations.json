@@ -666,7 +666,7 @@
         "all": "Toutes les catégories"
       },
       "category": {
-        "baseline": "Ligne de base",
+        "baseline": "Référence",
         "runbook": "Guide opérationnel",
         "policy": "Politique",
         "evidence": "Justificatif",

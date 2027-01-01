@@ -1,12 +1,12 @@
 {
   "assetCheckout": {
     "expectedReturnDate": "Date de retour prévue",
-    "notes": "Notes (optionnelles)",
+    "notes": "Notes (facultatives)",
     "notesPlaceholder": "Ajoutez tous les détails de la collecte ou de la livraison",
     "requesting": "Demande : {{assetName}}",
     "submit": "Demande de paiement",
     "submitting": "Soumission de la demande...",
-    "title": "Vérification des actifs",
+    "title": "Prêt de matériel",
     "validation": {
       "expectedReturnDate": "Sélectionnez une date de retour prévue"
     }
@@ -40,7 +40,7 @@
   "header": {
     "customerPortal": "Portail client",
     "profile": "Profil",
-    "signOut": "Déconnectez-vous"
+    "signOut": "Déconnexion"
   },
   "login": {
     "email": "E-mail",
@@ -75,7 +75,7 @@
     "emailPlaceholder": "you@company.com",
     "rememberedPassword": "Vous vous souvenez de votre mot de passe ?",
     "request": {
-      "sending": "Envoi d’un email de réinitialisation...",
+      "sending": "Envoi d’un e-mail de réinitialisation...",
       "submit": "Envoyer le lien de réinitialisation"
     },
     "signIn": "Connexion",
@@ -90,7 +90,7 @@
     "collapse": "Réduire la navigation du portail",
     "expand": "Étendre la navigation du portail",
     "items": {
-      "assetCheckout": "Vérification des actifs",
+      "assetCheckout": "Prêt de matériel",
       "helpCenter": "Centre d’aide",
       "myDevices": "Mes appareils",
       "overview": "Aperçu",

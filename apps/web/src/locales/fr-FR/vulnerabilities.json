@@ -13,8 +13,8 @@
     "crossOrgNote_other": "La sélection couvre {{count}} organisations — un ticket sera créé par organisation.",
     "autoDetailNote": "Les détails de l’appareil et des CVE sont ajoutés automatiquement, par organisation.",
     "fields": {
-      "note": "Note (optionnelle)",
-      "notePlaceholder": "Ajoutez un contexte pour le technicien (optionnel)"
+      "note": "Note (facultative)",
+      "notePlaceholder": "Ajoutez un contexte pour le technicien (facultatif)"
     },
     "actions": {
       "create": "Créer un ticket"
@@ -24,7 +24,7 @@
     "errors": {
       "load": "Impossible de charger CVE",
       "reopen": "Impossible de rouvrir le constat",
-      "scheduleRemediation": "Impossible de programmer une remédiation",
+      "scheduleRemediation": "Impossible de programmer une correction",
       "acceptRisk": "Impossible d’accepter le risque",
       "mitigate": "Impossible de compenser",
       "createTicket": "Impossible de créer un ticket"
@@ -52,7 +52,7 @@
       "selected_other": "{{count}} sélectionné"
     },
     "empty": {
-      "noFindings": "Aucun appareil dans votre flotte n’est affecté par ce CVE pour l’instant — rien à agir."
+      "noFindings": "Aucun appareil dans votre parc n’est affecté par ce CVE pour l’instant — rien à agir."
     },
     "findings": {
       "patch": "Correctif",
@@ -133,7 +133,7 @@
     "errors": {
       "load": "Impossible de charger le groupe logiciel",
       "reopen": "Impossible de rouvrir le constat",
-      "scheduleRemediation": "Impossible de programmer une remédiation",
+      "scheduleRemediation": "Impossible de programmer une correction",
       "acceptRisk": "Impossible d’accepter le risque",
       "mitigate": "Impossible de compenser",
       "createTicket": "Impossible de créer un ticket"
@@ -252,9 +252,9 @@
     "headingWithCount_one": "{{heading}} — {{count}} constat",
     "headingWithCount_other": "{{heading}} — {{count}} constats",
     "counts": {
-      "devices": "{{count}} dispositifs",
+      "devices": "{{count}} appareils",
       "devices_one": "{{count}} appareil",
-      "devices_other": "{{count}} dispositifs",
+      "devices_other": "{{count}} appareils",
       "findings": "{{count}} constats",
       "findings_one": "{{count}} constat",
       "findings_other": "{{count}} constats"
@@ -285,7 +285,7 @@
       "clearFilters": "Effacer les filtres"
     },
     "clean": {
-      "title": "Aucune vulnérabilité ouverte dans votre flotte",
+      "title": "Aucune vulnérabilité ouverte dans votre parc",
       "description": "Tous les constats détectés ont été corrigés, atténués ou acceptés. Les nouveaux constats apparaîtront ici à mesure de l’exécution des analyses.",
       "lastDetected": "Dernier constat détecté le {{date}}"
     },
@@ -311,12 +311,12 @@
       "open": "Ouvrir",
       "accepted": "Accepté",
       "mitigated": "Atténué",
-      "patched": "Patché",
+      "patched": "Corrigé",
       "all": "Tous les statuts"
     },
     "filters": {
       "kevOnly": "KEV uniquement",
-      "patchAvailable": "Patch disponible"
+      "patchAvailable": "Correctif disponible"
     },
     "expiring": {
       "clearAria": "Effacer le filtre d’expiration dans {{count}} jours",
@@ -342,9 +342,9 @@
         "detail": "{{count}} CVE connus et exploités · {{deviceText}}",
         "detail_one": "{{count}} CVE connue comme exploitée · {{deviceText}}",
         "detail_other": "{{count}} CVE connus et exploités · {{deviceText}}",
-        "devices": "{{count}} dispositifs",
-        "devices_one": "dispositif {{count}}",
-        "devices_other": "{{count}} dispositifs"
+        "devices": "{{count}} appareils",
+        "devices_one": "{{count}} appareil",
+        "devices_other": "{{count}} appareils"
       },
       "patchReady": {
         "label": "Correctif disponible",

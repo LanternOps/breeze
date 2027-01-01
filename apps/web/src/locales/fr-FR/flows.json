@@ -235,7 +235,7 @@
     "delegationScopeRestricted": "Votre accès est limité à certains sites, vous ne pouvez donc pas activer un flux qui s’exécute dans toute l’organisation.",
     "partnerWideForbidden": "Vous n’avez pas l’autorisation d’activer des flux pour toutes les organisations.",
     "interactiveRequired": "Les flux ne peuvent être activés que depuis une session de navigateur ouverte.",
-    "slugUnavailable": "Un autre flux de cette portée utilise déjà cet identifiant.",
+    "slugUnavailable": "Un autre flux de ce périmètre utilise déjà cet identifiant.",
     "generic": "Impossible d’activer le flux.",
     "webhookSecretMissing": "Créez un secret de webhook avant d’activer ce flux.",
     "aiBudgetUnavailable": "Cette organisation n’a aucun budget d’IA, donc un flux comportant une étape d’IA ne peut pas être activé.",
@@ -274,7 +274,7 @@
       "waiting": "En attente",
       "awaiting_approval": "En attente d'approbation",
       "completed": "Terminée",
-      "failed": "Échouée",
+      "failed": "Échec",
       "cancelled": "Annulée",
       "expired": "Expirée"
     },
@@ -382,7 +382,7 @@
         "running": "En cours",
         "awaiting_approval": "En attente d'approbation",
         "completed": "Terminée",
-        "failed": "Échouée",
+        "failed": "Échec",
         "skipped": "Ignorée",
         "unknown_outcome": "Résultat inconnu, à vérifier à la main",
         "cancelled": "Annulée"
@@ -632,7 +632,7 @@
         "line": "Cette tâche a été retirée et ne s'exécute plus."
       },
       "compliance_remediation_target": {
-        "title": "Utilisée pour la remédiation de conformité",
+        "title": "Utilisée pour la correction de conformité",
         "line": "Une politique de conformité exécute cette tâche pour corriger des appareils ; elle reste une tâche pour l'instant."
       },
       "event_dispatch_not_durable": {

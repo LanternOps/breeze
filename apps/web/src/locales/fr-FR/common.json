@@ -15,7 +15,7 @@
   "nav": {
     "fleetPosture": "Posture du parc",
     "dashboard": "Tableau de bord",
-    "devices": "Dispositifs et actifs",
+    "devices": "Appareils et actifs",
     "alerts": "Alertes",
     "approvals": "Approbations d'actions",
     "pendingApprovals": "{{count}} approbations en attente",
@@ -30,7 +30,7 @@
     "tickets": "Tickets",
     "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
-    "scripts": "Scénarios",
+    "scripts": "Scripts",
     "patches": "Correctifs",
     "vulnerabilities": "Vulnérabilités",
     "oneDrive": "OneDrive",
@@ -42,7 +42,7 @@
     "previewTag": "Préversion",
     "automations": "Automatisations",
     "automationsSections": "Sections des automatisations",
-    "monitoring": "Supervision",
+    "monitoring": "Surveillance",
     "networkDiscovery": "Découverte du réseau",
     "edr": "EDR",
     "dnsSecurity": "DNS Sécurité",
@@ -52,7 +52,7 @@
     "peripherals": "Périphériques",
     "cisBenchmarks": "CIS Benchmarks",
     "complianceBaselines": "Références de conformité",
-    "quotes": "Citations",
+    "quotes": "Devis",
     "invoices": "Factures",
     "contracts": "Contrats",
     "agreements": "Conventions",
@@ -81,10 +81,10 @@
     "users": "Utilisateurs",
     "roles": "Rôles",
     "sso": "SSO",
-    "accessReviews": "Avis d’accès",
+    "accessReviews": "Revues d’accès",
     "enrollmentKeys": "Clés d’inscription",
     "deletionRequests": "Demandes de suppression",
-    "quarantinedDevices": "Dispositifs en quarantaine",
+    "quarantinedDevices": "Appareils en quarantaine",
     "thirdPartyCatalog": "Catalogue tiers",
     "connectedAppsAdmin": "Applications connectées",
     "sectionSecurity": "Sécurité",
@@ -97,7 +97,7 @@
     "aiKillSwitch": "Coupe-circuit IA",
     "wisp": "Wisp",
     "sectionAi": "IA",
-    "sectionFleetManagement": "Flotte",
+    "sectionFleetManagement": "Parc",
     "sectionBilling": "Service et facturation",
     "sectionAdministration": "Administration",
     "software": "Logiciels",
@@ -121,7 +121,7 @@
     "securityDetectionRules": "Règles de détection",
     "planAndFeatures": "Offre et fonctionnalités",
     "breezeAi": "Breeze AI",
-    "workersHeading": "Travailleurs",
+    "workersHeading": "Exécutants",
     "agents": "Agents",
     "runs": "Exécutions",
     "aiTasks": "Tâches IA",
@@ -197,7 +197,7 @@
   "states": {
     "loading": "Chargement...",
     "saving": "Enregistrement...",
-    "saved": "Sauvé",
+    "saved": "Enregistré",
     "error": "Quelque chose a mal tourné",
     "empty": "Aucun résultat trouvé",
     "enabled": "Activé",
@@ -221,7 +221,7 @@
     "type": "Type",
     "organization": "Organisation",
     "site": "Site",
-    "device": "Dispositif",
+    "device": "Appareil",
     "user": "Utilisateur",
     "createdAt": "Création",
     "updatedAt": "Mise à jour",
@@ -230,7 +230,7 @@
     "yes": "Oui",
     "no": "Non",
     "none": "Aucun",
-    "optional": "Optionnel",
+    "optional": "Facultatif",
     "required": "Obligatoire"
   },
   "runContext": {
@@ -324,15 +324,15 @@
       "defaultVerdict": "Votre accès est limité à certains sites. Le verdict par défaut vaut pour toute l’organisation : vous pouvez le consulter, mais pas le modifier. Une personne dont l’accès n’est pas limité à des sites peut le modifier."
     },
     "siteScope": {
-      "label": "Emplacement : {{name}}",
-      "loading": "Chargement de l’emplacement…",
-      "remove": "Supprimer le filtre d’emplacement",
-      "forbidden": "Vous n’avez pas accès à cet emplacement",
-      "notFound": "Cet emplacement est introuvable",
-      "error": "Impossible de charger cet emplacement",
+      "label": "Site : {{name}}",
+      "loading": "Chargement du site…",
+      "remove": "Supprimer le filtre de site",
+      "forbidden": "Vous n’avez pas accès à ce site",
+      "notFound": "Ce site est introuvable",
+      "error": "Impossible de charger ce site",
       "mismatch": "{{site}} n’appartient pas à {{orgName}}",
       "mismatchAll": "{{site}} n’appartient pas à l’organisation sélectionnée",
-      "noRows": "Supprimez le filtre d’emplacement pour afficher la liste de cette organisation."
+      "noRows": "Supprimez le filtre de site pour afficher la liste de cette organisation."
     }
   },
   "dashboard": {
@@ -370,14 +370,14 @@
     },
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
-      "description": "Inscrivez votre premier appareil pour commencer à surveiller votre flotte.",
-      "add": "Ajouter un dispositif"
+      "description": "Inscrivez votre premier appareil pour commencer à surveiller votre parc.",
+      "add": "Ajouter un appareil"
     },
     "fleetStatus": {
-      "title": "Statut de la flotte",
+      "title": "Statut du parc",
       "onlineCount": "{{online}}/{{total}} en ligne",
       "allOnline": "Tous les appareils en ligne",
-      "healthy": "Votre flotte est en bonne santé",
+      "healthy": "Votre parc est en bonne santé",
       "viewOffline": "Voir tous les {{count}} hors ligne",
       "lastSeenAt": "Vu pour la dernière fois : {{time}}",
       "neverSeen": "Jamais vu",
@@ -400,7 +400,7 @@
         "org": "Organisation",
         "ticket": "Demande",
         "alert": "Alerte",
-        "site": "Emplacement",
+        "site": "Site",
         "page": "Écran"
       }
     },
@@ -419,7 +419,7 @@
       "title": "Alertes récentes",
       "viewAll": "Voir tout",
       "allClear": "Tout est clair",
-      "empty": "Aucune alerte active dans votre flotte",
+      "empty": "Aucune alerte active dans votre parc",
       "fallbackTitle": "Alerte",
       "noDevicesTitle": "Aucun appareil ne remonte encore de données",
       "noDevicesHint": "Les alertes apparaîtront une fois qu'un appareil aura été inscrit.",
@@ -454,13 +454,13 @@
       "severityFilter": "Filtre de gravité",
       "chartType": "Type de classement",
       "timeRange": "Plage de temps",
-      "showTrend": "Afficher la ligne de tendance des dispositifs",
+      "showTrend": "Afficher la ligne de tendance des appareils",
       "showLegend": "Légende de la série",
       "removeWidget": "Supprimer le widget",
       "selectWidget": "Sélectionnez un widget pour configurer ses paramètres.",
       "summary": "Widgets : {{widgets}} · Partagé avec : {{shared}}",
       "preview": {
-        "devices": "{{count}} dispositifs",
+        "devices": "{{count}} appareils",
         "online": "{{percent}} % en ligne",
         "activeAlerts": "{{count}} alertes actives",
         "filter": "Filtre : {{filter}}",
@@ -529,7 +529,7 @@
     "vuln": {
       "title": "Vulnérabilités",
       "criticalOpen": "Critiques ouvertes",
-      "kev": "Exploitation connue",
+      "kev": "Exploités connus",
       "patchReady": "Correctif disponible",
       "viewCritical": "Voir les CVE critiques",
       "viewPatchReady": "Voir les CVE avec correctif prêt",
@@ -577,8 +577,8 @@
     "targets": {
       "modes": {
         "all": "Tous les appareils",
-        "manual": "Appareils sélectionnés",
-        "groups": "Groupes de dispositifs",
+        "manual": "Sélectionner des appareils",
+        "groups": "Groupes d’appareils",
         "filter": "Filtre avancé"
       },
       "allManaged": "Cible tous les appareils gérés",
@@ -614,7 +614,7 @@
         "refusedGroup": "Ce filtre n’atteint aucun appareil lors de l’exécution : il utilise un groupe d’appareils qui ne peut pas être la cible d’une exécution.",
         "runReaches": "Une exécution lancée maintenant atteint :"
       },
-      "refusedFilter": "Ce filtre ne peut pas servir de cible : il repose sur des informations qu’un appareil signale sur lui-même ({{fields}}), un appareil pourrait donc décider seul s’il est une cible. Utilisez d’autres champs, comme l’emplacement ou le système d’exploitation, ou choisissez plutôt un groupe d’appareils.",
+      "refusedFilter": "Ce filtre ne peut pas servir de cible : il repose sur des informations qu’un appareil signale sur lui-même ({{fields}}), un appareil pourrait donc décider seul s’il est une cible. Utilisez d’autres champs, comme le site ou le système d’exploitation, ou choisissez plutôt un groupe d’appareils.",
       "groupsLoading": "Chargement des groupes d’appareils…",
       "groupsFailed": "Impossible de charger les groupes d’appareils",
       "ownerChange": {
@@ -624,11 +624,11 @@
       }
     },
     "preview": {
-      "title": "Dispositifs de correspondance",
-      "addConditions": "Ajouter des conditions de filtre pour voir les dispositifs correspondants",
-      "matchCount": "Les dispositifs correspondent",
-      "matchCount_one": "Correspondance de dispositifs",
-      "matchCount_other": "Les dispositifs correspondent",
+      "title": "Appareils de correspondance",
+      "addConditions": "Ajouter des conditions de filtre pour voir les appareils correspondants",
+      "matchCount": "Les appareils correspondent",
+      "matchCount_one": "Correspondance d’appareils",
+      "matchCount_other": "Les appareils correspondent",
       "showing": "Affichage de {{shown}} sur {{total}}",
       "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage",
       "loadFailed": "Impossible de charger les appareils correspondants",
@@ -666,7 +666,7 @@
     },
     "value": {
       "noValue": "Aucune valeur nécessaire",
-      "enterNumber": "Entrez un chiffre",
+      "enterNumber": "Saisissez un nombre.",
       "to": "à",
       "typeAndEnter": "Tape et appuie sur Entrer",
       "regex": "Expression régulière",
@@ -722,9 +722,9 @@
         "runsOn_one": "S'exécute sur {{count}} appareil admis.",
         "runsOn_other": "S'exécute sur {{count}} appareils admis.",
         "runsOnNone": "S'exécute sur 0 appareil tant que des membres ne sont pas admis.",
-        "policyRunsOn_one": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareil admis.",
-        "policyRunsOn_other": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareils admis.",
-        "policyRunsOnNone": "Les scripts et automatisations de cette stratégie s'exécutent sur 0 appareil tant que des membres ne sont pas admis.",
+        "policyRunsOn_one": "Les scripts et automatisations de cette politique s'exécutent sur {{count}} appareil admis.",
+        "policyRunsOn_other": "Les scripts et automatisations de cette politique s'exécutent sur {{count}} appareils admis.",
+        "policyRunsOnNone": "Les scripts et automatisations de cette politique s'exécutent sur 0 appareil tant que des membres ne sont pas admis.",
         "policyPeripheral": "Le contrôle des périphériques de cette politique s'applique entièrement une fois qu'un appareil est admis. D'ici là, il ne s'applique qu'aux classes d'appareils où il est plus strict.",
         "proposed_one": "{{count}} proposition n'est pas admise.",
         "proposed_other": "{{count}} propositions ne sont pas admises.",
@@ -743,7 +743,7 @@
     "returnDashboard": "Retour au tableau de bord",
     "signedInAs": "Connecté en tant que",
     "email": "E-mail",
-    "reason": "Raison (optionnelle)",
+    "reason": "Raison (facultative)",
     "revoke": "Révoquer",
     "revoked": "Révoqué",
     "never": "Jamais",
@@ -777,7 +777,7 @@
       "confirmPassword": "Confirmez votre mot de passe",
       "typePrefix": "Type",
       "typeSuffix": "pour confirmer",
-      "reason": "Raison (optionnelle)",
+      "reason": "Raison (facultative)",
       "reasonPlaceholder": "Aidez-nous à nous améliorer — qu’est-ce qui vous a poussé à partir ?",
       "submitting": "Soumettre...",
       "submit": "Demander la suppression du compte",
@@ -806,7 +806,7 @@
       "thisDevice": "Cet appareil",
       "unknownDevice": "Appareil inconnu",
       "blocked": "Bloqué",
-      "platform": "Quai",
+      "platform": "Plateforme",
       "appVersion": "version de l’app {{version}}",
       "lastActive": "Dernière activité",
       "revokeElsewhere": "Révocation depuis un autre appareil",
@@ -816,7 +816,7 @@
       "onlyDeviceTitle": "C’est votre seul appareil fiable.",
       "onlyDeviceDescription": "Tant que vous ne vous réappairez pas depuis une nouvelle connexion, vous ne pourrez rien approuver depuis votre téléphone.",
       "reasonPlaceholder": "Téléphone perdu, appareil remplacé, ...",
-      "revokeAction": "Révoquer le dispositif"
+      "revokeAction": "Révoquer l’appareil"
     },
     "apps": {
       "title": "Applications connectées",
@@ -831,7 +831,7 @@
       "revokeTitle": "Révoquer {{app}} ?",
       "revokeDescription": "Toutes les autorisations et tous les jetons d’actualisation de ce client seront supprimés. Les jetons cesseront de fonctionner en moins de 10 minutes. Vous devrez accorder une nouvelle autorisation lors de la prochaine utilisation.",
       "onlyAppTitle": "C’est votre seule application autorisée.",
-      "onlyAppDescription": "Après la révocation, vous devrez réautoriser avant qu’un client IA puisse agir sur votre locataire.",
+      "onlyAppDescription": "Après la révocation, vous devrez réautoriser avant qu’un client IA puisse agir sur votre tenant.",
       "reasonPlaceholder": "Plus besoin, activité suspecte, ...",
       "revokeAction": "Révoquer l’accès"
     }
@@ -852,7 +852,7 @@
       "noneAvailable": "Aucune organisation disponible",
       "status": {
         "active": "Active",
-        "trial": "Procès",
+        "trial": "Essai",
         "suspended": "Suspendu",
         "inactive": "Inactive"
       },
@@ -862,8 +862,8 @@
         "switched": "Changé pour {{name}}",
         "linkedOrgUnavailable": "L’organisation liée n’est pas disponible. Votre sélection actuelle est affichée à la place."
       },
-      "fleetView_one": "Vue flotte · {{count}} organisation",
-      "fleetView_other": "Vue flotte · {{count}} organisations",
+      "fleetView_one": "Vue du parc · {{count}} organisation",
+      "fleetView_other": "Vue du parc · {{count}} organisations",
       "noSelection": "Sélectionner une organisation",
       "searchOrganizations": "Rechercher des organisations…",
       "noMatches": "Aucune organisation ne correspond",
@@ -875,7 +875,7 @@
           "devices": "Appareils",
           "tickets": "Demandes",
           "alerts": "Alertes",
-          "sites": "Emplacements",
+          "sites": "Sites",
           "billing": "Facturation"
         },
         "offlineCount": "{{count}} hors ligne",
@@ -915,14 +915,14 @@
       "mfaEnabled": "2FA activé",
       "account": "Compte",
       "profile": "Profil",
-      "apiKeys": "API Clés",
+      "apiKeys": "Clés API",
       "partnerServicePrincipals": "Principaux de service",
       "billingSupport": "Facturation et support",
       "opening": "Ouverture...",
       "billing": "Facturation",
       "contactSupport": "Contactez le support",
       "signingOut": "Déconnexion...",
-      "signOut": "Déconnectez-vous",
+      "signOut": "Déconnexion",
       "billingErrors": {
         "noRecord": "Aucun abonnement actif. Contactez le support.",
         "notConfigured": "La facturation n’est pas disponible pour ce déploiement.",
@@ -935,7 +935,7 @@
     "search": {
       "prompt": "Rechercher dans Breeze",
       "placeholder": "Rechercher des appareils, tickets, scripts, alertes et paramètres...",
-      "searching": "Cherche...",
+      "searching": "Recherche...",
       "startTyping": "Commencez à taper pour rechercher entre appareils, tickets, scripts, alertes et paramètres.",
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
       "searchingIdentifiers": "Recherche dans les numéros de série et les adresses…",
@@ -946,14 +946,14 @@
       "sections": {
         "quick-actions": "Actions rapides",
         "recent": "Récent",
-        "devices": "Dispositifs",
-        "devices-by-identifier": "Dispositifs par adresse ou numéro de série",
-        "scripts": "Scénarios",
+        "devices": "Appareils",
+        "devices-by-identifier": "Appareils par adresse ou numéro de série",
+        "scripts": "Scripts",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
         "users": "Utilisateurs",
         "settings": "Paramètres",
-        "recent-devices": "Dispositifs récents",
+        "recent-devices": "Appareils récents",
         "recent-pages": "Consultés récemment"
       },
       "match": {
@@ -962,10 +962,10 @@
         "ipAddress": "Adresse IP : {{value}}"
       },
       "actions": {
-        "newDevice": "Nouveau dispositif",
-        "newDeviceDescription": "Ajouter un dispositif à votre parc",
+        "newDevice": "Nouvel appareil",
+        "newDeviceDescription": "Ajouter un appareil à votre parc",
         "runScript": "Exécuter un script",
-        "runScriptDescription": "Exécuter un script sur des dispositifs",
+        "runScriptDescription": "Exécuter un script sur des appareils",
         "alertRules": "Règles d'alerte",
         "alertRulesDescription": "Gérer les alertes dans les politiques de configuration",
         "keyboardShortcuts": "Raccourcis clavier",
@@ -1019,7 +1019,7 @@
       "types": {
         "alert": "Alerte",
         "device": "Appareil",
-        "script": "Scénario",
+        "script": "Script",
         "automation": "Automatisation",
         "system": "Système",
         "user": "Utilisateur",
@@ -1122,7 +1122,7 @@
         "searching": "Chercher sur le web..."
       },
       "CatalogItemPicker": {
-        "bundle": "Fibré",
+        "bundle": "Lot",
         "itemTypes": {
           "hardware": "Matériel",
           "software": "Logiciels",
@@ -1231,9 +1231,9 @@
           "prefix": "Aucune vérification réseau."
         },
         "emptySite": {
-          "filteredTitle": "Aucune vérification réseau de cet emplacement ne correspond aux autres filtres",
-          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni emplacement ni actif ne figurent pas ici.",
-          "title": "Aucune vérification réseau à afficher pour cet emplacement"
+          "filteredTitle": "Aucune vérification réseau de ce site ne correspond aux autres filtres",
+          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni site ni actif ne figurent pas ici.",
+          "title": "Aucune vérification réseau à afficher pour ce site"
         },
         "errors": {
           "fetchMonitors": "Impossible de récupérer les moniteurs",
@@ -1440,7 +1440,7 @@
         "sections": {
           "basicInformation": "Informations de base",
           "connectionDetails": "Détails de la connexion",
-          "credentials": "Diplômes"
+          "credentials": "Identifiants"
         },
         "testDirtyHint": "Enregistrez d’abord — le test vérifie les identifiants stockés, et non vos modifications non enregistrées.",
         "testAfterSave": "Vous pourrez tester la connexion depuis Modifier une fois qu’elle sera enregistrée.",
@@ -1581,7 +1581,7 @@
         "next": "Suivant",
         "page": "Page {{page}} sur {{total}}",
         "states": {
-          "never_attempted": "En attente",
+          "never_attempted": "En file d’attente",
           "create_in_flight": "Création en cours",
           "created": "Créé",
           "create_outcome_unknown": "Résultat de création inconnu",
@@ -1613,7 +1613,7 @@
           "response": "Réponse",
           "timestamp": "Horodatage"
         },
-        "retrying": "Essayer à nouveau...",
+        "retrying": "Nouvelle tentative...",
         "attempts_one": "{{count}} tentative",
         "attempts_other": "{{count}} tentatives",
         "nextTry": "Prochaine tentative : {{time}}",
@@ -1672,7 +1672,7 @@
           },
           "scriptCompleted": {
             "description": "Déclenché à la fin d’un script.",
-            "label": "Scénario terminé"
+            "label": "Script terminé"
           },
           "ticketCreated": {
             "description": "Déclenché lors de la création d’un ticket.",
@@ -1734,7 +1734,7 @@
         },
         "headers": {
           "empty": "Aucun en-tête personnalisé configuré.",
-          "subtitle": "Des en-têtes optionnels envoyés avec chaque demande.",
+          "subtitle": "Des en-têtes facultatifs envoyés avec chaque demande.",
           "title": "En-têtes personnalisés"
         },
         "help": {
@@ -1800,7 +1800,7 @@
         "failedCount": "{{count}} échoué",
         "filters": {
           "allStatuses": "Tous les statuts",
-          "statusFilterLabel": "État du webhook"
+          "statusFilterLabel": "Statut du webhook"
         },
         "headers": {
           "events": "Événements",
@@ -1879,7 +1879,7 @@
       "C2CDashboard": {
         "status": {
           "active": "Actif",
-          "completed": "Achevé",
+          "completed": "Terminé",
           "failed": "Échec",
           "cancelled": "Annulé",
           "error": "Erreur",
@@ -1920,7 +1920,7 @@
           "provider": "Fournisseur",
           "displayName": "Nom d’affichage",
           "lastSync": "Dernière Synchronisation",
-          "scope": "Portée",
+          "scope": "Périmètre",
           "targetUsers": "Utilisateurs ciblés",
           "jobId": "ID de la tâche",
           "started": "Démarré",
@@ -2085,8 +2085,8 @@
           "provider": "Fournisseur",
           "grantAccess": "Accorder l’accès",
           "confirm": "Confirmer",
-          "credentials": "Diplômes",
-          "scope": "Portée"
+          "credentials": "Identifiants",
+          "scope": "Périmètre"
         },
         "title": "Ajouter une connexion cloud",
         "selectProvider": "Sélectionnez le fournisseur cloud pour sauvegarder.",
@@ -2117,7 +2117,7 @@
         "switchToGrantAccess": "Passer à l’octroi d’accès en un clic (recommandé)",
         "platformCheckFailed": "Impossible de vérifier si l’accès à Microsoft 365 en un clic est disponible.",
         "enterCredentials": "Saisissez vos identifiants de l’application {{provider}}.",
-        "tenantId": "ID du locataire",
+        "tenantId": "ID du tenant",
         "clientId": "ID client",
         "clientIdPlaceholder": "ID d’application (client)",
         "clientSecret": "Secret client",
@@ -2126,10 +2126,10 @@
         "reviewGrantAccess": "Examen et accordation d’accès. Vous serez redirigé vers Microsoft pour autoriser la connexion.",
         "summary": {
           "provider": "Fournisseur :",
-          "displayName": "Nom affiché :",
-          "scopes": "Lunettes :",
+          "displayName": "Nom d’affichage",
+          "scopes": "Périmètres :",
           "auth": "Authentification :",
-          "tenantId": "ID du locataire :"
+          "tenantId": "ID du tenant :"
         },
         "platformAppConsent": "Application plateforme (consentement en un clic)",
         "redirectingToMicrosoft": "Redirection vers Microsoft...",
@@ -2238,7 +2238,7 @@
         "thisWeek": "Cette semaine",
         "adminNotice": "Consulter les feuilles de temps des autres techniciens nécessite un rôle d’administrateur — montrer le vôtre.",
         "selectedCount": "{{count}} sélectionné",
-        "approveSelected": "Approbation sélectionnée",
+        "approveSelected": "Approuver la sélection",
         "unapprove": "Désapprouver",
         "billableDuration": " · {{duration}} facturable",
         "noEntries": "Aucune participation",
@@ -2392,9 +2392,9 @@
         "loadingAssets": "Chargement des moyens de surveillance...",
         "manageNetworkChecks": "Gérer les vérifications réseau",
         "emptySite": {
-          "allTitle": "Aucun actif réseau sur cet emplacement",
-          "monitoredHint": "Les actifs découverts sur cet emplacement mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
-          "monitoredTitle": "Aucun actif surveillé sur cet emplacement"
+          "allTitle": "Aucun actif réseau sur ce site",
+          "monitoredHint": "Les actifs découverts sur ce site mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
+          "monitoredTitle": "Aucun actif surveillé sur ce site"
         }
       },
       "MonitoringPage": {
@@ -2411,7 +2411,7 @@
     "fleet": {
       "FleetOrchestrationPage": {
         "errors": {
-          "loadFailed": "Impossible de charger les statistiques de flotte"
+          "loadFailed": "Impossible de charger les statistiques du parc"
         },
         "title": "Constats",
         "description": "Tendances communes à plusieurs appareils repérées par les travailleurs : une seule action au lieu de plusieurs",
@@ -2427,7 +2427,7 @@
           "maintenance": "Maintenance",
           "reports": "Rapports"
         },
-        "aiFleetActions": "Actions de flotte IA",
+        "aiFleetActions": "Actions IA sur le parc",
         "aiFleetActionsHint": "Cliquez pour demander à Breeze AI",
         "quickActions": {
           "checkCompliance": "Vérifier la conformité",
@@ -2436,7 +2436,7 @@
           "alertOverview": "Aperçu de l’alerte",
           "maintenanceWindows": "Fenêtres de maintenance",
           "runAutomations": "Exécuter des automatisations",
-          "deviceGroups": "Groupes de dispositifs",
+          "deviceGroups": "Groupes d’appareils",
           "generateReport": "Générer un rapport"
         },
         "deploymentStatus": "Statut du déploiement",
@@ -2457,12 +2457,12 @@
         }
       },
       "FindingsFeed": {
-        "title": "Constats de la flotte",
+        "title": "Constats du parc",
         "description": "Des tendances inter-appareils qui méritent une seule action plutôt que plusieurs",
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",
-          "reliabilityOffenders": "Récidivistes de fiabilité"
+          "reliabilityOffenders": "Appareils les moins fiables"
         },
         "severities": {
           "critical": "Critique",
@@ -2473,7 +2473,7 @@
         "statuses": {
           "open": "Ouvert",
           "acknowledged": "Pris en compte",
-          "dismissed": "Écarté",
+          "dismissed": "Ignoré",
           "resolved": "Résolu"
         },
         "status": {
@@ -2486,14 +2486,14 @@
         "showing": "Affichage de {{shown}} sur {{total}}",
         "loadMore": "Charger plus",
         "empty": {
-          "title": "La flotte est saine",
+          "title": "Le parc est sain",
           "orgTitle": "{{name}} n'a aucun constat",
           "orgTitleNameless": "Cette organisation n'a aucun constat",
           "bodyClean": "Aucun constat ouvert ou pris en compte pour le moment."
         },
         "errors": {
-          "loadFailed": "Échec du chargement des constats de la flotte",
-          "banner": "Nous n'avons pas pu charger les constats de la flotte"
+          "loadFailed": "Échec du chargement des constats du parc",
+          "banner": "Nous n'avons pas pu charger les constats du parc"
         }
       },
       "FindingDrawer": {
@@ -2516,15 +2516,15 @@
           "source": "Origine",
           "memberLastSeen": "Dernière détection dans le constat"
         },
-        "runsHeading": "Historique des remédiations",
-        "runsEmpty": "Aucune remédiation n'a encore été exécutée pour ce constat.",
+        "runsHeading": "Historique des corrections",
+        "runsEmpty": "Aucune correction n'a encore été exécutée pour ce constat.",
         "runCounts": "{{succeeded}} réussies, {{failed}} en échec, {{skipped}} ignorées sur {{targets}} ciblées",
         "runStatuses": {
           "queued": "En file d'attente",
           "running": "En cours",
           "partial": "Partiel",
           "succeeded": "Réussi",
-          "failed": "Échoué",
+          "failed": "Échec",
           "cancelled": "Annulé"
         },
         "dismiss": {
@@ -2538,7 +2538,7 @@
           "remediate_other": "Remédier sur {{count}} appareils",
           "remediateDisabledReason": "Il ne reste aucun appareil à corriger dans ce constat.",
           "acknowledge": "Prendre en compte",
-          "dismiss": "Écarter",
+          "dismiss": "Ignorer",
           "reopen": "Rouvrir"
         },
         "errors": {
@@ -2598,7 +2598,7 @@
         "confirmRebootNotice": "{{count}} appareils vont redémarrer immédiatement.",
         "confirmRebootNotice_one": "{{count}} appareil va redémarrer immédiatement.",
         "confirmRebootNotice_other": "{{count}} appareils vont redémarrer immédiatement.",
-        "confirm": "Lancer la remédiation",
+        "confirm": "Lancer la correction",
         "dispatchedSummary": "{{count}} appareils ont été ciblés par cette exécution.",
         "dispatchedSummary_one": "{{count}} appareil a été ciblé par cette exécution.",
         "dispatchedSummary_other": "{{count}} appareils ont été ciblés par cette exécution.",
@@ -2614,11 +2614,11 @@
         },
         "viewProgress": "Voir la progression",
         "errors": {
-          "dispatchFailed": "Échec du lancement de la remédiation"
+          "dispatchFailed": "Échec du lancement de la correction"
         }
       },
       "RunProgress": {
-        "heading": "Exécution de remédiation",
+        "heading": "Exécution de correction",
         "counts": "{{succeeded}} réussies, {{failed}} en échec, {{skipped}} ignorées sur {{targets}} ciblées",
         "polling": "Actualisation tant que l'exécution est active…",
         "targetsEmpty": "Aucun appareil de cette exécution ne vous est visible.",
@@ -2631,7 +2631,7 @@
           "skipped": "Ignoré"
         },
         "errors": {
-          "loadFailed": "Échec du chargement de l'exécution de remédiation"
+          "loadFailed": "Échec du chargement de l'exécution de correction"
         }
       }
     },
@@ -2756,7 +2756,7 @@
         "report": {
           "action": "Rapport",
           "title": "Rapport d’incident",
-          "classification": "Catégorie",
+          "classification": "Classification",
           "generated": "Rapport créé le {{date}}",
           "actions": "{{total}} au total, {{completed}} terminées, {{failed}} échouées, {{reversible}} réversibles",
           "loadFailed": "Le rapport n’a pas pu être chargé",
@@ -2789,7 +2789,7 @@
           "pending": "En attente",
           "in_progress": "En cours",
           "completed": "Terminée",
-          "failed": "Échouée",
+          "failed": "Échec",
           "cancelled": "Annulée"
         },
         "evidence": {
@@ -2825,13 +2825,13 @@
           "noRowsExport": "Pas de lignes à exporter."
         },
         "title": "Journaux d’événements",
-        "description": "Recherchez et analysez les journaux de votre flotte.",
+        "description": "Recherchez et analysez les journaux de votre parc.",
         "searchPlaceholder": "code d’erreur, source, trace de pile...",
         "source": "Source",
         "sourcePlaceholder": "par exemple noyau",
         "start": "Démarrer",
         "end": "Fin",
-        "rows": "Rangs",
+        "rows": "Lignes",
         "levels": {
           "info": "Information",
           "warning": "Avertissement",
@@ -2941,9 +2941,9 @@
         "redirectLoopDescription": "Votre navigateur vous a renvoyé ici sans cookie de connexion. Les cookies tiers ou le stockage du site peuvent être bloqués. Autorisez les cookies sur ce site et réessayez, ou retournez à votre client MCP et recommencez.",
         "expiredTitle": "Demande d’autorisation expirée",
         "expiredDescription": "Ce lien d’autorisation n’est plus valide. Retournez à votre client MCP et relancez la connexion.",
-        "noTenantsTitle": "Aucun locataire disponible",
-        "noTenantsDescription": "Votre compte n’est pas membre d’un locataire partenaire, donc il ne peut pas autoriser une connexion MCP. Demandez à un administrateur de vous ajouter à un partenaire avant de continuer.",
-        "consentTitle": "{{displayName}} veut accéder à votre locataire Breeze",
+        "noTenantsTitle": "Aucun tenant disponible",
+        "noTenantsDescription": "Votre compte n’est pas membre d’un tenant partenaire, donc il ne peut pas autoriser une connexion MCP. Demandez à un administrateur de vous ajouter à un partenaire avant de continuer.",
+        "consentTitle": "{{displayName}} veut accéder à votre tenant Breeze",
         "clientId": "Client ID : {{clientId}}",
         "unverifiedLabel": "Intégration non vérifiée",
         "unverifiedDescription": "Breeze n’a pas vérifié cette intégration. Son nom est auto-déclaré et pourrait se faire passer pour une application de confiance. Approuvez seulement si vous avez lancé cette connexion et reconnaissez la destination de rappel ci-dessous.",
@@ -2952,7 +2952,7 @@
         "callbackLabel": "Le code d’autorisation sera envoyé à :",
         "missingRedirectTitle": "Impossible de vérifier la destination de rappel",
         "missingRedirectDescription": "Cette demande d’autorisation n’incluait pas de destination de rappel, donc elle ne peut pas être approuvée en toute sécurité. Retournez à votre client MCP et relancez la connexion.",
-        "approving": "Approuvant...",
+        "approving": "Approbation...",
         "approve": "Approuver",
         "deny": "Refuser",
         "mfaNextStep": "Pour approuver, reconnectez-vous avec votre second facteur, ou configurez-en un d’abord :",
@@ -2960,13 +2960,13 @@
         "revokeHint": "Vous pouvez révoquer cet accès à tout moment depuis <appsLink>Compte → Applications connectées</appsLink>.",
         "scopeIntro": "Cela permettra à l’application de :",
         "scopes": {
-          "mcpRead": "Lisez les données de votre flotte (appareils, alertes, scripts, automatisations)",
-          "mcpWrite": "Effectuez des modifications non destructrices dans votre flotte (étiquettes, alertes, configuration)",
+          "mcpRead": "Lisez les données de votre parc (appareils, alertes, scripts, automatisations)",
+          "mcpWrite": "Effectuez des modifications non destructrices dans votre parc (étiquettes, alertes, configuration)",
           "mcpExecute": "Exécuter des actions à haut risque sur les appareils (commandes, scripts, opérations à distance)",
           "openid": "Confirmez votre identité",
           "offlineAccess": "Restez connecté sans vous reconnecter (rafraîchissement des jetons)"
         },
-        "tenantPickerLabel": "Connexion à quel locataire ?"
+        "tenantPickerLabel": "Connexion à quel tenant ?"
       }
     },
     "onboarding": {
@@ -2974,7 +2974,7 @@
         "steps": {
           "navigate": {
             "title": "Naviguez avec vos outils",
-            "description": "Vos pages quotidiennes sont toujours en haut. Épinglez les autres pages que vous utilisez souvent, ou ouvrez une section comme Flotte ou Sécurité pour en trouver davantage."
+            "description": "Vos pages quotidiennes sont toujours en haut. Épinglez les autres pages que vous utilisez souvent, ou ouvrez une section comme Parc ou Sécurité pour en trouver davantage."
           },
           "search": {
             "title": "Rechercher n’importe quoi",
@@ -2986,7 +2986,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Posez des questions sur votre flotte, dépannez les problèmes ou générez des rapports. Appuyez sur ⌘⇧A à tout moment."
+            "description": "Posez des questions sur votre parc, dépannez les problèmes ou générez des rapports. Appuyez sur ⌘⇧A à tout moment."
           }
         },
         "skipTour": "Ignorer la visite",
@@ -3058,9 +3058,9 @@
           "builtin": "action intégrée {{action}}"
         },
         "targetDevices": {
-          "none": "Aucun dispositif ciblé dans cette suggestion",
+          "none": "Aucun appareil ciblé dans cette suggestion",
           "one": "appareil {{id}}",
-          "many": "{{count}} dispositifs : {{ids}}"
+          "many": "{{count}} appareils : {{ids}}"
         },
         "errors": {
           "loadFailed": "Impossible de charger les solutions suggérées",
@@ -3220,7 +3220,7 @@
         },
         "title": "Contactez le support",
         "sendingAs": "Envoi en tant que",
-        "subject": "Sujet",
+        "subject": "Objet",
         "subjectPlaceholder": "Brève description",
         "message": "Message",
         "messagePlaceholder": "En quoi pouvons-nous vous aider ?",
@@ -3281,8 +3281,8 @@
       "presetLabel": "Signale un état OneDrive",
       "description": "OneDrive sur vos appareils : connexion, protection par le déplacement des dossiers connus et écarts de montage des bibliothèques.",
       "emptyTitle": "Aucun appareil ne signale encore d’état OneDrive",
-      "empty": "Activez la fonctionnalité OneDrive Helper dans une stratégie de configuration et attribuez-la à vos appareils. Ils signaleront leur état au prochain heartbeat après l’application de la stratégie.",
-      "openPolicies": "Ouvrir les stratégies de configuration",
+      "empty": "Activez la fonctionnalité OneDrive Helper dans une politique de configuration et attribuez-la à vos appareils. Ils signaleront leur état au prochain heartbeat après l’application de la politique.",
+      "openPolicies": "Ouvrir les politiques de configuration",
       "deviceLoading": "Chargement de l’état OneDrive…",
       "deviceLoadFailed": "Impossible de charger l’état OneDrive",
       "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
@@ -3376,16 +3376,16 @@
       "anyOs": "Tout système d’exploitation",
       "status": "Statut",
       "anyStatus": "Tout statut",
-      "scope": "Portée",
-      "anyScope": "Toute portée",
+      "scope": "Périmètre",
+      "anyScope": "Tout périmètre",
       "condition": "Rechercher par condition"
     },
     "columns": {
       "fix": "Correctif",
       "record": "Historique de résultats",
       "rate": "Taux de réussite",
-      "scope": "Portée",
-      "os": "SE",
+      "scope": "Périmètre",
+      "os": "OS",
       "condition": "Condition",
       "lastVerified": "Dernière vérification",
       "status": "Statut",
@@ -3593,7 +3593,7 @@
       "home": "Aller à la liste"
     },
     "missing": {
-      "notReported": "Non rapporté",
+      "notReported": "Non communiqué",
       "notApplicable": "Sans objet",
       "unknown": "Inconnu",
       "none": "Aucun"
@@ -3691,7 +3691,7 @@
       "resolvedAlone": "Les constats résolus ne peuvent être listés que seuls, sans autre statut"
     },
     "dismiss": {
-      "action": "Écarter",
+      "action": "Ignorer",
       "title_one": "Écarter {{formatted}} constat ?",
       "title_other": "Écarter {{formatted}} constats ?",
       "message": "Les constats écartés quittent la liste des constats ouverts et pris en compte. Chacun peut être rouvert plus tard.",
@@ -3726,6 +3726,6 @@
     "search": "Rechercher des appareils",
     "none": "Aucun appareil ne correspond",
     "failed": "Impossible de charger les appareils",
-    "label": "Dispositif"
+    "label": "Appareil"
   }
 }

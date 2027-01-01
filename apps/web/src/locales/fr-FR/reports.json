@@ -39,7 +39,7 @@
         "devices": "Appareils"
       },
       "lastUpdated": "Mise à jour {{time}}",
-      "subtitle": "Analyses sur votre flotte et vos services",
+      "subtitle": "Analyses sur votre parc et vos services",
       "tilesAsOfNow": "Seules les sessions à distance suivent la plage de dates. Les autres chiffres indiquent la situation actuelle.",
       "title": "Analytique",
       "trend": {
@@ -50,7 +50,7 @@
       "widgets": {
         "alertTable": {
           "asOfNow": "Alertes ouvertes en ce moment. La plage de dates ne change pas ces chiffres.",
-          "count": "Comte",
+          "count": "Nombre",
           "severity": "Gravité",
           "title": "Statistiques d’alerte"
         },
@@ -59,7 +59,7 @@
           "title": "Conformité aux politiques"
         },
         "osBreakdown": {
-          "subtitle": "Part des dispositifs gérés",
+          "subtitle": "Part des appareils gérés",
           "title": "Distribution du système d’exploitation"
         },
         "performance": {
@@ -96,8 +96,8 @@
       "alertSummary": "Résumé de l’alerte",
       "critical": "Critique",
       "criticalAndWarningAlerts": "Alertes critiques et d’alerte",
-      "deviceOverview": "Aperçu des dispositifs",
-      "fleetAvailabilitySummary": "Résumé de la disponibilité de la flotte",
+      "deviceOverview": "Aperçu des appareils",
+      "fleetAvailabilitySummary": "Résumé de la disponibilité du parc",
       "last12Weeks": "Les 12 dernières semaines",
       "offline": "Hors ligne",
       "online": "En ligne",
@@ -181,7 +181,7 @@
       "noDevices": "Aucun appareil mesuré pour le moment",
       "status": {
         "atRisk": "À risque",
-        "breach": "Brèche",
+        "breach": "Dépassement",
         "compliant": "Conforme"
       },
       "targetUptime": "Target {{target}} % de disponibilité",
@@ -451,7 +451,7 @@
         "notMeasured": "S. O."
       },
       "reportTypes": {
-        "ai_fleet_design": "Conception de flotte",
+        "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
         "alert_summary": "Résumé de l’alerte",
         "compliance": "Rapport de conformité",
@@ -491,7 +491,7 @@
         "yes": "Oui"
       },
       "viewModes": {
-        "chart": "Classement",
+        "chart": "Graphique",
         "table": "Tableau"
       },
       "endpointManagement": {
@@ -556,7 +556,7 @@
       "createReport": "Créer un rapport",
       "description": "Générez et planifiez des rapports pour votre infrastructure.",
       "download": "Télécharger",
-      "emailRecipients": "Destinataires des emails",
+      "emailRecipients": "Destinataires des e-mails",
       "emptyReportsDescription": "Créez votre premier rapport pour commencer.",
       "emptyReportsTitle": "Aucun rapport pour l’instant",
       "emptyRunsDescription": "Générez un rapport pour le voir ici.",
@@ -593,7 +593,7 @@
       "newReport": "Nouveau rapport",
       "nextOccurrence": "Prochaine exécution : {{next}} ({{zone}})",
       "reportTypes": {
-        "ai_fleet_design": "Conception de flotte",
+        "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
         "alert_summary": "Résumé de l’alerte",
         "compliance": "Rapport de conformité",
@@ -632,7 +632,7 @@
         "weekly": "Hebdomadaire"
       },
       "status": {
-        "completed": "Achevé",
+        "completed": "Terminé",
         "failed": "Échec",
         "pending": "En attente",
         "running": "En cours"
@@ -647,7 +647,7 @@
         "covers": "Couvre"
       },
       "tabs": {
-        "recentRuns": "Séries récentes",
+        "recentRuns": "Exécutions récentes",
         "savedReports": "Rapports enregistrés"
       },
       "templates": "Modèles",
@@ -727,7 +727,7 @@
         "activity": {
           "action": "Action",
           "duration_seconds": "Durée (sec)",
-          "ip_address": "IP adresse",
+          "ip_address": "adresse IP",
           "location": "Emplacement",
           "resource": "Ressource",
           "result": "Résultat",
@@ -737,7 +737,7 @@
         },
         "alerts": {
           "alert_id": "Alerte ID",
-          "device": "Dispositif",
+          "device": "Appareil",
           "duration_minutes": "Durée (min)",
           "resolved_at": "Résolu à",
           "rule": "Règle",
@@ -748,30 +748,30 @@
         },
         "compliance": {
           "control_family": "Famille de contrôle",
-          "device_count": "Dispositifs",
+          "device_count": "Appareils",
           "exception_count": "Exceptions",
           "last_audit": "Dernier audit",
           "policy": "Politique",
-          "score": "Partition",
+          "score": "Score",
           "status": "Statut"
         },
         "devices": {
-          "cpu": "CPU Utilisation",
+          "cpu": "Utilisation du CPU",
           "disk_usage": "Utilisation du disque",
           "hostname": "Nom d’hôte",
           "last_seen": "Dernière apparition",
           "memory": "Utilisation de la mémoire",
           "os": "OS",
           "owner": "Propriétaire",
-          "patch_level": "Niveau de patch",
+          "patch_level": "Niveau de correctif",
           "product_number": "Numéro de produit",
-          "serial": "Feuilleton",
+          "serial": "N° de série",
           "site": "Site",
           "status": "Statut"
         },
         "patches": {
           "approved_at": "Approuvé à",
-          "device_count": "Dispositifs",
+          "device_count": "Appareils",
           "missing_count": "Manquants",
           "patch_id": "ID du correctif",
           "release_date": "Date de sortie",
@@ -833,7 +833,7 @@
         },
         "compliance": {
           "label": "Conformité",
-          "description": "Les appareils qui ont communiqué au cours des 7 derniers jours. Aucune stratégie n’est vérifiée."
+          "description": "Les appareils qui ont communiqué au cours des 7 derniers jours. Aucune politique n’est vérifiée."
         },
         "performance": {
           "label": "Performances",
@@ -979,7 +979,7 @@
       },
       "previewAlt": "{{name}} aperçu",
       "reportTypes": {
-        "ai_fleet_design": "Conception de flotte",
+        "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
         "alert_summary": "Résumé de l’alerte",
         "compliance": "Rapport de conformité",
@@ -1252,7 +1252,7 @@
     },
     "clientProfitabilityOptions": {
       "groupBy": "Regrouper par",
-      "groupByDefault": "Par défaut selon la portée du rapport",
+      "groupByDefault": "Par défaut selon le périmètre du rapport",
       "groupByValues": {
         "organization": "Organisation",
         "source": "Origine"

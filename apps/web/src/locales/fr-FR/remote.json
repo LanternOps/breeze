@@ -202,7 +202,7 @@
     "noMatches": "Aucun événement trouvé. Essayez de modifier vos filtres.",
     "page": "Page {{current}} de {{total}}",
     "ranges": {
-      "allTime": "Tous les temps",
+      "allTime": "Depuis le début",
       "last24Hours": "Dernières 24 heures",
       "last30Days": "30 derniers jours",
       "last7Days": "Derniers 7 jours",
@@ -241,7 +241,7 @@
       "delete": "Supprimer",
       "download": "Télécharger",
       "mkdir": "Nouveau dossier",
-      "move": "Bouge",
+      "move": "Déplacer",
       "purge": "Purger",
       "restore": "Restaurer",
       "upload": "Téléverser"
@@ -321,7 +321,7 @@
     "size": "Taille",
     "title": "Gestionnaire de fichiers",
     "transfers": "Transferts",
-    "trash": "Déchets",
+    "trash": "Corbeille",
     "selectedCount_one": "{{count}} sélectionné",
     "selectedCount_other": "{{count}} sélectionné",
     "outcome": {
@@ -368,7 +368,7 @@
     "killing": "Tuer",
     "loadingDetails": "Détails de chargement",
     "noData": "Aucune donnée",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucun résultat",
     "processMemory": "Mémoire de processus",
     "processes": "Processus",
     "searchPlaceholder": "Rechercher par nom ou PID...",
@@ -546,20 +546,20 @@
         "title": "Démarrer le transfert de fichiers"
       },
       "terminal": {
-        "action": "Terminal ouvert",
+        "action": "Ouvrir le terminal",
         "description": "Choisissez un appareil en ligne pour ouvrir un terminal distant.",
-        "title": "Démarrer la session terminale"
+        "title": "Démarrer une session terminal"
       }
     },
     "noOnlineDevices": "Aucun appareil en ligne n'est disponible.",
     "noSearchMatches": "Aucun appareil ne correspond à votre recherche.",
     "openDeviceList": "Liste des appareils ouverts",
-    "os": "SE",
+    "os": "OS",
     "searchPlaceholder": "Rechercher des appareils en ligne..."
   },
   "remoteFilesPage": {
     "breadcrumbs": {
-      "devices": "Dispositifs",
+      "devices": "Appareils",
       "fileManager": "Gestionnaire de fichiers"
     },
     "deviceNotFoundDescription": "L’appareil recherché n’existe pas ou vous n’y avez pas accès.",
@@ -568,7 +568,7 @@
     "deviceOfflineTitle": "L’appareil est hors ligne",
     "errorTitle": "Impossible d’ouvrir le gestionnaire de fichiers",
     "errors": {
-      "deviceNotFound": "Dispositif non trouvé",
+      "deviceNotFound": "Appareil non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -617,7 +617,7 @@
     "deviceNotFoundTitle": "Appareil introuvable",
     "errorTitle": "Impossible d’ouvrir le terminal",
     "errors": {
-      "deviceNotFound": "Dispositif non trouvé",
+      "deviceNotFound": "Appareil non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
       "generic": "Une erreur s’est produite"
     },
@@ -694,7 +694,7 @@
     "lastResult": "Dernier résultat",
     "lastRun": "Dernière exécution",
     "matching": " Assorti « {{query}} »",
-    "nextRun": "Prochaine série",
+    "nextRun": "Prochaine exécution",
     "noActions": "Aucune action configurée",
     "noDescription": "Aucune description",
     "noHistory": "Aucun historique disponible",
@@ -716,7 +716,7 @@
     "tabs": {
       "actions": "Actions",
       "general": "Généralités",
-      "history": "Histoire",
+      "history": "Historique",
       "triggers": "Déclencheurs"
     },
     "taskCount": "Nombre de tâches",
@@ -817,7 +817,7 @@
       "started": "Démarré"
     },
     "filters": {
-      "allTime": "Tous les temps",
+      "allTime": "Depuis le début",
       "allTypes": "Tous types",
       "allUsers": "Tous les utilisateurs",
       "lastSevenDays": "Sept derniers jours",
@@ -914,7 +914,7 @@
     "subtitle": "Consulter les sessions à distance terminées",
     "teardownPending": "En attente de la confirmation de l’appareil",
     "title": "Historique des sessions",
-    "viewDevice": "Dispositif de vue",
+    "viewDevice": "Appareil de vue",
     "viewRecording": "Voir l’enregistrement",
     "exportPartial": "Le fichier ne contient que {{shown}} sessions sur {{total}}. Exportez à nouveau pour toutes les obtenir."
   },

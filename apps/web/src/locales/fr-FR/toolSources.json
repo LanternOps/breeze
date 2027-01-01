@@ -56,7 +56,7 @@
       "tokenUrl": "URL du jeton",
       "clientId": "ID client",
       "clientSecret": "Secret client",
-      "scope": "Portée",
+      "scope": "Périmètre",
       "keepExisting": "Laissez vide pour conserver les identifiants enregistrés.",
       "required": "Saisissez les identifiants du mode d'authentification choisi."
     },

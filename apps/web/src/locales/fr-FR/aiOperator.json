@@ -9,7 +9,7 @@
     "partial": "Partielle",
     "handedOff": "Transférée",
     "cancelled": "Annulée",
-    "failed": "Échouée",
+    "failed": "Échec",
     "expired": "Expirée"
   },
   "operatorTaskDetail": {
@@ -41,7 +41,7 @@
       "plan": "Planifier",
       "execute": "Exécuter",
       "verify": "Vérifier",
-      "document": "Documenter"
+      "document": "Document"
     },
     "waitReason": {
       "label": "En attente de",
@@ -99,7 +99,7 @@
     "resultState": {
       "pending": "En attente",
       "succeeded": "Réussie",
-      "failed": "Échouée",
+      "failed": "Échec",
       "unknown": "Inconnu",
       "superseded": "Remplacée"
     },

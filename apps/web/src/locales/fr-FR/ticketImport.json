@@ -39,7 +39,7 @@
   "connect": {
     "newTitle": "Connecter une source",
     "intro": "Saisissez l'adresse de l'outil de support et un jeton d'API d'un utilisateur dédié en lecture seule. Le jeton est stocké chiffré et n'est plus jamais affiché.",
-    "module": "Outil de support",
+    "module": "Support",
     "modulesFailed": "Impossible de charger les outils de support pris en charge.",
     "label": "Libellé",
     "labelPlaceholder": "p. ex. Zammad",
@@ -65,7 +65,7 @@
   },
   "source": {
     "title": "Source : {{label}}",
-    "module": "Outil de support",
+    "module": "Support",
     "baseUrl": "URL de base",
     "credentials": "Jeton",
     "credentialsStored": "Stocké, chiffré",

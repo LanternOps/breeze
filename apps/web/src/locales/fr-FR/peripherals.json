@@ -37,7 +37,7 @@
       "occurredAt": "A eu lieu à",
       "product": "Produit",
       "serialNumber": "Numéro de série",
-      "device": "Dispositif",
+      "device": "Appareil",
       "policy": "Politique"
     },
     "allow": "Autoriser…",
@@ -49,14 +49,14 @@
       "several": "Plusieurs politiques peuvent le bloquer aujourd’hui sur {{device}} : une pour les périphériques de stockage, une pour les autres périphériques USB. Choisissez où l’autoriser.",
       "notThisOne": "« {{policy}} » ne le bloque pas aujourd’hui sur {{device}}.",
       "these": "Ces politiques le peuvent :",
-      "none": "Aucune politique ne l’y bloque aujourd’hui : il n’y a donc rien à autoriser. S’il est toujours bloqué, le dispositif n’a peut-être pas encore les politiques actuelles.",
+      "none": "Aucune politique ne l’y bloque aujourd’hui : il n’y a donc rien à autoriser. S’il est toujours bloqué, l’appareil n’a peut-être pas encore les politiques actuelles.",
       "allowIn": "Autoriser dans « {{policy}} »"
     },
     "eventFilterLabel": "Type d'événement"
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Impossible de récupérer des stratégies"
+      "fetch": "Impossible de récupérer des politiques"
     },
     "classes": {
       "storage": "Stockage",
@@ -101,39 +101,39 @@
     "allOrgs": "À l’échelle du partenaire",
     "classFilterLabel": "Classe d'appareil",
     "actionFilterLabel": "Type d'action",
-    "statusFilterLabel": "État"
+    "statusFilterLabel": "Statut"
   },
   "peripheralPolicyForm": {
     "errors": {
-      "save": "Impossible d’enregistrer la stratégie",
+      "save": "Impossible d’enregistrer la politique",
       "generic": "Une erreur s’est produite"
     },
     "editTitle": "Modifier la politique des périphériques",
     "createTitle": "Créer une politique périphérique",
-    "scope": "Portée",
+    "scope": "Périmètre",
     "allOrganizations": "Toutes les organisations",
     "partnerWide": "(politique à l’échelle des partenaires)",
     "thisOrganization": "Cette organisation uniquement",
     "appliesTo": "S'applique à",
     "targets": {
-      "organization": "Tous les dispositifs",
+      "organization": "Tous les appareils",
       "site": "Sites spécifiques ({{total}})",
-      "group": "Groupes de dispositifs spécifiques ({{total}})",
-      "device": "Dispositifs spécifiques ({{total}})",
-      "everyOrganization": "Tous les dispositifs de toutes les organisations"
+      "group": "Groupes d’appareils spécifiques ({{total}})",
+      "device": "Appareils spécifiques ({{total}})",
+      "everyOrganization": "Tous les appareils de toutes les organisations"
     },
     "targetTypes": {
-      "organization": "Tous les dispositifs de l’organisation",
+      "organization": "Tous les appareils de l’organisation",
       "site": "Sites spécifiques",
-      "group": "Groupes de dispositifs spécifiques",
+      "group": "Groupes d’appareils spécifiques",
       "device": "Appareils spécifiques"
     },
     "removeTarget": "Retirer {{name}}",
     "moreTargets": "Les {{shown}} premières cibles sur {{total}} sont affichées. Retirez-en une pour voir la suivante.",
-    "targetMissing": "Choisissez au moins une cible. Sans cible, la politique ne s’applique à aucun dispositif.",
-    "targetLinkHint": "Si une politique de configuration utilise cette politique, c’est elle qui décide quels dispositifs la reçoivent, et non les cibles choisies ici. Le type de cible décide toujours quelle politique l’emporte lorsque plusieurs atteignent un dispositif : les dispositifs, puis les groupes de dispositifs, les sites et tous les dispositifs. Ce formulaire ne peut pas savoir si une politique de configuration l’utilise.",
+    "targetMissing": "Choisissez au moins une cible. Sans cible, la politique ne s’applique à aucun appareil.",
+    "targetLinkHint": "Si une politique de configuration utilise cette politique, c’est elle qui décide quels appareils la reçoivent, et non les cibles choisies ici. Le type de cible décide toujours quelle politique l’emporte lorsque plusieurs atteignent un appareil : les appareils, puis les groupes d’appareils, les sites et tous les appareils. Ce formulaire ne peut pas savoir si une politique de configuration l’utilise.",
     "targetReadOnlyHint": "Les cibles d’une politique pour toutes les organisations ne peuvent pas être modifiées ici. L’enregistrement les conserve.",
-    "deviceClass": "Classe de dispositifs",
+    "deviceClass": "Classe d’appareils",
     "classes": {
       "storage": "Stockage",
       "all_usb": "Tout en USB",
@@ -156,14 +156,14 @@
     "fromEvent": {
       "filled": "L’exception {{number}} a été remplie à partir de l’événement. Rien ne change avant l’enregistrement.",
       "allows": {
-        "one": "Elle autorise ce périphérique sur tous les dispositifs qui reçoivent cette politique.",
-        "vendorProduct": "Sans numéro de série, elle autorise tous les « {{product}} » de « {{vendor}} », pas seulement celui-ci, sur tous les dispositifs qui reçoivent cette politique.",
-        "product": "Sans fournisseur ni numéro de série, elle autorise tous les « {{product}} », pas seulement celui-ci, sur tous les dispositifs qui reçoivent cette politique.",
-        "vendor": "Sans produit ni numéro de série, elle autorise tout ce qui vient de « {{vendor}} » sur tous les dispositifs qui reçoivent cette politique."
+        "one": "Elle autorise ce périphérique sur tous les appareils qui reçoivent cette politique.",
+        "vendorProduct": "Sans numéro de série, elle autorise tous les « {{product}} » de « {{vendor}} », pas seulement celui-ci, sur tous les appareils qui reçoivent cette politique.",
+        "product": "Sans fournisseur ni numéro de série, elle autorise tous les « {{product}} », pas seulement celui-ci, sur tous les appareils qui reçoivent cette politique.",
+        "vendor": "Sans produit ni numéro de série, elle autorise tout ce qui vient de « {{vendor}} » sur tous les appareils qui reçoivent cette politique."
       },
       "matches": "L’exception {{number}} autorise le périphérique de l’événement.",
       "noMatch": "Avec les champs actuels, aucune exception n’autorise le périphérique de l’événement.",
-      "already": "L’exception {{number}} l’autorise déjà, aucune n’a donc été ajoutée. S’il est toujours bloqué, le dispositif n’a peut-être pas encore la politique actuelle."
+      "already": "L’exception {{number}} l’autorise déjà, aucune n’a donc été ajoutée. S’il est toujours bloqué, l’appareil n’a peut-être pas encore la politique actuelle."
     },
     "vendor": "Fournisseur",
     "product": "Produit",

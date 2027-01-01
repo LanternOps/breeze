@@ -163,7 +163,7 @@
       "cooldownMinutes": "Temps de recharge (minutes)",
       "autoResolve": "Résoudre automatiquement lorsque la condition se rétablit",
       "deliveryMode": "Diffusion",
-      "channels": "Chaînes",
+      "channels": "Canaux",
       "escalationPolicy": "Politique d’escalade",
       "recurrenceThreshold": "Escalader après",
       "recurrenceWindowDays": "épisodes en (jours)",
@@ -341,12 +341,12 @@
     "withinDays": "Expire dans (jours)",
     "direction": "Direction",
     "errorType": "Direction de l’erreur",
-    "interfaceName": "Interface (optionnel)",
+    "interfaceName": "Interface (facultatif)",
     "check": "Vérification",
     "staleAfterDays": "Périmé après (jours)",
     "minThreatCount": "Nombre minimal de menaces",
     "softwareName": "Nom du logiciel",
-    "vendor": "Éditeur (optionnel)",
+    "vendor": "Éditeur (facultatif)",
     "presence": "Présence",
     "version": "Numéro de version",
     "backupCheck": "Vérification",
@@ -376,8 +376,8 @@
     "nameserver": "Serveur de noms",
     "degradedIsFailure": "Considérer « dégradé » comme un échec",
     "maxResponseMs": "Échec au-delà de (ms)",
-    "eventLogCollectionNoSource": "Les événements d’application de niveau Information et Avertissement sont collectés uniquement auprès de {{providers}}. Les événements d’autres sources correspondent à cette règle seulement au niveau Erreur ou Critique, sauf si une stratégie de configuration des journaux d’événements inclut la source (Stratégie de configuration → Journaux d’événements → Fournisseurs d’applications).",
-    "eventLogCollectionSourceNotCollected": "L’agent ne collecte pas les événements d’application de niveau Information ou Avertissement de « {{source}} », sauf si une stratégie de configuration des journaux d’événements l’inclut (Stratégie de configuration → Journaux d’événements → Fournisseurs d’applications). Sinon, cette règle correspond uniquement à ses événements Erreur ou Critique. Fournisseurs intégrés : {{providers}}."
+    "eventLogCollectionNoSource": "Les événements d’application de niveau Information et Avertissement sont collectés uniquement auprès de {{providers}}. Les événements d’autres sources correspondent à cette règle seulement au niveau Erreur ou Critique, sauf si une politique de configuration des journaux d’événements inclut la source (Politique de configuration → Journaux d’événements → Fournisseurs d’applications).",
+    "eventLogCollectionSourceNotCollected": "L’agent ne collecte pas les événements d’application de niveau Information ou Avertissement de « {{source}} », sauf si une politique de configuration des journaux d’événements l’inclut (Politique de configuration → Journaux d’événements → Fournisseurs d’applications). Sinon, cette règle correspond uniquement à ses événements Erreur ou Critique. Fournisseurs intégrés : {{providers}}."
   },
   "operators": {
     "gt": "supérieur à",
@@ -459,7 +459,7 @@
     "levels": {
       "organization": "cette organisation",
       "site": "un site",
-      "device_group": "un groupe de dispositifs"
+      "device_group": "un groupe d’appareils"
     },
     "selectPolicy": "Politique de configuration",
     "attachToPolicy": "Joindre à une politique de configuration…",
@@ -507,7 +507,7 @@
   },
   "policyTab": {
     "title": "Moniteurs",
-    "description": "Moniteurs joints à cette politique. Les lignes désactivées désactivent un moniteur pour la portée de cette politique ; les outremises en modifient les seuils.",
+    "description": "Moniteurs joints à cette politique. Les lignes désactivées désactivent un moniteur pour le périmètre de cette politique ; les outremises en modifient les seuils.",
     "attachExisting": "Joindre un moniteur existant",
     "createNew": "Créer un moniteur",
     "empty": "Aucun moniteur joint.",
@@ -515,7 +515,7 @@
       "monitor": "Moniteur",
       "kind": "Type",
       "enabled": "Activé",
-      "overrides": "Outremises",
+      "overrides": "Remplacements",
       "source": "Source"
     },
     "inherited": "Hérité du niveau supérieur",
@@ -576,7 +576,7 @@
       "active": "Activée"
     },
     "kinds": {
-      "policyViolation": "Violations de stratégie : {{subject}}",
+      "policyViolation": "Violations de politique : {{subject}}",
       "configCompliance": "Conformité de configuration : {{subject}}"
     },
     "toggle": "Activer ou désactiver {{name}}",
@@ -598,7 +598,7 @@
     "orgUnknown": "organisation inconnue",
     "columns": {
       "enabled": "Activé",
-      "overrides": "Outremises",
+      "overrides": "Remplacements",
       "source": "Politique source"
     },
     "empty": "Aucun appareil n’est encore couvert par ce moniteur.",
@@ -655,7 +655,7 @@
       "outcome": {
         "queued": "En file d’attente",
         "completed": "Terminé",
-        "failed": "Échoué",
+        "failed": "Échec",
         "skippedPaused": "Ignoré (réponses suspendues)",
         "skippedNoResponse": "Ignoré (aucune réponse configurée)"
       }
@@ -682,7 +682,7 @@
       "title": "Politiques avec règles héritées",
       "loading": "Chargement des politiques…",
       "empty": "Aucune politique ne porte de règles d'alerte intégrées, de surveillances ou d'automatisations déclenchées par alerte.",
-      "error": "Impossible de charger les stratégies comportant des règles héritées."
+      "error": "Impossible de charger les politiques comportant des règles héritées."
     },
     "title": "Conversion requise",
     "description": "Les règles d'alerte intégrées, les surveillances de services/processus et les automatisations déclenchées par alerte de cette politique n'ont pas encore été converties en moniteurs. La conversion retire la ligne source sur place ; rien n'est supprimé.",
@@ -749,15 +749,15 @@
       "deadline": "L'annulation est indisponible après la suppression du moteur source par le retrait des alertes héritées."
     },
     "errorCodes": {
-      "preview_stale": "La stratégie a changé depuis cet aperçu. Générez un nouvel aperçu avant de convertir.",
+      "preview_stale": "La politique a changé depuis cet aperçu. Générez un nouvel aperçu avant de convertir.",
       "conversion_contended": "Des modifications simultanées ont interrompu la conversion. Rien n'a été modifié. Réessayez.",
       "preview_failed": "L'aperçu n'a pas pu être généré. Réessayez plus tard.",
       "equivalence_delta": "Les moniteurs convertis ne se comporteraient pas comme les règles héritées sur tous les appareils. Vérifiez l'aperçu avant de convertir.",
       "CONVERSION_PREREQUISITE_MISSING": "Une mise à jour requise de la plateforme n'a pas encore été déployée ; la conversion est donc impossible.",
-      "blocked": "Cette conversion est bloquée. Convertissez d'abord la stratégie parente, puis réessayez.",
+      "blocked": "Cette conversion est bloquée. Convertissez d'abord la politique parente, puis réessayez.",
       "already_converted": "Ces règles ont déjà été converties. Actualisez pour voir l'état actuel.",
-      "partner_wide_denied": "Un accès partenaire complet est requis pour convertir les stratégies à l'échelle du partenaire.",
-      "policy_not_found": "La stratégie est introuvable. Elle a peut-être été supprimée.",
+      "partner_wide_denied": "Un accès partenaire complet est requis pour convertir les politiques à l'échelle du partenaire.",
+      "policy_not_found": "La politique est introuvable. Elle a peut-être été supprimée.",
       "source_not_found": "La règle héritée est introuvable. Elle a peut-être déjà été convertie ou supprimée.",
       "conversion_not_found": "Cette conversion est introuvable.",
       "conversion_revert_unavailable": "Cette conversion ne peut plus être annulée.",
@@ -853,7 +853,7 @@
           "correction_refused": "La correction de l’heure a été refusée",
           "clock_offset": "L’horloge de l’appareil est inexacte",
           "timezone_mismatch": "Le fuseau horaire diffère de celui attendu",
-          "policy_not_applied": "La stratégie horaire n’a pas été appliquée",
+          "policy_not_applied": "La politique horaire n’a pas été appliquée",
           "policy_conflict_gpo": "Une stratégie de groupe contrôle les paramètres horaires"
         }
       },
@@ -898,13 +898,13 @@
       "usage": "Utilisation"
     },
     "filters": {
-      "allSites": "Tous les emplacements",
+      "allSites": "Tous les sites",
       "clear": "Effacer les filtres",
-      "site": "Filtrer par emplacement"
+      "site": "Filtrer par site"
     },
     "columns": {
       "printer": "Imprimante",
-      "site": "Emplacement"
+      "site": "Site"
     },
     "state": {
       "notMonitored": "Non surveillée",
@@ -953,15 +953,15 @@
     },
     "truncated": "Affichage des {{count}} premières imprimantes ; les chiffres ci-dessus ne comptent que celles-ci.",
     "narrow": {
-      "orgOrSite": "Choisissez une organisation ou un emplacement pour tout voir.",
-      "site": "Choisissez un emplacement pour tout voir."
+      "orgOrSite": "Choisissez une organisation ou un site pour tout voir.",
+      "site": "Choisissez un site pour tout voir."
     },
     "error": "Impossible de charger les imprimantes",
     "errors": {
       "forbidden": "Vous n'avez pas accès aux imprimantes dans ce périmètre."
     },
     "export": {
-      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou l'emplacement pour exporter le reste.",
+      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou le site pour exporter le reste.",
       "noEstimates": "Cet export ne contient pas d’estimations d’épuisement : l’historique des consommables est trop long pour être lu."
     },
     "usage": {
@@ -1009,11 +1009,11 @@
       "empty": "Aucun relevé sur cette période",
       "truncated": "Affichage d’une partie de ce rapport.",
       "error": "Impossible de charger le rapport d’utilisation",
-      "tooLarge": "Ce rapport est trop volumineux. Choisissez une période plus courte (366 jours au plus) ou limitez-le à une organisation ou à un emplacement."
+      "tooLarge": "Ce rapport est trop volumineux. Choisissez une période plus courte (366 jours au plus) ou limitez-le à une organisation ou à un site."
     },
     "csv": {
       "organization": "Organisation",
-      "site": "Emplacement",
+      "site": "Site",
       "printer": "Imprimante",
       "model": "Modèle",
       "serial": "Numéro de série",

@@ -67,7 +67,7 @@
     "devicesGroups": "Groupes d'appareils",
     "devicesUnassigned": "Appareils non attribués",
     "devicesDetail": "Détails de l'appareil",
-    "devices": "Dispositifs et actifs",
+    "devices": "Appareils et actifs",
     "devicesNetworkDetail": "Détails de l'actif réseau",
     "devicesPosture": "Posture du parc",
     "discovery": "Découverte du réseau",
@@ -168,12 +168,12 @@
     "ticketsNew": "Créer un ticket",
     "timesheet": "Feuille de temps",
     "vulnerabilities": "Vulnérabilités",
-    "aiAgentsFleetDesign": "Conception de flotte",
+    "aiAgentsFleetDesign": "Conception du parc",
     "agreementTemplates": "Modèles de convention",
     "agreementTemplateDetail": "Modèle de convention",
     "agreementTemplateNew": "Nouveau modèle de convention",
     "signedAgreements": "Conventions signées",
-    "settingsTicketing": "Paramètres de tickets",
+    "settingsTicketing": "Paramètres des tickets",
     "securityScans": "Analyses IOC",
     "devicesTime": "Synchronisation de l’heure",
     "adminAiModels": "Modèles d'IA",
@@ -289,7 +289,7 @@
       },
       "sites": {
         "title": "Sites",
-        "description": "Configurez les emplacements, les fuseaux horaires et les paramètres propres à chaque site."
+        "description": "Configurez les sites, les fuseaux horaires et les paramètres propres à chaque site."
       },
       "deliverableTemplates": {
         "title": "Modèles de livrables",

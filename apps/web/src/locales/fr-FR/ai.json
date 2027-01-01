@@ -5,7 +5,7 @@
     "offlineFor": "hors ligne {{duration}}",
     "sessionStates": {
       "active": "Actif",
-      "idle": "Ralenti",
+      "idle": "Inactif",
       "locked": "verrouillé",
       "away": "Partir",
       "disconnected": "déconnecté",
@@ -165,7 +165,7 @@
     "loadEarlier": "Charger les précédents"
   },
   "aiChatSidebar": {
-    "history": "Histoire",
+    "history": "Historique",
     "title": "Breeze AI",
     "conversationHistory": "Historique des conversations",
     "newConversation": "Nouvelle conversation",
@@ -228,9 +228,9 @@
   },
   "aiPlanReviewCard": {
     "title": "Plan d’action",
-    "stepCount": "{{count}} marches",
+    "stepCount": "Étapes : {{count}}",
     "stepCount_one": "{{count}} pas",
-    "stepCount_other": "{{count}} marches",
+    "stepCount_other": "Étapes : {{count}}",
     "approveAll": "Approuver tout",
     "reject": "Refuser",
     "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver ce plan. Il est toujours en attente : approuvez-le sur la page Approbations d'actions."
@@ -272,8 +272,8 @@
       "loadConsent": "Impossible de charger l’URL de consentement. Fermer et réessayer."
     },
     "messages": {
-      "mappingRemoved": "Cartographie des locataires supprimée pour {{orgName}}",
-      "mappingSaved": "Cartographie des locataires enregistrée",
+      "mappingRemoved": "Cartographie des tenants supprimée pour {{orgName}}",
+      "mappingSaved": "Cartographie des tenants enregistrée",
       "consentCopied": "Consentement URL copié",
       "aiEnabled": "AI for Office activé pour {{orgName}}"
     },
@@ -282,7 +282,7 @@
       "description": "Définissez <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (l’inscription de l’application complémentaire Entra) dans l’API, puis rechargez."
     },
     "title": "Organisations clientes",
-    "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le tenant Entra, accordez le consentement administrateur, activez la stratégie et déployez le complément.",
+    "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le tenant Entra, accordez le consentement administrateur, activez la politique et déployez le complément.",
     "object": "organisations",
     "search": "Rechercher par organisation ou ID du tenant Entra",
     "columns": {
@@ -303,7 +303,7 @@
     },
     "wizard": {
       "steps": {
-        "tenant": "Locataire",
+        "tenant": "Tenant",
         "consent": "Consentement",
         "enable": "Activer",
         "deploy": "Déployer"
@@ -314,7 +314,7 @@
       "entraTenantId": "ID du tenant Entra",
       "guidError": "Ce champ doit contenir un GUID (Centre d’administration Microsoft Entra → Vue d’ensemble → ID du tenant).",
       "saveContinue": "Enregistrer et continuer",
-      "consentDescription": "Un administrateur Microsoft 365 du locataire client doit accorder son consentement administrateur à l’application Breeze AI for Office. Envoyez-leur ce lien (ou ouvrez-le vous-même si vous détenez l’option Administrateur Global dans le locataire client) :",
+      "consentDescription": "Un administrateur Microsoft 365 du tenant client doit accorder son consentement administrateur à l’application Breeze AI for Office. Envoyez-leur ce lien (ou ouvrez-le vous-même si vous détenez l’option Administrateur Global dans le tenant client) :",
       "loadingConsent": "Chargement du consentement URL...",
       "copyUrl": "Copier l’URL",
       "openNewTab": "Ouvrir dans un nouvel onglet",
@@ -339,7 +339,7 @@
     "errors": {
       "ruleNameRequired": "Chaque règle DLP personnalisée a besoin d’un nom",
       "invalidPattern": "La règle DLP « {{ruleName}} » a un motif invalide — corrigez-le avant d’enregistrer",
-      "save": "Impossible d’enregistrer la stratégie",
+      "save": "Impossible d’enregistrer la politique",
       "load": "Impossible de charger la politique de l’organisation.",
       "loadUsers": "Impossible de charger les utilisateurs de cette organisation.",
       "limitRange": "Saisissez un nombre entier compris entre {{min}} et {{max}}.",
@@ -347,7 +347,7 @@
       "amountOrBlank": "Saisissez un montant compris entre {{min}} et {{max}} avec deux décimales au plus, ou laissez le champ vide pour ne fixer aucune limite."
     },
     "messages": {
-      "saved": "Stratégie enregistrée"
+      "saved": "Politique enregistrée"
     },
     "organizations": "Organisations",
     "title": "Politique de l’organisation",
@@ -384,7 +384,7 @@
     "messagesPerMinute": "Messages/min par utilisateur",
     "messagesPerHour": "Messages/heure par organisation",
     "retentionDays": "Conservation des transcriptions de l’IA client (jours)",
-    "keepForever": "Garde pour toujours",
+    "keepForever": "Conserver indéfiniment",
     "retentionScope": "S’applique aux conversations de l’IA client (AI for Office). Vide = conservation illimitée. Les conversations de l’IA des techniciens ont leur propre durée.",
     "retentionTechnicianLink": "Paramètres de conservation de l’IA des techniciens",
     "brandingDescription": "Illustré dans le pied de page : « Gouverné par votre fournisseur informatique » — le crochet en marque blanche (spec §11).",
@@ -396,7 +396,7 @@
       "creditCard": "Numéros de carte de crédit (validés par Luhn)",
       "ssn": "Numéro de sécurité sociale / cartes d’identité nationales",
       "iban": "Numéros de compte IBAN",
-      "apiKey": "API clés & jetons",
+      "apiKey": "clés API & jetons",
       "email": "Adresses e-mail",
       "phone": "Numéros de téléphone"
     },
@@ -417,11 +417,11 @@
     "matchCount_other": "{{count}} correspondance dans l’échantillon",
     "patternCompiles": "Le motif est valide — ajoutez un échantillon de test ci-dessus pour afficher les correspondances",
     "patternError": "Erreur de motif : {{error}}",
-    "savePolicy": "Enregistrer la stratégie",
-    "titleFor": "Stratégie pour {{organization}}",
-    "unsavedConfirm": "Cette stratégie contient des modifications non enregistrées. Quitter et les abandonner ?",
-    "discardTitle": "Abandonner les modifications de cette stratégie ?",
-    "discardMessage": "Vos modifications n’ont pas été enregistrées. Quitter la stratégie les abandonne.",
+    "savePolicy": "Enregistrer la politique",
+    "titleFor": "Politique pour {{organization}}",
+    "unsavedConfirm": "Cette politique contient des modifications non enregistrées. Quitter et les abandonner ?",
+    "discardTitle": "Abandonner les modifications de cette politique ?",
+    "discardMessage": "Vos modifications n’ont pas été enregistrées. Quitter la politique les abandonne.",
     "discardConfirm": "Abandonner les modifications"
   },
   "sessionsTab": {
@@ -430,7 +430,7 @@
       "approved": "Approuvé",
       "rejected": "Refusé",
       "stopped": "arrêté",
-      "completed": "Achevé",
+      "completed": "Terminé",
       "failed": "Échec"
     },
     "errors": {
@@ -454,7 +454,7 @@
     "columns": {
       "started": "Démarré",
       "title": "Titre",
-      "turns": "Virages",
+      "turns": "Tours",
       "cost": "Coût",
       "flagged": "Signalée"
     },
@@ -478,7 +478,7 @@
     "flagDialog": {
       "title": "Signaler la session",
       "description": "Le signalement marque la session pour le suivi et est enregistré dans le journal d’audit.",
-      "reason": "Raison (optionnelle)",
+      "reason": "Raison (facultative)",
       "flagging": "Signalement…"
     },
     "unflagDialog": {
@@ -508,7 +508,7 @@
     "search": "Rechercher par nom, description, catégorie ou organisation",
     "none": "Aucun modèle pour le moment",
     "columns": {
-      "scope": "Portée",
+      "scope": "Périmètre",
       "apps": "Applications",
       "category": "Catégorie",
       "updated": "Mise à jour"
@@ -550,9 +550,9 @@
       "tokens": "Jetons (entrée/sortie)",
       "cost": "Coût"
     },
-    "rowCount": "{{count}} rangées",
+    "rowCount": "Lignes : {{count}}",
     "rowCount_one": "{{count}} rangée",
-    "rowCount_other": "{{count}} rangées",
+    "rowCount_other": "Lignes : {{count}}",
     "empty": "Aucune utilisation enregistrée dans cette plage",
     "total": "Total"
   },
@@ -599,7 +599,7 @@
   },
   "createTicketFromChatModal": {
     "title": "Créer un ticket à partir de la conversation",
-    "subject": "Sujet",
+    "subject": "Objet",
     "problem": "Problème",
     "open": "Ouvrir",
     "resolved": "Résolu",
@@ -679,7 +679,7 @@
     "openRun": "Ouvrir l’exécution complète",
     "resultOnRunPage": "Ceci s’est terminé après que la conversation a avancé : le résultat complet reste disponible sur la page de l’exécution.",
     "status": {
-      "queued": "en attente",
+      "queued": "en file d’attente",
       "running": "en cours",
       "completed": "terminé",
       "failed": "échec",
@@ -999,7 +999,7 @@
       "openChats": "Toutes les conversations",
       "memory": "Mémoire",
       "startTitle": "Mettez Wisp au travail",
-      "startBody": "Wisp garde un œil sur votre parc, vos billets et votre facturation, dans le cadre d’une autorisation que vous contrôlez, et vous apporte ce qui demande une décision.",
+      "startBody": "Wisp garde un œil sur votre parc, vos tickets et votre facturation, dans le cadre d’une autorisation que vous contrôlez, et vous apporte ce qui demande une décision.",
       "startAction": "Démarrer Wisp",
       "disabledTitle": "Wisp est désactivé",
       "disabledBody": "Un administrateur partenaire a désactivé Wisp sous Paramètres → Agents IA. Vos conversations fonctionnent toujours.",
@@ -1012,7 +1012,7 @@
     },
     "links": {
       "title": "Éléments liés",
-      "empty": "Rien n’est encore lié. Liez un billet, un appareil ou une facture pour que Wisp la garde en tête.",
+      "empty": "Rien n’est encore lié. Liez un ticket, un appareil ou une facture pour que Wisp la garde en tête.",
       "add": "Lier un élément",
       "remove": "Retirer {{label}}",
       "removed": "Lien retiré",
@@ -1034,13 +1034,13 @@
       "searchPlaceholder": "Rechercher par nom ou numéro",
       "kindsLabel": "Type d’élément",
       "kinds": {
-        "ticket": "Billets",
+        "ticket": "Tickets",
         "quote": "Devis",
         "invoice": "Factures",
         "contract": "Contrats",
         "device": "Appareils",
         "organization": "Organisations",
-        "site": "Emplacements",
+        "site": "Sites",
         "alert": "Alertes",
         "run": "Exécutions d’agents",
         "task": "Tâches IA",
@@ -1221,7 +1221,7 @@
       "info": "Information"
     },
     "subject": {
-      "ticket": "Billet",
+      "ticket": "Ticket",
       "device": "Appareil",
       "alert": "Alerte",
       "org": "Client",
@@ -1232,7 +1232,7 @@
       "quote": "Devis",
       "invoice": "Facture",
       "contract": "Contrat",
-      "site": "Emplacement",
+      "site": "Site",
       "readiness": "Préparation"
     },
     "reviewApproval": "Examiner l’approbation",
@@ -1244,10 +1244,10 @@
     },
     "openLink": "Ouvrir",
     "openSubject": {
-      "ticket": "Ouvrir le billet",
+      "ticket": "Ouvrir le ticket",
       "device": "Ouvrir l’appareil",
       "alert": "Ouvrir l’alerte",
-      "site": "Ouvrir l’emplacement",
+      "site": "Ouvrir le site",
       "quote": "Ouvrir le devis",
       "invoice": "Ouvrir la facture",
       "contract": "Ouvrir le contrat"

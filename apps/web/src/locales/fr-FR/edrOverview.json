@@ -1,7 +1,7 @@
 {
   "title": "État des fournisseurs",
   "endpoints": "Terminaux",
-  "unhealthy": "En mauvais état",
+  "unhealthy": "Défaillant",
   "unmapped": "Clients sans association",
   "stale": "Clients dont la synchronisation est ancienne",
   "failed": "Clients dont la synchronisation a échoué",

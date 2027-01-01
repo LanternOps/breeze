@@ -922,7 +922,7 @@
       "contract": "Classer avec un contrat (facultatif)",
       "contractsError": "Impossible de charger les contrats de cette organisation. Vous pouvez tout de même envoyer la convention et la lier à un contrat plus tard.",
       "recipients": "Destinataires",
-      "recipientsHelp": "Adresses courriel, séparées par des virgules ou des sauts de ligne. Préremplies avec le contact de facturation de l’organisation.",
+      "recipientsHelp": "Adresses e-mail, séparées par des virgules ou des sauts de ligne. Préremplies avec le contact de facturation de l’organisation.",
       "recipientsRequired": "Ajoutez au moins une adresse de destinataire.",
       "recipientsInvalid": "Ces valeurs ne sont pas des adresses valides : {{emails}}",
       "recipientsTooMany": "50 destinataires au maximum.",
@@ -965,9 +965,9 @@
       "sent_one": "Convention envoyée à {{count}} destinataire",
       "sent_other": "Convention envoyée à {{count}} destinataires",
       "notEmailed": {
-        "no_email_service": "Envoyée, mais le courriel n’est pas configuré. Copiez le lien de signature depuis « En attente de signature » et partagez-le.",
+        "no_email_service": "Envoyée, mais l’e-mail n’est pas configuré. Copiez le lien de signature depuis « En attente de signature » et partagez-le.",
         "no_recipients": "Envoyée, mais il n’y avait aucun destinataire à joindre. Copiez le lien de signature depuis « En attente de signature » et partagez-le.",
-        "send_failed": "Envoyée, mais le courriel n’a pas pu être livré. Copiez le lien de signature depuis « En attente de signature » et partagez-le."
+        "send_failed": "Envoyée, mais l’e-mail n’a pas pu être livré. Copiez le lien de signature depuis « En attente de signature » et partagez-le."
       }
     }
   },
@@ -1068,7 +1068,7 @@
       "addSection": {
         "captionPlaceholder": "Légende (facultatif)",
         "headingPlaceholder": "Texte du titre",
-        "imageHelp": "PNG ou JPEG, jusqu'à 5 MB.",
+        "imageHelp": "PNG ou JPEG, jusqu'à 5 Mo.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Ajouter une section",
         "richTextPlaceholder": "Texte de proposition…",
@@ -1405,7 +1405,7 @@
         "preparedForPlaceholder": "Remplacer le nom du client",
         "showPreparedBy": "Afficher « préparé par » (votre entreprise)",
         "imageLabel": "Image de couverture",
-        "imageHelp": "PNG ou JPEG, jusqu'à 5 MB.",
+        "imageHelp": "PNG ou JPEG, jusqu'à 5 Mo.",
         "removeImage": "Supprimer l'image"
       },
       "ghost": {
@@ -2699,7 +2699,7 @@
       "expiryDaysHelp": "Le lien de signature d’une nouvelle demande de convention expire ce nombre de jours après sa création, sauf si l’expéditeur choisit une autre date.",
       "expiryDaysInvalid": "Saisissez un nombre entier de jours entre {{min}} et {{max}}.",
       "remindersEnabled": "Envoyer des rappels automatiques",
-      "remindersHelp": "Renvoie par courriel le même lien de signature aux destinataires jusqu’à ce que la convention soit signée, refusée, annulée ou expirée.",
+      "remindersHelp": "Renvoie par e-mail le même lien de signature aux destinataires jusqu’à ce que la convention soit signée, refusée, annulée ou expirée.",
       "intervalDays": "Rappeler tous les (jours)",
       "intervalDaysInvalid": "Saisissez un nombre entier de jours entre {{min}} et {{max}}.",
       "maxReminders": "Arrêter après (rappels)",
@@ -2932,7 +2932,7 @@
     "chargeConfirmTitle": "Confirmer le paiement automatique",
     "chargeConfirmMessage": "Prélever jusqu’à {{amount}}, frais de traitement compris, pour la facture {{invoice}} avec {{method}} ?",
     "noticeQueued": "Avis de paiement automatique en attente d’envoi",
-    "requestDeliveryFailed": "Le courriel de demande n’a pas pu être envoyé. Renvoyez la demande.",
+    "requestDeliveryFailed": "L’e-mail de demande n’a pas pu être envoyé. Renvoyez la demande.",
     "skipNoContact": "Aucune adresse de facturation disponible. Ajoutez une adresse ou indiquez un destinataire.",
     "skipStripeNotReady": "Stripe n’est pas prêt pour les paiements automatiques. Vérifiez la connexion et les autorisations.",
     "skipAlreadyActive": "Les paiements automatiques sont déjà actifs ou suspendus.",
@@ -2991,7 +2991,7 @@
     "dismiss": "Masquer",
     "select": "Sélectionner",
     "client": "Organisation",
-    "statusLabel": "État",
+    "statusLabel": "Statut",
     "method": "Moyen de paiement",
     "selectClient": "Sélectionner {{name}}",
     "empty": "Aucune organisation trouvée.",
@@ -3012,7 +3012,7 @@
     "failed": "Impossible de mettre à jour le paiement automatique. Veuillez réessayer.",
     "states": {
       "awaiting_notice": "En attente de l’avis",
-      "scheduled": "Programmé",
+      "scheduled": "Planifié",
       "collecting": "Prélèvement en cours",
       "retry_scheduled": "Nouvelle tentative programmée",
       "action_required": "Confirmation requise",

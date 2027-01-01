@@ -24,7 +24,7 @@
     "created": "Création de {{number}} réussie",
     "reasons": {
       "requests_off": "Les demandes sont désactivées pour cette organisation.",
-      "messaging_off": "La messagerie est désactivée dans la stratégie de configuration de cet appareil.",
+      "messaging_off": "La messagerie est désactivée dans la politique de configuration de cet appareil.",
       "agent_unsupported": "L’agent de cet appareil est trop ancien pour gérer les demandes.",
       "no_recipient": "Personne n’a utilisé Breeze Assist sur cet appareil au cours des 30 derniers jours.",
       "no_permission": "Vous n’avez pas l’autorisation de démarrer un chat.",
@@ -41,13 +41,13 @@
     "yes": "Oui",
     "no": "Non",
     "site": "Site client",
-    "policy": "Stratégie",
+    "policy": "Politique",
     "states": {
       "not_reported": "Aucune donnée horaire pour le moment — mise à jour de l’agent requise pour la synchronisation de l’heure",
       "unsupported_os": "Pas encore pris en charge sur ce système d’exploitation"
     },
     "health": {
-      "healthy": "Bon état",
+      "healthy": "Sain",
       "warning": "Avertissement",
       "critical": "Critique",
       "unknown": "Inconnu"
@@ -61,7 +61,7 @@
     "collected": "Collecté : {{at}}",
     "stale": "Obsolète — le dernier rapport horaire a été reçu il y a plus de 90 minutes.",
     "expected": "Attendu : {{windows}} ({{iana}}), selon {{source}} : {{name}}",
-    "expectedPolicy": "Attendu : {{windows}} ({{iana}}), selon la stratégie {{name}} — remplace le fuseau horaire du site",
+    "expectedPolicy": "Attendu : {{windows}} ({{iana}}), selon la politique {{name}} — remplace le fuseau horaire du site",
     "managedBadge": "Géré par une stratégie de groupe",
     "unset": {
       "site_utc_default": "Aucun fuseau horaire attendu (le site utilise UTC par défaut)",
@@ -189,8 +189,8 @@
         "hint": "Le fuseau horaire est {actual}, mais {expected} est attendu (selon {site or policy})."
       },
       "policy_not_applied": {
-        "label": "La stratégie horaire n’a pas été appliquée",
-        "hint": "Impossible d’appliquer la stratégie horaire : {error}."
+        "label": "La politique horaire n’a pas été appliquée",
+        "hint": "Impossible d’appliquer la politique horaire : {error}."
       },
       "policy_conflict_gpo": {
         "label": "Une stratégie de groupe contrôle les paramètres horaires",
@@ -199,7 +199,7 @@
     },
     "management": {
       "title": "Synchronisation de l’heure",
-      "description": "Stratégie d’heure Windows tenant compte du domaine et paramètres de fuseau horaire",
+      "description": "Politique d’heure Windows tenant compte du domaine et paramètres de fuseau horaire",
       "domainRule": "Les groupes de travail, les appareils utilisant uniquement Entra et le PDC du domaine racine de la forêt utilisent les serveurs NTP configurés. Les membres du domaine, les contrôleurs de domaine et les autres émulateurs PDC utilisent la hiérarchie du domaine. Les rôles inconnus sont ignorés.",
       "gpoWins": "La stratégie de groupe est prioritaire. Breeze ne modifie pas les paramètres W32Time gérés par la stratégie de groupe.",
       "enforceNtp": "Imposer la synchronisation de l’heure",
@@ -214,13 +214,13 @@
       "invalidServers": "Utilisez au maximum 5 hôtes NTP valides, sans options ni ports. L’application nécessite au moins un hôte.",
       "invalidInterval": "Saisissez un nombre entier compris entre 15 et 1440.",
       "invalidZone": "Choisissez un fuseau horaire disposant d’une correspondance Windows.",
-      "policySource": "De la stratégie {{name}} — remplace le fuseau horaire du site",
-      "unnamedPolicy": "Stratégie sans nom"
+      "policySource": "De la politique {{name}} — remplace le fuseau horaire du site",
+      "unnamedPolicy": "Politique sans nom"
     },
     "actions": {
       "resync": "Resynchroniser",
       "setTimezone": "Définir le fuseau horaire attendu",
-      "applyPolicy": "Appliquer la stratégie d’heure maintenant",
+      "applyPolicy": "Appliquer la politique d’heure maintenant",
       "bulkResync": "Resynchroniser les appareils sélectionnés",
       "bulkSetTimezone": "Définir le fuseau horaire attendu de chaque appareil sélectionné",
       "confirmTimezoneTitle_one": "Définir le fuseau horaire de {{count}} appareil ?",
@@ -241,7 +241,7 @@
       "checking": "Vérification du fuseau horaire attendu actuel"
     },
     "enforcement": {
-      "title": "Dernier résultat de la stratégie d’heure",
+      "title": "Dernier résultat de la politique d’heure",
       "none": "Aucun résultat d’application signalé pour le moment",
       "ntp": "Synchronisation de l’heure",
       "timezone": "Fuseau horaire",
@@ -255,7 +255,7 @@
       "already_compliant": "Déjà conforme",
       "role_unknown": "Ignorée, car le rôle du domaine est inconnu",
       "conflict_gpo": "Ignorée, car la stratégie de groupe est prioritaire",
-      "readback_mismatch": "La lecture de vérification ne correspondait pas à la stratégie demandée",
+      "readback_mismatch": "La lecture de vérification ne correspondait pas à la politique demandée",
       "exec_failed": "La commande Windows a échoué",
       "invalid_settings": "Les paramètres étaient invalides",
       "auto_timezone_on": "Le fuseau horaire automatique de Windows est activé",
@@ -287,7 +287,7 @@
     "type_scheduled_task": "Tâche planifiée",
     "type_user_account": "Compte utilisateur",
     "type_hardware": "Matériel",
-    "type_os_version": "Version du SE",
+    "type_os_version": "Version du OS",
     "action_added": "Ajouté",
     "action_removed": "Supprimé",
     "action_modified": "Modifié",
@@ -295,7 +295,7 @@
     "colWhen": "Quand",
     "colType": "Catégorie",
     "colAction": "Opération",
-    "colSubject": "Sujet",
+    "colSubject": "Objet",
     "colChange": "Modification"
   },
   "addDeviceModal": {
@@ -323,7 +323,7 @@
     "createASite": "créer un site",
     "first": "Premièrement.",
     "site": "Site",
-    "platform": "Quai",
+    "platform": "Plateforme",
     "windowsMsi": "Windows (.msi)",
     "macosZip": "macOS (.zip)",
     "forLinuxUseTheCliCommands": "Pour Linux, utilisez l’onglet Commandes CLI.",
@@ -331,7 +331,7 @@
     "howManyDevicesWillUseThis": "Combien d’appareils utiliseront cet installateur ?",
     "linkExpiresIn": "Le lien expire dans",
     "n1Hour": "1 heure",
-    "n24Hours": "24 heures sur 24",
+    "n24Hours": "24 heures",
     "n7Days": "7 jours",
     "n30Days": "30 jours",
     "n90Days": "90 jours",
@@ -353,7 +353,7 @@
     "retry": "Réessayer",
     "multiFactorAuthenticationIsRequiredTo2": "L’authentification multifactorielle est nécessaire pour générer des installateurs.",
     "installerDownloadedRunItOn": "Programme d’installation téléchargé. Exécutez-le sur",
-    "theTargetDevice": "Le dispositif cible",
+    "theTargetDevice": "L’appareil cible",
     "toEnroll": "pour s’inscrire.",
     "installTheBreezeAgentOnYour": "Installez l’agent Breeze sur votre appareil via la ligne de commande. Utilisez le jeton d’installation et les commandes ci-dessous.",
     "step1CopyYourInstallationToken": "Étape 1 — Copiez votre jeton d’installation",
@@ -397,15 +397,15 @@
     "failedToLoadSites": "Impossible de charger les sites",
     "failedToChangeSite": "Impossible de déplacer l’appareil vers le site",
     "changeSite": "Déplacer vers un site",
-    "move": "Bouge",
+    "move": "Déplacer",
     "toADifferentSiteWithin": "vers un autre site à l’intérieur",
     "currentSite": "Site actuel",
     "newSite": "Nouveau site",
-    "loadingSites": "Sites de chargement...",
+    "loadingSites": "Chargement des sites...",
     "thisOrganizationOnlyHasOneSite": "Cette organisation ne possède qu’un seul site. Ajoutez d’autres sites dans l’onglet Sites de l’organisation (Organisations → ouvrir l’organisation → Sites) pour permettre les déplacements.",
     "current": "(actuel)",
     "cancel": "Annuler",
-    "moving": "En mouvement...",
+    "moving": "Déplacement...",
     "toADifferentSite": "vers un autre site.",
     "deviceMovedByOther": "Cet appareil a été déplacé par quelqu'un d'autre : rechargez pour voir son site actuel",
     "policyNote": "Le déplacement modifie les politiques de configuration, les fenêtres de maintenance, le routage des alertes et les rapports du site qui s'appliquent à {{device}}. Breeze ne le remettra pas en place automatiquement.",
@@ -588,7 +588,7 @@
     "automated": "Automatisé",
     "loading": "Chargement...",
     "tryAgain": "Réessayer",
-    "loadMore": "Chargez plus",
+    "loadMore": "Charger plus",
     "couldnTLoadMore": "Je ne pouvais pas charger plus.",
     "viewAllActivity2": "Voir toute l’activité",
     "text": "→",
@@ -600,7 +600,7 @@
       "alert": "Alerte",
       "monitor": "Surveillance",
       "fleet_finding": "Constat du parc",
-      "policy": "Stratégie",
+      "policy": "Politique",
       "automation": "Automatisation",
       "ticket": "Demande d’assistance",
       "anomaly": "Anomalie",
@@ -657,7 +657,7 @@
     "refreshAnomalies": "Anomalies de rafraîchissement",
     "anomalyPromotedToAlert": "Anomalie promue en alerte",
     "on": "activé",
-    "openAlert": "Alerte ouverte",
+    "openAlert": "Ouvrir l’alerte",
     "linkedAnomalyNotFound": "Anomalie liée non trouvée",
     "noOpenAnomalies": "Aucune anomalie ouverte",
     "noRecentlyClosedAnomalies": "Aucune anomalie n’a été fermée au cours des 7 derniers jours",
@@ -759,7 +759,7 @@
     "name": "Nom",
     "type": "Type",
     "status": "Statut",
-    "cpuTime": "CPU Temps",
+    "cpuTime": "Temps CPU",
     "diskIO": "E/S disque",
     "impact": "Impact",
     "enabled": "Activé",
@@ -794,11 +794,11 @@
       "network": "Réseau",
       "manual": "Manuel"
     },
-    "filterByDeviceClass": "Filtrer par classe de dispositif"
+    "filterByDeviceClass": "Filtrer par classe d’appareil"
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "Impossible de charger les détails de l’appareil",
-    "deviceComparison": "Comparaison des dispositifs",
+    "deviceComparison": "Comparaison des appareils",
     "exportPdf": "Exporter au format PDF",
     "pdfWindowBlocked": "Le navigateur a bloqué la fenêtre contenant le PDF. Autorisez les fenêtres contextuelles pour ce site, puis exportez à nouveau.",
     "exportCsv": "Exporter au format CSV",
@@ -808,7 +808,7 @@
     "selectDevices24": "Sélectionner des appareils (2 à 4)",
     "chooseTheDevicesYouWantTo": "Choisissez les appareils que vous souhaitez comparer. Les URL partageables se mettent à jour automatiquement.",
     "limitReached": "Limite atteinte",
-    "selectedDevices": "Dispositifs sélectionnés",
+    "selectedDevices": "Appareils sélectionnés",
     "clearAll": "Tout effacer",
     "selectAtLeastTwoDevicesTo": "Sélectionnez au moins deux appareils pour commencer à comparer.",
     "selectAtLeastTwoDevicesTo2": "Sélectionnez au moins deux appareils pour débloquer des vues comparatives.",
@@ -838,13 +838,13 @@
     "sharePrompt": "Copiez ce lien pour partager la comparaison :",
     "removeDevice": "Retirer {{hostname}}",
     "readyToCompare": "Prêt à comparer les appareils {{count}}.",
-    "readyToCompare_one": "Prêt à comparer l’appareil {{count}}.",
+    "readyToCompare_one": "Prêt à comparer {{count}} appareil.",
     "readyToCompare_other": "Prêt à comparer les appareils {{count}}.",
-    "deviceCount": "{{count}} dispositifs",
-    "deviceCount_one": "dispositif {{count}}",
-    "deviceCount_other": "{{count}} dispositifs",
+    "deviceCount": "{{count}} appareils",
+    "deviceCount_one": "{{count}} appareil",
+    "deviceCount_other": "{{count}} appareils",
     "values": {
-      "device": "Dispositif"
+      "device": "Appareil"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -878,7 +878,7 @@
       "generated": "Généré"
     },
     "timeRangeSelectLabel": "Plage de temps",
-    "compareHardwareSoftwarePatchesAndPerformance": "Comparez le matériel, les logiciels, les correctifs et les performances de toute votre flotte.",
+    "compareHardwareSoftwarePatchesAndPerformance": "Comparez le matériel, les logiciels, les correctifs et les performances de tout votre parc.",
     "notReported": "Non communiqué",
     "loadingSoftware": "Chargement des logiciels...",
     "loadingPatches": "Chargement des correctifs...",
@@ -904,12 +904,12 @@
     "policy": "Politique",
     "policyNotNamed": "La politique de cette vérification n’a pas pu être indiquée ici.",
     "status": "Statut",
-    "remediation": "Assainissement",
+    "remediation": "Correction",
     "lastChecked": "Dernière vérification",
     "noComplianceResultsReportedAssignA": "Aucun résultat de conformité n’a été rapporté. Attribuez une Politique de Configuration avec des règles de conformité à cet appareil, ou attendez la prochaine évaluation.",
     "text": "—",
     "s": "s",
-    "assignPolicy": "Attribuer une stratégie de configuration",
+    "assignPolicy": "Attribuer une politique de configuration",
     "notCollectedProbeLimit": "Non collecté (limite de sondes)",
     "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place."
   },
@@ -922,7 +922,7 @@
     "permanentDeleteCancelled": "Suppression permanente annulée",
     "failedToQueueScript": "Impossible de mettre en file d’attente le script",
     "backToDevices": "Retour aux appareils",
-    "devices": "Dispositifs",
+    "devices": "Appareils",
     "devicesCrumbOtherOrg": "Ouvre l’onglet Appareils de {{deviceOrg}} ; votre organisation de travail reste {{workingOrg}}",
     "devicesCrumbOtherOrgUnnamed": "Ouvre l’onglet Appareils de {{deviceOrg}} ; votre organisation de travail ne change pas",
     "switchOrgFailed": "Impossible de changer d’organisation. Réessayez.",
@@ -964,7 +964,7 @@
     "cvesDetectedOnThisDevice": "Les CVE détectés sur cet appareil",
     "peripherals": "Périphériques",
     "usbBluetoothAndConnectedDevices": "USB, Bluetooth et appareils connectés",
-    "scripts": "Scénarios",
+    "scripts": "Scripts",
     "scriptExecutionHistory": "Historique d’exécution des scripts",
     "management": "Gestion",
     "agentSettingsAndDeviceManagement": "Paramètres de l’agent et gestion des appareils",
@@ -972,7 +972,7 @@
     "resolvedConfigurationFromAllAssignedPolicies": "Configuration résolue à partir de toutes les politiques assignées",
     "security": "Sécurité",
     "playbooks": "Procédures",
-    "automatedRemediationPlaybookRuns": "Exécutions automatisées du playbook de remédiation",
+    "automatedRemediationPlaybookRuns": "Exécutions automatisées du playbook de correction",
     "activities": "Activités",
     "auditLogForThisDevice": "Journal d’audit pour cet appareil",
     "connections": "Connexions",
@@ -998,7 +998,7 @@
     "restartInProgressAt": "Redémarrage démarré à {{time}}",
     "restartDeadline": "Doit redémarrer avant {{time}}",
     "restartPostponed": "Reporté {{used}} fois sur {{max}}",
-    "restartPostponedTooltip": "Nombre de fois où la personne utilisant cet appareil a reporté le redémarrage, sur le nombre autorisé par la stratégie.",
+    "restartPostponedTooltip": "Nombre de fois où la personne utilisant cet appareil a reporté le redémarrage, sur le nombre autorisé par la politique.",
     "restartCannotBePostponed": "Ne peut pas être reporté",
     "restartSourcePatchJob": "Demandé par une installation de correctifs",
     "restartSourceMaintenanceWindow": "Demandé par une fenêtre de maintenance",
@@ -1039,19 +1039,19 @@
     }
   },
   "deviceEdrPanel": {
-    "failedToIsolateDevice": "Impossible d’isoler le dispositif",
+    "failedToIsolateDevice": "Impossible d’isoler l’appareil",
     "failedToRemoveIsolation": "Impossible de retirer l’isolation",
     "endpointProtectionEdr": "Protection des terminaux (EDR)",
-    "isolateDevice": "Dispositif d’isolement",
+    "isolateDevice": "Appareil d’isolement",
     "removeIsolation": "Lever l’isolement",
     "s1StatusUnknown": "Impossible de vérifier l’isolement SentinelOne pour cet appareil",
-    "sentineloneThreats": "SentinelOne Menaces",
+    "sentineloneThreats": "Menaces SentinelOne",
     "loading": "Chargement...",
     "noSentineloneThreatsForThisDevice": "Aucune menace SentinelOne pour cet appareil.",
     "unknownThreat": "Menace inconnue",
     "unknown": "Inconnu",
     "detected": "Détecté :",
-    "promoteToIncident": "Promotion à Incident",
+    "promoteToIncident": "Promouvoir en incident",
     "huntressIncidents": "Incidents Huntress",
     "noHuntressIncidentsForThisDevice": "Aucun incident Huntress pour cet appareil.",
     "reported": "Rapporté :",
@@ -1106,10 +1106,10 @@
     "restriction": {
       "restrictedBy": "{{feature}} est restreint par",
       "throughGroup": "via le groupe « <group/> ».",
-      "explain": "Le groupe repose sur des informations déclarées par l’appareil ; cette stratégie ne peut donc que durcir les paramètres. L’appareil reçoit la valeur la plus stricte de chaque paramètre :",
-      "promptUnreadable": "Les paramètres de l’invite de session n’ont pas pu être lus ; les sessions à distance ne démarreront pas tant que la stratégie n’aura pas été réenregistrée.",
-      "restrictionUnreadable": "Les paramètres de la stratégie restrictive n’ont pas pu être lus ; l’appareil ne reçoit aucune destination supplémentaire pendant l’isolement.",
-      "remoteRestrictionUnreadable": "Les paramètres de la stratégie restrictive n’ont pas pu être lus ; toutes les fonctions à distance sont désactivées pour cet appareil jusqu’à ce que la stratégie soit enregistrée à nouveau.",
+      "explain": "Le groupe repose sur des informations déclarées par l’appareil ; cette politique ne peut donc que durcir les paramètres. L’appareil reçoit la valeur la plus stricte de chaque paramètre :",
+      "promptUnreadable": "Les paramètres de l’invite de session n’ont pas pu être lus ; les sessions à distance ne démarreront pas tant que la politique n’aura pas été réenregistrée.",
+      "restrictionUnreadable": "Les paramètres de la politique restrictive n’ont pas pu être lus ; l’appareil ne reçoit aucune destination supplémentaire pendant l’isolement.",
+      "remoteRestrictionUnreadable": "Les paramètres de la politique restrictive n’ont pas pu être lus ; toutes les fonctions à distance sont désactivées pour cet appareil jusqu’à ce que la politique soit enregistrée à nouveau.",
       "value": {
         "minutes": "{{value}} minutes",
         "hours": "{{value}} heures",
@@ -1154,16 +1154,16 @@
         "name": "Nom uniquement",
         "generic": "Générique"
       },
-      "peripheralExplainAdmission": "L’appareil n’a pas encore été admis dans ce groupe. D’ici là, la stratégie du groupe ne s’applique qu’aux classes d’appareils où elle est au moins aussi stricte que la règle que l’appareil reçoit par ailleurs. La règle de l’appareil par classe :",
-      "peripheralExplain": "Ce groupe ne sert pas à exécuter quoi que ce soit sur ses appareils. Sa stratégie ne s’applique donc qu’aux classes d’appareils où elle est au moins aussi stricte que la règle que l’appareil reçoit par ailleurs. La règle de l’appareil par classe :",
-      "afterAdmission": "Une fois l’appareil admis dans le groupe, cette stratégie s’applique entièrement.",
+      "peripheralExplainAdmission": "L’appareil n’a pas encore été admis dans ce groupe. D’ici là, la politique du groupe ne s’applique qu’aux classes d’appareils où elle est au moins aussi stricte que la règle que l’appareil reçoit par ailleurs. La règle de l’appareil par classe :",
+      "peripheralExplain": "Ce groupe ne sert pas à exécuter quoi que ce soit sur ses appareils. Sa politique ne s’applique donc qu’aux classes d’appareils où elle est au moins aussi stricte que la règle que l’appareil reçoit par ailleurs. La règle de l’appareil par classe :",
+      "afterAdmission": "Une fois l’appareil admis dans le groupe, cette politique s’applique entièrement.",
       "peripheralRule": "{{action}}, de <policy/>",
-      "peripheralFromRestriction": "plus stricte, donc la stratégie du groupe s’applique",
+      "peripheralFromRestriction": "plus stricte, donc la politique du groupe s’applique",
       "peripheralNoRule": "Aucune classe d’appareils n’a de règle : les périphériques sont autorisés.",
       "peripheralClassesUnreadable": "La règle de l’appareil par classe d’appareils n’a pas pu être lue. Son onglet Périphériques indique les règles qu’il reçoit."
     },
-    "summaryPolicies_one": "Établie à partir de {{count}} stratégie affectée",
-    "summaryPolicies_other": "Établie à partir de {{count}} stratégies affectées",
+    "summaryPolicies_one": "Établie à partir de {{count}} politique affectée",
+    "summaryPolicies_other": "Établie à partir de {{count}} politiques affectées",
     "summaryFeatures_one": "{{count}} fonctionnalité appliquée",
     "summaryFeatures_other": "{{count}} fonctionnalités appliquées",
     "settingValue": {
@@ -1231,7 +1231,7 @@
       "kfmSilentOptIn": "Déplacement silencieux des dossiers connus",
       "kfmFolders": "Dossiers connus déplacés",
       "kfmBlockOptOut": "Empêcher l’annulation du déplacement",
-      "tenantAssociationId": "ID du locataire Microsoft",
+      "tenantAssociationId": "ID du tenant Microsoft",
       "restartOnChange": "Redémarrer en cas de modification",
       "libraries": "Bibliothèques",
       "backupMode": "Mode de sauvegarde",
@@ -1330,7 +1330,7 @@
     "timestamp": "Horodatage",
     "resourceType": "Type de ressource",
     "resource": "Ressource",
-    "ipAddress": "IP Adresse",
+    "ipAddress": "Adresse IP",
     "id": "ID",
     "error": "Erreur",
     "details": "Détails",
@@ -1369,7 +1369,7 @@
     },
     "status": {
       "completed": "terminée",
-      "failed": "échouée",
+      "failed": "échec",
       "timed_out": "délai dépassé",
       "unavailable": "indisponible",
       "busy": "non démarrée — appareil occupé",
@@ -1396,7 +1396,7 @@
     "volumesLoading": "Chargement des volumes...",
     "volumesEmpty": "Aucun volume analysable signalé pour cet appareil.",
     "failedToFetchVolumes": "Impossible de récupérer les volumes",
-    "volumeOsBadge": "SE",
+    "volumeOsBadge": "OS",
     "volumeUsedOfTotal": "{{used}} sur {{total}} utilisés",
     "volumeCapacityUnknown": "Capacité inconnue",
     "volumeNeverScanned": "Jamais analysé",
@@ -1416,11 +1416,11 @@
     "analyzeNow": "Analysez maintenant",
     "cleanupPreview": "Aperçu du nettoyage",
     "refresh": "Actualiser",
-    "openFileManager": "Gestionnaire de fichiers ouvert",
+    "openFileManager": "Ouvrir le gestionnaire de fichiers",
     "scanRunning": "Analyse en cours ({{status}})",
     "partialScanResult": "Résultat du balayage partiel",
     "noFilesystemSnapshotYetRunAnalyze": "Aucun instantané pour ce volume. Lancez Analysez maintenant pour l’analyser.",
-    "lastScan": "Dernier scan",
+    "lastScan": "Dernière analyse",
     "trigger": "Déclencheur",
     "threshold": "Seuil",
     "onDemand": "À la demande",
@@ -1593,9 +1593,9 @@
     "loadingGroupMembership": "Chargement des membres du groupe...",
     "failedToLoadGroupMembership": "Impossible de charger les membres du groupe",
     "failedToUpdateGroupMembership": "Impossible de mettre à jour les membres du groupe",
-    "loadingDeviceGroups": "Groupes de dispositifs de chargement...",
+    "loadingDeviceGroups": "Groupes d’appareils de chargement...",
     "tryAgain": "Réessayer",
-    "deviceGroups2": "Groupes de dispositifs",
+    "deviceGroups2": "Groupes d’appareils",
     "organizeDevicesIntoStaticAndDynamic": "Organisez les appareils en groupes statiques et dynamiques pour des actions ciblées.",
     "createGroup": "Créer un groupe",
     "selected": "Sélectionné",
@@ -1617,8 +1617,8 @@
     "delete": "Supprimer",
     "autoMembershipRules": "Règles d’adhésion automatique",
     "noRulesDefined": "Aucune règle définie.",
-    "devices": "Dispositifs",
-    "dragDevicesBetweenGroups": "Dispositifs de traînage entre groupes",
+    "devices": "Appareils",
+    "dragDevicesBetweenGroups": "Appareils de traînage entre groupes",
     "dropDevicesHereOrAssignThem": "Laissez tomber les appareils ici ou assignez-les dans l’éditeur de groupes.",
     "members": {
       "showing_one": "Affichage de {{shown}} sur {{count}} appareil.",
@@ -1637,7 +1637,7 @@
     "groupType": "Type de groupe",
     "autoMembershipFilter": "Filtre d’adhésion automatique",
     "devicesMatchingTheseConditionsWillAutomatically": "Les appareils correspondant à ces conditions rejoindront automatiquement le groupe.",
-    "manualDeviceAssignment": "Attribution manuelle des dispositifs",
+    "manualDeviceAssignment": "Attribution manuelle des appareils",
     "selectDevicesThatShouldBelongTo": "Sélectionnez les appareils qui doivent appartenir à ce groupe.",
     "searchDevicesByHostnameOrTag": "Rechercher des appareils par nom, nom d’hôte ou tag",
     "noDevicesMatchYourSearch": "Aucun appareil ne correspond à votre recherche.",
@@ -1647,7 +1647,7 @@
     "createGroup2": "Créer un groupe",
     "saveChanges": "Enregistrer les modifications",
     "deleteGroup": "Supprimer le groupe",
-    "reassignDevicesOptional": "Réaffectation des appareils (optionnel)",
+    "reassignDevicesOptional": "Réaffectation des appareils (facultatif)",
     "leaveUnassigned": "Laisser non attribué",
     "reassign": {
       "done_one": "Groupe « {{name}} » supprimé. Son {{count}} appareil est maintenant dans {{target}}.",
@@ -1671,7 +1671,7 @@
       "noneActive": "Il n’y a aucune politique de configuration active à appliquer."
     },
     "selectAPolicy": "Sélectionnez une politique de configuration",
-    "applying": "En postulant...",
+    "applying": "Application...",
     "ownerFilterAll": "Tous les groupes",
     "ownerFilterOrganization": "Groupes d’organisation",
     "ownerFilterPartner": "Toutes les org.",
@@ -1720,7 +1720,7 @@
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Impossible de récupérer l’inventaire matériel",
-    "notReported": "Non rapporté",
+    "notReported": "Non communiqué",
     "loadingHardwareInventory": "Chargement de l’inventaire matériel...",
     "retry": "Réessayer",
     "coresNotReported": "Noyau non signalé",
@@ -1729,7 +1729,7 @@
     "storage": "Stockage",
     "totalDiskCapacity": "Capacité totale du disque",
     "diskDrives": "Lecteurs de disques",
-    "drive": "Conduision",
+    "drive": "Lecteur",
     "size": "Taille",
     "used": "Utilisés",
     "usedPercent": "% utilisé",
@@ -1739,8 +1739,8 @@
     "noNetworkAdaptersReported": "Aucun adaptateur réseau signalé.",
     "speedNotReported": "Vitesse non rapportée",
     "primary": "Primaire",
-    "ipAddress": "IP Adresse",
-    "macAddress": "MAC Adresse",
+    "ipAddress": "Adresse IP",
+    "macAddress": "Adresse MAC",
     "linkSpeed": "Vitesse de liaison",
     "memorySlotsUsed": "{{used}} emplacements utilisés sur {{total}}",
     "memorySpeedConfigured": "{{speed}} (configurée)",
@@ -1772,7 +1772,7 @@
       "installAbandoned": "Breeze Assist est activé mais non installé (depuis le {{since}}) : l’installation de la version proposée a échoué à plusieurs reprises, l’agent a donc suspendu les tentatives. Il réessaiera dans quelques heures ou dès qu’une version plus récente sera proposée ; le journal de l’agent contient l’erreur d’installation.",
       "webview2Outdated": "Breeze Assist est installé, mais l’agent ne le démarre pas (depuis le {{since}}) : le WebView2 Runtime de cet appareil est plus ancien que ce dont Breeze Assist a besoin. Les invites utilisent les boîtes de dialogue Windows standard jusqu’à la mise à jour du WebView2 Runtime. Le journal de l’agent indique la version trouvée.",
       "crashLoop": "Breeze Assist se fermait juste après son démarrage (depuis le {{since}}), l’agent a donc cessé de le relancer. Il réessaiera dans 6 heures, ou dès qu’une nouvelle version de Breeze Assist sera installée. Le journal de l’agent contient les codes de sortie.",
-      "unmanagedInstall": "Breeze Assist n’a pas été installé par Breeze sur cet appareil (depuis le {{since}}). Le déploiement est désactivé dans la stratégie de cet appareil, l’agent laisse donc cette copie telle quelle : il ne la démarre pas, ne la met pas à jour et ne la supprime pas. Activez le déploiement pour que l’agent la gère.",
+      "unmanagedInstall": "Breeze Assist n’a pas été installé par Breeze sur cet appareil (depuis le {{since}}). Le déploiement est désactivé dans la politique de cet appareil, l’agent laisse donc cette copie telle quelle : il ne la démarre pas, ne la met pas à jour et ne la supprime pas. Activez le déploiement pour que l’agent la gère.",
       "noDesktopSession": "L’agent n’a trouvé aucune session de bureau où démarrer Breeze Assist pour l’utilisateur connecté (depuis le {{since}}). Il réessaie à chaque signalement. Le journal de l’agent indique la raison.",
       "unknown": "Breeze Assist est activé mais non installé (depuis le {{since}})."
     },
@@ -1861,7 +1861,7 @@
     "yes": "Oui",
     "no": "Non",
     "select": "Sélectionner...",
-    "loadingDeviceDetails": "Détails du chargement du dispositif de chargement...",
+    "loadingDeviceDetails": "Détails du chargement de l’appareil de chargement...",
     "retry": "Réessayer",
     "system": "Système",
     "hostname": "Nom d’hôte",
@@ -1994,11 +1994,11 @@
     "ipv4": "IPv4",
     "ipv6": "IPv6",
     "activeOnly": "Actif uniquement",
-    "since": "Puisque",
-    "until": "Jusqu’à ce que",
+    "since": "Depuis",
+    "until": "Jusqu’au",
     "clearFilters": "Effacer les filtres",
     "interface": "Interface",
-    "ipAddress": "IP Adresse",
+    "ipAddress": "Adresse IP",
     "type": "Type",
     "assignment": "Affectation",
     "firstSeen": "Première apparition",
@@ -2082,7 +2082,7 @@
     "tableColumns": {
       "class": "Classe",
       "type": "Type",
-      "device": "Dispositif",
+      "device": "Appareil",
       "organization": "Organisation",
       "site": "Site",
       "os": "OS",
@@ -2114,7 +2114,7 @@
     "roles": {
       "workstation": "Poste de travail",
       "server": "Serveur",
-      "printer": "Imprimeur",
+      "printer": "Imprimante",
       "router": "Routeur",
       "switch": "Commutateur",
       "firewall": "Pare-feu",
@@ -2128,11 +2128,11 @@
     "text": "—",
     "nA": "N/A",
     "improving": "Amélioration",
-    "stable": "Écurie",
+    "stable": "Stable",
     "degrading": "Dégradation",
     "pluggedInAc": "Branché (AC)",
     "onBatteryPower": "Sur batterie",
-    "networkDiscoveredDevice": "Dispositif découvert en réseau",
+    "networkDiscoveredDevice": "Appareil découvert en réseau",
     "agentManagedEndpoint": "Terminal géré par l’agent",
     "network": "Réseau",
     "agent": "Agent",
@@ -2244,7 +2244,7 @@
     "domainJoined": "Domaine uni",
     "workplaceJoined": "Lieu de travail rejoint",
     "domain": "Domaine :",
-    "tenantId": "Locataire ID :",
+    "tenantId": "ID du tenant :",
     "mdmEnrollment": "Inscription au MDM :",
     "detectionSource": "Source de détection :",
     "identityDetectionUnsupported": "Détection de jonction non prise en charge",
@@ -2298,7 +2298,7 @@
       "type": "Type"
     },
     "title": "Service et surveillance des processus",
-    "assignPolicy": "Attribuer une stratégie de configuration"
+    "assignPolicy": "Attribuer une politique de configuration"
   },
   "deviceNetworkConnections": {
     "empty": "Aucune connexion réseau active signalée.",
@@ -2348,14 +2348,14 @@
       "installOsPatches": "Installer les correctifs du système d’exploitation en attente ({{count}})",
       "installThirdPartyPatches": "Installer des correctifs tiers ({{count}})",
       "lastScan": "Dernier scan : {{label}}",
-      "managePatches": "Gérer les patches",
+      "managePatches": "Gérer les correctifs",
       "managedByPolicy": "Géré par la politique :",
       "pendingApprovalCount": "({{count}} en attente d’approbation)",
-      "polling": "Sondages...",
+      "polling": "Interrogation...",
       "refreshPatchData": "Actualiser les données des correctifs",
       "runOsPatchScan": "Lancer un scan de correctifs du système d’exploitation",
       "runThirdPartyScan": "Lancer un scan tiers",
-      "title": "Contrôles de patch"
+      "title": "Contrôles de correctif"
     },
     "copy": {
       "linux": {
@@ -2397,17 +2397,17 @@
     "installPatchNotApprovedTitle": "Cette organisation n’a pas approuvé {{name}}. Approuvez le correctif avant l’installation.",
     "installPatchUserScopeTitle": "{{name}} est installé dans le profil de l'utilisateur connecté. Les applications par utilisateur ne peuvent pas encore être corrigées depuis le contexte système.",
     "installPatchTitle": "Installer {{name}}",
-    "loading": "Chargement de l’état du patch...",
+    "loading": "Chargement de l’état du correctif...",
     "notDownloadedTitle": "Pas encore téléchargé — l’installation prendra plus de temps",
     "notices": {
       "installCommandEnded": "La commande d’installation s’est terminée ({{status}}) avant que l’appareil ne signale un résultat. Consultez l’historique des commandes de l’appareil pour plus de détails.",
-      "installFinishedWithIssues": "Installation terminée. Installés : {{installed}}, en échec : {{failed}}, en attente de redémarrage : {{awaitingRestart}}, pas encore confirmés : {{unresolved}}. Consultez les lignes des patchs pour plus de détails.",
+      "installFinishedWithIssues": "Installation terminée. Installés : {{installed}}, en échec : {{failed}}, en attente de redémarrage : {{awaitingRestart}}, pas encore confirmés : {{unresolved}}. Consultez les lignes des correctifs pour plus de détails.",
       "installLongerThanExpected": "L’installation prend plus de temps que prévu. macOS les mises à jour peuvent prendre 30+ minutes. Rafraîchir la page plus tard pour vérifier le statut.",
       "installPatchFailed": "Impossible d’installer {{name}}",
       "installPatchQueued": "L’installation était en file d’attente pour « {{name}} »",
       "installPatchQueuedDetail": "Installation mise en file pour « {{name}} »{{dispatchSuffix}}.",
-      "installQueuedForPatches": "{{label}} en file d’attente pour {{count}} patches{{commandSuffix}}{{dispatchSuffix}}.",
-      "installStatusUnavailable": "Impossible de vérifier l’état de l’installation : la liste des patchs n’a pas pu être chargée. Rafraîchissez la page pour voir l’état le plus récent.",
+      "installQueuedForPatches": "{{label}} en file d’attente pour {{count}} correctifs{{commandSuffix}}{{dispatchSuffix}}.",
+      "installStatusUnavailable": "Impossible de vérifier l’état de l’installation : la liste des correctifs n’a pas pu être chargée. Rafraîchissez la page pour voir l’état le plus récent.",
       "installingPolling": "Installation de correctifs... Sondage pour des mises à jour.",
       "noPendingForLabel": "Aucun correctif en attente n’est disponible pour {{label}}.",
       "pendingApprovalSuffix": " (certains correctifs peuvent encore être en attente d’approbation - approuvez-les d’abord ou rafraîchissez-les)",
@@ -2450,20 +2450,20 @@
       "deferredNoDateTitle": "L'anneau de mise à jour {{ring}} a une période de report, mais ce correctif n'a pas de date de publication pour la mesurer : il reste donc retenu. Approuvez-le manuellement pour l'installer.",
       "deferredUntil": "Approbation automatique le {{date}}",
       "deferredUntilTitle": "L'anneau de mise à jour {{ring}} retient les nouveaux correctifs pendant sa période de report. Celui-ci est approuvé le {{date}} et installé lors de l'exécution planifiée suivante.",
-      "excluded": "Exclu par la stratégie",
+      "excluded": "Exclu par la politique",
       "managedByVendorUpdates": "Géré par les mises à jour du constructeur",
       "managedByVendorUpdatesTitle": "L'outil de mise à jour du constructeur fournit ceci sur cet appareil : les exécutions planifiées l'ignorent.",
-      "excludedSourceTitle": "Les sources de la stratégie de correctifs ne couvrent pas ce correctif : les exécutions planifiées l'ignorent.",
+      "excludedSourceTitle": "Les sources de la politique de correctifs ne couvrent pas ce correctif : les exécutions planifiées l'ignorent.",
       "excludedCategoryTitle": "L'anneau de mise à jour {{ring}} exclut la catégorie de ce correctif : les exécutions planifiées l'ignorent.",
       "excludedAppRuleTitle": "Une règle de blocage ou d'épinglage d'application de l'anneau de mise à jour lié retient ce correctif : les exécutions planifiées l'ignorent.",
       "excludedHeldVersionTitle": "Cette version est retenue : les installations planifiées l'ignorent jusqu'à l'expiration ou à la levée de la retenue.",
-      "excludedRingReferenceTitle": "Retenu : la stratégie de correctifs de cet appareil est liée à un anneau de mise à jour qui n'existe plus ou n'est pas disponible pour ce partenaire. Corrigez l'anneau de mise à jour de la stratégie pour reprendre l'application des correctifs.",
+      "excludedRingReferenceTitle": "Retenu : la politique de correctifs de cet appareil est liée à un anneau de mise à jour qui n'existe plus ou n'est pas disponible pour ce partenaire. Corrigez l'anneau de mise à jour de la politique pour reprendre l'application des correctifs.",
       "excludedUserScopeTitle": "Non installable : il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer, donc aucune exécution de correctifs ne l'installera.",
       "excludedFeatureUpdateTitle": "L'anneau de mise à jour {{ring}} bloque cette version de fonctionnalités Windows (ou épingle les appareils à une autre), donc les exécutions planifiées de correctifs l'ignorent.",
       "excludedDeclinedTitle": "Refusé : ce correctif a été explicitement refusé, l'approbation automatique de l'anneau ne l'installera donc pas. Approuvez-le de nouveau pour l'autoriser.",
       "pending": "Approbation en attente",
       "needsApprovalRingTitle": "L'anneau de mise à jour {{ring}} n'approuve pas automatiquement ce correctif. Approuvez-le manuellement pour l'installer.",
-      "needsApprovalNoRingTitle": "Aucun anneau de mise à jour n'est lié à la stratégie de correctifs de cet appareil : ce correctif ne s'installe qu'après une approbation manuelle.",
+      "needsApprovalNoRingTitle": "Aucun anneau de mise à jour n'est lié à la politique de correctifs de cet appareil : ce correctif ne s'installe qu'après une approbation manuelle.",
       "needsApprovalDeviceReportTitle": "En attente d'un nouveau signalement de cette mise à jour par l'appareil : sa catégorie n'est pas encore connue, donc les règles de catégorie et l'approbation automatique ne s'appliquent pas. Après une approbation manuelle, Installer sur cet appareil l'installe maintenant. Les installations planifiées l'omettent si l'anneau de mises à jour de l'appareil a des listes de catégories, ou si les mises à jour de fonctionnalités sont bloquées ou épinglées (le blocage est la valeur par défaut, y compris pour un appareil sans anneau) et qu'il s'agit d'une mise à jour Windows dont cet appareil n'a pas signalé le titre ou dont le titre nomme une version de Windows. La première exécution planifiée après la prochaine analyse de l'appareil l'inclut si la catégorie signalée est autorisée.",
       "unnamedRing": "l'anneau de mise à jour lié",
       "ringLine": "Les approbations suivent l'anneau de mise à jour : {{ring}}",
@@ -2609,12 +2609,12 @@
     },
     "table": {
       "action": "Action",
-      "deviceClass": "Classe de dispositifs",
+      "deviceClass": "Classe d’appareils",
       "event": "Événement",
       "name": "Nom",
       "occurredAt": "A eu lieu à",
       "product": "Produit",
-      "serial": "Feuilleton",
+      "serial": "N° de série",
       "target": "Cible",
       "type": "Type",
       "vendor": "Fournisseur"
@@ -2630,7 +2630,7 @@
     "duration": "Durée : {{duration}}",
     "empty": "Aucune exécution de manuel de jeu trouvée pour cet appareil.",
     "newestShown": "Les {{count}} exécutions de playbooks les plus récentes sont affichées. Il y en a d’autres.",
-    "emptyHelp": "Les playbooks peuvent être déclenchés via Breeze AI pour automatiser les tâches de remédiation.",
+    "emptyHelp": "Les playbooks peuvent être déclenchés via Breeze AI pour automatiser les tâches de correction.",
     "loadFailed": "Impossible de charger l’historique des playbooks",
     "noStepResults": "Aucun résultat de pas enregistré.",
     "rollbackExecuted": "Le retour en arrière a été exécuté",
@@ -2648,7 +2648,7 @@
       "failed": "Échec",
       "pending": "En attente",
       "running": "En cours",
-      "skipped": "Sauté"
+      "skipped": "Ignoré"
     },
     "steps": "Étapes",
     "title": "Historique du Playbook",
@@ -2693,11 +2693,11 @@
       "topServices": "Services principaux"
     },
     "points": "{{earned}} / {{weight}} pts",
-    "score": "Partition",
+    "score": "Score",
     "scoreBands": {
       "critical": "Critique",
-      "fair": "D’accord",
-      "good": "Bien",
+      "fair": "Moyen",
+      "good": "Bon",
       "poor": "Pauvre"
     },
     "scoreBreakdownAria": "Répartition des scores : {{items}}",
@@ -2718,7 +2718,7 @@
     "trends": {
       "degrading": "Dégradation",
       "improving": "Amélioration",
-      "stable": "Écurie"
+      "stable": "Stable"
     },
     "updated": "Mise à jour {{date}}",
     "uptimeWindow": "{{days}}d temps de fonctionnement",
@@ -2773,10 +2773,10 @@
     "youngDeviceTooltip_other": "Cet appareil a été enregistré il y a {{count}} jours, donc les fenêtres de {{days}} jours ne couvrent que sa durée de vie jusqu’à présent."
   },
   "deviceScriptHistory": {
-    "empty": "Aucune exécution de scénario n’a été signalée.",
+    "empty": "Aucune exécution de script n’a été signalée.",
     "newestShown": "Les {{count}} exécutions de scripts les plus récentes sont affichées ; les plus anciennes ne figurent pas ici.",
     "runsOf": "Exécutions de {{name}}",
-    "refreshing": "Rafraîchissant...",
+    "refreshing": "Actualisation...",
     "runCount_one": "{{count}} exécution",
     "runCount_other": "{{count}} exécutions",
     "table": {
@@ -2812,7 +2812,7 @@
     "scanTypes": {
       "custom": "Personnalisé",
       "full": "Plein",
-      "quick": "Vite"
+      "quick": "Rapide"
     },
     "securityOperations": "Opérations de sécurité",
     "securityOperationsDescription": "Effectuez des analyses et vérifiez les dernières activités de détection pour cet appareil.",
@@ -2920,9 +2920,9 @@
   "deviceVulnerabilitiesTab": {
     "actions": {
       "acceptRisk": "Acceptez le risque",
-      "markMitigated": "Mark atténué",
+      "markMitigated": "Marquer comme atténué",
       "mitigate": "Atténuer",
-      "remediate": "Assainissement",
+      "remediate": "Correction",
       "remediateAll": "Assainir tout",
       "reopen": "Réouverture"
     },
@@ -2953,10 +2953,10 @@
       "mitigationNote": "Note d’atténuation",
       "reason": "Raison"
     },
-    "noPatchAvailable": "Aucun patch disponible",
+    "noPatchAvailable": "Aucun correctif disponible",
     "noneShown": "Aucune vulnérabilité ne correspond au nombre choisi.",
     "patch": "Correctif",
-    "patchAvailable": "Patch disponible",
+    "patchAvailable": "Correctif disponible",
     "severity": {
       "critical": "Critique",
       "high": "Élevée",
@@ -2972,15 +2972,15 @@
       "mitigated": "Atténué",
       "open": "Ouvrir",
       "patchReady": "Prêt à la mise à jour",
-      "patched": "Patché",
+      "patched": "Corrigé",
       "total": "Total",
-      "unscored": "Non marqué"
+      "unscored": "Non évaluée"
     },
     "status": {
       "accepted": "Accepté",
       "mitigated": "Atténué",
       "open": "Ouvrir",
-      "patched": "Patché",
+      "patched": "Corrigé",
       "unknown": "Inconnu"
     },
     "statusLabel": "Statut",
@@ -3061,7 +3061,7 @@
       "andMore": "et {{count}} de plus",
       "confirm": "Supprimer définitivement",
       "message": "Cette action est irréversible. Tous les enregistrements de ces appareils — historique, alertes, scripts, sessions — sont supprimés avec eux. Les tickets sont conservés et détachés.",
-      "multipleOrgs": "Cette sélection couvre {{count}} organisations. Vérifiez la portée organisationnelle avant de continuer.",
+      "multipleOrgs": "Cette sélection couvre {{count}} organisations. Vérifiez le périmètre de l’organisation avant de continuer.",
       "typeCount": "Saisissez {{count}} pour confirmer",
       "title_one": "Supprimer définitivement {{count}} appareil ?",
       "title_other": "Supprimer définitivement {{count}} appareils ?"
@@ -3092,12 +3092,12 @@
     },
     "refresh": "Actualiser",
     "selectedOrganization": "L’organisation sélectionnée",
-    "subtitle": "Gérez et surveillez votre flotte.",
-    "title": "Dispositifs et actifs",
+    "subtitle": "Gérez et surveillez votre parc.",
+    "title": "Appareils et actifs",
     "toasts": {
       "actionFailed": "Échec de {{action}} sur {{hostname}}",
-      "agentOnlyAction": "Cette action s’applique uniquement aux dispositifs agents. Les appareils réseau n’ont pas d’agent et ont été ignorés.",
-      "agentOnlyActionManual": "Cette action s’applique uniquement aux dispositifs agents. Les actifs manuels n’ont pas d’agent.",
+      "agentOnlyAction": "Cette action s’applique uniquement aux appareils dotés d’un agent. Les appareils réseau n’ont pas d’agent et ont été ignorés.",
+      "agentOnlyActionManual": "Cette action s’applique uniquement aux appareils dotés d’un agent. Les actifs manuels n’ont pas d’agent.",
       "alreadyPendingTail": ", {{count}} déjà en attente",
       "rebootAlreadyWaiting": "Un redémarrage est déjà en attente pour {{hostname}}. Vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
       "rebootAlreadyWaitingFor_one": "Un redémarrage est déjà en attente pour {{count}} appareil ; vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
@@ -3349,7 +3349,7 @@
       "lastSeenIp": "Dernière fois vu IP",
       "orgId": "Organisation",
       "siteId": "Site",
-      "groupId": "Groupe de dispositifs",
+      "groupId": "Groupe d’appareils",
       "daysSinceLastSeen": "Jours depuis le dernier contact",
       "daysSinceEnrolled": "Jours depuis son inscription",
       "patches": {
@@ -3373,9 +3373,9 @@
         "health": "État du matériel"
       },
       "network": {
-        "ipAddress": "IP Adresse",
+        "ipAddress": "Adresse IP",
         "publicIp": "IP publique",
-        "macAddress": "MAC Adresse"
+        "macAddress": "Adresse MAC"
       },
       "metrics": {
         "cpuPercent": "CPU %",
@@ -3413,7 +3413,7 @@
     "deviceGroups": "Groupes d’appareils",
     "any": "N’importe lequel",
     "csvPlaceholder": "Noms d’applications séparés par virgules",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucun résultat",
     "operator": "Opérateur",
     "organizations": "Organisations",
     "removeNamed": "Retirer {{name}}",
@@ -3521,8 +3521,8 @@
     "currencyMismatchDetail": "{{sourceCurrency}} → {{targetCurrency}} : {{timeEntries}} saisies de temps non facturées et {{parts}} pièces non facturées conservent leur devise d'origine après le déplacement.",
     "currencyMismatchAccept": "Je comprends – déplacer l'appareil et conserver ces lignes dans leur devise d'origine",
     "currencyMismatchNoPermission": "Cette acceptation nécessite le droit d'écriture sur les factures. Demandez à un administrateur de facturation de facturer ou de solder le travail en attente d'abord.",
-    "policyAssignmentsHeading": "Stratégies de configuration retirées de cet appareil",
-    "policyAssignmentsDetail": "Ces stratégies sont attribuées directement à cet appareil et ne peuvent pas s'appliquer dans la nouvelle organisation. Le déplacement retire ces attributions. Les stratégies elles-mêmes ne changent pas.",
+    "policyAssignmentsHeading": "Politiques de configuration retirées de cet appareil",
+    "policyAssignmentsDetail": "Ces politiques sont attribuées directement à cet appareil et ne peuvent pas s'appliquer dans la nouvelle organisation. Le déplacement retire ces attributions. Les politiques elles-mêmes ne changent pas.",
     "stepUpHeading": "Confirmez votre identité",
     "stepUpIntro": "Déplacer un appareil entre organisations nécessite un second facteur.",
     "stepUpCodeLabel": "Code de l'application d'authentification",
@@ -3547,16 +3547,16 @@
   },
   "networkDeviceDetailPage": {
     "approval": {
-      "pendingBanner": "En attente d’approbation : pas encore dans Dispositifs et actifs.",
+      "pendingBanner": "En attente d’approbation : pas encore dans Appareils et actifs.",
       "dismissedBanner": "Ignoré : masqué dans les listes d’appareils.",
       "approve": "Approuver",
       "dismiss": "Ignorer",
       "approvedAnnouncement": "Actif approuvé",
       "dismissedAnnouncement": "Actif ignoré"
     },
-    "backToAssets": "Retour à Dispositifs et actifs",
+    "backToAssets": "Retour à Appareils et actifs",
     "backToDevices": "Retour aux appareils",
-    "confirmUnlink": "Déconnecter cet appareil ?",
+    "confirmUnlink": "Dissocier cet appareil ?",
     "confirmUnlinkMessage": "L'actif découvert et l'appareil géré s'afficheront comme des éléments distincts. La liaison automatique restera désactivée pour cet actif jusqu'à ce que vous le liiez à nouveau.",
     "connecting": "Connexion en cours",
     "emptyPorts": "Aucun port ouvert trouvé lors de la dernière analyse.",
@@ -3594,7 +3594,7 @@
       "macAddress": "Adresse MAC",
       "nicVendor": "Fabricant de la carte réseau",
       "nicVendorHint": "Le fabricant enregistré pour l’adresse MAC, qui diffère du fabricant de l’actif lorsque la carte réseau est fabriquée par une autre entreprise.",
-      "site": "Emplacement",
+      "site": "Site",
       "sysObjectId": "sysObjectID (brut)",
       "legacyScanVerdict": "Résultat de la dernière analyse",
       "legacyScanVerdictHint": "— ce que la dernière analyse du sous-réseau a enregistré, et non la joignabilité en temps réel",
@@ -3702,7 +3702,7 @@
       "linked": "Appareil lié",
       "linkFailed": "Impossible de lier l'appareil"
     },
-    "unlink": "Délier",
+    "unlink": "Dissocier",
     "unlinking": "Déconnexion...",
     "autoLinkSuppressed": "La liaison automatique est désactivée pour cet actif parce que quelqu'un l'a dissocié. Liez-le manuellement pour la réactiver.",
     "linkManually": "Lier manuellement…",
@@ -3736,13 +3736,13 @@
       "refreshFailed": "Enregistré, mais la page n’a pas pu être actualisée. Rechargez-la pour voir la modification.",
       "sections": {
         "identity": "Identité",
-        "monitoring": "Supervision",
+        "monitoring": "Surveillance",
         "link": "Association",
         "danger": "Zone de danger"
       },
       "identity": {
         "description": "Choisissez comment identifier cet actif.",
-        "displayName": "Nom affiché",
+        "displayName": "Nom d’affichage",
         "type": "Type d’actif",
         "typeFixed": "Ce type enregistré ne peut pas être sélectionné à nouveau. Vous pouvez choisir un autre type.",
         "typeDetected": "Détecté : {{type}}",
@@ -3828,7 +3828,7 @@
         "description": "État d’approbation et suppression définitive.",
         "approvalTitle": "Approbation",
         "approvedExplainer": "Cet actif est approuvé et figure dans les listes d’appareils.",
-        "pendingExplainer": "En attente d’approbation : pas encore dans Dispositifs et actifs.",
+        "pendingExplainer": "En attente d’approbation : pas encore dans Appareils et actifs.",
         "dismissedExplainer": "Ignoré : masqué dans les listes d’appareils.",
         "approve": "Approuver",
         "dismiss": "Ignorer",
@@ -3984,7 +3984,7 @@
       "status": {
         "other": "Autre",
         "unknown": "Inconnu",
-        "idle": "En attente",
+        "idle": "Inactif",
         "printing": "Impression en cours",
         "warmup": "Préchauffage"
       },
@@ -4015,7 +4015,7 @@
     },
     "charts": {
       "loadFailed": "Impossible de charger l’historique de cette mesure.",
-      "pickOids": "Tracer",
+      "pickOids": "Graphique",
       "cap": "Le maximum de {{count}} graphiques est affiché. Désélectionnez-en un pour en ajouter un autre.",
       "perBucket": "Variation par {{bucket}}",
       "bucket": {
@@ -4099,7 +4099,7 @@
   },
   "scriptPickerModal": {
     "allCategories": "Toutes les catégories",
-    "backToList": "Retour à la liste des scénarios",
+    "backToList": "Retour à la liste des scripts",
     "configureParameters": "Configurez les paramètres",
     "empty": "Aucun script disponible",
     "emptySearch": "Aucun script ne correspond à votre recherche",
@@ -4171,7 +4171,7 @@
       "rmm": "RMM",
       "remoteAccess": "Accès à distance",
       "endpointSecurity": "Sécurité des terminaux",
-      "policyEngine": "Moteur de stratégies",
+      "policyEngine": "Moteur de politiques",
       "backup": "Sauvegarde",
       "identityMfa": "Identité / MFA",
       "siem": "SIEM",
@@ -4300,7 +4300,7 @@
       "create": "Sera créé",
       "already-exists": "Existe déjà",
       "type-conflict": "Conflit de type",
-      "key-shadowed": "Clé déjà utilisée dans l'autre portée",
+      "key-shadowed": "Clé déjà utilisée dans l'autre périmètre",
       "org-not-found": "Organisation introuvable",
       "partner-wide-denied": "Vous ne pouvez pas créer de champs pour toutes les organisations",
       "invalid-options": "Les options ne peuvent pas être enregistrées"
@@ -4393,7 +4393,7 @@
     "picked": "{{deviceId}} choisi",
     "candidate": {
       "serial": "Série : {{value}}",
-      "os": "SE : {{value}}",
+      "os": "OS : {{value}}",
       "enrolled": "Inscrit : {{value}}",
       "lastSeen": "Vu pour la dernière fois : {{value}}",
       "pick": "Choisir",
@@ -4594,7 +4594,7 @@
       "mac": "Adresse MAC",
       "deployKey": "Clé de déploiement",
       "parkedAt": "En attente depuis",
-      "lastSeen": "Vu pour la dernière fois"
+      "lastSeen": "Dernière apparition"
     },
     "selectionCap": "Au plus {{max}} appareils peuvent être attribués par lot.",
     "partnerRequired": "La zone d'attente appartient à un partenaire. Choisissez une organisation de ce partenaire pour voir ses appareils en attente et ses clés de déploiement.",
@@ -4852,7 +4852,7 @@
     "next": "Suivant",
     "page": "Page n° {{page}}",
     "healthLabels": {
-      "healthy": "En bon état",
+      "healthy": "Sain",
       "warning": "Avertissement",
       "critical": "Critique",
       "unknown": "Inconnu"
@@ -5031,7 +5031,7 @@
       "checking": "Vérification en cours",
       "aiBadge": "IA",
       "status": {
-        "queued": "En attente",
+        "queued": "En file d’attente",
         "submitted": "En cours",
         "succeeded": "Réussie",
         "failed": "Échec"
@@ -5081,7 +5081,7 @@
       "heading": "Aperçu",
       "sender": "De votre entreprise",
       "footer": "Envoyé par votre fournisseur informatique",
-      "acknowledge": "Accuser réception"
+      "acknowledge": "Acquitter"
     },
     "recipients": "Destinataires : {{count}} appareils",
     "columns": {
@@ -5099,7 +5099,7 @@
     },
     "result": {
       "summary": "{{queued}} en file, {{failed}} en échec",
-      "queued": "En file",
+      "queued": "En file d’attente",
       "failed": "Échec"
     },
     "actions": {
@@ -5180,7 +5180,7 @@
         "native": "Notification native"
       },
       "statuses": {
-        "queued": "En file",
+        "queued": "En file d’attente",
         "delivered": "Livré",
         "displayed": "Affiché",
         "acknowledged": "Confirmé",
@@ -5598,16 +5598,16 @@
     },
     "toolConfigOutcome": {
       "notManual": "Outil du constructeur hors du mode de mises à jour manuelles",
-      "policyNotManual": "Planification de l’outil imposée par une stratégie",
+      "policyNotManual": "Planification de l’outil imposée par une politique",
       "unreadable": "Planification de l’outil illisible",
-      "policyUnknown": "Outil du constructeur géré par une stratégie non reconnue",
+      "policyUnknown": "Outil du constructeur géré par une politique non reconnue",
       "toolNotInstalled": "Outil du constructeur non installé"
     },
     "toolConfigHelp": {
       "notManual": "Breeze n’a pas lancé l’outil du constructeur, car sa propre planification des mises à jour n’est pas réglée sur les mises à jour manuelles, et deux planifications ne doivent pas mettre à jour le micrologiciel d’un même appareil. Sur l’appareil, exécutez dcu-cli /configure -scheduleManual en tant qu’administrateur, puis exécutez de nouveau les mises à jour du constructeur.",
-      "policyNotManual": "Breeze n’a pas lancé l’outil du constructeur, car une stratégie règle sa planification des mises à jour sur autre chose que les mises à jour manuelles. Réglez la stratégie sur les mises à jour manuelles, puis exécutez de nouveau les mises à jour du constructeur.",
+      "policyNotManual": "Breeze n’a pas lancé l’outil du constructeur, car une politique règle sa planification des mises à jour sur autre chose que les mises à jour manuelles. Réglez la politique sur les mises à jour manuelles, puis exécutez de nouveau les mises à jour du constructeur.",
       "unreadable": "Breeze n’a pas pu lire dans le registre la planification des mises à jour de l’outil du constructeur, il n’a donc pas lancé l’outil. Vérifiez le journal de l’agent sur l’appareil, puis exécutez de nouveau les mises à jour du constructeur.",
-      "policyUnknown": "Breeze n’a pas lancé l’outil du constructeur, car une stratégie gère Dell Command | Update d’une manière que Breeze ne peut pas interpréter ; Breeze ne peut donc pas savoir si l’outil planifie ses propres mises à jour. Réglez la planification des mises à jour de la stratégie sur les mises à jour manuelles, ou supprimez la stratégie, puis exécutez de nouveau les mises à jour du constructeur. Veuillez aussi signaler à Breeze la structure de la stratégie afin qu’elle puisse être prise en charge.",
+      "policyUnknown": "Breeze n’a pas lancé l’outil du constructeur, car une politique gère Dell Command | Update d’une manière que Breeze ne peut pas interpréter ; Breeze ne peut donc pas savoir si l’outil planifie ses propres mises à jour. Réglez la planification des mises à jour de la politique sur les mises à jour manuelles, ou supprimez la politique, puis exécutez de nouveau les mises à jour du constructeur. Veuillez aussi signaler à Breeze la structure de la politique afin qu’elle puisse être prise en charge.",
       "toolNotInstalled": "Dell Command | Update n’est pas installé sur cet appareil. Breeze ne l’installe pas, car une nouvelle installation planifie automatiquement ses propres mises à jour. Installez Dell Command | Update sur l’appareil, réglez-le sur les mises à jour manuelles en exécutant dcu-cli /configure -scheduleManual en tant qu’administrateur, puis exécutez de nouveau les mises à jour du constructeur."
     },
     "categoriesHeading": "Ce qui peut s’exécuter sur cet appareil",
@@ -5621,7 +5621,7 @@
     "gateClosed": "Pas encore disponible chez {{vendor}}. Breeze n’active chaque type de mise à jour qu’après l’avoir testé sur du matériel réel.",
     "itemResult": {
       "installed": "installée",
-      "failed": "échouée",
+      "failed": "échec",
       "skipped": "ignorée"
     },
     "history": {
@@ -5663,7 +5663,7 @@
       "agentVersion": "Version de l’agent",
       "place": "Organisation / site",
       "enrolledAt": "Inscrit le",
-      "lastSeenAt": "Vu pour la dernière fois"
+      "lastSeenAt": "Dernière apparition"
     },
     "matchedOn": "Correspondance sur : {{evidence}}",
     "evidence": {
@@ -5848,13 +5848,13 @@
       "usedBy": "Utilisé par",
       "usedByNothing": "Rien ne s’exécute sur ce groupe.",
       "kind": {
-        "policy_assignment": "Stratégie",
+        "policy_assignment": "Politique",
         "automation": "Automatisation",
         "flow": "Flux"
       },
       "hidden": {
-        "policy_assignment_one": "et {{count}} stratégie que vous ne pouvez pas voir",
-        "policy_assignment_other": "et {{count}} stratégies que vous ne pouvez pas voir",
+        "policy_assignment_one": "et {{count}} politique que vous ne pouvez pas voir",
+        "policy_assignment_other": "et {{count}} politiques que vous ne pouvez pas voir",
         "automation_one": "et {{count}} automatisation que vous ne pouvez pas voir",
         "automation_other": "et {{count}} automatisations que vous ne pouvez pas voir",
         "flow_one": "et {{count}} flux que vous ne pouvez pas voir",
@@ -6023,7 +6023,7 @@
       "factsLimit": "Cette liste charge déjà le maximum de données supplémentaires."
     },
     "classes": {
-      "sortNotForClass": "Cette colonne ne peut pas être triée tant que cette classe de dispositif est affichée."
+      "sortNotForClass": "Cette colonne ne peut pas être triée tant que cette classe d’appareil est affichée."
     },
     "matching": {
       "title": "{{action}} : tous les appareils correspondants",
@@ -6156,7 +6156,7 @@
         "admitted": "Admis",
         "proposed": "Proposé",
         "removalProposed": "Proposé pour retrait",
-        "dismissed": "Écarté",
+        "dismissed": "Ignoré",
         "pinnedUnmatched": "Épinglé, sans correspondance"
       },
       "decidedBy": "{{name}}, {{when}}",
@@ -6172,7 +6172,7 @@
   },
   "restartBitLockerChoice": {
     "label": "Ne pas suspendre BitLocker cette fois",
-    "hint": "Si la stratégie de correctifs de cet appareil suspend BitLocker avant les redémarrages, l'ignorer pour ce redémarrage. Le PC peut alors s'arrêter à l'invite du code PIN ou de la clé BitLocker.",
+    "hint": "Si la politique de correctifs de cet appareil suspend BitLocker avant les redémarrages, l'ignorer pour ce redémarrage. Le PC peut alors s'arrêter à l'invite du code PIN ou de la clé BitLocker.",
     "disabledReason": "Verrouillé pendant que vous confirmez avec votre second facteur ; ce redémarrage conserve le choix que vous avez fait."
   },
   "siteDevicesTab": {
@@ -6223,14 +6223,14 @@
       "RELAY_OVERRIDE_INVALID": "Le relais choisi ne convient pas (il doit être en ligne, sur le site et le sous-réseau de la cible).",
       "WS_SEND_FAILED": "L’agent relais a perdu la connexion pendant l’envoi. Réessayez.",
       "TARGET_NOT_FOUND": "Appareil introuvable.",
-      "WAKE_NOT_READY": "La stratégie Wake-on-LAN de cet appareil ne permet de réveiller que les appareils prêts. Vérifiez l’état Wake-on-LAN de la stratégie.",
-      "WAKE_LOOKUP_FAILED": "Impossible de vérifier la stratégie Wake-on-LAN de cet appareil. Réessayez."
+      "WAKE_NOT_READY": "La politique Wake-on-LAN de cet appareil ne permet de réveiller que les appareils prêts. Vérifiez l’état Wake-on-LAN de la politique.",
+      "WAKE_LOOKUP_FAILED": "Impossible de vérifier la politique Wake-on-LAN de cet appareil. Réessayez."
     }
   },
   "recordWords": {
     "result": {
       "success": "Réussi",
-      "failure": "Échoué",
+      "failure": "Échec",
       "denied": "Refusé",
       "dispatched": "Envoyé"
     },
@@ -6239,7 +6239,7 @@
       "manual": "Manuel",
       "ai": "IA",
       "automation": "Automatisation",
-      "policy": "Stratégie",
+      "policy": "Politique",
       "schedule": "Planification",
       "agent": "Agent",
       "integration": "Intégration"
@@ -6251,7 +6251,7 @@
       "script": "Script",
       "patch": "Correctif",
       "alert": "Alerte",
-      "policy": "Stratégie",
+      "policy": "Politique",
       "deployment": "Déploiement",
       "software": "Logiciel",
       "backup": "Sauvegarde",

@@ -258,7 +258,7 @@
     "filters": {
       "allTriggers": "Tous les déclencheurs",
       "triggerLabel": "Déclencheur",
-      "statusLabel": "État",
+      "statusLabel": "Statut",
       "notHere": "Cette liste ne peut être filtrée que par un statut à la fois."
     },
     "trigger": {
@@ -576,7 +576,7 @@
       "lastDay": "Dernières 24 heures",
       "lastWeek": "7 derniers jours",
       "lastMonth": "30 derniers jours",
-      "statusLabel": "État",
+      "statusLabel": "Statut",
       "dateLabel": "Plage de dates"
     },
     "status": {
@@ -1067,7 +1067,7 @@
       "elevatedHint": "Utilisez sudo sur macOS/Linux, runas sur Windows."
     },
     "exitCodeSeverity": {
-      "emptyPrefix": "Associez des codes de sortie spécifiques à des sévérités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, stratégie ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la sévérité configurée ; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
+      "emptyPrefix": "Associez des codes de sortie spécifiques à des sévérités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, politique ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la sévérité configurée ; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
       "suppressAlert": "Masquer l’alerte",
       "emptySuffix": "pour marquer un code comme informatif (aucune alerte). Un code non nul non listé utilise la sévérité du code inférieur listé le plus proche, ou moyenne.",
       "suppressHint": "Masquer l’alerte : le code de sortie est considéré comme informatif et aucun incident n’est créé."
@@ -1442,12 +1442,12 @@
     "runAgain": "Exécuter à nouveau",
     "viewOnDevice": "Voir sur l'appareil",
     "status": {
-      "pending": "En attente",
+      "pending": "En file d’attente",
       "running": "En cours",
       "completed": "Terminée",
-      "failed": "Échouée",
-      "timeout": "Délai expiré",
-      "queued": "En file",
+      "failed": "Échec",
+      "timeout": "Délai dépassé",
+      "queued": "En file d’attente",
       "cancelled": "Annulée",
       "cancelling": "Arrêt en cours…"
     },
@@ -1466,7 +1466,7 @@
     "originAiProposal": "Proposition de l'IA",
     "originImported": "Importé",
     "originSystem": "Intégré",
-    "reviewed": "Relu",
+    "reviewed": "Examiné",
     "editedSinceReview": "Modifié depuis la relecture",
     "notReviewed": "Non relu",
     "notReviewedDetail": "Créé par l'IA et approuvé par une personne, mais aucune relecture par un modèle n'a été effectuée sur cette version.",
@@ -1505,7 +1505,7 @@
       "proposed": "En attente de revue",
       "scan_rejected": "Rejeté par l’analyse de sécurité",
       "review_failed": "Échec de la revue par l’IA",
-      "reviewed": "Revu",
+      "reviewed": "Examiné",
       "approved": "Approuvé",
       "rejected": "Rejeté",
       "changes_requested": "Modifications demandées",
