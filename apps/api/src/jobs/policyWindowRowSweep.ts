@@ -16,6 +16,7 @@
  * Row before command, and it waits for neither: what another transaction holds
  * is left for the next run. All times are compared by the clock of the database.
  */
+import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { Counter } from 'prom-client';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
@@ -32,7 +33,6 @@ import {
   AGENT_INSTALLED_AGAIN, closedAfterSending, returnRowToWaiting, wasSentOnce, type LockedInstallRow,
 } from '../services/softwareDeploymentWaiting';
 import { lockInstallRowsWhere } from '../services/softwareInstallRowLock';
-import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 
 export const DEVICE_DID_NOT_ANSWER = 'Server-side timeout: no response from agent';
 export const OUTCOME_UNKNOWN = 'The outcome of this install is unknown. The software may be installed.';
@@ -155,7 +155,7 @@ export function endOfRow(row: SweptRow): RowEnd {
   }
   if (stored.status === RESULT_PROCESSING_FAILED_RESULT_STATUS) return row.notSentAgain ? fail(ANSWER_NOT_PROCESSED) : LEAVE;
   // Only the server writes `timedOutBy`.
-  if (stored.status === SERVER_TIMEOUT_RESULT_STATUS && stored.timedOutBy != null) {
+  if (command.status === 'failed' && stored.status === SERVER_TIMEOUT_RESULT_STATUS && stored.timedOutBy != null) {
     return endOfGivenUp({ ...row, handedOver: command.handedOver, stored, reason, cancelled });
   }
   // `completed` with a code other than 0 is a failure; the answer decides that itself.
