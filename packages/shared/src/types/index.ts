@@ -1138,6 +1138,7 @@ export type {
   SoftwareTitleAlsoAllowed,
   SoftwareTitleApproval,
   SoftwareTitleApproveSkipCode,
+  SoftwareTitleDenySkipCode,
   SoftwareTitleSwitchedOffList,
   SoftwareTitleApprovalCounts,
   SoftwareTitleCoveringRule,

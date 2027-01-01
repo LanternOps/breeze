@@ -261,8 +261,11 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * list would take over, and services/softwareManagedTitles.ts, whether a managed
  * title is installed in an organization (notParkedDeviceCondition() beside the
  * filter in both; parkedFanout read-model entries).
+ * 103 → 104 (#15430 A9): services/softwareInventoryDenial.ts, the other vendors of
+ * a title in an organization, for the question before a Deny
+ * (notParkedDeviceCondition() beside the filter; a parkedFanout read-model entry).
  */
-const EPHEMERAL_DISCOVERED_FILES = 103;
+const EPHEMERAL_DISCOVERED_FILES = 104;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

@@ -9,7 +9,9 @@
  * Breeze-managed one, then the body (schema and the 1,000-title cap). After
  * that the answer is 200 with one outcome per title, except a placement
  * refusal (the list would govern no device), which refuses the whole request
- * with nothing written, as the row action does. An Approve that is refused so
+ * with nothing written, as the row action does, and a question of a Deny
+ * (services/softwareInventoryDenial.ts), which asks once for all its titles. A
+ * Deny skips a title that another rule requires or that Breeze installs. An Approve that is refused so
  * still takes the denied titles off the Default Blocklist (#14797): then the
  * titles that were not on it are skipped, and `approval` counts both kinds.
  *
@@ -27,6 +29,7 @@ import type {
   SoftwareTitleApprovalCounts, SoftwareTitleStillCovered,
   SoftwareTitleApproveSkipCode,
   SoftwareTitleBulkCode,
+  SoftwareTitleDenySkipCode,
   SoftwareTitleKey,
 } from '@breeze/shared/types';
 import { randomUUID } from 'node:crypto';
@@ -38,7 +41,7 @@ import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '.
 import { writeInventoryDefaultLists } from '../services/softwareInventoryPolicy';
 import { findInventoryTitlesInOrg, resolveSoftwareTitleTargets } from '../services/softwareInventoryTargets';
 
-export type SoftwareTitleBulkResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode>;
+export type SoftwareTitleBulkResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode | SoftwareTitleDenySkipCode>;
 
 type BulkRouteDeps = {
   requireRead: MiddlewareHandler;
@@ -90,7 +93,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
       .map((title) => inInventory.get(titleKeyIdentity(title)))
       .filter((title): title is SoftwareTitleKey => title !== undefined);
 
-    let writeResults = new Map<string, { outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode }>();
+    let writeResults = new Map<string, { outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: SoftwareTitleBulkCode | SoftwareTitleApproveSkipCode | SoftwareTitleDenySkipCode }>();
     const extra: Record<string, unknown> = {};
     if (toWrite.length > 0) {
       const outcome = await writeInventoryDefaultLists({
@@ -101,6 +104,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         actorUserId: auth.user?.id ?? null,
         audit: deps.routeAudit(c),
         batchId,
+        confirm: parsed.data.confirm,
       });
       if ('refusal' in outcome) return c.json(outcome.refusal.body, outcome.refusal.status);
       writeResults = new Map(outcome.results.map((r) => [
@@ -119,7 +123,6 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         Object.assign(extra, outcome.facts);
       }
       if (outcome.overrides.length > 0) extra.overrides = outcome.overrides;
-      if (outcome.link && !outcome.link.linked) extra.defaultConfigPolicyLink = outcome.link;
       if (outcome.uninstallsCancelled > 0) extra.uninstallsCancelled = outcome.uninstallsCancelled;
     }
 

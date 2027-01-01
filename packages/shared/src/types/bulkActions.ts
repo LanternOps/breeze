@@ -47,6 +47,8 @@ export type SoftwareTitleBulkCode =
  * skipped without a reason.
  */
 export type SoftwareTitleApproveSkipCode = 'SOFTWARE_ANSWER_NOT_STORABLE' | 'SOFTWARE_DEFAULT_LIST_OFF';
+/** Deny in bulk: why a title was skipped while others were written. Apart from SoftwareTitleBulkCode for the same reason. */
+export type SoftwareTitleDenySkipCode = 'SOFTWARE_TITLE_REQUIRED' | 'SOFTWARE_MANAGED_BY_POLICY';
 /** What a row Approve did: the title is on the Default Allowlist, or only left the Default Blocklist. */
 export type SoftwareTitleApproval = 'allowed' | 'taken_off_blocklist';
 /** The titles an Approve in bulk changed, by what it did. */
