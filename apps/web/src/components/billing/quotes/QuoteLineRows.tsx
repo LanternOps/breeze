@@ -1018,10 +1018,8 @@ export function EditableLineRow({
   const netCents = cost.trim() === ''
     ? null
     : toCents(computeLineTotal(effQty, effPrice, currency)) - toCents(computeLineTotal(effQty, cost, currency));
-  // A refused "No cost" over an unknown cost: both are 0 as numbers, and only this tells them apart.
-  const [noCostRefused, setNoCostRefused] = useState(false);
-  const costDirty = cost.trim() === '' ? line.unitCost !== null
-    : Number(cost) !== Number(line.unitCost) || (noCostRefused && line.unitCost === null);
+  // "No cost known" is not a cost of 0, although both are 0 as numbers.
+  const costDirty = cost.trim() === '' ? line.unitCost !== null : line.unitCost === null || Number(cost) !== Number(line.unitCost);
   // Independent of `costDirty` (unsaved-vs-persisted): true whenever the FIELD
   // is currently empty, saved or not — drives the warning treatment (Task 2)
   // that flags a genuinely missing cost, as opposed to an in-flight edit.
@@ -1161,7 +1159,7 @@ export function EditableLineRow({
       return;
     }
     setFieldError('cost', null);
-    if (costDirty) void editTyped({ unitCost: n }, 'cost').then((ok) => { if (ok) setNoCostRefused(false); });
+    if (costDirty) void editTyped({ unitCost: n }, 'cost');
   };
   // "No cost" (Task B1): an explicit shortcut for labor/service lines that
   // genuinely have no cost basis — sets unitCost to a literal 0 through the
@@ -1174,7 +1172,7 @@ export function EditableLineRow({
     setFieldError('cost', null);
     if (checked) {
       setCost('0');
-      if (line.unitCost === null || Number(line.unitCost) !== 0) void editTyped({ unitCost: 0 }, 'cost').then((ok) => setNoCostRefused(!ok));
+      if (line.unitCost === null || Number(line.unitCost) !== 0) void editTyped({ unitCost: 0 }, 'cost');
     } else {
       setCost('');
       if (line.unitCost !== null) void editTyped({ unitCost: null }, 'cost');
