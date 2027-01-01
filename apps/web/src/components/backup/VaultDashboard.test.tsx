@@ -419,6 +419,17 @@ describe('VaultDashboard list and tiles', () => {
     await waitFor(async () => expect(await names()).toEqual(['SRV-b']));
   });
 
+  it('opens the form of the vault in the address again after a reload, and says when it is gone', async () => {
+    window.location.hash = '#vault&vault=gone';
+    const first = render(<VaultDashboard />);
+    expect(await screen.findByTestId('vault-linked-not-found')).toHaveTextContent('The vault of this link was not found');
+    first.unmount();
+    window.location.hash = '#vault&vault=b';
+    render(<VaultDashboard />);
+    const { vaultPath } = vault('b') as { vaultPath: string };
+    expect(await screen.findByDisplayValue(vaultPath)).toBeInTheDocument();
+  });
+
   it('leaves the size, and a count of nothing, as text', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [vault('a')] }));
     render(<VaultDashboard />);
