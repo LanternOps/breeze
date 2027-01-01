@@ -133,12 +133,14 @@ People of an organization whose access is limited to some sites can view setting
 | `components/devices`, `software` | 549 of 549 files, 9360 tests passed |
 | `components/settings` | 287 of 287 files, 5039 tests passed |
 | `components/shared`, all of `src/lib`, `src/locales` | 484 of 484 files, 8130 tests passed, 1 todo |
+| `components/aiAgents`, `flows` | 70 of 70 files, 1765 tests passed |
 | tests in other folders beside windows that use `useDiscardGuard` | 69 of 69 files, 1561 tests passed |
 | web tests that read the source from disk | 204 of 204 files, 4625 tests passed, 1 todo |
 | eslint on the changed files | passed |
 | `pnpm pre-pr`, after the last code change, with `astro check` | 66 passed, 0 failed, 0 skipped |
+
 - New tests were seen failing without the change. The table test `siteLimitPages.test.tsx` runs 18 pages with a limited person, a person without the limit, and an unknown answer, and opens 31 forms and questions before the answer comes, with the real hook and a mocked `/users/me`.
-- Review run: in-session reviewer subagent.
+- Review run: in-session reviewer subagent on the first round, then an independent review whose points the second round fixes.
 
 ## Settings
 
@@ -225,6 +227,7 @@ The base commit of this round is the tip of round 1. Same branch, no other branc
 | `components/devices`, `software` | 549 of 549 files, 9360 tests passed |
 | `components/settings` | 287 of 287 files, 5039 tests passed |
 | `components/shared`, all of `src/lib`, `src/locales` | 484 of 484 files, 8130 tests passed, 1 todo |
+| `components/aiAgents`, `flows` | 70 of 70 files, 1765 tests passed |
 | tests in other folders beside windows that use `useDiscardGuard` | 69 of 69 files, 1561 tests passed |
 | web tests that read the source from disk | 204 of 204 files, 4625 tests passed, 1 todo |
 | eslint on the changed files | passed |
