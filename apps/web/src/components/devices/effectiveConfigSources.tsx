@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useOrgStore } from "@/stores/orgStore";
 import { usePermissions } from "@/lib/permissions";
 import { DeviceGroupLink } from "../configurationPolicies/TargetLink";
 import { useReadEntity } from "../configurationPolicies/featureTabs/entityReads";
@@ -16,9 +17,10 @@ const keyOf = ({ level, targetId }: PolicySource) => `${level}:${targetId}`;
 
 /**
  * Reads the names of the sites and device groups among `sources`, each once.
- * One that cannot be read is left out, and its level stands alone.
+ * One that cannot be read is left out, and its level stands alone. They are
+ * read again with each new `answer`, the configuration that names the sources.
  */
-export function useSourceNames(sources: PolicySource[]): KnownSources {
+export function useSourceNames(sources: PolicySource[], answer: unknown): KnownSources {
   const readEntity = useReadEntity();
   const { can } = usePermissions();
   const readsSites = can("sites", "read");
@@ -34,7 +36,9 @@ export function useSourceNames(sources: PolicySource[]): KnownSources {
       const [level, id] = key.split(":") as [string, string];
       const url = level === "site" ? `/orgs/sites/${encodeURIComponent(id)}` : `/device-groups/${encodeURIComponent(id)}`;
       void readEntity(url)
-        .then(({ ok, body }) => {
+        .then(({ ok, status, body }) => {
+          // Not seeing it, or its deletion, is an answer; anything else is a failure.
+          if (!ok && status !== 403 && status !== 404) console.error(`[useSourceNames] ${url} answered ${status}`);
           const item = ok ? (body?.data ?? body) : null;
           if (cancelled || typeof item?.name !== "string") return;
           setKnown((prev) => ({ ...prev, [key]: { name: item.name, orgId: item.orgId } }));
@@ -44,9 +48,28 @@ export function useSourceNames(sources: PolicySource[]): KnownSources {
     return () => {
       cancelled = true;
     };
-  }, [wanted, readEntity]);
+  }, [wanted, readEntity, answer]);
 
   return known;
+}
+
+/**
+ * Stands in a translated sentence for `<policy/>` or `<group/>`. `Trans` mounts
+ * an element that has children anew at every render, and its link would lose
+ * the focus; this one has none.
+ */
+export function Slot({ node }: { node: ReactNode }) {
+  return <>{node}</>;
+}
+
+/**
+ * A group with a link to its devices. One for all organizations is text while
+ * the header stands on one of them: the list would show only that one's devices.
+ */
+function GroupSource({ id, name, orgId }: { id: string; name: string; orgId: string | null | undefined }) {
+  const headerOrgId = useOrgStore((s) => s.currentOrgId);
+  if (orgId === null && headerOrgId) return <>{name}</>;
+  return <DeviceGroupLink id={id} name={name} orgId={orgId} />;
 }
 
 function OrganizationSource({ id, wrap }: { id: string; wrap: (name: ReactNode) => ReactNode }) {
@@ -71,7 +94,7 @@ export function SourceName({ source, known, wrap = (name) => name }: {
     <>
       {wrap(source.level === "site"
         ? <EntityLink kind="site" id={source.targetId} name={item.name} />
-        : <DeviceGroupLink id={source.targetId} name={item.name} orgId={item.orgId} />)}
+        : <GroupSource id={source.targetId} name={item.name} orgId={item.orgId} />)}
     </>
   );
 }
@@ -81,5 +104,5 @@ export function RestrictingGroup({ source, name, known }: { source: PolicySource
   const item = known[keyOf(source)];
   const shown = name ?? item?.name;
   if (!shown || source.level !== "device_group") return <>{shown ?? source.targetId}</>;
-  return <DeviceGroupLink id={source.targetId} name={shown} orgId={item?.orgId} />;
+  return <GroupSource id={source.targetId} name={shown} orgId={item?.orgId} />;
 }

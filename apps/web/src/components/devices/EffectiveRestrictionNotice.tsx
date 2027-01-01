@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ShieldMinus } from "lucide-react";
 import "../../lib/i18n";
+import { Slot } from "./effectiveConfigSources";
 import { configFeatureLabel } from "../configurationPolicies/configPolicyLabels";
 
 /** One device class of the device's peripheral rule, as the device gets it (#14069). */
@@ -146,7 +147,7 @@ export default function EffectiveRestrictionNotice({
             t={t}
             i18nKey="deviceEffectiveConfigTab.restriction.peripheralRule"
             values={{ action: t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.actions.${rule.action}`) }}
-            components={{ policy: <>{peripheralPolicy(rule.policyId, rule.policyName)}</> }}
+            components={{ policy: <Slot node={peripheralPolicy(rule.policyId, rule.policyName)} /> }}
           />
         ),
         note: rule.fromRestriction ? t("deviceEffectiveConfigTab.restriction.peripheralFromRestriction") : undefined,
@@ -182,7 +183,7 @@ export default function EffectiveRestrictionNotice({
         <span>
           {t("deviceEffectiveConfigTab.restriction.restrictedBy", { feature: configFeatureLabel(restriction.featureType) })}{" "}
           {policy}{" "}
-          <Trans t={t} i18nKey="deviceEffectiveConfigTab.restriction.throughGroup" components={{ group: <>{group}</> }} />
+          <Trans t={t} i18nKey="deviceEffectiveConfigTab.restriction.throughGroup" components={{ group: <Slot node={group} /> }} />
         </span>
       </p>
       <p className="mt-1 text-muted-foreground">{explain}</p>

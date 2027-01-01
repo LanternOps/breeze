@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { RecordOrgProvider } from '@/hooks/useRecordOrg';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
@@ -74,13 +74,33 @@ describe('DeviceEffectiveConfigTab, the parent of a policy', () => {
     expect(screen.getByRole('link', { name: 'MSP Baseline' })).toHaveAttribute('href', '/configuration-policies/pol-parent');
   });
 
+  it('opens it for a person of the organization when it is the organization\'s own', async () => {
+    signIn('organization');
+    serve({ ...body, policyOwners: { 'pol-org': 'organization', 'pol-parent': 'organization' } });
+    show();
+    expect(await screen.findByRole('link', { name: 'MSP Baseline' })).toHaveAttribute('href', '/configuration-policies/pol-parent');
+  });
+
   it('is text for a person who may not open it', async () => {
     signIn('organization');
-    serve({ ...body, policyOwners: { 'pol-org': 'organization' } });
+    serve({ ...body, policyOwners: { 'pol-org': 'organization', 'pol-parent': 'partner' } });
     show();
     expect(await screen.findByTestId('effective-config-inherited-from')).toHaveTextContent('Based on MSP Baseline');
     expect(screen.getByRole('link', { name: 'Standard' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'MSP Baseline' })).toBeNull();
+  });
+});
+
+describe('DeviceEffectiveConfigTab, a link inside a sentence', () => {
+  it('keeps the focus while the page draws itself again', async () => {
+    serve({ features: { patch: feature('patch', { inheritedFromPolicyId: 'pol-parent', inheritedFromPolicyName: 'MSP Baseline' }) } });
+    const page = () => <RecordOrgProvider value="org-1"><DeviceEffectiveConfigTab deviceId="dev-1" /></RecordOrgProvider>;
+    const { rerender } = render(page());
+    const link = await screen.findByRole('link', { name: 'MSP Baseline' });
+    link.focus();
+    rerender(page());
+    expect(screen.getByRole('link', { name: 'MSP Baseline' })).toBe(link);
+    expect(link).toHaveFocus();
   });
 });
 
@@ -134,6 +154,32 @@ describe('DeviceEffectiveConfigTab, where a policy is assigned', () => {
     expect(within(await card('Warranty')).getByTestId('effective-config-winner-level')).toHaveTextContent('via Site');
   });
 
+  it('links a group for all organizations only while the list would show all of it', async () => {
+    const everywhere = { '/device-groups/grp-1': json({ data: { ...GROUP, orgId: null } }) };
+    serve(body, everywhere);
+    const first = show();
+    expect(groupOf(await within(await card('Breeze Assist')).findByRole('link', { name: 'Front desk' }))).toBe('grp-1');
+    first.unmount();
+
+    useOrgStore.setState({ currentOrgId: 'org-2', allOrgs: false });
+    show();
+    const assist = await card('Breeze Assist');
+    await waitFor(() => expect(assist).toHaveTextContent('via Device group (Front desk)'));
+    expect(screen.queryByRole('link', { name: 'Front desk' })).toBeNull();
+  });
+
+  it('asks again for a name that could not be read when the page is refreshed', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    serve(body, { '/orgs/sites/site-1': json({}, 500) });
+    show();
+    await screen.findByRole('table');
+    await waitFor(() => expect(logged).toHaveBeenCalled());
+    serve(body);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await within(await card('Warranty')).findByRole('link', { name: 'Headquarters' })).toBeInTheDocument();
+    logged.mockRestore();
+  });
+
   it('keeps the level alone when a name cannot be read', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     serve(body, { '/orgs/sites/site-1': json({}, 403), '/device-groups/grp-1': json({}, 404) });
@@ -158,16 +204,26 @@ describe('DeviceEffectiveConfigTab, other policies and groups in its sentences',
     expect(within(reason).getByRole('link', { name: 'Site policy' })).toHaveAttribute('href', '/configuration-policies/pol-s');
   });
 
-  it('opens the group that a restriction comes through, and the peripheral policy of a device class', async () => {
-    serve({
-      restrictions: {
-        peripheral_control: {
-          featureType: 'peripheral_control', sourcePolicyId: 'pol-k', sourcePolicyName: 'Lock-down', sourceLevel: 'device_group',
-          sourceTargetId: 'grp-1', sourceTargetName: 'Front desk', appliedSettings: {},
-          peripheralClasses: [{ deviceClass: 'storage', policyId: 'pp-1', policyName: 'No sticks', action: 'block', fromRestriction: true }],
-        },
+  const restricted = {
+    restrictions: {
+      peripheral_control: {
+        featureType: 'peripheral_control', sourcePolicyId: 'pol-k', sourcePolicyName: 'Lock-down', sourceLevel: 'device_group',
+        sourceTargetId: 'grp-1', sourceTargetName: 'Front desk', appliedSettings: {},
+        peripheralClasses: [{ deviceClass: 'storage', policyId: 'pp-1', policyName: 'No sticks', action: 'block', fromRestriction: true }],
       },
-    });
+    },
+  };
+
+  it('shows the peripheral policy as text to a person of the organization', async () => {
+    signIn('organization');
+    serve(restricted);
+    show();
+    expect(await screen.findByTestId('effective-config-restriction-peripheral_control-storage')).toHaveTextContent('Storage: Block, from No sticks');
+    expect(screen.queryByRole('link', { name: 'No sticks' })).toBeNull();
+  });
+
+  it('opens the group that a restriction comes through, and the peripheral policy of a device class', async () => {
+    serve(restricted);
     show();
     const notice = within(await screen.findByTestId('effective-config-restriction-peripheral_control'));
     expect(groupOf(await notice.findByRole('link', { name: 'Front desk' }))).toBe('grp-1');

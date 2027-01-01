@@ -46,7 +46,7 @@ import EffectiveRestrictionNotice, { type AppliedRestriction } from "./Effective
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { policyHash } from "../peripherals/peripheralView";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
-import { RestrictingGroup, SourceName, useSourceNames, type PolicySource } from "./effectiveConfigSources";
+import { RestrictingGroup, Slot, SourceName, useSourceNames, type PolicySource } from "./effectiveConfigSources";
 import { canOpenPolicy, lostClauses, type PolicyOwners } from "./effectiveConfigPrecedence";
 import { OEM_VENDOR_NAMES } from "./vendorUpdatesApi";
 import type { OemLane } from "@breeze/shared";
@@ -485,7 +485,7 @@ export default function DeviceEffectiveConfigTab({
   const [data, setData] = useState<EffectiveConfiguration | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const sourceNames = useSourceNames(sourcesOf(data));
+  const sourceNames = useSourceNames(sourcesOf(data), data);
 
   const fetchEffectiveConfig = useCallback(async () => {
     setLoading(true);
@@ -728,11 +728,11 @@ export default function DeviceEffectiveConfigTab({
                           i18nKey="deviceEffectiveConfigTab.inheritedFrom"
                           components={{
                             policy: (
-                              <>
-                                {feature.inheritedFromPolicyName
+                              <Slot
+                                node={feature.inheritedFromPolicyName
                                   ? policyName(feature.inheritedFromPolicyId, feature.inheritedFromPolicyName, feature.sourceLevel)
                                   : feature.inheritedFromPolicyId}
-                              </>
+                              />
                             ),
                           }}
                         />
@@ -906,7 +906,7 @@ export default function DeviceEffectiveConfigTab({
                                   features: loss.featureTypes.map((ft) => EFFECTIVE_FEATURE_META[ft]?.label ?? ft).join(", "),
                                   reason: t(/* i18n-dynamic */ `deviceEffectiveConfigTab.lostReasons.${loss.reason}`),
                                 }}
-                                components={{ policy: <>{policyName(loss.winnerPolicyId, loss.winnerPolicyName, entry.level)}</> }}
+                                components={{ policy: <Slot node={policyName(loss.winnerPolicyId, loss.winnerPolicyName, entry.level)} /> }}
                               />
                             </Fragment>
                           ))}
