@@ -201,3 +201,12 @@ describe('RoutingSection (W05b)', () => {
     });
   });
 });
+
+it('each button of a rule says what it does and to which rule', () => {
+  renderSection([rule({ id: 'r1', name: 'Servers' }), rule({ id: 'r2', name: 'Printers' }), rule({ id: 'd', name: 'Everything else', isDefault: true })]);
+  for (const name of ['Servers', 'Printers']) {
+    expect(screen.getByRole('button', { name: `Edit: ${name}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Delete: ${name}` })).toBeInTheDocument();
+  }
+  expect(within(screen.getByTestId('routing-row-default')).getByRole('button', { name: 'Edit: Everything else' })).toBeInTheDocument();
+});

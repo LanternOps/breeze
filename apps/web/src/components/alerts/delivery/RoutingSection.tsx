@@ -171,8 +171,8 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
             </div>
             {canEditRow(rule) && (
               <div className="flex items-center gap-1">
-                <button type="button" onClick={() => form.open(rule.id)} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted" data-testid="routing-row-edit">{t('common:actions.edit')}</button>
-                <button type="button" onClick={() => setDeleting(rule)} className="rounded-md p-1 text-destructive hover:bg-muted" data-testid="routing-row-delete" aria-label={t('common:actions.delete')}><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => form.open(rule.id)} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted" data-testid="routing-row-edit" aria-label={t('deliveryPage.actions.editNamed', { name: rule.name })}>{t('common:actions.edit')}</button>
+                <button type="button" onClick={() => setDeleting(rule)} className="rounded-md p-1 text-destructive hover:bg-muted" data-testid="routing-row-delete" aria-label={t('deliveryPage.actions.deleteNamed', { name: rule.name })}><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             )}
           </li>
@@ -203,7 +203,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
             {defaultIsPartnerRowInOrgView ? (
               <button type="button" onClick={openDefaultEditor} data-testid="routing-default-customize" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('deliveryPage.routing.customizeForOrg')}</button>
             ) : (orgView || isPartnerScope) && (
-              <button type="button" onClick={openDefaultEditor} data-testid="routing-default-edit" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.edit')}</button>
+              <button type="button" onClick={openDefaultEditor} data-testid="routing-default-edit" aria-label={t('deliveryPage.actions.editNamed', { name: t('deliveryPage.routing.everythingElse') })} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.edit')}</button>
             )}
             {orgView && orgDefault && canEditRow(orgDefault) && (
               <button type="button" onClick={() => setDeleting(orgDefault)} data-testid="routing-default-use-partner" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('deliveryPage.routing.usePartnerDefault')}</button>

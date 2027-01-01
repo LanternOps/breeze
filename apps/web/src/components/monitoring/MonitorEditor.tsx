@@ -58,6 +58,8 @@ import ListLoadNotice from './ListLoadNotice';
 import { ListFetchError } from '@/lib/fetchAllPages';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { LoadingState } from '../shared/states/LoadingState';
+import { ErrorState } from '../shared/states/ErrorState';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { fetchAllSoftware } from '@/lib/softwareFetch';
 import { OverflowTabs } from '../shared/OverflowTabs';
@@ -314,7 +316,13 @@ export async function attachAfterCreate(
   return `/configuration-policies/${policyId}#monitors`;
 }
 
-export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
+/** The region holds the focus while Retry, the loading state and the form take turns. */
+export default function MonitorEditor(props: MonitorEditorProps) {
+  const { t } = useTranslation('monitoring');
+  return <StateRegion label={t('editor.titleEdit')}><MonitorPage {...props} /></StateRegion>;
+}
+
+function MonitorPage({ monitorId }: MonitorEditorProps) {
   const { t } = useTranslation(['monitoring', 'common']);
   const { t: tScripts } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -341,6 +349,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const [hasRead, setHasRead] = useState(isNew);
   const [loadFailure, setLoadFailure] = useState<'failed' | 'notFound' | 'noAccess' | null>(null);
   const [saving, setSaving] = useState(false);
+  const saveRunning = useRef(false);
+  const saveRef = useRef<HTMLButtonElement>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -508,6 +518,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       cancelled = true;
     };
   }, [isPartnerScope, canManagePartnerWide]);
+  // No input while a save runs, nor on the way to the list after it: what was typed then would be lost.
+  const held = saving || (!isNew && leaveTo !== null);
   const isLoading = saving || isSubmitting;
   const isPartnerOwned = isNew ? watchOwnerScope === 'partner' : monitorPartnerId !== null;
   const ownerOrgId = isNew ? prefillOrgId ?? currentOrgId : monitorOrgId;
@@ -743,7 +755,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   const onSubmit = async (values: MonitorFormValues) => {
     // The switch writes the same record: Save waits for it, as it waits for Save.
-    if (switching) return;
+    // A ref: the second of two quick presses runs before a render.
+    if (switching || saveRunning.current || (!isNew && leaveTo !== null)) return;
     // Navigation can lag behind a successful create; never POST a second monitor.
     if (createdEditorUrl.current) {
       void navigateTo(createdEditorUrl.current);
@@ -754,6 +767,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       ownerOrgRef.current?.focus();
       return;
     }
+    saveRunning.current = true;
+    // The fields are locked now; the focus of Enter in one of them would be lost.
+    if (document.activeElement?.closest('form') === saveRef.current?.form) saveRef.current?.focus();
     setSaving(true);
     setError(undefined);
     try {
@@ -831,6 +847,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       handleActionError(err, t('monitoring:editor.errors.save'));
       setError(err instanceof Error ? err.message : t('monitoring:editor.errors.save'));
     } finally {
+      saveRunning.current = false;
       setSaving(false);
     }
   };
@@ -966,13 +983,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       ? t('monitoring:editor.pickers.unknownPolicy', { id: watchEscalationPolicyId })
       : undefined);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
+  if (loading) return <LoadingState layout="record" label={t('monitoring:editor.titleEdit')} testId="monitor-editor-loading" />;
 
   if (!hasRead) {
     return (
@@ -985,24 +996,15 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         />
         {loadFailure === 'noAccess' ? (
           <AccessDenied testId="monitor-editor-no-access" message={t('monitoring:editor.load.noAccess')} />
+        ) : loadFailure === 'notFound' ? (
+          <ErrorState title={t('monitoring:editor.load.notFound')} testId="monitor-editor-not-found" />
         ) : (
-          <div
-            role="alert"
-            data-testid={loadFailure === 'notFound' ? 'monitor-editor-not-found' : 'monitor-editor-load-failed'}
-            className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive"
-          >
-            <p>{loadFailure === 'notFound' ? t('monitoring:editor.load.notFound') : t('monitoring:editor.errors.load')}</p>
-            {loadFailure !== 'notFound' && (
-              <button
-                type="button"
-                data-testid="monitor-editor-load-retry"
-                onClick={() => void fetchMonitor()}
-                className="rounded-md border bg-background px-4 py-2 font-medium text-foreground hover:bg-muted"
-              >
-                {t('common:actions.retry')}
-              </button>
-            )}
-          </div>
+          <ErrorState
+            title={t('monitoring:editor.errors.load')}
+            onRetry={() => void fetchMonitor()}
+            testId="monitor-editor-load-failed"
+            retryTestId="monitor-editor-load-retry"
+          />
         )}
       </div>
     );
@@ -1098,9 +1100,10 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               <button
                 type="button"
                 data-testid="monitor-editor-test-run"
-                disabled={!testDeviceId || testSubmitting || isDirty}
-                onClick={() => void handleRunTest()}
-                className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={!testDeviceId || isDirty}
+                aria-disabled={testSubmitting || undefined}
+                onClick={testSubmitting ? undefined : () => void handleRunTest()}
+                className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 {t('monitoring:editor.testDialog.run')}
               </button>
@@ -1118,6 +1121,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 {t('monitoring:editor.testDialog.saveToTest')}
               </p>
             )}
+            <div role="status" data-testid="monitor-editor-test-live">
             {testResult && (
               <p
                 data-testid="monitor-editor-test-result"
@@ -1133,6 +1137,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                     )}
               </p>
             )}
+            </div>
           </div>
         )}
 
@@ -1143,8 +1148,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="rounded-lg border bg-card p-6 shadow-xs">
-          {/* No input while a save runs, nor on the way to the list after it: what was typed then would be lost. */}
-          <fieldset disabled={saving || (!isNew && leaveTo !== null)} className="min-w-0 space-y-6">
+          <fieldset disabled={held} className="min-w-0 space-y-6">
           {isNew && hydrated && isPartnerScope && (
             <fieldset className="space-y-2 rounded-md border p-4" data-testid="monitor-editor-owner-scope">
               <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
@@ -1589,13 +1593,16 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             </section>
           )}
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+          </fieldset>
+          {/* Outside the locked fields: Save keeps the focus. */}
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
             {!isNew && canWrite ? (
               <button
                 type="button"
+                disabled={held}
                 data-testid="monitor-editor-delete"
                 onClick={() => setConfirmingDelete(true)}
-                className="h-11 rounded-md border border-destructive/40 px-6 text-sm font-medium text-destructive hover:bg-destructive/10"
+                className="h-11 rounded-md border border-destructive/40 px-6 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {t('monitoring:editor.actions.delete')}
               </button>
@@ -1612,17 +1619,18 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               {t('common:actions.cancel')}
             </a>
             <button
+              ref={saveRef}
               type="submit"
               data-testid="monitor-editor-save"
-              disabled={isLoading || switching || !canWrite}
+              disabled={switching || !canWrite}
+              aria-disabled={isLoading || held || undefined}
               title={canWrite ? undefined : t('monitoring:list.readOnly')}
-              className="flex h-11 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex h-11 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('monitoring:editor.actions.saving') : t('monitoring:editor.actions.save')}
             </button>
             </div>
           </div>
-          </fieldset>
         </form>
         </>
         )}
