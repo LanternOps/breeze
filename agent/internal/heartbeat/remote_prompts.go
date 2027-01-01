@@ -190,6 +190,10 @@ var indicatorPromptShow = func(h *Heartbeat, p prompthost.Prompt) error { return
 // showSessionIndicator shows the remote-session indicator for sessionID.
 // Legacy: today's banner_show to the consent-UI helper.
 func (h *Heartbeat) showSessionIndicator(sessionID string, prompt *ipc.DesktopPrompt, targetWinSession string) {
+	// Show and track under the session-end lock, so the sweep cannot act on
+	// the record of an earlier show of this id and close this one (#15618).
+	indicatorLifecycleMu.Lock()
+	defer indicatorLifecycleMu.Unlock()
 	h.showIndicator(sessionID, prompt, targetWinSession, time.Now(), false)
 }
 

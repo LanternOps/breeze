@@ -359,3 +359,25 @@ func TestBannerTwoTechniciansNewestLeavesFirst(t *testing.T) {
 		t.Fatalf("the last technician's end must hide the banner, got %+v", env)
 	}
 }
+
+// Three technicians, the newest leaves first: the window passes to the newest
+// of the two still connected, not the oldest.
+func TestBannerThreeTechniciansHandsToTheNewestStillConnected(t *testing.T) {
+	helper := newConsentHelper(t, []string{ipc.ScopeConsentUI})
+	var cur atomic.Pointer[sessionbroker.Session]
+	cur.Store(helper.session)
+	h := bannerTestHeartbeat(t, &cur)
+
+	h.sendBannerShow(bannerTestSession, bannerTestPrompt(), "")
+	_ = helper.recv(t)
+	h.sendBannerShow(bannerTestSession2, bannerTestPrompt(), "")
+	second := bannerShowRequest(t, helper.recv(t))
+	const third = "33333333-3333-3333-3333-333333333333"
+	h.sendBannerShow(third, bannerTestPrompt(), "")
+	_ = helper.recv(t)
+
+	h.sendBannerHide(third, "")
+	if again := bannerShowRequest(t, helper.recv(t)); again != second {
+		t.Fatalf("re-show = %+v, want the second session's %+v", again, second)
+	}
+}

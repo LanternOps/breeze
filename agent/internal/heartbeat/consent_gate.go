@@ -60,10 +60,11 @@ func desktopPromptActive(sessionID string) bool {
 	return ok
 }
 
-// indicatorLifecycleMu serializes a session's end against a re-show of its
-// indicator after a failed user end: either the end runs first and the
-// re-show sees the session gone, or the re-show runs first and the end
-// closes what it showed. Never held by anything the prompt host calls.
+// indicatorLifecycleMu serializes showing a session's indicator against its
+// end and against the liveness sweep. For a re-show after a failed user end:
+// either the end runs first and the re-show sees the session gone, or the
+// re-show runs first and the end closes what it showed. Never taken by
+// anything the prompt host calls.
 var indicatorLifecycleMu sync.Mutex
 
 func takeDesktopPrompt(sessionID string) *ipc.DesktopPrompt {
