@@ -6,8 +6,6 @@ import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/Overf
 import ReleaseTokenTab from './ReleaseTokenTab';
 import '../../../lib/i18n';
 
-const TAB_TEST_ID = 'isolation-tab-';
-
 interface Codes { current: string; next: string; currentValidUntil: string }
 interface Props { deviceId: string; isolationId: string; generation?: number; releaseTokenAvailable?: boolean; codesDisabled?: boolean }
 
@@ -67,21 +65,23 @@ export default function BreakGlassCodePopover({ deviceId, isolationId, generatio
       <p className="text-xs text-muted-foreground">{t('networkIsolation.codeValidUntil', { date: formatDateTime(codes.currentValidUntil) })}</p>
     </div>}
   </>;
+  // An incident shows one strip per isolated device: their ids must differ.
+  const idPrefix = `isolation-tab-${isolationId}-`;
   if (!releaseTokenAvailable) return <div className="relative text-sm">{codeView}</div>;
   return <div className="relative space-y-2 text-sm">
     {/* As wide as its tabs, so it scrolls: a strip that folds by width would fold itself. */}
     <OverflowTabs
       tabs={[
-        { id: 'code', label: t('networkIsolation.tabCode'), icon: null },
-        { id: 'token', label: t('networkIsolation.tabToken'), icon: null },
+        { id: 'code', label: t('networkIsolation.tabCode'), icon: null, testId: 'isolation-tab-code' },
+        { id: 'token', label: t('networkIsolation.tabToken'), icon: null, testId: 'isolation-tab-token' },
       ]}
       activeTab={tab}
       onTabChange={(id) => setTab(id === 'token' ? 'token' : 'code')}
-      testIdPrefix={TAB_TEST_ID}
+      testIdPrefix={idPrefix}
       alwaysScroll
       ariaLabel={t('networkIsolation.heading')}
     />
-    <div role="tabpanel" id={overflowPanelId(tab, TAB_TEST_ID)} aria-labelledby={overflowTabId(tab, TAB_TEST_ID)}>
+    <div role="tabpanel" id={overflowPanelId(tab, idPrefix)} aria-labelledby={overflowTabId(tab, idPrefix)}>
       {tab === 'code' ? codeView : tokenTab}
     </div>
   </div>;

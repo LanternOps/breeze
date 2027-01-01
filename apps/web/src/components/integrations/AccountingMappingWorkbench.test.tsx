@@ -1824,4 +1824,29 @@ describe("AccountingMappingWorkbench tab strip", () => {
     fireEvent.keyDown(tabOf("customers"), { key: "Home" });
     expect(screen.getByTestId("quickbooks-mapping-empty")).toBeInTheDocument();
   });
+
+  it("shows no rows of the tab before after Back", async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [] }));
+    show();
+    fireEvent.click(tabOf("items"));
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    await screen.findByTestId("quickbooks-mapping-empty");
+    act(() => {
+      window.location.hash = "#quickbooks-customers";
+      fireEvent(window, new HashChangeEvent("hashchange"));
+    });
+    expect(tabOf("customers")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
+  });
+
+  it("drops the answer for a tab that was left while it loaded", async () => {
+    let answer!: (r: Response) => void;
+    fetchWithAuthMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    show();
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    fireEvent.keyDown(tabOf("customers"), { key: "ArrowRight" });
+    await act(async () => { answer(jsonResponse({ data: [] })); });
+    await waitFor(() => expect(screen.getByTestId("quickbooks-mapping-load")).toBeEnabled());
+    expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
+  });
 });

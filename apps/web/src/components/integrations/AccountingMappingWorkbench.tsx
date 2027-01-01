@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePermissions } from "../../lib/permissions";
@@ -216,10 +216,17 @@ export default function AccountingMappingWorkbench({
     if (next === tab) return;
     window.location.hash = next;
     setTab(next);
+  }
+
+  // Back and Forward change the tab too: what was loaded belongs to the tab before.
+  const openTabRef = useRef(tab);
+  useLayoutEffect(() => {
+    if (openTabRef.current === tab) return;
+    openTabRef.current = tab;
     supersedeSettlePolls();
     setProposals(null);
     setRowError({});
-  }
+  }, [tab]);
 
   // Falls back to the proposal's own pre-filled suggested candidate the same
   // way the select's displayed value does (see `remoteValue` below) — a row
@@ -263,6 +270,7 @@ export default function AccountingMappingWorkbench({
         errorFallback: t("accountingMapping.failedToLoadMappings", { provider: providerName }),
         onUnauthorized,
       });
+      if (openTabRef.current !== tab) return; // left while it loaded
       setProposals(mappingsRes.data);
       setRowError((prev) => {
         const next = { ...prev };
