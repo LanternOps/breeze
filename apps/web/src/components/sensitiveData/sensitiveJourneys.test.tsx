@@ -29,6 +29,10 @@ const finding = {
 const report = (rows: unknown[], total = rows.length) => () =>
   answer({ data: rows, pagination: { page: 1, limit: 25, total, totalPages: Math.ceil(total / 25) || 1 } });
 let routes: Record<string, Handler>;
+/** The table of the list; the phone cards hold every row a second time. */
+const table = async () => within(await screen.findByRole('table'));
+/** The address without the page size, which every list writes into it. */
+const withoutSize = () => window.location.hash.replace('&size=50', '');
 const reportReads = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/sensitive-data/report'))
   .map((url) => new URL(url, 'http://x').searchParams);
 
@@ -43,7 +47,7 @@ const follow = (link: HTMLElement) => {
 };
 
 beforeEach(() => {
-  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } } as never);
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] }, preferencesUnread: false } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [{ id: 'org-1', name: 'Northwind' }] } as never);
   routes = {
     [`/sensitive-data/scans/${SCAN}`]: () => answer({ data: scan }),
@@ -59,22 +63,23 @@ afterEach(() => { window.location.hash = ''; });
 describe('Sensitive data findings', () => {
   it('offers Connect and the menu of the device beside its name, and names the organization', async () => {
     openAt('#findings');
-    expect(await screen.findByRole('link', { name: 'WS-1' })).toHaveAttribute('href', `/devices/${DEVICE}`);
-    expect(await screen.findByRole('button', { name: 'Connect' })).toBeInTheDocument();
-    expect(screen.getByTestId(`row-device-menu-${DEVICE}`)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Northwind' })).toBeInTheDocument();
+    const rows = await table();
+    expect(await rows.findByRole('link', { name: 'WS-1' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+    expect(await rows.findByRole('button', { name: 'Connect' })).toBeInTheDocument();
+    expect(rows.getByTestId(`row-device-menu-${DEVICE}`)).toBeInTheDocument();
+    expect(rows.getByRole('link', { name: 'Northwind' })).toBeInTheDocument();
   });
 
-  it('says that the search looks only through the page on screen', async () => {
+  it('says that the search looks through the paths and devices of all findings', async () => {
     openAt('#findings');
-    await screen.findByText('/home/cards.csv');
-    expect(screen.getByRole('textbox', { name: 'Search the file paths on this page' })).toBeInTheDocument();
+    await screen.findAllByText('/home/cards.csv');
+    expect(screen.getByRole('textbox', { name: 'Search file paths and devices of all findings' })).toBeInTheDocument();
   });
 
   it('starts at page 1 again when a filter is taken away, not on the page that was left', async () => {
     routes['/sensitive-data/report'] = report([finding], 80);
     openAt('#findings');
-    await screen.findByText('/home/cards.csv');
+    await screen.findAllByText('/home/cards.csv');
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(reportReads().at(-1)!.get('page')).toBe('2'));
     const risk = screen.getByRole('combobox', { name: 'Risk' });
@@ -89,9 +94,9 @@ describe('Sensitive data findings', () => {
 
   it('keeps the filters in the address, and drops values that the server would refuse', async () => {
     openAt('#findings&risk=critical&status=exploded&scan=nonsense');
-    await screen.findByText('/home/cards.csv');
+    await screen.findAllByText('/home/cards.csv');
     expect(screen.getByRole('combobox', { name: 'Risk' })).toHaveValue('critical');
-    expect(reportReads().map(String)).toEqual(['page=1&limit=25&risk=critical']);
+    expect(reportReads().map(String)).toEqual(['page=1&limit=50&risk=critical']);
     fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'pci' } });
     expect(window.location.hash).toContain('&risk=critical');
     expect(window.location.hash).toContain('&type=pci');
@@ -103,17 +108,17 @@ describe('Sensitive data scans', () => {
   it('opens a scan with its findings, and leads to all of them', async () => {
     routes['/sensitive-data/report'] = report([finding], 2);
     openAt('#scans');
-    follow(await screen.findByRole('link', { name: 'Open scan 3f0c2b7e' }));
-    expect(window.location.hash).toBe(`#scans&scan=${SCAN}`);
+    follow((await table()).getByRole('link', { name: 'Open scan 3f0c2b7e' }));
+    expect(window.location.hash).toBe(`#scans&size=50&scan=${SCAN}`);
     const drawer = await screen.findByTestId('sensitive-scan');
     expect(await within(drawer).findByText('/home/cards.csv')).toBeInTheDocument();
     expect(reportReads().at(-1)!.get('scanId')).toBe(SCAN);
     // Three matches, two of them new: the third belongs to the scan that found it first.
     expect(within(drawer).getByText(/earlier scan/)).toBeInTheDocument();
     follow(within(drawer).getByRole('link', { name: 'Show all 2 findings' }));
-    expect(window.location.hash).toBe(`#findings&scan=${SCAN}`);
+    expect(withoutSize()).toBe(`#findings&scan=${SCAN}`);
     expect(await screen.findByText(/that scan 3f0c2b7e found first/)).toBeInTheDocument();
-    await waitFor(() => expect(reportReads().at(-1)!.get('limit')).toBe('25'));
+    await waitFor(() => expect(reportReads().at(-1)!.get('limit')).toBe('50'));
     expect(reportReads().at(-1)!.get('scanId')).toBe(SCAN);
     fireEvent.click(screen.getByRole('button', { name: 'Show the findings of all scans' }));
     await waitFor(() => expect(reportReads().at(-1)!.has('scanId')).toBe(false));
@@ -178,14 +183,14 @@ describe('Sensitive data scans', () => {
     expect(await within(drawer).findByText('The scan could not be opened')).toBeInTheDocument();
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('sensitive-scan')).toBeNull());
-    expect(window.location.hash).toBe('#scans');
+    expect(withoutSize()).toBe('#scans');
   });
 
   it('closing a scan that was opened from the list steps back to the list: the next Back leaves it', async () => {
     window.history.pushState(null, '', '#policies');
     window.history.pushState(null, '', '#scans');
     render(<SensitiveDataPage />);
-    fireEvent.click(await screen.findByRole('link', { name: 'Open scan 3f0c2b7e' }));
+    fireEvent.click((await table()).getByRole('link', { name: 'Open scan 3f0c2b7e' }));
     fireEvent.click(within(await screen.findByTestId('sensitive-scan')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('sensitive-scan')).toBeNull());
     await new Promise((done) => setTimeout(done, 50));
@@ -271,22 +276,22 @@ describe('How much a scan read', () => {
 });
 
 describe('Someone who may only read', () => {
-  const signIn = (permissions: object[] | undefined) => useAuthStore.setState({ user: { id: 'u1', permissions } } as never);
+  const signIn = (permissions: object[] | undefined) => useAuthStore.setState({ user: { id: 'u1', permissions }, preferencesUnread: false } as never);
 
   it('gets the findings without the actions that the server refuses, and the reason', async () => {
     signIn([{ resource: 'devices', action: 'read' }]);
     openAt('#findings');
-    await screen.findByText('/home/cards.csv');
+    await screen.findAllByText('/home/cards.csv');
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'FP' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Accept Risk' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
     expect(screen.getByText(/do not have permission to run actions on devices/)).toBeInTheDocument();
   });
 
   it('gets the scans without New Scan, and the reason', async () => {
     signIn([{ resource: 'devices', action: 'read' }]);
     openAt('#scans');
-    await screen.findByRole('link', { name: 'Open scan 3f0c2b7e' });
+    (await table()).getByRole('link', { name: 'Open scan 3f0c2b7e' });
     expect(screen.queryByRole('button', { name: 'New Scan' })).toBeNull();
     expect(screen.getByText(/do not have permission to run actions on devices/)).toBeInTheDocument();
   });
@@ -294,7 +299,7 @@ describe('Someone who may only read', () => {
   it('is not told so before the permissions are known', async () => {
     signIn(undefined);
     openAt('#scans');
-    await screen.findByRole('link', { name: 'Open scan 3f0c2b7e' });
+    (await table()).getByRole('link', { name: 'Open scan 3f0c2b7e' });
     expect(screen.queryByText(/do not have permission/)).toBeNull();
   });
 });

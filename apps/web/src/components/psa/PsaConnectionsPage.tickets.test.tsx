@@ -1,22 +1,15 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodeListFilter } from '../shared/list/useListHashState';
 import PsaConnectionsPage from './PsaConnectionsPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { psaRow, psaRowAction } from './psaListTestKit';
 
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
-  resolveApiOrigin: vi.fn(() => 'https://example.test'),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: {} }),
-}));
-vi.mock('@/hooks/useDefaultOwnerScope', () => ({
-  useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
-}));
-const orgStore = vi.hoisted(() => ({ organizations: [], currentOrgId: null as string | null }));
-vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: unknown) => unknown) => selector(orgStore),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -36,8 +29,21 @@ const ticket = (n: number, createState = 'created') => ({
 });
 
 let tickets: ReturnType<typeof ticket>[];
-// The connection list above has a status filter of its own.
-const statusFilter = () => within(screen.getByTestId('psa-tickets')).getByRole('combobox', { name: 'Status' });
+const table = () => screen.getByTestId('psa-tickets-table');
+/** The ticket numbers of the page on screen. */
+const shown = () => within(table()).getAllByText(/^CW-\d+$/).map((cell) => cell.textContent);
+const search = () => screen.getByTestId('psa-tickets-filter-search');
+const openStatusFilter = async () => {
+  fireEvent.click(screen.getByTestId('psa-tickets-filter-add'));
+  fireEvent.click(within(screen.getByTestId('psa-tickets-filter-fields')).getByRole('button', { name: /Status/ }));
+};
+/** Opens the page at a link that names a page of 25 tickets, and a status. */
+const open = (keys: Record<string, string> = {}, state?: string) => {
+  const hash = new URLSearchParams({ 'tickets.size': '25', ...keys });
+  if (state) hash.set('tickets.filters', encodeListFilter({ operator: 'AND', conditions: [{ field: 'createState', operator: 'equals', value: state }] })!);
+  window.history.replaceState(null, '', `/integrations/psa#${hash}`);
+  return render(<PsaConnectionsPage />);
+};
 const ticketReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/psa/tickets'));
 
 /** GET /psa/tickets as the route answers it: one page, the total of the filter, the counts of all states. */
@@ -57,7 +63,9 @@ function answerTickets(url: string) {
 }
 
 beforeEach(() => {
-  orgStore.currentOrgId = null;
+  window.localStorage.clear();
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [], organizationsLoaded: true } as never);
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never, preferencesUnread: false });
   tickets = Array.from({ length: 60 }, (_, i) => ticket(i + 1, i === 59 ? 'failed' : 'created'));
   fetchMock.mockReset().mockImplementation(async (input) => {
     const url = String(input);
@@ -68,148 +76,195 @@ beforeEach(() => {
 
 describe('PSA alert tickets with more than one page', () => {
   it('counts all tickets, not the ones on the page, and leads to the older ones', async () => {
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
-    expect(screen.getByText('60 tickets')).toBeInTheDocument();
-    expect(screen.queryByText(/of 25 tickets/)).toBeNull();
+    open();
+    await psaRow('CW-1');
+    expect(screen.getByTestId('psa-tickets-pager-range')).toHaveTextContent('60');
     fireEvent.click(screen.getByTestId('psa-tickets-pager-last'));
-    expect(await screen.findByText('CW-60')).toBeInTheDocument();
-    expect(screen.queryByText('CW-1')).toBeNull();
+    expect(await psaRow('CW-60')).toBeInTheDocument();
+    expect(shown()).not.toContain('CW-1');
+    expect(window.location.hash).toContain('tickets.page=3');
+  });
+
+  it('reads 200 a page in two requests, because one holds 100 at most', async () => {
+    tickets = Array.from({ length: 130 }, (_, i) => ticket(i + 1));
+    open({ 'tickets.size': '200' });
+    await psaRow('CW-130');
+    expect(shown()).toHaveLength(130);
+    expect(ticketReads()).toEqual([
+      '/psa/tickets?page=1&limit=100&includeCounts=true',
+      '/psa/tickets?page=2&limit=100&includeCounts=true',
+    ]);
   });
 
   it('says that the search looks at this page only', async () => {
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
-    fireEvent.change(screen.getByPlaceholderText('Search this page'), { target: { value: 'CW-60' } });
-    expect(screen.getByText('0 of 25 tickets on this page')).toBeInTheDocument();
-    expect(screen.getByText(/No ticket on this page matches your search/)).toBeInTheDocument();
+    open();
+    await psaRow('CW-1');
+    expect(search()).toHaveAccessibleName('Search this page');
+    fireEvent.change(search(), { target: { value: 'CW-2' } });
+    expect(screen.getByTestId('psa-tickets-found')).toHaveTextContent('7 of 25 tickets on this page');
+    expect(shown()).toHaveLength(7);
+    fireEvent.change(search(), { target: { value: 'CW-60' } });
+    expect(screen.getByTestId('psa-tickets-found')).toHaveTextContent('0 of 25 tickets on this page');
+    expect(screen.getByTestId('psa-tickets-none-on-page')).toHaveTextContent(/No ticket on this page matches your search. Tickets on other pages are not searched/);
+    // The way to the other pages stays.
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-last'));
+    expect(await psaRow('CW-60')).toBeInTheDocument();
+  });
+
+  it('says how many match only while the page that was counted is the one on screen', async () => {
+    open();
+    await psaRow('CW-1');
+    fireEvent.change(search(), { target: { value: 'CW-2' } });
+    expect(screen.getByTestId('psa-tickets-found')).toHaveTextContent('7 of 25 tickets on this page');
+    const base = fetchMock.getMockImplementation()!;
+    let answer!: () => void;
+    let status = 200;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (!String(input).startsWith('/psa/tickets')) return base(input, init);
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return status === 200 ? base(input, init) : json({ error: 'boom' }, status);
+    });
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.queryByTestId('psa-tickets-found')).toBeNull();
+    await act(async () => { answer(); });
+    // CW-26 to CW-50: only CW-26 to CW-29 hold "CW-2".
+    await waitFor(() => expect(screen.getByTestId('psa-tickets-found')).toHaveTextContent('4 of 25 tickets on this page'));
+
+    status = 500;
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-last'));
+    await waitFor(() => expect(ticketReads().at(-1)).toMatch(/page=3&/));
+    await act(async () => { answer(); });
+    expect(await screen.findByTestId('psa-tickets-state-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('psa-tickets-found')).toBeNull();
+  });
+
+  it('offers no order, because it has one page only', async () => {
+    open();
+    await psaRow('CW-1');
+    expect(within(table()).getAllByRole('columnheader').some((header) => within(header).queryByRole('button') !== null)).toBe(false);
   });
 
   it('filters on the status over all tickets, also one that this page does not hold', async () => {
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
-    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
-    await screen.findByText('CW-26');
-    const filter = statusFilter();
-    const options = within(filter).getAllByRole('option').map((option) => option.textContent);
-    expect(options).toEqual(['All statuses', 'Created', 'Failed']);
-    fireEvent.change(filter, { target: { value: 'failed' } });
-    expect(await screen.findByText('CW-60')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText('CW-26')).toBeNull());
-    expect(screen.getByText('1 of 1 tickets')).toBeInTheDocument();
-    expect(ticketReads().at(-1)).toMatch(/page=1&.*createState=failed/);
+    open({ 'tickets.page': '2' });
+    await psaRow('CW-26');
+    await openStatusFilter();
+    await waitFor(() => expect(ticketReads().at(-1)).toMatch(/page=1&.*createState=created$/));
+    expect(screen.getByTestId('psa-tickets-filter')).toHaveTextContent('Created');
   });
 
-  it('keeps the chosen status in the list, and says no match, when its last ticket is gone', async () => {
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
+  it('opens a link with a status with its tickets of all pages', async () => {
+    open({}, 'failed');
+    await psaRow('CW-60');
+    expect(shown()).toEqual(['CW-60']);
+    expect(ticketReads()).toEqual(['/psa/tickets?page=1&limit=25&includeCounts=true&createState=failed']);
+  });
+
+  it('asks for nothing when a link names a status that the server does not take', async () => {
+    open({}, 'no_such_state');
+    expect(await screen.findByTestId('psa-tickets-state-unreadable')).toBeInTheDocument();
+    expect(ticketReads()).toEqual([]);
+  });
+
+  it('keeps the chosen status, and says no match, when its last ticket is gone', async () => {
     tickets = tickets.filter((row) => row.createState !== 'failed');
-    fireEvent.change(statusFilter(), { target: { value: 'failed' } });
-    expect(await screen.findByText('No tickets match your search or filters.')).toBeInTheDocument();
-    expect(statusFilter()).toHaveValue('failed');
+    open({}, 'failed');
+    expect(await screen.findByTestId('psa-tickets-state-no-match')).toHaveTextContent('No tickets match');
+    expect(screen.queryByTestId('psa-tickets-empty')).toBeNull();
+    expect(screen.getByTestId('psa-tickets-filter')).toHaveTextContent('Failed');
   });
 
-  it('drops the tickets of the former organization, and a late answer for it', async () => {
-    const { rerender } = render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
+  it('drops the tickets, the page and the search of the former organization, and a late answer for it', async () => {
+    open();
+    await psaRow('CW-1');
+    fireEvent.change(search(), { target: { value: 'CW-' } });
     let answerLate!: () => void;
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => {
-      if (/tickets\?page=2/.test(String(input))) await new Promise<void>((resolve) => { answerLate = resolve; });
+      if (/tickets\?page=2/.test(String(input))) {
+        const late = await base(input, init);
+        await new Promise<void>((resolve) => { answerLate = resolve; });
+        return late;
+      }
       return base(input, init);
     });
     fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
     await waitFor(() => expect(answerLate).toBeDefined());
-    const former = tickets;
     tickets = [ticket(900)];
-    orgStore.currentOrgId = 'org-2';
-    rerender(<PsaConnectionsPage embedded />);
-    expect(await screen.findByText('CW-900')).toBeInTheDocument();
-    tickets = former;
-    answerLate();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.getByText('CW-900')).toBeInTheDocument();
-    expect(screen.queryByText('CW-26')).toBeNull();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2', allOrgs: false } as never));
+    await psaRow('CW-900');
+    expect(search()).toHaveValue('');
+    expect(ticketReads().at(-1)).toMatch(/page=1&/);
+    await act(async () => { answerLate(); });
+    expect(shown()).toEqual(['CW-900']);
+  });
+});
+
+describe('the two lists inside the PSA tab of Integrations', () => {
+  it('keep the tab and each other in the address, and follow Back', async () => {
+    window.history.replaceState(null, '', '/integrations#psa&tickets.size=25');
+    render(<PsaConnectionsPage embedded />);
+    await psaRow('CW-1');
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
+    await psaRow('CW-26');
+    fireEvent.change(screen.getByTestId('psa-connections-filter-search'), { target: { value: 'prod' } });
+    await waitFor(() => expect(window.location.hash).toContain('connections.q=prod'));
+    expect(window.location.hash).toMatch(/^#psa&/);
+    expect(window.location.hash).toContain('tickets.page=2');
+
+    act(() => {
+      window.history.replaceState(null, '', '/integrations#psa&tickets.size=25');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await psaRow('CW-1');
+    expect(screen.getByTestId('psa-connections-filter-search')).toHaveValue('');
   });
 });
 
 describe('PSA alert tickets when something changes', () => {
   it('leads back to the last page when the tickets beyond it are gone', async () => {
     tickets = tickets.slice(0, 26);
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
+    open();
+    await psaRow('CW-1');
     tickets = tickets.slice(0, 25);
-    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
-    await waitFor(() => expect(ticketReads().filter((url) => url.includes('page=1&'))).toHaveLength(2));
-    expect(await screen.findByText('CW-25')).toBeInTheDocument();
-    expect(screen.queryByText('No PSA tickets')).toBeNull();
-  });
-
-  it.each([
-    ['the total is smaller', 25],
-    ['the total still counts them', 26],
-  ])('never says that nothing matches while it goes back from a page without rows (%s)', async (_case, total) => {
-    tickets = tickets.slice(0, 26);
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
-    const base = fetchMock.getMockImplementation()!;
-    const waiting: Array<() => void> = [];
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (/tickets\?page=2/.test(url)) return json({ data: [], pagination: { total }, counts: { created: total } });
-      if (/tickets\?page=1&/.test(url)) await new Promise<void>((resolve) => { waiting.push(resolve); });
-      return base(input, init);
-    });
     const emptyTexts: string[] = [];
     const seen = new MutationObserver(() => {
-      if (screen.queryByText('No PSA tickets')) emptyTexts.push('No PSA tickets');
-      if (screen.queryByText(/matches? your search/)) emptyTexts.push('no match');
+      if (screen.queryByText('No PSA tickets') || screen.queryByText(/matches? your search|No tickets match/)) emptyTexts.push('empty');
     });
     seen.observe(document.body, { subtree: true, childList: true, characterData: true });
     fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
-    await waitFor(() => expect(waiting).toHaveLength(1));
-    // The skeleton is drawn after a short wait; the list itself is gone at once.
-    expect(screen.queryByTestId('psa-tickets')).toBeNull();
-    expect(await screen.findByTestId('psa-tickets-loading')).toBeInTheDocument();
-    await act(async () => { waiting.forEach((answer) => answer()); });
-    expect(await screen.findByText('CW-25')).toBeInTheDocument();
+    await waitFor(() => expect(ticketReads().filter((url) => url.includes('page=1&'))).toHaveLength(2));
+    await waitFor(() => expect(window.location.hash).not.toContain('tickets.page=2'));
+    await psaRow('CW-25');
     seen.disconnect();
     expect(emptyTexts).toEqual([]);
   });
 
   it('keeps the page and the status after a connection was paused, and reads the tickets again once', async () => {
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
-    fireEvent.change(statusFilter(), { target: { value: 'created' } });
-    await screen.findByText('59 tickets');
-    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
-    await screen.findByText('CW-26');
+    open({ 'tickets.page': '2' }, 'created');
+    await psaRow('CW-26');
     const before = ticketReads().length;
-    fireEvent.click(screen.getByRole('button', { name: /^pause$/i }));
+    fireEvent.click(psaRowAction(await psaRow('CW Prod'), 'Pause')!);
     await waitFor(() => expect(ticketReads()).toHaveLength(before + 1));
     expect(ticketReads().at(-1)).toMatch(/page=2&.*createState=created/);
-    expect(statusFilter()).toHaveValue('created');
-    expect(screen.getByText('CW-26')).toBeInTheDocument();
-  });
-
-  it('marks the former rows while the tickets of another status are read', async () => {
-    render(<PsaConnectionsPage />);
-    const table = (await screen.findByText('CW-1')).closest('[aria-busy]')!;
-    expect(table).toHaveAttribute('aria-busy', 'false');
-    fireEvent.change(statusFilter(), { target: { value: 'failed' } });
-    expect(table).toHaveAttribute('aria-busy', 'true');
-    await screen.findByText('CW-60');
-    expect(table).toHaveAttribute('aria-busy', 'false');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ticketReads()).toHaveLength(before + 1);
+    expect(shown()).toContain('CW-26');
   });
 });
 
 describe('PSA alert tickets on one page', () => {
-  it('shows no pager and searches all of them', async () => {
+  it('searches all of them, and says so', async () => {
     tickets = tickets.slice(0, 3);
-    render(<PsaConnectionsPage />);
-    await screen.findByText('CW-1');
-    expect(screen.queryByTestId('psa-tickets-pager-range')).toBeNull();
-    fireEvent.change(screen.getByPlaceholderText('Search tickets'), { target: { value: 'CW-2' } });
-    expect(screen.getByText('1 of 3 tickets')).toBeInTheDocument();
+    open();
+    await psaRow('CW-1');
+    expect(search()).toHaveAccessibleName('Search tickets');
+    fireEvent.change(search(), { target: { value: 'CW-2' } });
+    expect(screen.getByTestId('psa-tickets-found')).toHaveTextContent('1 of 3 tickets');
+    expect(shown()).toEqual(['CW-2']);
+    fireEvent.change(search(), { target: { value: 'zzz' } });
+    fireEvent.click(screen.getByTestId('psa-tickets-no-match-clear-filters'));
+    expect(shown()).toHaveLength(3);
   });
 });

@@ -5,9 +5,10 @@
 //
 // The filters of a tab stand behind it and stay when another tab opens:
 //   Assets   all=1, and the keys of the shared list: filters, q, sort=<column>.<asc|desc>, page, size
-//   Results  checkType=<type>  checkStatus=<status>
+//   Results  the keys of the shared list with the prefix `checks.`
 // The Assets list reads its old keys `state`, `type` and `sort=[-]<column>` too, and
-// rewrites them (`networkAssets/legacyAssetKeys.ts`).
+// rewrites them (`networkAssets/legacyAssetKeys.ts`); Results does so with `checkType`
+// and `checkStatus` (`monitors/networkCheckFilter.ts`).
 //
 // `#checks` is the old name of `#results`. Built on the shared parser/writer in
 // lib/hashParams.ts: keys this file does not own are kept.
@@ -36,9 +37,9 @@ export function parseMonitoringSite(hash: string): string | null {
   return parseHashGrammar(hash, VIEW_TOKENS).params.site?.[0] ?? null;
 }
 
-/** The hash (no leading `#`) without the site and the page, a place in the rows of that site. Everything else is kept. */
+/** The hash (no leading `#`) without the site and the pages, places in the rows of that site. Everything else is kept. */
 export function monitoringWithoutSite(hash: string): string {
-  return writeHashKeys(hash, { site: null, page: null }, VIEW_TOKENS).replace(/^#/, '');
+  return writeHashKeys(hash, { site: null, page: null, 'checks.page': null }, VIEW_TOKENS).replace(/^#/, '');
 }
 
 /** Rewrite only the view and the site named in `next`; everything else in `current` stays. */
@@ -52,8 +53,8 @@ export function writeMonitoringHash(current: string, next: { view?: MonitoringVi
   return `#${[next.view, ...pairs].join('&')}`;
 }
 
-/** What the page itself reads; the shared list reads its own keys. */
-const FILTER_KEYS = ['all', 'checkType', 'checkStatus'] as const;
+/** What the page itself reads; the shared lists read their own keys. */
+const FILTER_KEYS = ['all'] as const;
 /** A filter that is not set has no key. */
 export type MonitoringFilters = Partial<Record<(typeof FILTER_KEYS)[number], string>>;
 

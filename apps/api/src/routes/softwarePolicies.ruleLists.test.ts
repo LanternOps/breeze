@@ -49,6 +49,7 @@ vi.mock('../jobs/softwareRemediationWorker', () => ({ scheduleSoftwareRemediatio
 vi.mock('../services/softwarePolicyService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/softwarePolicyService')>()),
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
+  markPolicyOutOfForce: vi.fn(async () => undefined),
 }));
 vi.mock('../services/softwarePolicyUninstallCancel', () => ({
   cancelDisarmedPolicyUninstalls: vi.fn(async () => ({ names: [], cancelled: 0 })),

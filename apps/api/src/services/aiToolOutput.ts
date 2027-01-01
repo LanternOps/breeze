@@ -1297,7 +1297,8 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   manage_software_deployments: new Set(['name', 'hostname', 'errorMessage', 'output', 'softwareName', 'version', 'error']),
   get_device_software: new Set(['name', 'version', 'vendor', 'hostname']),
   manage_device_software: new Set(['name', 'version']),
-  manage_software_inventory: new Set(['name', 'vendor', 'version', 'versions', 'hostname', 'osVersion', 'softwareName']),
+  // `error`: the sentences of the service name policies. What the tool itself says to do is in `message`.
+  manage_software_inventory: new Set(['name', 'vendor', 'vendors', 'version', 'versions', 'hostname', 'osVersion', 'softwareName', 'configPolicyName', 'error']),
   manage_fleet_findings: new Set(['title']),
   // #10383: get_fleet_findings returns the same cached finding title (a log-correlation
   // finding's title echoes the matched rule name or event pattern).

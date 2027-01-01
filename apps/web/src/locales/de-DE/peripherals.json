@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "Aktivitätsdaten konnten nicht abgerufen werden"
     },
-    "allEvents": "Alle Ereignisse",
     "events": {
       "connected": "Verbunden",
       "disconnected": "Getrennt",
@@ -19,15 +18,12 @@
       "policy_override": "Richtlinienübersteuerung"
     },
     "peripheralType": "Peripheriegerätetyp",
-    "allTypes": "Alle Typen",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Hersteller",
     "vendorExact": "Hersteller (vollständiger Name)",
-    "from": "Von",
-    "to": "Bis",
     "period": {
       "lastDay": "Es werden die letzten 24 Stunden angezeigt. Wählen Sie ein Datum, um andere Tage zu sehen.",
       "oneDay": "Es wird nur dieser Tag angezeigt. Wählen Sie einen ersten Tag, um mehr zu sehen.",
@@ -35,9 +31,10 @@
       "tooLong": "Es können höchstens {{days}} Tage auf einmal angezeigt werden. Wählen Sie einen kürzeren Zeitraum."
     },
     "empty": "Keine Aktivitäten von Peripheriegeräten gefunden.",
+    "sortNotHere": "Die neuesten Ereignisse stehen zuerst. Diese Liste kann noch nicht anders sortiert werden.",
+    "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Ereignistyp, einem Peripherietyp und einem Zeitraum filtern.",
     "columns": {
       "occurredAt": "Zeitpunkt",
-      "eventType": "Ereignistyp",
       "product": "Produkt",
       "serialNumber": "Seriennummer",
       "device": "Gerät",
@@ -55,22 +52,18 @@
       "none": "Dort blockiert es heute keine Richtlinie, es gibt also nichts zu erlauben. Wird es weiterhin blockiert, hat das Gerät möglicherweise noch nicht die aktuellen Richtlinien.",
       "allowIn": "In „{{policy}}“ erlauben"
     },
-    "pagination": "{{from}}–{{to}} von {{total}}",
-    "prev": "Zurück",
     "eventFilterLabel": "Ereignistyp"
   },
   "peripheralPoliciesList": {
     "errors": {
       "fetch": "Richtlinien konnten nicht abgerufen werden"
     },
-    "allClasses": "Alle Geräteklassen",
     "classes": {
       "storage": "Speichergeräte",
       "all_usb": "Alle USB-Geräte",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Alle Aktionen",
     "actions": {
       "allow": "Zulassen",
       "block": "Blockieren",
@@ -90,16 +83,17 @@
       "offDone": "„{{name}}“ ist ausgeschaltet",
       "onDone": "„{{name}}“ ist eingeschaltet"
     },
-    "allStatus": "Alle Statuswerte",
     "createPolicy": "Richtlinie erstellen",
-    "more": "Es werden die ersten {{shown}} von {{total}} Richtlinien angezeigt. Mit den Filtern finden Sie die übrigen.",
+    "more": "Die ersten {{shown}} von {{total}} Richtlinien werden angezeigt. Die Filter berücksichtigen alle, die Suche nur diese.",
+    "sortCut": "Die Liste enthält nicht alle Richtlinien und kann deshalb nicht sortiert werden.",
+    "search": "Richtlinien nach Name suchen",
+    "searchCut": "Die hier angezeigten Richtlinien durchsuchen",
+    "filterNotHere": "Diese Liste lässt sich nur nach jeweils einer Geräteklasse, einer Aktion und einem Status filtern.",
     "viewOnly": "Nur Ansicht. Mit Ihrer Rolle können Sie diese Richtlinie ansehen, aber nicht ändern.",
     "partnerWideOnly": "„{{policy}}“ gilt für alle Organisationen. Nur Personen, die Richtlinien für alle Organisationen verwalten, können sie ändern.",
     "openFailed": "Die Richtlinie konnte nicht geöffnet werden",
     "empty": "Keine Peripheriegeräterichtlinien gefunden. Zunächst eine Richtlinie erstellen.",
     "columns": {
-      "deviceClass": "Geräteklasse",
-      "action": "Aktion",
       "exceptions": "Ausnahmen",
       "created": "Erstellt"
     },

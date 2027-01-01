@@ -11,7 +11,9 @@
 export type ServerFeature = 'policy_window' | 'software_list_answers';
 
 /** What every process of this version can do. With an empty list nothing is asked, and no worker gets a name. */
-export const SERVER_FEATURES: readonly ServerFeature[] = [];
+export const SERVER_FEATURES: readonly ServerFeature[] = [
+  'software_list_answers',
+];
 
 export interface FeatureQueues {
   /** Each of these queues has a worker, and all its workers name the feature. */

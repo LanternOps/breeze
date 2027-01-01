@@ -10,6 +10,23 @@ import { EmptyState, NoMatchState, ReadRegion, readBody, useRead } from '../shar
 /** The newest scans the endpoint gives in one answer. */
 const SCANS_URL = '/sensitive-data/scans?limit=200';
 
+/** The search found nothing: what was searched for and where, and one way out of the search and the filters. */
+export function FindingsNoMatch({ search, onClearFilters }: { search: string; onClearFilters: () => void }) {
+  const { t } = useTranslation('security');
+  return (
+    <EmptyState
+      title={t('common:stateParts.noMatch.titleFor', { object: t('common:stateParts.objects.findings') })}
+      description={t('sensitiveDataFindingsTab.empty.searched', { search })}
+      testId="sensitive-findings-no-search-match"
+      action={(
+        <button type="button" onClick={onClearFilters} className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted" data-testid="sensitive-findings-no-search-match-clear">
+          {t('sensitiveDataFindingsTab.empty.clearSearch')}
+        </button>
+      )}
+    />
+  );
+}
+
 /**
  * Why there are no findings: a filter excludes them, nothing was scanned, no
  * scan has finished, the finished scans did not read everything, or they found nothing.

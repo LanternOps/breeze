@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { CustomFieldType } from '@breeze/shared';
@@ -7,6 +7,10 @@ import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwn
 import { runAction } from '../../lib/runAction';
 import { parseCsv } from '../../lib/csvParse';
 import { showToast } from '../shared/Toast';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
+import { useListSelection } from '../shared/list/useListSelection';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { generateFieldKey, guessFieldType } from './customFieldImportHelpers';
 
 /**
@@ -122,6 +126,9 @@ export interface AnnotatedDefinitionRow {
  *  to fix the file or is an authorization refusal, neither fixable by ticking. */
 const COMMITTABLE: ReadonlySet<DefinitionAnnotation> = new Set(['create', 'already-exists']);
 
+const definitionRowId = (row: AnnotatedDefinitionRow) => String(row.index);
+const definitionRowName = (row: AnnotatedDefinitionRow) => row.name;
+
 export interface DefinitionImportSummary {
   created: Array<{ index: number; definitionId: string; fieldKey: string; ownerScope: string; organizationId: string | null }>;
   skipped: Array<{ index: number; definitionId: string; fieldKey: string; reason: string }>;
@@ -135,6 +142,8 @@ interface Props {
   onCommitted?: (summary: DefinitionImportSummary) => void;
   onSkipToValues?: () => void;
   onUnauthorized?: () => void;
+  /** An import is being written: the wizard stays open meanwhile. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export default function CustomFieldDefinitionImportStep({
@@ -143,6 +152,7 @@ export default function CustomFieldDefinitionImportStep({
   onCommitted,
   onSkipToValues,
   onUnauthorized,
+  onBusyChange,
 }: Props) {
   const { t } = useTranslation('devices');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -155,8 +165,22 @@ export default function CustomFieldDefinitionImportStep({
   const [ownerScope, setOwnerScope] = useState<OwnerScope>(defaultOwnerScope);
 
   const [previewRows, setPreviewRows] = useState<AnnotatedDefinitionRow[] | null>(null);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const selection = useListSelection<AnnotatedDefinitionRow>({
+    getRowId: definitionRowId,
+    isSelectable: (row) =>
+      COMMITTABLE.has(row.annotation)
+      || { reason: row.conflictReason ?? t(/* i18n-dynamic */ `customFieldDefinitionImport.annotations.${row.annotation}`) },
+    resetKey: '',
+  });
+  const ticks = listRowSelection(selection, {
+    rows: previewRows ?? [],
+    getRowId: definitionRowId,
+    rowLabel: definitionRowName,
+  });
+  const chosen = (previewRows ?? []).filter((r) => COMMITTABLE.has(r.annotation) && selection.isSelected(definitionRowId(r)));
   const [previewing, setPreviewing] = useState(false);
+  /** The newest preview; a new file makes the one under way worthless. */
+  const previewSeq = useRef(0);
   const [committing, setCommitting] = useState(false);
   const [summary, setSummary] = useState<DefinitionImportSummary | null>(null);
 
@@ -176,10 +200,12 @@ export default function CustomFieldDefinitionImportStep({
           return { sourceLabel, name: label || sourceLabel, type };
         })
         .filter((r): r is DraftDefinitionRow => r !== null);
+      previewSeq.current += 1;
+      setPreviewing(false);
       setFileName(file.name);
       setRows(draftRows);
       setPreviewRows(null);
-      setSelected(new Set());
+      selection.clear();
       setSummary(null);
     });
   }
@@ -191,6 +217,7 @@ export default function CustomFieldDefinitionImportStep({
   const canPreview = rows.length > 0 && (ownerScope === 'partner' || !!organizationId);
 
   async function preview() {
+    const seq = ++previewSeq.current;
     setPreviewing(true);
     setSummary(null);
     try {
@@ -210,21 +237,42 @@ export default function CustomFieldDefinitionImportStep({
         errorFallback: t('customFieldDefinitionImport.errors.previewFailed'),
         onUnauthorized,
       });
+      // Another file, owner or name was chosen meanwhile.
+      if (seq !== previewSeq.current) return;
       setPreviewRows(res.rows);
-      setSelected(new Set(res.rows.filter((r) => COMMITTABLE.has(r.annotation)).map((r) => r.index)));
+      // Everything that can be imported starts ticked.
+      selection.clear();
+      selection.togglePage(res.rows);
     } catch {
       // runAction already toasted (or routed the 401).
     } finally {
-      setPreviewing(false);
+      if (seq === previewSeq.current) setPreviewing(false);
     }
   }
+
+  // A preview holds only for the owner, source and names it was made with.
+  const previewInputs = JSON.stringify([source, ownerScope, ownerScope === 'organization' ? organizationId : null, rows]);
+  const { clear: clearTicks } = selection;
+  useEffect(() => {
+    previewSeq.current += 1;
+    setPreviewing(false);
+    setPreviewRows(null);
+    setSummary(null);
+    clearTicks();
+  }, [previewInputs, clearTicks]);
 
   const allAlreadyExist =
     previewRows !== null && previewRows.length > 0 && previewRows.every((r) => r.annotation === 'already-exists');
 
+  // A loaded file and the names typed into it are lost when the step goes away.
+  useUnsavedForm(rows.length > 0 && (committing || (!allAlreadyExist && !(summary && summary.errors.length === 0))));
+  useEffect(() => {
+    onBusyChange?.(committing);
+    return () => onBusyChange?.(false);
+  }, [committing, onBusyChange]);
+
   async function commit() {
     if (!previewRows) return;
-    const chosen = previewRows.filter((r) => selected.has(r.index));
     if (chosen.length === 0) return;
     setCommitting(true);
     try {
@@ -274,6 +322,7 @@ export default function CustomFieldDefinitionImportStep({
           type="file"
           accept=".csv,text/csv"
           data-testid="cf-def-file-input"
+          disabled={committing}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -285,7 +334,7 @@ export default function CustomFieldDefinitionImportStep({
       </div>
 
       {showOwnerScope && (
-        <fieldset className="space-y-2 rounded-md border p-3" data-testid="cf-def-owner">
+        <fieldset disabled={committing} className="space-y-2 rounded-md border p-3" data-testid="cf-def-owner">
           <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
             {t('customFieldDefinitionImport.ownerScope.legend')}
           </legend>
@@ -368,7 +417,7 @@ export default function CustomFieldDefinitionImportStep({
             type="button"
             data-testid="cf-def-preview"
             onClick={preview}
-            disabled={previewing || !canPreview}
+            disabled={previewing || committing || !canPreview}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             {previewing ? t('customFieldDefinitionImport.actions.previewing') : t('customFieldDefinitionImport.actions.preview')}
@@ -381,6 +430,15 @@ export default function CustomFieldDefinitionImportStep({
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {t('customFieldDefinitionImport.preview.heading')}
           </h3>
+          <div className="px-2">
+            <SelectPageBox
+              selection={ticks}
+              testId="cf-def-select-all"
+              label={t('common:list.selection.selectAll')}
+              disabled={committing || !previewRows.some((r) => COMMITTABLE.has(r.annotation))}
+            />
+            <span role="status" className="sr-only">{selection.announcement}</span>
+          </div>
           <ul className="space-y-1">
             {previewRows.map((r) => {
               const committable = COMMITTABLE.has(r.annotation);
@@ -391,19 +449,7 @@ export default function CustomFieldDefinitionImportStep({
                   aria-disabled={!committable}
                   className={`flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-sm ${!committable ? 'opacity-70' : ''}`}
                 >
-                  <input
-                    type="checkbox"
-                    checked={selected.has(r.index)}
-                    disabled={!committable}
-                    onChange={() =>
-                      setSelected((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(r.index)) next.delete(r.index);
-                        else if (committable) next.add(r.index);
-                        return next;
-                      })
-                    }
-                  />
+                  <SelectRowBox row={r} id={definitionRowId(r)} selection={ticks} testId={`cf-def-select-${r.index}`} />
                   <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{r.fieldKey}</code>
                   <span>{r.name}</span>
                   <span
@@ -432,7 +478,7 @@ export default function CustomFieldDefinitionImportStep({
               type="button"
               data-testid="cf-def-commit"
               onClick={commit}
-              disabled={committing || selected.size === 0}
+              disabled={committing || previewing || chosen.length === 0}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {committing ? t('customFieldDefinitionImport.actions.importing') : t('customFieldDefinitionImport.actions.import')}
