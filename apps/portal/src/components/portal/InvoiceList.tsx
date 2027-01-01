@@ -154,7 +154,7 @@ export function InvoiceList({ invoices: firstRows, total, error }: InvoiceListPr
           </table>
           {outstanding !== null && (
             <div
-              className="flex items-baseline justify-between border-t border-border px-4 pt-3.5"
+              className="flex items-baseline justify-between gap-x-4 border-t border-border px-4 pt-3.5"
               data-testid="invoice-ledger-foot"
             >
               <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">

@@ -193,7 +193,8 @@ export function usePagedList<T>(
       tabIndex: -1,
       'aria-label': lastPage > 1 ? `${label}, page ${page} of ${lastPage}` : label,
       'aria-busy': busy,
-      className: 'outline-none',
+      // scroll-mt: the top of the list does not stick to the window's edge.
+      className: 'scroll-mt-4 outline-none',
     } as const,
   };
 }
