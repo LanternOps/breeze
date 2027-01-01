@@ -126,3 +126,53 @@ This covers the strips named above and the link on the card. The other files in 
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
+
+## Round 2
+
+Branch `fix/last-hand-written-strips`, tip `dfb0683a5d`. No pull request opened, `main` not merged. What this section says replaces the text above where they differ.
+
+| Point | What changed | Seen red before the change |
+|---|---|---|
+| 1. Link on the card | Opens in a new browser tab, `rel="noopener"`, with "(opens in a new tab)" for screen readers. New key `ai:scriptProposal.opensInNewTab` in 8 locales, same words as the existing one in `devices`. | `ScriptProposalApprovalCard.test.tsx`: 1. `scriptProposalKeys.test.ts`: 8, one per locale |
+| 2. Mapping, there and back | Every change of tab and every load takes a number. Only the load with the newest one writes rows, shows an error or ends the loading mark. After a change of tab the other tab can load at once. | `AccountingMappingWorkbench.test.tsx`: 1 (Customers, Items, Customers, with two late answers) |
+| 3. Card used for another proposal | The card has a `key` per proposal. Rows, link, typed note and ticked acknowledgements never pass to the next proposal. Until the first answer it shows "Loading", not the error line. | New file `ScriptProposalApprovalCard.nextProposal.test.tsx`, with the real hook: 1 |
+| 4. Focus and a refused change | `OverflowTabs` keeps the focus on the open tab until the host shows another one, then the focus follows, if it is still in the strip. Same for a click on a tab. | `DetectionRulesPage.test.tsx`, the real page: 2 (arrow, click), each cancelled and then confirmed. `OverflowTabs.test.tsx`: 2 |
+| 5. Mapping actions and rights | Confirm, Create new, Unlink and Sync now: `accounting:manage` plus `organizations:write` for a customer or `catalog:write` for an item. Save income account: `accounting:manage`. System scope needs no role for any of them. All as in `routes/accounting/index.ts`. | `AccountingMappingWorkbench.accountingPermissions.test.tsx`: 4 of 7 new cases; the other 3 held already |
+
+**Hosts that can refuse a change (point 4), read one by one:** detection rules, billing settings, ticketing settings, CIS hardening, DNS security, sensitive data, backup, cloud backup (C2C) and the flow editor ask or refuse; the AI panel accepts later, after a read. All of them pass the open tab to the strip, so none needed a change. Only the detection rules page has a test with a real question.
+
+**Behaviour to know**
+
+- In a host that accepts later, the focus moves when the tab changes, not at the key press.
+- A tab chosen from the "More" menu and then refused: the focus goes back to the "More" button, as before.
+- Five existing tests used a host that never changes its tab and expected the focus to move. They now have a host that accepts: three in `OverflowTabs.test.tsx`, one each in `AiChatSidebar.tabs.test.tsx` and `RuleSetEditor.test.tsx`.
+
+**Left as it is, as asked:** an import draft when the right to change rules is taken away meanwhile.
+
+**Checks**
+
+- Vitest: `components/{shared,integrations,ai,security,pam,wisp,approvals}`, the folders of every page that draws the strip, `locales`, `lib/__tests__` and all 203 test files that read the source from disk: 1946 files, 1944 passed, 2 failed (34650 tests passed, 2 failed, 1 todo). The two failures were the last two tests named above. This set was not run again as a whole after they were corrected.
+- After the correction (tests only, no source changed): all 33 test files that use arrow keys or End, both corrected files among them: 33 passed, 1041 tests.
+- `pnpm pre-pr` on the tip: 61 passed, 0 failed, 0 skipped. The web type check is part of it.
+
+**Not verified:** no running API, no real browser in this round, Playwright specs not run. No second reviewer round.
+
+### Pull request text, round 2
+
+Same title. In the Summary, the second and the last two points become:
+
+```markdown
+- The card of a script proposal links to the proposal's page, in a new browser tab. The link is drawn only after the card's own read succeeded, which is the same read the page makes. Each proposal gets its own card.
+- `OverflowTabs`: Escape in the open "More" menu closes only the menu, so a dialog around the strip stays open. The focus stays on the open tab until the page shows another one, so a cancelled question about unsaved text leaves it there.
+- Accounting mapping: choosing the open tab keeps the loaded mappings, Back and Forward clear the rows of the former tab, and only the newest load writes rows. Each action on a row is offered with the rights its write asks for.
+```
+
+Blast radius becomes: the tabs of six web pages, the script proposal card, and keyboard focus and the "More" menu of every shared tab strip.
+
+The first Testing line becomes:
+
+```markdown
+- [x] Existing tests pass: `vitest run` on the changed folders, every folder that draws the shared strip, `lib/__tests__`, `locales` and every test that reads the source from disk: 1946 files, 1944 passed. The other two expected the focus to move before the page changed its tab; they were corrected and pass. `pnpm pre-pr`: 61 passed, 0 failed, 0 skipped.
+```
+
+Under "Manual", add: done before the focus change, which was tested in jsdom only.
