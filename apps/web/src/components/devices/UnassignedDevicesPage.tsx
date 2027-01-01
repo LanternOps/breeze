@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
+import { KeyRound, MonitorSmartphone } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
@@ -19,8 +19,7 @@ import DeployKeysPanel from './deployKeys/DeployKeysPanel';
 import { DEPLOY_KEY_NAME_HASH, PARKED_KEY_NAME_HASH } from './deployKeys/deployKeyHash';
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
-import { useDeviceListPreview } from './list/useDeviceListPreview';
-import { MAX_BATCH, UnassignedDevicesList } from './UnassignedDevicesList';
+import { UnassignedDevicesList } from './UnassignedDevicesList';
 
 /** One row of GET /pre-assignment/devices. Identity fields are device-reported. */
 export interface ParkedDeviceRow extends ParkedDeviceSummary {
@@ -122,9 +121,7 @@ function UnassignedDevicesContent() {
   const [loaded, setLoaded] = useState<{ partnerId: string | null; rows: ParkedDeviceRow[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
-  const [bulkOpen, setBulkOpen] = useState(false);
   // The batch chosen in the shared list.
   const [batchIds, setBatchIds] = useHashState<string[] | null>(null, (hash) => parseHashGrammar(hash, []).params[BATCH_HASH_KEY] ?? null);
   const showBatch = useCallback((ids: string[] | null) => {
@@ -141,8 +138,6 @@ function UnassignedDevicesContent() {
   // Bumped when an assignment completes: the shared list starts again with nothing ticked.
   const [listGeneration, setListGeneration] = useState(0);
   const [tab, setTab] = useHashState<UnassignedTab>('devices', parseHashTab);
-  // The shared list is always shown now; the page table is unreachable and goes in W3b (#13852).
-  const preview = useDeviceListPreview();
   // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.
   const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
@@ -194,7 +189,6 @@ function UnassignedDevicesContent() {
       // An API without `access` (before wave H) answers only full partner admins.
       setFullAdmin(body?.access ? body.access.fullAdmin === true : true);
       setLoaded({ partnerId: partner.partnerId, rows: list });
-      setSelected((prev) => new Set([...prev].filter((id) => list.some((d) => d.id === id))));
     } catch (err) {
       if (current()) setLoadError(err instanceof Error ? err.message : t('unassignedDevices.loadFailed'));
     } finally {
@@ -221,31 +215,18 @@ function UnassignedDevicesContent() {
   }, [parkedKey, load]);
 
   const activeDevice = useMemo(() => devices.find((d) => d.id === activeId) ?? null, [devices, activeId]);
-  const selectedDevices = useMemo(() => devices.filter((d) => selected.has(d.id)), [devices, selected]);
   const batchDevices = useMemo(
     () => (batchIds === null ? [] : devices.filter((d) => batchIds.includes(d.id))),
     [devices, batchIds],
   );
-  const allSelected = devices.length > 0 && selected.size === Math.min(devices.length, MAX_BATCH);
-
-  const atCap = selected.size >= MAX_BATCH;
-  const toggle = (id: string) => setSelected((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id);
-    else if (next.size < MAX_BATCH) next.add(id);
-    return next;
-  });
 
   const openSingle = useCallback((id: string) => { setActiveId(id); writeHash(id); }, [setActiveId]);
   const closeSingle = () => { setActiveId(null); writeHash(null); };
   const completed = () => {
-    setSelected(new Set());
     showBatch(null);
     setListGeneration((n) => n + 1);
     void load();
   };
-
-  const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : t('unassignedDevices.never'));
 
   const changeTab = (next: string) => {
     // Already there: the address keeps the key the panel is showing.
@@ -267,7 +248,7 @@ function UnassignedDevicesContent() {
   // A batch in the address may name devices that somebody assigned or deleted meanwhile.
   const batchReadFor = useRef<string | null>(null);
   useEffect(() => {
-    if (batchIds === null || !onDevicesTab || !preview.available || loadError) return;
+    if (batchIds === null || !onDevicesTab || loadError) return;
     const batch = batchIds.join(',');
     if (loading || loaded?.partnerId !== partnerId) {
       batchReadFor.current = batch;
@@ -285,7 +266,7 @@ function UnassignedDevicesContent() {
     if (gone > 0) showToast({ type: 'warning', message: t('unassignedDevices.batchGone', { count: gone }) });
     showBatch(left.length > 1 ? left : null);
     if (left.length === 1) openSingle(left[0]!);
-  }, [batchIds, batchDevices, onDevicesTab, preview.available, loadError, loading, loaded, partnerId, load, showBatch, openSingle, t]);
+  }, [batchIds, batchDevices, onDevicesTab, loadError, loading, loaded, partnerId, load, showBatch, openSingle, t]);
 
   if (denial) {
     return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;
@@ -324,7 +305,7 @@ function UnassignedDevicesContent() {
         <OrgRequiredState description={t('unassignedDevices.partnerRequired')} />
       ) : partner.status === 'pending' ? (
         <p className="text-sm text-muted-foreground" data-testid="unassigned-devices-pending">{t('unassignedDevices.loading')}</p>
-      ) : shownTab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : preview.available ? (
+      ) : shownTab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : (
       <>
       <p className="text-xs text-muted-foreground" data-testid="parked-devices-reported-caption">
         {t('unassignedDevices.reportedCaption')}
@@ -352,117 +333,9 @@ function UnassignedDevicesContent() {
         deployKeysHref={keyTabShown ? deployKeysHref : undefined}
       />
       </>
-      ) : (
-      <>
-      <div className="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
-          data-testid="parked-devices-refresh"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          {t('unassignedDevices.refresh')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setBulkOpen(true)}
-          disabled={selectedDevices.length < 2}
-          className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-          data-testid="parked-devices-bulk-assign"
-        >
-          {t('unassignedDevices.bulkAssign', { count: selectedDevices.length })}
-        </button>
-      </div>
-
-      {atCap && (
-        <p className="text-xs text-warning" data-testid="parked-devices-selection-cap">
-          {t('unassignedDevices.selectionCap', { max: MAX_BATCH })}
-        </p>
       )}
 
-      <p className="text-xs text-muted-foreground" data-testid="parked-devices-reported-caption">
-        {t('unassignedDevices.reportedCaption')}
-      </p>
-
-      {loading ? (
-        <p className="text-sm text-muted-foreground" data-testid="parked-devices-loading">{t('unassignedDevices.loading')}</p>
-      ) : loadError ? (
-        <p className="text-sm text-destructive" role="alert" data-testid="parked-devices-error">{loadError}</p>
-      ) : devices.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-md border border-dashed p-10 text-center" data-testid="parked-devices-empty">
-          <Inbox className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-          <p className="text-sm text-muted-foreground">{t('unassignedDevices.empty')}</p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="w-10 px-3 py-2">
-                  <input
-                    type="checkbox"
-                    aria-label={t('unassignedDevices.selectAll')}
-                    checked={allSelected}
-                    onChange={() => setSelected(allSelected ? new Set() : new Set(devices.slice(0, MAX_BATCH).map((d) => d.id)))}
-                    data-testid="parked-devices-select-all"
-                  />
-                </th>
-                <th className="px-3 py-2">{t('unassignedDevices.columns.hostname')}</th>
-                <th className="px-3 py-2">{t('unassignedDevices.columns.os')}</th>
-                <th className="px-3 py-2">{t('unassignedDevices.columns.serial')}</th>
-                <th className="px-3 py-2">{t('unassignedDevices.columns.mac')}</th>
-                <th className="px-3 py-2">{t('unassignedDevices.columns.deployKey')}</th>
-                <th className="px-3 py-2">{t('unassignedDevices.columns.parkedAt')}</th>
-                <th className="px-3 py-2">{t('unassignedDevices.columns.lastSeen')}</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {devices.map((d) => (
-                <tr
-                  key={d.id}
-                  className={`border-t ${activeId === d.id ? 'bg-muted/40' : ''}`}
-                  data-testid={`parked-device-row-${d.id}`}
-                >
-                  <td className="px-3 py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={t('unassignedDevices.selectRow', { hostname: d.hostname })}
-                      checked={selected.has(d.id)}
-                      onChange={() => toggle(d.id)}
-                      disabled={atCap && !selected.has(d.id)}
-                      data-testid={`parked-device-select-${d.id}`}
-                    />
-                  </td>
-                  <td className="px-3 py-2 font-medium">{d.hostname}</td>
-                  <td className="px-3 py-2">{`${d.osType} ${d.osVersion}`}</td>
-                  <td className="px-3 py-2">{d.serialNumber ?? '—'}</td>
-                  <td className="px-3 py-2">{d.primaryMacAddress ?? '—'}</td>
-                  <td className="px-3 py-2">{d.deployKeyName ?? '—'}</td>
-                  <td className="px-3 py-2">{formatDate(d.parkedAt)}</td>
-                  <td className="px-3 py-2">{formatDate(d.lastSeenAt)}</td>
-                  <td className="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openSingle(d.id)}
-                      className="rounded-md border px-3 py-1 text-sm hover:bg-muted"
-                      data-testid={`parked-device-assign-${d.id}`}
-                    >
-                      {t('unassignedDevices.assign')}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      </>
-      )}
-
-      {/* The assign dialogs belong to the device tab, whichever list it shows. */}
+      {/* The assign dialogs belong to the device tab. */}
       {onDevicesTab && activeDevice && (
         <AssignParkedDeviceDialog
           open
@@ -474,16 +347,7 @@ function UnassignedDevicesContent() {
           fullAdmin={fullAdmin !== false}
         />
       )}
-      {onDevicesTab && !preview.available && bulkOpen && selectedDevices.length > 1 && (
-        <AssignParkedDeviceDialog
-          open
-          devices={selectedDevices}
-          partnerId={partnerId}
-          onClose={() => setBulkOpen(false)}
-          onCompleted={completed}
-        />
-      )}
-      {onDevicesTab && preview.available && batchDevices.length > 1 && (
+      {onDevicesTab && batchDevices.length > 1 && (
         <AssignParkedDeviceDialog
           open
           devices={batchDevices}

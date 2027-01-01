@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -23,6 +24,8 @@ vi.mock('../../stores/auth', () => {
   };
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({...(await orig<typeof import('../shared/ResponsiveTable')>()), ResponsiveTable: ({ table }: { table: ReactNode }) => table }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({
     isPartnerScope: session.isPartnerScope,
@@ -37,6 +40,7 @@ vi.mock('../../stores/orgStore', () => {
   return { useOrgStore: Object.assign((sel: (s: unknown) => unknown) => sel(state()), { getState: state }) };
 });
 
+import { pressVariable, variableAction } from './settingsListTestKit';
 import TenantVariablesPage from './TenantVariablesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
@@ -95,18 +99,18 @@ describe('TenantVariablesPage — rows', () => {
   it('offers nothing that changes a variable without variables:manage', async () => {
     session.granted = ['variables:read'];
     await openPage();
-    for (const name of ['New variable', 'Edit variable', 'Delete variable']) {
-      expect(screen.queryByRole('button', { name }), name).toBeNull();
-    }
+    expect(screen.queryByRole('button', { name: 'New variable' })).toBeNull();
+    expect(variableAction('edit', 'syslog_host')).toBeNull();
+    expect(variableAction('delete', 'syslog_host')).toBeNull();
   });
 
   it('offers a person who reaches only some organizations nothing for all of them', async () => {
     session.partnerWide = false;
     rows = [variable('v-1'), variable('v-2', { ...everyone, key: 'repo_url' })];
     await openPage();
-    expect(screen.getByTestId('tenant-variable-edit-syslog_host')).toBeInTheDocument();
-    expect(screen.queryByTestId('tenant-variable-edit-repo_url')).toBeNull();
-    expect(screen.queryByTestId('tenant-variable-delete-repo_url')).toBeNull();
+    expect(variableAction('edit', 'syslog_host')).toBeInTheDocument();
+    expect(variableAction('edit', 'repo_url')).toBeNull();
+    expect(variableAction('delete', 'repo_url')).toBeNull();
   });
 
   it.each([
@@ -117,8 +121,8 @@ describe('TenantVariablesPage — rows', () => {
     session.isPartnerScope = false;
     rows = [variable('v-1'), variable('v-2', { ...everyone, key: 'repo_url' })];
     await openPage();
-    expect(screen.queryByTestId('tenant-variable-edit-repo_url') !== null).toBe(offered);
-    expect(screen.queryByTestId('tenant-variable-delete-repo_url') !== null).toBe(offered);
+    expect(variableAction('edit', 'repo_url') !== null).toBe(offered);
+    expect(variableAction('delete', 'repo_url') !== null).toBe(offered);
   });
 
   it('starts a new variable of such a person at one organization', async () => {
@@ -133,7 +137,7 @@ describe('TenantVariablesPage — rows', () => {
 
   it('keeps the list when it could not be read again after a save, and says so', async () => {
     await openPage();
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    await pressVariable('edit', 'syslog_host');
     type('tenant-variable-description-input', 'Collector');
     fetchMock.mockImplementation(async (_url, init) => (init?.method ? json({ data: rows[0] }) : json({}, 500)));
     fireEvent.click(screen.getByTestId('tenant-variable-save'));
@@ -143,7 +147,7 @@ describe('TenantVariablesPage — rows', () => {
 
   it('keeps the list on screen while it is read again after a save', async () => {
     await openPage();
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    await pressVariable('edit', 'syslog_host');
     type('tenant-variable-description-input', 'Collector');
     let answer = (_: Response) => {};
     fetchMock.mockImplementation((_url, init) => (init?.method ? Promise.resolve(json({ data: rows[0] })) : new Promise((resolve) => { answer = resolve; })));
@@ -158,13 +162,13 @@ describe('TenantVariablesPage — rows', () => {
 describe('TenantVariablesPage — editor', () => {
   it('opens in a drawer over the list', async () => {
     await openPage();
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    await pressVariable('edit', 'syslog_host');
     expect(within(screen.getByRole('dialog', { name: 'Edit variable' })).getByTestId('tenant-variable-editor')).toBeInTheDocument();
   });
 
   it('shows the value of a plain variable, and sends it only when it was changed', async () => {
     await openPage();
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    await pressVariable('edit', 'syslog_host');
     expect(screen.getByTestId('tenant-variable-value-input')).toHaveValue('logs.example.net');
     expect(screen.queryByText('Leave blank to keep the stored value.')).toBeNull();
     type('tenant-variable-description-input', 'Collector');
@@ -175,7 +179,7 @@ describe('TenantVariablesPage — editor', () => {
   it('keeps the line breaks of a plain value', async () => {
     rows = [variable('v-1', { value: 'a\nb' })];
     await openPage();
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    await pressVariable('edit', 'syslog_host');
     const field = screen.getByTestId<HTMLTextAreaElement>('tenant-variable-value-input');
     expect(field).toHaveValue('a\nb');
     type('tenant-variable-value-input', `${field.value}x`);
@@ -235,7 +239,7 @@ describe('TenantVariablesPage — editor', () => {
 
   it('does not save an emptied value as if it were kept', async () => {
     await openPage();
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    await pressVariable('edit', 'syslog_host');
     type('tenant-variable-value-input', '');
     fireEvent.click(screen.getByTestId('tenant-variable-save'));
     expect(screen.getByTestId('tenant-variable-issues')).toHaveTextContent('Enter a value.');
@@ -244,7 +248,7 @@ describe('TenantVariablesPage — editor', () => {
 
   it('asks before typed text is thrown away', async () => {
     await openPage();
-    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    await pressVariable('edit', 'syslog_host');
     type('tenant-variable-description-input', 'Collector');
     fireEvent.click(screen.getByTestId('tenant-variable-cancel'));
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();

@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Smartphone, Loader2, AlertTriangle, X, ArrowLeft } from 'lucide-react';
+import { Smartphone, Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
-import { showToast } from '../shared/Toast';
+import { runAction } from '../../lib/runAction';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -10,6 +13,8 @@ import { formatAbsolute, formatRelative } from '../account/relativeTime';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
+import { ReasonDialog } from './ReasonDialog';
+import { useDialogAction } from './useDialogAction';
 
 interface MobileDevice {
   id: string;
@@ -35,12 +40,8 @@ type LoadState =
   | { kind: 'loading' }
   | { kind: 'unauthorized' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; user: TargetUser; devices: MobileDevice[] };
-
-interface ConfirmState {
-  device: MobileDevice;
-  reason: string;
-}
+  /** `stale`: the last read failed, and these are the phones of the one before. */
+  | { kind: 'ready'; user: TargetUser; devices: MobileDevice[]; stale?: boolean };
 
 interface UserDevicesPageProps {
   userId: string;
@@ -64,21 +65,35 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
   const currentUser = useAuthStore((s) => s.user);
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   usePageItemName(state.kind === 'ready' ? state.user.name || state.user.email : undefined);
-  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  /** The phone the open question is about. */
+  const [blocking, setBlocking] = useState<MobileDevice | null>(null);
+  const { busy, error, run, clearError } = useDialogAction();
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Block leaves the row with the phone's access.
+  const keepFocus = useFocusAfterAction(rootRef);
 
-  const load = useCallback(async () => {
+  const latestRead = useRef(0);
+
+  /** `quiet` keeps the phones on screen meanwhile, and when the read gets no answer. */
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    const read = ++latestRead.current;
+    const isLatest = () => read === latestRead.current;
+    const failed = (message: string, status?: number) => {
+      // A 404 is an answer: there is nothing to keep.
+      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', message }));
+    };
     if (!userId) {
       setState({ kind: 'error', message: stableT('admin.userDevicesPage.errors.missingUserId') });
       return;
     }
-    setState({ kind: 'loading' });
+    if (!quiet) setState({ kind: 'loading' });
     try {
       const [devicesRes, userRes] = await Promise.all([
         fetchWithAuth(`/admin/users/${encodeURIComponent(userId)}/mobile-devices`),
         fetchWithAuth(`/users/${encodeURIComponent(userId)}`),
       ]);
 
+      if (!isLatest()) return;
       if (devicesRes.status === 403) {
         setState({ kind: 'unauthorized' });
         return;
@@ -86,7 +101,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
 
       if (!devicesRes.ok) {
         const body = (await devicesRes.json().catch(() => ({}))) as { error?: string };
-        setState({ kind: 'error', message: body.error ?? stableT('admin.userDevicesPage.errors.requestFailed', { status: devicesRes.status }) });
+        if (isLatest()) failed(body.error ?? stableT('admin.userDevicesPage.errors.requestFailed', { status: devicesRes.status }), devicesRes.status);
         return;
       }
 
@@ -102,9 +117,9 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
         };
       }
 
-      setState({ kind: 'ready', user, devices: devicesBody.devices ?? [] });
+      if (isLatest()) setState({ kind: 'ready', user, devices: devicesBody.devices ?? [] });
     } catch (err) {
-      setState({ kind: 'error', message: err instanceof Error ? err.message : stableT('admin.userDevicesPage.errors.network') });
+      if (isLatest()) failed(err instanceof Error ? err.message : stableT('admin.userDevicesPage.errors.network'));
     }
   }, [userId, stableT]);
 
@@ -112,44 +127,24 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
     void load();
   }, [load]);
 
-  const handleBlockClick = (device: MobileDevice) => {
-    if (device.status !== 'active') return;
-    setConfirm({ device, reason: '' });
-  };
-
-  const handleConfirm = async () => {
-    if (!confirm) return;
-    if (confirm.reason.trim().length === 0) {
-      showToast({ type: 'error', message: t('admin.userDevicesPage.toast.reasonRequired') });
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await fetchWithAuth(
-        `/admin/users/${encodeURIComponent(userId)}/mobile-devices/${encodeURIComponent(confirm.device.id)}/block`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ reason: confirm.reason.trim() }),
-        }
-      );
-      if (res.status !== 204 && !res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        showToast({ type: 'error', message: body.error ?? t('admin.userDevicesPage.toast.blockFailed', { status: res.status }) });
-        return;
-      }
-      const targetName =
-        state.kind === 'ready' ? state.user.name || state.user.email || t('admin.userDevicesPage.thisUser') : t('admin.userDevicesPage.thisUser');
-      showToast({
-        type: 'success',
-        message: t('admin.userDevicesPage.toast.blocked', { name: targetName }),
-      });
-      setConfirm(null);
-      await load();
-    } catch (err) {
-      showToast({ type: 'error', message: err instanceof Error ? err.message : t('admin.userDevicesPage.errors.network') });
-    } finally {
-      setSubmitting(false);
-    }
+  const handleBlock = async (device: MobileDevice, name: string, reason: string) => {
+    const result = await run(t('admin.userDevicesPage.toast.blockFailed'), (options) => runAction({
+      ...options,
+      request: () => fetchWithAuth(
+        `/admin/users/${encodeURIComponent(userId)}/mobile-devices/${encodeURIComponent(device.id)}/block`,
+        { method: 'POST', body: JSON.stringify({ reason }) },
+      ),
+      errorFallback: t('admin.userDevicesPage.toast.blockFailed'),
+      successMessage: t('admin.userDevicesPage.toast.blocked', { name }),
+    }));
+    if (!result.ok) return;
+    setBlocking(null);
+    // The server answers with nothing, so the time is this browser's until the read brings the server's.
+    const block = { status: 'blocked' as const, blockedAt: new Date().toISOString(), blockedReason: reason };
+    setState((prev) => (prev.kind === 'ready'
+      ? { ...prev, devices: prev.devices.map((d) => (d.id === device.id ? { ...d, ...block } : d)) }
+      : prev));
+    await load({ quiet: true });
   };
 
   if (state.kind === 'loading') {
@@ -199,7 +194,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
   const isSelf = currentUser?.id === user.id;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 py-6">
+    <div ref={rootRef} className="mx-auto w-full max-w-3xl space-y-6 py-6">
       <header className="space-y-3">
         <a
           href="/settings/users"
@@ -231,6 +226,15 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
         </div>
       )}
 
+      <StateRegion label={t('admin.userDevicesPage.title')} className="space-y-4">
+      {state.stale && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={() => load({ quiet: true })}
+          testId="user-devices-stale"
+        />
+      )}
       {devices.length === 0 ? (
         <div className="rounded-lg border border-dashed bg-muted/30 p-8 text-center">
           <Smartphone className="mx-auto h-10 w-10 text-muted-foreground/40" aria-hidden />
@@ -289,7 +293,11 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
                     {isActive && !isSelf && (
                       <button
                         type="button"
-                        onClick={() => handleBlockClick(device)}
+                        onClick={() => {
+                          keepFocus();
+                          clearError();
+                          setBlocking(device);
+                        }}
                         className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
                       >
                         {t('admin.userDevicesPage.blockThisDevice')}
@@ -302,6 +310,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
           </ul>
         </div>
       )}
+      </StateRegion>
 
       <p className="text-xs text-muted-foreground">
         <a className="underline" href="/audit">
@@ -310,110 +319,32 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
         {t('admin.userDevicesPage.auditSuffix')}
       </p>
 
-      {confirm && (
-        <BlockDialog
-          state={confirm}
-          submitting={submitting}
-          targetLabel={user.name || user.email || user.id}
-          onChange={(reason) => setConfirm({ ...confirm, reason })}
-          onCancel={() => (submitting ? null : setConfirm(null))}
-          onConfirm={handleConfirm}
+      {blocking && (
+        <ReasonDialog
+          title={t('admin.userDevicesPage.blockDialog.title')}
+          message={
+            <>
+              {t('admin.userDevicesPage.blockDialog.descriptionPrefix')}{' '}
+              <span className="font-medium text-foreground">{deviceTitle(blocking, t('admin.userDevicesPage.unknownDevice'))}</span>{' '}
+              {t('admin.userDevicesPage.blockDialog.descriptionMiddle')}{' '}
+              <span className="font-medium text-foreground">{user.name || user.email || user.id}</span>.{' '}
+              {t('admin.userDevicesPage.blockDialog.descriptionSuffix')}
+            </>
+          }
+          reasonLabel={t('admin.userDevicesPage.blockDialog.reason')}
+          placeholder={t('admin.userDevicesPage.blockDialog.reasonPlaceholder')}
+          hint={t('admin.userDevicesPage.blockDialog.reasonRequired')}
+          maxLength={500}
+          confirmLabel={t('admin.userDevicesPage.blockDialog.blockDevice')}
+          busy={busy}
+          error={error}
+          onClose={() => setBlocking(null)}
+          onConfirm={(reason) => void handleBlock(blocking, user.name || user.email || t('admin.userDevicesPage.thisUser'), reason)}
+          dialogTestId="user-device-block-dialog"
+          reasonTestId="user-device-block-reason"
+          confirmTestId="user-device-block-confirm"
         />
       )}
-    </div>
-  );
-}
-
-function BlockDialog({
-  state,
-  submitting,
-  targetLabel,
-  onChange,
-  onCancel,
-  onConfirm,
-}: {
-  state: ConfirmState;
-  submitting: boolean;
-  targetLabel: string;
-  onChange: (reason: string) => void;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const { t } = useTranslation('admin');
-  const reasonValid = state.reason.trim().length > 0;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10">
-              <AlertTriangle className="h-5 w-5 text-destructive" aria-hidden />
-            </div>
-            <h2 className="text-lg font-semibold">{t('admin.userDevicesPage.blockDialog.title')}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={submitting}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed"
-            aria-label={t('admin.userDevicesPage.blockDialog.close')}
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-
-        <div className="mt-4 space-y-3 text-sm">
-          <p className="text-muted-foreground">
-            {t('admin.userDevicesPage.blockDialog.descriptionPrefix')}{' '}
-            <span className="font-medium text-foreground">{deviceTitle(state.device, t('admin.userDevicesPage.unknownDevice'))}</span>{' '}
-            {t('admin.userDevicesPage.blockDialog.descriptionMiddle')}{' '}
-            <span className="font-medium text-foreground">{targetLabel}</span>.{' '}
-            {t('admin.userDevicesPage.blockDialog.descriptionSuffix')}
-          </p>
-          <label htmlFor="admin-block-reason" className="block text-sm font-medium">
-            {t('admin.userDevicesPage.blockDialog.reason')} <span className="text-destructive">*</span>
-          </label>
-          <textarea
-            id="admin-block-reason"
-            rows={3}
-            value={state.reason}
-            onChange={(e) => onChange(e.target.value)}
-            maxLength={500}
-            placeholder={t('admin.userDevicesPage.blockDialog.reasonPlaceholder')}
-            className="w-full rounded-md border bg-background p-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            required
-          />
-          {!reasonValid && (
-            <p className="text-xs text-muted-foreground">{t('admin.userDevicesPage.blockDialog.reasonRequired')}</p>
-          )}
-        </div>
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={submitting}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {t('admin.userDevicesPage.blockDialog.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={submitting || !reasonValid}
-            className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {submitting ? (
-              <>
-                <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                {t('admin.userDevicesPage.blockDialog.blocking')}
-              </>
-            ) : (
-              t('admin.userDevicesPage.blockDialog.blockDevice')
-            )}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

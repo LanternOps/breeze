@@ -763,7 +763,6 @@
     "impact": "Impacto",
     "enabled": "Activado",
     "disabled": "Desactivado",
-    "text": "—",
     "bootHistory": "Historial de arranque",
     "timestamp": "Marca de tiempo",
     "totalTime": "Tiempo total",
@@ -1082,7 +1081,7 @@
     "level": "Nivel",
     "policy2": "Política",
     "features": "Características",
-    "inheritedFrom": "Basada en {{name}}",
+    "inheritedFrom": "Basada en <policy/>",
     "patchApproval": {
       "label": "Aprobación",
       "byRing": "definida por el anillo de actualización vinculado",
@@ -1096,7 +1095,7 @@
     "viaLevel": "mediante {{level}}",
     "managedByYourMsp": "Administrada por su MSP",
     "precedenceLegend": "Prevalece la más específica, por función: Dispositivo › Grupo de dispositivos › Sitio › Organización › Todas las organizaciones. Una política más cercana reemplaza la función completa; no se combinan.",
-    "lostClause": "Reemplazada para {{features}} por {{winner}}: {{reason}}.",
+    "lostClause": "Reemplazada para {{features}} por <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "está configurada en un nivel más específico",
       "lower_priority_number": "mismo nivel, número de prioridad menor",
@@ -1104,7 +1103,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} está restringido por",
-      "throughGroup": "a través del grupo \"{{group}}\".",
+      "throughGroup": "a través del grupo \"<group/>\".",
       "explain": "El grupo se basa en datos que informa el propio dispositivo, así que esta política solo puede hacer más estrictos los ajustes. El dispositivo recibe el valor más estricto de cada ajuste:",
       "promptUnreadable": "No se pudieron leer los ajustes del aviso de sesión, así que las sesiones remotas no se iniciarán hasta que se vuelva a guardar la política.",
       "restrictionUnreadable": "No se pudieron leer los ajustes de la política que restringe, así que el dispositivo no recibe destinos adicionales mientras está aislado.",
@@ -1156,7 +1155,7 @@
       "peripheralExplainAdmission": "El dispositivo todavía no fue admitido en este grupo, así que hasta entonces la política del grupo solo se aplica a las clases de dispositivo en las que es al menos tan estricta como la regla que el dispositivo recibe de otro modo. La regla del dispositivo por clase:",
       "peripheralExplain": "Este grupo no se usa para ejecutar nada en sus dispositivos, así que su política solo se aplica a las clases de dispositivo en las que es al menos tan estricta como la regla que el dispositivo recibe de otro modo. La regla del dispositivo por clase:",
       "afterAdmission": "Cuando el dispositivo sea admitido en el grupo, esta política se aplicará por completo.",
-      "peripheralRule": "{{action}}, de {{policy}}",
+      "peripheralRule": "{{action}}, de <policy/>",
       "peripheralFromRestriction": "más estricta, así que se aplica la política del grupo",
       "peripheralNoRule": "Ninguna clase de dispositivo tiene una regla, así que los periféricos están permitidos.",
       "peripheralClassesUnreadable": "No se pudo leer la regla del dispositivo por clase de dispositivo. Su pestaña Periféricos muestra las reglas que recibe."
@@ -2034,14 +2033,7 @@
     "role": "Rol",
     "roleHost": "Anfitrión",
     "roleGuest": "Invitado",
-    "os": "OS",
-    "status": "Estado",
-    "agent": "Agente",
-    "lastSeen": "visto por última vez",
     "thisDevice": "(este dispositivo)",
-    "fillSuccess": "fill-success",
-    "fillMutedForeground": "fill-muted-foreground",
-    "online": "En línea",
     "confirmDissolve": {
       "title": "¿Quitar este vínculo?",
       "message": "Esto desagrupa los {{count}} dispositivos vinculados. Cada uno sigue siendo un endpoint totalmente gestionado, con su propio inventario e historial; solo se quita la agrupación. Puedes volver a vincularlos más adelante desde la lista de dispositivos.",
@@ -2297,11 +2289,10 @@
     "assignPolicy": "Asignar una política de configuración"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Todos los protocolos",
-    "allStates": "Todos los estados",
     "empty": "No se informaron conexiones de red activas.",
-    "emptyFiltered": "Ninguna conexión coincide con sus filtros.",
-    "loading": "Cargando conexiones de red...",
+    "object": "conexiones",
+    "oneValue": "Esta lista solo se puede filtrar por un protocolo y un estado a la vez.",
+    "reported": "Informado el {{time}}",
     "searchPlaceholder": "Buscar por proceso, dirección o puerto...",
     "table": {
       "local": "Local",
@@ -2769,39 +2760,14 @@
     "youngDeviceTooltip_other": "Este dispositivo se registró hace {{count}} días, por lo que las ventanas de {{days}} días solo abarcan su vida hasta ahora."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copiar al portapapeles",
-    "detailsTitle": "Detalles de ejecución",
     "empty": "No se informaron ejecuciones de scripts.",
-    "emptyOutputBadge": "(vacío)",
-    "loading": "Cargando historial de secuencias de comandos...",
-    "metadata": {
-      "completedAt": "Completado en",
-      "duration": "Duración",
-      "exitCode": "Código de salida",
-      "runAs": "Contexto de ejecución",
-      "startedAt": "Comenzó en"
-    },
     "newestShown": "Se muestran las {{count}} ejecuciones de scripts más recientes; las anteriores no aparecen aquí.",
     "runsOf": "Ejecuciones de {{name}}",
-    "noOutput": "Sin salida",
-    "output": "Salida",
-    "queuedExpires": "Vence {{when}}",
     "refreshing": "Actualizando...",
-    "runAgain": "Ejecutar de nuevo",
     "runCount_one": "{{count}} ejecución",
     "runCount_other": "{{count}} ejecuciones",
-    "running": "En ejecución...",
-    "scriptFallback": "Script",
-    "stderr": "Error estándar (stderr)",
-    "stdout": "Salida estándar (salida estándar)",
     "table": {
-      "completed": "Terminado",
-      "duration": "Duración",
-      "lastOutput": "Última salida",
-      "lastRun": "Última ejecución",
-      "script": "Script",
-      "started": "Iniciado",
-      "status": "Estado"
+      "lastRun": "Última ejecución"
     },
     "title": "Historial de ejecución de scripts",
     "unnamedScript": "Script sin nombre",
@@ -3577,6 +3543,7 @@
       "approvedAnnouncement": "Activo aprobado",
       "dismissedAnnouncement": "Activo descartado"
     },
+    "backToAssets": "Volver a Dispositivos y activos",
     "backToDevices": "Volver a dispositivos",
     "confirmUnlink": "¿Desvincular este dispositivo?",
     "confirmUnlinkMessage": "El activo detectado y el dispositivo administrado se mostrarán como elementos separados. La vinculación automática permanecerá desactivada para este activo hasta que lo vuelva a vincular.",
@@ -3625,14 +3592,13 @@
       "pollingInterval": "Intervalo de consulta",
       "snmpTransport": "Transporte SNMP"
     },
-    "goBack": "Volver",
     "live": {
       "webUiOpened": "La interfaz web se abrió en una pestaña nueva",
       "refreshed": "Detalles del activo actualizados"
     },
-    "loading": "Cargando activo de red...",
     "manuallySet": "Establecer manualmente",
     "manuallySetWithDetected": "Configurado manualmente · escaneo detectado {{type}}",
+    "object": "activo de red",
     "networkDevice": "Activo de red",
     "notConfigured": "No configurado",
     "notLinked": "Aún no está vinculado a un dispositivo administrado.",
@@ -4381,11 +4347,12 @@
     "notAttempted": "{{count}} fila no se intentó porque una parte anterior falló — corrija el error a continuación y vuelva a ejecutar la importación para las filas restantes",
     "notAttempted_other": "{{count}} filas no se intentaron porque una parte anterior falló — corrija el error a continuación y vuelva a ejecutar la importación para las filas restantes",
     "errorRow": "Fila {{index}}",
-    "previewStale": "La asignación cambió desde esta vista previa — vuelva a generar la vista previa antes de importar"
+    "previewStale": "La asignación o una opción cambió desde esta vista previa — vuelva a generar la vista previa antes de importar"
   },
   "customFieldImportPreview": {
     "selectAll": "Seleccionar todo",
     "unresolved": "Sin resolver",
+    "alreadySent": "Ya se envió. Vuelva a generar la vista previa para importar esta fila otra vez.",
     "columns": {
       "device": "Dispositivo",
       "status": "Estado",
@@ -4598,7 +4565,6 @@
     "batchGone_other": "{{count}} de los dispositivos elegidos ya no esperan asignación.",
     "onlyOfKey": "Solo se muestran los dispositivos inscritos con la clave «{{name}}».",
     "showAll": "Mostrar todos los dispositivos",
-    "bulkAssign": "Asignar seleccionados ({{count}})",
     "reportedCaption": "El nombre de host, el sistema operativo, el número de serie, la dirección MAC y el modelo los informa cada dispositivo y no están verificados.",
     "loading": "Cargando dispositivos…",
     "loadFailed": "No se pudieron cargar los dispositivos sin asignar.",
@@ -4607,8 +4573,6 @@
     "emptyNext": "Un dispositivo aparece aquí cuando se inscribe con una clave de implementación. Cree una clave, inclúyala en una imagen de equipo y asigne después los dispositivos que lleguen.",
     "emptyNextTechnician": "Un dispositivo aparece aquí cuando se inscribe con una de las claves de implementación de su partner. Un administrador completo del partner gestiona las claves.",
     "openDeployKeys": "Abrir claves de implementación",
-    "selectAll": "Seleccionar todos los dispositivos",
-    "selectRow": "Seleccionar {{hostname}}",
     "never": "Nunca",
     "assign": "Asignar",
     "columns": {
@@ -5397,12 +5361,6 @@
     "showMembers": "Mostrar miembros",
     "hideMembers": "Ocultar miembros",
     "membersLabel": "Miembros del grupo",
-    "device": "Dispositivo",
-    "organizationColumn": "Organización",
-    "status": "Estado",
-    "loading": "Cargando miembros…",
-    "membersError": "No se pudieron cargar los miembros del grupo.",
-    "retry": "Reintentar",
     "emptyMembers": "No hay dispositivos en este grupo."
   },
   "bulkGroupMembership": {
@@ -6047,7 +6005,8 @@
       "network": "No se pudo cargar la lista de dispositivos. Compruebe su conexión y vuelva a intentarlo."
     },
     "columns": {
-      "organizationHidden": "Oculta porque hay una organización seleccionada"
+      "organizationHidden": "Oculta porque hay una organización seleccionada",
+      "factsLimit": "Esta lista ya carga la mayor cantidad posible de datos adicionales."
     },
     "classes": {
       "sortNotForClass": "Esta columna no se puede ordenar mientras se muestra esta clase de dispositivo."

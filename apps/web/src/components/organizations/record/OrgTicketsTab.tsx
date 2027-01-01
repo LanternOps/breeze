@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
 import { fetchWithAuth } from '@/stores/auth';
@@ -15,6 +14,7 @@ import { usePermissions } from '@/lib/permissions';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
 import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../../shared/filter/useListFilterHash';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
 import { StateRegion } from '../../shared/states/StateRegion';
 import { lastPage, ListPager } from '../../shared/list/ListPager';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
@@ -31,6 +31,8 @@ const STATUS_TABS: readonly StatusTab[] = ['open', 'all', 'closed'] as const;
 const FILTER_TAB = { open: 'open', closed: 'closed', all: 'archived' } as const;
 /** The order a tab has until another is chosen. */
 const OWN_SORT: Record<StatusTab, TicketSort> = { open: 'triage', closed: 'newest', all: 'newest' };
+
+const TAB_TEST_ID = 'org-tickets-tab-';
 
 const PAGE_SIZE = 50;
 /** `listTicketsQuerySchema` refuses a longer search. */
@@ -198,29 +200,16 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
   return (
     <div data-testid="org-tickets-tab" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="flex items-center gap-1 border-b"
-          data-testid="org-tickets-status-tabs"
-          role="tablist"
-        >
-          {STATUS_TABS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => show(setStatusParam, id === 'open' ? '' : id)}
-              data-testid={`org-tickets-tab-${id}`}
-              className={cn(
-                'border-b-2 px-3 py-2 text-sm font-medium -mb-px',
-                tab === id
-                  ? 'border-primary text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {t(/* i18n-dynamic */ `orgRecord.tickets.tabs.${id}`)}
-            </button>
-          ))}
+        {/* Takes the width beside the button, so a strip that does not fit scrolls or folds. */}
+        <div className="min-w-0 flex-1" data-testid="org-tickets-status-tabs">
+          <OverflowTabs
+            tabs={STATUS_TABS.map((id) => ({ id, label: t(/* i18n-dynamic */ `orgRecord.tickets.tabs.${id}`), icon: null }))}
+            activeTab={tab}
+            onTabChange={(id) => show(setStatusParam, id === 'open' ? '' : id)}
+            testIdPrefix={TAB_TEST_ID}
+            mobileMode="scroll"
+            ariaLabel={t('common:labels.status')}
+          />
         </div>
         {can('tickets', 'write') && <a
           href={newTicketHref}
@@ -231,6 +220,12 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
         </a>}
       </div>
 
+      <div
+        role="tabpanel"
+        id={overflowPanelId(tab, TAB_TEST_ID)}
+        aria-labelledby={overflowTabId(tab, TAB_TEST_ID)}
+        className="space-y-3"
+      >
       <TicketFilterBar
         state={bar}
         orgId={orgId}
@@ -295,6 +290,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
         </div>
       )}
       </StateRegion>
+      </div>
     </div>
   );
 }

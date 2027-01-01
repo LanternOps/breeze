@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "No se pudo recuperar la actividad"
     },
-    "allEvents": "Todos los eventos",
     "events": {
       "connected": "Conectado",
       "disconnected": "Desconectado",
@@ -19,15 +18,12 @@
       "policy_override": "Anulación de política"
     },
     "peripheralType": "tipo periférico",
-    "allTypes": "Todos los tipos",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Proveedor",
     "vendorExact": "Proveedor (nombre completo)",
-    "from": "Desde",
-    "to": "Hasta",
     "period": {
       "lastDay": "Se muestran las últimas 24 horas. Elija fechas para ver otros días.",
       "oneDay": "Se muestra solo ese día. Elija un primer día para ver más.",
@@ -35,9 +31,10 @@
       "tooLong": "Se pueden mostrar como máximo {{days}} días a la vez. Elija un período más corto."
     },
     "empty": "No se encontró actividad periférica.",
+    "sortNotHere": "Los eventos más recientes aparecen primero. Esta lista todavía no se puede ordenar de otra forma.",
+    "filterNotHere": "Esta lista solo se puede filtrar por un tipo de evento, un tipo de periférico y un período a la vez.",
     "columns": {
       "occurredAt": "Ocurrió en",
-      "eventType": "Tipo de evento",
       "product": "Producto",
       "serialNumber": "Número de serie",
       "device": "Dispositivo",
@@ -55,22 +52,18 @@
       "none": "Hoy ninguna política lo bloquea allí, así que no hay nada que permitir. Si sigue bloqueado, es posible que el dispositivo aún no tenga las políticas actuales.",
       "allowIn": "Permitir en “{{policy}}”"
     },
-    "pagination": "Mostrando {{from}}–{{to}} de {{total}}",
-    "prev": "Anterior",
     "eventFilterLabel": "Tipo de evento"
   },
   "peripheralPoliciesList": {
     "errors": {
       "fetch": "No se pudieron recuperar las políticas"
     },
-    "allClasses": "Todas las clases",
     "classes": {
       "storage": "Almacenamiento",
       "all_usb": "Todo USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
-    "allActions": "Todas las acciones",
     "actions": {
       "allow": "Permitir",
       "block": "Bloquear",
@@ -90,16 +83,17 @@
       "offDone": "«{{name}}» está desactivada",
       "onDone": "«{{name}}» está activada"
     },
-    "allStatus": "Todo el estado",
     "createPolicy": "Crear política",
-    "more": "Se muestran las primeras {{shown}} de {{total}} políticas. Use los filtros para encontrar las demás.",
+    "more": "Se muestran las primeras {{shown}} de {{total}} políticas. Los filtros abarcan todas; la búsqueda, solo estas.",
+    "sortCut": "La lista no contiene todas las políticas, por lo que no se puede ordenar.",
+    "search": "Buscar políticas por nombre",
+    "searchCut": "Buscar en las políticas que se muestran aquí",
+    "filterNotHere": "Esta lista solo se puede filtrar por una clase de dispositivo, una acción y un estado a la vez.",
     "viewOnly": "Solo lectura. Su rol puede ver esta política, pero no modificarla.",
     "partnerWideOnly": "«{{policy}}» se aplica a todas las organizaciones. Solo quien administra políticas para todas las organizaciones puede cambiarla.",
     "openFailed": "No se pudo abrir la política",
     "empty": "No se encontraron políticas periféricas. Cree uno para comenzar.",
     "columns": {
-      "deviceClass": "Clase de dispositivo",
-      "action": "Acción",
       "exceptions": "Excepciones",
       "created": "Creado"
     },

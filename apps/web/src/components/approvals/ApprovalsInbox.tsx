@@ -84,6 +84,7 @@ import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './D
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
 import ApprovalDeviceList from './ApprovalDeviceList';
 import { riskClass } from './riskClass';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
 /** WS is only a nudge; polling is the guarantee. useEventStream gives up
@@ -1332,6 +1333,7 @@ export default function ApprovalsInbox() {
    * promote after a successful approve must say so explicitly (the card is
    * already decided) rather than read as "the whole action failed".
    */
+  const notePressed = useDialogReturnFocus(alwaysAllowTarget !== null, alwaysAllowTarget !== null);
   const confirmAlwaysAllow = async () => {
     const target = alwaysAllowTarget;
     if (!target || alwaysAllowBusy) return;
@@ -1374,7 +1376,9 @@ export default function ApprovalsInbox() {
       }
 
       forgetCode(target.approval.id);
-      await loadApprovals({ silent: true, withCount: true });
+      // Decided either way: the card goes at once, and the list is read behind it.
+      removeApprovals(new Set([target.approval.id]));
+      void loadApprovals({ silent: true, withCount: true });
 
       // The approve was refused (already shown as an error) and the request
       // denied, so there is nothing to always allow.
@@ -1418,7 +1422,12 @@ export default function ApprovalsInbox() {
       const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
       else setDecisionError(target.approval.id, kind);
-      if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
+      if (kind !== null && STALE_LIST_KINDS.has(kind)) {
+        // The card says what happened, and its buttons wait for the read; the question does not.
+        setAlwaysAllowBusy(false);
+        setAlwaysAllowTarget(null);
+        await loadApprovals({ silent: true, withCount: true });
+      }
     } finally {
       setAlwaysAllowBusy(false);
       setAlwaysAllowTarget(null);
@@ -1994,7 +2003,7 @@ export default function ApprovalsInbox() {
   };
 
   return (
-    <div className="space-y-6" data-testid="approvals-inbox">
+    <div className="space-y-6" data-testid="approvals-inbox" onClickCapture={notePressed}>
       <PageHeader
         testId="approvals-page-header"
         icon={<ShieldCheck className="h-5 w-5" aria-hidden="true" />}

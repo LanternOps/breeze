@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from './InvoicesPage';
+import { parseListHash } from '../shared/list';
 import { fetchWithAuth } from '../../stores/auth';
 import { requestCreate } from '../../lib/keyboard/createIntent';
 import { useOrgStore } from '../../stores/orgStore';
@@ -59,6 +60,14 @@ function wireDefault() {
   });
 }
 
+const listQueries = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/invoices?')).map((url) => Object.fromEntries(new URLSearchParams(url.split('?')[1])));
+const lastQuery = () => listQueries().at(-1)!;
+/** The one status that the address names. */
+const chosenStatus = (hashPrefix?: string) => {
+  const conditions = parseListHash(window.location.hash, { hashPrefix }).filter?.conditions as Array<{ value: unknown }> | undefined;
+  return conditions?.length === 1 ? conditions[0]!.value : undefined;
+};
+
 describe('InvoicesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -91,7 +100,7 @@ describe('InvoicesPage', () => {
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
-    const row = screen.getByTestId('invoices-row-inv-1');
+    const row = screen.getByTestId('invoices-table-row-inv-1');
     expect(within(row).getByText('INV-0001')).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
     expect(screen.getByTestId('invoices-heading')).toHaveTextContent('Invoices');
@@ -99,7 +108,7 @@ describe('InvoicesPage', () => {
     expect(within(row).getAllByText('$100.00')).toHaveLength(2);
     // Overdue badge label + restrained overdue cue (red dot indicator + due tone),
     // replacing the old full-row red tint.
-    expect(screen.getByTestId('invoices-status-inv-1')).toHaveTextContent('Overdue');
+    expect(within(screen.getByTestId('invoices-table')).getByTestId('invoices-status-inv-1')).toHaveTextContent('Overdue');
     expect(row.querySelector('.bg-destructive')).not.toBeNull();
   });
 
@@ -108,62 +117,50 @@ describe('InvoicesPage', () => {
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
-    const link = screen.getByTestId('invoices-row-link-inv-1');
+    const link = within(screen.getByTestId('invoices-table')).getByTestId('invoices-row-link-inv-1');
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', '/billing/invoices/inv-1');
     expect(link).toHaveTextContent('INV-0001');
     expect(link.getAttribute('tabindex')).not.toBe('-1');
 
-    const cardLink = screen.getByTestId('invoices-card-link-inv-1');
+    const cardLink = within(screen.getByTestId('invoices-cards')).getByTestId('invoices-row-link-inv-1');
     expect(cardLink.tagName).toBe('A');
     expect(cardLink).toHaveAttribute('href', '/billing/invoices/inv-1');
-
-    // Clicking the link must not double-navigate via the row's onClick handler.
-    const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
-    // Cancel the anchor's default action up front so jsdom doesn't attempt a real
-    // document navigation (unimplemented → console noise). Propagation behavior
-    // — the thing under test — is unaffected.
-    clickEvent.preventDefault();
-    const stop = vi.spyOn(clickEvent, 'stopPropagation');
-    link.dispatchEvent(clickEvent);
-    expect(stop).toHaveBeenCalled();
-    // The row's onClick (SPA navigateTo) must not fire — the anchor navigates natively.
-    expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  it('unnumbered draft rows show an em-dash link (no redundant DRAFT chip) with an accessible name', async () => {
+  it('an unnumbered draft row has a link that says what it is, without a second DRAFT chip', async () => {
     wireDefault();
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
     // inv-2 has invoiceNumber === null. The Status column already carries the Draft
-    // pill, so the Number column shows a plain em-dash rather than a second chip…
-    const link = screen.getByTestId('invoices-row-link-inv-2');
-    expect(link).toHaveTextContent('—');
+    // pill, so the Number column has plain words rather than a second chip. They are
+    // the one link to the record: a dash would be too small to hit.
+    const link = within(screen.getByTestId('invoices-table')).getByTestId('invoices-row-link-inv-2');
+    expect(link).toHaveTextContent(/^Draft invoice$/);
     expect(within(link).queryByText('Draft')).not.toBeInTheDocument();
-    // …but the link keeps an accessible name so it doesn't read as just a dash.
-    expect(link).toHaveAttribute('aria-label', 'Draft invoice');
+    expect(link).toHaveAccessibleName('Draft invoice');
     // The Status column still communicates draft state.
-    expect(screen.getByTestId('invoices-status-inv-2')).toHaveTextContent('Draft');
+    expect(within(screen.getByTestId('invoices-table')).getByTestId('invoices-status-inv-2')).toHaveTextContent('Draft');
   });
 
-  it('mobile card mirrors the em-dash draft link and its accessible name', async () => {
-    // The stacked mobile card renders its own `invoices-card-link-*` anchor with
+  it('the phone card has the same link for a draft without a number', async () => {
+    // The stacked mobile card renders its own anchor with
     // the same unnumbered-draft treatment as the desktop row — assert it here so
     // the two surfaces can't drift.
     wireDefault();
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
-    const cardLink = screen.getByTestId('invoices-card-link-inv-2');
+    const cardLink = within(screen.getByTestId('invoices-cards')).getByTestId('invoices-row-link-inv-2');
     expect(cardLink.tagName).toBe('A');
     expect(cardLink).toHaveAttribute('href', '/billing/invoices/inv-2');
-    expect(cardLink).toHaveTextContent('—');
+    expect(cardLink).toHaveTextContent(/^Draft invoice$/);
     expect(within(cardLink).queryByText('Draft')).not.toBeInTheDocument();
-    expect(cardLink).toHaveAttribute('aria-label', 'Draft invoice');
-    // A numbered invoice's card link carries NO draft aria-label (its number is
-    // its accessible name).
-    expect(screen.getByTestId('invoices-card-link-inv-1')).not.toHaveAttribute('aria-label');
+    // The number names the link of an issued invoice.
+    const numbered = within(screen.getByTestId('invoices-cards')).getByTestId('invoices-row-link-inv-1');
+    expect(numbered).not.toHaveTextContent('Draft');
+    expect(numbered).not.toHaveAttribute('aria-label');
   });
 
   it('writes filter selections to the URL hash (no org filter — the header switcher owns org scoping)', async () => {
@@ -171,10 +168,10 @@ describe('InvoicesPage', () => {
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
-    fireEvent.change(screen.getByTestId('invoices-filter-status'), { target: { value: 'overdue' } });
-    expect(window.location.hash).toContain('status=overdue');
+    fireEvent.click(screen.getByRole('button', { name: 'Overdue', pressed: false }));
+    expect(chosenStatus()).toBe('overdue');
+    await waitFor(() => expect(lastQuery()).toMatchObject({ status: 'overdue' }));
 
-    expect(screen.queryByTestId('invoices-filter-org')).toBeNull();
     expect(window.location.hash).not.toContain('orgId=');
   });
 
@@ -185,10 +182,11 @@ describe('InvoicesPage', () => {
     const drafts = screen.getByTestId('invoices-drafts-card');
     expect(drafts).toHaveTextContent('Drafts');
     fireEvent.click(drafts);
-    expect(window.location.hash).toContain('status=draft');
+    expect(chosenStatus()).toBe('draft');
+    await waitFor(() => expect(lastQuery()).toMatchObject({ status: 'draft' }));
   });
 
-  it('hides the filter toolbar on a genuinely empty list', async () => {
+  it('teaches on a genuinely empty list, and offers the first invoice', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
       if (input.startsWith('/invoices')) return json({ data: [] });
@@ -196,8 +194,9 @@ describe('InvoicesPage', () => {
     });
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-empty')).toBeInTheDocument());
-    // Controls with nothing to act on are hidden in the true empty state.
-    expect(screen.queryByTestId('invoices-filters')).not.toBeInTheDocument();
+    expect(screen.getByText('No invoices yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('invoices-empty-new'));
+    expect(screen.getByTestId('invoices-assemble-dialog')).toBeInTheDocument();
   });
 
   it('shows the filtered-empty state (not the teaching empty) when a filter returns nothing', async () => {
@@ -209,57 +208,23 @@ describe('InvoicesPage', () => {
     });
     render(<InvoicesPage />);
 
-    await screen.findByTestId('invoices-filtered-empty');
+    await screen.findByText('No invoices match');
     // The first-run teaching empty must NOT be shown — that reads as data loss.
     expect(screen.queryByTestId('invoices-empty')).not.toBeInTheDocument();
-    // The toolbar (and its existing Clear control) stays available while filtered.
-    expect(screen.getByTestId('invoices-filters-clear')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('invoices-state-clear-filters'));
+    expect(await screen.findByTestId('invoices-empty')).toBeInTheDocument();
   });
 
-  // #2421: useHashState starts at the SSR-safe default and adopts the hash
-  // post-mount, so a deep-linked load fires TWO list requests — the unfiltered
-  // seed and the filtered one. Without loadInvoices' fetchSeq guard, a slow seed
-  // response landing last repaints the grid with ALL invoices while the Status
-  // control still reads "overdue" — the wrong list under a filtered header.
-  it('deep-linked filter wins when the unfiltered seed response resolves last', async () => {
-    let releaseSeed!: () => void;
-    const seedGate = new Promise<void>((resolve) => { releaseSeed = resolve; });
-
-    fetchMock.mockImplementation(async (input: string) => {
-      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
-      if (input.startsWith('/invoices')) {
-        // The seed request carries no status param — hold it open, and have it
-        // return the FULL list so a stale win would be unmistakable.
-        if (!input.includes('status=')) {
-          await seedGate;
-          return json({ data: INVOICES });
-        }
-        return json({ data: INVOICES.filter((i) => i.status === 'overdue') });
-      }
-      return json({}, false, 404);
-    });
-
+  // The address is read before the first request, so the whole list is never asked for first.
+  it('a link with a status asks once, for that status', async () => {
+    wireDefault();
     window.location.hash = '#status=overdue';
     render(<InvoicesPage />);
-
-    // The filtered response lands first and paints only the overdue invoice.
-    await screen.findByTestId('invoices-row-inv-1');
-    expect(screen.queryByTestId('invoices-row-inv-2')).not.toBeInTheDocument();
-
-    // Now let the stale seed response resolve — it must be dropped.
-    releaseSeed();
-    // The table (not a spinner) is still rendered — the late response neither
-    // repaints the rows nor strands the page in a loading state...
-    await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
-    expect(screen.queryByTestId('invoices-row-inv-2')).not.toBeInTheDocument();
-    expect(screen.getByTestId('invoices-row-inv-1')).toBeInTheDocument();
-    // ...and the list still agrees with the filter control.
-    expect(screen.getByTestId('invoices-filter-status')).toHaveValue('overdue');
+    await screen.findByTestId('invoices-table-row-inv-1');
+    expect(listQueries()).toEqual([expect.objectContaining({ status: 'overdue' })]);
+    expect(screen.getByTestId('invoices-overdue-card')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  // The `(h) => (h ? readFilters(h) : undefined)` parse is what keeps the
-  // EMPTY_FILTERS *reference* on the no-hash path. A bare `readFilters` returns
-  // a fresh object, whose new identity retriggers the load effect on every mount.
   it('fetches the list exactly once when there is no hash', async () => {
     wireDefault();
     render(<InvoicesPage />);
@@ -273,22 +238,16 @@ describe('InvoicesPage', () => {
     wireDefault();
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
-    // No clear affordance until something is filtering.
-    expect(screen.queryByTestId('invoices-filters-clear')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByTestId('invoices-filter-status'), { target: { value: 'overdue' } });
-    fireEvent.click(screen.getByTestId('invoices-filters-clear'));
-    // Assert on href (not `location.hash`, which jsdom reports '' even with a
-    // dangling '#'): the shared writeHashFilters clear must leave no residual '#'.
+    expect(screen.queryByTestId('invoices-filter-clear')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('invoices-overdue-card'));
+    fireEvent.change(screen.getByTestId('invoices-search'), { target: { value: 'north' } });
+    await waitFor(() => expect(lastQuery()).toMatchObject({ status: 'overdue', search: 'north' }));
+    fireEvent.click(screen.getByTestId('invoices-filter-clear'));
+    await waitFor(() => expect(lastQuery()).not.toHaveProperty('status'));
+    expect(lastQuery()).not.toHaveProperty('search');
+    expect(screen.getByTestId('invoices-search')).toHaveValue('');
+    // On the whole address: jsdom gives '' for `hash` also with a '#' left over.
     expect(window.location.href).not.toContain('#');
-    expect(screen.getByTestId('invoices-filter-status')).toHaveValue('');
-  });
-
-  it('navigates to a row on click', async () => {
-    wireDefault();
-    render(<InvoicesPage />);
-    await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId('invoices-row-inv-1'));
-    expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1');
   });
 
   it('assembles a draft and navigates to it', async () => {
@@ -492,8 +451,9 @@ describe('InvoicesPage', () => {
       window.location.hash = '#billing';
       render(<InvoicesPage lockedOrgId="org-1" />);
       await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
-      fireEvent.change(screen.getByTestId('invoices-filter-status'), { target: { value: 'overdue' } });
-      expect(window.location.hash).toBe('#billing&invoices.status=overdue');
+      fireEvent.click(screen.getByTestId('invoices-overdue-card'));
+      expect(window.location.hash).toMatch(/^#billing&invoices\.filters=[\w-]+$/);
+      expect(chosenStatus('invoices')).toBe('overdue');
     });
 
     it('demotes the page title to an h2 instead of duplicating the host page\'s own h1', async () => {

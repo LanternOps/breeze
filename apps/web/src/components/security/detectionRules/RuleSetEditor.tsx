@@ -10,6 +10,7 @@ import { useAuthStore } from "@/stores/auth";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
+import { OverflowTabs, overflowPanelId, overflowTabId } from "../../shared/OverflowTabs";
 import { showToast } from "../../shared/Toast";
 import RuleSetBadges from "./RuleSetBadges";
 import RuleSetDetailsForm from "./RuleSetDetailsForm";
@@ -44,6 +45,7 @@ import {
 
 export type EditorTab = "rules" | "import" | "test";
 
+const TAB_TEST_ID = "rule-set-tab-";
 /** The page renders one editor at a time, so a fixed id is unique. */
 const SWEEP_DISABLED_REASON_ID = "rule-set-sweep-now-disabled-reason";
 
@@ -443,62 +445,55 @@ export default function RuleSetEditor({
         </div>
       )}
 
-      <div className="flex gap-2 border-b" role="tablist">
-        {tabs.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={shownTab === id}
-            data-testid={`rule-set-tab-${id}`}
-            onClick={() => onTabChange(id)}
-            className={`border-b-2 px-3 py-2 text-sm font-medium ${
-              shownTab === id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t(/* i18n-dynamic */ `detectionRules.editor.tabs.${id}`)}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        tabs={tabs.map((id) => ({ id, label: t(/* i18n-dynamic */ `detectionRules.editor.tabs.${id}`), icon: null }))}
+        activeTab={shownTab}
+        onTabChange={(id) => onTabChange(id as EditorTab)}
+        testIdPrefix={TAB_TEST_ID}
+        mobileMode="scroll"
+        ariaLabel={set.name}
+      />
 
-      {shownTab === "rules" && (
-        <div className="space-y-3">
-          {mayChangeRules && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                data-testid="rule-add"
-                onClick={() => setDialogRule(null)}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                <Plus className="h-4 w-4" />
-                {t("detectionRules.editor.addRule")}
-              </button>
-            </div>
-          )}
-          <RuleSetRules
-            rules={set.rules}
-            readOnly={!mayChangeRules}
-            lastRuleErrors={lastOutcome?.ruleErrors ?? null}
-            onEdit={(rule) => setDialogRule(rule)}
-            onDelete={(rule) => setConfirm({ kind: "rule", rule })}
+      <div role="tabpanel" id={overflowPanelId(shownTab, TAB_TEST_ID)} aria-labelledby={overflowTabId(shownTab, TAB_TEST_ID)}>
+        {shownTab === "rules" && (
+          <div className="space-y-3">
+            {mayChangeRules && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-testid="rule-add"
+                  onClick={() => setDialogRule(null)}
+                  className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  <Plus className="h-4 w-4" />
+                  {t("detectionRules.editor.addRule")}
+                </button>
+              </div>
+            )}
+            <RuleSetRules
+              rules={set.rules}
+              readOnly={!mayChangeRules}
+              lastRuleErrors={lastOutcome?.ruleErrors ?? null}
+              onEdit={(rule) => setDialogRule(rule)}
+              onDelete={(rule) => setConfirm({ kind: "rule", rule })}
+            />
+          </div>
+        )}
+
+        {shownTab === "import" && (
+          <IocImportPanel
+            set={set}
+            onLateImported={(body) => void afterRuleMutation(body, set)}
+            onImported={(body) => {
+              imported.current = true;
+              onImported();
+              void afterRuleMutation(body, set);
+            }}
           />
-        </div>
-      )}
+        )}
 
-      {shownTab === "import" && (
-        <IocImportPanel
-          set={set}
-          onLateImported={(body) => void afterRuleMutation(body, set)}
-          onImported={(body) => {
-            imported.current = true;
-            onImported();
-            void afterRuleMutation(body, set);
-          }}
-        />
-      )}
-
-      {shownTab === "test" && <RuleTestPanel setId={set.id} />}
+        {shownTab === "test" && <RuleTestPanel setId={set.id} />}
+      </div>
 
       {sweeping && (
         <SweepDialog prefill={{ ruleSetIds: [set.id], ruleSetNames: [set.name] }} onClose={() => setSweeping(false)} />

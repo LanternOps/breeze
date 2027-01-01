@@ -179,6 +179,18 @@ export default function ToastContainer() {
       {toasts.map(toast => {
         const isError = toast.type === 'error';
         const isWarning = toast.type === 'warning';
+        const actionButton = toast.action && (
+          <button
+            type="button"
+            data-testid="toast-action"
+            onClick={() => { toast.action?.onClick(); dismiss(toast.id); }}
+            className="shrink-0 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
+          >
+            {toast.action.label}
+          </button>
+        );
+        // Beside a detail the button would leave the text a narrow column.
+        const actionUnderText = Boolean(toast.detail);
         return (
           <div
             key={toast.id}
@@ -211,10 +223,14 @@ export default function ToastContainer() {
             <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
               {toast.message}
               {toast.detail && (
-                <span className="mt-0.5 line-clamp-3 block text-xs opacity-80">{toast.detail}</span>
+                <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
               )}
               {toast.copyValue && (
                 <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
+              )}
+              {actionUnderText && actionButton && (
+                // -ml-2 takes back the button's own padding: its label lines up with the text.
+                <span className="-ml-2 mt-1 flex justify-start">{actionButton}</span>
               )}
             </span>
             {toast.type === 'undo' && toast.onUndo && (
@@ -227,16 +243,7 @@ export default function ToastContainer() {
                 {t('shared.toast.undo')}
               </button>
             )}
-            {toast.action && (
-              <button
-                type="button"
-                data-testid="toast-action"
-                onClick={() => { toast.action?.onClick(); dismiss(toast.id); }}
-                className="shrink-0 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
-              >
-                {toast.action.label}
-              </button>
-            )}
+            {!actionUnderText && actionButton}
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
