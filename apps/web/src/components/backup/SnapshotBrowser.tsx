@@ -872,12 +872,12 @@ export default function SnapshotBrowser() {
         {partial && <SeedRestoreNotice refreshing={loading} snapshot={selectedSnapshot} />}
         {selectedSnapshot && (
           <div className="grid gap-4 rounded-lg border bg-muted/15 p-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-foreground">{selectedSnapshotDisplayLabel}</span>
                 <SnapshotIntegrityBadge status={selectedSnapshot.integrityStatus} />
                 {selectedSnapshot.deviceName && (
-                  <span data-testid="snapshot-device-name" className="text-sm text-muted-foreground">
+                  <span data-testid="snapshot-device-name" className="min-w-0 max-w-full text-sm text-muted-foreground">
                     <DeviceNameLink id={selectedSnapshot.deviceId ?? ''} name={selectedSnapshot.deviceName} tone="muted" />
                   </span>
                 )}

@@ -14,7 +14,7 @@ export default function DeviceJobHistoryLimit({ shown, deviceName }: {
 }) {
   const { t } = useTranslation('backup');
   return (
-    <p className="mt-3 text-xs text-muted-foreground" data-testid="device-backup-jobs-limit">
+    <p className="mt-3 break-words text-xs text-muted-foreground" data-testid="device-backup-jobs-limit">
       {t('deviceBackupTab.jobsLimit', { count: shown })}{' '}
       {deviceName && <BackupPageLink hash={jobSearchHash(deviceName)}>{t('deviceBackupTab.searchAllJobs', { device: deviceName })}</BackupPageLink>}
     </p>
