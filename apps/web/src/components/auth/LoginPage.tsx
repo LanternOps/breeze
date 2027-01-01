@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { FormError } from './FormMessage';
 import LoginForm from './LoginForm';
 import MFAVerifyForm from './MFAVerifyForm';
 import McpUrlCard from '../shared/McpUrlCard';
@@ -551,14 +552,18 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
         time server-side (ssoPolicy), never by hiding the form client-side.
       */}
       {partnerSso?.enforceSSO && !showPasswordForm ? (
-        <button
-          type="button"
-          data-testid="show-password-form"
-          onClick={() => setShowPasswordForm(true)}
-          className="w-full text-center text-sm text-muted-foreground hover:text-foreground hover:underline"
-        >
-          {t('login.signInWithPasswordInstead', { defaultValue: 'Sign in with password instead' })}
-        </button>
+        <div className="space-y-4">
+          {/* The form shows its error itself; folded away it cannot. */}
+          <FormError testId="login-error">{error}</FormError>
+          <button
+            type="button"
+            data-testid="show-password-form"
+            onClick={() => setShowPasswordForm(true)}
+            className="w-full text-center text-sm text-muted-foreground hover:text-foreground hover:underline"
+          >
+            {t('login.signInWithPasswordInstead', { defaultValue: 'Sign in with password instead' })}
+          </button>
+        </div>
       ) : (
         <div ref={formRef}>
           <LoginForm

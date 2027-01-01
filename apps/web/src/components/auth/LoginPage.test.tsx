@@ -266,6 +266,32 @@ describe('LoginPage partner SSO button', () => {
     expect(btn).not.toHaveAttribute('aria-disabled');
   });
 
+  it('enforceSSO=true says above the folded form why single sign-on could not start', async () => {
+    vi.mocked(getLoginContext).mockResolvedValue({
+      branding: null,
+      partnerSso: { providerName: 'Okta', loginUrl: '/api/v1/sso/login/partner/p1', enforceSSO: true },
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => (String(input).endsWith('/api/v1/config')
+      ? new Response(JSON.stringify({ cfAccessLogin: { enabled: false } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 })));
+
+    render(<LoginPage />);
+    const reveal = await screen.findByTestId('show-password-form');
+    const button = screen.getByTestId('partner-sso-button');
+    // There before the text, or it is not read out everywhere.
+    const region = screen.getByRole('alert');
+    expect(region).toBeEmptyDOMElement();
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(region).toHaveTextContent('Authentication bootstrap failed'));
+    expect(button).toHaveFocus();
+    expect(region.compareDocumentPosition(reveal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Once, also when the form is opened then.
+    fireEvent.click(reveal);
+    expect(screen.getAllByText('Authentication bootstrap failed')).toHaveLength(1);
+  });
+
   it('omits the SSO button when the login-context fetch degrades to null', async () => {
     vi.mocked(getLoginContext).mockResolvedValue({ branding: null, partnerSso: null });
 
