@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SoftwareListConfirm, SoftwareListTakeover, SoftwareTitleKey } from '@breeze/shared';
+import { titleKeyIdentity, type SoftwareListConfirm, type SoftwareListTakeover, type SoftwareTitleKey } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
 import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -117,10 +117,13 @@ export function ListTakeoverDialog({ question, action, titles, orgId, confirmLab
   // It opens when an answer comes, under a pointer that may be in the middle of
   // a double click: that second press must not answer it, or close it unread.
   useLayoutEffect(() => armGestureTailGuard(), []);
+  const chosen = new Set(titles.map(titleKeyIdentity)).size;
+  const count = takesOver ? (question.titleCount ?? titles.length) : titles.length;
+  const leftOut = takesOver && question.titleCount !== undefined ? chosen - count : 0;
   const takeoverMessage = () =>
     titles.length === 1
       ? t('software.softwareInventory.listQuestion.takeoverOne', { name: titles[0]!.name, policy: listName() })
-      : t('software.softwareInventory.listQuestion.takeoverMany', { count: titles.length, formatted: formatNumber(titles.length), policy: listName() });
+      : t('software.softwareInventory.listQuestion.takeoverMany', { count, formatted: formatNumber(count), policy: listName() });
   const vendorsMessage = () =>
     action === 'keep' ? t('software.softwareInventory.listQuestion.vendorsKeep') : t('software.softwareInventory.listQuestion.vendorsDeny');
   const removes = action === 'keep' || (takesOver && question.facts.removing.count > 0);
@@ -141,11 +144,16 @@ export function ListTakeoverDialog({ question, action, titles, orgId, confirmLab
       startOnCancel
     >
       <div className="space-y-3 text-sm">
+        {leftOut > 0 && (
+          <p data-testid="software-list-question-left-out">
+            {t('software.softwareInventory.listQuestion.leftOut', { count: leftOut, formatted: formatNumber(leftOut) })}
+          </p>
+        )}
         {takesOver && action === 'keep' && (
           <p>
             {titles.length === 1
               ? t('software.softwareInventory.listQuestion.keepOne', { name: titles[0]!.name })
-              : t('software.softwareInventory.listQuestion.keepMany', { count: titles.length, formatted: formatNumber(titles.length) })}
+              : t('software.softwareInventory.listQuestion.keepMany', { count, formatted: formatNumber(count) })}
           </p>
         )}
         {takesOver ? (
@@ -156,7 +164,7 @@ export function ListTakeoverDialog({ question, action, titles, orgId, confirmLab
             lines={question.titles.map(({ name, vendor }) => ({
               label: vendor ? t('software.softwareInventory.listQuestion.fromVendor', { name, vendor }) : `"${name}"`,
             }))}
-            total={question.titles.length}
+            total={question.titleCount}
           />
         )}
         {also && <p>{also}</p>}
@@ -192,7 +200,8 @@ interface Asked {
 /**
  * Sends a write and asks what the server asks about it. `place` names what the
  * page shows (the organization, the site, the title): a change of it drops the
- * question, and `drop` does so for any other change.
+ * question, and `drop` does so for any other change. `giveWay` drops it for a
+ * newer dialog, and says that nothing was saved.
  */
 export function useListQuestion(place: string): {
   /**
@@ -201,6 +210,7 @@ export function useListQuestion(place: string): {
    */
   start: (write: AskableWrite, onAnswer?: () => void) => Promise<void>;
   drop: () => void;
+  giveWay: () => void;
   element: ReactNode;
 } {
   const { t } = useTranslation('policies');
@@ -216,6 +226,27 @@ export function useListQuestion(place: string): {
   }, []);
   // Also when the page goes away.
   useEffect(() => drop, [place, drop]);
+
+  /** What a person hears in place of a question that is not shown, or no longer. */
+  const sayUnanswered = useCallback(({ titles, orgId, confirmLabel: action, lateMessage }: AskableWrite) => {
+    const organization = useOrgStore.getState().organizations.find((org) => org.id === orgId)?.name ?? orgId;
+    showToast({
+      type: 'warning',
+      message: lateMessage ?? (titles.length === 1
+        ? t('software.softwareInventory.listQuestion.lateOne', { name: titles[0]!.name, organization, action })
+        : t('software.softwareInventory.listQuestion.lateMany', { count: titles.length, formatted: formatNumber(titles.length), organization, action })),
+    });
+  }, [t]);
+
+  // What is on the screen, for a caller that started before it was.
+  const shown = useRef<{ asked: Asked | null; submitting: boolean }>({ asked: null, submitting: false });
+  useLayoutEffect(() => { shown.current = { asked, submitting }; }, [asked, submitting]);
+  const giveWay = useCallback(() => {
+    // A request on its way speaks for itself when its answer comes.
+    const { asked: open, submitting: sending } = shown.current;
+    drop();
+    if (open && !sending) sayUnanswered(open.write);
+  }, [drop, sayUnanswered]);
 
   const attempt = useCallback(async (write: AskableWrite, confirmed: SoftwareListConfirm | undefined, onAnswer?: () => void) => {
     const mine = ++turn.current;
@@ -234,18 +265,9 @@ export function useListQuestion(place: string): {
     }
     if (!failure) write.onSaved();
     else if (!question) write.onFailed(failure.err);
-    else if (!current) {
-      // The page shows something else by now, so the question is not put over it.
-      const { titles, orgId, confirmLabel: action } = write;
-      const organization = useOrgStore.getState().organizations.find((org) => org.id === orgId)?.name ?? orgId;
-      showToast({
-        type: 'warning',
-        message: write.lateMessage ?? (titles.length === 1
-          ? t('software.softwareInventory.listQuestion.lateOne', { name: titles[0]!.name, organization, action })
-          : t('software.softwareInventory.listQuestion.lateMany', { count: titles.length, formatted: formatNumber(titles.length), organization, action })),
-      });
-    }
-  }, [t]);
+    // The page shows something else by now, so the question is not put over it.
+    else if (!current) sayUnanswered(write);
+  }, [sayUnanswered]);
   const start = useCallback((write: AskableWrite, onAnswer?: () => void) => attempt(write, undefined, onAnswer), [attempt]);
 
   const yes = ({ write, question, confirmed }: Asked) => {
@@ -256,6 +278,7 @@ export function useListQuestion(place: string): {
   return {
     start,
     drop,
+    giveWay,
     element: asked && (
       <ListTakeoverDialog
         key={asked.turn}

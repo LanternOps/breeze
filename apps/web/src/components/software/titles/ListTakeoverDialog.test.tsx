@@ -78,7 +78,7 @@ describe('ListTakeoverDialog', () => {
     expect(items('software-list-question-displaced')).toHaveLength(50);
     expect(screen.getByTestId('software-list-question-displaced-more')).toHaveTextContent('and 3 more');
     unmount();
-    show({}, { question: { kind: 'otherVendors', confirmCode: 'x', titles: Array.from({ length: 51 }, (_, i) => ({ name: 'Zoom', vendor: `V${i}` })) } });
+    show({}, { question: { kind: 'otherVendors', confirmCode: 'x', titleCount: 51, titles: Array.from({ length: 51 }, (_, i) => ({ name: 'Zoom', vendor: `V${i}` })) } });
     expect(items('software-list-question-vendors')).toHaveLength(50);
     expect(screen.getByTestId('software-list-question-vendors-more')).toHaveTextContent('and 1 more');
   });
@@ -95,10 +95,23 @@ describe('ListTakeoverDialog', () => {
     show({}, { titles: [ZOOM, { name: 'Slack', vendor: null }] });
     expect(body()).toHaveTextContent('Denying 2 applications');
     expect(body()).toHaveTextContent('13 more devices');
+    expect(screen.queryByTestId('software-list-question-left-out')).toBeNull();
+  });
+
+  it('counts what the server writes: the chosen titles that it skips are left out', () => {
+    const titles = ['Zoom', 'Slack', 'Teams', 'Webex'].map((name) => ({ name, vendor: null }));
+    const question = { kind: 'takeover' as const, confirmCode: 'x', facts: takeover(), titleCount: 2 };
+    const { unmount } = show({}, { titles, question });
+    expect(body()).toHaveTextContent('Denying 2 applications');
+    expect(screen.getByTestId('software-list-question-left-out')).toHaveTextContent('2 of the chosen applications are left out');
+    unmount();
+    // Two spellings of one title are one: nothing is left out.
+    show({}, { titles: [ZOOM, { name: 'zoom ', vendor: null }, { name: 'Slack', vendor: null }], question });
+    expect(screen.queryByTestId('software-list-question-left-out')).toBeNull();
   });
 
   it('names the other vendors a denial covers, and says when they are also kept removed', () => {
-    const question = { kind: 'otherVendors' as const, confirmCode: 'x', titles: [{ name: 'Zoom', vendor: 'Zoom Video' }] };
+    const question = { kind: 'otherVendors' as const, confirmCode: 'x', titleCount: 1, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }] };
     const { unmount } = show({}, { question });
     expect(items('software-list-question-vendors')).toEqual(['"Zoom" from Zoom Video']);
     expect(body()).toHaveTextContent('This also denies:');

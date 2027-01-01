@@ -2872,8 +2872,9 @@
         "managedNamed": "Nada foi salvo. O Breeze instala este aplicativo por meio da política de configuração \"{{policy}}\". Altere-a primeiro em Políticas de configuração e tente novamente.",
         "managed": "Nada foi salvo. O Breeze instala este aplicativo por meio de uma política de configuração. Altere-a primeiro em Políticas de configuração e tente novamente.",
         "required": "Nada foi salvo. Outra regra exige este aplicativo. Altere primeiro a regra em Políticas de software e tente novamente.",
-        "changeRule": "Nada foi salvo. Você pode alterar a regra em Políticas de software.",
-        "changeConfigPolicy": "Nada foi salvo. Você pode alterar isso em Políticas de configuração.",
+        "requiredNamed": "Nada foi salvo. A regra \"{{rule}}\" exige este aplicativo. Altere primeiro essa regra em Políticas de software e tente novamente.",
+        "leftOut_one": "{{formatted}} dos aplicativos escolhidos fica de fora, porque outra regra o exige ou o Breeze o instala.",
+        "leftOut_other": "{{formatted}} dos aplicativos escolhidos ficam de fora, porque outra regra os exige ou o Breeze os instala.",
         "codeRequired": "outra regra o exige; altere a regra em Políticas de software",
         "codeManaged": "o Breeze o instala por meio de uma política de configuração; altere-a em Políticas de configuração"
       },

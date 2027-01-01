@@ -2872,8 +2872,9 @@
         "managedNamed": "Rien n'a été enregistré. Breeze installe cette application au moyen de la politique de configuration « {{policy}} ». Modifiez-la d'abord dans Politiques de configuration, puis réessayez.",
         "managed": "Rien n'a été enregistré. Breeze installe cette application au moyen d'une politique de configuration. Modifiez-la d'abord dans Politiques de configuration, puis réessayez.",
         "required": "Rien n'a été enregistré. Une autre règle exige cette application. Modifiez d'abord la règle dans Politiques logicielles, puis réessayez.",
-        "changeRule": "Rien n'a été enregistré. Vous pouvez modifier la règle dans Politiques logicielles.",
-        "changeConfigPolicy": "Rien n'a été enregistré. Vous pouvez modifier cela dans Politiques de configuration.",
+        "requiredNamed": "Rien n'a été enregistré. La règle « {{rule}} » exige cette application. Modifiez d'abord cette règle dans Politiques logicielles, puis réessayez.",
+        "leftOut_one": "{{formatted}} des applications choisies est laissée de côté, parce qu'une autre règle l'exige ou que Breeze l'installe.",
+        "leftOut_other": "{{formatted}} des applications choisies sont laissées de côté, parce qu'une autre règle les exige ou que Breeze les installe.",
         "codeRequired": "une autre règle l'exige ; modifiez la règle dans Politiques logicielles",
         "codeManaged": "Breeze l'installe au moyen d'une politique de configuration ; modifiez-la dans Politiques de configuration"
       },

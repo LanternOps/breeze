@@ -2872,8 +2872,9 @@
         "managedNamed": "Non è stato salvato nulla. Breeze installa questa applicazione tramite il criterio di configurazione \"{{policy}}\". Modificalo prima in Criteri di configurazione, quindi riprova.",
         "managed": "Non è stato salvato nulla. Breeze installa questa applicazione tramite un criterio di configurazione. Modificalo prima in Criteri di configurazione, quindi riprova.",
         "required": "Non è stato salvato nulla. Un'altra regola richiede questa applicazione. Modifica prima la regola in Criteri software, quindi riprova.",
-        "changeRule": "Non è stato salvato nulla. Puoi modificare la regola in Criteri software.",
-        "changeConfigPolicy": "Non è stato salvato nulla. Puoi modificarlo in Criteri di configurazione.",
+        "requiredNamed": "Non è stato salvato nulla. La regola \"{{rule}}\" richiede questa applicazione. Modifica prima questa regola in Criteri software, quindi riprova.",
+        "leftOut_one": "{{formatted}} delle applicazioni scelte viene esclusa, perché un'altra regola la richiede o Breeze la installa.",
+        "leftOut_other": "{{formatted}} delle applicazioni scelte vengono escluse, perché un'altra regola le richiede o Breeze le installa.",
         "codeRequired": "un'altra regola lo richiede; modifica la regola in Criteri software",
         "codeManaged": "Breeze lo installa tramite un criterio di configurazione; modificalo in Criteri di configurazione"
       },

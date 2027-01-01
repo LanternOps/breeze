@@ -523,7 +523,7 @@ describe('the questions of Keep removing', () => {
 
   it.each([
     ['a switched-off list', listOffRefusal, 'Nothing was saved, because this list is switched off: "Default Blocklist". Switch it on under Software Policies, then try again.'],
-    ['managed software', managedRefusal, 'The configuration policy "Security Baseline" installs this application. Nothing was saved. You can change that under Configuration Policies.'],
+    ['managed software', managedRefusal, 'Nothing was saved. Breeze installs this application through the configuration policy "Security Baseline". Change it under Configuration Policies first, then try again.'],
   ])('a refusal says where to change it: %s', async (_what, body, message) => {
     await keep(ctx(), body);
     expect(showToastMock.mock.calls).toEqual([[{ type: 'error', message }]]);

@@ -1,6 +1,6 @@
 import { orgSwitchKeptHash } from '../../../lib/orgSwitch';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -1794,6 +1794,69 @@ describe('the questions of a Deny', () => {
     expect(question()).toBeNull();
   });
 
+  describe('a late question does not come up over a confirm that was opened after the press', () => {
+    type Harness = ReturnType<typeof mountHarness>;
+    const later: Array<[string, (h: Harness) => Promise<void>, string]> = [
+      ['Approve selected', (h) => act(() => h.action('approve').run(rowIds(ZOOM, SLACK))), 'software-titles-ticked-confirm'],
+      ['Deny selected', (h) => act(() => h.action('deny').run(rowIds(ZOOM, SLACK))), 'software-titles-ticked-confirm'],
+      ['all matching', async (h) => {
+        fetchMock.mockResolvedValueOnce(json(resolution()));
+        await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+      }, 'software-titles-bulk-confirm'],
+      ['Clear', async (h) => {
+        Object.assign(keepRemovingOn, { names: new Set(['Zoom']), inactive: false, site: null });
+        await act(() => h.action('clear').run(rowIds(ZOOM)));
+      }, 'software-clear-keep-removing-confirm'],
+    ];
+    afterEach(() => { keepRemovingOn.names = new Set(); });
+    it.each(later)('%s', async (_what, open, dialog) => {
+      const h = mountHarness(ctx({ orgId: ORG_A }));
+      let answer!: (r: Response) => void;
+      fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+      let first!: Promise<unknown>;
+      act(() => { first = Promise.resolve(h.action('deny').run(rowIds(ZOOM))); });
+      await open(h);
+      expect(screen.getByTestId(dialog)).toBeTruthy();
+      await act(async () => { answer(json(takeoverQuestion(), 409)); await first; });
+      expect(question()).toBeNull();
+      expect(screen.getByTestId(dialog)).toBeTruthy();
+      expect(showToastMock.mock.calls).toEqual([[expect.objectContaining({
+        type: 'warning', message: expect.stringContaining('Nothing was saved for "Zoom" in First Org'),
+      })]]);
+    });
+
+    it('a question that came while the matching titles were read gives way to their confirm, and says so', async () => {
+      const h = mountHarness(ctx({ orgId: ORG_A }));
+      let read!: (r: Response) => void;
+      fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { read = resolve; }));
+      let matching!: Promise<unknown>;
+      act(() => { matching = Promise.resolve(h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] })); });
+      fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+      await deny(h, ZOOM);
+      expect(question()).toBeTruthy();
+      await act(async () => { read(json(resolution())); await matching; });
+      expect(screen.getByTestId('software-titles-bulk-confirm')).toBeTruthy();
+      expect(question()).toBeNull();
+      expect(showToastMock.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: expect.stringContaining('Nothing was saved for "Zoom"') })]]);
+    });
+  });
+
+  it('the vendors question counts every vendor that the server counts', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    const titles = Array.from({ length: 50 }, (_, i) => ({ name: 'Zoom', vendor: `V${i}` }));
+    fetchMock.mockResolvedValueOnce(json({ ...vendorsQuestion(CODE_A, titles), titleCount: 65 }, 409));
+    await deny(h, ZOOM);
+    expect(screen.getByTestId('software-list-question-vendors-more')).toHaveTextContent('and 15 more');
+  });
+
+  it('the takeover question counts the applications that are written, and says how many are left out', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json({ ...takeoverQuestion(), titleCount: 1 }, 409));
+    await deny(h, ZOOM, SLACK);
+    expect(question()).toHaveTextContent('Denying 1 application puts');
+    expect(screen.getByTestId('software-list-question-left-out')).toHaveTextContent('1 of the chosen applications is left out');
+  });
+
   it('Cancel sends nothing', async () => {
     const c = ctx({ orgId: ORG_A });
     const h = mountHarness(c);
@@ -1866,10 +1929,11 @@ describe('the questions of a Deny', () => {
 
   it.each([
     ['a switched-off list', listOffRefusal, 'Nothing was saved, because this list is switched off: "Default Blocklist". Switch it on under Software Policies, then try again.'],
-    ['a required title', requiredRefusal, 'The rule "Zoom*" of "Default Allowlist" requires this application. Nothing was saved. You can change the rule under Software Policies.'],
-    ['managed software', managedRefusal, 'The configuration policy "Security Baseline" installs this application. Nothing was saved. You can change that under Configuration Policies.'],
-    ['managed software, with the name as a field', { ...managedRefusal, error: 'x', configPolicyName: 'Security Baseline' },
-      'Nothing was saved. Breeze installs this application through the configuration policy "Security Baseline". Change it under Configuration Policies first, then try again.'],
+    ['a required title', requiredRefusal, 'Nothing was saved. The rule "Zoom*" requires this application. Change that rule under Software Policies first, then try again.'],
+    ['a required title, from a server that names no field', { ...requiredRefusal, rule: undefined }, requiredRefusal.error],
+    ['a required title, with neither', { code: requiredRefusal.code }, 'Nothing was saved. Another rule requires this application. Change the rule under Software Policies first, then try again.'],
+    ['managed software', managedRefusal, 'Nothing was saved. Breeze installs this application through the configuration policy "Security Baseline". Change it under Configuration Policies first, then try again.'],
+    ['managed software, from a server that names no field', { ...managedRefusal, configPolicyName: undefined }, managedRefusal.error],
     ['managed software, with a name the person may not see', { ...managedRefusal, error: 'x', configPolicyName: null },
       'Nothing was saved. Breeze installs this application through a configuration policy. Change it under Configuration Policies first, then try again.'],
     ['servers still being updated', notReadyRefusal, 'Nothing was saved. Some servers are still being updated. Try again in a few minutes.'],

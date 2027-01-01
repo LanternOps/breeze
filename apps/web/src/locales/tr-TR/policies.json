@@ -2872,8 +2872,9 @@
         "managedNamed": "Hiçbir şey kaydedilmedi. Breeze bu uygulamayı \"{{policy}}\" yapılandırma ilkesi aracılığıyla yüklüyor. Önce Yapılandırma Politikaları bölümünde ilkeyi değiştirin, ardından yeniden deneyin.",
         "managed": "Hiçbir şey kaydedilmedi. Breeze bu uygulamayı bir yapılandırma ilkesi aracılığıyla yüklüyor. Önce Yapılandırma Politikaları bölümünde ilkeyi değiştirin, ardından yeniden deneyin.",
         "required": "Hiçbir şey kaydedilmedi. Başka bir kural bu uygulamayı zorunlu kılıyor. Önce Yazılım Politikaları bölümünde kuralı değiştirin, ardından yeniden deneyin.",
-        "changeRule": "Hiçbir şey kaydedilmedi. Kuralı Yazılım Politikaları bölümünde değiştirebilirsiniz.",
-        "changeConfigPolicy": "Hiçbir şey kaydedilmedi. Bunu Yapılandırma Politikaları bölümünde değiştirebilirsiniz.",
+        "requiredNamed": "Hiçbir şey kaydedilmedi. \"{{rule}}\" kuralı bu uygulamayı zorunlu kılıyor. Önce Yazılım Politikaları bölümünde bu kuralı değiştirin, ardından yeniden deneyin.",
+        "leftOut_one": "Seçilen uygulamalardan {{formatted}} tanesi dışarıda bırakılır, çünkü başka bir kural bunu zorunlu kılıyor veya Breeze bunu yüklüyor.",
+        "leftOut_other": "Seçilen uygulamalardan {{formatted}} tanesi dışarıda bırakılır, çünkü başka bir kural bunları zorunlu kılıyor veya Breeze bunları yüklüyor.",
         "codeRequired": "başka bir kural bunu zorunlu kılıyor; kuralı Yazılım Politikaları bölümünde değiştirin",
         "codeManaged": "Breeze bunu bir yapılandırma ilkesi aracılığıyla yüklüyor; ilkeyi Yapılandırma Politikaları bölümünde değiştirin"
       },

@@ -346,7 +346,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   const [pendingTitles, setPendingTitles] = useState<PendingTitles | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const resolveSeq = useRef(0);
-  const { start: startDeny, drop: dropQuestion, element: questionDialog } = useListQuestion(`${orgId}|${siteId}`);
+  const { start: startDeny, drop: dropQuestion, giveWay, element: questionDialog } = useListQuestion(`${orgId}|${siteId}`);
   // Another filter, search or site: what was chosen before it is dropped, asked or not.
   useTitlesChange(siteId, () => {
     resolveSeq.current += 1;
@@ -422,9 +422,10 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         return;
       }
       if (seq !== resolveSeq.current || !capturedOrg) return;
+      giveWay();
       setPending({ action, label, orgId: capturedOrg, siteId: targets.query.siteId ?? null, query: targets.query, resolution });
     },
-    [t],
+    [t, giveWay],
   );
 
   const actions = useMemo<TitleAction[]>(() => {
@@ -448,6 +449,8 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         ? titles.some((title) => clearEnds(orgId, siteId, title))
         : orgId !== null && (titles.length > 1 || (action === 'approve' && titles.some((title) => !title.vendor)));
       if (asks) {
+        // The question of a Deny that is still on its way does not come up over this confirm.
+        giveWay();
         setPendingTitles({ action, label, titles, orgId });
         return;
       }
@@ -493,7 +496,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         run: run('clear', clearLabel),
       },
     ];
-  }, [t, canWrite, scope, orgId, siteId, writtenTitles, resolveMatching, writeTitles, deny]);
+  }, [t, canWrite, scope, orgId, siteId, writtenTitles, resolveMatching, writeTitles, deny, giveWay]);
 
   const askedOrgId = pending?.orgId ?? pendingTitles?.orgId ?? null;
   const pendingOrgName = useOrgStore((s) =>

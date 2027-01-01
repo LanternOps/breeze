@@ -15,9 +15,13 @@ const DENY_OTHER_VENDORS = 'SOFTWARE_DENY_OTHER_VENDORS';
 
 /** A question of the server. `kind` is the field of `SoftwareListConfirm` that takes its code. */
 export type ListQuestion =
-  | { kind: 'takeover'; confirmCode: string; facts: SoftwareListTakeover }
-  /** The same name from other vendors, which the denial also covers. */
-  | { kind: 'otherVendors'; confirmCode: string; titles: SoftwareTitleKey[] };
+  | {
+    kind: 'takeover'; confirmCode: string; facts: SoftwareListTakeover;
+    /** How many of the chosen titles are denied; the others are skipped. Absent from an older server. */
+    titleCount?: number;
+  }
+  /** The same name from other vendors, which the denial also covers. `titles` names the first of `titleCount`. */
+  | { kind: 'otherVendors'; confirmCode: string; titles: SoftwareTitleKey[]; titleCount: number };
 
 type Fields = Record<string, unknown>;
 const numbers = (fields: Fields, ...keys: string[]) => keys.every((key) => typeof fields[key] === 'number');
@@ -44,15 +48,16 @@ export function readListQuestion(status: number, code: string | undefined, body:
   const answer = fieldsOf(body);
   const confirmCode = answer?.confirmCode;
   if (status !== 409 || !answer || typeof confirmCode !== 'string' || confirmCode === '') return null;
+  const counted = typeof answer.titleCount === 'number' ? answer.titleCount : undefined;
   if (code === TAKEOVER_UNCONFIRMED) {
     const facts = readTakeover(answer.takeover);
-    return facts && { kind: 'takeover', confirmCode, facts };
+    return facts && { kind: 'takeover', confirmCode, facts, ...(counted === undefined ? {} : { titleCount: counted }) };
   }
   if (code === DENY_OTHER_VENDORS) {
     const titles = Array.isArray(answer.titles)
       ? (answer.titles as SoftwareTitleKey[]).filter((title) => typeof title?.name === 'string')
       : [];
-    return titles.length > 0 ? { kind: 'otherVendors', confirmCode, titles } : null;
+    return titles.length > 0 ? { kind: 'otherVendors', confirmCode, titles, titleCount: counted ?? titles.length } : null;
   }
   return null;
 }
@@ -74,29 +79,30 @@ export function listOffMessage(body: unknown): string | undefined {
   return i18n.t('policies:software.softwareInventory.approved.listOff', { lists: lists.map((name) => `"${softwarePolicyDisplayName(String(name))}"`).join(', ') });
 }
 
-/** The server's sentence, which names the rule or the policy, and where to change it; undefined when it sent none. */
-function namedByServer(body: unknown, where: string): string | undefined {
+/** The server's own words, for an answer without the field that the page writes its sentence from. */
+function serverText(body: unknown): string | undefined {
   const text = fieldsOf(body)?.error;
-  return typeof text === 'string' && text.trim() !== '' ? `${text.trim().replace(/([^.!?])$/, '$1.')} ${where}` : undefined;
+  return typeof text === 'string' && text.trim() !== '' ? text.trim() : undefined;
 }
 
 function managedMessage(body: unknown): string {
   const policy = fieldsOf(body)?.configPolicyName;
   if (typeof policy === 'string' && policy !== '') return i18n.t('policies:software.softwareInventory.listQuestion.managedNamed', { policy });
   // Null: a policy the reader may not see. Absent: the server's sentence says what it can.
-  const named = policy === undefined
-    ? namedByServer(body, i18n.t('policies:software.softwareInventory.listQuestion.changeConfigPolicy'))
-    : undefined;
-  return named ?? i18n.t('policies:software.softwareInventory.listQuestion.managed');
+  return (policy === undefined ? serverText(body) : undefined) ?? i18n.t('policies:software.softwareInventory.listQuestion.managed');
+}
+
+function requiredMessage(body: unknown): string {
+  const rule = fieldsOf(fieldsOf(body)?.rule)?.name;
+  if (typeof rule === 'string' && rule !== '') return i18n.t('policies:software.softwareInventory.listQuestion.requiredNamed', { rule });
+  return serverText(body) ?? i18n.t('policies:software.softwareInventory.listQuestion.required');
 }
 
 function refusalText(code: string, body: unknown): string | undefined {
   switch (code) {
     case 'SOFTWARE_DEFAULT_LIST_OFF': return listOffMessage(body);
     case 'SOFTWARE_MANAGED_BY_POLICY': return managedMessage(body);
-    case 'SOFTWARE_TITLE_REQUIRED':
-      return namedByServer(body, i18n.t('policies:software.softwareInventory.listQuestion.changeRule'))
-        ?? i18n.t('policies:software.softwareInventory.listQuestion.required');
+    case 'SOFTWARE_TITLE_REQUIRED': return requiredMessage(body);
     case 'SOFTWARE_LIST_ANSWERS_NOT_READY': return i18n.t('policies:software.softwareInventory.listQuestion.notReady');
     // A question that could not be read: see `readListQuestion`.
     case TAKEOVER_UNCONFIRMED:

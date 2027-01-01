@@ -2872,8 +2872,9 @@
         "managedNamed": "Es wurde nichts gespeichert. Breeze installiert diese Anwendung über die Konfigurationsrichtlinie „{{policy}}“. Ändern Sie diese zuerst unter „Konfigurationsrichtlinien“ und versuchen Sie es erneut.",
         "managed": "Es wurde nichts gespeichert. Breeze installiert diese Anwendung über eine Konfigurationsrichtlinie. Ändern Sie diese zuerst unter „Konfigurationsrichtlinien“ und versuchen Sie es erneut.",
         "required": "Es wurde nichts gespeichert. Eine andere Regel verlangt diese Anwendung. Ändern Sie die Regel zuerst unter „Software-Richtlinien“ und versuchen Sie es erneut.",
-        "changeRule": "Es wurde nichts gespeichert. Sie können die Regel unter „Software-Richtlinien“ ändern.",
-        "changeConfigPolicy": "Es wurde nichts gespeichert. Sie können das unter „Konfigurationsrichtlinien“ ändern.",
+        "requiredNamed": "Es wurde nichts gespeichert. Die Regel „{{rule}}“ verlangt diese Anwendung. Ändern Sie diese Regel zuerst unter „Software-Richtlinien“ und versuchen Sie es erneut.",
+        "leftOut_one": "{{formatted}} der ausgewählten Anwendungen wird ausgelassen, weil eine andere Regel sie verlangt oder Breeze sie installiert.",
+        "leftOut_other": "{{formatted}} der ausgewählten Anwendungen werden ausgelassen, weil eine andere Regel sie verlangt oder Breeze sie installiert.",
         "codeRequired": "eine andere Regel verlangt den Titel; ändern Sie die Regel unter „Software-Richtlinien“",
         "codeManaged": "Breeze installiert den Titel über eine Konfigurationsrichtlinie; ändern Sie diese unter „Konfigurationsrichtlinien“"
       },

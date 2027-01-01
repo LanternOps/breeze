@@ -44,13 +44,15 @@ export const listOffRefusal = {
   lists: ['Default Blocklist'],
 };
 export const requiredRefusal = {
-  error: 'The rule "Zoom*" of "Default Allowlist" requires this application.',
+  error: 'The rule "Zoom*" on the "Default Allowlist" requires this application, so nothing was saved. Remove or narrow that rule under Software policies, then try again.',
   code: 'SOFTWARE_TITLE_REQUIRED',
+  rule: { name: 'Zoom*' },
 };
-/** The name is in the message where the caller may see it. */
+/** The name is null for a policy that the caller may not see. */
 export const managedRefusal = {
-  error: 'The configuration policy "Security Baseline" installs this application.',
+  error: 'Breeze installs this application on devices of this organization, by the configuration policy "Security Baseline", so nothing was saved. Change the security agents setting of that policy first.',
   code: 'SOFTWARE_MANAGED_BY_POLICY',
+  configPolicyName: 'Security Baseline' as string | null,
 };
 export const notReadyRefusal = {
   error: 'Some servers are still being updated. Try again in a few minutes.',

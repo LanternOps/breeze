@@ -796,8 +796,8 @@ describe('keep removing (#14640 W4b)', () => {
 
   it.each([
     ['a switched-off list', listOffRefusal, 'switched off: "Default Blocklist"'],
-    ['a required title', requiredRefusal, 'The rule "Zoom*" of "Default Allowlist" requires this application.'],
-    ['managed software', managedRefusal, 'The configuration policy "Security Baseline" installs this application.'],
+    ['a required title', requiredRefusal, 'The rule "Zoom*" requires this application.'],
+    ['managed software', managedRefusal, 'through the configuration policy "Security Baseline"'],
   ])('a refusal of the keep removing step says why and suggests unticking: %s', async (_what, body, text) => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
     renderDialog();

@@ -2872,8 +2872,9 @@
         "managedNamed": "Nothing was saved. Breeze installs this application through the configuration policy \"{{policy}}\". Change it under Configuration Policies first, then try again.",
         "managed": "Nothing was saved. Breeze installs this application through a configuration policy. Change it under Configuration Policies first, then try again.",
         "required": "Nothing was saved. Another rule requires this application. Change the rule under Software Policies first, then try again.",
-        "changeRule": "Nothing was saved. You can change the rule under Software Policies.",
-        "changeConfigPolicy": "Nothing was saved. You can change that under Configuration Policies.",
+        "requiredNamed": "Nothing was saved. The rule \"{{rule}}\" requires this application. Change that rule under Software Policies first, then try again.",
+        "leftOut_one": "{{formatted}} of the chosen applications is left out, because another rule requires it or Breeze installs it.",
+        "leftOut_other": "{{formatted}} of the chosen applications are left out, because another rule requires them or Breeze installs them.",
         "codeRequired": "another rule requires it; change the rule under Software Policies",
         "codeManaged": "Breeze installs it through a configuration policy; change that under Configuration Policies"
       },
