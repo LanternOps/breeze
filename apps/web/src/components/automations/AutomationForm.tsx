@@ -21,6 +21,7 @@ import {
   Filter
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isMaskedSecret } from '@/lib/redactedSecret';
 import type { TriggerType } from './AutomationList';
 import { type DeploymentTargetConfig, isValidIanaTimezone, MONITOR_KINDS } from '@breeze/shared';
 import TimezoneSelect from '../shared/TimezoneSelect';
@@ -127,7 +128,9 @@ const createAutomationSchema = (t: ScriptsT, webhookSecretStored: boolean) => {
       ctx.addIssue({ code: 'custom', path: ['scheduleTimezone'], message: 'unknown time zone' });
     }
     // The server refuses a webhook job without a secret; an empty field keeps a stored one.
-    if (values.triggerType === 'webhook' && !webhookSecretStored && !values.webhookSecret?.trim()) {
+    // Asterisks alone mean "the stored one" to the server, so without a stored one they are none.
+    const noSecret = !values.webhookSecret?.trim() || isMaskedSecret(values.webhookSecret);
+    if (values.triggerType === 'webhook' && !webhookSecretStored && noSecret) {
       ctx.addIssue({ code: 'custom', path: ['webhookSecret'], message: t('automationForm.webhook.secretNeeded') });
     }
     // Only the listed channels are told, so without one "notify" tells nobody.
@@ -152,6 +155,8 @@ type AutomationFormProps = {
   onChangedChange?: (changed: boolean) => void;
   defaultValues?: Partial<AutomationFormValues>;
   webhookUrl?: string;
+  /** Whether the job has a webhook secret already. Not given: a job that opens as a webhook job has one. */
+  webhookSecretStored?: boolean;
   /** The time zone the schedule runs in, shown beside it. */
   scheduleTimezone?: string;
   submitLabel?: string;
@@ -260,7 +265,8 @@ function randomSecret(): string {
 function WebhookSecretField({ stored }: { stored: boolean }) {
   const { t } = useTranslation('scripts');
   const { register, watch, setValue, setFocus, formState: { errors } } = useFormContext<AutomationFormValues>();
-  const secret = watch('webhookSecret') ?? '';
+  // Without the blanks around it, as the server keeps it.
+  const secret = (watch('webhookSecret') ?? '').trim();
   // What became of the last copy, with the secret it was of: for another one it says nothing.
   const [copy, setCopy] = useState<{ secret: string; done: boolean } | null>(null);
   const error = errors.webhookSecret?.message;
@@ -346,7 +352,8 @@ export default function AutomationForm({
   organizationField,
   onPartnerOwnedChange,
   onTargetReadFailedChange,
-  targetReadKey
+  targetReadKey,
+  webhookSecretStored: secretStored
 }: AutomationFormProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
@@ -377,8 +384,9 @@ export default function AutomationForm({
     setTargetFilterMessage(null);
   };
 
-  // A job that was saved as a webhook job has a secret, which the server never shows again.
-  const [webhookSecretStored] = useState(defaultValues?.triggerType === 'webhook');
+  // The server never shows a stored secret again, so the field of a job that has one is empty.
+  const [opensAsWebhook] = useState(defaultValues?.triggerType === 'webhook');
+  const webhookSecretStored = secretStored ?? opensAsWebhook;
   const automationSchema = useMemo(() => createAutomationSchema(t, webhookSecretStored), [t, webhookSecretStored]);
   const triggerTypeOptions = useMemo(() => getTriggerTypeOptions(t), [t]);
   const eventTypeOptions = useMemo(() => getEventTypeOptions(t), [t]);

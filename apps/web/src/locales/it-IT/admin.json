@@ -305,7 +305,7 @@
         "unknown": "sconosciuta"
       },
       "osvEcosystemNone": "Nessuno",
-      "osvEcosystemHint": "Dove Breeze cerca le vulnerabilità note (OSV.dev). Il pacchetto deve avere lì questo ID pacchetto e un test di rilascio deve aver registrato una versione. Senza ecosistema non viene cercato nulla.",
+      "osvEcosystemHint": "Dove Breeze cerca le vulnerabilità note (OSV.dev). Il pacchetto deve avere lì questo ID pacchetto e uno smoke test deve aver registrato una versione. Senza ecosistema non viene cercato nulla.",
       "packageIdLocked": "Il Package ID non può essere modificato dopo il salvataggio.",
       "cancel": "Annulla",
       "saveChanges": "Salva modifiche",

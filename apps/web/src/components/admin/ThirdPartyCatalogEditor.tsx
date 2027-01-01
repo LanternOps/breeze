@@ -33,8 +33,8 @@ interface Props {
  * systems are left out, because a catalog entry is an application.
  */
 const ECOSYSTEMS = [
-  'Bitnami', 'ConanCenter', 'CRAN', 'crates.io', 'Go', 'Hackage', 'Hex', 'Maven',
-  'npm', 'NuGet', 'Packagist', 'Pub', 'PyPI', 'RubyGems', 'SwiftURL',
+  'Bitnami', 'ConanCenter', 'CRAN', 'crates.io', 'GHC', 'GitHub Actions', 'Go', 'Hackage', 'Hex', 'Julia',
+  'Maven', 'npm', 'NuGet', 'opam', 'Packagist', 'Pub', 'PyPI', 'RubyGems', 'SwiftURL', 'VSCode',
 ];
 
 const severities = ['critical', 'important', 'moderate', 'low', 'unknown'] as const;

@@ -305,7 +305,7 @@
         "unknown": "unknown"
       },
       "osvEcosystemNone": "None",
-      "osvEcosystemHint": "Where Breeze looks up known vulnerabilities (OSV.dev). The package must have this package ID there, and a release test must have recorded a version. Without an ecosystem, nothing is looked up.",
+      "osvEcosystemHint": "Where Breeze looks up known vulnerabilities (OSV.dev). The package must have this package ID there, and a smoke test must have recorded a version. Without an ecosystem, nothing is looked up.",
       "packageIdLocked": "Package ID cannot be changed once saved.",
       "cancel": "Cancel",
       "saveChanges": "Save changes",

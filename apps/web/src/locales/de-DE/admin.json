@@ -305,7 +305,7 @@
         "unknown": "unbekannt"
       },
       "osvEcosystemNone": "Keines",
-      "osvEcosystemHint": "Wo Breeze nach bekannten Schwachstellen sucht (OSV.dev). Das Paket muss dort diese Paket-ID haben, und ein Release-Test muss eine Version aufgezeichnet haben. Ohne Ökosystem wird nichts gesucht.",
+      "osvEcosystemHint": "Wo Breeze nach bekannten Schwachstellen sucht (OSV.dev). Das Paket muss dort diese Paket-ID haben, und ein Smoke-Test muss eine Version aufgezeichnet haben. Ohne Ökosystem wird nichts gesucht.",
       "packageIdLocked": "Die Paket-ID kann nach dem Speichern nicht mehr geändert werden.",
       "cancel": "Abbrechen",
       "saveChanges": "Änderungen speichern",

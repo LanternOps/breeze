@@ -305,7 +305,7 @@
         "unknown": "Inconnu"
       },
       "osvEcosystemNone": "Aucun",
-      "osvEcosystemHint": "Où Breeze recherche les vulnérabilités connues (OSV.dev). Le paquet doit y porter cet ID de paquet, et un test de version doit avoir enregistré une version. Sans écosystème, rien n’est recherché.",
+      "osvEcosystemHint": "Où Breeze recherche les vulnérabilités connues (OSV.dev). Le paquet doit y porter cet ID de paquet, et un test de vérification doit avoir enregistré une version. Sans écosystème, rien n’est recherché.",
       "packageIdLocked": "Le paquet ID ne peut pas être modifié une fois enregistré.",
       "cancel": "Annuler",
       "saveChanges": "Enregistrer les modifications",
