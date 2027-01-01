@@ -82,7 +82,7 @@ describe('DeviceBootPerformanceTab — the chart speaks the language of the page
     fetchWithAuthMock.mockResolvedValue(jsonResponse({ boots: [BOOT, { ...BOOT, id: 'boot-2', bootTimestamp: '2026-09-21T08:00:00Z' }], summary: null }));
     render(<DeviceBootPerformanceTab deviceId={DEVICE_ID} />);
     const names = () => seriesNames.mock.calls.map(([name]) => name);
-    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['BIOS', 'Betriebssystem-Loader', 'Bereit für den Desktop', 'Gesamtzeit'])));
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['BIOS', 'Betriebssystem-Loader', 'Desktop bereit', 'Gesamtzeit'])));
     expect(names()).not.toContain('Desktop Ready');
     await act(async () => { await i18n.changeLanguage('en'); });
   });

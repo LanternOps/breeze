@@ -1911,7 +1911,7 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "alphaDisclaimer": "Die Cloud-to-Cloud-Sicherung ist im Early Access. Das Einrichten von Verbindungen kann bereits ausprobiert werden, Synchronisierungs- und Wiederherstellungsaufträge sind jedoch noch nicht implementiert.",
+        "alphaDisclaimer": "Die Cloud-to-Cloud-Sicherung ist im frühen Zugriff. Das Einrichten von Verbindungen kann bereits ausprobiert werden, Synchronisierungs- und Wiederherstellungsaufträge sind jedoch noch nicht implementiert.",
         "consentFailed": "M365-Einwilligung fehlgeschlagen: {{error}}",
         "title": "Cloud-to-Cloud-Sicherung",
         "description": "Richten Sie jetzt Cloud-Verbindungen ein; die Ausführung von Synchronisierung und Wiederherstellung ist noch in Arbeit.",

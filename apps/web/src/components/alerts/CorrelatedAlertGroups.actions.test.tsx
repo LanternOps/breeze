@@ -343,7 +343,7 @@ describe('the ticket of a group', () => {
     fireEvent.click(within(g1).getByRole('button', { name: germanAlerts.correlatedAlertGroups.createTicketFromRca }));
     const note = ((await screen.findByTestId('alert-ticket-description')) as HTMLTextAreaElement).value;
     expect(note).toContain('Wahrscheinliche Ursachen:');
-    expect(note).toContain('Auslösender Alarm: Alert a1');
+    expect(note).toContain('Auslösende Warnung: Alert a1');
     expect(note).not.toMatch(/RCA draft|Root alert|Subject:|Window:|Likely causes|next steps|Evidence summary|confidence|risk\)/);
   });
 });

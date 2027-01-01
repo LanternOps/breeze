@@ -108,7 +108,7 @@ describe('DeviceEffectiveConfigTab names what applies', () => {
     render(<DeviceEffectiveConfigTab deviceId="dev-1" />);
     const lines = within(await card('Wartung')).getAllByRole('listitem').map((li) => li.textContent);
     expect(lines).toEqual(['Beginn des Fensters: 18:00', 'Dauer (Stunden): 3', 'Wiederholung: wöchentlich am Samstag', 'Warnungen unterdrücken: ja']);
-    expect(FEATURE_META.patch.description).toBe('Einstellungen für die Patchverwaltung');
+    expect(FEATURE_META.patch.description).toBe('Einstellungen für das Patch-Management');
   });
 
   it('every stored setting has a translated name', () => {

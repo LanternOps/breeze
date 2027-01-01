@@ -271,7 +271,7 @@ describe('the severity filter of the Alerts tab', () => {
     await act(async () => { await i18n.changeLanguage('de-DE'); });
     fetchMock.mockImplementation(async () => Response.json({}, { status: 500 }));
     render(<DeviceAlertHistory deviceId="d1" />);
-    expect(await screen.findByText('Der Alarmverlauf konnte nicht abgerufen werden')).toBeInTheDocument();
+    expect(await screen.findByText('Der Warnungsverlauf konnte nicht abgerufen werden')).toBeInTheDocument();
     await act(async () => { await i18n.changeLanguage('en'); });
   });
 });

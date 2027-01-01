@@ -93,7 +93,7 @@ describe('SuppressAlertDialog', () => {
     await i18n.changeLanguage('de-DE');
     try {
       const { container } = render(<SuppressAlertDialog count={5} onConfirm={onConfirm} onCancel={onCancel} />);
-      expect(container.ownerDocument.body).toHaveTextContent('Wie lange sollen diese 5 Alarme unterdrückt bleiben?');
+      expect(container.ownerDocument.body).toHaveTextContent('Wie lange sollen diese 5 Warnungen unterdrückt bleiben?');
       expect(screen.getByRole('radio', { name: '1 Stunde' })).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: '7 Tage' })).toBeInTheDocument();
       expect(container.ownerDocument.body).not.toHaveTextContent(/hours|How long/);

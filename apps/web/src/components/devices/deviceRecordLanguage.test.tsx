@@ -89,7 +89,7 @@ describe('the device record speaks the operator language', () => {
   it('Compliance: the states', async () => {
     answer({ '/compliance': { data: [{ id: 'c1', status: 'non_compliant', policyId: 'p1', policyName: 'P', configItemName: null, updatedAt: HOUR_AGO, lastCheckedAt: null, details: null }] } });
     const text = await shown(<DeviceComplianceTab deviceId="d1" />, /Nicht konform/);
-    expect(text).toContain('Konformitätsregel');
+    expect(text).toContain('Compliance-Regel');
   });
 
   it('IP history: how an address was assigned', async () => {
@@ -137,10 +137,10 @@ describe('the device record speaks the operator language', () => {
     } } });
     render(<DeviceOneDriveTab deviceId="d-1" />);
     await waitFor(() => expect(document.body).toHaveTextContent('Angemeldet'));
-    for (const text of ['Dateien bei Bedarf: Aus', 'Schreibtisch', 'Umgeleitet', 'Zugewiesene Bibliotheken', 'Keine zugewiesen.', 'Unbekannt: Das Gerät']) {
+    for (const text of ['Dateien bei Bedarf: Aus', 'Desktop', 'Umgeleitet', 'Zugewiesene Bibliotheken', 'Keine zugewiesen.', 'Unbekannt: Das Gerät']) {
       expect(document.body).toHaveTextContent(text);
     }
-    expect(document.body).not.toHaveTextContent(/Signed in|Desktop|None|Unknown|Reported/);
+    expect(document.body).not.toHaveTextContent(/Signed in|None|Unknown|Reported/);
   });
 
   it('Overview: the severity of an open alert', async () => {

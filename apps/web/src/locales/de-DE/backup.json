@@ -695,7 +695,7 @@
     "targetsFailed": "Die VMs wurden geladen, die Hyper-V-Hosts für die Erkennung jedoch nicht.",
     "discoveryDone": "Die Hyper-V-Erkennung ist abgeschlossen.",
     "discoveryNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Tabelle wurde nicht aktualisiert.",
-    "earlyAccess": "Sicherung und Wiederherstellung von Hyper-V-VMs befinden sich im Early Access. Export, Import und Prüfpunktverwaltung funktionieren, decken aber möglicherweise nicht alle VM-Konfigurationen ab.",
+    "earlyAccess": "Sicherung und Wiederherstellung von Hyper-V-VMs befinden sich im frühen Zugriff. Export, Import und Prüfpunktverwaltung funktionieren, decken aber möglicherweise nicht alle VM-Konfigurationen ab.",
     "vmState": {
       "starting": "Wird gestartet",
       "stopping": "Wird beendet"
@@ -864,7 +864,7 @@
     "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert.",
     "discoveryUnknown": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste wurde neu gelesen.",
     "discoveryUnknownUnread": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste konnte nicht neu gelesen werden.",
-    "earlyAccess": "Die SQL-Server-Sicherung befindet sich im Early Access. Erkennung und Sicherungsketten funktionieren, die Wiederherstellung erfordert aber noch die direkte Nutzung der API oder manuelle Schritte."
+    "earlyAccess": "Die SQL-Server-Sicherung befindet sich im frühen Zugriff. Erkennung und Sicherungsketten funktionieren, die Wiederherstellung erfordert aber noch die direkte Nutzung der API oder manuelle Schritte."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",
@@ -1176,7 +1176,7 @@
     "historyLoadFailed": "Der Wiederherstellungsverlauf konnte nicht gelesen werden. Breeze kann daher nicht sagen, welche Wiederherstellungen gelaufen sind.",
     "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden.",
     "noSnapshotSelected": "Kein Snapshot ausgewählt",
-    "earlyAccess": "Die Dateiwiederherstellung mit Staging-Ordner und ausgewählten Pfaden befindet sich im Early Access. Unterbrochene Wiederherstellungen können fortgesetzt werden, das ist aber noch nicht umfassend getestet.",
+    "earlyAccess": "Die Dateiwiederherstellung mit Staging-Ordner und ausgewählten Pfaden befindet sich im frühen Zugriff. Unterbrochene Wiederherstellungen können fortgesetzt werden, das ist aber noch nicht umfassend getestet.",
     "steps": {
       "snapshot": "Snapshot auswählen",
       "files": "Dateien auswählen",
@@ -1272,7 +1272,7 @@
     "switchedOff": "Die SLA-Konfiguration „{{name}}“ ist inaktiv. Sie wird nicht mehr gemessen.",
     "configsObject": "SLA-Konfigurationen",
     "eventsObject": "Verstöße",
-    "earlyAccess": "Die SLA-Überwachung für Sicherungen befindet sich im Early Access. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden."
+    "earlyAccess": "Die SLA-Überwachung für Sicherungen befindet sich im frühen Zugriff. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",
@@ -1460,7 +1460,7 @@
     "chooseARebuildHostToContinue": "Wählen Sie einen Rebuild-Host, um fortzufahren.",
     "enterAnOutputPathToContinue": "Geben Sie den Ausgabepfad ein, um fortzufahren.",
     "allDevices": "Alle Geräte",
-    "earlyAccess": "Die Wiederherstellung von Sicherungen als Hyper-V-VMs und der Sofortstart befinden sich im Early Access. Diese Funktionen erstellen neue VMs aus Sicherungen auf Dateiebene; bei manchen Hardwarekonfigurationen müssen Treiber manuell installiert werden.",
+    "earlyAccess": "Die Wiederherstellung von Sicherungen als Hyper-V-VMs und der Sofortstart befinden sich im frühen Zugriff. Diese Funktionen erstellen neue VMs aus Sicherungen auf Dateiebene; bei manchen Hardwarekonfigurationen müssen Treiber manuell installiert werden.",
     "startFullRestore": "Vollständige Wiederherstellung starten",
     "startInstantBoot": "Sofortstart ausführen",
     "fullRestoreStarted": "Die VM-Wiederherstellung wurde gestartet.",
@@ -1530,7 +1530,7 @@
     "activate": "Aktivieren",
     "activated": "Tresor aktiviert. Ein Gerät nutzt immer nur einen Tresor: den zuletzt hinzugefügten aktiven.",
     "failedToActivate": "Der Tresor konnte nicht aktiviert werden. Bitte versuchen Sie es erneut.",
-    "earlyAccess": "Lokale Tresore (lokaler Datenträger/USB) befinden sich im Early Access. Synchronisierung, Aufbewahrung und Ausweichwiederherstellung funktionieren, wurden aber nicht mit allen Speicherkonfigurationen getestet. Netzwerkfreigaben werden als Tresor nicht unterstützt.",
+    "earlyAccess": "Lokale Tresore (lokaler Datenträger/USB) befinden sich im frühen Zugriff. Synchronisierung, Aufbewahrung und Ausweichwiederherstellung funktionieren, wurden aber nicht mit allen Speicherkonfigurationen getestet. Netzwerkfreigaben werden als Tresor nicht unterstützt.",
     "state": {
       "syncing": "Wird synchronisiert",
       "completed": "Abgeschlossen",
@@ -1543,7 +1543,7 @@
     "loadingDisasterRecovery": "Disaster Recovery wird geladen...",
     "disasterRecovery": "Notfallwiederherstellung",
     "buildRecoveryPlansLaunchRehearsalsAndTrackLive": "Erstellen Sie Wiederherstellungspläne, starten Sie Proben und verfolgen Sie den Fortschritt der Live-Ausführung.",
-    "earlyAccess": "Die Orchestrierung der Notfallwiederherstellung befindet sich im Early Access. DR-Pläne, Wiederherstellungsgruppen und Probeläufe funktionieren, sollten aber gründlich in einer Testumgebung geprüft werden, bevor Sie sich im Ernstfall darauf verlassen.",
+    "earlyAccess": "Die Orchestrierung der Notfallwiederherstellung befindet sich im frühen Zugriff. DR-Pläne, Wiederherstellungsgruppen und Probeläufe funktionieren, sollten aber gründlich in einer Testumgebung geprüft werden, bevor Sie sich im Ernstfall darauf verlassen.",
     "refresh": "Aktualisieren",
     "createPlan": "Plan erstellen",
     "plansTab": "Pläne",

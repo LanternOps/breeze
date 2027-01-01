@@ -145,7 +145,7 @@ describe('AccessReviewPage', () => {
     await act(async () => { await i18n.changeLanguage('de-DE'); });
     try {
       render(<AccessReviewPage />);
-      fireEvent.click((await within(await screen.findByTestId('access-reviews-table')).findAllByRole('button', { name: 'Überprüfung' }))[0]!);
+      fireEvent.click((await within(await screen.findByTestId('access-reviews-table')).findAllByRole('button', { name: 'Prüfen' }))[0]!);
       const dialog = await screen.findByRole('dialog', { name: 'Q4 Review' });
       expect(within(dialog).queryByText('devices:read')).toBeNull();
       expect(within(dialog).getByText('Geräte: Lesen')).toBeInTheDocument();

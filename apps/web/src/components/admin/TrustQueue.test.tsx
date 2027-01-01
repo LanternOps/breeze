@@ -818,7 +818,7 @@ describe('in the language of the person', () => {
       'Tor list only', 'Partner younger', 'Not requested', 'Cardholder', 'Payment', 'No enrolled', 'Load more', 'Approve', 'as of',
     ]) expect(page).not.toContain(english);
     expect(page).toContain('new_rule');
-    fireEvent.click(inTable().getByRole('button', { name: 'Acme MSP freigeben' }));
+    fireEvent.click(inTable().getByRole('button', { name: 'Acme MSP genehmigen' }));
     await screen.findByRole('dialog');
   });
 

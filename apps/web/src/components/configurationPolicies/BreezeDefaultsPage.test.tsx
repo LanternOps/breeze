@@ -91,12 +91,12 @@ describe('BreezeDefaultsPage', () => {
   it('names features, what they do and their settings in the language of the person, and finds them by it', async () => {
     await applyLocale('de-DE');
     render(<BreezeDefaultsPage />);
-    const card = (await screen.findByText('Fernzugriff')).closest('.rounded-lg')!;
+    const card = (await screen.findByText('Remotezugriff')).closest('.rounded-lg')!;
     expect(card).toHaveTextContent('sind standardmäßig EINGESCHALTET');
-    expect(card).toHaveTextContent('Remote-Tools: ein');
+    expect(card).toHaveTextContent('Remotetools: ein');
     expect(screen.queryByText(/Remote Access|by default|^Patches: |: on$/)).toBeNull();
-    fireEvent.change(screen.getByTestId('breeze-defaults-search'), { target: { value: 'fernzugriff' } });
-    expect(screen.getByText('Fernzugriff')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('breeze-defaults-search'), { target: { value: 'remotezugriff' } });
+    expect(screen.getByText('Remotezugriff')).toBeInTheDocument();
     expect(screen.queryByText('Privilegierter Zugriff')).toBeNull();
     await i18n.changeLanguage('en');
   });

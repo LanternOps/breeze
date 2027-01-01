@@ -403,7 +403,7 @@
     "openInNewTab": "In neuem Tab öffnen",
     "preparingConnection": "Proxy-Verbindung wird vorbereitet…",
     "proxiedService": "Proxy-Dienst",
-    "reconnectSelfSigned": "Wieder verbinden und selbstsigniertes Zertifikat zulassen",
+    "reconnectSelfSigned": "Neu verbinden und selbstsigniertes Zertifikat zulassen",
     "sessionExpired": {
       "title": "Sitzung abgelaufen",
       "body": "Ihre Proxy-Sitzung ist abgelaufen.",
@@ -426,7 +426,7 @@
     },
     "closedByUser": {
       "title": "Sie haben diese Sitzung geschlossen",
-      "body": "Die Verbindung zur Geräteseite ist beendet. „Wieder verbinden“ öffnet eine neue Sitzung."
+      "body": "Die Verbindung zur Geräteseite ist beendet. „Neu verbinden“ öffnet eine neue Sitzung."
     },
     "targetErrors": {
       "tryHttp": "Port 80 (HTTP) versuchen",

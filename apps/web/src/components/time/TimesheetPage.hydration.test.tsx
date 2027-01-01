@@ -40,7 +40,7 @@ it('hydrates without a mismatch in another language, then shows the whole label 
   expect(errors).toEqual([]);
 
   await act(async () => { await applyLocale('de-DE'); });
-  expect(label()).toMatch(/^Woche von \d+\. \S+ \d{4}$/);
+  expect(label()).toMatch(/^Woche vom \d+\. \S+ \d{4}$/);
 
   // The forms plugin pads a select: at this height the text has room only without it.
   expect(host.querySelector('[data-testid="timesheet-tech-select"]')).toHaveClass('py-0');

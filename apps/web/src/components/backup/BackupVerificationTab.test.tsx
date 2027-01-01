@@ -202,8 +202,8 @@ describe('BackupVerificationTab', () => {
       render(<BackupVerificationTab deviceId={deviceId} />);
       const shown = (await screen.findByTestId('backup-risk-factors')).textContent ?? '';
       expect(shown).toContain('In den letzten 30 Tagen wurde kein Wiederherstellungstest ausgeführt.');
-      expect(shown).toContain('Die letzte Überprüfung ist 45 Tage alt.');
-      expect(shown).toContain('2 der letzten Überprüfungen sind fehlgeschlagen.');
+      expect(shown).toContain('Die letzte Verifizierung ist 45 Tage alt.');
+      expect(shown).toContain('2 der letzten Verifizierungen sind fehlgeschlagen.');
       expect(shown).toContain('Wiederherstellungen dauern im Durchschnitt 1 Minute.');
       expect(shown.match(/English \w+/g)).toEqual(['English from_a_newer_server', 'English toString']);
       expect(shown).not.toContain('riskFactor');

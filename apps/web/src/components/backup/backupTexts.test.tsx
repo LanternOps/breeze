@@ -55,7 +55,7 @@ describe('/backup in German', () => {
     render(<BackupTabStrip activeTab="overview" visibleTabs={ALL_TABS} selectTab={vi.fn()} />);
     const names = screen.getAllByRole('tab').map((tab) => tab.textContent?.replace('Beta', '').trim());
     expect(names).toEqual([
-      'Übersicht', 'Überprüfung', 'Profile', 'Snapshots', 'Wiederherstellen', 'SQL Server (Beta)', 'Hyper-V (Beta)',
+      'Übersicht', 'Verifizierung', 'Profile', 'Snapshots', 'Wiederherstellen', 'SQL Server (Beta)', 'Hyper-V (Beta)',
       'Tresor (Beta)', 'SLA (Beta)', 'Verschlüsselung', 'Wiederherstellungs-Bootstrap (Beta)',
     ]);
   });
@@ -84,21 +84,21 @@ describe('/backup in German', () => {
 
   it('names the steps of the restore wizard and its early access note', async () => {
     render(<RestoreWizard orgId="o1" />);
-    for (const step of ['1. Snapshot auswählen', '2. Wiederherstellungstyp', '3. Dateien auswählen', '4. Ziel', '5. Überprüfen']) {
+    for (const step of ['1. Snapshot auswählen', '2. Wiederherstellungstyp', '3. Dateien auswählen', '4. Ziel', '5. Prüfen']) {
       expect(await screen.findByRole('button', { name: step })).toBeInTheDocument();
     }
     expect(screen.queryByText(/early access/i)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '5. Überprüfen' }));
+    fireEvent.click(screen.getByRole('button', { name: '5. Prüfen' }));
     expect(screen.getByRole('button', { name: 'Wiederherstellung starten' })).toBeInTheDocument();
   });
 
   it('names the steps of the virtual machine wizard, its review and its early access note', async () => {
     render(<VMRestoreWizard orgId="o1" />);
-    for (const step of ['1. Snapshot', '2. Modus', '3. Zielhost', '4. VM-Spezifikationen', '5. VM-Name', '6. Überprüfen']) {
+    for (const step of ['1. Snapshot', '2. Modus', '3. Zielhost', '4. VM-Spezifikationen', '5. VM-Name', '6. Prüfen']) {
       expect(await screen.findByRole('button', { name: step })).toBeInTheDocument();
     }
     expect(screen.queryByText(/early access/i)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '6. Überprüfen' }));
+    fireEvent.click(screen.getByRole('button', { name: '6. Prüfen' }));
     expect(screen.queryByText('None selected')).toBeNull();
     expect(screen.getAllByText('Nichts ausgewählt').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Vollständige Wiederherstellung starten' })).toBeInTheDocument();
@@ -122,7 +122,7 @@ describe('the state of a recent job', () => {
     const { statusConfig } = await import('./backupDashboardHelpers');
     const labels = Object.values(statusConfig).map((status) => i18n.t(status.labelKey, { ns: 'backup' }));
     expect(labels).toEqual([
-      'Erfolgreich', 'Wird ausgeführt', 'Fehlgeschlagen', 'Teilweise', 'Abgeschlossen mit Fehlern', 'In der Warteschlange', 'Abgebrochen', 'Warnung',
+      'Erfolgreich', 'Wird ausgeführt', 'Fehlgeschlagen', 'Teilweise', 'Abgeschlossen mit Fehlern', 'In Warteschlange', 'Abgebrochen', 'Warnung',
     ]);
     expect(BackupOverviewContent).toBeTruthy();
   });

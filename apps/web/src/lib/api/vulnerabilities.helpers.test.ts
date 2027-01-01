@@ -83,6 +83,6 @@ describe('outcome messages in another language', () => {
     await i18n.changeLanguage('de-DE');
     expect(remediateSummary({ scheduled: 3, installs: 1, alreadyQueued: [], skipped: [{ id: 'd', reason: 'no_available_patch' }] }))
       .toBe('1 Installation für 3 Befunde geplant; 1 übersprungen: 1 kein verfügbarer Patch');
-    expect(bulkSummary('mitigated', 2, [])).toBe('2 als gemindert markiert');
+    expect(bulkSummary('mitigated', 2, [])).toBe('2 als entschärft markiert');
   });
 });

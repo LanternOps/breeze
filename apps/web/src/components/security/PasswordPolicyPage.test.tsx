@@ -233,7 +233,7 @@ describe('PasswordPolicyPage on the shared device list', () => {
       await table();
       const failures = await screen.findByTestId('password-common-failures');
       expect(failures).toHaveTextContent('Komplexität erforderlich3 Geräte');
-      expect(failures).toHaveTextContent('Kennwortverlauf (5)1 Gerät');
+      expect(failures).toHaveTextContent('Passwortverlauf (5)1 Gerät');
       fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(2)}`)[0]!);
       const drawer = await screen.findByTestId('password-policy-details');
       expect(within(drawer).getAllByTestId(/^password-check-/).map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent).filter((_, c) => c !== 1))).toEqual([
@@ -241,7 +241,7 @@ describe('PasswordPolicyPage on the shared device list', () => {
         ['Komplexität erforderlich', 'Aus', 'Ein'],
         ['Höchstalter (90 Tage)', 'Läuft nie ab', '90 Tage'],
         ['Kontosperrung (5 Versuche)', '10 Versuche', '1 bis 5 Versuche'],
-        ['Kennwortverlauf (5)', '0', '5+'],
+        ['Passwortverlauf (5)', '0', '5+'],
       ]);
     } finally {
       await i18n.changeLanguage('en');

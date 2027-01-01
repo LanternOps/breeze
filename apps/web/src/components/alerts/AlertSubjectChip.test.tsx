@@ -15,8 +15,8 @@ describe('AlertSubjectChip', () => {
   it.each([
     ['device', 'Device', 'Betroffenes Objekt'],
     ['topology_site', 'Topology site', 'Topologiestandort'],
-    ['backup_workload', 'SaaS backup', 'Backup-Workload'],
-    ['backup_workload', 'SaaS backup · Kunde', 'Backup-Workload · Kunde'],
+    ['backup_workload', 'SaaS backup', 'Sicherungs-Workload'],
+    ['backup_workload', 'SaaS backup · Kunde', 'Sicherungs-Workload · Kunde'],
   ] as const)('localizes the generic %s API label %s', async (ownerKind, subjectName, label) => {
     i18n.addResourceBundle('de-DE', 'alerts', germanAlerts, true, true);
     await i18n.changeLanguage('de-DE');

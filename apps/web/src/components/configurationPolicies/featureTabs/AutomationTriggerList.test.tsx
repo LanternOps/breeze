@@ -233,7 +233,7 @@ describe('AutomationTriggerList', () => {
     const texts = new Set<string>();
     for (const [locale, zero] of [
       ['en', '0: every trigger runs.'],
-      ['de-DE', '0: Jeder Auslöser startet einen Lauf.'],
+      ['de-DE', '0: Jeder Auslöser startet eine Ausführung.'],
       ['es-419', '0: se ejecuta con cada desencadenador.'],
       ['fr-CA', '0 : chaque déclencheur lance une exécution.'],
       ['fr-FR', '0 : chaque déclencheur lance une exécution.'],

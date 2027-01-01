@@ -63,7 +63,7 @@ describe('ApiKeyList expiry column', () => {
         ]);
     expect(screen.getByRole('columnheader', { name: /Läuft ab/ })).toBeInTheDocument();
     expect(screen.getByTestId('api-key-expires-k-dated').textContent).toBe('15.1.2027');
-    expect(screen.getByTestId('api-key-expires-k-open').textContent).toBe('Niemals');
+    expect(screen.getByTestId('api-key-expires-k-open').textContent).toBe('Nie');
   });
 });
 
@@ -104,7 +104,7 @@ describe('ApiKeyList in another language', () => {
           id: 'k-1', name: 'CI', keyPrefix: 'brz_abc', scopes: [], createdAt: '2026-09-01T00:00:00.000Z',
           lastUsedAt: null, status: 'active', expiresAt: '2027-01-15T12:00:00.000Z', rateLimit: null,
         }]);
-    expect(screen.getByText('Niemals')).toBeInTheDocument();
+    expect(screen.getByText('Nie')).toBeInTheDocument();
     expect(screen.getByText('Keine')).toBeInTheDocument();
     expect(screen.queryByText('Never')).toBeNull();
     expect(screen.queryByText('None')).toBeNull();

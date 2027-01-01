@@ -368,7 +368,7 @@ describe('FleetPostureReport names, export and language', () => {
       }));
       render(<FleetPostureReport />);
       await screen.findByTestId('posture-org-section');
-      expect(screen.getByRole('option', { name: 'Fernzugriff' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Remotezugriff' })).toBeInTheDocument();
       expect(screen.queryByRole('option', { name: 'Remote Access' })).toBeNull();
       fireEvent.click(screen.getByTestId('posture-export-csv'));
       const csv = await blobs[0]!.text();

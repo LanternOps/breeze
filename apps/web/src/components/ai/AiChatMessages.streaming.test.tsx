@@ -148,6 +148,6 @@ describe('a finished reply still changes', () => {
     send({ type: 'message_start', messageId: 'live' });
     await loadLocale('de-DE');
     await act(async () => { await i18n.changeLanguage('de-DE'); });
-    expect(screen.getByTestId('ai-msg-stopped')).toHaveTextContent('Angehalten');
+    expect(screen.getByTestId('ai-msg-stopped')).toHaveTextContent('Gestoppt');
   });
 });

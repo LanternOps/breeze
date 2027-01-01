@@ -60,6 +60,6 @@
     "cylance": "Aurora Endpoint Defense (CylancePROTECT)",
     "trend_micro": "Trend Micro",
     "other": "Andere",
-    "breeze": "Breeze-IOC-Scan"
+    "breeze": "Breeze IOC scan"
   }
 }

@@ -66,7 +66,7 @@ describe('RemoteToolSettings (#3389)', () => {
     await i18n.changeLanguage('de-DE');
     try {
       render(<RemoteToolSettings preferences={{ remoteAccessProviderId: 'old' }} />);
-      const select = await screen.findByLabelText('Bevorzugtes Remote-Tool');
+      const select = await screen.findByLabelText('Bevorzugtes Remotetool');
       expect(select.querySelector('option')?.textContent).toBe('Standard der Organisation verwenden (MeshCentral)');
       expect(screen.getByTestId('remote-tool-settings').textContent).not.toMatch(/Preferred|sessions|organization/);
     } finally {
