@@ -74,6 +74,9 @@ interface Props {
 const inputCls =
   'h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60';
 
+/** The method the form opens with. */
+const FIRST_METHOD: QuoteAcceptOnBehalfMethod = 'verbal';
+
 /** Records an agreement that was signed outside Breeze (paper, email, a
  *  counter-signed PDF). It files an immutable signed agreement — there is no
  *  delete — so the dialog says so before the click and refuses to record
@@ -96,7 +99,7 @@ export default function RecordSignedAgreementDialog({
   const [templateId, setTemplateId] = useState('');
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
   const [contractId, setContractId] = useState('');
-  const [method, setMethod] = useState<QuoteAcceptOnBehalfMethod>('verbal');
+  const [method, setMethod] = useState<QuoteAcceptOnBehalfMethod>(FIRST_METHOD);
   const [methodTouched, setMethodTouched] = useState(false);
   const [reference, setReference] = useState('');
   const [signerName, setSignerName] = useState('');
@@ -117,7 +120,7 @@ export default function RecordSignedAgreementDialog({
   useEffect(() => {
     if (!open) return;
     setPickedOrgId(''); setContractOrgId(''); setTemplateId(''); setContractId(lockedContractId ?? '');
-    setMethod('verbal'); setMethodTouched(false); setReference(''); setSignerName(''); setSignerEmail('');
+    setMethod(FIRST_METHOD); setMethodTouched(false); setReference(''); setSignerName(''); setSignerEmail('');
     setSignedDate(localToday()); setInitialDate(localToday()); setFile(null); setFileError(null); setValues({}); setUnresolved([]);
     setLockedContractName(''); setOrgsFailed(false); setContractFailed(false); setContractsFailed(false);
     setSubmitting(false);
@@ -283,7 +286,7 @@ export default function RecordSignedAgreementDialog({
     setFile(picked); setFileError(null);
     // A signed copy is almost always a signed document; do not override a
     // choice the tech made — and undo our own guess when the file goes away.
-    if (!methodTouched) setMethod(picked ? 'signed_document' : 'verbal');
+    if (!methodTouched) setMethod(picked ? 'signed_document' : FIRST_METHOD);
   }, [methodTouched, t]);
 
   const submit = useCallback(async () => {
@@ -333,7 +336,7 @@ export default function RecordSignedAgreementDialog({
     signerEmail, signedDate, method, reference, onRecorded, onResultUnknown, autoNames, t]);
 
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: pickedOrgId !== '' || templateId !== '' || (!lockedContractId && contractId !== '') || methodTouched
+    dirty: pickedOrgId !== '' || templateId !== '' || (!lockedContractId && contractId !== '') || method !== FIRST_METHOD
       || reference !== '' || signerName !== '' || signerEmail !== '' || signedDate !== initialDate
       || file !== null || Object.values(values).some((value) => value !== ''),
     busy: submitting,

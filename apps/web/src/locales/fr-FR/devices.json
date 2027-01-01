@@ -5159,6 +5159,7 @@
       "detailLoadFailed": "Impossible de charger ce message.",
       "notFound": "Ce message est introuvable.",
       "noAccess": "Vous n'avez pas l'autorisation de consulter les messages aux terminaux.",
+      "notPermitted": "L'envoi à cet appareil n'était pas autorisé.",
       "purgedTitle": "Contenu supprimé",
       "purgedBody": "Le texte du message a été supprimé après 90 jours. L'historique de livraison est conservé.",
       "purgedListTitle": "(contenu supprimé)",

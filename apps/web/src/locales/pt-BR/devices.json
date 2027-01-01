@@ -5159,6 +5159,7 @@
       "detailLoadFailed": "Não foi possível carregar esta mensagem.",
       "notFound": "Esta mensagem não foi encontrada.",
       "noAccess": "Você não tem permissão para ver as mensagens para dispositivos.",
+      "notPermitted": "O envio para este dispositivo não foi permitido.",
       "purgedTitle": "Conteúdo removido",
       "purgedBody": "O texto da mensagem foi removido após 90 dias. O histórico de entrega é mantido.",
       "purgedListTitle": "(conteúdo removido)",

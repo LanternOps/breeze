@@ -5159,6 +5159,7 @@
       "detailLoadFailed": "Bu mesaj yüklenemedi.",
       "notFound": "Bu mesaj bulunamadı.",
       "noAccess": "Uç nokta mesajlarını görüntüleme izniniz yok.",
+      "notPermitted": "Bu cihaza gönderime izin verilmedi.",
       "purgedTitle": "İçerik kaldırıldı",
       "purgedBody": "Mesaj metni 90 gün sonra kaldırıldı. Teslimat geçmişi saklanır.",
       "purgedListTitle": "(içerik kaldırıldı)",
