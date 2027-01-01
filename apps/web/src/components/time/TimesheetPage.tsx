@@ -658,12 +658,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       // above has already reloaded the sheet.
       reloadedByTimerEvent = entry.endedAt == null;
       setEditingId((cur) => (cur === entry.id ? null : cur));
-      setSelected((prev) => {
-        if (!prev.has(entry.id)) return prev;
-        const next = new Set(prev);
-        next.delete(entry.id);
-        return next;
-      });
+      selectionRef.current.untickRows([entry]);
     } catch (err) {
       handleActionError(err, t('longTail.time.TimesheetPage.errors.deleteEntryFailed'));
     } finally {

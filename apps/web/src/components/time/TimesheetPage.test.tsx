@@ -1154,6 +1154,17 @@ describe('the timesheet for an approver', () => {
     }));
   });
 
+  it('a ticked entry that is deleted is no longer counted, and a delete that worked reports no error', async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-delete-a'));
+    fireEvent.click(await screen.findByTestId('timesheet-delete-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('timesheet-delete-dialog')).toBeNull());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    await waitFor(() => expect(screen.queryByTestId('timesheet-bulk-bar')).toBeNull());
+  });
+
   it('two quick presses send one approval; no answer is not a failure and the week is read again', async () => {
     bulkAnswer = async () => { throw new TypeError('Failed to fetch'); };
     render(<TimesheetPage />);
