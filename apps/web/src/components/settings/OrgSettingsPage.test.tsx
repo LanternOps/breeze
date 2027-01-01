@@ -1577,6 +1577,27 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
       expect(unsaved()).toBe(false);
     });
 
+    it('an old #notifications address that is refused leaves tab, edit and address alone, without the line', async () => {
+      const user = userEvent.setup();
+      await openSecurity();
+      act(() => security().onDirty(true));
+      await openTab('notifications');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByTestId('security')).toBeInTheDocument();
+      expect(unsaved()).toBe(true);
+      expect(window.location.hash).toBe('#security');
+      expect(screen.queryByTestId('org-notifications-retired')).toBeNull();
+    });
+
+    it('the line goes when the address leaves the old #notifications address', async () => {
+      await openSecurity();
+      await openTab('notifications');
+      expect(screen.getByTestId('org-notifications-retired')).toBeInTheDocument();
+      await openTab('security');
+      expect(screen.getByTestId('security')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-notifications-retired')).toBeNull();
+    });
+
     it('asks before edits on Approval Security are lost to another tab', async () => {
       const user = userEvent.setup();
       window.location.hash = '#approval-security';
