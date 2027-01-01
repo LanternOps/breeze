@@ -1260,10 +1260,14 @@ export async function waitForPendingRefresh(): Promise<void> {
  * wrapper below.
  */
 export async function restoreAccessTokenFromCookieDetailed(): Promise<'restored' | 'auth-failed' | 'origin-rejected' | 'transient' | 'throttled'> {
+  const { sessionGeneration } = useAuthStore.getState();
   try {
     const outcome = await requestTokenRefreshShared();
-    if (outcome.kind === 'restored') {
+    // A sign-out or a new sign-in while this was under way: not this session's token any more.
+    if (outcome.kind === 'restored' && useAuthStore.getState().sessionGeneration === sessionGeneration) {
       useAuthStore.getState().setTokens(outcome.tokens);
+      // Whoever refreshed, the page has a token again: nothing is left to reconnect (#13522).
+      stopSessionReconnect();
     }
     // Reported separately from 'auth-failed' so callers that evict can pass the
     // reason on to handleSessionExpired. Callers that only branch on 'restored'
@@ -1431,6 +1435,8 @@ export function stopSessionReconnect(): void {
 }
 // ----------------------------------------------------------------------------
 
+const SIGN_OUT_LOCK_WAIT_MS = 2_000;
+
 /**
  * For "Sign out" on a waiting mask (reconnecting or throttled), which shows
  * only when the page holds no access token, while /auth/logout needs one.
@@ -1438,6 +1444,10 @@ export function stopSessionReconnect(): void {
  * refresh attempt (no ladder, no throttle wait) and returns the token if one
  * was minted. The caller hands it to apiLogout / apiPrepareCfTerminalLogout,
  * which evict locally either way. Not stored: the session is ending.
+ *
+ * The refresh lock may be held by an attempt that hangs on a server that is
+ * down. Sign-out waits for it only SIGN_OUT_LOCK_WAIT_MS, then goes on without
+ * a bearer (#13522); the queued refresh then does nothing when its turn comes.
  */
 export async function mintBearerForSignOut(): Promise<string | undefined> {
   runSignOutPressedHooks();
@@ -1445,11 +1455,28 @@ export async function mintBearerForSignOut(): Promise<string | undefined> {
   cancelThrottleReload();
   const held = useAuthStore.getState().tokens?.accessToken;
   if (held) return held;
+  let turn: 'waiting' | 'mine' | 'given_up' = 'waiting';
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
   try {
-    const result = await withRefreshLock(() => refreshFetchOnce());
-    return result.tokens?.accessToken ?? undefined;
+    return await Promise.race([
+      withRefreshLock(async () => {
+        if (turn === 'given_up') return undefined;
+        turn = 'mine';
+        return (await refreshFetchOnce()).tokens?.accessToken ?? undefined;
+      }),
+      new Promise<undefined>((resolve) => {
+        giveUp = setTimeout(() => {
+          // Its own request is under way and has its own time limit.
+          if (turn === 'mine') return;
+          turn = 'given_up';
+          resolve(undefined);
+        }, SIGN_OUT_LOCK_WAIT_MS);
+      }),
+    ]);
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(giveUp);
   }
 }
 
@@ -2382,13 +2409,16 @@ export async function apiRegisterPartner(
 // refreshFetchOnce above.
 const LOGOUT_TIMEOUT_MS = 8000;
 
+/** What a partial sign-out could not confirm; this browser's session is gone either way. */
+export type UnconfirmedSignOut = 'server' | 'cloudflare';
+
 export type LogoutOutcome =
   | Readonly<{ kind: 'complete' }>
-  | Readonly<{ kind: 'partial'; message: string }>;
+  | Readonly<{ kind: 'partial'; unconfirmed: UnconfirmedSignOut }>;
 
 export type CfTerminalLogoutPreparationOutcome =
   | Readonly<{ kind: 'ready'; navigationUrl: string }>
-  | Readonly<{ kind: 'partial'; message: string }>;
+  | Readonly<{ kind: 'partial'; unconfirmed: UnconfirmedSignOut }>;
 
 function evictLocalAuthState(): void {
   // #9427 W3: clear runtime AI state (workspace tabs, attach readers) BEFORE
@@ -2449,7 +2479,7 @@ export async function apiLogout(
   const accessToken = retainedAccessToken ?? tokens?.accessToken;
   let outcome: LogoutOutcome = {
     kind: 'partial',
-    message: 'Your local session was cleared, but durable server sign-out could not be confirmed.',
+    unconfirmed: 'server',
   };
 
   if (accessToken) {
@@ -2498,7 +2528,7 @@ export async function apiPrepareCfTerminalLogout(
   const accessToken = retainedAccessToken ?? tokens?.accessToken;
   let outcome: CfTerminalLogoutPreparationOutcome = {
     kind: 'partial',
-    message: 'Your local session was cleared, but Cloudflare sign-out could not be prepared.',
+    unconfirmed: 'cloudflare',
   };
   if (accessToken) {
     const controller = new AbortController();

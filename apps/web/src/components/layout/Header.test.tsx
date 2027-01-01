@@ -190,11 +190,11 @@ describe('Header terminal logout UX', () => {
 
   it('never navigates to a ticketless GET when Cloudflare preparation fails and offers retry', async () => {
     featureState.cfEnabled = true;
-    authState.apiPrepare.mockResolvedValue({ kind: 'partial', message: 'Durable preparation failed.' });
+    authState.apiPrepare.mockResolvedValue({ kind: 'partial', unconfirmed: 'cloudflare' });
 
     signOut();
 
-    expect(await screen.findByTestId('logout-failure')).toHaveTextContent('Durable preparation failed.');
+    expect(await screen.findByTestId('logout-failure')).toHaveTextContent('common.signedOutCloudflareUnconfirmed');
     expect(assign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('logout-retry'));
     await waitFor(() => expect(authState.apiPrepare).toHaveBeenCalledTimes(2));
@@ -236,11 +236,14 @@ describe('Header terminal logout UX', () => {
   });
 
   it('surfaces ordinary durable failure as partial sign-out instead of claiming completion', async () => {
-    authState.apiLogout.mockResolvedValue({ kind: 'partial', message: 'Server sign-out is incomplete.' });
+    authState.apiLogout.mockResolvedValue({ kind: 'partial', unconfirmed: 'server' });
 
     signOut();
 
-    expect(await screen.findByTestId('logout-failure')).toHaveTextContent('Server sign-out is incomplete.');
+    expect(await screen.findByTestId('logout-failure')).toHaveTextContent('common.signedOutServerUnconfirmed');
+    // The same screen as a waiting mask's sign-out (#13522).
+    expect(screen.getByTestId('logout-failure')).toHaveAccessibleName('common.signedOutHere');
+    expect(document.activeElement).toBe(screen.getByTestId('logout-retry'));
     expect(navigationState.navigate).not.toHaveBeenCalled();
   });
 
@@ -250,7 +253,7 @@ describe('Header terminal logout UX', () => {
       .mockImplementationOnce(async () => {
         authState.user = null;
         authState.isAuthenticated = false;
-        return { kind: 'partial', message: 'Server sign-out is incomplete.' };
+        return { kind: 'partial', unconfirmed: 'server' };
       })
       .mockImplementationOnce(() => new Promise((resolve) => {
         resolveRetry = resolve;
@@ -258,7 +261,7 @@ describe('Header terminal logout UX', () => {
 
     const rendered = signOut();
 
-    expect(await screen.findByTestId('logout-failure')).toHaveTextContent('Server sign-out is incomplete.');
+    expect(await screen.findByTestId('logout-failure')).toHaveTextContent('common.signedOutServerUnconfirmed');
     rendered.rerender(<Header />);
     fireEvent.click(screen.getByTestId('logout-retry'));
     await waitFor(() => expect(authState.apiLogout).toHaveBeenCalledTimes(2));
@@ -300,7 +303,7 @@ describe('Header terminal logout UX', () => {
     featureState.cfEnabled = true;
     authState.apiPrepare.mockImplementation(async () => {
       authState.accessToken = null;
-      return { kind: 'partial', message: 'Durable preparation failed.' };
+      return { kind: 'partial', unconfirmed: 'cloudflare' };
     });
 
     signOut();
@@ -320,7 +323,7 @@ describe('Header terminal logout UX', () => {
     featureState.cfEnabled = true;
     authState.apiPrepare.mockImplementation(async () => {
       authState.accessToken = null;
-      return { kind: 'partial', message: 'Durable preparation failed.' };
+      return { kind: 'partial', unconfirmed: 'cloudflare' };
     });
 
     signOut();
@@ -357,7 +360,7 @@ describe('Header terminal logout UX', () => {
     const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
     authState.apiLogout.mockImplementation(async () => {
       authState.accessToken = null;
-      return { kind: 'partial', message: 'Server sign-out is incomplete.' };
+      return { kind: 'partial', unconfirmed: 'server' };
     });
 
     const rendered = signOut();

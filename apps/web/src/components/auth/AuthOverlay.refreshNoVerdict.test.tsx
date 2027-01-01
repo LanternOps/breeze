@@ -14,7 +14,7 @@ vi.mock('@/lib/authBinding', async (importOriginal) => ({
 
 import AuthOverlay from './AuthOverlay';
 import { navigateTo } from '../../lib/navigation';
-import { stopSessionReconnect, useAuthStore, type Tokens, type User } from '../../stores/auth';
+import { restoreAccessTokenFromCookieDetailed, stopSessionReconnect, useAuthStore, type Tokens, type User } from '../../stores/auth';
 
 const user: User = { id: 'user-1', email: 'user@example.com', name: 'User One', mfaEnabled: false, permissions: [] } as User;
 const newTokens: Tokens = { accessToken: 'access-new', expiresInSeconds: 3600 };
@@ -206,7 +206,7 @@ describe('Sign out from a waiting mask', () => {
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
     const partial = screen.getByTestId('mask-signout-partial');
     expect(partial).toHaveTextContent('Signed out on this device');
-    expect(partial).toHaveTextContent(/server sign-out could not be confirmed/i);
+    expect(partial).toHaveTextContent(/the server did not confirm the sign-out/i);
     // No automatic redirect hides that message.
     await advance(15_000);
     expect(navigateTo).not.toHaveBeenCalled();
@@ -243,6 +243,109 @@ describe('Sign out from a waiting mask', () => {
     expect(logoutCalls()).toHaveLength(0);
     expect(screen.getByTestId('mask-signout-partial')).toHaveTextContent('Signed out on this device');
     expect(navigateTo).not.toHaveBeenCalled();
+  });
+});
+
+// #13522: what the sign-out screens of a waiting mask do.
+describe('the sign-out screens of a waiting mask', () => {
+  let page: HTMLElement;
+  beforeEach(() => {
+    page = document.createElement('main');
+    page.innerHTML = '<button>Page</button>';
+    document.body.appendChild(page);
+  });
+  afterEach(() => page.remove());
+
+  const prevLocks = (navigator as unknown as { locks?: unknown }).locks;
+  /** Web Locks with one holder at a time, in order, as a browser has them. */
+  function stubLocks() {
+    let tail: Promise<unknown> = Promise.resolve();
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: (_name: string, fn: () => Promise<unknown>) => {
+        const run = tail.then(fn);
+        tail = run.catch(() => undefined);
+        return run;
+      } },
+    });
+  }
+  afterEach(() => {
+    if (prevLocks === undefined) delete (navigator as unknown as { locks?: unknown }).locks;
+    else Object.defineProperty(navigator, 'locks', { value: prevLocks, configurable: true });
+  });
+
+  it('keep the page inert and have the focus: the running sign-out itself, then "Retry server sign-out"', async () => {
+    refreshAnswer = () => res(503);
+    render(<AuthOverlay />);
+    await advance(1_500);
+    let answer!: (r: Response) => void;
+    refreshAnswer = () => new Promise((resolve) => { answer = resolve; });
+    fireEvent.click(screen.getByTestId('auth-reconnecting-signout'));
+    await advance(100);
+    expect(screen.getByTestId('mask-signout-pending')).toHaveTextContent('Signing out');
+    expect(document.activeElement).toBe(screen.getByTestId('mask-signout-pending'));
+    expect(page.hasAttribute('inert')).toBe(true);
+
+    answer(res(503));
+    await advance(100);
+    expect(screen.getByTestId('mask-signout-partial')).toHaveAccessibleName('Signed out on this device');
+    expect(document.activeElement).toBe(screen.getByTestId('mask-signout-retry'));
+    expect(page.hasAttribute('inert')).toBe(true);
+  });
+
+  it('sign-out does not wait behind a reconnect attempt that hangs, and that attempt does not sign in again', async () => {
+    stubLocks();
+    refreshAnswer = () => res(503);
+    render(<AuthOverlay />);
+    await advance(1_500);
+    let answer!: (r: Response) => void;
+    refreshAnswer = () => new Promise((resolve) => { answer = resolve; });
+    fireEvent.click(screen.getByTestId('auth-reconnecting-retry'));
+    await advance(100);
+    const calls = refreshCount();
+
+    fireEvent.click(screen.getByTestId('auth-reconnecting-signout'));
+    await advance(1_500);
+    expect(screen.getByTestId('mask-signout-pending')).toBeInTheDocument();
+    await advance(700);
+    expect(screen.getByTestId('mask-signout-partial')).toBeInTheDocument();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+
+    answer(res(200, { tokens: newTokens }));
+    await advance(1_000);
+    expect(useAuthStore.getState().tokens).toBeNull();
+    // The sign-out's own refresh, whose turn has come now, is not sent.
+    expect(refreshCount()).toBe(calls);
+    expect(screen.getByTestId('mask-signout-partial')).toBeInTheDocument();
+  });
+
+  it('a sign-out whose own refresh is under way waits for its answer, past the short wait', async () => {
+    stubLocks();
+    refreshAnswer = () => res(503);
+    render(<AuthOverlay />);
+    await advance(1_500);
+    let answer!: (r: Response) => void;
+    refreshAnswer = () => new Promise((resolve) => { answer = resolve; });
+    fireEvent.click(screen.getByTestId('auth-reconnecting-signout'));
+    await advance(4_000);
+    expect(screen.getByTestId('mask-signout-pending')).toBeInTheDocument();
+    answer(res(503));
+    await advance(100);
+    expect(screen.getByTestId('mask-signout-partial')).toBeInTheDocument();
+  });
+
+  it('a refresh of the heartbeat that succeeds ends the reconnect loop at once', async () => {
+    refreshAnswer = () => res(503);
+    render(<AuthOverlay />);
+    await advance(1_500);
+    screen.getByTestId('auth-reconnecting-overlay');
+    refreshAnswer = () => res(200, { tokens: newTokens });
+    await act(async () => { await restoreAccessTokenFromCookieDetailed(); });
+    expect(useAuthStore.getState().authReconnectAt).toBeNull();
+    const calls = refreshCount();
+    await advance(60_000);
+    expect(refreshCount()).toBe(calls);
+    expect(page.hasAttribute('inert')).toBe(false);
   });
 });
 
