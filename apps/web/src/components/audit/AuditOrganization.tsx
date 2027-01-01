@@ -18,7 +18,8 @@ export function AuditOrganization({ orgId }: { orgId: string | null | undefined 
 
   if (orgId === undefined) return <MissingValue reason="notReported" />;
   if (orgId === null) return <span className="text-muted-foreground">{t('shared.scope.partnerWide')}</span>;
-  if (name) return <EntityLink kind="org" id={opens.org ? orgId : ''} name={name} tone="muted" />;
+  // The title gives the whole name where the cell cuts it off.
+  if (name) return <span title={name}><EntityLink kind="org" id={opens.org ? orgId : ''} name={name} tone="muted" /></span>;
   // While the list is still being read nothing is said.
   return listRead ? <MissingValue reason="unknown" /> : null;
 }

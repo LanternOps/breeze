@@ -553,7 +553,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     ...(showOrganization ? [{
       id: 'organization',
       label: t('common:labels.organization'),
-      cell: (entry: AuditLogEntry) => <div className="max-w-48"><AuditOrganization orgId={entry.orgId} /></div>,
+      cell: (entry: AuditLogEntry) => <div className="max-w-32 2xl:max-w-48"><AuditOrganization orgId={entry.orgId} /></div>,
       cardCell: (entry: AuditLogEntry) => <AuditOrganization orgId={entry.orgId} />,
     }] : []),
     {

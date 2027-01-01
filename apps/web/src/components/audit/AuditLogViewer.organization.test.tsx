@@ -53,6 +53,11 @@ describe('the audit trail while all organizations are in view', () => {
     expect(within(cell('of-org')).getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', `/organizations/${ACME}`);
   });
 
+  it('gives the whole name as a title, for a cell that cuts it off', async () => {
+    await open();
+    expect(within(cell('of-org')).getByTitle('Acme Dental')).toBeInTheDocument();
+  });
+
   it('calls an entry of the whole partner partner-wide', async () => {
     await open();
     expect(cell('of-partner')).toHaveTextContent(/^Partner-wide$/);

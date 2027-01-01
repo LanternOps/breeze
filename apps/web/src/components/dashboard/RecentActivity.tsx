@@ -178,7 +178,7 @@ export default function RecentActivity({
                       </div>
                       {whose && (
                         // In line with the name of the target, past its icon.
-                        <div className="truncate pl-6 text-xs" title={whose}>
+                        <div className="max-w-44 truncate pl-6 text-xs xl:max-w-72">
                           <AuditOrganization orgId={entry.orgId} />
                         </div>
                       )}
