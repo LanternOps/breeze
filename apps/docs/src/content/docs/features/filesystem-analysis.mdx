@@ -279,7 +279,7 @@ An incremental scan is merged into the volume's existing snapshot: summary count
 
 File cleanup is **select → confirm → execute → result**, inside the tab:
 
-1. The **Cleanup panel** shows category cards with byte totals and a candidate table sorted by size, with per-row checkboxes and "select all in category". The panel reads the selected volume's latest snapshot.
+1. The **Cleanup panel** shows category cards with byte totals and a candidate table sorted by size, with per-row checkboxes, one checkbox for all files, and "select all in category". Hold **Shift** to tick a range. One run takes at most 200 files. The panel reads the selected volume's latest snapshot.
 2. **Execute** opens a destructive confirmation naming the volume, the count and bytes, and the first paths. Recycle-bin and trash rows carry a note that their *contents* are deleted, not the folder.
 3. The request is pinned to the preview's `cleanupRunId`. The result panel reports reclaimed bytes and the `completed / skipped_locked / rejected / skipped_budget` counts; failures are listed in an amber list, never a green box.
 

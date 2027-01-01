@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -13,6 +13,10 @@ vi.mock('@breeze/shared', async (original) => ({
   ...(await original<typeof import('@breeze/shared')>()),
   get MAX_IMPORT_ROWS() { return limits.rows; },
 }));
+
+// What the step reports as unsaved.
+const unsaved = vi.hoisted(() => ({ now: false }));
+vi.mock('../settings/unsavedForms', () => ({ useUnsavedForm: (dirty: boolean) => { unsaved.now = dirty; } }));
 
 import CustomFieldValueImportStep from './CustomFieldValueImportStep';
 
@@ -150,5 +154,54 @@ describe('one tick for all rows with a found device', () => {
   it('names the row of each tick', async () => {
     await openPreview();
     expect(box(0)).toHaveAccessibleName('Select H0');
+  });
+});
+
+describe('work that is not finished', () => {
+  it('counts as unsaved while the rest of an import is sent again, and after the mapping changed', async () => {
+    limits.rows = 2;
+    await openPreview();
+    expect(unsaved.now).toBe(true);
+    importAnswers = [() => json(EMPTY_RESULT), () => json({ error: 'down' }, 500)];
+    await pressImport(2);
+    await waitFor(() => expect(commit()).toBeEnabled());
+    let answer!: (r: Response) => void;
+    importAnswers = [() => new Promise<Response>((done) => { answer = done; })];
+    await pressImport();
+    expect(unsaved.now).toBe(true);
+    await act(async () => answer(await json(EMPTY_RESULT)));
+    await waitFor(() => expect(unsaved.now).toBe(false));
+    fireEvent.change(screen.getByTestId('cf-val-map-Owner'), { target: { value: 'ignore' } });
+    expect(unsaved.now).toBe(true);
+  });
+
+  it('offers no other file and no new preview while an import is written', async () => {
+    await openPreview();
+    importAnswers = [() => new Promise<Response>(() => {})];
+    await pressImport();
+    expect(screen.getByTestId('cf-val-preview')).toBeDisabled();
+    expect(screen.getByTestId('cf-val-file-input')).toBeDisabled();
+  });
+
+  it('drops the preview of a file that was replaced meanwhile', async () => {
+    const former = fetchWithAuthMock.getMockImplementation()!;
+    let answer!: () => void;
+    const held = new Promise<void>((done) => { answer = done; });
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: { body: string }) => {
+      if (url === '/devices/custom-fields/import/preview') await held;
+      return former(url, init) as Promise<Response>;
+    });
+    const load = (name: string, csv: string) => {
+      const file = new File([csv], name, { type: 'text/csv' });
+      Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) });
+      fireEvent.change(screen.getByTestId('cf-val-file-input'), { target: { files: [file] } });
+    };
+    load('a.csv', 'Hostname,Owner\nH0,x\n');
+    fireEvent.click(await screen.findByTestId('cf-val-preview'));
+    load('b.csv', 'Hostname,Owner\nH4,x\n');
+    await screen.findByText('b.csv');
+    await act(async () => { answer(); await held; await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('cf-import-table')).toBeNull();
+    expect(screen.getByTestId('cf-val-preview')).toBeEnabled();
   });
 });

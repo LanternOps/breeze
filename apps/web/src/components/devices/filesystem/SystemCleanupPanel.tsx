@@ -80,7 +80,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   const [elapsedMs, setElapsedMs] = useState(0);
 
   const runnable = useMemo<RunnableAction[]>(
-    () => (catalog?.actions ?? []).flatMap((action) =>
+    () => (catalog?.actions ?? []).flatMap((action): RunnableAction[] =>
       action.subActions?.length
         ? action.subActions.map((sub) => ({
             ...sub,
@@ -94,14 +94,17 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   );
   const selection = useListSelection<RunnableAction>({
     getRowId: actionId,
-    isSelectable: (action) => {
-      if (!action.available) return { reason: action.unavailableReason ?? "" };
-      return busy === null || { reason: t("common:states.processing") };
-    },
+    isSelectable: (action) => action.available || { reason: action.unavailableReason ?? "" },
     resetKey: "",
   });
   const { clear: clearSelection } = selection;
   const ticks = listRowSelection(selection, { rows: runnable, getRowId: actionId, rowLabel: actionLabel });
+  /** While something runs, the ticks stay as they are. */
+  const shownTicks = {
+    ...ticks,
+    selectableReason: (action: RunnableAction) =>
+      ticks.selectableReason(action) ?? (busy === null ? null : t("common:states.processing")),
+  };
   // The question and the request both speak of these actions.
   const selectedActions = runnable.filter((action) => action.available && selection.isSelected(action.id));
 
@@ -289,7 +292,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
 
   const rowBox = (id: string) => {
     const row = runnable.find((action) => action.id === id);
-    return row && <SelectRowBox row={row} id={id} selection={ticks} testId={`system-cleanup-check-${id}`} />;
+    return row && <SelectRowBox row={row} id={id} selection={shownTicks} testId={`system-cleanup-check-${id}`} />;
   };
 
   return (
@@ -334,7 +337,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         <>
         <div className="border-b border-slate-100 pb-2 dark:border-slate-800">
           <SelectPageBox
-            selection={ticks}
+            selection={shownTicks}
             testId="system-cleanup-select-all"
             label={t("common:list.selection.selectAll")}
             disabled={busy !== null || !runnable.some((action) => action.available)}

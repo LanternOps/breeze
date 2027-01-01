@@ -232,6 +232,8 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
     resetKey: '',
   });
   const [previewing, setPreviewing] = useState(false);
+  /** The newest preview; a new file makes the one under way worthless. */
+  const previewSeq = useRef(0);
   const [previewProgress, setPreviewProgress] = useState<{ done: number; total: number } | null>(null);
   const [committing, setCommitting] = useState(false);
   const [commitProgress, setCommitProgress] = useState<{ done: number; total: number } | null>(null);
@@ -241,6 +243,9 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
   function loadFile(file: File) {
     void file.text().then((text) => {
       const parsed = parseCsv(text);
+      previewSeq.current += 1;
+      setPreviewing(false);
+      setPreviewProgress(null);
       setFileName(file.name);
       setHeaders(parsed.headers);
       setCsvRows(parsed.rows);
@@ -366,13 +371,14 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
     .map((r) => r.index);
 
   // A loaded file and its mapping are lost when the step goes away.
-  useUnsavedForm(csvRows.length > 0 && (summary === null || notAttempted > 0));
+  useUnsavedForm(csvRows.length > 0 && (summary === null || notAttempted > 0 || committing || previewStale));
   useEffect(() => {
     onBusyChange?.(committing);
     return () => onBusyChange?.(false);
   }, [committing, onBusyChange]);
 
   async function preview() {
+    const seq = ++previewSeq.current;
     setPreviewing(true);
     setSummary(null);
     setNotAttempted(0);
@@ -391,6 +397,8 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
           errorFallback: t('customFieldValueImport.errors.previewFailed'),
           onUnauthorized,
         });
+        // Another file was chosen meanwhile.
+        if (seq !== previewSeq.current) return;
         // Every chunk previews the FULL row set in order (unlike commit, which
         // only sends the selected subset), so chunk-local indexes really are
         // contiguous here — a plain cumulative offset is correct.
@@ -406,6 +414,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       selection.togglePage(bulkSelectableValueRows(merged));
       setPicks(new Map());
     } catch {
+      if (seq !== previewSeq.current) return;
       // A failed (re-)preview must not leave a stale, fully-committable table
       // on screen from a PRIOR successful preview — that table no longer
       // reflects the current mapping/CSV, and a user could commit data built
@@ -416,8 +425,10 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       selection.clear();
       setPicks(new Map());
     } finally {
-      setPreviewing(false);
-      setPreviewProgress(null);
+      if (seq === previewSeq.current) {
+        setPreviewing(false);
+        setPreviewProgress(null);
+      }
     }
   }
 
@@ -509,6 +520,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
           type="file"
           accept=".csv,text/csv"
           data-testid="cf-val-file-input"
+          disabled={committing}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -607,7 +619,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
               type="button"
               data-testid="cf-val-preview"
               onClick={preview}
-              disabled={previewing || importRows.length === 0}
+              disabled={previewing || committing || importRows.length === 0}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {previewing
@@ -653,7 +665,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
               type="button"
               data-testid="cf-val-commit"
               onClick={commit}
-              disabled={committing || chosenIndexes.length === 0}
+              disabled={committing || previewing || chosenIndexes.length === 0}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {committing

@@ -111,3 +111,14 @@ describe('one tick for all actions', () => {
     expect(question).not.toHaveTextContent('Action z');
   });
 });
+
+it('the box for all keeps saying what is ticked while the actions run', async () => {
+  fireEvent.click(all());
+  fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+  fireEvent.click(screen.getByTestId('system-cleanup-run'));
+  fireEvent.click(await screen.findByTestId('system-cleanup-confirm'));
+  await waitFor(() => expect(box('a')).toBeDisabled());
+  expect(box('a')).toBeChecked();
+  expect(all()).toBeDisabled();
+  expect(all()).toBeChecked();
+});

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -122,10 +122,38 @@ describe('one tick for all fields', () => {
   });
 });
 
-it('says while an import is written, and no longer once the step has gone', async () => {
+const formerAnswers = () => fetchWithAuthMock.getMockImplementation()!;
+
+it('while an import is written it says so, and offers no other file', async () => {
   await openPreview();
+  const former = formerAnswers();
+  fetchWithAuthMock.mockImplementation((url: string, init: { body: string }) =>
+    (url === '/custom-fields/import' ? new Promise<Response>(() => {}) : former(url, init)));
   await pressImport();
-  expect(onBusyChange).toHaveBeenCalledWith(true);
+  expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  expect(screen.getByTestId('cf-def-file-input')).toBeDisabled();
   view.unmount();
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
+});
+
+it('drops the preview of a file that was replaced meanwhile', async () => {
+  const former = formerAnswers();
+  let answer!: () => void;
+  const held = new Promise<void>((done) => { answer = done; });
+  fetchWithAuthMock.mockImplementation(async (url: string, init: { body: string }) => {
+    if (url === '/custom-fields/import/preview') await held;
+    return former(url, init) as Promise<Response>;
+  });
+  const load = (name: string, csv: string) => {
+    const file = new File([csv], name, { type: 'text/csv' });
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) });
+    fireEvent.change(screen.getByTestId('cf-def-file-input'), { target: { files: [file] } });
+  };
+  load('a.csv', 'UDF Slot\nudf0\n');
+  fireEvent.click(await screen.findByTestId('cf-def-preview'));
+  load('b.csv', 'UDF Slot\nudf9\n');
+  await screen.findByText('b.csv');
+  await act(async () => { answer(); await held; await new Promise((r) => setTimeout(r, 20)); });
+  expect(screen.queryByTestId('cf-def-row-0')).toBeNull();
+  expect(screen.getByTestId('cf-def-preview')).toBeEnabled();
 });

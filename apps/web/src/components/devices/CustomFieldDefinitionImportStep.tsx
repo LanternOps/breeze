@@ -179,6 +179,8 @@ export default function CustomFieldDefinitionImportStep({
   });
   const chosen = (previewRows ?? []).filter((r) => COMMITTABLE.has(r.annotation) && selection.isSelected(definitionRowId(r)));
   const [previewing, setPreviewing] = useState(false);
+  /** The newest preview; a new file makes the one under way worthless. */
+  const previewSeq = useRef(0);
   const [committing, setCommitting] = useState(false);
   const [summary, setSummary] = useState<DefinitionImportSummary | null>(null);
 
@@ -198,6 +200,8 @@ export default function CustomFieldDefinitionImportStep({
           return { sourceLabel, name: label || sourceLabel, type };
         })
         .filter((r): r is DraftDefinitionRow => r !== null);
+      previewSeq.current += 1;
+      setPreviewing(false);
       setFileName(file.name);
       setRows(draftRows);
       setPreviewRows(null);
@@ -213,6 +217,7 @@ export default function CustomFieldDefinitionImportStep({
   const canPreview = rows.length > 0 && (ownerScope === 'partner' || !!organizationId);
 
   async function preview() {
+    const seq = ++previewSeq.current;
     setPreviewing(true);
     setSummary(null);
     try {
@@ -232,6 +237,8 @@ export default function CustomFieldDefinitionImportStep({
         errorFallback: t('customFieldDefinitionImport.errors.previewFailed'),
         onUnauthorized,
       });
+      // Another file was chosen meanwhile.
+      if (seq !== previewSeq.current) return;
       setPreviewRows(res.rows);
       // Everything that can be imported starts ticked.
       selection.clear();
@@ -239,7 +246,7 @@ export default function CustomFieldDefinitionImportStep({
     } catch {
       // runAction already toasted (or routed the 401).
     } finally {
-      setPreviewing(false);
+      if (seq === previewSeq.current) setPreviewing(false);
     }
   }
 
@@ -247,7 +254,7 @@ export default function CustomFieldDefinitionImportStep({
     previewRows !== null && previewRows.length > 0 && previewRows.every((r) => r.annotation === 'already-exists');
 
   // A loaded file and the names typed into it are lost when the step goes away.
-  useUnsavedForm(rows.length > 0 && !allAlreadyExist && !(summary && summary.errors.length === 0));
+  useUnsavedForm(rows.length > 0 && (committing || (!allAlreadyExist && !(summary && summary.errors.length === 0))));
   useEffect(() => {
     onBusyChange?.(committing);
     return () => onBusyChange?.(false);
@@ -304,6 +311,7 @@ export default function CustomFieldDefinitionImportStep({
           type="file"
           accept=".csv,text/csv"
           data-testid="cf-def-file-input"
+          disabled={committing}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -398,7 +406,7 @@ export default function CustomFieldDefinitionImportStep({
             type="button"
             data-testid="cf-def-preview"
             onClick={preview}
-            disabled={previewing || !canPreview}
+            disabled={previewing || committing || !canPreview}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             {previewing ? t('customFieldDefinitionImport.actions.previewing') : t('customFieldDefinitionImport.actions.preview')}
@@ -459,7 +467,7 @@ export default function CustomFieldDefinitionImportStep({
               type="button"
               data-testid="cf-def-commit"
               onClick={commit}
-              disabled={committing || chosen.length === 0}
+              disabled={committing || previewing || chosen.length === 0}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {committing ? t('customFieldDefinitionImport.actions.importing') : t('customFieldDefinitionImport.actions.import')}

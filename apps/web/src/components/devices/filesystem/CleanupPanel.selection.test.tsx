@@ -143,3 +143,13 @@ describe('one tick for all files', () => {
     expect(ticked).toContain('/f0');
   });
 });
+
+it('the box for all still shows the mixed state when a press on it ticked only as many as allowed', () => {
+  render(show(preview(MAX_CLEANUP_EXECUTE_PATHS + 50)));
+  const all = screen.getByTestId('cleanup-select-all') as HTMLInputElement;
+  fireEvent.click(box(3));
+  expect(all.indeterminate).toBe(true);
+  fireEvent.click(all);
+  expect(tickedPaths()).toHaveLength(MAX_CLEANUP_EXECUTE_PATHS);
+  expect(all.indeterminate).toBe(true);
+});
