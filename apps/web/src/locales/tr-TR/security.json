@@ -2091,7 +2091,7 @@
       "piholeVersion": "Pi-hole sürümü",
       "appPassword": "Uygulama parolası",
       "syncIntervalOptional": "Dakika cinsinden eşitleme aralığı (isteğe bağlı)",
-      "syncIntervalHint": "{{min}} ile {{max}} arası. Boş: {{standard}}. Breeze, eşitleme zamanı gelen entegrasyonları {{check}} dakikada bir denetler; bu nedenle daha kısa bir aralık daha sık eşitleme sağlamaz. Aralık, entegrasyon eklendikten sonra değiştirilemez."
+      "syncIntervalHint": "{{min}} ile {{max}} arası. Boş: {{standard}}. Breeze, eşitleme zamanı gelen entegrasyonları {{check}} dakikada bir denetler; bu nedenle bir eşitleme, aralığın belirttiğinden en fazla {{check}} dakika sonra başlayabilir. Aralık, entegrasyon eklendikten sonra değiştirilemez."
     },
     "placeholders": {
       "displayName": "ör. Acme Genel Merkez Ağ Geçidi",

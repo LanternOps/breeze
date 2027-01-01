@@ -2091,7 +2091,7 @@
       "piholeVersion": "Versione di Pi-hole",
       "appPassword": "Password per app",
       "syncIntervalOptional": "Intervallo di sincronizzazione in minuti (facoltativo)",
-      "syncIntervalHint": "Da {{min}} a {{max}}. Vuoto: {{standard}}. Breeze controlla ogni {{check}} minuti quali integrazioni sono da sincronizzare, quindi un intervallo più breve non sincronizza più spesso. L’intervallo non può essere modificato dopo aver aggiunto l’integrazione."
+      "syncIntervalHint": "Da {{min}} a {{max}}. Vuoto: {{standard}}. Breeze controlla ogni {{check}} minuti quali integrazioni sono da sincronizzare, quindi una sincronizzazione può iniziare fino a {{check}} minuti dopo quanto indicato dall’intervallo. L’intervallo non può essere modificato dopo aver aggiunto l’integrazione."
     },
     "placeholders": {
       "displayName": "es. Acme HQ Gateway",

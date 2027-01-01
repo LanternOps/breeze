@@ -158,7 +158,7 @@ Authorization: Bearer <token>
 
 **Add integration** has the field **Sync interval in minutes (optional)**, from 5 to 1440. Left empty, the integration syncs at the standard interval of 15 minutes.
 
-Breeze looks every 15 minutes for integrations whose interval has passed. An interval below 15 therefore does not sync more often, and any other interval ends at the next of these checks.
+Breeze looks every 15 minutes for integrations whose interval has passed since their last sync, and starts a sync at the first of these checks after that. A sync can therefore start up to 15 minutes later than the interval says.
 
 The interval is set when the integration is added. Neither the **Integrations** tab nor `PATCH /dns-security/integrations/:id` can change it later: to get another interval, delete the integration and add it again. Deleting an integration also deletes its stored events and daily statistics.
 

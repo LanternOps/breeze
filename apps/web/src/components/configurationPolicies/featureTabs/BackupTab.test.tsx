@@ -519,7 +519,7 @@ describe('BackupTab', () => {
     const expectNoClaim = () => {
       expect(screen.queryByText(/Provider immutability is configured/i)).toBeNull();
       expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
-      expect(screen.queryByRole('button', { name: /Test connection again/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Test connection now/i })).toBeNull();
     };
     const save = () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     const refused = /the backup destinations were not read when you pressed Save/i;
@@ -1562,7 +1562,7 @@ describe('BackupTab', () => {
     const editable = render(<BackupTab {...props} />);
     await screen.findByText(/Provider immutability is configured/i);
     expect(screen.getByRole('button', { name: /Save with application protection/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Test connection again/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test connection now/i })).toBeInTheDocument();
     editable.unmount();
 
     render(
@@ -1572,7 +1572,7 @@ describe('BackupTab', () => {
     );
     await screen.findByText(/Provider immutability is configured/i);
     expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Test connection again/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Test connection now/i })).toBeNull();
   });
 
   it('a read-only viewer can read the advanced retention section (#12469)', async () => {
