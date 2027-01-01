@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "ID de contrat manquant",
         "notFound": "Contrat introuvable.",
-        "loadContract": "Impossible de charger le contrat",
-        "unavailable": "Contrat indisponible."
+        "loadContract": "Impossible de charger le contrat"
       },
+      "object": "contrat",
       "backToContracts": "← Contrats",
       "backToContractsText": "Retour aux contrats",
       "newContract": "Nouveau contrat",
@@ -1557,6 +1557,8 @@
       "currencyUnknown": "La devise de règlement de votre compte Stripe n'est pas encore en cache; elle n'a donc pas pu être comparée à cette soumission en {{documentCurrency}}. Actualisez les détails de votre compte Stripe dans Paramètres → Intégrations pour activer la vérification.",
       "acceptOnBehalf": {
         "button": "Accepter au nom du client",
+        "savingHint": "Enregistrement des modifications… « Accepter au nom du client » sera disponible une fois tout enregistré.",
+        "unsavedHint": "« {{field}} » contient une modification non enregistrée — « Accepter au nom du client » sera disponible une fois celle-ci enregistrée.",
         "emptyDraftTitle": "Ajoutez au moins un article avant l'acceptation.",
         "emptySentTitle": "Cette soumission ne contient aucun article. Utilisez Réviser la soumission pour émettre une version avec des articles.",
         "errorQuoteEmpty": "Cette soumission ne contient aucun article. Fermez cette boîte de dialogue et ajoutez un article, ou utilisez Réviser la soumission si elle a déjà été envoyée.",
@@ -1968,16 +1970,14 @@
       "draftTitle": "Devis brouillon",
       "errors": {
         "loadFailed": "Impossible de charger le devis",
-        "missingId": "ID de devis manquant",
-        "notFound": "Devis introuvable.",
-        "unavailable": "Devis indisponible."
+        "missingId": "ID de devis manquant"
       },
+      "object": "devis",
       "tabs": {
         "editor": "Éditeur",
         "preview": "Aperçu",
         "detail": "Détail"
       },
-      "loading": "Chargement du devis…",
       "revisionBanner": "Il s’agit d’une révision de {{number}}. L’envoyer remplacera l’original et désactivera le lien que le client possède déjà.",
       "stale": {
         "done": "Votre modification a été effectuée, mais ce devis n'a pas pu être relu. Les informations affichées sont peut-être périmées.",
@@ -2496,10 +2496,9 @@
     "draftTitle": "Facture brouillon",
     "errors": {
       "loadFailed": "Impossible de charger la facture",
-      "missingId": "ID de facture manquant",
-      "notFound": "Facture introuvable.",
-      "unavailable": "Facture indisponible."
+      "missingId": "ID de facture manquant"
     },
+    "object": "facture",
     "tabs": {
       "editor": "Éditeur",
       "preview": "Aperçu",
@@ -2780,9 +2779,6 @@
     "readOnlyNoPartnerWideNotice": "Les paramètres de facturation s'appliquent à toutes les organisations; les modifier exige un accès complet aux organisations du partenaire. Vous avez un accès en lecture seule."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Retour à {{label}}"
-    },
     "sortableTh": {
       "ascending": "Croissant",
       "descending": "Décroissant",

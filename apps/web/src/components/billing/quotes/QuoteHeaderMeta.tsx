@@ -3,14 +3,10 @@
 //   QuoteHeaderMeta       — the page title IS the editable quote title
 //                           (seamless h1-styled input, blur-save, same
 //                           amber/green save language as every other field).
-//                           Rendered into DocumentWorkspace's titleSlot.
-//   QuoteCustomerSwitcher — the customer (organization) selector, rendered
-//                           into DocumentWorkspace's metaSlot: inline AFTER the
-//                           title + status pill, wrapping to its own line when
-//                           the header row runs out of width. (An early design
-//                           put it BETWEEN the title and the pill, which
-//                           squeezed the title — after-the-pill + wrap avoids
-//                           that while keeping the pinned header one row.)
+//                           The record header's `heading.field`.
+//   QuoteCustomerSwitcher — the customer (organization) selector, a fact of
+//                           the record header: under the title and the actions,
+//                           where it takes no width from the title.
 //
 // Non-draft quotes keep the plain read-only h1 and no switcher. Each piece
 // reports its own pending state; QuoteWorkspace ORs them into the Send gate.
@@ -96,15 +92,15 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
   useEffect(() => () => onUnsavedChange?.(null), [onUnsavedChange]);
 
   return (
-    // min-w-52, not min-w-0: this slot is a flex child of DocumentWorkspace's
-    // title cluster, and a zero floor let the header row shrink it below its own
+    // min-w-52, not min-w-0: this slot is a flex child of the record
+    // header's title row, and a zero floor let that row shrink it below its own
     // content — the input measured 102px against 208px of text at a 1280px
-    // viewport (#4937). The floor is what makes the cluster wrap the status pill
+    // viewport (#4937). The floor is what makes the row wrap the status pill
     // onto the next line instead of taking the title's last pixels.
     <div className="flex min-w-52 flex-1 items-center gap-2" data-testid="quote-header-meta">
       {/* NOT an <h1> wrapper: "heading level 1, edit text" is a confusing AT
-          announcement. DocumentWorkspace renders an sr-only h1 with the
-          document identity whenever a titleSlot replaces the visual heading. */}
+          announcement. The record header draws an sr-only h1 with the
+          document identity whenever a field stands in place of the heading. */}
       <div className="min-w-0 flex-1">
         <input
           type="text"

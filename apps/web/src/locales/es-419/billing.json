@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Falta la identificación del contrato",
         "notFound": "Contrato no encontrado.",
-        "loadContract": "No se pudo cargar el contrato",
-        "unavailable": "Contrato no disponible."
+        "loadContract": "No se pudo cargar el contrato"
       },
+      "object": "contrato",
       "backToContracts": "← Contratos",
       "backToContractsText": "Volver a contratos",
       "newContract": "Nuevo contrato",
@@ -1557,6 +1557,8 @@
       "currencyUnknown": "La moneda de liquidación de tu cuenta de Stripe aún no está en caché, así que no se pudo comparar con esta cotización en {{documentCurrency}}. Actualiza los datos de tu cuenta de Stripe en Configuración → Integraciones para habilitar la verificación.",
       "acceptOnBehalf": {
         "button": "Aceptar en nombre del cliente",
+        "savingHint": "Guardando cambios… «Aceptar en nombre del cliente» se desbloqueará cuando todo esté guardado.",
+        "unsavedHint": "«{{field}}» tiene un cambio sin guardar: «Aceptar en nombre del cliente» se desbloqueará cuando se guarde.",
         "emptyDraftTitle": "Agregue al menos un artículo antes de aceptar.",
         "emptySentTitle": "Esta cotización no tiene artículos. Use Revisar cotización para emitir una versión con artículos.",
         "errorQuoteEmpty": "Esta cotización no tiene artículos. Cierre este cuadro de diálogo y agregue un artículo, o use Revisar cotización si ya se envió.",
@@ -1968,16 +1970,14 @@
       "draftTitle": "Borrador de cotización",
       "errors": {
         "loadFailed": "No se pudo cargar la cotización",
-        "missingId": "Falta el ID de la cotización",
-        "notFound": "Cita no encontrada.",
-        "unavailable": "Cotización no disponible."
+        "missingId": "Falta el ID de la cotización"
       },
+      "object": "cotización",
       "tabs": {
         "editor": "Editor",
         "preview": "Vista previa",
         "detail": "Detalles"
       },
-      "loading": "Cargando cotización…",
       "revisionBanner": "Esta es una revisión de {{number}}. Al enviarla se reemplazará el original y se desactivará el enlace que el cliente ya tiene.",
       "stale": {
         "done": "El cambio se realizó, pero no se pudo volver a leer esta cotización. Es posible que lo que ve aquí esté desactualizado.",
@@ -2496,10 +2496,9 @@
     "draftTitle": "Borrador de factura",
     "errors": {
       "loadFailed": "No se pudo cargar la factura",
-      "missingId": "Falta el ID de la factura",
-      "notFound": "Factura no encontrada.",
-      "unavailable": "Factura no disponible."
+      "missingId": "Falta el ID de la factura"
     },
+    "object": "factura",
     "tabs": {
       "editor": "Editor",
       "preview": "Vista previa",
@@ -2780,9 +2779,6 @@
     "readOnlyNoPartnerWideNotice": "La configuración de facturación se aplica a todas las organizaciones, por lo que modificarla requiere acceso completo a las organizaciones del socio. Tienes acceso de solo lectura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Volver a {{label}}"
-    },
     "sortableTh": {
       "ascending": "Ascendente",
       "descending": "Descendente",

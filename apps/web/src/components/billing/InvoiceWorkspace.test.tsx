@@ -24,6 +24,10 @@ vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { organizations: { id: string; name: string }[] }) => unknown) =>
     selector({ organizations: [] }),
 }));
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: null } }),
+  getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // The real button self-gates on the Wisp flag + grant (its own suite covers that).
@@ -86,6 +90,8 @@ function invoice(over: Record<string, unknown>) {
 describe('InvoiceWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // jsdom measures every width as 0, and the tab strip would fold its tabs away.
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
     // The margin preference persists to localStorage plus an in-memory mirror
     // that survives storage clears — reset both to isolate every test from its
     // neighbours' toggles.
@@ -161,7 +167,7 @@ describe('InvoiceWorkspace', () => {
       return json({ data: {} });
     });
     render(<InvoiceWorkspace id="inv-1" />);
-    expect(await screen.findByTestId('invoice-workspace-denied')).toBeInTheDocument();
+    expect(await screen.findByTestId('invoice-workspace-forbidden')).toBeInTheDocument();
     expect(screen.queryByTestId('invoice-workspace-error')).not.toBeInTheDocument();
   });
 
@@ -196,18 +202,20 @@ describe('InvoiceWorkspace', () => {
     expect(screen.queryByTestId('invoice-editor')).not.toBeInTheDocument();
   });
 
-  it('names the customer of an issued invoice as a link to its organization, and not on a draft', async () => {
-    let status: 'sent' | 'draft' = 'sent';
+  it('says whose an issued invoice is, in the name it was billed to, with a link to the organization', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/catalog') || input === '/invoices/inv-1/payments') return json({ data: [] });
-      if (input === '/invoices/inv-1') return json({ data: invoice({ status, invoiceNumber: 'INV-1', orgId: 'org-1', billToName: 'Acme Corp' }) });
+      if (input === '/invoices/inv-1') return json({ data: invoice({ status: 'sent', invoiceNumber: 'INV-1', orgId: 'org-1', billToName: 'Acme Corp' }) });
       return json({ data: {} });
     });
-    const view = render(<InvoiceWorkspace id="inv-1" />);
+    render(<InvoiceWorkspace id="inv-1" />);
     const link = within(await screen.findByTestId('invoice-workspace-customer')).getByRole('link', { name: 'Acme Corp' });
     expect(link).toHaveAttribute('href', '/organizations/org-1');
-    view.unmount();
-    status = 'draft';
+  });
+
+  it('a draft names its customer in the editor, not a second time above it', async () => {
+    fetchMock.mockImplementation(async (input: string) =>
+      json({ data: input === '/invoices/inv-1' ? invoice({ status: 'draft', orgId: 'org-1', billToName: 'Acme Corp' }) : [] }));
     render(<InvoiceWorkspace id="inv-1" />);
     await screen.findByTestId('invoice-editor');
     expect(screen.queryByTestId('invoice-workspace-customer')).toBeNull();

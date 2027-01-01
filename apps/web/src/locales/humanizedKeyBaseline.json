@@ -1442,7 +1442,6 @@
   "devices.networkDeviceDetailPage.fields.networkMonitoring",
   "devices.networkDeviceDetailPage.fields.pollStatus",
   "devices.networkDeviceDetailPage.fields.pollingInterval",
-  "devices.networkDeviceDetailPage.goBack",
   "devices.networkDeviceDetailPage.linkManuallyErrors.loadDevices",
   "devices.networkDeviceDetailPage.manuallySet",
   "devices.networkDeviceDetailPage.notConfigured",

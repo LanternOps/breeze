@@ -198,8 +198,10 @@ type has one layout.
 - **What a record page asks the layout for, in place of a workaround:** its old
   tab ids and test ids (`tabIdPrefix`, `tabStripTestId`, `testIds`), a long title
   (`heading.clamp`), a line under a menu action (`hint`), a primary action that the
-  scope line describes (`describedByScopeLine`), and a click on the open tab that
-  clears its selection (`clearSelectionOnReselect`). Focus after an action, the
+  scope line describes (`describedByScopeLine`), a click on the open tab that
+  clears its selection (`clearSelectionOnReselect`), a header and tabs that stay in
+  view over a long document (`pinned`), and a tab whose editor outlives a switch
+  (`keepMounted`). Focus after an action, the
   space between banners, and Back and Forward are the layout's own.
 - **A record is the complete home for its object.** Everything attached to the
   object is a tab on its record or a link from it. Nothing about a device, a

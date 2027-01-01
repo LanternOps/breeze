@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Fehlende Vertrags-ID",
         "notFound": "Vertrag nicht gefunden.",
-        "loadContract": "Der Vertrag konnte nicht geladen werden",
-        "unavailable": "Vertrag nicht verfügbar."
+        "loadContract": "Der Vertrag konnte nicht geladen werden"
       },
+      "object": "Vertrag",
       "backToContracts": "← Verträge",
       "backToContractsText": "Zurück zu den Verträgen",
       "newContract": "Neuer Vertrag",
@@ -1557,6 +1557,8 @@
       "currencyUnknown": "Die Abrechnungswährung Ihres Stripe-Kontos ist noch nicht zwischengespeichert, daher konnte sie nicht mit diesem Angebot in {{documentCurrency}} abgeglichen werden. Aktualisieren Sie die Stripe-Kontodaten unter Einstellungen → Integrationen, um die Prüfung zu aktivieren.",
       "acceptOnBehalf": {
         "button": "Im Namen des Kunden annehmen",
+        "savingHint": "Änderungen werden gespeichert… „Im Namen des Kunden annehmen“ wird freigegeben, sobald alles gespeichert ist.",
+        "unsavedHint": "„{{field}}“ enthält eine nicht gespeicherte Änderung — „Im Namen des Kunden annehmen“ wird freigegeben, sobald sie gespeichert ist.",
         "emptyDraftTitle": "Fügen Sie vor dem Annehmen mindestens einen Artikel hinzu.",
         "emptySentTitle": "Dieses Angebot enthält keine Artikel. Nutzen Sie „Angebot überarbeiten“, um eine Version mit Artikeln auszustellen.",
         "errorQuoteEmpty": "Dieses Angebot enthält keine Artikel. Schließen Sie diesen Dialog und fügen Sie einen Artikel hinzu, oder nutzen Sie „Angebot überarbeiten“, falls es bereits gesendet wurde.",
@@ -1968,16 +1970,14 @@
       "draftTitle": "Angebotsentwurf",
       "errors": {
         "loadFailed": "Das Angebot konnte nicht geladen werden",
-        "missingId": "Fehlende Angebots-ID",
-        "notFound": "Angebot nicht gefunden.",
-        "unavailable": "Angebot nicht verfügbar."
+        "missingId": "Fehlende Angebots-ID"
       },
+      "object": "Angebot",
       "tabs": {
         "editor": "Herausgeber",
         "preview": "Vorschau",
         "detail": "Detailansicht"
       },
-      "loading": "Angebot wird geladen…",
       "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
       "stale": {
         "done": "Ihre Änderung wurde ausgeführt, aber dieses Angebot konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
@@ -2496,10 +2496,9 @@
     "draftTitle": "Rechnungsentwurf",
     "errors": {
       "loadFailed": "Rechnung konnte nicht geladen werden",
-      "missingId": "Fehlende Rechnungs-ID",
-      "notFound": "Rechnung nicht gefunden.",
-      "unavailable": "Rechnung nicht verfügbar."
+      "missingId": "Fehlende Rechnungs-ID"
     },
+    "object": "Rechnung",
     "tabs": {
       "editor": "Herausgeber",
       "preview": "Vorschau",
@@ -2780,9 +2779,6 @@
     "readOnlyNoPartnerWideNotice": "Die Rechnungseinstellungen gelten für alle Organisationen; zum Ändern ist voller Zugriff auf die Partnerorganisationen nötig. Sie haben nur Lesezugriff."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Zurück zu {{label}}"
-    },
     "sortableTh": {
       "ascending": "Aufsteigend",
       "descending": "Absteigend",
