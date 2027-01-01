@@ -16,6 +16,8 @@ import "@/lib/i18n";
 
 const STALE_MANIFEST_PATH = "/m365/customer-graph-actions/connections/stale-manifest";
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The server lists this many connections at most.
+const LIST_LIMIT = 500;
 const NONE: StaleConnection[] = [];
 const STATUSES = ["pending-consent", "verifying", "active", "degraded", "suspended", "revoked"] as const;
 
@@ -89,8 +91,11 @@ export default function M365ActionsStaleManifestTable() {
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
+  const connections = state.kind === "ready" ? state.connections : NONE;
+  const complete = connections.length < LIST_LIMIT;
   const list = useSortedPages({
-    rows: state.kind === "ready" ? state.connections : NONE,
+    rows: connections,
+    complete,
     testId: "m365-stale",
     // The address holds the tab of the Integrations page.
     inAddress: false,
@@ -148,6 +153,11 @@ export default function M365ActionsStaleManifestTable() {
     );
   }
 
+  const head = (key: Parameters<typeof list.column>[0], label: string, className: string) =>
+    complete
+      ? <SortableTh {...list.column(key, label)} className={className} />
+      : <th className={`${className} font-medium`}>{label}</th>;
+
   // The normal switch: the page is loaded again for the new organization, so
   // no card can keep the previous one's connection. It keeps the tab's hash.
   const openOrganization = (connection: StaleConnection) =>
@@ -168,14 +178,19 @@ export default function M365ActionsStaleManifestTable() {
       <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
         {t("m365CustomerGraphActions.staleManifest.description")}
       </p>
+      {!complete && (
+        <p className="mt-2 max-w-3xl text-sm text-muted-foreground" data-testid="m365-stale-cut">
+          {t("m365CustomerGraphActions.staleManifest.cut", { count: LIST_LIMIT })}
+        </p>
+      )}
       <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[32rem] text-left text-sm">
           <thead>
             <tr className="border-b text-xs font-medium text-muted-foreground">
-              <SortableTh {...list.column("org", t("m365CustomerGraphActions.staleManifest.columnOrganization"))} className="px-0 py-2 pr-4" />
-              <SortableTh {...list.column("tenant", t("m365CustomerGraphActions.staleManifest.columnTenant"))} className="px-0 py-2 pr-4" />
-              <SortableTh {...list.column("version", t("m365CustomerGraphActions.staleManifest.columnVersion"))} className="px-0 py-2 pr-4" />
-              <SortableTh {...list.column("verified", t("m365CustomerGraphActions.staleManifest.columnLastVerified"))} className="px-0 py-2" />
+              {head("org", t("m365CustomerGraphActions.staleManifest.columnOrganization"), "px-0 py-2 pr-4")}
+              {head("tenant", t("m365CustomerGraphActions.staleManifest.columnTenant"), "px-0 py-2 pr-4")}
+              {head("version", t("m365CustomerGraphActions.staleManifest.columnVersion"), "px-0 py-2 pr-4")}
+              {head("verified", t("m365CustomerGraphActions.staleManifest.columnLastVerified"), "px-0 py-2")}
             </tr>
           </thead>
           <tbody>

@@ -240,6 +240,7 @@
       "title": "Organizações que precisam de novo consentimento do Microsoft 365",
       "description": "Estes clientes ainda estão em um conjunto de permissões anterior. Abra a organização para iniciar o novo consentimento.",
       "empty": "Nenhuma organização precisa de novo consentimento.",
+      "cut": "Somente as primeiras {{count}} conexões são listadas. Pode haver mais.",
       "columnOrganization": "Organização",
       "columnTenant": "Locatário",
       "columnVersion": "Conjunto de permissões",

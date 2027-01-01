@@ -94,6 +94,57 @@ describe('AI agents', () => {
     expect(screen.getByTestId('ai-agent-save')).toBeTruthy();
   });
 
+  it('a reader opens and searches what an agent may do and its scripts, and changes nothing', async () => {
+    const op = (key: string, over = {}) => ({ key, action: key.split(':')[1] ?? null, tier: 3, readOnly: false, policyDecidable: false, actEligible: true, actRequiresAuthorizedScripts: false, ...over });
+    const catalog = {
+      capabilities: [{ id: 'services_startup', tone: 'standard' }, { id: 'scripts_commands', tone: 'standard' }],
+      tools: [
+        { name: 'manage_services', capability: 'services_startup', tier: 3, readOnly: false, operations: [op('manage_services:restart'), op('manage_services:stop')] },
+        { name: 'run_script', capability: 'scripts_commands', tier: 3, readOnly: false, operations: [op('run_script')] },
+      ],
+      presets: { triage: [], patch: ['manage_services:stop'], helpdesk: [], designer: [], research: [], troubleshoot: [] },
+      unreachableTools: [],
+    };
+    const EDITS = ['ai-agent-respect-maintenance', 'capability-checkbox-scripts_commands', 'operation-checkbox-manage_services:stop', 'capability-picker-recommended-apply',
+      'capability-ungranted-ops-stop-services_startup', 'capability-picker-unrecognised-remove-gone_tool', 'ai-agent-alert-categories',
+      'ai-agent-script-s-1', 'ai-agent-limit-runs', 'ai-agent-services', 'ai-agent-role-r-1', 'ai-agent-instructions'];
+    const READS = ['capability-ungranted-ops-review-services_startup', 'capability-toggle-services_startup', 'capability-toggle-scripts_commands',
+      'capability-picker-show-names', 'capability-picker-search', 'ai-agent-scripts-search'];
+    for (const [grants, may] of [[[READ], false], [[READ, WRITE], true]] as const) {
+      cleanup();
+      signIn([...grants]);
+      answers = [
+        ['/ai/agents/tool-catalog', { data: catalog }],
+        ['/ai/agents/ceiling', { data: { toolAllowlist: ['manage_services', 'manage_services:restart', 'manage_services:stop', 'run_script'], supervisedActionKeys: [], scriptIds: Array.from({ length: 9 }, (_, i) => `s-${i}`) } }],
+        ['/scripts', { data: Array.from({ length: 9 }, (_, i) => ({ id: `s-${i}`, name: `Script ${i}`, orgId: 'org-1' })), pagination: { total: 9 } }],
+        ['/roles', { data: [{ id: 'r-1', name: 'Technician', scope: 'partner' }] }],
+        ['/ai/agents', { data: [agent({
+          id: 'own', mode: 'act', supportedModes: ['off', 'shadow', 'act'], toolAllowlist: ['manage_services:restart', 'run_script', 'gone_tool'],
+          toolCapabilitiesChosen: ['services_startup'],
+        })], partnerBaselineKinds: [] }],
+      ];
+      render(<AiAgentsPage />);
+      fireEvent.click(await screen.findByTestId('ai-agent-edit-own'));
+      await screen.findByTestId('capability-ungranted-ops-services_startup');
+      await screen.findByTestId('ai-agent-scripts-search');
+
+      // Opening, searching and looking something up is for everybody.
+      fireEvent.click(screen.getByTestId('capability-ungranted-ops-review-services_startup'));
+      expect(screen.getByTestId('operation-row-manage_services:stop')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('capability-toggle-services_startup'));
+      expect(screen.queryByTestId('operation-row-manage_services:stop')).toBeNull();
+      fireEvent.click(screen.getByTestId('capability-toggle-services_startup'));
+      const names = screen.getByTestId('capability-picker-show-names');
+      fireEvent.click(names);
+      expect(names.getAttribute('aria-checked')).toBe('true');
+      for (const id of READS) expect(screen.getByTestId(id).matches(':disabled'), id).toBe(false);
+      fireEvent.change(screen.getByTestId('ai-agent-scripts-search'), { target: { value: 'Script 1' } });
+      expect(screen.queryByTestId('ai-agent-script-s-2')).toBeNull();
+
+      for (const id of EDITS) expect(screen.getByTestId(id).matches(':disabled'), `${may} ${id}`).toBe(!may);
+    }
+  });
+
   it('an agent for all organizations is only read without the right to change what holds for all of them', async () => {
     signIn([READ, WRITE], false);
     await open();

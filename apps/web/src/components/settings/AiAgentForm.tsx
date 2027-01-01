@@ -479,9 +479,9 @@ export default function AiAgentForm({
               SafetyStep. What stays the drawer's own: the mode choice, the
               fixed kind, Name, the enabled switch, graduation, schedules,
               Instructions and the Save/Cancel/Disable footer. */}
-          <fieldset disabled={!mayChange} className="contents">
           <div className="md:col-span-2">
             <WhatItDoesStep
+              mayChange={mayChange}
               draft={draft}
               patch={patch}
               catalog={catalog}
@@ -493,6 +493,7 @@ export default function AiAgentForm({
           </div>
           <div className="md:col-span-2">
             <SafetyStep
+              mayChange={mayChange}
               draft={draft}
               patch={patch}
               ceiling={ceiling}
@@ -506,8 +507,6 @@ export default function AiAgentForm({
               policyKeysFailed={policyKeysFailed}
             />
           </div>
-
-          </fieldset>
 
           {/* Scheduled sweeps (P2-2, #4189) and, since Fleet Designer (W01),
               scheduled fleet designs — triage or designer only, because the

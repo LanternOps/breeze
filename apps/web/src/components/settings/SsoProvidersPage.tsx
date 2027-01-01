@@ -729,6 +729,7 @@ export default function SsoProvidersPage() {
             {(!error || providers.length > 0) && (customersRead || isPartnerScope) && (
               <SsoProviderList
                 mayChange={mayChangeProvider}
+                mayTest={mayChangeSso}
                 providers={providers}
                 partnerWideOnly={!customersRead}
                 onEdit={handleEdit}

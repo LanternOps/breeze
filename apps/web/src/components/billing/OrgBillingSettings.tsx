@@ -656,7 +656,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
       {paymentSettings.view && paymentSettings.reminders && <div data-testid="autopay-org-fee-settings-page">
         <OrgPaymentsSettingsSection view={paymentSettings.view} setValues={paymentSettings.setValues}
           reminders={paymentSettings.reminders} setReminders={paymentSettings.setReminders}
-          disabled={saving || paymentSettings.saving || !canManageAutopay} />
+          disabled={saving || paymentSettings.saving || !canManageAutopay} saving={saving || paymentSettings.saving} />
         {paymentSettings.view.autopayEnabled && canManageAutopay && <OrgAutopayCard orgId={orgId} />}
       </div>}
       {paymentSettings.error && !paymentSettings.loading && (

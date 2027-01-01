@@ -116,6 +116,21 @@ describe("M365ActionsStaleManifestTable", () => {
     expect(screen.getByRole("heading", { name: "Organizations needing Microsoft 365 re-consent" })).toBeInTheDocument();
   });
 
+  it("says that there can be more and offers no order when the server stopped at 500", async () => {
+    const connections = Array.from({ length: 500 }, (_, i) => row({ id: `55555555-5555-4555-8555-${String(i).padStart(12, "0")}` }));
+    fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections }));
+    const { unmount } = render(<M365ActionsStaleManifestTable />);
+    expect(await screen.findByTestId("m365-stale-cut")).toHaveTextContent("Only the first 500 connections are listed. There can be more.");
+    expect(screen.queryByRole("button", { name: /^Sort by/ })).toBeNull();
+    expect(screen.getAllByTestId("m365-stale-connection-row")).toHaveLength(500);
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: connections.slice(1) }));
+    render(<M365ActionsStaleManifestTable />);
+    expect(await screen.findAllByRole("button", { name: /^Sort by/ })).toHaveLength(4);
+    expect(screen.queryByTestId("m365-stale-cut")).toBeNull();
+  });
+
   it("renders nothing at all when nothing is stale", async () => {
     fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: [] }));
 

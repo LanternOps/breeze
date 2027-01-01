@@ -67,6 +67,16 @@ describe('tool sources API client', () => {
     expect(fetcher).toHaveBeenLastCalledWith('/tool-sources?limit=200&offset=200');
   });
 
+  it('stops when a page brings no new source', async () => {
+    const page = Array.from({ length: 200 }, (_, i) => ({ id: `s-${i}` }));
+    fetcher.mockImplementation(async () => {
+      if (fetcher.mock.calls.length > 5) throw new Error('reads without an end');
+      return ok({ data: page });
+    });
+    await expect(listToolSources(fetcher)).resolves.toHaveLength(200);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('creates a PARTNER-wide source with ownerScope and no orgId', async () => {
     fetcher.mockResolvedValueOnce(ok({ data: { id: 's-1' } }, 201));
 

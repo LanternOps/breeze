@@ -82,9 +82,12 @@ function mappingRows(props: SiteMappingCardProps): MappingRow[] {
 
 export default function SiteMappingCard(props: SiteMappingCardProps) {
   const { t } = useTranslation("integrations");
+  // A key that could not be read leaves hosts out: an order would look like an order of all.
+  const complete = props.variant === "self_hosted" || props.hostsComplete !== false;
   // The chosen Breeze site has no order: a row would move while it is mapped.
   const list = useSortedPages({
     rows: mappingRows(props),
+    complete,
     testId: "unifi-site-mapping",
     // The address holds the tab of the Integrations page.
     inAddress: false,
@@ -93,6 +96,10 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
       site: (row) => row.site.name ?? row.site.id,
     },
   });
+  const head = (key: Parameters<typeof list.column>[0], label: string) =>
+    complete
+      ? <SortableTh {...list.column(key, label)} className="px-3 py-2" />
+      : <th className="px-3 py-2 font-medium">{label}</th>;
   const { selection, setSelection, sitesByOrg, onRefresh, onSave, mappingsState, onRetryMappings } = props;
   // What stands in for the table while the stored mappings are not read, or null.
   const unread = (testId: string) =>
@@ -326,8 +333,8 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
             >
               <thead>
                 <tr className="text-left text-muted-foreground">
-                  <SortableTh {...list.column("host", t("unifiIntegration.unifiHost"))} className="px-3 py-2" />
-                  <SortableTh {...list.column("site", t("unifiIntegration.unifiSite"))} className="px-3 py-2" />
+                  {head("host", t("unifiIntegration.unifiHost"))}
+                  {head("site", t("unifiIntegration.unifiSite"))}
                   <th className="px-3 py-2 font-medium">
                     {t("unifiIntegration.breezeSite")}
                   </th>

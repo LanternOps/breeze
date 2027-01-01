@@ -14,6 +14,7 @@ import RichTextEditor from '@/components/common/RichTextEditor';
 import { usePartnerSettingsDraftStore } from '@/components/settings/partnerSettings/partnerSettingsDraftStore';
 import { TRUST_INTRO_FIELD_ID, useTrustCenterDraft, type TrustCenterValue } from '@/components/settings/partnerSettings/units/trustCenterUnit';
 import { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
+import { useFormLocked } from '../settings/partnerSettings/formLock';
 import { useTrustControlCopy } from './trustControlCopy';
 
 type BoolKey = 'showManagedBy' | 'showPercentages' | 'showDeviceCount' | 'searchIndexable' | 'showHistory';
@@ -26,6 +27,7 @@ const fromTri = (v: TriState): boolean | null => (v === 'inherit' ? null : v ===
 export default function TrustTemplateSettings() {
   const { t } = useTranslation('organizations');
   const mayWriteOrganizations = useMayChange('organizations', 'write');
+  const formLocked = useFormLocked();
   const tr = useCallback(
     (key: string, vars?: Record<string, unknown>) => t(/* i18n-dynamic */ `orgRecord.trust.${key}`, vars ?? {}),
     [t],
@@ -58,7 +60,7 @@ export default function TrustTemplateSettings() {
 
   const { meta: state, draft, intro } = slice.draft;
   const { defaults } = state;
-  const canManage = state.canManage && mayWriteOrganizations;
+  const canManage = state.canManage && mayWriteOrganizations && !formLocked;
   const disabled = !canManage;
   const introTooLong = intro.length > TRUST_INTRO_MAX_CHARS;
   const conflict = slice.lastOutcome?.status === 'conflict';
