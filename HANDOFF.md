@@ -137,7 +137,7 @@ Refs #15447
 - **Failures before the devices** are written only for the devices of the call.
 - The mode needs a held transaction and `deferDelivery`, and throws before it writes anything if one is missing.
 
-No caller passes the new field, and none of their tests changed. The first commit records the payload, the deadline and the row for 8 kinds of package and 5 ways to start, and stays green. The deadline per device came with the wave before. It also records the order of the writes for one device.
+No caller passes the new field, and none of their tests changed. The first commit records the payload, the deadline and the row for 8 kinds of package and 5 ways to start, and stays green. The same tests also record the order of the writes for one device. The deadline per device came with the wave before.
 
 **The audit entry and the count of a queued command** (`auditAfterCommit` in `commandQueue.ts`) are written only when the savepoint of the command was not rolled back. Without a transaction, and after a released savepoint, they are written as before.
 
