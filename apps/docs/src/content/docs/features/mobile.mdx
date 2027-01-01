@@ -26,7 +26,7 @@ Self-hosters can point the published iOS app at their own server, but password-m
 | iOS | iOS 13+ (with Expo SDK 57) | `com.breeze.rmm` |
 | Android | Android 5.0+ (API 21, with Expo SDK 57) | `com.breeze.rmm` |
 
-The app uses the Expo managed workflow and supports automatic light/dark theming based on the system color scheme. The interface orientation is locked to portrait mode.
+The app uses the Expo managed workflow. Every screen is dark, with light status bar icons, whether the phone is set to light or dark mode. The interface orientation is locked to portrait mode.
 
 <Aside type="note">
   **Self-hosters building their own iOS app:** the published build is tied to the hosted regions' domains, so password managers only offer saved credentials (and their one-time codes) on those. Apple bakes associated domains into the signed entitlement at build time, so this cannot be a runtime setting -- set `BREEZE_ASSOCIATED_DOMAINS=breeze.example.com` before running the iOS prebuild. A bare hostname or a full URL both work; an invalid entry fails the build rather than quietly producing an app without your domain.
@@ -409,7 +409,18 @@ The mobile app authenticates through the core Breeze auth endpoints:
 5. Non-GET requests include a CSRF header (`x-breeze-csrf: 1`).
 </Steps>
 
-If the login response indicates `mfaRequired: true`, the app surfaces an error prompting the user to complete MFA. Token refresh is handled via `POST /api/v1/auth/refresh`.
+If the login response indicates `mfaRequired: true`, the app asks for the second factor: an authenticator code, a text message code, or a recovery code. An account that can only use a passkey has to sign in on the web.
+
+- For a text message, the app sends one code for each sign-in. After that a new code goes out only when the user taps **Resend code**, which shows how long to wait.
+- The second factor has to be completed within five minutes. The first code sent or requested after that returns the app to the sign-in page with **This sign-in timed out. Start again.** and keeps the email address.
+
+### When a Session Ends
+
+Token refresh is handled via `POST /api/v1/auth/refresh`. When the server refuses the session with a `401` or `403`, for example because the password was changed on the web, the app opens the sign-in page with **Your session has ended. Sign in again.** and fills in the email address. Time entries that were not sent yet stay on the phone.
+
+When the server cannot be reached, is overloaded, or answers with a temporary error, the user stays signed in and the app tries again later. An IP allowlist that refuses the current network does not end the session while the app is open; the check when the app starts does sign the user out.
+
+When the phone was revoked from another phone or from the web dashboard, the app shows **This device has been deactivated** instead, with the reason if one was given.
 
 ### Biometric Authentication
 
@@ -452,7 +463,7 @@ Users can change their password from the Settings screen. The change-password mo
 - New password must differ from the current password
 - Confirmation must match
 
-The request is submitted to `POST /api/v1/auth/change-password`.
+The request is submitted to `POST /api/v1/auth/change-password`. Changing the password ends every session of the account, so the app then opens the sign-in page and asks for the new password.
 
 ---
 
@@ -641,7 +652,7 @@ The app uses React Navigation with the following structure:
 
 ### UI Framework
 
-The app uses a shared dark palette and type scale with custom light and dark theming. Key shared components include:
+The app uses a shared dark palette and type scale. Key shared components include:
 
 - **AlertCard** -- displays alert severity, title, message, associated device, and relative timestamp.
 - **DeviceCard** -- shows device name, OS icon, status badge, last-seen time, metrics progress bars, and organization context.
@@ -684,15 +695,15 @@ All mutating operations performed through the mobile API are recorded in the aud
 - If biometric authentication is locked out due to too many failed attempts, the device passcode fallback will be offered.
 - On iOS, confirm the `NSFaceIDUsageDescription` permission is declared in the app's `Info.plist`.
 
-### Login fails with "MFA is required"
+### The text message code does not arrive
 
-The mobile app detects when the server returns `mfaRequired: true` in the login response and displays an error. MFA verification (TOTP) must currently be completed through the web dashboard. Once authenticated there, the resulting session can be used via token refresh.
+If the page says **We couldn't send a code**, the message below it gives the reason. Tap **Resend code** when the wait is over, or choose another method if the account has one. If the page says **We sent a 6-digit code**, check the last four digits of the phone number it names.
 
 ### Alerts or devices not loading
 
 - Pull down to refresh the list to trigger a new API request.
 - Verify network connectivity and confirm the API server URL is correct (set via `EXPO_PUBLIC_API_URL` environment variable, defaults to `http://localhost:3001`).
-- Check that the user's JWT token has not expired. The app will attempt a token refresh via `POST /api/v1/auth/refresh` automatically, but if the refresh token is also expired, the user must log in again.
+- Check that the user's JWT token has not expired. The app will attempt a token refresh via `POST /api/v1/auth/refresh` automatically, but if the server refuses the refresh, the app opens the sign-in page and the user must sign in again.
 
 ### Systems shows "Some data could not be refreshed."
 

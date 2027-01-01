@@ -8,6 +8,7 @@ import {
   type MfaChallenge,
   type MfaEnrollmentRequired,
   type MfaMethod,
+  type SessionEndReason,
   type User,
 } from '../services/api';
 import { storeToken, storeUser } from '../services/auth';
@@ -32,6 +33,9 @@ export type ApproverRegistrationStatus =
   | 'deferred'
   | 'failed'
   | 'unsupported';
+
+/** Why the sign-in page is there although the person did not ask for it. */
+export type SignInNotice = SessionEndReason | 'mfa_expired';
 
 interface AuthState {
   user: User | null;
@@ -59,6 +63,10 @@ interface AuthState {
    * services/auth.ts storeToken/storeUser, which stay untouched).
    */
   authenticatorRegisterGrantId: string | null;
+  /** Shown on the sign-in page until the next attempt. Memory only. */
+  signInNotice: SignInNotice | null;
+  /** The address the sign-in page starts with. Memory only. */
+  signInEmail: string | null;
 }
 
 const initialState: AuthState = {
@@ -74,7 +82,26 @@ const initialState: AuthState = {
   approverRegistrationReason: null,
   approverRegistrationAttested: null,
   authenticatorRegisterGrantId: null,
+  signInNotice: null,
+  signInEmail: null,
 };
+
+/** A sign-out happened while this request was out: its answer is no one's. */
+function isSuperseded(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'session_superseded';
+}
+
+/**
+ * The server no longer knows this second-factor challenge (it lives five
+ * minutes), so no further code can succeed. The server sends no code for it,
+ * only this message, with a 401 or, when another attempt was faster, a 409.
+ */
+export function isMfaSessionExpired(error: unknown): boolean {
+  const e = error as { statusCode?: unknown; message?: unknown } | null;
+  return (e?.statusCode === 401 || e?.statusCode === 409)
+    && typeof e.message === 'string'
+    && /expired MFA session/i.test(e.message);
+}
 
 export const loginAsync = createAsyncThunk(
   'auth/login',
@@ -104,6 +131,7 @@ export const loginAsync = createAsyncThunk(
 
       return { token: result.token, user: result.user, registerGrant: result.registerGrant };
     } catch (error: unknown) {
+      if (isSuperseded(error)) return { superseded: true as const };
       const apiError = error as { message?: string };
       return rejectWithValue(apiError.message || 'Login failed');
     }
@@ -116,7 +144,7 @@ export const verifyMfaAsync = createAsyncThunk(
     code: string;
     tempToken: string;
     method: Exclude<MfaMethod, 'passkey'>;
-  }, { rejectWithValue }) => {
+  }, { dispatch, rejectWithValue }) => {
     const generation = currentSessionGeneration();
     try {
       const response = await apiVerifyMfa(code, tempToken, method);
@@ -129,6 +157,8 @@ export const verifyMfaAsync = createAsyncThunk(
       if (committed === undefined) return { superseded: true as const };
       return response;
     } catch (error: unknown) {
+      if (isSuperseded(error)) return { superseded: true as const };
+      if (isMfaSessionExpired(error)) dispatch(mfaSessionExpired({ tempToken }));
       const apiError = error as { message?: string };
       return rejectWithValue(apiError.message || 'MFA verification failed');
     }
@@ -197,8 +227,15 @@ const authSlice = createSlice({
       state.error = null;
       state.mfaChallenge = null;
       state.mfaEnrollmentRequired = null;
+      state.signInNotice = null;
+      state.signInEmail = null;
     },
-    logout: (state) => {
+    logout: (
+      state,
+      action: PayloadAction<{ notice: SignInNotice; email: string | null } | undefined>
+    ) => {
+      state.signInNotice = action.payload?.notice ?? null;
+      state.signInEmail = action.payload?.email ?? null;
       state.user = null;
       state.token = null;
       state.isLoading = false;
@@ -215,9 +252,19 @@ const authSlice = createSlice({
     clearError: (state) => {
       state.error = null;
     },
+    // "Sign in with a different account": the address goes too.
     clearMfaChallenge: (state) => {
       state.mfaChallenge = null;
       state.error = null;
+      state.signInEmail = null;
+    },
+    // Back to the start of the sign-in, which keeps the address. Names its
+    // challenge, so a late answer cannot end a newer one.
+    mfaSessionExpired: (state, action: PayloadAction<{ tempToken: string }>) => {
+      if (state.mfaChallenge?.tempToken !== action.payload.tempToken) return;
+      state.mfaChallenge = null;
+      state.error = null;
+      state.signInNotice = 'mfa_expired';
     },
     setLoading: (state, action: PayloadAction<boolean>) => {
       state.isLoading = action.payload;
@@ -249,7 +296,9 @@ const authSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(loginAsync.pending, (state) => {
+      .addCase(loginAsync.pending, (state, action) => {
+        state.signInNotice = null;
+        state.signInEmail = action.meta.arg.email;
         state.isLoading = true;
         state.error = null;
         state.mfaEnrollmentRequired = null;
@@ -274,6 +323,7 @@ const authSlice = createSlice({
           state.user = action.payload.user;
           state.mfaChallenge = null;
           state.mfaEnrollmentRequired = null;
+          state.signInEmail = null;
           state.authenticatorRegisterGrantId = action.payload.registerGrant ?? null;
         }
       })
@@ -293,10 +343,13 @@ const authSlice = createSlice({
         state.error = null;
         state.mfaChallenge = null;
         state.mfaEnrollmentRequired = null;
+        state.signInEmail = null;
         state.authenticatorRegisterGrantId = action.payload.registerGrant ?? null;
       })
       .addCase(verifyMfaAsync.rejected, (state, action) => {
         state.isLoading = false;
+        // That challenge is over: `mfaSessionExpired` has said why.
+        if (state.mfaChallenge?.tempToken !== action.meta.arg.tempToken) return;
         state.error = action.payload as string;
       })
       .addCase(logoutAsync.pending, (state) => {
@@ -317,6 +370,8 @@ const authSlice = createSlice({
         state.approverRegistrationReason = null;
         state.approverRegistrationAttested = null;
         state.authenticatorRegisterGrantId = null;
+        state.signInNotice = null;
+        state.signInEmail = null;
       })
       .addCase(logoutAsync.rejected, (state) => {
         state.user = null;
@@ -331,6 +386,8 @@ const authSlice = createSlice({
         state.approverRegistrationReason = null;
         state.approverRegistrationAttested = null;
         state.authenticatorRegisterGrantId = null;
+        state.signInNotice = null;
+        state.signInEmail = null;
       });
   },
 });
@@ -340,6 +397,7 @@ const {
   setCredentials,
   clearError,
   clearMfaChallenge,
+  mfaSessionExpired,
   setLoading,
   setPushRegistration,
   setApproverRegistration,
@@ -350,6 +408,7 @@ export {
   setCredentials,
   clearError,
   clearMfaChallenge,
+  mfaSessionExpired,
   setLoading,
   setPushRegistration,
   setApproverRegistration,
@@ -357,18 +416,18 @@ export {
 };
 
 export const logout = Object.assign(
-  (): ReturnType<typeof reduceLogout> => {
+  (ended?: { notice: SignInNotice; email: string | null }): ReturnType<typeof reduceLogout> => {
     // Action creation is synchronous, so request/write fencing happens before
     // Redux publishes the signed-out state to the UI.
     //
     // Always INVOLUNTARY: every call site is an automatic invalidation (a
-    // 401/403 on cold-start revalidation, an unreadable keychain, a missing
+    // refused session, a blocked phone, an unreadable keychain, a missing
     // token). The unsent time-entry queue therefore survives; `logoutAsync({
     // deliberate: true })` is what the user-facing Sign out buttons dispatch.
     // `apiLogout` waits for the wipe, tells the server, and never rejects;
     // clearAuthData already reports a failed wipe.
     void apiLogout(beginSessionInvalidation());
-    return reduceLogout();
+    return reduceLogout(ended);
   },
   { type: reduceLogout.type, match: reduceLogout.match },
 );

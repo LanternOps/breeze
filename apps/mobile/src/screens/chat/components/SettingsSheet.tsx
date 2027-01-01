@@ -269,8 +269,10 @@ export function SettingsSheet({ visible, onCancel }: Props) {
   }
 
   function onPasswordSuccess() {
+    // `changePassword` has ended the session (RootNavigator signs out), and the
+    // sign-in page says that the password was changed.
     setPasswordOpen(false);
-    showToast({ kind: 'success', text: 'Password updated.' });
+    onCancel();
   }
 
   function onPressDeleteAccount() {

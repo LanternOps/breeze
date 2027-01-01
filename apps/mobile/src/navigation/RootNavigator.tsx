@@ -9,12 +9,11 @@ import { useAppSelector, useAppDispatch, store } from '../store';
 import {
   setCredentials,
   logout,
-  logoutAsync,
   setApproverRegistration,
   clearAuthenticatorRegisterGrant,
 } from '../store/authSlice';
 import { getStoredToken, getStoredUser } from '../services/auth';
-import { getCurrentUser, onDeviceBlocked } from '../services/api';
+import { getCurrentUser, onDeviceBlocked, onSessionEnded } from '../services/api';
 import {
   createSessionRevalidator,
   type RevalidationState,
@@ -37,6 +36,7 @@ import { AuthNavigator } from './AuthNavigator';
 import { MainNavigator } from './MainNavigator';
 import { ApprovalGate } from './ApprovalGate';
 import { PushTapRouter } from './PushTapRouter';
+import { blockedDeviceText, wireSessionSignals, type DeviceBlock } from './sessionSignals';
 import { flushPendingNavigation, navigationRef } from './navigationRef';
 import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
 import { Spinner } from '../components/Spinner';
@@ -55,8 +55,7 @@ export function RootNavigator() {
   const dispatch = useAppDispatch();
   const { token, user, mfaEnrollmentRequired } = useAppSelector((state) => state.auth);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [blockedReason, setBlockedReason] = useState<string | null>(null);
-  const blockedHandledRef = useRef(false);
+  const [deviceBlock, setDeviceBlock] = useState<DeviceBlock | null>(null);
   // Cold-start revalidation (#13507): its state drives the "can't reach your
   // server" banner; the ref lets the banner's Retry reach the running instance.
   const [revalidation, setRevalidation] = useState<RevalidationState>({ status: 'ok' });
@@ -71,18 +70,20 @@ export function RootNavigator() {
   }, []);
 
   useEffect(() => {
-    // Single global listener: any API call that comes back with the
-    // device_blocked code flips us into the lockout screen. We also clear
-    // local credentials so a remount doesn't keep re-attempting requests.
-    const off = onDeviceBlocked((reason) => {
-      if (blockedHandledRef.current) return;
-      blockedHandledRef.current = true;
-      setBlockedReason(reason);
-      // A blocked device is an INVOLUNTARY invalidation: the unsent
-      // time-entry backlog is kept (services/auth.ts).
-      void dispatch(logoutAsync({ deliberate: false }));
+    // The server ended this session, or blocked this phone. `logout()` signs
+    // out at once, without waiting for the network, and is always the
+    // INVOLUNTARY kind: the unsent time-entry backlog is kept
+    // (services/auth.ts).
+    return wireSessionSignals({
+      subscribeEnded: onSessionEnded,
+      subscribeBlocked: onDeviceBlocked,
+      getSession: () => store.getState().auth,
+      signOut: (ended) => dispatch(logout(ended)),
+      showBlocked: (block) => {
+        setDeviceBlock(block);
+        AccessibilityInfo.announceForAccessibility('This device has been deactivated');
+      },
     });
-    return off;
   }, [dispatch]);
   // null while we're still reading the persisted flag. Defaults to "completed"
   // (true) on read errors so a corrupted AsyncStorage never traps users.
@@ -226,7 +227,10 @@ export function RootNavigator() {
         onUser: (fresh) => dispatch(setCredentials({ token: storedToken, user: fresh })),
         // The synchronous logout action advances generation and enqueues the
         // complete secure wipe before publishing signed-out Redux state.
-        onRefused: () => dispatch(logout()),
+        onRefused: () => dispatch(logout({
+          notice: 'session_ended',
+          email: store.getState().auth.user?.email ?? null,
+        })),
         onState: (next) => {
           announceBanner(next);
           // A check between retries keeps the banner up instead of flashing it.
@@ -334,7 +338,7 @@ export function RootNavigator() {
     setHasOnboarded(true);
   }, []);
 
-  if (blockedReason !== null) {
+  if (deviceBlock) {
     return (
       <View
         style={{
@@ -358,18 +362,17 @@ export function RootNavigator() {
             },
           ]}
         >
-          {blockedReason ??
-            'An administrator or one of your other devices revoked access. Sign in again on a fresh install to re-pair.'}
+          {blockedDeviceText(deviceBlock)}
         </Text>
         <Pressable
+          accessibilityRole="button"
           onPress={() => {
             Alert.alert(
               'Sign back in',
               'You will need to re-pair this device after signing in.',
               [{ text: 'OK' }],
             );
-            blockedHandledRef.current = false;
-            setBlockedReason(null);
+            setDeviceBlock(null);
           }}
           style={({ pressed }) => ({
             marginTop: spacing[6],
