@@ -131,8 +131,13 @@ func (c *InventoryCollector) CollectNetworkAdapters() ([]NetworkAdapterInfo, err
 	if err != nil {
 		return nil, err
 	}
+	return networkAdaptersFrom(interfaces), nil
+}
 
-	var adapters []NetworkAdapterInfo
+// networkAdaptersFrom selects the adapters to report, one entry for the IPv4
+// and one for the IPv6 address of each. VPN tunnels come after the adapters.
+func networkAdaptersFrom(interfaces []psnet.InterfaceStat) []NetworkAdapterInfo {
+	var adapters, tunnels []NetworkAdapterInfo
 
 	for _, iface := range interfaces {
 		// Skip loopback and virtual interfaces
@@ -143,8 +148,9 @@ func (c *InventoryCollector) CollectNetworkAdapters() ([]NetworkAdapterInfo, err
 			continue
 		}
 
-		// Skip interfaces without MAC address (virtual interfaces)
+		// Without a MAC address only a VPN tunnel counts
 		if iface.HardwareAddr == "" {
+			tunnels = append(tunnels, tunnelRows(iface)...)
 			continue
 		}
 
@@ -185,7 +191,7 @@ func (c *InventoryCollector) CollectNetworkAdapters() ([]NetworkAdapterInfo, err
 		}
 	}
 
-	return adapters, nil
+	return appendTunnelRows(adapters, tunnels)
 }
 
 // isPrimaryInterface checks if an interface is likely the primary network interface
