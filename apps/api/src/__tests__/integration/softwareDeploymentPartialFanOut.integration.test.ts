@@ -57,10 +57,19 @@ vi.mock('../../services/softwareDownloadPolicy', async (importOriginal) => {
     },
   };
 });
+const storage = vi.hoisted(() => ({ fault: undefined as Error | undefined }));
+vi.mock('../../services/s3Storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/s3Storage')>()),
+  isS3Configured: () => true,
+  getPresignedUrl: async (key: string) => {
+    if (storage.fault) throw storage.fault;
+    return `https://storage.example.test/${key}?signed`;
+  },
+}));
 
 import { db, withSystemDbAccessContext } from '../../db';
 import {
-  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deploymentResults, deviceCommands, devices,
+  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deploymentResults, deviceCommands, devices, organizations,
 } from '../../db/schema';
 import { deviceRestorePointAttempts } from '../../db/schema/deviceRestorePointAttempts';
 import {
@@ -112,6 +121,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   hooks.after = undefined;
+  storage.fault = undefined;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -342,6 +353,37 @@ describe('a refusal is written, and the caller is told', () => {
     expect(await rowOf(deployment.rows[0]!.resultId)).toMatchObject({ status: 'failed', errorMessage: expect.stringContaining('agent_update_required') });
   });
 
+  // One device is refused by the package or its policy, the other one is queued.
+  for (const [name, version, device, message] of [
+    ['a variable without a value', { silentInstallArgs: '/K={{device.customField.key}}' }, { customFields: {} }, 'Could not resolve installer variable(s)'],
+    ['a script for another system', {
+      installScriptsEnabled: true, postInstallScript: 'exit 0', supportedOs: ['windows'],
+    }, { osType: 'macos' }, 'Install scripts on this version target windows'],
+    ['a download that the policy denies', {}, { outboundNetworkPolicyVersion: 0 }, 'agent_'],
+  ] as const) {
+    runDb(`a device that is refused for ${name}`, async () => {
+      vi.stubEnv('MANAGED_SOFTWARE_POLICY_MODE', 'enforce');
+      const deployment = await waiting(2);
+      await getTestDb().update(devices).set({ outboundNetworkPolicyVersion: 1, customFields: { key: 'value' } }).where(eq(devices.orgId, org.orgId));
+      await getTestDb().update(devices).set(device).where(eq(devices.id, deployment.ids[0]!));
+      const given = input('installer', deployment);
+      const result = await fanOut({ ...given, versionRecord: { ...given.versionRecord!, ...version } });
+      expect(result.deviceFailures).toEqual([{ deviceId: deployment.ids[0], kind: 'refusal' }]);
+      expect(await rowOf(deployment.rows[0]!.resultId)).toMatchObject({ status: 'failed', errorMessage: expect.stringContaining(message) });
+      await expectNothingQueued(deployment.ids[0]!);
+      await expectQueued(deployment, 1, given);
+    });
+  }
+
+  runDb('an organization that is not active', async () => {
+    const deployment = await waiting(1);
+    await getTestDb().update(organizations).set({ status: 'suspended' }).where(eq(organizations.id, org.orgId));
+    const result = await fanOut(input('package manager', deployment));
+    expect(result.deviceFailures).toEqual([{ deviceId: deployment.ids[0], kind: 'refusal' }]);
+    expect((await rowOf(deployment.rows[0]!.resultId)).status).toBe('failed');
+    await expectNothingQueued(deployment.ids[0]!);
+  });
+
   runDb('a refusal that cannot be written is an error', async () => {
     const deployment = await waiting(2);
     await getTestDb().update(devices).set({ agentVersion: '0.1.0' }).where(eq(devices.id, deployment.ids[0]!));
@@ -382,6 +424,34 @@ describe('a failure before the loop leaves the other devices of the deployment a
       expect(await Promise.all(deployment.rows.slice(1).map((row) => rowOf(row.resultId)))).toEqual(before);
     });
   }
+
+  const UPLOADED = { versionRecord: { ...NO_FILE.versionRecord, s3Key: 'packages/package.exe' } };
+  runDb('a storage that does not answer returns every device and writes nothing', async () => {
+    const deployment = await waiting(2);
+    const before = await Promise.all(deployment.rows.map((row) => rowOf(row.resultId)));
+    storage.fault = Object.assign(new Error('connect ETIMEDOUT'), { name: 'TimeoutError' });
+    expect(await fanOut({ ...input('installer', deployment), ...UPLOADED })).toEqual({
+      status: 'pending', dispatchedDeviceIds: [], deviceResults: [],
+      deviceFailures: deployment.ids.map((deviceId) => ({ deviceId, kind: 'error' })),
+    });
+    expect(await Promise.all(deployment.rows.map((row) => rowOf(row.resultId)))).toEqual(before);
+  });
+
+  runDb('a storage that does not answer, without the field, ends the rows as today', async () => {
+    const deployment = await waiting(1);
+    storage.fault = Object.assign(new Error('connect ETIMEDOUT'), { name: 'TimeoutError' });
+    const { onDeviceError: _absent, ...given } = input('installer', deployment);
+    expect(await fanOut({ ...given, ...UPLOADED })).toMatchObject({ status: 'failed', message: 'No installer available for this version' });
+    expect((await rowOf(deployment.rows[0]!.resultId)).status).toBe('failed');
+  });
+
+  runDb('a file that is gone from the storage is a refusal', async () => {
+    const deployment = await waiting(1);
+    storage.fault = Object.assign(new Error('gone'), { name: 'NoSuchKey' });
+    const result = await fanOut({ ...input('installer', deployment), ...UPLOADED });
+    expect(result.deviceFailures).toEqual([{ deviceId: deployment.ids[0], kind: 'refusal' }]);
+    expect((await rowOf(deployment.rows[0]!.resultId)).status).toBe('failed');
+  });
 
   runDb('an EDR package that has no installer', async () => {
     const deployment = await waiting(3);

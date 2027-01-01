@@ -854,12 +854,14 @@ export async function buildAndDispatchSoftwareInstalls(
 
   // Get presigned URL for download
   let downloadUrl: string | null = null;
+  let storageFailed = false;
   if (versionRecord.s3Key && isS3Configured()) {
     try {
       downloadUrl = await getPresignedUrl(versionRecord.s3Key, 3600);
     } catch (err) {
       // Don't swallow: a transport/auth fault must be visible even though we
       // still fall back to the stored downloadUrl below (#1808).
+      storageFailed = !isS3NotFound(err);
       console[isS3NotFound(err) ? 'warn' : 'error'](
         `[software-deploy] S3 presign failed for ${versionRecord.s3Key}, falling back to stored downloadUrl:`,
         err,
@@ -911,6 +913,16 @@ export async function buildAndDispatchSoftwareInstalls(
   const finalDownloadUrl = resolvedInstaller?.downloadUrl ?? downloadUrl;
   const finalSilentInstallArgs =
     resolvedInstaller?.silentInstallArgs ?? versionRecord.silentInstallArgs;
+
+  // The file may well be there: that is an error of every device, not a refusal.
+  if (!finalDownloadUrl && storageFailed && returnErrors) {
+    return {
+      status: 'pending',
+      dispatchedDeviceIds: [],
+      deviceResults: [],
+      ...deviceFailures(input, fanoutDeviceIds, [], new Set(fanoutDeviceIds)),
+    };
+  }
 
   if (!finalDownloadUrl) {
     // No installer binary/URL to dispatch — fail the results instead of leaving
