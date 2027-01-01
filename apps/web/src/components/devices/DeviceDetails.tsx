@@ -1006,6 +1006,7 @@ export default function DeviceDetails({
       {tab === "scripts" && (
         <DeviceScriptHistory
           deviceId={device.id}
+          deviceName={device.displayName || device.hostname}
           orgId={device.orgId}
           timezone={effectiveTimezone}
           highlightExecutionId={highlightedExecutionId}

@@ -20,6 +20,7 @@ const COUNT = { type: 'number', operators: [...FACT_NUMBER, ...FACT_KNOWN], newO
 export const ONEDRIVE_FACTS: DeviceFactFamilyDefinition = {
   family: 'onedrive',
   projection: 'onedrive',
+  sortKeys: ONEDRIVE_FACT_SORT_KEYS,
   groupUse: true,
   fields: [
     { key: 'onedrive.reported', label: 'OneDrive report', type: 'boolean', operators: FACT_IS, alwaysKnown: true },
