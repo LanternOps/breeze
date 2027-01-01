@@ -211,8 +211,8 @@ export default function EdrTenantMapping({
       detections: (row) => row.openDetectionCount ?? 0,
       synced: (row) => (row.lastDetectionSyncAt ? Date.parse(row.lastDetectionSyncAt) : null),
       org: (row) => (row.orgId ? (row.orgName ?? orgName(row.orgId)) : null),
-      // Mapped tenants by how they were mapped, then the ones without an organization.
-      status: (row) => (row.orgId ? (row.mappingSource ? t(/* i18n-dynamic */ `edrProviders.mappingSource.${row.mappingSource}`) : t("edrProviders.keepUnmapped")) : null),
+      // The word in the cell; tenants nobody decided on stand last.
+      status: (row) => (row.mappingSource ? t(/* i18n-dynamic */ `edrProviders.mappingSource.${row.mappingSource}`) : null),
     },
   });
 

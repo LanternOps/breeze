@@ -18,7 +18,7 @@ export type PrincipalKey = {
 };
 
 export const isPast = (iso: string | null) => iso !== null && new Date(iso).getTime() <= Date.now();
-/** A key or a principal whose time is over still has the status `active`. */
+/** The API stores no "expired": it refuses an active principal or key once its expiry is past. */
 export const shownStatus = <S extends string>({ status, expiresAt }: { status: S; expiresAt: string | null }) =>
   status === 'active' && isPast(expiresAt) ? 'expired' : status;
 export const dateTime = (iso: string) => formatDateTime(iso, { dateStyle: 'medium', timeStyle: 'short' });

@@ -63,8 +63,6 @@ const EMPTY_DRAFT: PrincipalDraft = {
 const RATE_LIMIT_MIN = 1;
 const RATE_LIMIT_MAX = 10000;
 
-/** The API stores no "expired": it refuses an active principal or key once its expiry is past. */
-
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 // <input type="datetime-local"> reads and writes wall-clock time in the
@@ -199,10 +197,10 @@ export default function PartnerServicePrincipalsPage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  // UX only: the API enforces ownership. These helpers just keep the page
-  // from offering actions that can only come back 403.
   const list = useSortedPages({ rows: principals, testId: 'service-principals', valueOf: {} });
 
+  // UX only: the API enforces ownership. These helpers just keep the page
+  // from offering actions that can only come back 403.
   const isOwner = (principal: Principal) => Boolean(currentUserId) && principal.owner?.id === currentUserId;
   const ownerName = (principal: Principal) => principal.owner?.name ?? t('partnerServicePrincipals.unknownOwner');
 

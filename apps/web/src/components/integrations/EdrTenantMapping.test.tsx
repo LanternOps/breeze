@@ -303,7 +303,7 @@ describe("EdrTenantMapping", () => {
   it("sorts by every column that has an order", async () => {
     route([
       tenant({ id: "b", vendorTenantName: "Bravo", endpointCount: 2, openDetectionCount: 9, orgId: "org-2", orgName: "Globex", mappingSource: "manual", lastDetectionSyncAt: "2026-09-15T11:50:00.000Z" }),
-      tenant({ id: "a", vendorTenantName: "Alpha", endpointCount: 10, openDetectionCount: 1, orgId: "org-1", orgName: "Acme", mappingSource: "manual", lastDetectionSyncAt: "2026-09-14T11:50:00.000Z" }),
+      tenant({ id: "a", vendorTenantName: "Alpha", endpointCount: 10, openDetectionCount: 1, orgId: "org-1", orgName: "Acme", mappingSource: "auto_external_code", lastDetectionSyncAt: "2026-09-14T11:50:00.000Z" }),
       tenant({ id: "c", vendorTenantName: "Charlie", endpointCount: 1, openDetectionCount: 5, lastDetectionSyncAt: null }),
     ]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
@@ -317,8 +317,11 @@ describe("EdrTenantMapping", () => {
     expect(shown()).toEqual(["a", "b", "c"]);
     fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-org"));
     expect(shown()).toEqual(["a", "b", "c"]);
+    // How a tenant was mapped, and the ones without an organization last.
     fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-status"));
-    expect(shown().at(-1)).toBe("c");
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("edr-tenants-conn-1-sort-status"));
+    expect(shown()).toEqual(["b", "a", "c"]);
   });
 
   it("has pages, and a question stays open for its own tenant over a change of page", async () => {

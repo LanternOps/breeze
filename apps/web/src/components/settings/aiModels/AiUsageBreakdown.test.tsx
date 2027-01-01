@@ -103,9 +103,9 @@ describe('AiUsageBreakdown', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it('a technician opens their user row, for who may open it; the system does not', async () => {
+  it('a technician opens their user row, for who may open it; the system and a user without a name do not', async () => {
     window.location.hash = '#usage-by-user';
-    answer('user', [row('u-1', { label: 'Pat' }), row('system')]);
+    answer('user', [row('u-1', { label: 'Pat' }), row('system'), row('u-gone')]);
     const { unmount } = render(<AiUsageBreakdown orgId={null} />);
     expect(await screen.findByRole('link', { name: 'Pat' })).toHaveAttribute('href', '/settings/users#u-1');
     expect(screen.getAllByRole('link')).toHaveLength(1);

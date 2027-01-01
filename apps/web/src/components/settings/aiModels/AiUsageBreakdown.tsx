@@ -148,7 +148,8 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
   const nameOf = (row: AiUsageRowDto) => {
     if (data?.groupBy !== spendGroup) return labelOf(row);
     if (spendGroup === 'org') return <EntityLink kind="org" id={opens.org ? row.key : ''} name={labelOf(row)} />;
-    if (spendGroup === 'user' && row.key !== 'system') return <UserLink id={row.key} name={labelOf(row)} />;
+    // A user that is gone or out of sight comes with the id for a name, and has no row to open.
+    if (spendGroup === 'user' && row.key !== 'system' && row.label !== row.key) return <UserLink id={row.key} name={labelOf(row)} />;
     return labelOf(row);
   };
 
