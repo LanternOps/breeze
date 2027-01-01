@@ -2,9 +2,8 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
-import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { runAction } from '../../lib/runAction';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
-import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 // Initializes the shared i18next singleton before the island renders translated text.
@@ -16,6 +15,7 @@ import {
   type RecordedPromotionBlockers,
   type TrustQueueClassifier,
 } from './TrustClassifierBanner';
+import { TrustActionDialog, type TrustAction } from './TrustActionDialog';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
 
 type EvidenceCard = {
@@ -102,10 +102,10 @@ function BlockersCell({ row }: { row: TrustQueueRow }) {
 }
 
 type LoadState = 'loading' | 'ready' | 'unauthorized' | 'error';
-type TrustAction = 'approve' | 'restrict' | 'suspend';
 
 /** What waits for a yes: the partner as it was when it was asked. */
 type Question =
+  | { kind: 'action'; row: TrustQueueRow; action: TrustAction }
   | { kind: 'override'; row: TrustQueueRow; reason: string }
   | { kind: 'restore'; row: TrustQueueRow; restorable: FraudFlagRestore };
 
@@ -190,7 +190,6 @@ export default function TrustQueue() {
   /** A further page that could not be read; the rows already loaded stay. */
   const [moreError, setMoreError] = useState<LoadError | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [actingOn, setActingOn] = useState<string | null>(null);
   const [classifier, setClassifier] = useState<TrustQueueClassifier | undefined>(undefined);
 
   const [question, setQuestion] = useState<Question | null>(null);
@@ -253,47 +252,28 @@ export default function TrustQueue() {
     if (readOn && nextCursor) void loadPage(nextCursor);
   }, [readOn, nextCursor, loadPage]);
 
-  const act = async (row: TrustQueueRow, action: TrustAction) => {
-    const askFor = `Reason for ${action === 'approve' ? 'approving' : action === 'restrict' ? 'restricting' : 'suspending'} ${row.name}:`;
-    const kept = action === 'approve' ? keptReasons.current.get(row.id) : undefined;
-    const reason = kept === undefined ? window.prompt(askFor) : window.prompt(askFor, kept);
-    if (reason === null) return;
+  const ask = (row: TrustQueueRow, action: TrustAction) => {
+    keepFocus();
+    clearError();
+    setQuestion({ kind: 'action', row, action });
+  };
 
-    // Client-side validation for reason length
-    const minLength = action === 'suspend' ? 10 : 8;
-    if (reason.trim().length < minLength) {
-      showToast({
-        message: `Reason must be at least ${minLength} characters`,
-        type: 'error',
-      });
-      return;
-    }
-
-    let confirmEmail: string | null = null;
-    if (action === 'suspend') {
-      confirmEmail = window.prompt('Confirm your platform-admin account email:');
-      if (confirmEmail === null) return;
-    }
-
+  /** The window of an action was answered: sends it, or asks about the override first. */
+  const answered = async ({ row, action }: Extract<Question, { kind: 'action' }>, reason: string, confirmEmail: string | null) => {
     if (action === 'approve' && row.trustState === 'restricted') {
-      keepFocus();
       clearError();
       keptReasons.current.set(row.id, reason);
       setQuestion({ kind: 'override', row, reason });
       return;
     }
-
-    setActingOn(row.id);
-    try {
-      await send(row, action, { reason, confirmEmail });
-    } catch (error) {
-      if (error instanceof ActionError && (error.status === 401 || error.status === 403)) {
-        setLoadState('unauthorized');
-      } else {
-        handleActionError(error, `Unable to ${action} partner`);
-      }
-    } finally {
-      setActingOn(null);
+    const result = await run(`Unable to ${action} partner`, (options) => send(row, action, { reason, confirmEmail }, {
+      // A 403 ends the page and the window with it, so a toast says why.
+      suppressErrorToast: (status, ...rest) => status !== 403 && (options.suppressErrorToast?.(status, ...rest) ?? false),
+    }));
+    if (result.ok) setQuestion(null);
+    else if (result.status === 401 || result.status === 403) {
+      setQuestion(null);
+      setLoadState('unauthorized');
     }
   };
 
@@ -321,6 +301,9 @@ export default function TrustQueue() {
         body: JSON.stringify(body),
       }),
       errorFallback: `Unable to ${action} partner`,
+      friendly: (code) => code === 'partial_suspend'
+        ? `${row.name} is suspended, but not every sign-in could be ended. Suspend it again to end the rest.`
+        : undefined,
       successMessage: action === 'approve'
         ? 'Partner approved'
         : action === 'restrict'
@@ -373,7 +356,7 @@ export default function TrustQueue() {
     setQuestion({ kind: 'restore', row, restorable: row.fraudFlagRestore });
   };
 
-  const confirmed = async (asked: Question) => {
+  const confirmed = async (asked: Exclude<Question, { kind: 'action' }>) => {
     const result = asked.kind === 'override'
       ? await run('Unable to approve partner', (options) => send(asked.row, 'approve', { reason: asked.reason, override: true }, options))
       : await run('Unable to restore partner', (options) => sendRestore(asked.row, asked.restorable, options));
@@ -438,7 +421,6 @@ export default function TrustQueue() {
             <tbody>
               {rows.map((row) => {
                 const isExpanded = expanded.has(row.id);
-                const isActing = actingOn === row.id;
                 return (
                   <Fragment key={row.id}>
                     <tr className="border-t" data-testid={`trust-queue-row-${row.id}`}>
@@ -481,11 +463,11 @@ export default function TrustQueue() {
                       <td className="px-3 py-3 align-top">
                         <div className="flex justify-end gap-2">
                           {row.fraudFlagRestore && (
-                            <button type="button" disabled={isActing} onClick={() => askRestore(row)} className="rounded-md border border-emerald-600 px-3 py-2 text-xs font-medium text-emerald-700 disabled:opacity-60">Restore</button>
+                            <button type="button" onClick={() => askRestore(row)} className="rounded-md border border-emerald-600 px-3 py-2 text-xs font-medium text-emerald-700">Restore</button>
                           )}
-                          <button type="button" disabled={isActing} onClick={() => void act(row, 'approve')} className="rounded-md bg-emerald-600 px-3 py-2 text-xs font-medium text-white disabled:opacity-60">Approve</button>
-                          <button type="button" disabled={isActing} onClick={() => void act(row, 'restrict')} className="rounded-md border px-3 py-2 text-xs font-medium disabled:opacity-60">Restrict</button>
-                          <button type="button" disabled={isActing} onClick={() => void act(row, 'suspend')} className="rounded-md bg-destructive px-3 py-2 text-xs font-medium text-destructive-foreground disabled:opacity-60">Suspend</button>
+                          <button type="button" onClick={() => ask(row, 'approve')} className="rounded-md bg-emerald-600 px-3 py-2 text-xs font-medium text-white">Approve</button>
+                          <button type="button" onClick={() => ask(row, 'restrict')} className="rounded-md border px-3 py-2 text-xs font-medium">Restrict</button>
+                          <button type="button" onClick={() => ask(row, 'suspend')} className="rounded-md bg-destructive px-3 py-2 text-xs font-medium text-destructive-foreground">Suspend</button>
                         </div>
                       </td>
                     </tr>
@@ -528,7 +510,20 @@ export default function TrustQueue() {
       )}
       </StateRegion>
 
-      {question && (
+      {question?.kind === 'action' && (
+        <TrustActionDialog
+          action={question.action}
+          partner={question.row}
+          asksAgain={question.action === 'approve' && question.row.trustState === 'restricted'}
+          initialReason={(question.action === 'approve' && keptReasons.current.get(question.row.id)) || ''}
+          busy={busy}
+          error={questionError}
+          onClose={() => setQuestion(null)}
+          onConfirm={(reason, confirmEmail) => void answered(question, reason, confirmEmail)}
+        />
+      )}
+
+      {question && question.kind !== 'action' && (
         <ConfirmDialog
           open
           startOnCancel

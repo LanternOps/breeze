@@ -33,7 +33,7 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
-import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, hold, killState, phone, serve, writesOf } from './adminPagesTestServer';
+import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, hold, killState, partner, phone, serve, writesOf } from './adminPagesTestServer';
 
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const button = (name: string) => screen.findByRole('button', { name });
@@ -47,6 +47,8 @@ interface AdminWindow {
   reads?: Record<string, unknown>;
   /** The control that opens it. */
   opener: () => Promise<HTMLElement>;
+  /** A window that comes before this one. */
+  before?: () => Promise<void>;
   name: string | RegExp;
   /** What the window says about the record and what happens. */
   says: RegExp[];
@@ -67,6 +69,14 @@ const fillDeletion = (box: HTMLElement) => {
   type(within(box).getByLabelText(/^Note/), 'Checked');
 };
 const reason = (box: HTMLElement) => type(within(box).getByLabelText(/^Reason/), 'Checked by hand');
+
+const onProbation = { '/admin/trust/queue': { partners: [{ ...partner, trustState: 'probation', fraudFlagRestore: null, deviceCount: 3 }], nextCursor: null } };
+/** Approve asks for the reason first; for a restricted partner the override is the second question. */
+const reasonForOverride = async () => {
+  const box = await dialog('Approve Example MSP?');
+  reason(box);
+  confirmIn(box, 'Continue');
+};
 
 const WINDOWS: AdminWindow[] = [
   {
@@ -127,8 +137,25 @@ const WINDOWS: AdminWindow[] = [
     name: 'Edit catalog entry', says: [/Package ID cannot be changed/], fill: () => type(screen.getByTestId('catalog-editor-vendor'), 'Changed'), confirm: 'Save changes',
   },
   {
-    title: 'approve with an override', page: () => <TrustQueue />, opener: () => button('Approve'),
+    title: 'approve with an override', page: () => <TrustQueue />, opener: () => button('Approve'), before: reasonForOverride,
     name: 'Approve Example MSP with an override?', says: [/Example MSP/, /restricted/], confirm: 'Approve with override',
+  },
+  {
+    title: 'approve a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => button('Approve'),
+    name: 'Approve Example MSP?', says: [/becomes trusted/, /At least 8 characters/], fill: reason, confirm: 'Approve',
+  },
+  {
+    title: 'restrict a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => button('Restrict'),
+    name: 'Restrict Example MSP?', says: [/stays in the queue as restricted/, /At least 8 characters/], fill: reason, confirm: 'Restrict',
+  },
+  {
+    title: 'suspend a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => button('Suspend'),
+    name: 'Suspend Example MSP?', says: [/uninstalled from all of its devices \(3\)/, /cannot be undone/, /At least 10 characters/],
+    fill: (box) => {
+      reason(box);
+      type(within(box).getByLabelText('Your own account email'), 'admin@example.com');
+    },
+    confirm: 'Suspend',
   },
   {
     title: 'restore a partner', page: () => <TrustQueue />, opener: () => button('Restore'),
@@ -142,6 +169,7 @@ async function open(w: AdminWindow, written?: () => Response | Promise<Response>
   const opener = await w.opener();
   act(() => opener.focus());
   fireEvent.click(opener);
+  await w.before?.();
   return { opener, box: await dialog(w.name) };
 }
 // Not 409 or 404: a deletion request is then read again (adminReads.test.tsx).
@@ -153,7 +181,7 @@ beforeEach(() => {
   window.location.hash = '';
   org.select('org 1');
   vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('A browser window asked'); });
-  vi.spyOn(window, 'prompt').mockReturnValue('Looked at by hand');
+  vi.spyOn(window, 'prompt').mockImplementation(() => { throw new Error('A browser window asked'); });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -299,11 +327,15 @@ describe('after a yes', () => {
 
 it('the override question shows the typed reason, and a no keeps it for the next time', async () => {
   const { box, opener } = await open(WINDOWS.find((w) => w.title === 'approve with an override')!);
-  expect(box).toHaveTextContent('Looked at by hand');
+  expect(box).toHaveTextContent('Checked by hand');
   confirmIn(box, 'Cancel');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(opener);
-  expect(window.prompt).toHaveBeenLastCalledWith('Reason for approving Example MSP:', 'Looked at by hand');
+  const again = await dialog('Approve Example MSP?');
+  expect(within(again).getByLabelText(/^Reason/)).toHaveValue('Checked by hand');
+  // Nothing was typed in this window yet: it closes without a question.
+  fireEvent.keyDown(again, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
 it('the question keeps the entry it was opened for when the list is read again', async () => {
@@ -331,7 +363,7 @@ it.each(WINDOWS.filter((w) => w.fill && !w.title.includes('revision')).map((w) =
   expect(document.activeElement?.matches('input, textarea, select, button')).toBe(true);
 });
 
-it.each(WINDOWS.filter((w) => ['approve with an override', 'restore a partner', 'delete a catalog entry'].includes(w.title)).map((w) => [w.title, w] as const))(
+it.each(WINDOWS.filter((w) => ['approve with an override', 'restrict a partner', 'suspend a partner', 'restore a partner', 'delete a catalog entry'].includes(w.title)).map((w) => [w.title, w] as const))(
   '%s: on a low screen the text scrolls and the buttons stay, and it opens on Cancel',
   async (_title, w) => {
     const { box } = await open(w);
