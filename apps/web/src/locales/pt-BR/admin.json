@@ -1637,6 +1637,7 @@
       "searchUsers": "Pesquisar usuários",
       "loadingUsers": "Carregando usuários...",
       "noUsersFound": "Nenhum usuário encontrado",
+      "keepText": "Manter o texto “{{text}}”",
       "allUsers": "Todos os usuários",
       "usersFailed": "Não foi possível carregar os usuários.",
       "usersDenied": "Você não tem acesso à lista de usuários.",

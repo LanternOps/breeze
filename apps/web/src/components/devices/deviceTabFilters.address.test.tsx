@@ -109,6 +109,80 @@ describe('Activities', () => {
     await waitFor(() => expect(screen.queryByTestId('device-activities-error')).toBeNull());
     expect(window.location.hash).toBe('#activities');
   });
+
+  it('asks once for another category from page 3, for its first page, and drops the late answer for the old one', async () => {
+    window.location.hash = '#activities&actCategory=script&actPage=3';
+    const row = (name: string) => ({
+      id: name, action: 'device.update', timestamp: new Date().toISOString(), message: '', category: 'device', result: 'success', actor: { type: 'user', name, email: null },
+      resource: { type: 'device', id: 'd1', name: 'h' }, initiatedBy: null, details: null, errorMessage: null, ipAddress: null,
+    });
+    const body = (name: string, page: number) => Response.json({ data: [row(name)], pagination: { page, limit: 50, total: 101 } });
+    let late: (r: Response) => void = () => {};
+    request.mockImplementation((url) => {
+      const query = new URLSearchParams(String(url).split('?')[1]);
+      return query.get('category') === 'script' && query.get('page') === '3'
+        ? new Promise<Response>((resolve) => { late = resolve; })
+        : Promise.resolve(body('New Ada', 1));
+    });
+    render(<DeviceEventLogViewer deviceId="d1" />);
+    await waitFor(() => expect(lastQuery().get('page')).toBe('3'));
+    const oldRead = request.mock.lastCall![1]?.signal;
+    request.mockClear();
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'patch' } });
+    await screen.findByText('New Ada');
+    expect(request.mock.calls.map(([url]) => String(url))).toEqual(['/devices/d1/events?page=1&limit=50&withTotal=true&category=patch']);
+    expect(oldRead?.aborted).toBe(true);
+    await act(async () => late(body('Old Bob', 3)));
+    expect(screen.queryByText('Old Bob')).toBeNull();
+    expect(screen.getByText('New Ada')).toBeInTheDocument();
+  });
+});
+
+describe('Activities that could not be read', () => {
+  const failure = () => Response.json({ error: 'server says no' }, { status: 500 });
+
+  it('says so in the card of the list, without a total or pages, and the filters stay', async () => {
+    window.location.hash = '#activities&actCategory=script&actSearch=backup&actPage=2';
+    request.mockImplementation(async () => failure());
+    render(<DeviceEventLogViewer deviceId="d1" />);
+    const error = await screen.findByTestId('device-activities-error');
+    expect(screen.getByTestId('device-activities-list')).toContainElement(error);
+    expect(screen.getByLabelText('Category')).toHaveValue('script');
+    expect(screen.getByPlaceholderText('Search activities...')).toHaveValue('backup');
+    expect(screen.queryByTestId('event-log-total')).toBeNull();
+    expect(screen.queryByTestId('event-log-pagination-status')).toBeNull();
+    expect(screen.queryByText('No activities match the current filters.')).toBeNull();
+  });
+
+  it('gives up on a server that never answers, and offers Retry', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    try {
+      // As the real function: with a signal of the caller's own, that one alone ends the request.
+      request.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+      }));
+      render(<DeviceEventLogViewer deviceId="d1" />);
+      await waitFor(() => expect(timeout).toHaveBeenCalledWith(30_000));
+      await act(async () => limit.abort(new DOMException('too late', 'TimeoutError')));
+      expect(await screen.findByTestId('device-activities-error-retry')).toBeInTheDocument();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('shows at once that Retry reads again, and keeps the focus in the list', async () => {
+    request.mockImplementation(async () => failure());
+    render(<DeviceEventLogViewer deviceId="d1" />);
+    const retry = await screen.findByTestId('device-activities-error-retry');
+    request.mockImplementation(() => new Promise(() => {}));
+    retry.focus();
+    fireEvent.click(retry);
+    // Without the usual wait before a loading state.
+    expect(screen.getByRole('status', { name: 'Loading activities...' })).toBeInTheDocument();
+    expect(screen.queryByTestId('device-activities-error')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('device-activities-list')).toContainElement(document.activeElement as HTMLElement));
+  });
 });
 
 describe('Change history', () => {

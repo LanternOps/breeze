@@ -149,7 +149,7 @@ describe('AuditFilters (#9672)', () => {
       await userEvent.keyboard('{Enter}');
       expect(screen.queryByRole('listbox')).toBeNull();
       expect(field()).toHaveFocus();
-      expect(field()).toHaveAccessibleName('User: Sam Lee · sam.lee@example.com');
+      expect(field()).toHaveAccessibleName('User: Sam Lee (sam.lee@example.com)');
       applyFilters();
       expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3', userEmail: 'sam.lee@example.com' }));
     });
@@ -159,6 +159,15 @@ describe('AuditFilters (#9672)', () => {
       await userEvent.click(screen.getByText(/sam\.lee@example\.com/));
       applyFilters();
       expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3', userEmail: 'sam.lee@example.com' }));
+    });
+
+    it('has the email on a line of its own in the list, which is never cut, so that one name for two people is no riddle', async () => {
+      await type('sam');
+      expect(screen.getAllByRole('option').slice(0, 2).map((option) => option.textContent!.split('\n'))).toEqual([
+        ['Sam Lee', '(sam@example.com)'], ['Sam Lee', '(sam.lee@example.com)'],
+      ]);
+      // The list itself cuts an entry after one line.
+      expect(screen.getByRole('group', { name: 'User' })).toHaveClass('[&_[role=option]>button]:whitespace-pre-line', '[&_[role=option]>button]:wrap-anywhere');
     });
 
     it('stays as it was when Escape closes the list', async () => {
@@ -200,9 +209,13 @@ describe('AuditFilters (#9672)', () => {
     it('that nobody has is said in the list, and Enter keeps what was typed instead of taking everyone', async () => {
       const { onApply } = await type('Nobody');
       expect(screen.getByTestId('audit-user-filter-note')).toHaveTextContent('No users found');
+      // It says what it does: a bare "Nobody" would look like a person who can be picked.
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Keep the text “Nobody”', 'All users']);
+      expect(field()).toHaveTextContent(/^Nobody$/);
       await userEvent.keyboard('{Enter}');
       expect(screen.queryByRole('listbox')).toBeNull();
-      expect(field()).toHaveTextContent('Nobody');
+      expect(field()).toHaveTextContent(/^Nobody$/);
+      expect(field()).toHaveAccessibleName('User: Nobody');
       applyFilters();
       expect(screen.getByRole('alert')).toHaveTextContent('Pick the user from the list. The filter is not applied.');
       expect(onApply).not.toHaveBeenCalled();
