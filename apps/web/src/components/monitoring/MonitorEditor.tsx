@@ -74,6 +74,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { Switch } from '../shared/Switch';
 import { asksBeforeDisable, DisableMonitorsQuestion, type AskedMonitor } from './monitorListActions';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { useSwitchFocus } from './useSwitchFocus';
 import { MONITORS_LIST, monitorsListAddress } from './monitorsListAddress';
 import { usePageItemName } from '../layout/usePageItemName';
@@ -1602,6 +1603,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
             <a
               href={listAddress}
+              onClick={(event) => claimSamePageHashClick(event)}
               data-testid="monitor-editor-cancel"
               className="flex h-11 items-center justify-center rounded-md border px-6 text-sm font-medium hover:bg-muted"
             >
