@@ -87,6 +87,13 @@ describe('#14375 — an offline Lock waits 15 minutes, then expires (real routes
     return row;
   };
 
+  /** The lock was queued `minutes` ago. The claim compares its deadline with the clock of the database, so the row moves, not `Date`. */
+  const minutesPass = (row: typeof deviceCommands.$inferSelect, minutes: number) =>
+    getTestDb().update(deviceCommands).set({
+      createdAt: new Date(row.createdAt.getTime() - minutes * MINUTE),
+      deliverBy: new Date(row.deliverBy!.getTime() - minutes * MINUTE),
+    }).where(eq(deviceCommands.id, row.id));
+
   /** The device comes back online and its agent claims its queue. */
   const reconnectAndClaim = async (deviceId: string) => {
     await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, deviceId));
@@ -160,8 +167,7 @@ describe('#14375 — an offline Lock waits 15 minutes, then expires (real routes
       expect(deliverBy).toBeGreaterThanOrEqual(before + 15 * MINUTE);
       expect(deliverBy).toBeLessThanOrEqual(Date.now() + 15 * MINUTE);
 
-      // Only Date moves; the database driver's own timers keep running.
-      vi.useFakeTimers({ toFake: ['Date'], now: row.createdAt.getTime() + 14 * MINUTE });
+      await minutesPass(row, 14);
       expect((await reconnectAndClaim(deviceId)).map((c) => c.id)).toContain(row.id);
       expect((await lockRow(deviceId)).status).toBe('sent');
     });
@@ -170,7 +176,7 @@ describe('#14375 — an offline Lock waits 15 minutes, then expires (real routes
       const deviceId = await seedOfflineDevice();
       const row = await queueLock(via, deviceId);
 
-      vi.useFakeTimers({ toFake: ['Date'], now: row.createdAt.getTime() + 16 * MINUTE });
+      await minutesPass(row, 16);
       expect((await reconnectAndClaim(deviceId)).map((c) => c.id)).not.toContain(row.id);
       expect((await lockRow(deviceId)).status).toBe('pending');
 

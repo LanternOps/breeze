@@ -463,8 +463,6 @@ for (const [type, reapStale] of [
         await claimMayCommit.promise;
       });
       claiming.catch(claimMade.reject);
-      const at = await claimMade.promise;
-      await deadlinePasses(id);
 
       const closed: string[] = [];
       const read = Promise.withResolvers<void>();
@@ -475,9 +473,12 @@ for (const [type, reapStale] of [
         read.resolve();
         await runMayGoOn.promise;
       };
-      const run = reap();
-      run.catch(read.reject);
+      let run: Promise<number> | undefined;
       try {
+        const at = await claimMade.promise;
+        await deadlinePasses(id);
+        run = reap();
+        run.then(() => read.reject(new Error('the run ended without closing the older command')), read.reject);
         await read.promise;
         claimMayCommit.resolve();
         await claiming;
