@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "“{{tab}}” gösterilemiyor: rolünüz başkalarının yapay zekâ oturumlarını okumanıza izin vermiyor. Gerekiyorsa bir yöneticiden erişim isteyin.",
     "aiRiskEngine": "Yapay Zeka Yönetişimi",
     "analytics": "Analitik",
     "approvals": "Onaylar",

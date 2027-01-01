@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // banner — a 403 is not a transient load failure, so the dashboard must say so.
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: { user: null }) => unknown) => select({ user: null }) }));
+const viewer = vi.hoisted(() => ({ user: { id: 'viewer', permissions: [{ resource: '*', action: '*' }] } }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: typeof viewer) => unknown) => select(viewer) }));
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: () => null }));
 vi.mock('./TierOverviewMatrix', () => ({ TierOverviewMatrix: () => <div data-testid="tier-matrix" /> }));
 vi.mock('./RateLimitStatus', () => ({ RateLimitStatus: () => <div data-testid="rate-limits" /> }));

@@ -13,7 +13,7 @@ import {
   AlertTriangle,
   Search,
 } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchAndApplyPreferences, fetchWithAuth } from "../../stores/auth";
 import { AccessDenied, ErrorState, LoadingState, OrgRequiredState, ReadRegion, StateRegion, readBody, useRead, type Read } from "../shared/states";
 import { TierOverviewMatrix } from "./TierOverviewMatrix";
 import { ToolExecutionAnalytics } from "./ToolExecutionAnalytics";
@@ -29,6 +29,7 @@ import { useHashState } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
 import { approvalEntryHref } from "./approvalEntryLink";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
+import { usePermissions } from "@/lib/permissions";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
   total: number;
@@ -156,6 +157,9 @@ const TABS: Array<{
   },
 ];
 const TAB_IDS: readonly Tab[] = TABS.map((tab) => tab.id);
+const FIRST_TAB: Tab = "guardrails";
+/** Every read of these tabs asks for `ai_sessions:read_all`, which technicians and viewers do not have. */
+const AUDIT_TABS: readonly Tab[] = ["analytics", "approvals", "denials"];
 const TIME_RANGES: {
   labelKey: string;
   value: TimeRange;
@@ -207,14 +211,29 @@ export default function AiRiskDashboard() {
   const { t } = useTranslation("security");
   // The selected tab lives in the URL hash (`#discovery`, ...); an empty or
   // unknown hash keeps the guardrails default. An open conversation stands beside it.
-  const [activeTab, setActiveTab] = useHashState<Tab>("guardrails", (hash) => (parseHashGrammar(hash, TAB_IDS).tab as Tab | null) ?? undefined);
+  const [addressTab, setAddressTab] = useHashState<Tab>(FIRST_TAB, (hash) => (parseHashGrammar(hash, TAB_IDS).tab as Tab | null) ?? undefined);
   const selectTab = (tab: Tab) => {
     window.location.hash = tab;
-    setActiveTab(tab);
+    setAddressTab(tab);
   };
+  // An address that names a tab the person cannot read shows the first one, and
+  // says why. The address stays, so that it opens once the role allows it. While
+  // the permissions are not known the named tab stays too: nothing jumps.
+  const { permissions, can } = usePermissions();
+  const mayAudit = can("ai_sessions", "read_all");
+  const refusedTab = permissions !== undefined && !mayAudit && AUDIT_TABS.includes(addressTab)
+    ? TABS.find((tab) => tab.id === addressTab)
+    : undefined;
+  const activeTab = refusedTab ? FIRST_TAB : addressTab;
+  // The stored permissions can be older than the role: ask once before the refusal stands.
+  const refused = refusedTab !== undefined;
+  useEffect(() => {
+    if (refused) void fetchAndApplyPreferences();
+  }, [refused]);
+  const visibleTabs = TABS.filter((tab) => mayAudit || !AUDIT_TABS.includes(tab.id) || tab.id === activeTab);
   // Choosing an organization keeps the tab, and leaves an open conversation behind.
-  const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
+  const addressTabRef = useRef(addressTab);
+  addressTabRef.current = addressTab;
   // The approval entry that the address names (`approvalEntryHref`), until it was opened once.
   const [linkedIntentId] = useHashState<string | null>(null, (hash) => {
     const { tab, params } = parseHashGrammar(hash, TAB_IDS);
@@ -225,7 +244,7 @@ export default function AiRiskDashboard() {
   const wantedIntent = useRef<string | null>(null);
   wantedIntent.current = linkedIntentId === openedIntentId ? null : linkedIntentId;
   useEffect(() => keepHashAcrossOrgSwitch(() =>
-    wantedIntent.current ? approvalEntryHref(wantedIntent.current).split("#")[1]! : activeTabRef.current), []);
+    wantedIntent.current ? approvalEntryHref(wantedIntent.current).split("#")[1]! : addressTabRef.current), []);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatusFilter>("all");
   const [rangeFor, setRangeFor] = useState<string | null>(null);
@@ -454,7 +473,7 @@ export default function AiRiskDashboard() {
           className="-mb-px flex gap-1 overflow-x-auto"
           aria-label={t("aiRiskAiRiskDashboard.tabs")}
         >
-          {TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
@@ -473,6 +492,17 @@ export default function AiRiskDashboard() {
             );
           })}
         </nav>
+      </div>
+
+      {/* In the page before its text, so that a screen reader reads the line. */}
+      <div role="status" className={refusedTab ? undefined : "sr-only"} data-testid="ai-risk-tab-refused-live">
+        {refusedTab && (
+          <p className="text-sm text-muted-foreground" data-testid="ai-risk-tab-refused">
+            {t("aiRiskAiRiskDashboard.tabRefused", {
+              tab: t(/* i18n-dynamic */ refusedTab.labelKey),
+            })}
+          </p>
+        )}
       </div>
 
       {/* The guardrails and rate-limit tabs are static reference data and stay

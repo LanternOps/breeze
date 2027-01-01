@@ -107,7 +107,7 @@
       "missingEntitlement": "Le bureau de la fenêtre de connexion est bloqué jusqu’à ce que le droit requis Apple soit approuvé",
       "missingPermission": "macOS les permissions requises pour un accès non surveillé au bureau manquent toujours",
       "noDisplaySession": "Aucune session graphique active — ouvrez d’abord une session de bureau à la console de l’appareil",
-      "remoteAccessPermission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur de l’ajouter à votre rôle.",
+      "remoteAccessPermission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur un rôle qui l’inclut. Un rôle intégré ne peut pas être modifié : l’administrateur peut le cloner, y ajouter Accès à distance et vous attribuer la copie.",
       "unsupportedOs": "macOS bloque la saisie clavier et souris à distance dans la fenêtre de connexion : le Bureau à distance ne peut donc pas contrôler ce Mac à cet endroit. Activez le relais VNC dans la politique de configuration de l’appareil pour se connecter à l’écran de connexion.",
       "virtualDisplay": "Aucun écran capturable n’est disponible pour ce Mac. Activez le relais VNC pour se connecter via le partage d’écran macOS.",
       "waylandUnsupported": "Le bureau à distance n’est pas encore pris en charge sur les sessions Wayland",
@@ -1181,7 +1181,7 @@
     "failed": {
       "title": "Connexion impossible",
       "deviceStatus": "Cet appareil ne peut pas démarrer de session pour le moment. Il est peut-être hors ligne, en cours de mise à jour ou en maintenance. Vérifiez son état sur la page de l’appareil.",
-      "permission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur de l’ajouter à votre rôle.",
+      "permission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur un rôle qui l’inclut. Un rôle intégré ne peut pas être modifié : l’administrateur peut le cloner, y ajouter Accès à distance et vous attribuer la copie.",
       "policy": "L’accès à distance à cet appareil n’est pas autorisé pour le moment. Réessayez dans un instant. Si cela persiste, demandez à un administrateur de vérifier la politique d’accès à distance.",
       "noAccess": "Cet appareil n’existe pas, ou vous n’y avez pas accès. Demandez l’accès à un administrateur.",
       "refused": "Breeze a refusé cette session pour des raisons de sécurité. Demandez à un administrateur de vérifier votre compte et vos accès.",

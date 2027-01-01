@@ -107,7 +107,7 @@
       "missingEntitlement": "Il desktop nella finestra di login è bloccato finché l'autorizzazione Apple richiesta non viene approvata",
       "missingPermission": "Mancano ancora le autorizzazioni macOS necessarie per l'accesso desktop non presidiato",
       "noDisplaySession": "Nessuna sessione grafica attiva: accedi prima a una sessione desktop dalla console del dispositivo",
-      "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore un ruolo che la includa. Un ruolo predefinito non si può modificare: l'amministratore può clonarlo, aggiungere Accesso remoto e assegnarti la copia.",
       "unsupportedOs": "macOS blocca l’input remoto di tastiera e mouse nella finestra di login, quindi Desktop remoto non può controllare questo Mac in quella schermata. Abilita il relay VNC nel criterio di configurazione del dispositivo per connetterti dalla schermata di login.",
       "virtualDisplay": "Non è disponibile alcuno schermo acquisibile per questo Mac. Abilita il relay VNC per connetterti tramite Condivisione schermo di macOS.",
       "waylandUnsupported": "Il desktop remoto non è ancora supportato nelle sessioni Wayland",
@@ -1181,7 +1181,7 @@
     "failed": {
       "title": "Connessione non riuscita",
       "deviceStatus": "Questo dispositivo non può avviare una sessione in questo momento. Potrebbe essere offline, in aggiornamento o in manutenzione. Controlla il suo stato nella pagina del dispositivo.",
-      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore un ruolo che la includa. Un ruolo predefinito non si può modificare: l'amministratore può clonarlo, aggiungere Accesso remoto e assegnarti la copia.",
       "policy": "L'accesso remoto a questo dispositivo non è consentito in questo momento. Riprova tra poco. Se la situazione non cambia, chiedi a un amministratore di controllare il criterio di accesso remoto.",
       "noAccess": "Questo dispositivo non esiste o non hai accesso. Chiedi l'accesso a un amministratore.",
       "refused": "Breeze ha rifiutato questa sessione per motivi di sicurezza. Chiedi a un amministratore di controllare il tuo account e i tuoi accessi.",

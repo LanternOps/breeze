@@ -1,0 +1,156 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Analytics, Approvals and Denials read other people's AI sessions
+// (`ai_sessions:read_all`), which technicians and viewers do not have.
+
+type Grant = { resource: string; action: string };
+const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+const readAccount = vi.hoisted(() => vi.fn(async () => undefined));
+const session = vi.hoisted(() => ({ state: { user: { id: 'viewer', permissions: undefined as Grant[] | undefined } } }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: fetchWithAuthMock,
+  fetchAndApplyPreferences: readAccount,
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((select: (s: typeof session.state) => unknown) => select(session.state), { getState: () => session.state, subscribe: () => () => {} }),
+}));
+vi.mock('./TierOverviewMatrix', () => ({ TierOverviewMatrix: () => <div data-testid="tier-matrix" /> }));
+vi.mock('./RateLimitStatus', () => ({ RateLimitStatus: () => <div data-testid="rate-limits" /> }));
+vi.mock('./ToolExecutionAnalytics', () => ({ ToolExecutionAnalytics: () => <div data-testid="analytics-panel" /> }));
+vi.mock('./ApprovalHistoryFeed', () => ({ ApprovalHistoryHeader: () => null, ApprovalHistoryFeed: () => <div data-testid="approvals-panel" /> }));
+vi.mock('./RejectionDenialLog', () => ({ RejectionDenialLog: () => <div data-testid="denials-panel" />, sessionOfEvent: () => null }));
+vi.mock('./ToolDiscoveryPanel', () => ({ ToolDiscoveryPanel: () => <div data-testid="discovery-panel" /> }));
+
+import AiRiskDashboard from './AiRiskDashboard';
+import { orgSwitchKeptHash } from '../../lib/orgSwitch';
+
+const TECHNICIAN: Grant[] = [{ resource: 'devices', action: 'read' }, { resource: 'ai_sessions', action: 'use' }];
+const AUDITOR: Grant[] = [...TECHNICIAN, { resource: 'ai_sessions', action: 'read_all' }];
+const AUDIT_TABS = [['analytics', 'Analytics'], ['approvals', 'Approvals'], ['denials', 'Denials']] as const;
+
+const as = (permissions: Grant[] | undefined) => { session.state = { user: { id: 'viewer', permissions } }; };
+const tab = (name: string) => screen.queryByRole('button', { name });
+const note = () => screen.queryByTestId('ai-risk-tab-refused');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.location.hash = '';
+  fetchWithAuthMock.mockResolvedValue({
+    ok: true, status: 200,
+    json: async () => ({ summary: { total: 0, byStatus: {}, byTool: [] }, timeSeries: [], executions: [], data: [] }),
+  });
+});
+
+describe('AiRiskDashboard - tabs of the AI session audit', () => {
+  it('are not drawn for a person who cannot read them; the others are', () => {
+    as(TECHNICIAN);
+    render(<AiRiskDashboard />);
+    for (const [, name] of AUDIT_TABS) expect(tab(name)).toBeNull();
+    for (const name of ['Guardrails', 'Rate Limits']) expect(tab(name)).toBeInTheDocument();
+    expect(note()).toBeNull();
+  });
+
+  it.each([['the permission itself', AUDITOR], ['everything', [{ resource: '*', action: '*' }]]])('are drawn for a person with %s', (_, grants) => {
+    as(grants);
+    render(<AiRiskDashboard />);
+    for (const [, name] of AUDIT_TABS) expect(tab(name)).toBeInTheDocument();
+  });
+
+  it.each(AUDIT_TABS)('an address that names #%s shows the first tab and says why, and reads nothing', async (id, name) => {
+    as(TECHNICIAN);
+    window.location.hash = `#${id}`;
+    render(<AiRiskDashboard />);
+    await act(async () => undefined);
+    expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
+    expect(note()!.closest('[role="status"]')).toBeInTheDocument();
+    expect(note()).toHaveTextContent(name);
+    expect(note()).toHaveTextContent(/your role/i);
+    expect(screen.queryByTestId(`${id}-panel`)).toBeNull();
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
+  });
+
+  it('a tab that the person chooses takes the line away', async () => {
+    as(TECHNICIAN);
+    window.location.hash = '#approvals&intent=intent-1';
+    render(<AiRiskDashboard />);
+    expect(note()).toBeInTheDocument();
+    fireEvent.click(tab('Guardrails')!);
+    expect(note()).toBeNull();
+    expect(window.location.hash).toBe('#guardrails');
+    expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
+  });
+
+  it('says it for an address that changes while the page is open', () => {
+    as(TECHNICIAN);
+    render(<AiRiskDashboard />);
+    act(() => {
+      window.location.hash = '#denials';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(note()).toHaveTextContent('Denials');
+    expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
+  });
+
+  it('while the permissions are not known, the named tab stays; the answer then decides', async () => {
+    as(undefined);
+    window.location.hash = '#analytics';
+    const { rerender } = render(<AiRiskDashboard />);
+    expect(tab('Analytics')).toBeInTheDocument();
+    expect(tab('Approvals')).toBeNull();
+    expect(note()).toBeNull();
+    expect(screen.queryByTestId('tier-matrix')).toBeNull();
+    expect(window.location.hash).toBe('#analytics');
+
+    as(AUDITOR);
+    rerender(<AiRiskDashboard />);
+    expect(await screen.findByTestId('analytics-panel')).toBeInTheDocument();
+    expect(tab('Approvals')).toBeInTheDocument();
+    expect(note()).toBeNull();
+
+    as(TECHNICIAN);
+    rerender(<AiRiskDashboard />);
+    expect(note()).toHaveTextContent('Analytics');
+    expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
+    expect(screen.queryByTestId('analytics-panel')).toBeNull();
+  });
+
+  it('announces the line: the live region is there before its text', () => {
+    as(TECHNICIAN);
+    render(<AiRiskDashboard />);
+    const region = screen.getByTestId('ai-risk-tab-refused-live');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    act(() => {
+      window.location.hash = '#denials';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(region).toContainElement(note());
+  });
+
+  it('asks once whether the stored permissions are out of date before the refusal stands', () => {
+    as(TECHNICIAN);
+    const { rerender } = render(<AiRiskDashboard />);
+    expect(readAccount).not.toHaveBeenCalled();
+    act(() => {
+      window.location.hash = '#approvals';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(readAccount).toHaveBeenCalledTimes(1);
+    // The same answer comes as a new list.
+    as([...TECHNICIAN]);
+    rerender(<AiRiskDashboard />);
+    expect(readAccount).toHaveBeenCalledTimes(1);
+
+    as(AUDITOR);
+    rerender(<AiRiskDashboard />);
+    expect(note()).toBeNull();
+    expect(tab('Approvals')).toBeInTheDocument();
+  });
+
+  it('a switch of the organization keeps the address, also of a refused tab', () => {
+    as(TECHNICIAN);
+    window.location.hash = '#denials';
+    render(<AiRiskDashboard />);
+    expect(orgSwitchKeptHash()).toBe('denials');
+  });
+});

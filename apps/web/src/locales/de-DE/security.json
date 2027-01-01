@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "„{{tab}}“ kann nicht angezeigt werden: Ihre Rolle erlaubt es nicht, KI-Sitzungen anderer Personen zu lesen. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
     "aiRiskEngine": "KI-Governance",
     "analytics": "Analytik",
     "approvals": "Zulassungen",

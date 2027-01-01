@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "No se puede mostrar “{{tab}}”: su rol no permite leer las sesiones de IA de otras personas. Pida acceso a un administrador si lo necesita.",
     "aiRiskEngine": "Gobernanza de IA",
     "analytics": "Analítica",
     "approvals": "Aprobaciones",

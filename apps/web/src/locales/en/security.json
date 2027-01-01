@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "“{{tab}}” can't be shown: your role doesn't let you read other people's AI sessions. Ask an administrator if you need it.",
     "aiRiskEngine": "AI governance",
     "analytics": "Analytics",
     "approvals": "Approvals",
