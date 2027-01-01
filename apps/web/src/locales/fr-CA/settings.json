@@ -1136,12 +1136,6 @@
     "colorError": "Saisissez une couleur hexadécimale comme #2563eb (3 ou 6 chiffres) ou videz le champ.",
     "primaryColor": "Couleur primaire",
     "secondaryColor": "Couleur secondaire",
-    "theme": "Thème",
-    "themes": {
-      "light": "Lumière",
-      "dark": "Sombre",
-      "system": "Système"
-    },
     "logo": "Logo",
     "logoPreview": "Aperçu du logo",
     "noLogo": "Pas de logo",
@@ -1183,19 +1177,6 @@
   },
   "partnerNotifications": {
     "notSet": "Non défini — les organisations se configurent individuellement",
-    "fromAddress": "Extrait de l’adresse",
-    "replyTo": "Discours de réponse",
-    "useCustomSmtp": "Utiliser un serveur SMTP personnalisé",
-    "smtpHost": "Hôte SMTP",
-    "smtpPort": "Port SMTP",
-    "smtpUsername": "Nom d’utilisateur SMTP",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Chiffrement",
-    "slackIntegration": "Slack Intégration",
-    "slackWebhook": "Slack Crochet URL",
-    "slackChannel": "Slack Chaîne",
-    "slackChannelPlaceholder": "#alerts",
     "pushoverDefaults": "Défauts de Pushover",
     "pushoverDescription": "Hérité par tout canal Pushover par organisation qui laisse le champ correspondant vide.",
     "pushoverTicketAssignmentFallback": "Envoyer les assignations de billets à la clé par défaut si la personne assignée n’a pas de clé Pushover",
@@ -1306,8 +1287,8 @@
         "description": "Transférer les journaux d’événements des appareils vers Elasticsearch"
       },
       "notifications": {
-        "label": "Notifications",
-        "description": "Adresse d’expédition, SMTP et valeurs par défaut de Slack et Pushover"
+        "label": "Pushover",
+        "description": "Clés, son et priorité par défaut"
       },
       "ticketing": {
         "label": "Billetterie",
@@ -10035,7 +10016,8 @@
   "notificationSettingsUnused": {
     "text": "Ces paramètres sont enregistrés, mais pas encore utilisés : Breeze n’envoie rien avec l’expéditeur, le serveur de messagerie, Slack, les webhooks et les types d’alerte définis ici. Les alertes partent par les canaux de notification.",
     "link": "Ouvrir la livraison des alertes",
-    "partnerText": "Les paramètres d’expéditeur, de serveur de messagerie et de Slack sont enregistrés ici, mais pas encore utilisés : Breeze n’envoie rien avec eux. Les paramètres Pushover sont utilisés. Les alertes partent par les canaux de notification."
+    "partnerText": "Les alertes partent par les canaux de notification.",
+    "senderText": "L’expéditeur des courriels se règle sous"
   },
   "discardChanges": {
     "title": "Abandonner les modifications non enregistrées?",

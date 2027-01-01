@@ -1136,12 +1136,6 @@
     "colorError": "Enter a hex colour such as #2563eb (3 or 6 digits), or clear the field.",
     "primaryColor": "Primary Color",
     "secondaryColor": "Secondary Color",
-    "theme": "Theme",
-    "themes": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
-    },
     "logo": "Logo",
     "logoPreview": "Logo preview",
     "noLogo": "No logo",
@@ -1183,19 +1177,6 @@
   },
   "partnerNotifications": {
     "notSet": "Not set — orgs configure individually",
-    "fromAddress": "From Address",
-    "replyTo": "Reply-To Address",
-    "useCustomSmtp": "Use Custom SMTP Server",
-    "smtpHost": "SMTP Host",
-    "smtpPort": "SMTP Port",
-    "smtpUsername": "SMTP Username",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Encryption",
-    "slackIntegration": "Slack Integration",
-    "slackWebhook": "Slack Webhook URL",
-    "slackChannel": "Slack Channel",
-    "slackChannelPlaceholder": "#alerts",
     "pushoverDefaults": "Pushover Defaults",
     "pushoverDescription": "Inherited by any per-org Pushover channel that leaves the matching field blank.",
     "pushoverTicketAssignmentFallback": "Send ticket assignments to the default key when the assignee has no Pushover key",
@@ -1306,8 +1287,8 @@
         "description": "Forward device event logs to Elasticsearch"
       },
       "notifications": {
-        "label": "Notifications",
-        "description": "Sender address, SMTP, Slack and Pushover defaults"
+        "label": "Pushover",
+        "description": "Default keys, sound and priority"
       },
       "ticketing": {
         "label": "Ticketing",
@@ -10035,7 +10016,8 @@
   "notificationSettingsUnused": {
     "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
     "link": "Open alert delivery",
-    "partnerText": "The sender, mail server and Slack settings here are saved but not used yet: Breeze sends nothing with them. The Pushover settings are used. Alerts go out through the notification channels."
+    "partnerText": "Alerts are sent through the notification channels.",
+    "senderText": "The sender of emails is set under"
   },
   "discardChanges": {
     "title": "Discard unsaved changes?",

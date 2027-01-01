@@ -164,7 +164,12 @@ describe('the first result for a word', () => {
     expect(pages.map((hit) => hit.href)).toContain('/backup#sla');
     expect(settings.map((hit) => hit.href)).not.toContain('/settings/partner#notifications');
     expect(pages.map((hit) => hit.href)).not.toContain('/alerts/delivery');
-    expect(all('slack')).toEqual(expect.arrayContaining(['/settings/partner#notifications', '/alerts/delivery']));
+    expect(all('slack')).toContain('/alerts/delivery');
+  });
+
+  it.each(['slack', 'sms', 'teams', 'email notifications'])('for "%s" is alert delivery, not the Pushover defaults', (word) => {
+    expect(all(word)).toContain('/alerts/delivery');
+    expect(all(word)).not.toContain('/settings/partner#notifications');
   });
 
   it('says which page a tab is in', () => {

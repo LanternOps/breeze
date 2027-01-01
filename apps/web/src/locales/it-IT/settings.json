@@ -1136,12 +1136,6 @@
     "colorError": "Inserisci un colore esadecimale come #2563eb (3 o 6 cifre) oppure svuota il campo.",
     "primaryColor": "Colore primario",
     "secondaryColor": "Colore secondario",
-    "theme": "Tema",
-    "themes": {
-      "light": "Chiaro",
-      "dark": "Scuro",
-      "system": "Sistema"
-    },
     "logo": "Logo",
     "logoPreview": "Anteprima logo",
     "noLogo": "Nessun logo",
@@ -1183,19 +1177,6 @@
   },
   "partnerNotifications": {
     "notSet": "Non impostato - le organizzazioni configurano singolarmente",
-    "fromAddress": "Indirizzo mittente",
-    "replyTo": "Indirizzo Reply-To",
-    "useCustomSmtp": "Usa server SMTP personalizzato",
-    "smtpHost": "Host SMTP",
-    "smtpPort": "Porta SMTP",
-    "smtpUsername": "Nome utente SMTP",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Crittografia",
-    "slackIntegration": "Integrazione Slack",
-    "slackWebhook": "URL webhook Slack",
-    "slackChannel": "Canale Slack",
-    "slackChannelPlaceholder": "#alerts",
     "pushoverDefaults": "Valori predefiniti Pushover",
     "pushoverDescription": "Ereditati da qualsiasi canale Pushover per organizzazione che lascia vuoto il campo corrispondente.",
     "pushoverTicketAssignmentFallback": "Invia le assegnazioni dei ticket alla chiave predefinita se l’assegnatario non ha una chiave Pushover",
@@ -1306,8 +1287,8 @@
         "description": "Inoltra i log eventi dei dispositivi a Elasticsearch"
       },
       "notifications": {
-        "label": "Notifiche",
-        "description": "Indirizzo mittente, SMTP e valori predefiniti di Slack e Pushover"
+        "label": "Pushover",
+        "description": "Chiavi, suono e priorità predefiniti"
       },
       "ticketing": {
         "label": "Ticketing",
@@ -10035,7 +10016,8 @@
   "notificationSettingsUnused": {
     "text": "Queste impostazioni vengono salvate ma non ancora usate: Breeze non invia nulla con il mittente, il server di posta, Slack, i webhook e i tipi di avviso indicati qui. Gli avvisi partono dai canali di notifica.",
     "link": "Apri la consegna degli avvisi",
-    "partnerText": "Le impostazioni di mittente, server di posta e Slack vengono salvate qui ma non ancora usate: Breeze non invia nulla con esse. Le impostazioni di Pushover sono usate. Gli avvisi partono dai canali di notifica."
+    "partnerText": "Gli avvisi partono dai canali di notifica.",
+    "senderText": "Il mittente delle email si imposta in"
   },
   "discardChanges": {
     "title": "Scartare le modifiche non salvate?",

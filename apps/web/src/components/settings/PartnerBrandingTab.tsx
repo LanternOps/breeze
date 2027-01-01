@@ -20,6 +20,8 @@ type Props = {
 
 export default function PartnerBrandingTab({ data, onChange }: Props) {
   const { t } = useTranslation('settings');
+  // `data` may hold a stored `theme`. Nothing uses it and no field shows it, but
+  // the API replaces the whole block on save, so it is carried along unchanged.
   const set = (patch: Partial<InheritableBrandingSettings>) =>
     onChange({ ...data, ...patch });
 
@@ -170,21 +172,6 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               {t('partnerBranding.colorError')}
             </p>
           )}
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="partner-branding-theme" className="text-sm font-medium">{t('partnerBranding.theme')}</label>
-          <select
-            id="partner-branding-theme"
-            value={data.theme ?? ''}
-            onChange={e => set({ theme: (e.target.value || undefined) as InheritableBrandingSettings['theme'] })}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-          >
-            <option value="">{t('partnerBranding.notSet')}</option>
-            <option value="light">{t('partnerBranding.themes.light')}</option>
-            <option value="dark">{t('partnerBranding.themes.dark')}</option>
-            <option value="system">{t('partnerBranding.themes.system')}</option>
-          </select>
         </div>
 
         <div className="space-y-2 col-span-full">

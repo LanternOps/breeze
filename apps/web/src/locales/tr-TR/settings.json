@@ -1136,12 +1136,6 @@
     "colorError": "#2563eb gibi bir onaltılık renk girin (3 veya 6 hane) ya da alanı boşaltın.",
     "primaryColor": "Ana Renk",
     "secondaryColor": "İkincil Renk",
-    "theme": "Tema",
-    "themes": {
-      "light": "Işık",
-      "dark": "Karanlık",
-      "system": "Sistem"
-    },
     "logo": "Logosu",
     "logoPreview": "Logo önizlemesi",
     "noLogo": "Logo yok",
@@ -1183,19 +1177,6 @@
   },
   "partnerNotifications": {
     "notSet": "Ayarlanmadı — kuruluşlar ayrı ayrı yapılandırılır",
-    "fromAddress": "Adresten",
-    "replyTo": "Yanıt Adresi",
-    "useCustomSmtp": "Özel SMTP Sunucusunu Kullan",
-    "smtpHost": "SMTP Ana Bilgisayarı",
-    "smtpPort": "SMTP Bağlantı Noktası",
-    "smtpUsername": "SMTP Kullanıcı Adı",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Şifreleme",
-    "slackIntegration": "Slack Entegrasyon",
-    "slackWebhook": "Slack Web Kancası URL'si",
-    "slackChannel": "Slack Kanal",
-    "slackChannelPlaceholder": "#uyarılar",
     "pushoverDefaults": "Pushover Varsayılanlar",
     "pushoverDescription": "Eşleşme alanını boş bırakan herhangi bir kuruluş başına Pushover kanalı tarafından devralındı.",
     "pushoverTicketAssignmentFallback": "Atanan kişinin Pushover anahtarı yoksa bilet atamalarını varsayılan anahtara gönder",
@@ -1306,8 +1287,8 @@
         "description": "Cihaz olay günlüklerini Elasticsearch’e ilet"
       },
       "notifications": {
-        "label": "Bildirimler",
-        "description": "Gönderen adresi, SMTP, Slack ve Pushover varsayılanları"
+        "label": "Pushover",
+        "description": "Varsayılan anahtarlar, ses ve öncelik"
       },
       "ticketing": {
         "label": "Biletleme",
@@ -10035,7 +10016,8 @@
   "notificationSettingsUnused": {
     "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
     "link": "Uyarı teslimatını aç",
-    "partnerText": "Buradaki gönderen, posta sunucusu ve Slack ayarları kaydedilir ancak henüz kullanılmaz: Breeze bunlarla hiçbir şey göndermez. Pushover ayarları kullanılır. Uyarılar bildirim kanalları üzerinden gönderilir."
+    "partnerText": "Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "senderText": "E-postaların göndereni şurada ayarlanır:"
   },
   "discardChanges": {
     "title": "Kaydedilmemiş değişiklikler atılsın mı?",

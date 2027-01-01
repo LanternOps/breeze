@@ -1136,12 +1136,6 @@
     "colorError": "Geben Sie eine Hex-Farbe wie #2563eb ein (3 oder 6 Ziffern) oder leeren Sie das Feld.",
     "primaryColor": "Primärfarbe",
     "secondaryColor": "Sekundärfarbe",
-    "theme": "Thema",
-    "themes": {
-      "light": "Licht",
-      "dark": "Dunkel",
-      "system": "System"
-    },
     "logo": "Logo",
     "logoPreview": "Logo-Vorschau",
     "noLogo": "Kein Logo",
@@ -1183,19 +1177,6 @@
   },
   "partnerNotifications": {
     "notSet": "Nicht festgelegt – Organisationen werden individuell konfiguriert",
-    "fromAddress": "Absenderadresse",
-    "replyTo": "Antwortadresse",
-    "useCustomSmtp": "Verwenden Sie den benutzerdefinierten SMTP-Server",
-    "smtpHost": "SMTP-Host",
-    "smtpPort": "SMTP-Port",
-    "smtpUsername": "SMTP Benutzername",
-    "smtpHostPlaceholder": "smtp.example.com",
-    "smtpPortPlaceholder": "587",
-    "encryption": "Verschlüsselung",
-    "slackIntegration": "Slack-Integration",
-    "slackWebhook": "Slack Webhook URL",
-    "slackChannel": "Slack-Kanal",
-    "slackChannelPlaceholder": "#Warnungen",
     "pushoverDefaults": "Pushover-Standardwerte",
     "pushoverDescription": "Wird von jedem Pushover-Kanal pro Organisation übernommen, der das entsprechende Feld leer lässt.",
     "pushoverTicketAssignmentFallback": "Ticketzuweisungen an den Standardschlüssel senden, wenn die zugewiesene Person keinen Pushover-Schlüssel hat",
@@ -1306,8 +1287,8 @@
         "description": "Geräte-Ereignisprotokolle an Elasticsearch weiterleiten"
       },
       "notifications": {
-        "label": "Benachrichtigungen",
-        "description": "Absenderadresse, SMTP, Slack- und Pushover-Standardwerte"
+        "label": "Pushover",
+        "description": "Standardschlüssel, Ton und Priorität"
       },
       "ticketing": {
         "label": "Ticketverkauf",
@@ -10035,7 +10016,8 @@
   "notificationSettingsUnused": {
     "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen werden über die Benachrichtigungskanäle versendet.",
     "link": "Warnungszustellung öffnen",
-    "partnerText": "Die Einstellungen für Absender, Mailserver und Slack werden hier gespeichert, aber noch nicht verwendet: Breeze versendet nichts damit. Die Pushover-Einstellungen werden verwendet. Warnungen werden über die Benachrichtigungskanäle versendet."
+    "partnerText": "Warnungen werden über die Benachrichtigungskanäle versendet.",
+    "senderText": "Den Absender von E-Mails legen Sie hier fest:"
   },
   "discardChanges": {
     "title": "Nicht gespeicherte Änderungen verwerfen?",

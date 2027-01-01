@@ -53,9 +53,8 @@ describe('partner settings tab registry', () => {
   it('blurbs match fields (§4.4)', () => {
     const page = (en as unknown as { partnerSettingsPage: { groups: Record<string, string>; tabs: Record<string, { label: string; description: string }> } }).partnerSettingsPage;
     expect(page.tabs.eventLogs.description).not.toMatch(/retention/i);
-    expect(page.tabs.notifications.description).not.toMatch(/webhook/i);
     expect(page.tabs.eventLogs.description).toBe('Forward device event logs to Elasticsearch');
-    expect(page.tabs.notifications.description).toBe('Sender address, SMTP, Slack and Pushover defaults');
+    expect(page.tabs.notifications).toEqual({ label: 'Pushover', description: 'Default keys, sound and priority' });
     for (const g of TAB_GROUPS) {
       const key = g.label.replace('partnerSettingsPage.groups.', '');
       expect(page.groups[key], `group ${g.id}`).toBeTruthy();

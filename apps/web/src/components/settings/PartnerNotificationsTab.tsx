@@ -6,139 +6,31 @@ import SavedSecretInput from './SavedSecretInput';
 import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
-import OrgChoiceSelect from './partnerSettings/OrgChoiceSelect';
 
 type Props = {
   data: InheritableNotificationSettings;
   onChange: (data: InheritableNotificationSettings) => void;
+  /** Opens the sender tab; left out when the person cannot see that tab. */
+  onOpenSenderAddresses?: () => void;
 };
 
-export default function PartnerNotificationsTab({ data, onChange }: Props) {
+/**
+ * The Pushover defaults. `data` also holds the sender, mail server, Slack and
+ * webhook values a partner stored earlier. Nothing uses them and no field shows
+ * them, but the API replaces the whole block on save, so every change must
+ * carry them along unchanged.
+ */
+export default function PartnerNotificationsTab({ data, onChange, onOpenSenderAddresses }: Props) {
   const { t } = useTranslation('settings');
   const set = (patch: Partial<InheritableNotificationSettings>) =>
     onChange({ ...data, ...patch });
 
   return (
     <div className="space-y-6">
-      <NotificationSettingsUnusedNote testId="partner-notifications-unused" level="partner" />
-      <div className="grid gap-6 sm:grid-cols-2">
-        <div className="space-y-2">
-          <label htmlFor="partner-notifications-from-address" className="text-sm font-medium">{t('partnerNotifications.fromAddress')}</label>
-          <input
-            id="partner-notifications-from-address"
-            type="email"
-            value={data.fromAddress ?? ''}
-            onChange={e => set({ fromAddress: e.target.value || undefined })}
-            placeholder={t('partnerNotifications.notSet')}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-          />
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="partner-notifications-reply-to" className="text-sm font-medium">{t('partnerNotifications.replyTo')}</label>
-          <input
-            id="partner-notifications-reply-to"
-            type="email"
-            value={data.replyTo ?? ''}
-            onChange={e => set({ replyTo: e.target.value || undefined })}
-            placeholder={t('partnerNotifications.notSet')}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-          />
-        </div>
-      </div>
-
-      {/* Custom SMTP */}
-      <div className="space-y-4 border-t pt-6">
-        <div className="space-y-2">
-          <label htmlFor="partner-notifications-use-custom-smtp" className="block text-sm font-medium">{t('partnerNotifications.useCustomSmtp')}</label>
-          <OrgChoiceSelect
-            id="partner-notifications-use-custom-smtp"
-            value={data.useCustomSmtp}
-            onChange={useCustomSmtp => set({ useCustomSmtp })}
-            className="sm:max-w-xs"
-          />
-        </div>
-
-        {data.useCustomSmtp && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label htmlFor="partner-notifications-smtp-host" className="text-sm font-medium">{t('partnerNotifications.smtpHost')}</label>
-              <input
-                id="partner-notifications-smtp-host"
-                type="text"
-                value={data.smtpHost ?? ''}
-                onChange={e => set({ smtpHost: e.target.value || undefined })}
-                placeholder={t('partnerNotifications.smtpHostPlaceholder')}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="partner-notifications-smtp-port" className="text-sm font-medium">{t('partnerNotifications.smtpPort')}</label>
-              <input
-                id="partner-notifications-smtp-port"
-                type="number"
-                value={data.smtpPort ?? ''}
-                onChange={e => set({ smtpPort: e.target.value ? Number(e.target.value) : undefined })}
-                placeholder={t('partnerNotifications.smtpPortPlaceholder')}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="partner-notifications-smtp-username" className="text-sm font-medium">{t('partnerNotifications.smtpUsername')}</label>
-              <input
-                id="partner-notifications-smtp-username"
-                type="text"
-                value={data.smtpUsername ?? ''}
-                onChange={e => set({ smtpUsername: e.target.value || undefined })}
-                placeholder={t('partnerNotifications.notSet')}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="partner-notifications-smtp-encryption" className="text-sm font-medium">{t('partnerNotifications.encryption')}</label>
-              <select
-                id="partner-notifications-smtp-encryption"
-                value={data.smtpEncryption ?? ''}
-                onChange={e => set({ smtpEncryption: (e.target.value || undefined) as InheritableNotificationSettings['smtpEncryption'] })}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              >
-                <option value="">{t('partnerNotifications.notSet')}</option>
-                <option value="tls">TLS</option>
-                <option value="ssl">SSL</option>
-                <option value="none">{t('common:labels.none')}</option>
-              </select>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Slack */}
-      <div className="space-y-4 border-t pt-6">
-        <h3 className="text-sm font-semibold">{t('partnerNotifications.slackIntegration')}</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <SavedSecretInput
-            value={data.slackWebhookUrl}
-            onChange={slackWebhookUrl => set({ slackWebhookUrl })}
-            label={t('partnerNotifications.slackWebhook')}
-            testId="partner-notifications-slack-webhook"
-            notSetPlaceholder={t('partnerNotifications.notSet')}
-          />
-          <div className="space-y-2">
-            <label htmlFor="partner-notifications-slack-channel" className="text-sm font-medium">{t('partnerNotifications.slackChannel')}</label>
-            <input
-              id="partner-notifications-slack-channel"
-              type="text"
-              value={data.slackChannel ?? ''}
-              onChange={e => set({ slackChannel: e.target.value || undefined })}
-              placeholder={t('partnerNotifications.slackChannelPlaceholder')}
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-            />
-          </div>
-        </div>
-      </div>
+      <NotificationSettingsUnusedNote testId="partner-notifications-elsewhere" level="partner" onOpenSenderAddresses={onOpenSenderAddresses} />
 
       {/* Pushover defaults */}
-      <div className="space-y-4 border-t pt-6">
+      <div className="space-y-4">
         <div>
           <h3 className="text-sm font-semibold">{t('partnerNotifications.pushoverDefaults')}</h3>
           <p className="max-w-prose text-xs text-muted-foreground">
