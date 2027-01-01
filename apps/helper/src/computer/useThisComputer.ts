@@ -43,7 +43,11 @@ export interface ThisComputerState {
   serial: string | null;
   model: string | null;
   lastCheckIn: string | null;
-  /** `unknown` from the start of each read until the server answers, and when its answer was an error. */
+  /**
+   * `unknown` until the server answers, and when its answer was an error or
+   * nothing could be asked. "Offline" is taken back as each read starts;
+   * "online" only when the answer takes longer than `UNKNOWN_AFTER_MS`.
+   */
   connection: Connection;
   loading: boolean;
   /** Neither the computer nor the server gave anything. */
@@ -125,7 +129,8 @@ function readLocal(): Promise<ThisComputer | null> {
     .then(localFromWire)
     .catch((err) => {
       console.warn('[assist] could not read this computer', err);
-      return null;
+      // What was read before still holds, except the addresses: a wrong one is worse than none.
+      return localCached && { ...localCached, ipAddresses: [] };
     })
     .then((facts) => {
       if (localNewest && localNewest !== read) return localNewest;
@@ -145,9 +150,17 @@ export function resetThisComputerForTests(): void {
 const SHOWN_AGAIN_MS = 2_000;
 /** A network change is reported before the new address is always there: read once more after this. */
 const NETWORK_SETTLE_MS = 5_000;
+/** A quick answer does not make "Connected" blink each time the window is shown. */
+const UNKNOWN_AFTER_MS = 1_000;
+/** One look at the addresses for a burst of `connection` changes. */
+const HINT_MS = 1_000;
 
-/** Calls `shown` when the window or page is shown, `changed` when the network changes. Returns the stop function. */
-function watch(shown: () => void, changed: () => void): () => void {
+/**
+ * Calls `shown` when the window or page is shown, `changed` when the network
+ * goes or comes back, and `hint` when it may have changed: `connection` also
+ * reports mere speed changes. Returns the stop function.
+ */
+function watch(shown: () => void, changed: () => void, hint: () => void): () => void {
   const onVisible = () => {
     if (document.visibilityState !== 'hidden') shown();
   };
@@ -156,19 +169,21 @@ function watch(shown: () => void, changed: () => void): () => void {
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('online', changed);
   window.addEventListener('offline', changed);
-  network?.addEventListener?.('change', changed);
+  network?.addEventListener?.('change', hint);
   const stopShown = onWindowShown(shown);
   return () => {
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('online', changed);
     window.removeEventListener('offline', changed);
-    network?.removeEventListener?.('change', changed);
+    network?.removeEventListener?.('change', hint);
     stopShown();
   };
 }
 
 export function useThisComputer(): ThisComputerState {
   const agentConfig = useChatStore((s) => s.agentConfig);
+  // Until the agent has handed over its token nothing can be asked; when it has, the effect reads.
+  const waitingForToken = useChatStore((s) => s.connectionState === 'waiting-for-token');
   const [local, setLocal] = useState<ThisComputer | null>(localCached);
   const [localDone, setLocalDone] = useState(!!localCached || !inTauri());
   const [server, setServer] = useState<ServerFacts | null>(null);
@@ -182,10 +197,17 @@ export function useThisComputer(): ThisComputerState {
     let newest = 0;
     let lastRead = 0;
     let settle: ReturnType<typeof setTimeout> | undefined;
+    let unknown: ReturnType<typeof setTimeout> | undefined;
+    let hinted: ReturnType<typeof setTimeout> | undefined;
 
     const readServer = async (wanted: () => boolean) => {
-      setConnection('unknown');
-      if (!agentConfig) return;
+      clearTimeout(unknown);
+      if (!agentConfig || waitingForToken) {
+        setConnection('unknown');
+        return;
+      }
+      setConnection((now) => (now === 'online' ? now : 'unknown'));
+      unknown = setTimeout(() => setConnection('unknown'), UNKNOWN_AFTER_MS);
       const url = `${agentConfig.api_url.replace(/\/$/, '')}/api/v1/helper/device-info`;
       let answered = false;
       try {
@@ -201,6 +223,7 @@ export function useThisComputer(): ThisComputerState {
           lastCheckIn: text(data.lastSeenAt, 64),
         };
         if (!wanted()) return;
+        clearTimeout(unknown);
         setServer(facts);
         setConnection('online');
         setLastKnown((prev) => {
@@ -215,8 +238,11 @@ export function useThisComputer(): ThisComputerState {
       } catch (err) {
         if (!wanted()) return;
         console.warn('[assist] could not load device info', err);
-        // An error answer came over a working network: that is not "Offline".
-        setConnection(answered ? 'unknown' : 'offline');
+        clearTimeout(unknown);
+        // An error answer came over a working network, and without a token
+        // nothing was sent: neither is "Offline".
+        const sent = !['error', 'connecting', 'waiting-for-token'].includes(useChatStore.getState().connectionState);
+        setConnection(answered || !sent ? 'unknown' : 'offline');
       } finally {
         if (wanted()) setServerDone(true);
       }
@@ -249,13 +275,26 @@ export function useThisComputer(): ThisComputerState {
           clearTimeout(settle);
           settle = setTimeout(read, NETWORK_SETTLE_MS);
         }),
+      () => {
+        if (!inTauri()) return;
+        clearTimeout(hinted);
+        hinted = setTimeout(async () => {
+          if (!(await windowShowing())) return;
+          const before = localCached?.ipAddresses.join();
+          const facts = await readLocal();
+          // Only other addresses mean another network: then the server is asked too.
+          if (live && facts?.ipAddresses.join() !== before) read();
+        }, HINT_MS);
+      },
     );
     return () => {
       live = false;
       clearTimeout(settle);
+      clearTimeout(unknown);
+      clearTimeout(hinted);
       stop();
     };
-  }, [agentConfig]);
+  }, [agentConfig, waitingForToken]);
 
   const localSystem = local ? `${local.osName} ${local.osVersion}`.trim() : '';
   return {

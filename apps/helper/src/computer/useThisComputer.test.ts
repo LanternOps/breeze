@@ -3,8 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+const chat = vi.hoisted(() => ({ state: 'connected' }));
 vi.mock('../stores/chatStore', () => {
-  const state = { agentConfig: { api_url: 'https://example.test', agent_id: 'agent-1', helper_version: '0.130.0' } };
+  const state = {
+    agentConfig: { api_url: 'https://example.test', agent_id: 'agent-1', helper_version: '0.130.0' },
+  };
+  Object.defineProperty(state, 'connectionState', { get: () => chat.state });
   const useChatStore = Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state) : state), {
     getState: () => state,
     setState: () => {},
@@ -132,6 +136,7 @@ describe('This computer is read again', () => {
   const ip = (r: { current: { local: ThisComputer | null } }) => r.current.local?.ipAddresses[0];
 
   beforeEach(() => {
+    chat.state = 'connected';
     vi.useFakeTimers();
     win.showing = true;
     win.shown.clear();
@@ -235,5 +240,68 @@ describe('This computer is read again', () => {
     await act(async () => win.shown.forEach((cb) => cb()));
     await advance(0);
     expect(result.current.connection).toBe('unknown');
+  });
+
+  it('"Connected" stays through a quick answer, and is taken back when the answer takes long', async () => {
+    mockDevice(LOCAL, SERVER);
+    const { result } = renderHook(() => useThisComputer());
+    await advance(3_000);
+    expect(result.current.connection).toBe('online');
+    vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+    await act(async () => win.shown.forEach((cb) => cb()));
+    expect(result.current.connection).toBe('online');
+    await advance(1_000);
+    expect(result.current.connection).toBe('unknown');
+  });
+
+  it('asks nothing while the agent token is awaited, asks when it is there, and is not "Offline" without one', async () => {
+    chat.state = 'waiting-for-token';
+    mockDevice(LOCAL, SERVER);
+    const { result, rerender } = renderHook(() => useThisComputer());
+    await advance(0);
+    expect(result.current.connection).toBe('unknown');
+    expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === 'helper_fetch')).toHaveLength(0);
+    chat.state = 'connected';
+    rerender();
+    await advance(0);
+    expect(result.current.connection).toBe('online');
+    chat.state = 'error';
+    mockDevice(LOCAL, 'offline');
+    await advance(3_000);
+    await act(async () => win.shown.forEach((cb) => cb()));
+    await advance(0);
+    expect(result.current.connection).toBe('unknown');
+  });
+
+  it('a read that fails keeps the name but not the address', async () => {
+    mockDevice(LOCAL, SERVER);
+    const { result } = renderHook(() => useThisComputer());
+    await advance(3_000);
+    vi.mocked(invoke).mockRejectedValue(new Error('broken'));
+    await act(async () => win.shown.forEach((cb) => cb()));
+    await advance(0);
+    expect(result.current.name).toBe('DANA-LT-042');
+    expect(result.current.local?.ipAddresses).toEqual([]);
+  });
+
+  it('a speed change asks the server nothing; another address does', async () => {
+    const network = new EventTarget();
+    Object.defineProperty(navigator, 'connection', { value: network, configurable: true });
+    mockDevice(at('10.0.4.23'), SERVER);
+    const { result, unmount } = renderHook(() => useThisComputer());
+    await advance(0);
+    const asked = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'helper_fetch').length;
+    expect(asked()).toBe(1);
+    network.dispatchEvent(new Event('change'));
+    network.dispatchEvent(new Event('change'));
+    await advance(1_000);
+    expect(asked()).toBe(1);
+    mockDevice(at('192.168.7.9'), SERVER);
+    network.dispatchEvent(new Event('change'));
+    await advance(1_000);
+    expect(ip(result)).toBe('192.168.7.9');
+    expect(asked()).toBe(2);
+    unmount();
+    delete (navigator as unknown as Record<string, unknown>).connection;
   });
 });

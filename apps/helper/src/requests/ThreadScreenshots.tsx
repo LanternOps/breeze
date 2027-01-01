@@ -54,9 +54,10 @@ export function ShotProblem({ shot }: { shot: Shot }) {
 /**
  * The screenshot from the send form that did not go with the request:
  * "Your request was sent. The screenshot was not." with Try again (off
- * until any `Retry-After` has passed) and Remove.
+ * until any `Retry-After` has passed) and Remove. On a request that has ended
+ * only Remove is left.
  */
-export function ShotRetry({ id }: { id: string }) {
+export function ShotRetry({ id, ended = false }: { id: string; ended?: boolean }) {
   const t = useT();
   const shot = useRequestsStore((s) => s.shots[id]);
   const { retryShot, setShot } = useRequestsStore.getState();
@@ -95,7 +96,7 @@ export function ShotRetry({ id }: { id: string }) {
         </>
       )}
       <div className="ws-shot-actions">
-        {!(shot.error && FINAL.has(shot.error)) && (
+        {!ended && !(shot.error && FINAL.has(shot.error)) && (
           <button type="button" className="ws-button-primary" disabled={waiting || shot.busy} onClick={() => void retry()}>
             {t('requests.shot.retry')}
           </button>

@@ -59,7 +59,7 @@ export function RequestThread({ id }: { id: string }) {
   const [shownTick, setShownTick] = useState(0);
   // Fresh while on screen: every 3 s while a technician is here, else 20 s (W08).
   // A thread that has ended is not asked for again until an answer opens it up.
-  const ended = !!thread && threadEnded(threadError) ? threadError : null;
+  const ended = threadEnded(threadError) ? threadError : null;
   useThreadPoll(id, !!ended);
   const follow = useFollowScroll(thread?.messages[thread.messages.length - 1]?.id ?? null);
 
@@ -103,9 +103,14 @@ export function RequestThread({ id }: { id: string }) {
       <div className="ws-request-thread-empty">
         {loadingThread ? (
           <p role="status">{t('shell.loading')}</p>
-        ) : threadError === 'gone' ? (
+        ) : ended ? (
           <>
-            <p role="alert">{t('requests.thread.gone')}</p>
+            <RequestError kind={ended} />
+            {ended === 'unavailable' && (
+              <button type="button" className="ws-link" onClick={() => void open(id)}>
+                {t('requests.error.retry')}
+              </button>
+            )}
             <BackToList />
           </>
         ) : threadError ? (
@@ -165,7 +170,7 @@ export function RequestThread({ id }: { id: string }) {
           <Message key={m.id} message={m} partner={partner} locale={locale} requestId={request.id} />
         ))}
         {threadError === 'moved' && <RequestError kind="moved" />}
-        <ShotRetry id={request.id} />
+        <ShotRetry id={request.id} ended={!!ended} />
       </div>
       {follow.cue && (
         <button

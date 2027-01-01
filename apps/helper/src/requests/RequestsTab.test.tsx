@@ -217,6 +217,23 @@ describe('Send a request', () => {
     expect(screen.queryByRole('group')).toBeNull();
   });
 
+  it('an emptied form takes the question back for good', async () => {
+    await openForm();
+    fireEvent.change(text(), { target: { value: 'Printer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    fireEvent.change(text(), { target: { value: '' } });
+    expect(screen.queryByRole('group')).toBeNull();
+    fireEvent.change(text(), { target: { value: 'P' } });
+    expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it('Cancel on an empty form does not keep "wants a person" for the next request', async () => {
+    await openForm();
+    act(() => useRequestsStore.getState().setDraft({ wantsPerson: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(useRequestsStore.getState().draft.wantsPerson).toBeUndefined();
+  });
+
   it('Send says what is missing', async () => {
     await openForm();
     const send = screen.getByRole('button', { name: 'Send to Northwind IT' });

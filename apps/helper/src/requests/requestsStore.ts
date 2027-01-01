@@ -865,7 +865,10 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       viewToken++;
       const view: RequestsView = shown.kind === 'form' ? { kind: 'form' } : shown;
       const formFocus = shown.kind === 'form' && 'focus' in shown && shown.focus === true;
-      set({ view, formFocus, sendError: null, threadError: null });
+      // Choosing the request on screen again does not take back that it has ended.
+      const { view: before, thread, threadError } = get();
+      const same = before.kind === 'thread' && view.kind === 'thread' && before.id === view.id && thread?.request.id === view.id;
+      set({ view, formFocus, sendError: null, threadError: same && threadEnded(threadError) ? threadError : null });
       if (view.kind === 'thread') void get().open(view.id);
     },
 
@@ -1148,7 +1151,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       if (token !== viewToken || viewingId() !== id || !stillShown || get().threadLoading) return { kind: 'ok' };
       if (!res.ok) {
         if (threadEnded(res.error)) {
-          set({ threadError: res.error });
+          set({ threadError: res.error, threadStale: true });
           return { kind: 'stop' };
         }
         setStale(true);

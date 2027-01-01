@@ -39,6 +39,8 @@ export function SendRequestForm() {
   const [asking, setAsking] = useState(false);
   const keepButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
+  // An emptied form takes the question back; typing again must not ask it.
+  if (asking && !hasDraft) setAsking(false);
   useEffect(() => {
     if (asking) keepButton.current?.focus();
   }, [asking]);
@@ -139,7 +141,15 @@ export function SendRequestForm() {
               ? t('requests.form.send', { partnerName: partner })
               : t('requests.form.sendGeneric')}
         </button>
-        <button type="button" className="ws-button-ghost" onClick={() => show({ kind: 'list' })}>
+        <button
+          type="button"
+          className="ws-button-ghost"
+          onClick={() => {
+            // An empty form can still carry "wants a person", which nothing shows: the next request starts without it.
+            if (!hasDraft && !sending) discardDraft();
+            show({ kind: 'list' });
+          }}
+        >
           {t('requests.form.cancel')}
         </button>
         {hasDraft && (
@@ -155,7 +165,7 @@ export function SendRequestForm() {
           </button>
         )}
       </div>
-      {asking && hasDraft && (
+      {asking && (
         <div
           className="ws-request-delete"
           role="group"

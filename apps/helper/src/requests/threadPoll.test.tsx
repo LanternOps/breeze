@@ -916,4 +916,48 @@ describe('a conversation that can no longer be refreshed', () => {
     await advance(3_000);
     expect(polls()).toHaveLength(n + 1);
   });
+
+  it('a request that opens as switched off says so, and is refreshed once Try again opens it', async () => {
+    stub(view({ live: SAM }));
+    threadAnswers = [res(403, { code: 'requests_unavailable' })];
+    render(wrap(<RequestsTab />));
+    await flush();
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent("Requests aren't available right now.");
+    expect(screen.getByRole('button', { name: 'Back to your requests' })).toBeInTheDocument();
+    await advance(60_000);
+    threadAnswers = [res(200, view({ live: SAM }))];
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })));
+    await flush();
+    expect(live()).toHaveTextContent('Sam Rivera is here now.');
+    const n = polls().length;
+    await advance(3_000);
+    expect(polls()).toHaveLength(n + 1);
+  });
+
+  it('choosing a request that is gone again never brings "is here now" back', async () => {
+    await openThread(view({ live: SAM }));
+    threadAnswers = [res(404)];
+    await advance(3_000);
+    const hang = () => [new Promise<Answer>(() => {})];
+    threadAnswers = hang();
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    expect(screen.getByRole('alert')).toHaveTextContent('This request is no longer available.');
+    await act(async () => useRequestsStore.getState().show({ kind: 'list' }));
+    threadAnswers = hang();
+    await act(async () => useRequestsStore.getState().show({ kind: 'thread', id: A }));
+    expect(screen.queryByText(/is here now/)).toBeNull();
+  });
+
+  it('a screenshot left behind on a request that is gone can only be removed', async () => {
+    await openThread(view());
+    const shot = { image: {} as never, attachmentId: null, followUp: true, nonce: null, busy: false, error: 'network' as const, retryAt: null };
+    act(() => useRequestsStore.setState({ shots: { [A]: shot } }));
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    threadAnswers = [res(404)];
+    await advance(20_000);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
 });

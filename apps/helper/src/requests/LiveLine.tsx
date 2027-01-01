@@ -40,6 +40,9 @@ export function LiveLine({ live, closed, lost }: { live: { name: string } | null
   const present = isLive(live);
   const name = liveName(live);
   const [line, setLine] = useState<Line>(null);
+  // Filled after mount like the line, so it is announced on a thread reopened while lost too.
+  const [sayLost, setSayLost] = useState(false);
+  useEffect(() => setSayLost(lost), [lost]);
 
   // `here` while someone is live; `left` once they go, until the thread
   // closes (this view is keyed by request) or a new live session starts. A
@@ -62,7 +65,7 @@ export function LiveLine({ live, closed, lost }: { live: { name: string } | null
 
   return (
     <div className="ws-request-live" role="status" aria-live="polite" data-testid="request-live">
-      {lost && <p className="ws-request-live-line">{t('requests.live.lost')}</p>}
+      {lost && sayLost && <p className="ws-request-live-line">{t('requests.live.lost')}</p>}
       {!lost && line?.kind === 'here' && (
         <p className="ws-request-live-line" key={`here:${line.name ?? ''}:${line.name === null}`}>
           <span className="ws-request-live-dot" aria-hidden="true">
