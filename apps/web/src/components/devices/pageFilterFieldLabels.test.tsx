@@ -23,6 +23,7 @@ import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
+import { slaEventFilterFields } from '../backup/slaEventFilter';
 import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
 import { patchAdvisoryFilterFields } from '../admin/patchAdvisoryFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
@@ -106,6 +107,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   recoveryTokenFilterFields: { factory: recoveryTokenFilterFields, ns: 'backup' },
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  slaEventFilterFields: { factory: slaEventFilterFields, ns: 'backup' },
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
   patchAdvisoryFilterFields: { factory: patchAdvisoryFilterFields, ns: 'admin' },
   catalogItemFilterFields: { factory: catalogItemFilterFields, ns: 'settings' },

@@ -17,7 +17,7 @@ export const ACTIVE_BREACHES_HASH = `sla&events.filters=${encodeListFilter({ ope
 
 export const slaEventSupports = (reason: string) => oneValuePerField({ state: STATES }, reason);
 
-export function slaEventFields(t: TFunction): FilterFieldDefinition[] {
+export function slaEventFilterFields(t: TFunction): FilterFieldDefinition[] {
   return [{
     key: 'state', label: t('common:labels.status'), category: 'slaEvent', categoryLabel: t('backup:sLADashboard.breachEvents'),
     type: 'enum', operators: ['equals'], enumValues: [...STATES], enumLabels: stateLabels(t),

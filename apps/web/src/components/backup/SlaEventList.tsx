@@ -12,7 +12,7 @@ import { parsePagedAnswer, type PagedAnswer } from '../shared/list/usePagedRead'
 import { MissingValue } from '../shared/states/MissingValue';
 import { readBody } from '../shared/states';
 import { formatTime } from './backupDashboardHelpers';
-import { slaEventFields, slaEventQuickFilters, slaEventSupports } from './slaEventFilter';
+import { slaEventFilterFields, slaEventQuickFilters, slaEventSupports } from './slaEventFilter';
 import type { SLAEvent } from './slaTypes';
 import '../../lib/i18n';
 
@@ -109,7 +109,7 @@ export default function SlaEventList({ refreshToken }: { refreshToken: number })
   const columns = useMemo(() => columnsOf(t), [t]);
   const supports = useMemo(() => slaEventSupports(t('common:longTail.psa.PsaConnectionList.filterNotHere')), [t]);
   const source = useMemo(() => ({ ...SOURCE, supports }), [supports]);
-  const fields = useMemo(() => slaEventFields(t), [t]);
+  const fields = useMemo(() => slaEventFilterFields(t), [t]);
   const quickFilters = useMemo(() => slaEventQuickFilters(t), [t]);
   return (
     <ObjectList<SLAEvent, string>
