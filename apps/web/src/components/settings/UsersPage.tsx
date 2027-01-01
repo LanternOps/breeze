@@ -255,7 +255,7 @@ export default function UsersPage() {
 
   const currentRoleId = roles.find(r => r.name === selectedUser?.role)?.id;
   const editDirty =
-    modalMode === 'edit' &&
+    !forbidden && modalMode === 'edit' &&
     selectedUser !== null &&
     ((editRoleId !== null && editRoleId !== currentRoleId) || orgAccessChanged(selectedUser));
   const { requestClose, discardDialog } = useDiscardGuard({
@@ -297,8 +297,8 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers(true);
       handleCloseModal();
+      void fetchUsers(true);
 
       showInviteDelivery(t, 'invite', values.email, body);
     } catch (err) {
@@ -366,8 +366,8 @@ export default function UsersPage() {
         });
       }
 
-      await fetchUsers(true);
       handleCloseModal();
+      void fetchUsers(true);
     } catch (err) {
       // The page `error` banner renders behind this z-50 modal (#3531), so the
       // failure is toasted by runAction and the edit modal stays open.

@@ -304,8 +304,8 @@ export default function LlmProviderCatalog() {
     setRevisionFormError(undefined);
   };
   const revisionGuard = useDiscardGuard({
-    dirty: revisionBaseUrl !== '' || revisionDataNote !== '' || revisionAuthMode !== 'x-api-key'
-      || Object.values(modelMapDraft).some((row) => row.included || row.providerModel !== '' || PRICE_FIELDS.some(({ key }) => row[key] !== '')),
+    dirty: revisionFormEntry !== null && !requiresPlatformAdmin && (revisionBaseUrl !== '' || revisionDataNote !== '' || revisionAuthMode !== 'x-api-key'
+      || Object.values(modelMapDraft).some((row) => row.included || row.providerModel !== '' || PRICE_FIELDS.some(({ key }) => row[key] !== ''))),
     busy: savingRevision,
     onClose: closeRevisionForm,
   });

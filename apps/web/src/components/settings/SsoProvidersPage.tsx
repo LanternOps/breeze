@@ -600,10 +600,10 @@ export default function SsoProvidersPage() {
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      if (seq === openSeq.current) handleCloseModal();
       // Reads the organization that is selected now. After a switch too: a
       // partner-wide provider stands in every organization's list.
       await fetchProviders();
-      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       // Server backstop refused an unconfirmed lockout (preflight was
       // unavailable, or the population changed between preflight and save):

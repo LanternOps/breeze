@@ -81,7 +81,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
     && (displayName !== DEFAULT_NAMES[provider] || [tenantId, clientId, clientSecret].some(Boolean) || selectedScopes.length > 0);
   // The way to Microsoft is the wizard's own next step, not a loss.
   useUnsavedForm(entered && !redirecting);
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: entered, busy: saving, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: entered, busy: saving, onClose, holdsPage: false });
 
   const goBack = () => {
     if (step === 1) {
@@ -106,6 +106,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
   const nextProvider = useRef<Provider | null>(null);
   const { requestClose: requestProvider, discardDialog: providerDialog } = useDiscardGuard({
     dirty: entered,
+    holdsPage: false,
     onClose: () => {
       if (nextProvider.current) startWith(nextProvider.current);
     },

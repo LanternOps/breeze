@@ -93,7 +93,7 @@ export default function AccessReviewForm({
   }, [reviewerId, reviewerQuery, reviewers]);
 
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: isDirty,
+    dirty: isOpen && isDirty,
     busy: isLoading,
     onClose: () => onCancel?.()
   });

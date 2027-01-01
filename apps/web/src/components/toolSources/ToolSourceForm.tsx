@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { AlertTriangle } from 'lucide-react';
@@ -233,6 +234,8 @@ export function ToolSourceForm({
         startsDiscovery = false;
         showToast({ type: 'warning', message: t('toasts.discoveryNotQueued') });
       }
+      // Before the page goes to the new source: nothing is left to ask about.
+      flushSync(() => report.current?.(NOTHING_UNSAVED));
       onSaved(saved, startsDiscovery);
     } catch (err) {
       // A 403 PARTNER_WIDE_WRITE_DENIED, or a 409 slug collision, must be

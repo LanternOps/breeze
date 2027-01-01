@@ -21,7 +21,8 @@ vi.mock('../shared/Toast', async (importOriginal) => {
 });
 
 import { fetchWithAuth } from '../../stores/auth';
-import StartRecipeForm from './StartRecipeForm';
+import StartRecipeForm, { StartRecipeDialog } from './StartRecipeForm';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -414,8 +415,13 @@ describe('StartRecipeForm — preview and submit', () => {
     await waitFor(() => expect(bodies('/ai/operator/tasks')).toHaveLength(1));
     startResponse = () => json({ taskId: 'task-new', replayed: false }, 202);
     await waitFor(() => expect(screen.getByTestId('start-recipe-submit')).toBeEnabled());
+    // The refused start left everything to lose; the one that worked leaves nothing.
+    expect(leavingAsks()).toBe(true);
+    const asked: boolean[] = [];
+    navigateTo.mockImplementationOnce(() => { asked.push(leavingAsks()); });
     fireEvent.click(screen.getByTestId('start-recipe-submit'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
+    expect(asked).toEqual([false]);
     const [first, second] = bodies('/ai/operator/tasks');
     expect(first!.mode).toBe('live');
     expect(first!.recipeVersion).toBe(9);
@@ -452,6 +458,20 @@ describe('StartRecipeForm — preview and submit', () => {
     fireEvent.click(screen.getByTestId('start-recipe-preview-button'));
     expect(await screen.findByTestId('start-recipe-error')).toHaveTextContent('site-restricted users cannot start it');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+});
+
+describe('StartRecipeDialog', () => {
+  it('goes to the started task without a question, also when it was asked for in the window around the form', async () => {
+    render(<StartRecipeDialog open title="Offboard" onClose={vi.fn()} workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'contact', contactId: CONTACT, label: 'Dana Smith' }} />);
+    fireEvent.change(screen.getByTestId('start-recipe-auto-reply'), { target: { value: 'Ask the front desk' } });
+    expect(leavingAsks()).toBe(true);
+    await preview();
+    const asked: boolean[] = [];
+    navigateTo.mockImplementationOnce(() => { asked.push(leavingAsks()); });
+    fireEvent.click(screen.getByTestId('start-recipe-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
+    expect(asked).toEqual([false]);
   });
 });
 

@@ -396,8 +396,8 @@ export default function CustomFieldsPage() {
           : t('customFieldsPage.toasts.created'),
       });
 
-      await fetchFields();
       handleCloseModal();
+      await fetchFields();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {

@@ -498,7 +498,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const { requestClose, discardDialog } = useDiscardGuard({
     // What Breeze filled in is not counted. While it is not known whether it was sent,
     // closing deletes nothing: it goes to the list.
-    dirty: sendCheck !== 'unknown' && (
+    dirty: open && sendCheck !== 'unknown' && (
       step2 || pickedOrgId !== '' || templateId !== '' || (!lockedContractId && contractId !== '')
       || cover !== '' || label !== ''
       || (recipientsText !== '' && recipientsText !== prefilled.current)

@@ -17,6 +17,7 @@ import { useAuthStore } from '../../stores/auth';
 import { AdvisoryListRefused } from '@/lib/api/patchAdvisories';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import PatchAdvisoriesAdmin from './PatchAdvisoriesAdmin';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const adv = (over: Record<string, unknown> = {}) => ({
   id: 'a1',
@@ -171,6 +172,17 @@ describe('PatchAdvisoriesAdmin', () => {
     await waitFor(() => expect(toast).toHaveBeenCalled());
     expect(toast.mock.calls[0][0].message).toMatch(/two-factor/i);
     expect((screen.getByTestId('patch-advisory-withdraw-reason') as HTMLInputElement).value).toBe('fixed upstream');
+  });
+
+  it('holds the page for the reason, until the page shows that access is missing', async () => {
+    api.withdraw.mockResolvedValue(refuse(403, { error: 'Forbidden' }));
+    render(<PatchAdvisoriesAdmin />);
+    await press('a2', 'withdraw');
+    fireEvent.change(await screen.findByTestId('patch-advisory-withdraw-reason'), { target: { value: 'fixed upstream' } });
+    expect(leavingAsks()).toBe(true);
+    fireEvent.click(screen.getByTestId('patch-advisory-withdraw-submit'));
+    await waitFor(() => expect(screen.queryByTestId('patch-advisory-withdraw-reason')).toBeNull());
+    expect(leavingAsks()).toBe(false);
   });
 
   it('a 409 from the server is shown, not swallowed', async () => {
