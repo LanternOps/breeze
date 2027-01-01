@@ -8,12 +8,12 @@ sidebar:
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 <Aside type="caution" title="Deprecated">
-  The `/api/v1/plugins/*` catalog endpoints are deprecated and will not be removed before 22 December 2026; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). There is no per-organization plugin catalog replacement. Built-in [Extensions](/features/extensions/) are enabled by deployment configuration.
+  The `/api/v1/plugins/*` catalog endpoints are deprecated since v0.132.0. They can be removed in any release after 22 December 2026, and every request then returns `404`; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). There is no per-organization plugin catalog replacement. Built-in [Extensions](/features/extensions/) are enabled by deployment configuration.
 </Aside>
 
 Plugins extend Breeze with additional capabilities without modifying the core platform. Each plugin is published to a central catalog, installed per-organization, and managed through a dedicated set of API endpoints mounted at `/plugins`.
 
-All plugin routes require authentication. Catalog browsing is available to any authenticated user; installation and management endpoints require the `organization`, `partner`, or `system` scope.
+All plugin routes require authentication. Reading the catalog, the installations and their logs requires the `organizations:read` permission. Installing, changing, enabling, disabling and uninstalling require `organizations:write` and multi-factor authentication. The installation endpoints also require the `organization`, `partner`, or `system` scope.
 
 <Aside type="note">
   Plugins are API-only today -- there is no dashboard page for browsing the catalog or managing installs. For first-party modules that are compiled in and toggled via a deployment flag instead, see [Extensions](/features/extensions/).
@@ -287,8 +287,8 @@ All endpoints are mounted under `/plugins`. Authentication is required for every
 
 | Method | Path | Auth Scope | Description |
 |--------|------|------------|-------------|
-| GET | `/plugins/catalog` | Any authenticated | List catalog with filters and pagination |
-| GET | `/plugins/catalog/:slug` | Any authenticated | Get full plugin details by slug |
+| GET | `/plugins/catalog` | Any, with `organizations:read` | List catalog with filters and pagination |
+| GET | `/plugins/catalog/:slug` | Any, with `organizations:read` | Get full plugin details by slug |
 
 ### Installations
 
@@ -351,7 +351,7 @@ The PATCH endpoint requires at least one of `config` or `enabled` in the request
 The enable endpoint returns `400` if the plugin is already enabled; the disable endpoint returns `400` if the plugin is already disabled. Check the current `enabled` state with `GET /plugins/installations/:id`.
 
 **Access denied (403) on installation endpoints.**
-Installation management requires the `organization`, `partner`, or `system` scope. Organization-scoped users can only manage plugins for their own organization. Partner and system scoped users must provide the `orgId` parameter and have access to the specified organization.
+Reading needs `organizations:read`; changing needs `organizations:write` and a session with multi-factor authentication. Installation management also requires the `organization`, `partner`, or `system` scope. Organization-scoped users can only manage plugins for their own organization. Partner and system scoped users must provide the `orgId` parameter and have access to the specified organization.
 
 **Plugin logs missing after uninstall.**
 When a plugin is uninstalled, all associated log records are deleted as part of the uninstall process. Export any logs you need before uninstalling.
