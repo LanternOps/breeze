@@ -1,9 +1,9 @@
 # Handoff: wave 1b-4, the deadline as a time
 
 PR: none, as the brief asks. Its title and text are under "Pull request text".
-Branch: `feature/15447-deployment-policy-windows/wave-15452`, tip `f7498bf97a`, on top of `…/wave-15450` (53cd07b63e).
+Branch: `feature/15447-deployment-policy-windows/wave-15452`, tip `8c991a87c6` (round 2, see the end), on top of `…/wave-15450` (53cd07b63e).
 
-## Read first: the contract, and two points that are not as clean as the plan
+## Read first: the contract, and two points beside it
 
 **Two small differences in the contract.**
 
@@ -12,7 +12,7 @@ Branch: `feature/15447-deployment-policy-windows/wave-15452`, tip `f7498bf97a`, 
 
 **The API shows the note of an install.** After a failed push, `GET /devices/:id/commands`, `GET /devices/:id/commands/:commandId` and `GET /devices/:id/patches/history` return `result: { sentOnce: true }` for the waiting install instead of `null`. `deliveryDeferred` is already returned like this. Nothing in the web app reads it. This is the one place where an answer of today differs. See "Decisions for the owner", 1.
 
-**One comparison with the clock of the process is left in the claim.** The rule "an older command goes first" (`services/commandOlderInFlight.ts`) still asks with the process clock whether the older command is over; the claim now asks the database. The file is not on the list of this wave, so it is unchanged. It matters only when the server clock is wrong and an older ordered command (a restart, a setting, a policy; never an install) ends within that difference: with a clock that runs ahead, the newer one can go out first and the older one after it. See "Decisions for the owner", 2.
+**The order rule asks the database too, since round 2.** "An older command goes first" (`services/commandOlderInFlight.ts`) compares the deadline of the older command with `clock_timestamp()`, like the claim. The file is not on the plan's list for this wave; the owner decided it.
 
 ## What the plan asked for
 
@@ -20,7 +20,7 @@ Branch: `feature/15447-deployment-policy-windows/wave-15452`, tip `f7498bf97a`, 
 |---|---|
 | Baseline: the deadline of every type and length of `commandOfflinePolicy` | Done first, green before and after |
 | 1. A time goes through unchanged | Done, with `deliverByForDevice` in both fan-outs |
-| 2. The handover asks the database | Done in the push, the heartbeat and `takeRedelivery`. One comparison beside it is left, see above |
+| 2. The handover asks the database | Done in the push, the heartbeat and `takeRedelivery`. The order rule as well, since round 2 |
 | 3. `software_install` is never sent again by the reconcile step | Done, a guard, green from the start |
 | 4. `sentOnce`, merged notes, an answer replaces them | Done, for installs |
 | 5. `endKind` is required | Done, all three callers |
@@ -76,8 +76,8 @@ Review run: in-session reviewer subagent, on the whole diff against the base com
 
 | Point | Result |
 |---|---|
-| The API shows `sentOnce` | Reported above, owner decides |
-| The order rule uses the process clock | Reported above, owner decides |
+| The API shows `sentOnce` | Decided: it stays |
+| The order rule uses the process clock | Fixed in round 2 |
 | Two pre-checks use the process clock | Listed under deviations |
 | No test sees which kind the reaper passes | Listed for 1b-5 |
 | The baseline covers `commandOfflinePolicy`, not callers that work out their own length | True. Their code is unchanged |
@@ -139,8 +139,7 @@ None.
 
 ## Decisions for the owner
 
-1. **Hide `sentOnce` in the API?** Recommended: leave it, as with `deliveryDeferred`. To hide it, drop the field in `sanitizeCommandForHistory` (`services/commandAudit.ts`) and check the patch history route.
-2. **The clock in the order rule.** Recommended: a small follow-up that compares `deliver_by` with `clock_timestamp()` in `commandsBehindOlder` (`services/commandOlderInFlight.ts`). One line and a test with a wrong server clock.
+Both of round 1 are decided: `sentOnce` stays visible, and the order rule asks the database clock (round 2). One new question is at the end of round 2.
 
 ## Release note
 
@@ -159,7 +158,8 @@ Refs #15447
 A queued command can carry the time until which it may be handed over, and every handover asks the clock of the database.
 
 - **A deadline as a time.** `OfflinePolicy` takes a length or a time, never both. The time is stored unchanged. A software fan-out can give each device its own (`deliverByForDevice`); a device that is left out fails instead of getting the standard length. Nobody passes one yet.
-- **The handover asks the database.** The update that hands a command over compares `deliver_by` with `clock_timestamp()`: in the push, in the heartbeat and in the second delivery. A deadline that passes while the claim is running hands over nothing.
+- **The handover asks the database.** The update that hands a command over compares `deliver_by` with `clock_timestamp()`: in the push, in the heartbeat and in the second delivery. A deadline that passes while the claim is running hands over nothing. The rule that lets an older restart, setting or policy go first asks the same clock.
+- **The reaper closes only what it read.** A waiting command whose `result` changed since the read, because it was claimed and given back with a note, is left for the next run. So a refusal is reported as a refusal.
 - **Notes on a command that is given back.** They are merged into `result` instead of replacing it. A `software_install` whose send was tried gets `sentOnce: true`. The device's answer replaces the notes.
 - **How a command ended.** `propagateTimedOutDeviceCommand` gets a required `endKind` (`refused`, `deferred`, `never_handed_over`, `no_answer`). Nothing uses it yet.
 - `markCommandsSent` is removed. Nothing called it.
@@ -168,25 +168,25 @@ No existing caller gets another deadline or another number of tries. The first c
 
 **One visible difference:** the command history in the API shows `result: { "sentOnce": true }` for an install that waits after a failed push, where it was `null`.
 
-## Known limit
-
-The rule that lets an older restart, setting or policy go first still compares its deadline with the server's own clock (`commandOlderInFlight.ts`). It matters only when that clock is wrong. Software installs are not ordered.
-
 ## Changed assertions in existing tests
 
 - The arguments of a failed install push include the note.
 - The claim's condition is `clock_timestamp()` instead of a bound time.
 - Calls of `propagateTimedOutDeviceCommand` pass `endKind`.
+- The reaper's guard of a waiting command includes `result`.
+- `lockOfflineExpiry` moves the lock's times in the database instead of the clock of the process, which a claim no longer asks.
+
+`.github/scripts/integration-suites.txt` gets one source line, which its own test asks for.
 
 ## Evidence
 
-- `softwareInstallDeadline` (new, 30 tests), `commandReconcile`, `commandReconcileResend`, `commandReconcilePlans`: 172 passed, three runs
-- `commandPushClaimEligibility`, `agentCommandRelayWithdraw`: 29 passed
-- 16 more integration files that use the changed functions: 495 passed
-- Unit suites of the changed files and their callers, 70 files: 2548 passed
-- All contract tests: 9652 passed, 3 skipped
-- `pnpm pre-pr`: 60 of 61 passed; the tests half of the API typecheck did not finish. The source half and the changed test files alone passed
-- Red before the change: 17 tests of the new integration file and 22 unit tests
+- 83 integration files: `softwareInstallDeadline` (new, 44 tests), every file that imports the reaper or the order rule, and every file about commands that sets a deadline or a clock. All passed (1 test skipped)
+- Unit suites of the changed files and their callers, 70 files: 2548 passed, before the last changes. The 18 files of the reaper, the order rule, the claim and the reconcile step again after them: 335 passed
+- All contract tests, 292 files: 9652 passed, 3 skipped
+- API typecheck: the source half, and the 18 changed test files as a program of their own, passed
+- eslint on the changed files and `integration-suites.test.mjs` (26): passed
+- `pnpm pre-pr` before the last changes: 60 of 61 passed; the tests half of the API typecheck did not finish
+- Red before the change: 21 integration tests of the new file, 2 of the order rule, and 22 unit tests
 
 ## Not verified
 
@@ -197,3 +197,58 @@ The rule that lets an older restart, setting or policy go first still compares i
 
 https://claude.ai/code/session_01JTrnXDJ1rmz5Sdz2crhUcH
 ```
+
+## Round 2
+
+New head: `8c991a87c6`, three commits on `f7498bf97a`. Still no pull request. The pull request text and the top of this file are up to date. Where a section above differs, this one is newer.
+
+**1. A refusal closed as "never handed over": fixed.** The reaper's guard for a `pending` row also asks that `result` is what was read (`IS NOT DISTINCT FROM`, as jsonb). `lockInstallForReap` gets the same guard. A row that changed is left for the next run, which then reports the refusal.
+
+- The read takes `result` also as text, and the guard compares with that text. A value that went through JavaScript is not always equal to what is stored (a JSON `null`, a very long number), and such a row would never have been closed.
+- Tests on a real database, for `software_install` and `refresh_inventory`: your sequence with a refusal, the same with a deferral, and five stored values that nobody changed and that are closed at once.
+- A release that leaves `result` as it was is still closed in the same run. The kind is the same either way.
+
+**2. The clock in the order rule: done.** `commandsBehindOlder` compares `deliver_by` with `clock_timestamp()`. The two comparisons of `executed_at` are unchanged. Two tests in `commandOlderInFlight.integration.test.ts`, with a server clock two hours ahead and two hours behind.
+
+**An existing test that round 1 had broken.** Two cases of `lockOfflineExpiry` ("a device that reconnects at 16 minutes never receives it") move only the clock of the process, which a claim no longer asks since round 1. I had not run that file then. The behaviour is right. The test now moves the lock's times in the database. I then ran every other integration file about commands that sets a clock or a deadline: no other one is affected.
+
+**Other files touched:** one assertion in `staleCommandReaper.twoClocks.test.ts`, which pins the guard. One source line in `.github/scripts/integration-suites.txt` (`automationActionResults.ts` for the suite `software`), which a repository test asks for. `staleCommandReaper.test.ts` is unchanged.
+
+### Seen red
+
+- The refusal and the deferral, for both types: the run closed both commands instead of only the older one.
+- The order rule: with the clock ahead the newer command did not wait, with the clock behind it waited.
+- Only seen green: the ten cases with an unchanged value. They guard the new comparison.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The named integration files and every file that imports the reaper or the order rule | 40 of 40 files ran: 39 passed, `lockOfflineExpiry` failed in 2 of its tests as above. 1137 tests passed |
+| `lockOfflineExpiry` after its correction, `softwareInstallDeadline`, and 43 more files about commands that set a clock or a deadline | 45 of 45 files passed: 1172 tests, 1 skipped |
+| `softwareInstallDeadline`, `commandOlderInFlight`, `lockOfflineExpiry` on the new head, two runs | 3 of 3 files passed, 112 tests each run |
+| Unit tests of the reaper, the order rule, the claim and the reconcile step | 18 of 18 files passed, 335 tests |
+| All contract tests | 292 of 292 files passed: 9652 tests, 3 skipped |
+| `integration-suites.test.mjs` | 26 passed |
+| eslint on the changed files | passed |
+| API typecheck, source half | passed |
+| API typecheck, the 18 changed test files as a program of their own | passed |
+
+Together 83 of the 2475 integration files of the repository. The last commit changes only a test helper and the source line. The large sets, the unit tests and the contract tests ran before it, on the same source code.
+
+Review run: in-session reviewer subagent, on the first commit of this round. Nothing blocking. It asked for a safer clean-up in the new test, which is done and was not reviewed again, and it named the two points below.
+
+### Did not run
+
+- `pnpm pre-pr`, and the tests half of the API typecheck as a whole.
+- The other 2392 integration files, the rest of the API unit suite, the web suite: left to the CI.
+- No browser check.
+
+### Decision for the owner
+
+Two older points in `jobs/staleCommandReaper.ts`, not changed by this wave:
+
+1. The reaper still decides with the clock of the process whether a deadline is over. If that clock runs ahead, it closes a waiting command that the database would still hand over. The kind it reports is right.
+2. `reapStaleCancellations` closes a `script_cancel` by id and status only. One that was given back or claimed again since the read can be closed too early. It does not use `endKind`.
+
+Recommended: one small follow-up for both, after the waves that wait for this file.
