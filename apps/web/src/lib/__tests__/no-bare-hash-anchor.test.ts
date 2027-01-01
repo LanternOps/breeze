@@ -358,6 +358,7 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/flows/flowRecordHeader.tsx': 'a flow links to the job it was converted from',
   'components/incidents/IncidentSourceFinding.tsx': 'an incident links to its finding on the EDR page',
   'components/layout/Sidebar.tsx': 'the menu pages and the recent records, each its own path, no fragment',
+  'components/monitoring/MonitorEditor.tsx': 'the Clone link of a saved monitor leads to the page of a new one',
   'components/organizations/board/RollupBand.tsx': 'the organizations board links to Integrations',
   'components/organizations/record/OrgOverviewTab.tsx': 'tabs of the record are HashLinks; the rest leads to Alerts and to Settings',
   'components/organizations/record/OrgTicketsTab.tsx': 'an organization record links to the new-ticket page',
