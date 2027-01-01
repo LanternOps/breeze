@@ -2541,6 +2541,7 @@
       "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se puede anular. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Una factura que no es borrador o que no se puede emitir se omite.",
       "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se pueden anular. Esto no envía las facturas por correo electrónico, pero los clientes con pago automático reciben el aviso del próximo cargo. Las facturas que no son borradores o que no se pueden emitir se omiten.",
       "confirm": "Emitir facturas",
+      "notIssuedNamed": "No se emitieron: {{names}}",
       "hours": {
         "title_one": "Las horas de {{count}} borrador se corrigieron desde que se creó",
         "title_other": "Las horas de {{count}} borradores se corrigieron desde que se crearon",
@@ -2552,8 +2553,7 @@
         "checking": "Comprobando si los registros de tiempo cambiaron desde que se crearon estos borradores…",
         "leftOut_one": "{{count}} borrador se deja fuera y no se emite.",
         "leftOut_other": "{{count}} borradores se dejan fuera y no se emiten.",
-        "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se crearon estos borradores. Puedes emitir ahora: los borradores con horas corregidas se dejan fuera y se nombran después.",
-        "changedWhileIssuing": "Las horas cambiaron mientras se emitían estas facturas. Facturan las horas anteriores al cambio: {{names}}",
+        "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se crearon estos borradores. No se puede emitir nada antes de esa comprobación.",
         "takenNotIssued": "Estos borradores ahora facturan las horas de la hoja de horas, pero no se pudieron emitir: {{names}}",
         "leftOutNamed": "Se dejaron fuera y no se emitieron porque las horas se corrigieron: {{names}}"
       }
@@ -2606,7 +2606,7 @@
     },
     "filters": {
       "searchPlaceholder": "Buscar número u organización",
-      "issuedNotEmailed": "Emitida, no enviada por correo"
+      "issuedNotSent": "Emitido, no enviado"
     },
     "newInvoice": "Nueva factura",
     "stats": {
@@ -3201,6 +3201,7 @@
     "invalidAttestation": "Marca las dos declaraciones o ninguna.",
     "listUnread": "No se pudo leer la lista.",
     "listStale": "No se pudo volver a leer la lista. Es posible que los estados que siguen estén desactualizados.",
+    "sendUnknown": "No llegó ninguna respuesta, así que no se sabe si la solicitud se envió a {{names}}. Revisa el estado en la lista antes de volver a enviarla.",
     "sendNowConfirm": {
       "title": "¿Enviar las solicitudes ahora?",
       "message_one": "{{count}} organización recibirá un correo que solicita el pago automático:",

@@ -2541,6 +2541,7 @@
       "message_one": "{{count}} invoice is selected. A draft gets its invoice number and can no longer be edited, except for its due date. After this it can only be voided. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. An invoice that is not a draft, or a draft that cannot be issued, is skipped.",
       "message_other": "{{count}} invoices are selected. Each draft gets its invoice number and can no longer be edited, except for its due date. After this they can only be voided. This does not email the invoices, but customers on automatic payment get the notice of the coming charge. Invoices that are not drafts, and drafts that cannot be issued, are skipped.",
       "confirm": "Issue invoices",
+      "notIssuedNamed": "Not issued: {{names}}",
       "hours": {
         "title_one": "The hours of {{count}} draft were corrected since it was created",
         "title_other": "The hours of {{count}} drafts were corrected since they were created",
@@ -2552,8 +2553,7 @@
         "checking": "Checking whether time entries changed since these drafts were created…",
         "leftOut_one": "{{count}} draft is left out and not issued.",
         "leftOut_other": "{{count}} drafts are left out and not issued.",
-        "notChecked": "Could not check whether time entries changed since these drafts were created. You can issue now: drafts with corrected hours are left out and named afterwards.",
-        "changedWhileIssuing": "The hours changed while these invoices were being issued. They bill the hours from before the change: {{names}}",
+        "notChecked": "Could not check whether time entries changed since these drafts were created. Nothing can be issued before that check.",
         "takenNotIssued": "These drafts now bill the hours of the timesheet, but could not be issued: {{names}}",
         "leftOutNamed": "Left out and not issued, because the hours were corrected: {{names}}"
       }
@@ -2606,7 +2606,7 @@
     },
     "filters": {
       "searchPlaceholder": "Search number or org",
-      "issuedNotEmailed": "Issued, not emailed"
+      "issuedNotSent": "Issued, not sent"
     },
     "newInvoice": "New invoice",
     "stats": {
@@ -3201,6 +3201,7 @@
     "invalidAttestation": "Tick both statements, or neither.",
     "listUnread": "The list could not be read.",
     "listStale": "The list could not be read again. The statuses below may be old.",
+    "sendUnknown": "No answer came back, so it is not known whether the request went out to {{names}}. Check the status in the list before you send again.",
     "sendNowConfirm": {
       "title": "Send the requests now?",
       "message_one": "{{count}} organization gets an email that asks for automatic payment:",

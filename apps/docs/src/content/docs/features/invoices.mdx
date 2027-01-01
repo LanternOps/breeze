@@ -22,8 +22,8 @@ The list shows every invoice with its number, organization, status, issue and du
 | Status | Meaning |
 |--------|---------|
 | Draft | Being assembled; not yet issued and not visible to the customer |
-| Issued | Issued, but not emailed to the customer. The filter calls it **Issued, not emailed** |
-| Sent | Issued and emailed to the customer |
+| Issued | Issued, but not sent to the customer. The filter calls it **Issued, not sent** |
+| Sent | Issued, and sent to the customer. If no email can go out (no billing contact, or no email service), Breeze says so when you send, and the invoice still reads **Sent** |
 | Partially paid | One or more payments recorded, but a balance remains |
 | Paid | Fully paid |
 | Overdue | Past its due date with a balance remaining |
@@ -123,9 +123,9 @@ When you click **Issue** or **Issue & send**, Breeze compares the hours of each 
 
 An API client can read the differences with `GET /invoices/:id/time-changes` and take hours over with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` never changes hours; it names the lines that differ in `timeEntryChanges`.
 
-**Issue** for several invoices in the list asks too. The question names each draft whose hours were corrected. For each one you choose: leave it out, keep the invoice hours, or use the timesheet hours for the lines you tick. A draft you do not answer for is left out and stays a draft; the others are issued. If the hours could not be checked, or change while the question is open, the affected drafts are left out and named afterwards.
+**Issue** for several invoices in the list asks too. The question names each draft whose hours were corrected. For each one you choose: leave it out, keep the invoice hours, or use the timesheet hours for the lines you tick. A draft you do not answer for is left out and stays a draft; the others are issued. If the hours or amounts change after you were asked, that draft is not issued, and the question names it again. If the hours cannot be checked, nothing can be issued until **Retry** succeeds. Invoices that could not be issued are named afterwards and stay selected.
 
-An API client reads the differences of up to 50 invoices with `GET /invoices/bulk-time-changes?ids=…` and sends the answers as `timeChanges` with `POST /invoices/bulk-issue`. Drafts with differing hours and no answer are not issued; `leftOutForHours` names them. `hoursTakenNotIssued` names drafts that took the timesheet hours over but could not be issued for another reason.
+An API client reads the differences of up to 50 invoices with `GET /invoices/bulk-time-changes?ids=…` and sends the answers as `timeChanges` with `POST /invoices/bulk-issue`. Drafts with differing hours and no answer are not issued; `leftOutForHours` names them. Each answered line carries the hours and amounts that were read (`lineQuantity`, `lineTotal`, `entryQuantity`, `entryTotal`); if they are different by then, the draft is not issued either. `notIssued` names every requested invoice that was not issued. `hoursTakenNotIssued` names drafts that took the timesheet hours over but could not be issued for another reason.
 
 When you upgrade to v0.123.0, time-entry lines already on draft invoices are treated as hand-edited, so a refresh never overwrites a description that existed before the upgrade.
 

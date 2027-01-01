@@ -236,11 +236,64 @@ describe('sending to every client that was never asked', () => {
   it('says that the action failed when the request itself failed, and keeps the list', async () => {
     render(<AutopayListPage />);
     fireEvent.click(await screen.findByTestId('autopay-send-now'));
-    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({}, { status: 500 }));
+    vi.mocked(fetchWithAuth).mockImplementation(async () => Response.json({ error: 'x', code: 'refused' }, { status: 409 }));
     fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
     await waitFor(() => expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'error')).toBe(true));
     expect(screen.queryByTestId('autopay-bulk-result')).toBeNull();
+    expect(screen.queryByTestId('autopay-send-unknown')).toBeNull();
     expect(screen.getByTestId(`autopay-row-${id}`)).toBeInTheDocument();
+    expect(screen.getByTestId('autopay-send-now')).toBeEnabled();
+  });
+
+  const unanswered: Array<[string, () => Promise<Response>]> = [
+    ['the connection was lost', async () => { throw new TypeError('Failed to fetch'); }],
+    ['a gateway answered in place of the server', async () => new Response('<html>', { status: 502 })],
+    ['the server broke off', async () => Response.json({}, { status: 500 })],
+    ['the answer names nobody', async () => Response.json({})],
+  ];
+  const noAnswer = (send: () => Promise<Response>) => vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => init?.method === 'POST' ? send() : listAnswer());
+
+  it.each(unanswered)('%s: says that it is not known, and shows the state of the list read after it', async (_what, send) => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    noAnswer(send);
+    // The request did reach one of the two.
+    listAnswer = async () => Response.json({ data: rows.map(row => row.orgId === other ? { ...row, status: 'requested' } : row) });
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    const notice = await screen.findByTestId('autopay-send-unknown');
+    expect(notice).toHaveAttribute('role', 'alert');
+    expect(notice).toHaveTextContent(/not known whether the request went out to First client, Second client/);
+    expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type !== 'warning')).toBe(false);
+    await waitFor(() => expect(screen.getByTestId('autopay-send-now')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    const again = await screen.findByTestId('autopay-send-now-dialog');
+    expect(again).toHaveTextContent('First client');
+    expect(again).not.toHaveTextContent('Second client');
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('no answer, and the list cannot be read either: nothing can be sent until it was read', async () => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId(`autopay-select-${id}`));
+    fireEvent.click(screen.getByTestId('autopay-bulk-send'));
+    noAnswer(unanswered[0]![1]);
+    listAnswer = async () => Response.json({}, { status: 500 });
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    const stale = await screen.findByTestId('autopay-list-stale');
+    expect(screen.getByTestId('autopay-send-unknown')).toBeInTheDocument();
+    expect(screen.getByTestId('autopay-send-now')).toBeDisabled();
+    expect(screen.getByTestId(`autopay-select-${id}`)).toBeDisabled();
+    expect(screen.getByTestId(`autopay-select-${id}`)).not.toBeChecked();
+    listAnswer = async () => Response.json({ data: rows });
+    fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('autopay-send-now')).toBeEnabled());
+    expect(screen.getByTestId(`autopay-select-${id}`)).toBeEnabled();
+    // An answer to the next one takes the notice away.
+    noAnswer(async () => Response.json(postAnswer));
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    await screen.findByTestId('autopay-bulk-result');
+    expect(screen.queryByTestId('autopay-send-unknown')).toBeNull();
   });
 
   it('offers Retry when the list could not be read at first', async () => {
@@ -338,6 +391,20 @@ describe('a question before every request', () => {
 });
 
 describe('another organization in view', () => {
+  it('keeps only the rows of the organization in view, whatever the server answers', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => Response.json(init?.method === 'POST'
+      ? { requested: ['org-a'], skipped: [] } : { data: [row('org-x', 'Other'), row('org-a', 'Acme')] }));
+    render(<AutopayListPage />);
+    expect(await screen.findByTestId('autopay-row-org-a')).toBeInTheDocument();
+    expect(screen.queryByTestId('autopay-row-org-x')).toBeNull();
+    expect(screen.getByTestId('autopay-unasked')).toHaveTextContent('1 organization');
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    await screen.findByTestId('autopay-bulk-result');
+    const call = vi.mocked(fetchWithAuth).mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(JSON.parse(call[1]!.body as string)).toEqual({ orgIds: ['org-a'] });
+  });
+
   const row = (orgId: string, orgName: string) => ({ orgId, orgName, billingContact: null, status: 'not_requested', enrollment: null, method: null });
   beforeEach(() => { useOrgStore.setState({ currentOrgId: 'org-a', error: null }); });
   afterEach(() => { act(() => useOrgStore.setState({ currentOrgId: null, error: null })); });

@@ -125,9 +125,9 @@ export const INVOICE_LIST_STATUSES = [
   ...INVOICE_STATUSES,
   /** Issued, not void or refunded, with a balance left: the "Outstanding" figure. */
   'open',
-  /** Stored as `sent` and never emailed: the rows that say "Issued". */
+  /** Stored as `sent` with no time of sending: the rows that say "Issued". */
   'issued_not_emailed',
-  /** Stored as `sent` and emailed: the rows that say "Sent". */
+  /** Stored as `sent` with a time of sending, which is set also when no email could go out: the rows that say "Sent". */
   'issued_emailed',
 ] as const;
 

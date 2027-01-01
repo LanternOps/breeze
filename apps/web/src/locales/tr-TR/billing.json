@@ -2541,6 +2541,7 @@
       "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen fatura atlanır.",
       "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen faturalar atlanır.",
       "confirm": "Faturaları kes",
+      "notIssuedNamed": "Düzenlenmedi: {{names}}",
       "hours": {
         "title_one": "{{count}} taslağın saatleri, taslak oluşturulduktan sonra düzeltildi",
         "title_other": "{{count}} taslağın saatleri, taslaklar oluşturulduktan sonra düzeltildi",
@@ -2552,8 +2553,7 @@
         "checking": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol ediliyor…",
         "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
         "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
-        "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Şimdi düzenleyebilirsiniz: saatleri düzeltilmiş taslaklar dışarıda bırakılır ve ardından adlarıyla gösterilir.",
-        "changedWhileIssuing": "Bu faturalar düzenlenirken saatler değişti. Faturalar değişiklikten önceki saatleri içeriyor: {{names}}",
+        "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
         "takenNotIssued": "Bu taslaklar artık zaman çizelgesindeki saatleri faturalıyor, ancak düzenlenemedi: {{names}}",
         "leftOutNamed": "Saatler düzeltildiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
       }
@@ -2606,7 +2606,7 @@
     },
     "filters": {
       "searchPlaceholder": "Numarayı veya kuruluşu arayın",
-      "issuedNotEmailed": "Düzenlendi, e-postayla gönderilmedi"
+      "issuedNotSent": "Verildi, gönderilmedi"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -3201,6 +3201,7 @@
     "invalidAttestation": "Her iki beyanı da işaretleyin veya hiçbirini işaretlemeyin.",
     "listUnread": "Liste okunamadı.",
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
+    "sendUnknown": "Yanıt gelmedi; bu yüzden isteğin şu kuruluşlara gönderilip gönderilmediği bilinmiyor: {{names}}. Yeniden göndermeden önce listedeki durumu kontrol edin.",
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
       "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",

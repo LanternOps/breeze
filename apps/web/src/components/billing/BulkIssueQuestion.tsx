@@ -12,8 +12,8 @@ import type { TimeChange } from './useTimeChangesQuestion';
 
 /** One draft of GET /invoices/bulk-time-changes: its time entries were corrected after it was created. */
 interface ChangedDraft { invoiceId: string; lines: TimeChange[] }
-type ShownLine = Pick<TimeChange, 'lineId' | 'lineQuantity' | 'entryQuantity'>;
-/** The answer for one draft, as POST /invoices/bulk-issue takes it: the hours on both sides as they were shown. */
+type ShownLine = Pick<TimeChange, 'lineId' | 'lineQuantity' | 'lineTotal' | 'entryQuantity' | 'entryTotal'>;
+/** The answer for one draft, as POST /invoices/bulk-issue takes it: the hours and amounts on both sides as they were shown. */
 export interface TimeChangesAnswer { invoiceId: string; take: ShownLine[]; keep: ShownLine[] }
 
 type Choice = 'leaveOut' | 'keep' | 'take';
@@ -21,7 +21,8 @@ interface Asked { ids: string[]; rows: InvoiceSummary[] }
 /** What was read and answered for ONE question; another question starts anew. */
 interface Held { of: Asked; drafts: ChangedDraft[] | 'reading' | 'failed'; choices: Record<string, Choice>; unticked: ReadonlySet<string> }
 
-const shown = ({ lineId, lineQuantity, entryQuantity }: TimeChange): ShownLine => ({ lineId, lineQuantity, entryQuantity });
+const shown = ({ lineId, lineQuantity, lineTotal, entryQuantity, entryTotal }: TimeChange): ShownLine =>
+  ({ lineId, lineQuantity, lineTotal, entryQuantity, entryTotal });
 
 function draftsOf(body: unknown): ChangedDraft[] | null {
   const data = (body as { data?: unknown } | null)?.data;
@@ -32,7 +33,8 @@ function draftsOf(body: unknown): ChangedDraft[] | null {
  * The question before the ticked invoices are issued. It names the drafts whose
  * time entries were corrected since they were made and offers, for each, what
  * the invoice's own Issue offers (`useTimeChangesQuestion`). A draft without an
- * answer is left out; so nothing is issued with hours the person did not see.
+ * answer is left out, and nothing can be issued while the hours could not be
+ * read; so nothing is issued with hours the person did not see.
  */
 export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClose, onIssue }: {
   /** The question, or null while none is open. */
@@ -162,7 +164,7 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
       dialogTestId="invoices-bulk-issue-question"
       isLoading={asked !== null && (current === null || current.drafts === 'reading')}
       closeWhileLoading
-      confirmDisabled={toIssue.length === 0}
+      confirmDisabled={toIssue.length === 0 || current?.drafts === 'failed'}
       scrollBody
     >
       {records}
