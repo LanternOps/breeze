@@ -747,4 +747,27 @@ describe('ApprovalStore — Auto-apply switched off', () => {
     expect(execute).not.toHaveBeenCalled();
     expect(store.getPending()).toHaveLength(1);
   });
+
+  it('hands what the host keeps under a symbol in targetInput to Apply and to Undo, and to nobody else', async () => {
+    // The Excel pane keeps its undo record there; a spread copies it, JSON would lose it.
+    const RECORD = Symbol('record');
+    const record = { formulas: [['=SUM(A1:C1)']] };
+    const inputs: Array<Record<string | symbol, unknown>> = [];
+    const { store, postToolResult } = makeStore({
+      execute: async (_tool, input) => {
+        inputs.push(input);
+        return { status: 'success', output: {} };
+      },
+      buildPreview: async () => ({
+        ...gridPreview([['42']], [['1']]),
+        targetInput: { worksheetId: 'ws-1', [RECORD]: record },
+      }),
+    });
+    await store.enqueue(writeRequest());
+    await store.apply('tu-w1');
+    await store.revertChange(store.getAppliedChanges()[0]!.id);
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) expect(input[RECORD]).toBe(record);
+    expect(JSON.stringify(postToolResult.mock.calls)).not.toContain('SUM');
+  });
 });
