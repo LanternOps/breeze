@@ -5991,7 +5991,6 @@
     "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden"
   },
   "catalogItemsTab": {
-    "viewActive": "Aktiv",
     "viewArchived": "Archiviert",
     "typeLabel": {
       "hardware": "Hardware",
@@ -6002,13 +6001,9 @@
     "itemRestored": "Artikel wiederhergestellt",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Der Produktkatalog ist nur für Partnerkonten verfügbar.",
     "searchNameOrSKU": "Nach Name oder SKU suchen",
-    "filterByType": "Nach Typ filtern",
-    "activeOrArchived": "Aktiv oder archiviert",
     "importFromTDSYNNEX": "Import aus TD SYNNEX",
     "importFromPax8": "Import aus Pax8",
     "addItem": "Artikel hinzufügen",
-    "catalogFailedToLoad": "Der Katalog konnte nicht geladen werden.",
-    "noArchivedItems": "Keine archivierten Elemente.",
     "buildYourCatalog": "Erstellen Sie Ihren Katalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Fügen Sie die von Ihnen verkauften Hardware-, Software- und Serviceartikel hinzu. Katalogartikel, Stromangebote, Verträge und Rechnungen.",
     "addYourFirstItem": "Fügen Sie Ihren ersten Artikel hinzu",
@@ -6025,14 +6020,12 @@
     "componentCost": "Komponentenkosten",
     "bundleMargin": "Bündelmarge",
     "archiveItem": "Element archivieren",
-    "rowActions": "Zeilenaktionen",
     "edit": "Bearbeiten",
     "archive": "Archivieren",
     "restore": "Wiederherstellen",
     "archiveConfirm": "„{{name}}“ archivieren? Das Element wird in aktiven Auswahllisten (Angebote, Rechnungen, Pakete) ausgeblendet. Sie können es in der Ansicht „Archiviert“ wiederherstellen.",
     "archiveFailedRetry": "Archivieren fehlgeschlagen. Erneut versuchen.",
     "restoreFailedRetry": "Wiederherstellung fehlgeschlagen. Wiederholen.",
-    "all": "Alle",
     "name": "Name",
     "unitPrice": "Stückpreis",
     "margin": "Marge",
@@ -6046,7 +6039,8 @@
     "marginUnavailableCostIn": "Kosten in {{currency}} — Marge nicht verfügbar",
     "marginUnknownMissingCost_one": "Marge unbekannt — {{count}} Komponente hat keine Kosten",
     "marginUnknownMissingCost_other": "Marge unbekannt — {{count}} Komponenten haben keine Kosten",
-    "listLabel": "Katalogartikel"
+    "listLabel": "Katalogartikel",
+    "oneValue": "Diese Liste nimmt jeweils nur einen Typ und entweder aktive oder archivierte Artikel."
   },
   "catalogSettingsPage": {
     "productCatalog": "Produktkatalog",
