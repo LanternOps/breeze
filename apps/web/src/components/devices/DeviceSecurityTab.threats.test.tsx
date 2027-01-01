@@ -10,7 +10,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { _forgetSentActionsForTests } from '../security/threats/findingActions';
 import { filterOf } from '../security/threats/findingFilters';
-import { EXAMPLE_DEVICE, EXAMPLE_ORG, exampleAnswer, exampleRow } from '../security/threats/threatsTestKit';
+import { EXAMPLE_DEVICE, EXAMPLE_ORG, exampleAnswer, exampleDetail, exampleRow } from '../security/threats/threatsTestKit';
 import type { Device } from './deviceTypes';
 
 vi.mock('../../lib/featureFlags', async (orig) => ({
@@ -35,6 +35,9 @@ const server = {
 };
 const ANSWERS: Record<string, unknown> = {
   [`/devices/${DEVICE}`]: { id: DEVICE, hostname: 'pc-01', osType: 'windows' },
+  '/security/status': { data: { deviceId: DEVICE, deviceName: 'pc-01', provider: null, definitionsUpdatedAt: null, lastScanAt: null, realTimeProtection: true, firewallEnabled: true, encryptionStatus: 'encrypted', status: 'protected', threatsDetected: 0 } },
+  [`/security/status/${DEVICE}`]: { data: { deviceId: DEVICE, deviceName: 'pc-01', provider: null, definitionsUpdatedAt: null, lastScanAt: null, realTimeProtection: true, firewallEnabled: true, encryptionStatus: 'encrypted', status: 'protected', threatsDetected: 0 } },
+  [`/security/findings/breeze/${BREEZE.id}`]: { data: exampleDetail(BREEZE) },
   '/config/ml-feature-flags': { mlFeatureFlags: {} },
   [`/devices/${DEVICE}/hardware-health`]: { error: 'no_hardware_health' },
   [`/security/encryption/devices/${DEVICE}/recovery-keys`]: { data: { device: { id: DEVICE, hostname: 'pc-01', os: 'windows' }, keys: [], accessHistory: [] } },
@@ -53,7 +56,8 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
     await new Promise((resolve) => setTimeout(resolve, 1));
     if (init.method === 'POST') await server.action;
     const reply = url.pathname === '/security/findings' ? await server.findings()
-      : init.method === 'POST' ? { status: 200, body: { data: { id: url.pathname.split('/')[3] } } }
+      : url.pathname === '/incidents' ? { status: 201, body: { id: 'incident-1' } }
+        : init.method === 'POST' ? { status: 200, body: { data: { id: url.pathname.split('/')[3] } } }
         : { status: 200, body: ANSWERS[url.pathname] ?? { data: [] } };
     init.onAnswer?.(reply.status);
     return { ok: reply.status < 400, status: reply.status, statusText: '', json: async () => reply.body } as Response;
@@ -130,6 +134,40 @@ describe('what reads what again', () => {
   });
 });
 
+describe('Refresh takes nothing away', () => {
+  const refresh = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await settle();
+  };
+
+  it('a ticked threat stays ticked', async () => {
+    await show();
+    fireEvent.click(inTable().getByRole('checkbox', { name: `Select ${BREEZE.title}` }));
+    await refresh();
+    expect(count('/security/findings')).toBe(2);
+    expect(inTable().getByRole('checkbox', { name: `Select ${BREEZE.title}` })).toBeChecked();
+  });
+
+  it('an incident that is being created is still known, and its answer reads the list again', async () => {
+    await show();
+    let answer = () => {};
+    server.action = new Promise<void>((resolve) => { answer = resolve; });
+    const menu = () => fireEvent.click(inTable().getByRole('button', { name: `Actions for ${BREEZE.title}` }));
+    menu();
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Create incident' }));
+    fireEvent.click(await screen.findByTestId('promotion-confirm'));
+    await settle();
+    await refresh();
+    menu();
+    expect(await screen.findByRole('menuitem', { name: /Create incident/ })).toHaveAttribute('aria-disabled', 'true');
+    const before = count('/security/findings');
+    answer();
+    await settle();
+    expect(count('/security/findings')).toBe(before + 1);
+    expect(sent.filter(({ method }) => method === 'POST')).toHaveLength(1);
+  });
+});
+
 describe('a list that is opened while an action is sent reads again when it is answered', () => {
   const quarantine = async () => {
     let answer = () => {};
@@ -165,14 +203,22 @@ describe('a list that is opened while an action is sent reads again when it is a
   });
 });
 
-it('without devices:execute: no action of the list, no isolation, no full scan, no cancelled scan', async () => {
+it('without devices:execute nothing on the tab starts a command', async () => {
   signIn('devices:read');
   await show();
   expect(inTable().getByText(BREEZE.title)).toBeInTheDocument();
   expect(screen.getByTestId('scan-waiting-scan-1')).toBeInTheDocument();
   expect(inTable().queryByRole('button', { name: `Actions for ${BREEZE.title}` })).toBeNull();
   for (const id of ['edr-isolate-btn', 'edr-unisolate-btn', 'scan-cancel-scan-1']) expect(screen.queryByTestId(id)).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Run full scan' })).toBeNull();
+  for (const name of ['Run full scan', 'Quick scan']) expect(screen.queryByRole('button', { name })).toBeNull();
+});
+
+it('Review threats goes to the list on the same tab, with the focus on it', async () => {
+  await show();
+  fireEvent.click(screen.getByRole('button', { name: 'Review threats' }));
+  expect(screen.getByRole('region', { name: 'Threats on this device' })).toHaveFocus();
+  expect(screen.getByTestId('device-threats')).toHaveFocus();
+  expect(window.location.hash).toMatch(/^#security(&|$)/);
 });
 
 describe('whatever the list shows, the rest of the tab works', () => {

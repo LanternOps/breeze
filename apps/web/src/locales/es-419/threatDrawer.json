@@ -3,6 +3,7 @@
   "loadFailed": "No se pudo cargar la amenaza",
   "goneTitle": "Esta amenaza no está aquí",
   "goneDescription": "Ya no existe o no tiene permiso para verla.",
+  "goneOnDevice": "Ya no existe, no tiene permiso para verla o no es una amenaza de este dispositivo.",
   "path": "Ruta del archivo",
   "process": "Proceso",
   "closed": "Cerrada",

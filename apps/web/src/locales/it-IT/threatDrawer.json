@@ -3,6 +3,7 @@
   "loadFailed": "Impossibile caricare la minaccia",
   "goneTitle": "Questa minaccia non è qui",
   "goneDescription": "Non esiste più oppure non hai l’autorizzazione per vederla.",
+  "goneOnDevice": "Non esiste più, non hai l’autorizzazione per vederla oppure non è una minaccia di questo dispositivo.",
   "path": "Percorso del file",
   "process": "Processo",
   "closed": "Chiusa",

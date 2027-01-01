@@ -6,6 +6,7 @@ vi.mock('@/lib/edrProviders', () => ({
   fetchEdrActions: (...a: unknown[]) => fetchEdrActions(...a),
 }));
 
+import { RecordOrgProvider } from '@/hooks/useRecordOrg';
 import EdrActionHistory from './EdrActionHistory';
 
 function row(id: string, over: Record<string, unknown> = {}) {
@@ -154,5 +155,88 @@ describe('EdrActionHistory', () => {
     const { container } = render(<EdrActionHistory deviceId="dev-1" />);
     await flush();
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('answers that come out of turn', () => {
+  const deferred = () => {
+    let resolve = (_: unknown) => {};
+    const promise = new Promise((yes) => { resolve = yes; });
+    fetchEdrActions.mockReturnValueOnce(promise);
+    return async (rows: unknown) => { resolve(rows); await flush(); };
+  };
+  const status = (id: string) => screen.queryByTestId(`edr-action-status-${id}`)?.textContent ?? null;
+
+  it('the first read, answered after the one that follows an action: the action stays, and is polled', async () => {
+    const answerOld = deferred();
+    const { rerender } = render(<EdrActionHistory deviceId="dev-1" refreshKey={0} />);
+    const answerNew = deferred();
+    rerender(<EdrActionHistory deviceId="dev-1" refreshKey={1} />);
+    await answerNew([row('new', { status: 'queued' }), row('old')]);
+    await answerOld([row('old')]);
+    expect(status('new')).not.toBeNull();
+    fetchEdrActions.mockResolvedValue([row('new'), row('old')]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(fetchEdrActions).toHaveBeenCalledTimes(3);
+    expect(status('new')).toMatch(/succeeded|done|completed/i);
+  });
+
+  it.each(['before', 'after'])('a poll from before the action, answered %s the read that follows it', async (when) => {
+    fetchEdrActions.mockResolvedValueOnce([row('open', { status: 'queued' })]);
+    const { rerender } = render(<EdrActionHistory deviceId="dev-1" refreshKey={0} />);
+    await flush();
+    const answerPoll = deferred();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    const answerNew = deferred();
+    rerender(<EdrActionHistory deviceId="dev-1" refreshKey={1} />);
+    if (when === 'before') {
+      await answerPoll([row('open')]);
+      // Not the newest: what stands there stays until that one answers.
+      expect(status('open')).not.toMatch(/succeeded|done|completed/i);
+    }
+    await answerNew([row('new', { status: 'queued' }), row('open')]);
+    if (when === 'after') await answerPoll([row('open')]);
+    expect(status('new')).not.toBeNull();
+    fetchEdrActions.mockResolvedValue([row('new')]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(fetchEdrActions).toHaveBeenCalledTimes(4);
+  });
+
+  it('two polls: the older answer does not take the place of the newer', async () => {
+    fetchEdrActions.mockResolvedValueOnce([row('a', { status: 'queued' })]);
+    render(<EdrActionHistory deviceId="dev-1" />);
+    await flush();
+    const answerFirst = deferred();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    const answerSecond = deferred();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    await answerSecond([row('a', { status: 'submitted' }), row('b', { status: 'queued' })]);
+    await answerFirst([row('a')]);
+    expect(status('b')).not.toBeNull();
+  });
+
+  it('answers that take longer than the time between two polls are still shown', async () => {
+    fetchEdrActions.mockResolvedValueOnce([row('a', { status: 'queued' })]);
+    render(<EdrActionHistory deviceId="dev-1" />);
+    await flush();
+    const answerFirst = deferred();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    deferred();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    await answerFirst([row('a', { status: 'submitted' }), row('b')]);
+    expect(status('b')).not.toBeNull();
+  });
+
+  it('the device moved to another organization: it is read again with that one, and the late answer is dropped', async () => {
+    const inOrg = (orgId: string) => <RecordOrgProvider value={orgId}><EdrActionHistory deviceId="dev-1" /></RecordOrgProvider>;
+    const answerOld = deferred();
+    const { rerender } = render(inOrg('org-1'));
+    const answerNew = deferred();
+    rerender(inOrg('org-2'));
+    expect(fetchEdrActions).toHaveBeenLastCalledWith({ deviceId: 'dev-1', orgId: 'org-2', limit: 10 });
+    await answerNew([row('new')]);
+    await answerOld([row('old')]);
+    expect(status('new')).not.toBeNull();
+    expect(status('old')).toBeNull();
   });
 });

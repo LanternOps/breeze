@@ -33,12 +33,18 @@ export default function EdrActionHistory({ deviceId, refreshKey = 0 }: Props) {
   const orgId = useRecordOrgId();
   const [rows, setRows] = useState<EdrActionDto[]>([]);
   const anyOpen = rows.some(isOpen);
-  const cancelled = useRef(false);
+  // Reads by number: an answer counts only if none that was asked for later is
+  // shown, and nothing asked for before an action or a move counts after it.
+  const asked = useRef(0);
+  const shown = useRef(0);
 
   const load = async () => {
+    const read = ++asked.current;
     try {
       const next = await fetchEdrActions({ deviceId, orgId, limit: LIMIT });
-      if (!cancelled.current) setRows(next.slice(0, LIMIT));
+      if (read <= shown.current) return;
+      shown.current = read;
+      setRows(next.slice(0, LIMIT));
     } catch (err) {
       // Keep whatever we had: a transient failure must not blank the ledger
       // (the 15 s poll retries while a row is open). Logged, not toasted.
@@ -47,18 +53,17 @@ export default function EdrActionHistory({ deviceId, refreshKey = 0 }: Props) {
   };
 
   useEffect(() => {
-    cancelled.current = false;
     void load();
     return () => {
-      cancelled.current = true;
+      shown.current = asked.current;
     };
-  }, [deviceId, refreshKey]);
+  }, [deviceId, orgId, refreshKey]);
 
   useEffect(() => {
     if (!anyOpen) return;
     const timer = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(timer);
-  }, [anyOpen, deviceId]);
+  }, [anyOpen, deviceId, orgId]);
 
   if (rows.length === 0) return null;
 

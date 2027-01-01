@@ -40,7 +40,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { FindingDrawer } from './FindingDrawer';
-import { EXAMPLE_ORG, exampleDetail, exampleRow } from './threatsTestKit';
+import { EXAMPLE_DEVICE, EXAMPLE_ORG, exampleDetail, exampleRow } from './threatsTestKit';
 
 const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, statusText: String(status), json: async () => body }) as Response;
 const signIn = (...grants: Array<[string, string]>) =>
@@ -429,5 +429,68 @@ describe('moving on', () => {
     fireEvent.click(screen.getByTestId('finding-drawer-close'));
     expect(screen.queryByTestId('finding-drawer')).toBeNull();
     expect(button).toHaveFocus();
+  });
+});
+
+describe('in a list that is fixed to a device', () => {
+  const OTHER_ORG = { id: '0a000000-0000-4000-8000-000000000002', name: 'Second Org' };
+  const ofDevice = (key: FindingKey | null, deviceId: string = EXAMPLE_DEVICE.id) =>
+    <FindingDrawer findingKey={key} orgId={EXAMPLE_ORG.id} deviceId={deviceId} onClose={onClose} onChanged={onChanged} />;
+  const path = (row: FindingRow) => `/security/findings/${row.kind}/${row.id}`;
+  const namedOrg = (row: FindingRow) => fetchWithAuth.mock.calls.filter(([url]) => url === path(row)).map(([, init]) => init?.orgIdOverride);
+  const standOn = (org: { id: string } | null, loaded = true) => useOrgStore.setState({
+    organizations: (loaded ? [EXAMPLE_ORG, OTHER_ORG] : []) as never, organizationsLoaded: loaded, currentOrgId: org?.id ?? null, allOrgs: loaded && org === null, error: null,
+  });
+  const row = exampleRow('s1');
+
+  it.each([
+    { name: 'on another organization', set: () => standOn(OTHER_ORG) },
+    { name: 'on all organizations', set: () => standOn(null) },
+    { name: 'on none yet', set: () => standOn(null, false) },
+  ])('asks with its organization while the header stands $name', async ({ set }) => {
+    set();
+    serveDetail(row);
+    render(ofDevice(row.key));
+    await settle();
+    expect(namedOrg(row)).toEqual([EXAMPLE_ORG.id]);
+    expect(drawer()).toHaveTextContent('What was found.');
+  });
+
+  it('a switch of the header changes nothing: the finding stays, and is not asked for again', async () => {
+    serveDetail(row);
+    render(ofDevice(row.key));
+    await settle();
+    act(() => standOn(OTHER_ORG));
+    await settle();
+    expect(drawer()).toHaveTextContent('What was found.');
+    expect(namedOrg(row)).toHaveLength(1);
+  });
+
+  it.each([
+    { name: 'of another device', device: { ...EXAMPLE_DEVICE, id: '0d000000-0000-4000-8000-000000000009', displayName: 'Back office' } },
+    { name: 'without a device', device: null },
+  ])('a finding $name is not here: no facts, no actions', async ({ device }) => {
+    const other = exampleRow('s1', { title: 'Elsewhere.exe', device });
+    serveDetail(other);
+    render(ofDevice(other.key));
+    await settle();
+    expect(screen.getByTestId('finding-drawer-gone')).toHaveTextContent('This threat is not here');
+    expect(drawer()).toHaveTextContent('not a threat of this device');
+    for (const text of ['Elsewhere.exe', 'Back office', 'What was found.', 'chosen at the top']) expect(drawer()).not.toHaveTextContent(text);
+    expect(within(drawer()).queryByRole('button', { name: /^Actions for/ })).toBeNull();
+  });
+
+  it('a late answer for the device before is not shown on the next one', async () => {
+    let answerLate = (_: Response) => {};
+    serve(row, () => new Promise((resolve) => { answerLate = resolve; }));
+    const view = render(ofDevice(row.key));
+    await settle();
+    serveDetail(row);
+    view.rerender(ofDevice(row.key, '0d000000-0000-4000-8000-000000000009'));
+    await settle();
+    await act(async () => answerLate(answer({ data: exampleDetail(row) })));
+    await settle();
+    expect(screen.getByTestId('finding-drawer-gone')).toBeInTheDocument();
+    expect(drawer()).not.toHaveTextContent('What was found.');
   });
 });

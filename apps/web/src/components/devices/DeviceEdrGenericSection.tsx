@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { errorKindOf } from "@/lib/httpError";
@@ -34,44 +34,44 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone, thr
   const [failed, setFailed] = useState(false);
   const [actionTick, setActionTick] = useState(0);
 
+  // Whose cards are on screen.
+  const shownFor = useRef<string | null>(null);
+
+  // One effect for the first read and for the one after an action: each new read
+  // drops the one before it, so only the newest answer counts.
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setFailed(false);
+    let newest = true;
+    const place = JSON.stringify([orgId, deviceId]);
+    // After an action the cards stay meanwhile, so that each button then reflects
+    // the new in-flight row without a loading flash (#12789).
+    const quiet = shownFor.current === place;
+    if (!quiet) {
+      shownFor.current = null;
+      setLoading(true);
+      setFailed(false);
+    }
     fetchEdrEndpoints({ deviceId, orgId, state: "linked" })
       .then((rows) => {
-        if (!cancelled) setEndpoints(rows);
+        if (!newest) return;
+        shownFor.current = place;
+        setEndpoints(rows);
+        setLoading(false);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (!newest) return;
+        if (quiet) {
+          // Keep the previous list; dispatch still refuses a duplicate (409).
+          console.warn("[DeviceEdrGenericSection] endpoint refresh failed", err);
+          return;
+        }
         setEndpoints([]);
         setFailed(errorKindOf(err) !== "denied");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
     return () => {
-      cancelled = true;
+      newest = false;
     };
-  }, [deviceId, orgId]);
-
-  // After a request, re-read the endpoints quietly (no loading flash) so each
-  // button's availability reflects the new in-flight row (#12789).
-  useEffect(() => {
-    if (actionTick === 0) return;
-    let cancelled = false;
-    fetchEdrEndpoints({ deviceId, orgId, state: "linked" })
-      .then((rows) => {
-        if (!cancelled) setEndpoints(rows);
-      })
-      .catch((err) => {
-        // Keep the previous list; dispatch still refuses a duplicate (409).
-        console.warn("[DeviceEdrGenericSection] endpoint refresh failed", err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [actionTick, deviceId]);
+  }, [deviceId, orgId, actionTick]);
 
   if (loading || (!failed && endpoints.length === 0)) return null;
 

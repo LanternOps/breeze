@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HttpError } from '@/lib/httpError';
 
 const fetchEdrEndpoints = vi.fn();
@@ -113,6 +113,63 @@ describe('DeviceEdrGenericSection', () => {
     expect(screen.getByTestId('edr-action-scan')).toHaveAttribute('title', reason);
     // The card stays mounted while it refreshes (no loading flash).
     expect(screen.getByTestId('device-edr-endpoint-e1')).toBeInTheDocument();
+  });
+
+  describe('after a move to another organization', () => {
+    const deferred = () => {
+      let resolve = (_: unknown) => {};
+      let reject = (_: unknown) => {};
+      const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+      return { promise, resolve: (v: unknown) => act(async () => resolve(v)), reject: (v: unknown) => act(async () => reject(v)) };
+    };
+    const card = (id: string) => endpoint(id, { actions: [{ action: 'scan', available: true, reason: null }] });
+    const act1 = async () => {
+      requestEdrEndpointAction.mockResolvedValue({ data: [{ endpointId: 'e1', actionId: 'a1', status: 'queued' }] });
+      fireEvent.click(await screen.findByTestId('edr-action-scan'));
+      await waitFor(() => expect(fetchEdrEndpoints).toHaveBeenCalledTimes(2));
+    };
+
+    it.each(['before', 'after'])('the read after an action, answered %s the new cards, never shows the old ones', async (when) => {
+      const [old, fresh] = [deferred(), deferred()];
+      fetchEdrEndpoints.mockResolvedValueOnce([card('e1')]).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+      const { rerender } = render(<DeviceEdrGenericSection deviceId="dev-1" orgId="org-1" />);
+      await act1();
+      rerender(<DeviceEdrGenericSection deviceId="dev-1" orgId="org-2" />);
+      await waitFor(() => expect(fetchEdrEndpoints).toHaveBeenLastCalledWith({ deviceId: 'dev-1', orgId: 'org-2', state: 'linked' }));
+      if (when === 'before') await old.resolve([card('e1')]);
+      await fresh.resolve([card('e2')]);
+      if (when === 'after') await old.resolve([card('e1')]);
+      expect(screen.getByTestId('device-edr-endpoint-e2')).toBeInTheDocument();
+      expect(screen.queryByTestId('device-edr-endpoint-e1')).toBeNull();
+      expect(fetchEdrEndpoints).toHaveBeenCalledTimes(3);
+    });
+
+    it('an action that is answered only then: the newest read shows the new cards, or says that it failed', async () => {
+      const [sent, first, second] = [deferred(), deferred(), deferred()];
+      fetchEdrEndpoints.mockResolvedValueOnce([card('e1')]).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      requestEdrEndpointAction.mockReturnValue(sent.promise);
+      const { rerender } = render(<DeviceEdrGenericSection deviceId="dev-1" orgId="org-1" />);
+      fireEvent.click(await screen.findByTestId('edr-action-scan'));
+      rerender(<DeviceEdrGenericSection deviceId="dev-1" orgId="org-2" />);
+      await sent.resolve({ data: [{ endpointId: 'e1', actionId: 'a1', status: 'queued' }] });
+      await waitFor(() => expect(fetchEdrEndpoints).toHaveBeenCalledTimes(3));
+      await first.resolve([card('e2')]);
+      await second.reject(new HttpError(500, 'Server Error'));
+      expect(screen.getByTestId('device-edr-generic-error')).toBeInTheDocument();
+    });
+  });
+
+  it('keeps the cards when the read after an action fails', async () => {
+    fetchEdrEndpoints
+      .mockResolvedValueOnce([endpoint('e1', { actions: [{ action: 'scan', available: true, reason: null }] })])
+      .mockRejectedValueOnce(new HttpError(500, 'Server Error'));
+    requestEdrEndpointAction.mockResolvedValue({ data: [{ endpointId: 'e1', actionId: 'a1', status: 'queued' }] });
+    render(<DeviceEdrGenericSection deviceId="dev-1" orgId="org-1" />);
+    fireEvent.click(await screen.findByTestId('edr-action-scan'));
+    await waitFor(() => expect(fetchEdrEndpoints).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByTestId('device-edr-endpoint-e1')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-edr-generic-error')).toBeNull();
   });
 
   it('shows a non-alarming error line on a non-403 failure', async () => {
