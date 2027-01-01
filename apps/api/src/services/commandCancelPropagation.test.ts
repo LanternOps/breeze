@@ -136,6 +136,18 @@ describe('propagateCancelledDeviceCommand (#5128 §G)', () => {
     expect(sets).toEqual([{ status: 'cancelled', errorMessage: ERROR, completedAt: COMPLETED_AT }]);
   });
 
+  it('a command that is not a software install issues no deployment_results update', async () => {
+    const { handle, sets } = executor();
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1',
+      type: 'reboot',
+      payload: null,
+      completedAt: COMPLETED_AT,
+      executor: handle,
+    });
+    expect(sets).toEqual([]);
+  });
+
   // A claim-time re-check that cancels an install names its reason on the
   // deployment result and on the automation action the run shows, instead of
   // the generic text every other cancel leaves.
@@ -334,7 +346,7 @@ describe('propagateCancelledDeviceCommand (#5128 §G)', () => {
     });
     await propagateCancelledDeviceCommand({
       commandId: 'cmd-1',
-      type: 'reboot',
+      type: 'software_install',
       payload: null,
       completedAt: COMPLETED_AT,
     });

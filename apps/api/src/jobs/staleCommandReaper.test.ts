@@ -291,23 +291,12 @@ describe('stale command reaper', () => {
       where: restoreWhere,
     }));
 
-    // propagateTimedOutDeviceCommand now unconditionally updates
-    // deploymentResults too (keyed on device_command_id, guarded on
-    // status='pending') before it ever reaches restoreJobs — needs a mock
-    // branch even though none of these rows are software-install commands.
-    const deploymentResultsSet = vi.fn(() => ({
-      where: vi.fn().mockResolvedValue(undefined),
-    }));
-
     updateMock.mockImplementation((table: unknown) => {
       if (table === deviceCommandsTable) {
         return { set: deviceCommandSet };
       }
       if (table === restoreJobsTable) {
         return { set: restoreSet };
-      }
-      if (table === deploymentResultsTable) {
-        return { set: deploymentResultsSet };
       }
       throw new Error(`Unexpected table update: ${String(table)}`);
     });

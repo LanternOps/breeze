@@ -243,6 +243,8 @@ export async function dispatchSoftwareInstallToDevice(
 
   // Link the row for reconciliation, cancel purge, and the "queued — device
   // offline" display. Always populated now, on both transports.
+  // A second command type that sets this column must also be added to the type
+  // checks in propagateTimedOutDeviceCommand and propagateCancelledDeviceCommand.
   await db
     .update(deploymentResults)
     .set({ deviceCommandId: res.command.id })

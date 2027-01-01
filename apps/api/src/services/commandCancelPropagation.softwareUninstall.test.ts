@@ -10,6 +10,7 @@ vi.mock('../db', () => ({
 vi.mock('./automationActionResults', () => ({ applyAutomationActionTerminal: vi.fn() }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 import { captureException } from './sentry';
+import { applyAutomationActionTerminal } from './automationActionResults';
 vi.mock('./scriptExecutionTerminal', () => ({
   batchIdFromPayload: () => null,
   finalizeScriptExecutionTerminal: vi.fn(),
@@ -156,8 +157,8 @@ describe('software_uninstall cancel propagation for removal runs (#8959 W3b)', (
       commandId: 'cmd-1', type: 'software_uninstall', payload: RUN_PAYLOAD, completedAt, executor: tx as never,
     })).resolves.toBeUndefined();
     expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
-    // The deploymentResults update after the branch still ran.
-    expect(tx.update).toHaveBeenCalled();
+    // The automation step, the last one after the branch, still ran.
+    expect(vi.mocked(applyAutomationActionTerminal)).toHaveBeenCalledWith(expect.objectContaining({ commandId: 'cmd-1', terminalStatus: 'cancelled' }));
     error.mockRestore();
   });
 });

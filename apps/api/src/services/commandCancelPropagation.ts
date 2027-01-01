@@ -3,6 +3,7 @@ import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbConte
 import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans, securityThreats } from '../db/schema';
 import { failSensitiveDataScanWithoutResult } from './sensitiveDataScanClose';
 import { threatDetailsWithActionFailure } from './threatActions';
+import { CommandTypes } from './commandTypes';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
@@ -505,15 +506,18 @@ export async function propagateCancelledDeviceCommand(params: {
     await settleCisRemediationWithoutResult(executor, { commandId, actionId: payload?.actionId, end: 'cancelled', completedAt });
   }
 
-  await executor
-    .update(deploymentResults)
-    .set({ status: 'cancelled', errorMessage, completedAt })
-    .where(
-      and(
-        eq(deploymentResults.deviceCommandId, commandId),
-        eq(deploymentResults.status, 'pending'),
-      ),
-    );
+  // Only an install owns a deployment result, and device_command_id has no index.
+  if (type === CommandTypes.SOFTWARE_INSTALL) {
+    await executor
+      .update(deploymentResults)
+      .set({ status: 'cancelled', errorMessage, completedAt })
+      .where(
+        and(
+          eq(deploymentResults.deviceCommandId, commandId),
+          eq(deploymentResults.status, 'pending'),
+        ),
+      );
+  }
 
   // An automation action that dispatched this command is waiting on it too, and
   // like the batch counters it is only ever advanced by a terminal event. It

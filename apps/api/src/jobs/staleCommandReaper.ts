@@ -299,16 +299,19 @@ export async function propagateTimedOutDeviceCommand(params: {
     }
   }
 
-  // Software deployment results, keyed on the owning command row.
-  await db
-    .update(deploymentResults)
-    .set({ status: 'failed', errorMessage: errorMsg, completedAt })
-    .where(
-      and(
-        eq(deploymentResults.deviceCommandId, commandId),
-        eq(deploymentResults.status, 'pending'),
-      ),
-    );
+  // Software deployment results, keyed on the owning command row. Only an
+  // install owns one, and device_command_id has no index.
+  if (params.commandType === undefined || params.commandType === CommandTypes.SOFTWARE_INSTALL) {
+    await db
+      .update(deploymentResults)
+      .set({ status: 'failed', errorMessage: errorMsg, completedAt })
+      .where(
+        and(
+          eq(deploymentResults.deviceCommandId, commandId),
+          eq(deploymentResults.status, 'pending'),
+        ),
+      );
+  }
 
   await db
     .update(restoreJobs)
