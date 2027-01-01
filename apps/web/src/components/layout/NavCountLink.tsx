@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { encodeAlertsHash } from '../alerts/alertsHash';
 import { hashFor } from '../tickets/ticketsPageHash';
 
@@ -12,7 +13,7 @@ export const COUNTED_TICKETS_HREF = `/tickets${hashFor({ selection: null, queue:
  * It lies over the row's link, beside it in the document like the pin, in a row
  * that is `relative flex` and leaves 44px free for it.
  */
-export default function NavCountLink({ href, label, shown, filled }: {
+export default function NavCountLink({ href, label, shown, filled, onSamePage }: {
   href: string;
   /** What the number counts, in words; also the tooltip. */
   label: string;
@@ -20,10 +21,13 @@ export default function NavCountLink({ href, label, shown, filled }: {
   shown: string;
   /** The row is the open page, in the primary color. */
   filled: boolean;
+  /** The list is on the open page, which changes without being loaded again. */
+  onSamePage?: () => void;
 }) {
   return (
     <a
       href={href}
+      onClick={(event) => { if (claimSamePageHashClick(event, href)) onSamePage?.(); }}
       aria-label={label}
       title={label}
       data-testid="nav-count-link"

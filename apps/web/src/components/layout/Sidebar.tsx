@@ -92,6 +92,7 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
 import { pollWhileVisible } from '../../lib/pollWhileVisible';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
@@ -1054,10 +1055,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('astro:after-swap', onNavigate);
-    // A count opens its list on the page that is already open: no swap then.
-    window.addEventListener('hashchange', onNavigate);
     return () => {
-      window.removeEventListener('hashchange', onNavigate);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('astro:after-swap', onNavigate);
@@ -1306,7 +1304,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           if (text && text.scrollWidth > text.clientWidth) event.currentTarget.title = label;
           else event.currentTarget.removeAttribute('title');
         } : undefined}
-        onClick={surface === 'mobile' ? () => closeMobileMenu() : undefined}
+        onClick={(event) => {
+          // On the open page the address alone changes: no swap closes the tablet's menu.
+          if (claimSamePageHashClick(event, linkHref)) setPeek(false);
+          if (surface === 'mobile') closeMobileMenu();
+        }}
         data-nav-row={placement === 'section' ? 'page' : 'main'}
         className={cn(
           'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-[13px]/5 transition-colors',
@@ -1410,7 +1412,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       return (
         <div key={item.name} className="relative flex">
           {link}
-          {showCountLink && <NavCountLink href={COUNTED_TICKETS_HREF} label={badgeLabel ?? ''} shown={shownCount} filled={isFilled} />}
+          {showCountLink && <NavCountLink href={COUNTED_TICKETS_HREF} label={badgeLabel ?? ''} shown={shownCount} filled={isFilled} onSamePage={() => setPeek(false)} />}
         </div>
       );
     }

@@ -31,6 +31,7 @@ import { ALERTS_LEGACY_KEYS, parseAlertsHash } from '../alerts/alertsHash';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
 import { tabQuery } from '../tickets/ticketsPageHash';
 import { useTicketQueueHash } from '../tickets/useTicketQueueHash';
+import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 let viewport: 'wide' | 'tablet' | 'phone' = 'wide';
@@ -168,20 +169,27 @@ describe('the number on Tickets', () => {
 });
 
 describe('a click while the page is already open', () => {
+  // jsdom follows a link to a hash by itself; in the product the router takes the
+  // click and moves the address without telling the page.
+  let router: ClientRouterStandIn;
+  beforeEach(() => { router = installAstroClientRouterStandIn(); });
+  afterEach(() => { router.uninstall(); });
+
   /** The address as a filter changed by hand leaves it; the page then follows its hash. */
   const byHand = async (url: string) => act(async () => {
     window.history.replaceState(null, '', url);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
 
+  const supports = () => ({ ok: true }) as const;
+  function AlertList() {
+    const { filter, ready } = useListFilterHash({ legacyKeys: ALERTS_LEGACY_KEYS, supports });
+    return <output>{ready ? JSON.stringify(filter) : ''}</output>;
+  }
+
   it('shows the active alerts, also a second time after another filter', async () => {
     window.history.replaceState(null, '', '/alerts');
-    const supports = () => ({ ok: true }) as const;
-    function Page() {
-      const { filter, ready } = useListFilterHash({ legacyKeys: ALERTS_LEGACY_KEYS, supports });
-      return <output>{ready ? JSON.stringify(filter) : ''}</output>;
-    }
-    render(<Page />);
+    render(<AlertList />);
     await show('/alerts');
     const link = await screen.findByRole('link', { name: /^Alerts.*3 active alerts$/ });
     fireEvent.click(link);
@@ -220,5 +228,31 @@ describe('a click while the page is already open', () => {
     const mine = await screen.findByRole('link', { name: MINE });
     fireEvent.click(mine);
     await waitFor(() => expect(screen.getByTestId('sidebar-mode-toggle')).toHaveAttribute('aria-expanded', 'false'));
+    expect(window.location.hash).toBe('#queue=mine');
+    // Again, with the list already on screen: nothing changes but the menu goes.
+    fireEvent.click(screen.getByTestId('sidebar-mode-toggle'));
+    fireEvent.click(await screen.findByRole('link', { name: /^Alerts/ }), { ctrlKey: true });
+    expect(screen.getByTestId('sidebar-mode-toggle')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(await screen.findByRole('link', { name: MINE }));
+    await waitFor(() => expect(screen.getByTestId('sidebar-mode-toggle')).toHaveAttribute('aria-expanded', 'false'));
+  });
+
+  it('shows the active alerts from the phone menu, and closes it', async () => {
+    viewport = 'phone';
+    window.history.replaceState(null, '', '/alerts');
+    render(<AlertList />);
+    await show('/alerts');
+    act(() => { useUiStore.setState({ isMobileMenuOpen: true }); });
+    const menu = await screen.findByRole('dialog', { name: 'Menu' });
+    fireEvent.click(await within(menu).findByRole('link', { name: /^Alerts.*3 active alerts$/ }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(JSON.stringify(activeAlerts)));
+    expect(screen.queryByRole('dialog', { name: 'Menu' })).toBeNull();
+  });
+
+  it('leaves the way from another page to the router', async () => {
+    await show('/');
+    const mine = await screen.findByRole('link', { name: MINE });
+    fireEvent.click(mine);
+    expect(router.intercepted).toEqual([mine]);
   });
 });
