@@ -37,7 +37,7 @@ function restoreAnswer(body: unknown): RestoreAnswer | null {
 export type RestoreResult = { outcome: 'restored'; status: Organization['status'] } | { outcome: 'unknown' | 'refused' };
 
 function notKnown(name: string, t: TFunction<'organizations'>): RestoreResult {
-  showToast({ type: 'warning', message: t('orgBoard.restore.notKnown', { name }) });
+  showToast({ type: 'warning', message: t('organizations:orgBoard.restore.notKnown', { name }) });
   return { outcome: 'unknown' };
 }
 
@@ -56,11 +56,11 @@ export async function restoreOrganization(
   try {
     const answer = await runAction({
       request: () => send(`/orgs/organizations/${org.id}/restore`, { method: 'POST' }),
-      errorFallback: t('orgBoard.restore.errors.restore'),
+      errorFallback: t('organizations:orgBoard.restore.errors.restore'),
       parseSuccess: restoreAnswer,
       friendly: (code) => {
-        if (code === 'MFA_REQUIRED') return t('orgBoard.restore.errors.mfaRequired');
-        if (code === RESTORE_PURGING_ERROR_TEXT) return t('orgBoard.restore.errors.purging');
+        if (code === 'MFA_REQUIRED') return t('organizations:orgBoard.restore.errors.mfaRequired');
+        if (code === RESTORE_PURGING_ERROR_TEXT) return t('organizations:orgBoard.restore.errors.purging');
         return erasureRefusalText(code, name, t);
       },
       onUnauthorized: handleSessionExpired,
@@ -70,16 +70,16 @@ export async function restoreOrganization(
     const { status, recreateRequired, erasureWithdrawn } = answer;
     const labelKey = statusLabelKeys[status];
     const parts = [
-      t('orgBoard.restore.success', { name, status: labelKey ? t(/* i18n-dynamic */ `settings:${labelKey}`) : status }),
+      t('organizations:orgBoard.restore.success', { name, status: labelKey ? t(/* i18n-dynamic */ `settings:${labelKey}`) : status }),
     ];
-    if (recreateRequired.length > 0) parts.push(t('orgBoard.restore.recreateRequiredNote', { items: recreateRequired.join('; ') }));
-    if (status === 'suspended') parts.push(t('orgBoard.restore.suspendedNote'));
-    if (erasureWithdrawn) parts.push(t('orgBoard.restore.erasureWithdrawnNote'));
+    if (recreateRequired.length > 0) parts.push(t('organizations:orgBoard.restore.recreateRequiredNote', { items: recreateRequired.join('; ') }));
+    if (status === 'suspended') parts.push(t('organizations:orgBoard.restore.suspendedNote'));
+    if (erasureWithdrawn) parts.push(t('organizations:orgBoard.restore.erasureWithdrawnNote'));
     showToast({ message: parts.join(' '), type: erasureWithdrawn ? 'warning' : 'success' });
     return { outcome: 'restored', status };
   } catch (err) {
     if (unknown) return notKnown(name, t);
-    handleActionError(err, t('orgBoard.restore.errors.restore'));
+    handleActionError(err, t('organizations:orgBoard.restore.errors.restore'));
     return { outcome: 'refused' };
   }
 }
