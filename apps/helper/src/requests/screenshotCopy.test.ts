@@ -30,7 +30,7 @@ describe('screenshot copy', () => {
   it('Capture screen (#13495) says what to do in English, and every catalog has its four lines', () => {
     expect(en['requests.shot.capture']).toBe('Capture screen');
     expect(en['requests.shot.choose']).toBe('Choose what to capture. Press Esc to cancel.');
-    expect(en['requests.shot.review']).toBe('Review the screenshot before sending it to support.');
+    expect(en['requests.shot.review']).toBe('Review the screenshot before sending it to your IT team.');
     expect(en['requests.shot.error.capture_failed']).toBe(
       'The screenshot could not be taken. You can paste one or add a file instead.',
     );

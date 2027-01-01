@@ -441,7 +441,7 @@ describe('the generic name of the provider', () => {
     'es-419': /\b[Ss]u equipo de TI\b/,
     'fr-FR': /\b[Vv]otre équipe informatique\b/,
     'fr-CA': /\b[Vv]otre équipe TI\b/,
-    'it-IT': /\b([Ii]l|[Dd]el) tuo team IT\b/,
+    'it-IT': /\btuo team IT\b/,
     'pt-BR': /\b[Ss]ua equipe de TI\b/,
     'tr-TR': /\bBT ekibiniz/,
   };

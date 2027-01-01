@@ -89,6 +89,10 @@ describe('PromptCard', () => {
     const text = screen.getByRole('alertdialog');
     expect(text).toHaveAccessibleDescription(/^Your IT team Save your work before the restart\. Time left: 2:05\./);
     expect(text).toHaveAccessibleDescription(/Call the help desk/);
+    // A label on a described element would be read in place of its text.
+    for (const id of text.getAttribute('aria-describedby')!.split(' ')) {
+      expect(document.getElementById(id), id).not.toHaveAttribute('aria-label');
+    }
   });
 
   it('a card with no body is described by who asks and its detail', () => {

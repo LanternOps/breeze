@@ -164,41 +164,41 @@
     "session.title": {
       "en": "{technician} can see your screen",
       "de-DE": "{technician} kann Ihren Bildschirm sehen",
-      "es-419": "{technician} puede ver su pantalla",
+      "es-419": "{technician} puede ver la pantalla de esta computadora",
       "fr-FR": "{technician} peut voir votre écran",
       "fr-CA": "{technician} peut voir votre écran",
       "it-IT": "{technician} può vedere il tuo schermo",
-      "pt-BR": "{technician} pode ver sua tela",
+      "pt-BR": "{technician} pode ver a tela deste computador",
       "tr-TR": "{technician} ekranınızı görebilir"
     },
     "session.titleFrom": {
       "en": "{technician} from {organization} can see your screen",
       "de-DE": "{technician} von {organization} kann Ihren Bildschirm sehen",
-      "es-419": "{technician} de {organization} puede ver su pantalla",
+      "es-419": "{technician} de {organization} puede ver la pantalla de esta computadora",
       "fr-FR": "{technician} de {organization} peut voir votre écran",
       "fr-CA": "{technician} de {organization} peut voir votre écran",
       "it-IT": "{technician} di {organization} può vedere il tuo schermo",
-      "pt-BR": "{technician}, de {organization}, pode ver sua tela",
+      "pt-BR": "{technician}, de {organization}, pode ver a tela deste computador",
       "tr-TR": "{organization} ekibinden {technician} ekranınızı görebilir"
     },
     "session.titleOrganization": {
       "en": "A technician from {organization} can see your screen",
       "de-DE": "Ein Techniker von {organization} kann Ihren Bildschirm sehen",
-      "es-419": "Un técnico de {organization} puede ver su pantalla",
+      "es-419": "Un técnico de {organization} puede ver la pantalla de esta computadora",
       "fr-FR": "Un technicien de {organization} peut voir votre écran",
       "fr-CA": "Un technicien de {organization} peut voir votre écran",
       "it-IT": "Un tecnico di {organization} può vedere il tuo schermo",
-      "pt-BR": "Um técnico de {organization} pode ver sua tela",
+      "pt-BR": "Um técnico de {organization} pode ver a tela deste computador",
       "tr-TR": "{organization} ekibinden bir teknisyen ekranınızı görebilir"
     },
     "session.titleGeneric": {
       "en": "A technician can see your screen",
       "de-DE": "Ein Techniker kann Ihren Bildschirm sehen",
-      "es-419": "Un técnico puede ver su pantalla",
+      "es-419": "Un técnico puede ver la pantalla de esta computadora",
       "fr-FR": "Un technicien peut voir votre écran",
       "fr-CA": "Un technicien peut voir votre écran",
       "it-IT": "Un tecnico può vedere il tuo schermo",
-      "pt-BR": "Um técnico pode ver sua tela",
+      "pt-BR": "Um técnico pode ver a tela deste computador",
       "tr-TR": "Bir teknisyen ekranınızı görebilir"
     },
     "session.body": {

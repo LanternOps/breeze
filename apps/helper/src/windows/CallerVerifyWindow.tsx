@@ -112,7 +112,17 @@ export function CallerVerifyWindow({ req, deadlineMs, branding, logo: resolved, 
       aria-labelledby="caller-title"
       aria-describedby="caller-partner caller-request caller-safety"
       data-testid="caller-verify"
-      style={{ outline: 'none', padding: 28, maxWidth: 500, margin: 'auto', fontFamily: 'Inter Variable, Inter, sans-serif' }}
+      style={{
+        outline: 'none',
+        padding: 28,
+        boxSizing: 'border-box',
+        maxWidth: 556,
+        // Large text: scroll, so "This is not me" is never out of reach.
+        maxHeight: '100vh',
+        overflowY: 'auto',
+        margin: 'auto',
+        fontFamily: 'Inter Variable, Inter, sans-serif',
+      }}
     >
       <header style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         {logo && <img src={logo} alt="" referrerPolicy="no-referrer" style={{ maxWidth: 180, maxHeight: 56 }} />}
@@ -121,7 +131,7 @@ export function CallerVerifyWindow({ req, deadlineMs, branding, logo: resolved, 
       <h1 id="caller-title">{copy.title}</h1>
       <p id="caller-request">{copy.request(req.technicianName, req.orgName, req.actionLabel, req.targetLabel)}</p>
       <p style={{ fontSize: 48, fontWeight: 800, letterSpacing: 12, textAlign: 'center' }}>{req.reverseCode}</p>
-      <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
+      <div style={{ display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap' }}>
         {req.choices.map((choice) => (
           <button
             key={choice}

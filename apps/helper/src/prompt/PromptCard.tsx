@@ -101,7 +101,7 @@ export function PromptCard({
   // The safe action (first in order) holds focus from the first paint,
   // unless the card is non-activating.
   useLayoutEffect(() => {
-    if (activation === 'focus') firstAction.current?.focus();
+    if (activation === 'focus') firstAction.current?.focus({ preventScroll: true });
   }, [view.promptId, activation]);
 
   // Esc: the safe action on a pending decision, hide everywhere else. A layout
@@ -176,11 +176,11 @@ export function PromptCard({
           // Operator text: verbatim, in its own block, never a placeholder target.
           <p
             className="prompt-operator-note"
-            id={partId('note')}
             data-testid="prompt-operator-note"
             aria-label={translate('prompt.operatorNote', view.locale)}
           >
-            {view.copy.operatorNote}
+            {/* The id is on the text: a description takes a label in place of the text it is on. */}
+            <span id={partId('note')}>{view.copy.operatorNote}</span>
           </p>
         )}
         {view.facts.length > 0 && renderFacts && renderFacts(view.facts, view.locale)}

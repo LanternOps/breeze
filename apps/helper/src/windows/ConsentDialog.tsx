@@ -16,7 +16,7 @@ export interface ConsentRequest {
 // The window is 380 by 300. With large text or a long name the body scrolls
 // first, then the whole card, so the sentence and the buttons are never cut.
 const SCROLL_CARD: CSSProperties = { maxHeight: "100%", overflowY: "auto" };
-const SCROLL_BODY: CSSProperties = { flex: "1 1 auto", minHeight: "6em", overflowY: "auto", overflowWrap: "anywhere" };
+const SCROLL_BODY: CSSProperties = { flex: "1 1 auto", minHeight: "4em", overflowY: "auto", overflowWrap: "anywhere" };
 const KEEP: CSSProperties = { flexShrink: 0 };
 
 export function ConsentDialog({
@@ -31,7 +31,7 @@ export function ConsentDialog({
   const [remainingMs, setRemainingMs] = useState(req.timeoutMs);
   const denyRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => denyRef.current?.focus(), []);
+  useEffect(() => denyRef.current?.focus({ preventScroll: true }), []);
 
   useEffect(() => {
     if (!countdownRunning) return;
@@ -84,7 +84,7 @@ export function ConsentDialog({
         </div>
         <div className="helper-consent-footer" style={{ ...KEEP, flexWrap: "wrap" }}>
           <span className={`helper-consent-countdown${urgent ? " is-urgent" : ""}`}>{label}</span>
-          <div className="helper-consent-actions">
+          <div className="helper-consent-actions" style={{ flexWrap: "wrap" }}>
             <button ref={denyRef} className="helper-btn helper-btn-deny"
                     onClick={() => onDecision(false, "user")}>{t("consent.deny")}</button>
             <button className="helper-btn helper-btn-accept"

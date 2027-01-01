@@ -73,7 +73,9 @@ export function MessageCard({
 
   const sender = messageSender(view);
   const accent = view.branding.accent && ACCENT.test(view.branding.accent) ? view.branding.accent : null;
-  const style = accent ? ({ '--message-accent': accent } as React.CSSProperties) : undefined;
+  // Large text: the body keeps a few lines and the card scrolls, so neither the
+  // message nor the button is cut off.
+  const style = { overflowY: 'auto', ...(accent && { '--message-accent': accent }) } as React.CSSProperties;
 
   // Drawn by the shared Card (#10190 W04): same structure as a prompt card,
   // the message card's own classes, so it looks exactly as before. The
@@ -94,7 +96,7 @@ export function MessageCard({
       }
       title={<h1 className="helper-message-title">{view.title}</h1>}
       body={
-        <div className="helper-message-body" id={bodyId}>
+        <div className="helper-message-body" id={bodyId} style={{ minHeight: '4.5em' }}>
           <MessageMarkdown body={view.body} plain={view.plain} />
         </div>
       }

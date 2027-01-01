@@ -32,7 +32,7 @@
   "chat.greetingNamed": "Ciao, {user}! Sono {name}.",
   "chat.greetingHint": "Chiedimi qualsiasi cosa sul tuo computer.",
   "chat.placeholder": "Chiedimi qualsiasi cosa...",
-  "message.from": "Da {sender}",
+  "message.from": "Da: {sender}",
   "message.fallbackSender": "il tuo team IT",
   "message.sentBy": "Inviato dal tuo team IT",
   "message.acknowledge": "Ricevuto",

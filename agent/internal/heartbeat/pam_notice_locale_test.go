@@ -161,7 +161,7 @@ func TestPamOutcomeNoticeGermanLiteral(t *testing.T) {
 	}))
 	want := pamNotifyCall{
 		Title:      "Anfrage abgelehnt",
-		Body:       "Ihr IT-Support-Team hat die Anfrage für mmc.exe abgelehnt.\nGrund: Bitte das Portal nutzen.",
+		Body:       "Ihr IT-Team hat die Anfrage für mmc.exe abgelehnt.\nGrund: Bitte das Portal nutzen.",
 		WinSession: "5",
 	}
 	if calls := rec.Calls(); len(calls) != 1 || calls[0] != want {
