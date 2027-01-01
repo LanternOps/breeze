@@ -189,7 +189,7 @@ Soft 12px surfaces on a base radius of `0.75rem`: cards and document paper at 12
 - **Structure:** `<table>` with small-caps `TH` headers under a hairline, `tbody` with `divide-y divide-border/70`, rows hover-washed in Plaster Shade at 55% (`.ledger-row`). Figures right-aligned in `.text-figures`.
 - **Responsive:** the `ROW`/`CELL` contract reflows each row into a stacked card below `sm` (see Layout).
 - **Empty state (`EmptyState`):** a ruled band (`border-y`) with a 40px 1.5-stroke Lucide icon, serif title, quiet copy — never a dashed drop-zone box.
-- **Errors (`ErrorNotice`):** a `bg-destructive/10` rounded banner with `text-destructive-on-tint`, `role="alert"`. What could not be loaded uses `LoadFailed`, in its own place under the page's title: "We couldn't load … just now. Your IT team can help." with a Try again. It never prints the server's words.
+- **Errors (`ErrorNotice`):** a `bg-destructive/10` rounded banner with `text-destructive-on-tint`, `role="alert"`. A page or list that could not be loaded uses `LoadFailed`, in its own place under the page's title: "We couldn't load … just now. Your IT team can help." with a Try again. It never prints the server's words. A small part of a page that loaded keeps `ErrorNotice`, with our own sentence.
 - **Pages (`Pager`, `usePagedList`):** a list that can hold more than 100 rows shows 100 at a time, with "1 to 100 of 340", Previous and Next under the ledger and the page in the address (`#page=2`).
 
 ### Inputs / Fields

@@ -161,7 +161,7 @@ describe('VerifyAccessRequest', () => {
 
   it('a 503 sent after the link was consumed shows the server copy and drops Confirm', async () => {
     for (const error of [
-      "Your account was created, but we couldn't finish setting it up. Ask your IT team to resend your invitation.",
+      "Your account was created, but we couldn't finish setting it up. Ask your IT provider to resend your invitation.",
       'Something went wrong. Request access again in a few minutes.',
     ]) {
       cleanup();

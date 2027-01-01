@@ -179,7 +179,7 @@ export async function* devicesCsvForOrg(
     });
     for (const row of result.data) {
       yield csvRow([
-        row.displayName ?? row.hostname,
+        row.displayName || row.hostname,
         row.osType ?? '',
         row.status,
         row.lastSeenAt ?? '',

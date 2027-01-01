@@ -660,7 +660,7 @@ Portal API responses use HTTP cache headers for optimal performance.
 | Devices, Tickets, Assets | `private` | 15 seconds | 90 seconds |
 | Profile | `private` | 15 seconds | 60 seconds |
 
-The portal's own pages always ask the server for a list, so a customer does not see an older copy from the browser's cache.
+The portal's own pages always ask the server for the lists that come in pages, so a customer does not see an older copy from the browser's cache.
 
 These endpoints also return `ETag` headers. Clients that send `If-None-Match` receive a `304 Not Modified` response when the data has not changed, saving bandwidth.
 

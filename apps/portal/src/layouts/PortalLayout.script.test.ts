@@ -120,6 +120,15 @@ describe('sign out', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('forgets it again before it leaves: the open form can save once more while the server answers', async () => {
+    let answer!: (value: unknown) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+    click(document.querySelector('[data-portal-logout]')!);
+    sessionStorage.setItem(DRAFT, '{"draft":"written late"}');
+    answer({ ok: true });
+    await vi.waitFor(() => expect(sessionStorage.getItem(DRAFT)).toBeNull());
+  });
+
   it('keeps it until then: a page that loads, or a session that ends by itself, forgets nothing', () => {
     pageLoad();
     expect(sessionStorage.getItem(DRAFT)).toBe('{"draft":"mine"}');

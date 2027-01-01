@@ -32,15 +32,15 @@ describe('QuoteList — ledger foot', () => {
         ]}
       />
     );
-    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('2 proposals awaiting your review');
+    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('2 proposals waiting for an answer');
   });
 
-  it('reads singular for one, and "Nothing awaiting" when all are settled', () => {
+  it('reads singular for one, and "No proposal is waiting" when all are settled', () => {
     const { unmount } = render(<QuoteList quotes={[quote({ status: 'viewed' })]} />);
-    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('1 proposal awaiting your review');
+    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('1 proposal waiting for an answer');
     unmount();
     render(<QuoteList quotes={[quote({ status: 'converted' })]} />);
-    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('Nothing awaiting your review');
+    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('No proposal is waiting for an answer');
   });
 
   it('shows converted proposals to the customer as Accepted', () => {

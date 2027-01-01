@@ -283,4 +283,11 @@ describe('deviceReadModel', () => {
     );
     expect(csv).toContain("'=cmd");
   });
+
+  it('names a device with an empty display name by its hostname in the CSV, as the lists do', async () => {
+    state.rows.push([{ count: 1 }], [{ id: 'd-3', hostname: 'bravo', displayName: '', osType: 'windows', status: 'online' }]);
+    let csv = '';
+    for await (const chunk of devicesCsvForOrg(ORG_ID, { timezone: 'UTC' })) csv += chunk;
+    expect(csv).toContain('"bravo"');
+  });
 });

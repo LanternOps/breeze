@@ -411,7 +411,10 @@ const isActive = (href: string) => {
         btn.addEventListener('click', async () => {
           btn.disabled = true;
           // The unsent request (NewTicketForm) belongs to the person who is leaving.
-          try { sessionStorage.removeItem('portal:new-ticket-draft'); } catch { /* storage unavailable */ }
+          const forgetDraft = () => {
+            try { sessionStorage.removeItem('portal:new-ticket-draft'); } catch { /* storage unavailable */ }
+          };
+          forgetDraft();
           const loginPath = btn.dataset.loginPath || '/login';
           try {
             const csrf = getCookie('breeze_portal_csrf_token');
@@ -428,6 +431,8 @@ const isActive = (href: string) => {
             // Continue to login even if the logout request fails.
           }
 
+          // Once more: the form stays open until here and may have saved again.
+          forgetDraft();
           try {
             const { navigate } = await import('astro:transitions/client');
             await navigate(loginPath, { history: 'replace' });

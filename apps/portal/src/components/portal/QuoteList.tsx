@@ -32,7 +32,8 @@ export function QuoteList({ quotes: firstRows, total, error }: QuoteListProps) {
   );
   const { rows: quotes, complete } = list;
 
-  // The ledger totals itself: how many entries still need the customer's hand.
+  // The ledger totals itself: how many entries still need an answer.
+  // Not "yours": everybody at the company sees the list, only the recipients can answer.
   // Over one page of a longer list it is a count of that page, and says so.
   const awaiting = quotes.filter((q) => q.status === 'sent' || q.status === 'viewed').length;
   const onPage = complete ? '' : ' on this page';
@@ -116,8 +117,8 @@ export function QuoteList({ quotes: firstRows, total, error }: QuoteListProps) {
             data-testid="quote-ledger-foot"
           >
             {awaiting === 0
-              ? `Nothing awaiting your review${onPage}`
-              : `${awaiting} ${awaiting === 1 ? 'proposal' : 'proposals'} awaiting your review${onPage}`}
+              ? `No proposal is waiting for an answer${onPage}`
+              : `${awaiting} ${awaiting === 1 ? 'proposal' : 'proposals'} waiting for an answer${onPage}`}
           </div>
         </div>
       )}

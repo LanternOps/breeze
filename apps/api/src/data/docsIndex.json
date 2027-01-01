@@ -18482,7 +18482,7 @@
       {
         "heading": "Caching",
         "anchor": "caching",
-        "text": "Portal API responses use HTTP cache headers for optimal performance.\n\n| Route Type | Cache Scope | Browser Max-Age | Stale-While-Revalidate |\n|------------|-------------|-----------------|------------------------|\n| Branding | `public` | 5 minutes | 24 hours |\n| Devices, Tickets, Assets | `private` | 15 seconds | 90 seconds |\n| Profile | `private` | 15 seconds | 60 seconds |\n\nThe portal's own pages always ask the server for a list, so a customer does not see an older copy from the browser's cache.\n\nThese endpoints also return `ETag` headers. Clients that send `If-None-Match` receive a `304 Not Modified` response when the data has not changed, saving bandwidth.\n\n---"
+        "text": "Portal API responses use HTTP cache headers for optimal performance.\n\n| Route Type | Cache Scope | Browser Max-Age | Stale-While-Revalidate |\n|------------|-------------|-----------------|------------------------|\n| Branding | `public` | 5 minutes | 24 hours |\n| Devices, Tickets, Assets | `private` | 15 seconds | 90 seconds |\n| Profile | `private` | 15 seconds | 60 seconds |\n\nThe portal's own pages always ask the server for the lists that come in pages, so a customer does not see an older copy from the browser's cache.\n\nThese endpoints also return `ETag` headers. Clients that send `If-None-Match` receive a `304 Not Modified` response when the data has not changed, saving bandwidth.\n\n---"
       },
       {
         "heading": "Audit Logging",

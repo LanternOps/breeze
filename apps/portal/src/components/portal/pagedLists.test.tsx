@@ -105,7 +105,7 @@ const LISTS: ListCase[] = [
   {
     name: 'proposals', title: 'Proposals', method: 'getQuotes', make: quote, foot: 'quote-ledger-foot',
     ui: ({ rows, ...p }) => <QuoteList quotes={rows} {...p} />,
-    whole: '2 proposals awaiting your review', partial: '100 proposals awaiting your review on this page',
+    whole: '2 proposals waiting for an answer', partial: '100 proposals waiting for an answer on this page',
     failure: "We couldn't load your proposals just now. Your IT team can help.",
   },
 ];
@@ -452,7 +452,7 @@ describe('proposals', () => {
   it('a page on which nothing waits does not say so for the other pages', () => {
     const settled = span(quote, 1, 100).map((q) => ({ ...q, status: 'converted' }));
     render(<QuoteList quotes={settled} total={340} />);
-    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('Nothing awaiting your review on this page');
+    expect(screen.getByTestId('quote-ledger-foot').textContent).toBe('No proposal is waiting for an answer on this page');
   });
 });
 
