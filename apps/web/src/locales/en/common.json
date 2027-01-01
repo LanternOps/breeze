@@ -844,7 +844,7 @@
         "noneOnline": "none online",
         "openCount": "{{count}} open",
         "criticalCount": "{{count}} critical",
-        "noCritical": "none",
+        "noCritical": "no critical",
         "hint": "Click a name to switch · click a page to switch and go there"
       }
     },

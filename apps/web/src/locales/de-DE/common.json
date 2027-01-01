@@ -844,7 +844,7 @@
         "noneOnline": "keines online",
         "openCount": "{{count}} offen",
         "criticalCount": "{{count}} kritisch",
-        "noCritical": "keine",
+        "noCritical": "keine kritischen",
         "hint": "Namen anklicken zum Wechseln · Seite anklicken zum Wechseln und Öffnen"
       }
     },

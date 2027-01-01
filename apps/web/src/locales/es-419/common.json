@@ -844,7 +844,7 @@
         "noneOnline": "ninguno en línea",
         "openCount": "{{count}} abiertos",
         "criticalCount": "{{count}} críticas",
-        "noCritical": "ninguna",
+        "noCritical": "ninguna crítica",
         "hint": "Haz clic en un nombre para cambiar · haz clic en una página para cambiar e ir"
       }
     },
