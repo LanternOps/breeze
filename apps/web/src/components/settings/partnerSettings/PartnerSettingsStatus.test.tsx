@@ -1,3 +1,4 @@
+import { readAs } from '@/__tests__/readerSettings';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -125,5 +126,15 @@ describe('PartnerSettingsStatus', () => {
   it('renders the autosave time', () => {
     render(<PartnerSettingsStatus state={{ kind: 'autosaved', savedAt: new Date(2026, 0, 1, 9, 5).getTime() }} onOpenTab={vi.fn()} />);
     expect(screen.getByTestId('partner-settings-status').textContent).toMatch(/^Saved · 0?9:05/);
+  });
+});
+
+describe('PartnerSettingsStatus — the time of the last save', () => {
+  readAs({ clock: '24h', locale: 'en' });
+  const savedAt = Date.parse('2026-01-01T22:58:00Z');
+
+  it.each(['clean', 'autosaved'] as const)('follows the clock the person chose (%s)', (kind) => {
+    render(<PartnerSettingsStatus state={{ kind, savedAt }} onOpenTab={vi.fn()} />);
+    expect(screen.getByTestId('partner-settings-status').textContent).toMatch(/· 14:58$/);
   });
 });

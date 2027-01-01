@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import {
   Search,
   Eye,
@@ -15,6 +15,7 @@ import { RowActions } from '../shared/list/RowActions';
 import {
   ErrorState,
   LoadingState,
+  MissingValue,
   NoMatchState,
   StateRegion,
   loadErrorFromStatus,
@@ -41,8 +42,6 @@ import { endReasonLabelKey } from './sessionEndReason';
 import { UserLink } from './UserLink';
 import '@/lib/i18n';
 
-const FALLBACK_LABEL = '-';
-
 export type SessionType = 'terminal' | 'desktop' | 'file_transfer';
 export type SessionStatus = 'pending' | 'connecting' | 'active' | 'disconnected' | 'failed';
 
@@ -63,6 +62,8 @@ export type RemoteSession = {
   userId: string;
   userName: string;
   userEmail: string;
+  /** The session's user did not come with it; the name and the address then hold only a mark. */
+  userMissing?: boolean;
   type: SessionType;
   status: SessionStatus;
   terminationPhase?: SessionTerminationPhase;
@@ -133,8 +134,8 @@ export function sessionStatusBadge(session: Pick<RemoteSession, 'status' | 'term
 }
 
 // Format duration
-function formatDuration(seconds?: number): string {
-  if (seconds === undefined || seconds === null) return '-';
+function formatDuration(seconds: number | null | undefined): ReactNode {
+  if (seconds === undefined || seconds === null) return <MissingValue reason="notReported" />;
   if (seconds < 1) return '<1s';
   if (seconds < 60) return `${Math.round(seconds)}s`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
@@ -144,8 +145,8 @@ function formatDuration(seconds?: number): string {
 }
 
 // Format bytes
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined || bytes === null || bytes === 0) return '-';
+function formatBytes(bytes: number | null | undefined): ReactNode {
+  if (bytes === undefined || bytes === null) return <MissingValue reason="notReported" />;
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
@@ -165,10 +166,9 @@ function localMidnight(daysAgo = 0): Date {
   return date;
 }
 
-function formatDateTime(dateString: string | undefined, translate: (key: string, options?: Record<string, unknown>) => string): string {
-  if (!dateString) return '-';
+function formatDateTime(dateString: string, translate: (key: string, options?: Record<string, unknown>) => string): ReactNode {
   const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
+  if (Number.isNaN(date.getTime())) return <MissingValue reason="unknown" />;
 
   const time = formatUserTime(date, { hour: '2-digit', minute: '2-digit' });
   if (isSameLocalDay(date, new Date())) return translate('sessionHistory.todayAt', { time });
@@ -256,12 +256,13 @@ export function normalizeRemoteSession(session: RemoteSessionApi): RemoteSession
   return {
     id: session.id,
     deviceId: session.deviceId,
-    deviceHostname: session.deviceHostname ?? session.device?.hostname ?? FALLBACK_LABEL,
+    deviceHostname: session.deviceHostname ?? session.device?.hostname ?? '-',
     deviceDisplayName: session.deviceDisplayName ?? session.device?.displayName ?? null,
-    deviceOsType: session.deviceOsType ?? session.device?.osType ?? FALLBACK_LABEL,
+    deviceOsType: session.deviceOsType ?? session.device?.osType ?? '-',
     userId: session.userId,
-    userName: session.userName ?? session.user?.name ?? FALLBACK_LABEL,
-    userEmail: session.userEmail ?? session.user?.email ?? FALLBACK_LABEL,
+    userName: session.userName ?? session.user?.name ?? '-',
+    userEmail: session.userEmail ?? session.user?.email ?? '-',
+    userMissing: !(session.userName ?? session.user?.name),
     type: session.type,
     status: session.status,
     terminationPhase: session.terminationPhase ?? undefined,
@@ -311,7 +312,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
   // `for`: the filters these totals are of, so that they never stand beside other filters.
   const [totals, setTotals] = useState<{ for: SessionFilters; total: number; stats: SessionStats } | null>(null);
   // Everyone seen so far: a filter on one user must not take the others out of the menu.
-  const [users, setUsers] = useState<ReadonlyMap<string, string>>(new Map());
+  const [users, setUsers] = useState<ReadonlyMap<string, string | null>>(new Map());
   const requestRef = useRef(0);
   // fetchWithAuth sends the organization chosen in the header; another one is another list.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
@@ -364,7 +365,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
       const rows = (body.data as RemoteSessionApi[]).map(normalizeRemoteSession);
       setSessions(rows);
       setTotals({ for: filters, total: body.pagination.total, stats: body.stats });
-      setUsers((known) => new Map([...known, ...rows.map((row) => [row.userId, row.userName] as const)]));
+      setUsers((known) => new Map([...known, ...rows.map((row) => [row.userId, row.userMissing ? null : row.userName] as const)]));
       setIsLoading(false);
     };
 
@@ -431,21 +432,21 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
               <Clock className="h-4 w-4" />
               {t('sessionHistory.stats.totalDuration')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{stats.totalSessions === 0 ? '-' : formatDuration(stats.totalDurationSeconds)}</p>
+            <p className="mt-1 text-2xl font-bold">{stats.totalSessions === 0 ? <MissingValue reason="none" /> : formatDuration(stats.totalDurationSeconds)}</p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Clock className="h-4 w-4" />
               {t('sessionHistory.stats.averageDuration')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{stats.totalSessions === 0 ? '-' : formatDuration(stats.avgDurationSeconds)}</p>
+            <p className="mt-1 text-2xl font-bold">{stats.totalSessions === 0 ? <MissingValue reason="notApplicable" /> : formatDuration(stats.avgDurationSeconds)}</p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <FolderSync className="h-4 w-4" />
               {t('sessionHistory.stats.dataTransferred')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{formatBytes(stats.totalBytesTransferred ?? undefined)}</p>
+            <p className="mt-1 text-2xl font-bold">{stats.totalSessions === 0 ? <MissingValue reason="none" /> : formatBytes(stats.totalBytesTransferred)}</p>
           </div>
         </div>
         )}
@@ -488,7 +489,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
           >
             <option value="all">{t('sessionHistory.filters.allUsers')}</option>
             {Array.from(users, ([id, name]) => (
-              <option key={id} value={id}>{name}</option>
+              <option key={id} value={id}>{name ?? t('sessionHistoryPage.unknownUser')}</option>
             ))}
             {/* A link can name someone without a session in the list. */}
             {filters.userId !== 'all' && !users.has(filters.userId) && (
@@ -582,10 +583,14 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                       </div>
                     </td>
                     <td className="px-4 py-3">
+                      {session.userMissing ? (
+                        <p className="text-sm font-medium"><MissingValue reason="unknown" /></p>
+                      ) : (
                       <div>
                         <p className="text-sm font-medium"><UserLink id={session.userId} name={session.userName} /></p>
                         <p className="text-xs text-muted-foreground">{session.userEmail}</p>
                       </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {formatDateTime(session.startedAt || session.createdAt, (key, options) => t(/* i18n-dynamic */ key, options))}
@@ -594,7 +599,8 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                       {formatDuration(session.durationSeconds)}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {formatBytes(session.bytesTransferred)}
+                      {/* The server sends null for a session that moved 0 bytes and for one without a count. */}
+                      {session.bytesTransferred === undefined ? <MissingValue reason="unknown" /> : formatBytes(session.bytesTransferred)}
                     </td>
                     <td className="px-4 py-3">
                       <span className={cn(
