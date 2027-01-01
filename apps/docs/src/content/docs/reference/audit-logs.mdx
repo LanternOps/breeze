@@ -160,7 +160,7 @@ The audit log list endpoints support the following query parameters for filterin
 
 The search endpoint (`GET /search`) adds a `q` parameter that performs a full-text ILIKE search across action, actor email, resource type, resource name, and the JSON-cast details field. Search conditions are combined with any active filters using AND logic.
 
-The dashboard's audit-log viewer humanizes raw action codes (e.g. `device.create` renders as "Created device") and, for `actorType=agent` rows, qualifies the actor column with the device hostname instead of showing only the agent identifier.
+The dashboard's audit-log viewer humanizes raw action codes (e.g. `device.create` renders as "Created device") and, for `actorType=agent` rows, qualifies the actor column with the device hostname instead of showing only the agent identifier. While all organizations are in view, an **Organization** column says whose each entry is; an entry of the whole partner reads "Partner-wide".
 
 ### Retention Policies
 
