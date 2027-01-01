@@ -22,6 +22,8 @@ import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
+import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
@@ -36,6 +38,7 @@ import { threatFilterFields } from '../security/threatFilterCatalog';
 import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
+import { printerFilterFields } from '../networkAssets/printerFilters';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
@@ -79,6 +82,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
+  policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
@@ -98,6 +103,13 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
       sites: [{ id: 's1', name: 'Lab', orgName: 'Acme' }],
       profiles: [{ id: 'p1', name: 'Weekly scan', count: 2 }],
       networks: [{ cidr: '192.0.2.0/24', orgName: 'Acme' }],
+    }, null),
+    ns: 'networkAssets',
+  },
+  printerFilterFields: {
+    factory: (t) => printerFilterFields(t, {
+      organizations: [{ id: 'o1', name: 'Acme' }],
+      sites: [{ id: 's1', name: 'Lab', orgName: 'Acme' }],
     }, null),
     ns: 'networkAssets',
   },

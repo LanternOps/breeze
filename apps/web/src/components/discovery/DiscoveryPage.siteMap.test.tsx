@@ -49,7 +49,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
-vi.mock('./DiscoveredAssetList', () => ({ default: () => null }));
+vi.mock('./DiscoveryAssetsTab', () => ({ default: () => null }));
 vi.mock('./AssetDetailModal', () => ({ default: () => null }));
 
 const { cytoscapeFactory } = vi.hoisted(() => {

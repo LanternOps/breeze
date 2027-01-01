@@ -8,6 +8,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import type { ObjectAction } from '../../shared/list/types';
 import { Dialog } from '../../shared/Dialog';
+import { focusLost } from '../../shared/overlayFocus';
 import { showToast } from '../../shared/Toast';
 import { ThreatActionDialog, threatActionLabel, type ThreatActionKind, type ThreatActionRequest } from '../ThreatActionDialog';
 import { useThreatRequests } from '../threatRequests';
@@ -21,6 +22,8 @@ export interface FindingActionsOptions {
   rowOf(key: string): FindingRow | undefined;
   /** Something was sent: the list is read again. */
   onChanged(): void;
+  /** Where the focus goes when the whole of a result is closed and no other dialog or drawer is open. */
+  focusTarget?(): HTMLElement | null;
 }
 
 export interface FindingActions {
@@ -49,6 +52,8 @@ interface SentEntry {
   unclear: boolean;
   /** How the finding stood in every place that showed it: another word is the source's answer. */
   words: ReadonlySet<string>;
+  /** The time of the last failure that was known then, on the server's clock; null when no server said. */
+  failedAt: number | null;
 }
 
 // For the whole page, as `threatRequests`: what the drawer sent, the list knows.
@@ -56,12 +61,20 @@ let sentEntries: ReadonlyMap<FindingKey, readonly SentEntry[]> = new Map();
 const NONE_SENT: typeof sentEntries = new Map();
 const listeners = new Set<() => void>();
 const readers = new Set<{ readonly current: FindingActionsOptions }>();
+// The place that sent it can be gone before the result is read: one that is still there draws it.
+let openReport: Report | null = null;
+const publish = () => listeners.forEach((listener) => listener());
 
 const wordOf = (row: FindingRow): string => `${row.state}/${row.status}`;
 
 function setSentEntries(next: typeof sentEntries) {
   sentEntries = next;
-  listeners.forEach((listener) => listener());
+  publish();
+}
+
+function setOpenReport(next: Report | null) {
+  openReport = next;
+  publish();
 }
 
 function subscribe(listener: () => void) {
@@ -72,10 +85,29 @@ function subscribe(listener: () => void) {
 /** The finding as each list and drawer has it now. */
 const shownNow = (key: FindingKey): FindingRow[] => [...readers].flatMap((reader) => reader.current.rowOf(key) ?? []);
 
+type Standing = Pick<SentEntry, 'words' | 'failedAt'>;
+
+/** NaN for a time that is none, which is later than nothing. */
+const failureTime = (row: FindingRow): number => (row.lastActionFailure ? Date.parse(row.lastActionFailure.at) : -Infinity);
+
 /** Asked before the first request: a device can answer while the others still wait for theirs. */
-function wordsBefore(rows: FindingRow[]): ReadonlyMap<FindingKey, ReadonlySet<string>> {
-  return new Map(rows.map((row) => [row.key, new Set([row, ...shownNow(row.key)].map(wordOf))]));
+function standingBefore(rows: FindingRow[]): ReadonlyMap<FindingKey, Standing> {
+  return new Map(rows.map((row) => {
+    const places = [row, ...shownNow(row.key)];
+    const times = places.filter((each) => each.lastActionFailure !== undefined).map(failureTime);
+    return [row.key, { words: new Set(places.map(wordOf)), failedAt: times.length > 0 ? Math.max(...times) : null }];
+  }));
 }
+
+/**
+ * Whether the action failed after it was sent: later than the last failure that
+ * was known then. Both times are the server's, for the web's own clock can differ.
+ */
+const failedSince = ({ action, failedAt }: SentEntry, row: FindingRow): boolean =>
+  failedAt !== null && row.lastActionFailure?.action === action && failureTime(row) > failedAt;
+
+/** Whether the finding still stands as it did when the action went out: neither another word nor a failure has come since. */
+const holds = (entry: SentEntry, row: FindingRow): boolean => entry.words.has(wordOf(row)) && !failedSince(entry, row);
 
 /** Whether a place shows the finding now as something else than the person was asked about. */
 const changedSince = (action: SentAction, asked: FindingRow): boolean =>
@@ -84,11 +116,11 @@ const changedSince = (action: SentAction, asked: FindingRow): boolean =>
     || now.orgId !== asked.orgId
     || findingActionVerdict(action, now) !== true);
 
-function rememberSent(action: SentAction, words: ReadonlyMap<FindingKey, ReadonlySet<string>>, { sent, refused }: SendResult) {
+function rememberSent(action: SentAction, before: ReadonlyMap<FindingKey, Standing>, { sent, refused }: SendResult) {
   const next = new Map(sentEntries);
   const add = (key: FindingKey, unclear: boolean) => {
     const others = (next.get(key) ?? []).filter((entry) => entry.action !== action);
-    next.set(key, [...others, { action, unclear, words: words.get(key) ?? new Set() }]);
+    next.set(key, [...others, { action, unclear, ...(before.get(key) ?? { words: new Set<string>(), failedAt: null }) }]);
   };
   for (const key of sent) add(key, false);
   for (const { key, mayHaveHappened } of refused) if (mayHaveHappened) add(key, true);
@@ -96,6 +128,7 @@ function rememberSent(action: SentAction, words: ReadonlyMap<FindingKey, Readonl
 }
 
 export function _forgetSentActionsForTests(): void {
+  setOpenReport(null);
   setSentEntries(NONE_SENT);
 }
 
@@ -115,6 +148,13 @@ interface Report {
 
 function ResultReport({ report, onClose }: { report: Report; onClose(): void }) {
   const { t } = useTranslation('common');
+  // The button that opened it went with its toast.
+  useEffect(() => () => {
+    if (!focusLost()) return;
+    const above = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1);
+    const target = above ?? [...readers].map((reader) => reader.current.focusTarget?.()).find(Boolean);
+    target?.focus({ preventScroll: true });
+  }, []);
   return (
     <Dialog open onClose={onClose} title={report.message} maxWidth="md" className="p-6">
       <div data-testid="threat-action-report">
@@ -168,26 +208,29 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   const inFlight = useThreatRequests();
   const entries = useSyncExternalStore(subscribe, () => sentEntries, () => NONE_SENT);
   const [question, setQuestion] = useState<Question | null>(null);
-  const [report, setReport] = useState<Report | null>(null);
 
   const latest = useRef(options);
   latest.current = options;
+  const report = useSyncExternalStore(subscribe, () => ([...readers][0] === latest ? openReport : null), () => null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     readers.add(latest);
+    publish();
     return () => {
       mounted.current = false;
       readers.delete(latest);
+      // The next page does not start with it.
+      setOpenReport(readers.size > 0 ? openReport : null);
     };
   }, []);
 
   // The source has answered: the finding stands differently now, and may come to stand as before.
-  // Not while another place still shows it as it was.
+  // Not while another place still shows its old word. A failure is one wherever it is read.
   useEffect(() => {
     const moved = (key: FindingKey, entry: SentEntry) => {
       const shown = shownNow(key);
-      return shown.length > 0 && !shown.some((row) => entry.words.has(wordOf(row)));
+      return shown.some((row) => failedSince(entry, row)) || (shown.length > 0 && !shown.some((row) => entry.words.has(wordOf(row))));
     };
     if (![...sentEntries].some(([key, list]) => list.some((entry) => moved(key, entry)))) return;
     const kept = [...sentEntries].map(([key, list]) => [key, list.filter((entry) => !moved(key, entry))] as const);
@@ -196,7 +239,7 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
 
   /** Read from the store itself: it can have changed since the last render. */
   const heldReason = (action: SentAction, row: FindingRow): string | null => {
-    const entry = sentEntries.get(row.key)?.find((each) => each.action === action && each.words.has(wordOf(row)));
+    const entry = sentEntries.get(row.key)?.find((each) => each.action === action && holds(each, row));
     if (!entry) return null;
     return entry.unclear ? t('threatActions:held.unclear') : t('threatActions:held.sent');
   };
@@ -248,7 +291,11 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
       detail,
       // What went wrong is not taken away before it is read.
       duration: 0,
-      ...(mounted.current ? { action: { label: t('threatActions:result.showAll'), onClick: () => setReport(whole) } } : {}),
+      ...(readers.size > 0 ? { action: { label: t('threatActions:result.showAll'), onClick: () => {
+        if (readers.size > 0) setOpenReport(whole);
+        // The toast stays from page to page, and closes with its button: another page can only tell it again.
+        else showToast({ type: 'warning', message, detail, duration: 0 });
+      } } } : {}),
     });
   };
 
@@ -260,11 +307,11 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
     });
     const heldKeys = new Set(held.map(({ key }) => key));
     const free = rows.filter((row) => !heldKeys.has(row.key));
-    const words = wordsBefore(free);
+    const before = standingBefore(free);
     try {
       const answer = await sendFindingAction(action, free);
       const result = { ...answer, notSent: [...held, ...answer.notSent] };
-      rememberSent(action, words, result);
+      rememberSent(action, before, result);
       // The sign-in redirect says the rest.
       if (result.signedOut && result.sent.length + result.refused.length === 0) return;
       tell(action, rows, result);
@@ -312,7 +359,7 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
     actions,
     dialog: (question || report) && (
       <>
-        {report && <ResultReport report={report} onClose={() => setReport(null)} />}
+        {report && <ResultReport report={report} onClose={() => setOpenReport(null)} />}
         {question && (
           <ThreatActionDialog
             request={requestOf(question)}
@@ -328,7 +375,7 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
     pendingOf: (key) => {
       const row = options.rowOf(key);
       const list = entries.get(key as FindingKey) ?? [];
-      return list.findLast((entry) => !entry.unclear && (!row || entry.words.has(wordOf(row))))?.action ?? null;
+      return list.findLast((entry) => !entry.unclear && (!row || holds(entry, row)))?.action ?? null;
     },
   };
 }

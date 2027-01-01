@@ -2356,126 +2356,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "Online",
-          "warning": "Warnung",
-          "offline": "Offline",
-          "maintenance": "Wartung",
-          "unknown": "Unbekannt"
-        },
-        "errors": {
-          "fetchAssets": "Überwachungs-Assets konnten nicht abgerufen werden",
-          "loadDetails": "Überwachungsdetails konnten nicht geladen werden",
-          "update": "Aktualisierung fehlgeschlagen",
-          "disableMonitoring": "Die Überwachung konnte nicht deaktiviert werden",
-          "communityRequired": "Für SNMP v1/v2c ist ein Community-String erforderlich",
-          "usernameRequired": "Für SNMP v3 ist ein Benutzername erforderlich",
-          "saveSettings": "Überwachungseinstellungen konnten nicht gespeichert werden"
-        },
-        "configuredPaused": "Konfiguriert (Pausiert)",
-        "notConfigured": "Nicht konfiguriert",
-        "paused": "Angehalten",
-        "everyInterval": "alle {{interval}}",
-        "lastPolled": "Zuletzt abgefragt {{time}}",
-        "configureMonitoring": "Konfigurieren Sie die Überwachung",
         "needsOrgSelection": "Netzwerküberwachungs-Assets sind auf eine einzelne Organisation beschränkt.",
         "loadingAssets": "Überwachungs-Assets werden geladen...",
-        "showingAllDiscoveredAssets": "Alle entdeckten Assets werden angezeigt",
-        "showingMonitoredAssets": "Überwachte Assets werden angezeigt",
         "manageNetworkChecks": "Verwalten Sie Netzwerkprüfungen",
-        "summary": {
-          "configured": "Konfiguriert",
-          "snmpWarnings": "SNMP Warnungen",
-          "shown": "Ohne Filter"
-        },
-        "assets": "Assets",
-        "assetsDescription": "Einheitliche Ansicht von SNMP-Abfragen und Netzwerkprüfungen pro erkanntem Asset.",
-        "search": "Name oder IP-Adresse suchen",
-        "allTypes": "Alle Typen",
-        "allStates": "Alle Status",
-        "table": {
-          "asset": "Asset",
-          "overall": "Insgesamt",
-          "reachability": "Erreichbarkeit",
-          "collection": "Datenerfassung"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Netzwerkprüfungen",
-        "emptyAssets": "Keine Assets gefunden.",
         "emptySite": {
           "allTitle": "Keine Netzwerk-Assets an diesem Standort",
           "monitoredHint": "An diesem Standort gefundene, aber nicht überwachte Assets sind nicht aufgeführt. Zeigen Sie alle entdeckten Assets an, um sie zu sehen.",
           "monitoredTitle": "Keine überwachten Assets an diesem Standort"
-        },
-        "lastSeen": "Zuletzt gesehen {{time}}",
-        "activeRatio": "{{active}}/{{total}} aktiv",
-        "loadingDetails": "Überwachungsdetails werden geladen...",
-        "statusLine": "Status: {{status}}",
-        "createManageChecks": "Erstellen und verwalten Sie Prüfungen pro Asset.",
-        "addNetworkCheck": "Netzwerkprüfung hinzufügen",
-        "openChecks": "Offene Prüfungen",
-        "snmpPolling": "SNMP-Abfrage",
-        "snmpPollingDescription": "Konfigurieren Sie die SNMP-Abfrage pro Asset. Geheimnisse werden nicht gezeigt; Lassen Sie das Feld leer, um vorhandene Werte beizubehalten.",
-        "snmpVersion": "SNMP-Version",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Abfrageintervall (Sekunden)",
-        "communityString": "Community-String",
-        "leaveBlankToKeepCurrent": "(Leer lassen, um auf dem neuesten Stand zu bleiben)",
-        "communityPlaceholder": "öffentlich",
-        "username": "Benutzername",
-        "authProtocol": "Auth-Protokoll",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Auth-Passwort",
-        "leaveBlankToKeep": "Lassen Sie das Feld leer, um es aufzubewahren",
-        "privacyProtocol": "Datenschutzprotokoll",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Datenschutzpasswort",
-        "template": "Vorlage",
-        "noTemplate": "Keine Vorlage",
-        "recentSnmpMetrics": "Aktuelle SNMP-Metriken",
-        "oid": "OID",
-        "value": "Wert",
-        "time": "Zeit",
-        "disableActiveMonitoring": "Deaktivieren Sie die aktive Überwachung",
-        "areYouSure": "Sind Sie sicher?",
-        "disabling": "Deaktivieren...",
-        "yesDisable": "Ja, deaktivieren",
-        "monitoringNotActive": "Für dieses Asset ist die Überwachung nicht aktiv.",
-        "saving": "Speichern...",
-        "reachability": {
-          "responding": "Antwortet",
-          "notResponding": "Antwortet nicht",
-          "unverified": "Nicht überprüft",
-          "sources": {
-            "networkCheck": "Netzwerkprüfung",
-            "probe": "Jetzt prüfen",
-            "scan": "Scan",
-            "unifi": "UniFi-Steuerung",
-            "snmp": "SNMP-Abfrage"
-          }
-        },
-        "collectionState": {
-          "collecting": "Daten werden erfasst",
-          "partial": "Teilweise",
-          "no_template": "Keine Vorlage",
-          "no_agent": "Kein Agent am Standort",
-          "failing": "Fehlgeschlagen",
-          "paused": "Pausiert",
-          "never_polled": "Noch nie abgefragt",
-          "not_configured": "Nicht konfiguriert"
         }
       },
       "MonitoringPage": {
@@ -3732,6 +3619,7 @@
     "notApplied": "{{field}}: noch kein Wert",
     "unknownField": "Unbekanntes Feld: {{field}}",
     "noValue": "Diese Bedingung hat keinen Wert",
+    "implied": "Die Liste beginnt mit diesem Filter.",
     "refused": "Hier nicht verfügbar:",
     "announce": {
       "added": "Filter hinzugefügt: {{filter}}",

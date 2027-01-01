@@ -17,7 +17,7 @@ import { useHashState } from '@/lib/useHashState';
 import { useOrgStore } from '@/stores/orgStore';
 import { DeviceConditionPicker } from '../../shared/DeviceConditionPicker';
 import { FilterBar } from '../../shared/filter/FilterBar';
-import { isAnyOf, isGroup } from '../../shared/filter/filterGroup';
+import { isAnyOf, isGroup, saysTheSame } from '../../shared/filter/filterGroup';
 import type { FilterBarProps, FilterBarState, FilterSupports, QuickFilter } from '../../shared/filter/types';
 import { FilterSelect } from '../../shared/FilterSelect';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
@@ -37,12 +37,14 @@ type Entry = FilterConditionGroup['conditions'][number];
 
 /** What the list is asked for while the filter names no state. */
 const OPEN_CONDITION: FilterCondition = { field: 'state', operator: 'in', value: [...DEFAULT_FINDING_STATES] };
+const STARTS_WITH = [OPEN_CONDITION];
 const ALL_CONDITION: FilterCondition = { field: 'state', operator: 'in', value: ALL_STATES };
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const isOn = (field: string) => (entry: Entry): boolean => !isGroup(entry) && entry.field === field;
 const entriesOf = (filter: FilterConditionGroup | null): Entry[] => filter?.conditions ?? [];
 const and = (conditions: Entry[]): FilterConditionGroup | null => (conditions.length > 0 ? { operator: 'AND', conditions } : null);
+const isOpen = (entry: Entry): boolean => !isGroup(entry) && saysTheSame(entry, OPEN_CONDITION);
 const namesState = (filter: FilterConditionGroup | null): boolean => entriesOf(filter).some((c) => isOn('state')(c) || isOn('status')(c));
 
 /** The filter without its organization. An "any of" is one the list refuses; it stays, so that the list goes on to say so. */
@@ -63,10 +65,10 @@ function barState(api: ListToolbarApi): FilterBarState & { impliesOpen: boolean 
     setFilter: (next, opts) => {
       if (opts?.stored || (next !== null && isAnyOf(next))) return api.setFilter(next, opts);
       const entries = entriesOf(next);
-      const rest = entries.filter((c) => !same(c, OPEN_CONDITION));
+      const rest = entries.filter((c) => !isOpen(c));
       if (impliesOpen) return api.setFilter(rest.length < entries.length || namesState(next) ? and(rest) : and([...rest, ALL_CONDITION]), opts);
       // A link can have written it out: taken out again, it leaves every state here too.
-      if (entriesOf(api.filter).some((c) => same(c, OPEN_CONDITION)) && !namesState(next)) return api.setFilter(and([...entries, ALL_CONDITION]), opts);
+      if (entriesOf(api.filter).some(isOpen) && !namesState(next)) return api.setFilter(and([...entries, ALL_CONDITION]), opts);
       // Written out it says the same, unless a stored word stands beside it.
       return api.setFilter(rest.some(isOn('status')) ? next : and(rest), opts);
     },
@@ -118,7 +120,9 @@ function FindingToolbar({ api, supports, answer, orgId, deviceId, presetChip, ke
 
   const chosenDevice = entriesOf(filter).find(isOn('deviceId')) as FilterCondition | undefined;
   const device = answer?.data.find((row) => row.device?.id === chosenDevice?.value)?.device;
-  const describe: FilterBarProps['describe'] = (field, { value }) => {
+  const describe: FilterBarProps['describe'] = (field, condition) => {
+    const { value } = condition;
+    if (isOpen(condition)) return t('threats:filter.open');
     if (field.key === 'state' && same(value, ALL_STATES)) return t('threats:filter.allStates');
     if (field.key === 'orgId') {
       const name = organizations.find((org) => org.id === value)?.name;
@@ -150,6 +154,8 @@ function FindingToolbar({ api, supports, answer, orgId, deviceId, presetChip, ke
       state={state}
       fields={fields}
       quickFilters={quickFilters}
+      // Beside a stored word of the source the list does not start with a state; a filter it cannot send can always be cleared.
+      impliedConditions={api.held || entriesOf(filter).some(isOn('status')) ? undefined : STARTS_WITH}
       hiddenFields={hidden}
       supports={supports}
       search={{ scope: t('threats:search'), maxLength: 200, wait: false }}
@@ -234,7 +240,7 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
     if (switched) close();
   }, [settled, place, close]);
 
-  const own = useFindingActions({ rowOf, onChanged: readAgain });
+  const own = useFindingActions({ rowOf, onChanged: readAgain, focusTarget: () => region.current });
   const incidents = useIncidentAction({ rowOf, onChanged: readAgain });
   const actions = [...own.actions, ...incidents.actions];
   const { can } = usePermissions();
@@ -298,6 +304,7 @@ export function FindingList({ deviceId, orgId: ownOrgId, presetChip, listId, tes
             />
           );
         }}
+        impliedConditions={STARTS_WITH}
         states={{
           empty: <FindingsEmpty sources={sources} filtered={false} />,
           noMatch: <FindingsEmpty sources={sources} filtered onClearFilters={() => list.current?.clearFilters()} />,

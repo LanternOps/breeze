@@ -9,7 +9,7 @@ import { DeviceCell } from '../../shared/list/DeviceCell';
 import type { ListColumn } from '../../shared/list/types';
 import { MissingValue } from '../../shared/states/MissingValue';
 import {
-  findingCategoryLabel, findingSeverityLabel, findingSourceLabel, findingStateLabel, findingStatusLabel, type FindingTranslate,
+  findingCategoryLabel, findingFailureLabel, findingSeverityLabel, findingSourceLabel, findingStateLabel, findingStatusLabel, type FindingTranslate,
 } from './findingLabels';
 
 const SEVERITY_TONE: Record<FindingSeverity, string> = { ...SEVERITY_CHIP, unknown: CHIP_TONE.neutral };
@@ -46,7 +46,12 @@ export function findingColumns({ t, onOpen, pendingOf, incidentOf }: FindingColu
     return (
       <div data-testid={`finding-state-${row.key}`}>
         <Chip tone={STATE_TONE[row.state]}>{label}</Chip>
-        {sent !== null ? <Below>{t(/* i18n-dynamic */ `threats:sent.${sent}`)}</Below> : own !== label && <Below>{own}</Below>}
+        {sent !== null ? <Below>{t(/* i18n-dynamic */ `threats:sent.${sent}`)}</Below> : (
+          <>
+            {own !== label && <Below>{own}</Below>}
+            {row.lastActionFailure && <span className="block max-w-56 text-xs font-normal text-destructive-ink">{findingFailureLabel(row.lastActionFailure, t)}</span>}
+          </>
+        )}
       </div>
     );
   };

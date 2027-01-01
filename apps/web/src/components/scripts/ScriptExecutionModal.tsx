@@ -1,11 +1,14 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useId, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react';
 import { admissionReasonMessage } from './admissionReason';
 import { useTranslation } from 'react-i18next';
 import { X, Play, Loader2, Clock, AlertCircle, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { showToast } from '../shared/Toast';
-import { Dialog } from '../shared/Dialog';
+import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
 import ReadFailed from '../shared/ReadFailed';
 import type { Script } from './ScriptList';
@@ -19,6 +22,8 @@ import { useRequestOrgId } from '../../hooks/useRequestOrgId';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
+import { ScheduleButton } from './schedule/ScheduleButton';
+import { useScheduleScript, type ScheduleTarget } from './schedule/useScheduleScript';
 import { launchRunContextFor, RunContextPermissionHint, useMayChooseRunContext } from '../common/RunContext';
 import {
   MAX_SCRIPT_RUN_TARGETS,
@@ -87,6 +92,34 @@ function isClearRefusal({ status, code, body }: ActionError): boolean {
   if (status < 500) return true;
   const reason = (body as { error?: unknown } | null)?.error;
   return status === 500 && typeof reason === 'string' && reason !== 'Internal Server Error';
+}
+
+/**
+ * #3705: an answer to **Schedule…** moves the buttons of a small dialog, and the
+ * run button can come to lie where the press was. So the second half of a double
+ * click or double tap is swallowed. A key reports 0 and arms nothing.
+ */
+function guardAfterPress(event: ReactMouseEvent) {
+  if (event.detail === 0) return;
+  armGestureTailGuard();
+  // Older browsers send a click without its pointer type.
+  const by = (event.nativeEvent as PointerEvent).pointerType
+    || (window.matchMedia?.('(pointer: coarse)')?.matches ? 'touch' : 'mouse');
+  if (by !== 'mouse') armTouchTailGuard(event);
+}
+
+/** The link of this dialog in the address of the Scripts list. Elsewhere `run` names a run, not a script. */
+const linksToDialog = (scriptId: string) => parseHashGrammar(window.location.hash, []).params.run?.join() === scriptId;
+
+/** Whether the address names a dialog of the Scripts list, this one or another. */
+const linksToAnyDialog = () => {
+  const { params } = parseHashGrammar(window.location.hash, []);
+  return Boolean(params.run?.[0] || params.open?.[0]);
+};
+
+function setDialogLink(scriptId: string | null) {
+  const hash = writeHashKeys(window.location.hash, { run: scriptId === null ? null : [scriptId] }, []);
+  replaceUrl(window.location.pathname + window.location.search + hash);
 }
 
 export default function ScriptExecutionModal({
@@ -484,7 +517,133 @@ export default function ScriptExecutionModal({
     return true;
   };
 
+  // **Schedule…** (#15666). A press and its answer belong to the choice on screen:
+  // when that changes, the answer goes, and a press still at work opens nothing.
+  const scheduler = useScheduleScript();
+  const scheduleNoticesId = useId();
+  const choice = JSON.stringify([
+    isOpen, script.id, orgId, targetMode, groupMode ? selectedGroupIds : [...selectedDeviceIds], parameters, runAs,
+    // The refusal can be about the filter, so it goes with it.
+    !groupMode && filterIncomplete,
+  ]);
+  /** `ended`: the press is over and the page was not left. */
+  const [pressed, setPressed] = useState<{ choice: string; refusal: string | null; ended?: boolean } | null>(null);
+  if (pressed && pressed.choice !== choice) setPressed(null);
+  const livePress = useRef(pressed);
+  livePress.current = pressed?.choice === choice ? pressed : null;
+  const scheduling = pressed !== null && pressed.refusal === null && scheduler.busy;
+  // The editor is opening: closing the dialog now could not stop it.
+  const [leaving, setLeaving] = useState(false);
+  const closingHeld = executionState === 'submitting' || (scheduling && leaving);
+  // A press can end without a text of its own, when the header changed during the read.
+  const pressAnswer = pressed && (pressed.refusal ?? scheduler.message ?? (pressed.ended ? t('scriptSchedule:checkFailed') : null));
+  /** A press took the link of this dialog out of the address, and it is not back yet. */
+  const linkRemoved = useRef(false);
+  // Someone followed a link to a dialog during the read: the press is over. The list decides
+  // what the address and the screen show then.
+  const linkFollowed = () => linkRemoved.current && linksToAnyDialog();
+  const reading = scheduling && !leaving;
+  useEffect(() => {
+    if (!reading) return;
+    const onHashChange = () => {
+      if (!linkFollowed()) return;
+      linkRemoved.current = false;
+      livePress.current = null;
+      setPressed((now) => now && { ...now, refusal: t('scriptSchedule:checkFailed') });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [reading, t]);
+  const isOpenNow = useRef(false);
+  useEffect(() => {
+    isOpenNow.current = isOpen;
+    return () => { isOpenNow.current = false; };
+  }, [isOpen]);
+  // Before a run, and again after one that was clearly refused.
+  const offersSchedule = scheduler.available && executionState === 'idle';
+
+  const scheduleTarget = (): ScheduleTarget => {
+    if (groupMode) {
+      const known = new Map((groupSummary?.groups ?? []).map((group) => [group.id, group]));
+      // One that the list does not hold stays in the choice, without an owner: then nothing is handed over.
+      return { type: 'groups', groups: selectedGroupIds.map((id) => known.get(id) ?? { id, name: id, partnerWide: false }) };
+    }
+    // The server's settled list for the pinned organization holds only its devices.
+    // For any other device the organization is read on the press, never taken from the header.
+    const lists = orgId ? [filteredDeviceOptions, devices === undefined ? fetchedDeviceOptions : null] : [];
+    const ofPinnedOrg = new Set(lists.flatMap((list) => (list?.canSubmit ? list.options.map((option) => option.id) : [])));
+    const seen = new Map([...pickedOptions.values(), ...deviceOptions.options].map((option) => [option.id, option]));
+    return {
+      type: 'devices',
+      devices: [...selectedDeviceIds].map((id) => {
+        const option = seen.get(id);
+        return {
+          id,
+          name: option ? deviceDisplayLabel(option.displayName, option.hostname, id) : id,
+          ...(ofPinnedOrg.has(id) ? { orgId } : {}),
+          ...(option?.siteId ? { siteId: option.siteId } : {}),
+        };
+      }),
+    };
+  };
+  const scheduleBlock = offersSchedule ? scheduler.blockFor(script, scheduleTarget()) : null;
+
+  /**
+   * What a run would refuse too, except the limit for groups, which counts for
+   * each organization of a flow. A device that the list does not hold is no
+   * reason here: the press asks for it and says so.
+   */
+  const scheduleRefusal = (): string | null => {
+    if (overDeviceCap) return t('scriptExecutionModal.overDeviceCap', { count: selectedDeviceIds.size, max: MAX_SCRIPT_RUN_TARGETS });
+    if (groupMode && (noGroupDevice || groupSummary?.allSkipped)) return t('devices:deviceGroupsPage.bulkScriptNoDevices');
+    const groupsRead = groupMode && groupSummary !== null && groupSummary.groupNames.size > 0;
+    const goneGroups = groupsRead ? selectedGroupIds.filter((id) => !groupSummary.groupNames.has(id)).length : 0;
+    if (goneGroups > 0) return t('scriptExecutionModal.groups.errors.groupNotFound', { count: goneGroups });
+    const wrongValue = script.parameters ? validateParamsHelper(script.parameters, parameters, t) : null;
+    if (wrongValue) return wrongValue;
+    if (selectedTargetCount === 0) return groupMode ? t('scriptExecutionModal.groups.errors.selectGroup') : t('scriptExecutionModal.errors.selectDevice');
+    return !groupMode && filterIncomplete ? t('scriptExecutionModal.advancedFilter.incomplete') : null;
+  };
+
+  const handleSchedule = (event: ReactMouseEvent) => {
+    guardAfterPress(event);
+    // An open question of the run must not be answered by a click meant for this.
+    setShowConfirm(false);
+    setErrorMessage(undefined);
+    const press = { choice, refusal: scheduleRefusal() };
+    livePress.current = press;
+    setPressed(press);
+    if (press.refusal !== null) return;
+    setLeaving(false);
+    // Back shows the list, not this dialog again without the choice.
+    if (linksToDialog(script.id)) {
+      linkRemoved.current = true;
+      setDialogLink(null);
+    }
+    let opening = false;
+    void scheduler.schedule(
+      { script, parameters, runAs, target: scheduleTarget() },
+      {
+        isCurrent: () => livePress.current === press && !linkFollowed(),
+        keepKey: () => { opening = true; setLeaving(true); },
+      },
+    ).then((left) => {
+      if (left) return;
+      // Not under a later press, which also needs the address without it.
+      const later = livePress.current !== null && livePress.current !== press && livePress.current.refusal === null;
+      if (linkRemoved.current && !later) {
+        if (isOpenNow.current && !linksToAnyDialog()) setDialogLink(script.id);
+        linkRemoved.current = false;
+      }
+      // When the person chose to stay there is nothing to say.
+      if (!opening) setPressed((now) => (now === press ? { ...press, ended: true } : now));
+    });
+  };
+
   const handleExecute = async () => {
+    if (scheduling) return;
+    // The answer to Schedule… is not one to the run.
+    setPressed(null);
     if (overDeviceCap || overGroupCap || noGroupDevice) return;
     if (!showConfirm) {
       if (!validateParameters()) return;
@@ -569,7 +728,7 @@ export default function ScriptExecutionModal({
   };
 
   const handleClose = () => {
-    if (executionState === 'submitting') return;
+    if (closingHeld) return;
     cancelAutoClose();
     onClose();
     setExecutionState('idle');
@@ -589,7 +748,7 @@ export default function ScriptExecutionModal({
           <button
             type="button"
             onClick={handleClose}
-            disabled={executionState === 'submitting'}
+            disabled={closingHeld}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
           >
             <X className="h-5 w-5" />
@@ -597,7 +756,9 @@ export default function ScriptExecutionModal({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-6">
+          {/* What is changed while a press of Schedule… is at work would not go along with it. */}
+          <fieldset disabled={scheduling} className="min-w-0 space-y-6 disabled:opacity-60">
           {/* Script Info */}
           <div className="rounded-md border bg-muted/20 p-4">
             <div className="grid gap-4 sm:grid-cols-3">
@@ -1027,10 +1188,28 @@ export default function ScriptExecutionModal({
               )}
             </div>
           )}
+          </fieldset>
         </div>
 
+        {/* Why nothing can be scheduled, and what became of the last press */}
+        {offersSchedule && (
+          <div
+            id={scheduleNoticesId}
+            data-testid="script-run-schedule-notices"
+            className="px-6 text-sm text-muted-foreground [&:has(p)]:space-y-1 [&:has(p)]:border-t [&:has(p)]:py-3"
+          >
+            {scheduleBlock
+              ? <p>{t(/* i18n-dynamic */ `scriptSchedule:block.${scheduleBlock}`)}</p>
+              : overGroupCap && <p>{t('scriptSchedule:limitPerOrganization')}</p>}
+            {/* Always there, so that a text is read out when it appears. */}
+            <div role="status">
+              {pressAnswer && <p className="text-foreground">{pressAnswer}</p>}
+            </div>
+          </div>
+        )}
+
         {/* Footer */}
-        <div className="flex items-center justify-between border-t px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-6 py-4">
           <div className="text-sm text-muted-foreground">
             <p>
               {groupMode
@@ -1043,20 +1222,30 @@ export default function ScriptExecutionModal({
               </p>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
               onClick={handleClose}
-              disabled={executionState === 'submitting'}
+              disabled={closingHeld}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
+            {offersSchedule && (
+              <ScheduleButton
+                testId="script-run-schedule"
+                block={scheduleBlock}
+                busy={scheduling}
+                describedBy={scheduleNoticesId}
+                onPress={handleSchedule}
+              />
+            )}
             <button
               type="button"
               onClick={handleExecute}
               disabled={
                 executionState !== 'idle'
+                || scheduling
                 || selectedTargetCount === 0
                 || (groupMode ? overGroupCap || noGroupDevice || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
               }

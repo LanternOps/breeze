@@ -23,6 +23,7 @@
     "hasIncident": "Hat einen Vorfall",
     "disconnected": "Getrennte Quellen einbeziehen"
   },
+  "lastFailure": "Letzter Versuch fehlgeschlagen: {{action}}, {{when}}",
   "blocks": {
     "disconnected": "{{source}} ist getrennt",
     "already_contained": "Bereits unter Quarantäne",
