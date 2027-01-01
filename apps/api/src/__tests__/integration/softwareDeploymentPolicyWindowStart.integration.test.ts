@@ -26,6 +26,8 @@ const stops = vi.hoisted(() => ({
   queued: undefined as (() => Promise<void>) | undefined,
   /** The command of one device is queued, inside the part that its own error undoes. */
   commandQueued: undefined as ((deviceId: string) => Promise<void>) | undefined,
+  /** A push finds no connection. */
+  agentIsGone: false,
   starts: [] as string[],
   /** What each start answered. */
   reports: [] as unknown[],
@@ -85,7 +87,7 @@ vi.mock('../../services/agentCommandRelay', async (importOriginal) => ({
     const { getCurrentDbAccessContext } = await import('../../db');
     const inContext = getCurrentDbAccessContext() !== undefined;
     stops.pushed.push({ commandId: frame.id, visible: (await command(frame.id)) !== undefined, inContext });
-    return { status: 'sent' };
+    return { status: stops.agentIsGone ? 'offline' : 'sent' };
   },
 }));
 
@@ -104,17 +106,19 @@ import '../../services/deviceActionCommandRevalidation';
 import {
   claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery,
 } from '../../services/commandDispatch';
+import { cancelledMessage } from '../../services/commandCancelPropagation';
 import { decommissionDeviceInTransaction } from '../../services/deviceDecommission';
 import { purgeEphemeralDevice } from '../../services/deviceLifecycle';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { metricsRegistry } from '../../services/metricsRegistry';
 import { executeOrgMerge } from '../../services/orgMerge';
+import { clearPermissionCache } from '../../services/permissions';
 import { windowReasonOf } from '../../services/policyWindowStart';
 import { fingerprintSoftwareInstallMethodDependency, fingerprintSoftwareVersionDependency } from '../../services/softwareDependencyIdentity';
 import { ENDED_BECAUSE } from '../../services/softwareDeploymentDeviceExit';
 import { cancelSoftwareDeployment, retrySoftwareDeployment } from '../../services/softwareDeploymentLifecycle';
 import { NOT_STARTED_IN_ITS_WINDOWS } from '../../services/softwareDeploymentWaiting';
-import { createUser, deviceAgentId } from './db-utils';
+import { createRole, createUser, deviceAgentId, grantRolePermissions } from './db-utils';
 import { endOpenPaths, endsWithoutWaiting, holdOpen, started, startUntilItWaits } from './helpers/heldLocks';
 import {
   createPolicyWindowDeployment, createWindowPolicy, openWindowSettings, seedWindowOrganizations, type PolicyWindowRow,
@@ -139,6 +143,7 @@ beforeEach(async () => {
   resetDueCursorForTests();
   stops.starts = [];
   stops.reports = [];
+  stops.agentIsGone = false;
   stops.pushed = [];
 });
 afterEach(async () => {
@@ -583,6 +588,21 @@ describe('a start', () => {
     expect(stops.pushed).toEqual([{ commandId: sent.id, visible: true, inContext: false }]);
     expect(sent).toMatchObject({ status: 'sent', executedAt: expect.any(Date) });
     expect((await expectStarted(rows[1]!)).command.status).toBe('pending');
+  });
+
+  runDb('a push that fails after the commit gives the install back, and the next heartbeat gets it once', async () => {
+    const row = await waiting();
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, row.deviceId));
+    stops.agentIsGone = true;
+    expect(await runPolicyWindowStep()).toEqual({ read: 1, started: 1, ended: 0 });
+    const { command: queued } = await expectStarted(row);
+    expect(stops.pushed).toEqual([{ commandId: queued.id, visible: true, inContext: false }]);
+    expect(queued).toMatchObject({ status: 'pending', executedAt: null });
+    expect((await heartbeat(row.deviceId)).map((claimed) => claimed.id)).toEqual([queued.id]);
+    expect(await command(queued.id)).toMatchObject({ status: 'sent', executedAt: expect.any(Date) });
+    expect(await heartbeat(row.deviceId)).toEqual([]);
+    await runPolicyWindowStep();
+    await expectStarted(row);
   });
 
   runDb('a package manager deployment installs the version that was asked for, and ends when its method changed or is gone', async () => {
@@ -1157,6 +1177,30 @@ describe('the connections of a start', () => {
 // ── The person who started it ───────────────────────────────────────────────
 
 describe('the person who started the deployment', () => {
+  runDb('loses only the permission, and stays an active member: the later device ends as cancelled, and says why', async () => {
+    const person = await createUser({
+      partnerId, email: 'member@example.com', withMembership: true, membershipPermissions: [{ resource: 'devices', action: 'execute' }],
+    });
+    const { id, rows } = await deploy('waiting', 'waiting');
+    await getTestDb().update(softwareDeployments).set({ createdBy: person.id }).where(eq(softwareDeployments.id, id));
+    await setRow(rows[1]!.resultId, { windowNextCheckAt: ahead(HOUR) });
+    await runPolicyWindowStep();
+    expect(await heartbeat(rows[0]!.deviceId)).toHaveLength(1);
+
+    const reader = await createRole({ scope: 'partner', partnerId });
+    await grantRolePermissions(reader.id, [{ resource: 'devices', action: 'read' }]);
+    await getTestDb().update(partnerUsers).set({ roleId: reader.id }).where(eq(partnerUsers.userId, person.id));
+    await clearPermissionCache(person.id);
+    await due(rows[1]!);
+    await runPolicyWindowStep();
+    await expectStarted(rows[1]!);
+    expect(await heartbeat(rows[1]!.deviceId)).toEqual([]);
+    expect(await result(rows[1]!.resultId)).toMatchObject({
+      status: 'cancelled', errorMessage: cancelledMessage('scope_changed'), windowNextCheckAt: null,
+    });
+    expect((await getTestDb().select().from(users).where(eq(users.id, person.id)))[0]!.status).toBe('active');
+  });
+
   runDb('lost the permission: each later device ends as cancelled, and says why; no install runs', async () => {
     const person = await createUser({
       partnerId, email: 'installer@example.com', withMembership: true, membershipPermissions: [{ resource: 'devices', action: 'execute' }],
