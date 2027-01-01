@@ -3925,7 +3925,8 @@ describe('TicketWorkbench — Offboard a person launcher', () => {
     });
   }
 
-  beforeEach(async () => { await resetFeatures(); });
+  // What the route asks for; the technician of the other tests has no ai_agents:write.
+  beforeEach(async () => { authState.permissions = [...TECHNICIAN, { resource: 'ai_agents', action: 'write' }]; await resetFeatures(); });
 
   it('renders on the real workbench and opens the form with the person empty and the requester only suggested', async () => {
     mockWithOperator(makeTicket({ orgId: OP_ORG, requesterContactId: REQUESTER, submitterName: 'Pat' }), { flag: true });
@@ -4013,7 +4014,8 @@ describe('TicketWorkbench — Onboard a person launcher', () => {
     });
   }
 
-  beforeEach(async () => { await resetFeatures(); });
+  // What the route asks for; the technician of the other tests has no ai_agents:write.
+  beforeEach(async () => { authState.permissions = [...TECHNICIAN, { resource: 'ai_agents', action: 'write' }]; await resetFeatures(); });
 
   it('renders beside the offboard launcher and opens the onboarding form with the requester as manager', async () => {
     mockWithOperator(makeTicket({ orgId: OP_ORG, requesterContactId: REQUESTER, submitterName: 'Pat Requester' }), { flag: true });

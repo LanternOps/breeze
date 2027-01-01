@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Esecuzione",
@@ -5923,6 +5924,8 @@
     "signInOptionsChanged": "Le tue opzioni di accesso sono cambiate. Ricarica la pagina e riprova."
   },
   "cannedResponsesCard": {
+    "newTitle": "Nuova risposta predefinita",
+    "editTitle": "Modifica risposta predefinita",
     "cannedResponses": "Risposte predefinite",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Template di risposta riutilizzabili con variabili di unione. Condivisi con tutti i tuoi tecnici.",
     "new": "Nuova",
@@ -7083,6 +7086,7 @@
     "languageLoadFailed": "Preferenza salvata, ma il caricamento della lingua non è riuscito — viene mostrato l'inglese. Controlla la connessione e riprova."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Inserisci un numero intero di minuti da 1 a 1440 oppure lascia il campo vuoto.",
     "defaultTimeEntryMinutes": "Registrazione del tempo predefinita (minuti)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "I minuti SLA e la tariffa oraria devono essere numeri.",
     "categoryUpdated": "Categoria aggiornata",
@@ -7199,6 +7203,7 @@
     "routing": "Instradamento"
   },
   "ticketFormsCard": {
+    "editTitle": "Modifica modulo di raccolta",
     "heading": "Moduli di raccolta",
     "subheading": "Campi personalizzati raccolti quando viene creato un ticket. Condividi un modulo tra tutte le organizzazioni o limitalo a una singola organizzazione.",
     "newForm": "Nuovo modulo",

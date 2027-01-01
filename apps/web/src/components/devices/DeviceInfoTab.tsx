@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Monitor,
   Cpu,
@@ -29,6 +29,8 @@ import { fetchWithAuth } from "../../stores/auth";
 import { fetchForOrg } from "@/lib/orgFetch";
 import { useRecordOrgId } from "@/hooks/useRecordOrg";
 import { LoadErrorState, readBody, useRead } from "../shared/states";
+import { useListFocus } from "../shared/list/useListFocus";
+import { showToast } from "../shared/Toast";
 import { formatUptime } from "../../lib/utils";
 import { runAction, ActionError } from "../../lib/runAction";
 import { formatDate as formatDay, formatDateTime } from "@/lib/dateTimeFormat";
@@ -666,7 +668,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const [error, setError] = useState<string>();
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<unknown>(null);
-  const [saving, setSaving] = useState(false);
+  const [savingField, setSavingField] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editingRole, setEditingRole] = useState(false);
   const [selectedRole, setSelectedRole] = useState<string>("unknown");
@@ -674,6 +676,15 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const [editingDisplayName, setEditingDisplayName] = useState(false);
   const [displayNameDraft, setDisplayNameDraft] = useState("");
   const [savingDisplayName, setSavingDisplayName] = useState(false);
+  const formId = useId();
+  // The pencil goes while its field is open, and the field goes with Save or
+  // Cancel: the focus stays in the row (`data-focus-row`).
+  const displayNameRow = useRef<HTMLDivElement>(null);
+  const roleRow = useRef<HTMLDivElement>(null);
+  const customFieldsCard = useRef<HTMLDivElement>(null);
+  useListFocus(displayNameRow, t("deviceInfoTab.displayName"));
+  useListFocus(roleRow, t("deviceInfoTab.role"));
+  useListFocus(customFieldsCard, t("deviceInfoTab.customFields"));
 
   const fetchInfo = useCallback(async () => {
     setLoading(true);
@@ -720,7 +731,14 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   );
   const fieldDefs = fields.data ?? [];
 
+  // `runAction` says its own failures in a toast; any other is said here.
+  const reportSaveError = (message: string) => {
+    setSaveError(message);
+    showToast({ type: "error", message });
+  };
+
   const handleSaveRole = async () => {
+    if (savingRole) return;
     setSavingRole(true);
     setSaveError(null);
     try {
@@ -746,7 +764,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         setSaveError(err.message);
       } else {
         console.error("Failed to save device role:", err);
-        setSaveError(t("recordWords.role.saveFailed"));
+        reportSaveError(t("recordWords.role.saveFailed"));
       }
     } finally {
       setSavingRole(false);
@@ -754,6 +772,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   };
 
   const handleSaveDisplayName = async () => {
+    if (savingDisplayName) return;
     setSavingDisplayName(true);
     setSaveError(null);
     // Trim; an empty draft clears the display name (PATCH with null).
@@ -787,7 +806,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         setSaveError(err.message);
       } else {
         console.error("Failed to save display name:", err);
-        setSaveError(t("recordWords.displayNameSaveFailed"));
+        reportSaveError(t("recordWords.displayNameSaveFailed"));
       }
     } finally {
       setSavingDisplayName(false);
@@ -801,7 +820,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   });
 
   const handleSaveField = async (fieldKey: string) => {
-    setSaving(true);
+    if (savingField) return;
+    setSavingField(fieldKey);
     setSaveError(null);
     try {
       await runAction({
@@ -837,7 +857,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             }
           : prev,
       );
-      setEditingField(null);
+      // Another field can have been opened meanwhile.
+      setEditingField((open) => (open === fieldKey ? null : open));
       onSaved?.();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -845,10 +866,10 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         setSaveError(err.message);
       } else {
         console.error(`Failed to save custom field "${fieldKey}":`, err);
-        setSaveError(t("recordWords.customField.saveFailed", { name: fieldDefs.find((d) => d.fieldKey === fieldKey)?.name ?? fieldKey }));
+        reportSaveError(t("recordWords.customField.saveFailed", { name: fieldDefs.find((d) => d.fieldKey === fieldKey)?.name ?? fieldKey }));
       }
     } finally {
-      setSaving(false);
+      setSavingField(null);
     }
   };
 
@@ -865,10 +886,13 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const renderFieldEditor = (def: CustomFieldDef) => {
     const inputClass =
       "h-8 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring";
+    const id = `${formId}-field`;
     switch (def.type) {
       case "text":
         return (
           <input
+            id={id}
+            required={def.required}
             type="text"
             value={String(editValue ?? "")}
             onChange={(e) => setEditValue(e.target.value)}
@@ -880,6 +904,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       case "number":
         return (
           <input
+            id={id}
+            required={def.required}
             type="number"
             value={
               editValue === null || editValue === undefined
@@ -898,7 +924,13 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       case "boolean":
         return (
           <button
+            id={id}
             type="button"
+            role="switch"
+            aria-checked={Boolean(editValue)}
+            // The name of the field, and the word that is shown.
+            aria-labelledby={`${id}-label ${id}-word`}
+            autoFocus
             onClick={() => setEditValue(!editValue)}
             className={`inline-flex h-8 items-center rounded-full border px-3 text-sm transition ${
               editValue
@@ -906,12 +938,14 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                 : "bg-muted text-muted-foreground"
             }`}
           >
-            {editValue ? t("deviceInfoTab.yes") : t("deviceInfoTab.no")}
+            <span id={`${id}-word`}>{editValue ? t("deviceInfoTab.yes") : t("deviceInfoTab.no")}</span>
           </button>
         );
       case "dropdown":
         return (
           <select
+            id={id}
+            required={def.required}
             value={String(editValue ?? "")}
             onChange={(e) => setEditValue(e.target.value)}
             className={inputClass}
@@ -928,6 +962,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       case "date":
         return (
           <input
+            id={id}
+            required={def.required}
             type="date"
             value={String(editValue ?? "")}
             onChange={(e) => setEditValue(e.target.value)}
@@ -979,8 +1015,9 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           (which only renders when applicableFields.length > 0) so the
           display-name / role / field error states are always visible. */}
       {saveError && (
+        // No alert of its own: the toast has said it.
         <div
-          role="alert"
+          data-testid="device-info-save-error"
           className="lg:col-span-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
           {saveError}
@@ -994,20 +1031,25 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           label={t("deviceInfoTab.hostname")}
           value={info?.hostname ?? "—"}
         />
-        <div className="flex items-center justify-between py-2">
+        <div ref={displayNameRow} className="flex items-center justify-between py-2">
           <dt className="text-sm text-muted-foreground">
-            {t("deviceInfoTab.displayName")}
+            {editingDisplayName ? (
+              <label htmlFor={`${formId}-display-name`}>{t("deviceInfoTab.displayName")}</label>
+            ) : (
+              t("deviceInfoTab.displayName")
+            )}
           </dt>
-          <dd className="text-sm font-medium text-right flex items-center gap-2">
+          <dd data-focus-row="display-name" className="text-sm font-medium text-right flex items-center gap-2">
             {editingDisplayName ? (
               <>
                 <input
+                  id={`${formId}-display-name`}
                   type="text"
                   value={displayNameDraft}
                   onChange={(e) => setDisplayNameDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void handleSaveDisplayName();
-                    if (e.key === "Escape") setEditingDisplayName(false);
+                    if (e.key === "Escape" && !savingDisplayName) setEditingDisplayName(false);
                   }}
                   maxLength={255}
                   placeholder={t("deviceInfoTab.leaveBlankToClear")}
@@ -1017,16 +1059,19 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                 <button
                   type="button"
                   onClick={handleSaveDisplayName}
-                  disabled={savingDisplayName}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10"
+                  aria-disabled={savingDisplayName}
+                  aria-label={t("deviceInfoTab.saveNamed", { name: t("deviceInfoTab.displayName") })}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   title={t("deviceInfoTab.save")}
                 >
                   <Check className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditingDisplayName(false)}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                  onClick={() => { if (!savingDisplayName) setEditingDisplayName(false); }}
+                  aria-disabled={savingDisplayName}
+                  aria-label={t("deviceInfoTab.cancelNamed", { name: t("deviceInfoTab.displayName") })}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   title={t("deviceInfoTab.cancel")}
                 >
                   <X className="h-4 w-4" />
@@ -1049,6 +1094,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                     setSaveError(null);
                   }}
                   className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                  data-focus-first=""
+                  aria-label={t("deviceInfoTab.editDisplayName")}
                   title={t("deviceInfoTab.editDisplayName")}
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -1086,14 +1133,19 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           </h2>
         </div>
         <dl className="divide-y">
-          <div className="flex items-center justify-between py-2">
+          <div ref={roleRow} className="flex items-center justify-between py-2">
             <dt className="text-sm text-muted-foreground">
-              {t("deviceInfoTab.role")}
+              {editingRole ? (
+                <label htmlFor={`${formId}-role`}>{t("deviceInfoTab.role")}</label>
+              ) : (
+                t("deviceInfoTab.role")
+              )}
             </dt>
-            <dd className="text-sm font-medium text-right flex items-center gap-2">
+            <dd data-focus-row="role" className="text-sm font-medium text-right flex items-center gap-2">
               {editingRole ? (
                 <>
                   <select
+                    id={`${formId}-role`}
                     value={selectedRole}
                     onChange={(e) => setSelectedRole(e.target.value)}
                     className="h-8 w-40 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -1108,16 +1160,19 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                   <button
                     type="button"
                     onClick={handleSaveRole}
-                    disabled={savingRole}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10"
+                    aria-disabled={savingRole}
+                    aria-label={t("deviceInfoTab.saveNamed", { name: t("deviceInfoTab.role") })}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     title={t("deviceInfoTab.save")}
                   >
                     <Check className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditingRole(false)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                    onClick={() => { if (!savingRole) setEditingRole(false); }}
+                    aria-disabled={savingRole}
+                    aria-label={t("deviceInfoTab.cancelNamed", { name: t("deviceInfoTab.role") })}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     title={t("deviceInfoTab.cancel")}
                   >
                     <X className="h-4 w-4" />
@@ -1152,6 +1207,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       setSaveError(null);
                     }}
                     className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                    data-focus-first=""
+                    aria-label={t("deviceInfoTab.changeRole")}
                     title={t("deviceInfoTab.changeRole")}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -1654,7 +1711,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         </section>
       )}
       {applicableFields.length > 0 && (
-        <div className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-2">
+        <div ref={customFieldsCard} className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-2">
           <div className="flex items-center gap-2 mb-4">
             <ListChecks className="h-4 w-4 text-muted-foreground" />
             <h2 className="text-sm font-semibold">
@@ -1673,30 +1730,37 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                   className="flex items-center justify-between gap-4 py-2"
                 >
                   <dt className="text-sm text-muted-foreground shrink-0">
-                    {def.name}
+                    {isEditing ? (
+                      <label id={`${formId}-field-label`} htmlFor={`${formId}-field`}>{def.name}</label>
+                    ) : (
+                      def.name
+                    )}
                     {def.required && (
                       <span className="ml-1 text-amber-500">
                         {t("deviceInfoTab.text2")}
                       </span>
                     )}
                   </dt>
-                  <dd className="text-sm font-medium text-right flex items-center gap-2">
+                  <dd data-focus-row={def.fieldKey} className="text-sm font-medium text-right flex items-center gap-2">
                     {isEditing ? (
                       <>
                         <div className="w-48">{renderFieldEditor(def)}</div>
                         <button
                           type="button"
                           onClick={() => handleSaveField(def.fieldKey)}
-                          disabled={saving}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10"
+                          aria-disabled={savingField !== null}
+                          aria-label={t("deviceInfoTab.saveNamed", { name: def.name })}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                           title={t("deviceInfoTab.save")}
                         >
                           <Check className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => setEditingField(null)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                          onClick={() => { if (savingField !== def.fieldKey) setEditingField(null); }}
+                          aria-disabled={savingField === def.fieldKey}
+                          aria-label={t("deviceInfoTab.cancelNamed", { name: def.name })}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                           title={t("deviceInfoTab.cancel")}
                         >
                           <X className="h-4 w-4" />
@@ -1715,6 +1779,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                             setSaveError(null);
                           }}
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                          data-focus-first=""
+                          aria-label={t("deviceInfoTab.editNamed", { name: def.name })}
                           title={t("deviceInfoTab.edit")}
                         >
                           <Pencil className="h-3.5 w-3.5" />

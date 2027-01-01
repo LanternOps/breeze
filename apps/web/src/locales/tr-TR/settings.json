@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Çalıştırma",
@@ -5933,6 +5934,8 @@
     "ssoVerified": "Kimlik doğrulandı. Bu cihazı 5 dakika içinde kaydedin."
   },
   "cannedResponsesCard": {
+    "newTitle": "Yeni hazır yanıt",
+    "editTitle": "Hazır yanıtı düzenle",
     "cannedResponses": "Hazır yanıtlar",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Birleştirme değişkenlerine sahip yeniden kullanılabilir yanıt şablonları. Tüm teknisyenleriniz arasında paylaşılır.",
     "new": "Yeni",
@@ -7093,6 +7096,7 @@
     "languageLoadFailed": "Tercih kaydedildi, ancak dil yüklenemedi; İngilizce gösteriliyor. Bağlantınızı kontrol edip tekrar deneyin."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "1 ile 1440 arasında tam sayı olarak dakika girin ya da alanı boş bırakın.",
     "defaultTimeEntryMinutes": "Varsayılan süre kaydı (dakika)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA dakika ve saatlik ücret rakam olmalıdır.",
     "categoryUpdated": "Kategori güncellendi",
@@ -7209,6 +7213,7 @@
     "routing": "Yönlendirme"
   },
   "ticketFormsCard": {
+    "editTitle": "Başvuru formunu düzenle",
     "heading": "Başvuru formları",
     "subheading": "Bilet oluşturulduğunda toplanan özel alanlar. Bir formu tüm kuruluşlar arasında paylaşın veya tek bir kuruluş kapsamına alın.",
     "newForm": "Yeni form",

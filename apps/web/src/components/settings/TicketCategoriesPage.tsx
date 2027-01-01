@@ -12,6 +12,9 @@ import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
 import { parseSlaMinutes } from './slaMinutes';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import ReadFailed from '../shared/ReadFailed';
+import { useListFocus } from '../shared/list/useListFocus';
 import WorkTypeSelect, { type WorkTypeOption } from '../shared/WorkTypeSelect';
 
 interface Category {
@@ -115,8 +118,16 @@ export default function TicketCategoriesPage() {
   const mayChange = useMayChange('tickets', 'write', { partnerWide: true }) && !ofOneOrganization;
   const [categories, setCategories] = useState<Category[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  // False until the first answer: a list that is read again stays, also an empty one.
+  const [everRead, setEverRead] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
+  // Rows whose Activate or Deactivate is being sent: a second press sends nothing.
+  const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
+  // What a change leaves behind: the button of the row, or of the one that took its place.
+  const root = useRef<HTMLDivElement>(null);
+  useListFocus(root, t('ticketingSettingsTabs.categories'));
+  const nameInput = useRef<HTMLInputElement>(null);
   // Create form state
   const [name, setName] = useState('');
   const [color, setColor] = useState('#1c8a9e');
@@ -166,8 +177,6 @@ export default function TicketCategoriesPage() {
   const load = useCallback(async () => {
     if (changing.current > 0) return;
     const seq = ++loadSeq.current;
-    setLoading(true);
-    setError(false);
     let read: Category[] | null = null;
     try {
       const res = await fetchWithAuth('/ticket-categories');
@@ -176,9 +185,11 @@ export default function TicketCategoriesPage() {
       // said in the table below
     }
     if (seq !== loadSeq.current) return;
-    if (read) setCategories(read);
-    else setError(true);
-    setLoading(false);
+    if (read) {
+      setCategories(read);
+      setEverRead(true);
+    }
+    setError((was) => (read ? 0 : was + 1));
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -212,7 +223,11 @@ export default function TicketCategoriesPage() {
   }, []);
 
   const create = useCallback(async () => {
-    if (!name.trim() || adding) return;
+    if (adding) return;
+    if (!name.trim()) {
+      nameInput.current?.focus();
+      return;
+    }
     const body: Record<string, unknown> = { name: name.trim(), color };
     if (createParentId) body.parentId = createParentId;
     setAdding(true);
@@ -234,6 +249,8 @@ export default function TicketCategoriesPage() {
   }, [name, color, createParentId, adding, change]);
 
   const toggleActive = useCallback(async (cat: Category) => {
+    if (toggling.has(cat.id)) return;
+    setToggling((prev) => new Set(prev).add(cat.id));
     try {
       await change(() => runAction<{ data?: Partial<Category> }>({
         request: () => fetchWithAuth(`/ticket-categories/${cat.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !cat.isActive }) }),
@@ -246,8 +263,10 @@ export default function TicketCategoriesPage() {
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
+    } finally {
+      setToggling((prev) => new Set([...prev].filter((id) => id !== cat.id)));
     }
-  }, [change]);
+  }, [toggling, change]);
 
   const startEdit = (cat: Category) => {
     // It is open already, with whatever was typed in it.
@@ -270,11 +289,12 @@ export default function TicketCategoriesPage() {
   };
 
   const saveEdit = useCallback(async (id: string) => {
-    if (!draft.name.trim() || !validDefaultTimeEntryMinutes || saving) return;
-    const unreadable = SLA_FIELDS.find(({ field }) => slaOf(draft[field]) === undefined);
-    if (unreadable) {
+    if (!draft.name.trim() || saving) return;
+    const invalidField = SLA_FIELDS.find(({ field }) => slaOf(draft[field]) === undefined)?.id
+      ?? (validDefaultTimeEntryMinutes ? undefined : 'edit-time-entry-minutes');
+    if (invalidField) {
       setShowInvalid(true);
-      document.getElementById(unreadable.id)?.focus();
+      document.getElementById(invalidField)?.focus();
       return;
     }
     const payload = {
@@ -306,11 +326,13 @@ export default function TicketCategoriesPage() {
     }
   }, [draft, saving, change, validDefaultTimeEntryMinutes]);
 
+  const moveSeq = useRef(0);
   const move = useCallback(async (cat: Category, dir: -1 | 1) => {
     const order = moveWithinSiblings(categories, cat.id, dir);
     if (!order) return;
-    // Optimistic: apply the new ranks locally; the read after it restores server truth on failure.
+    // Optimistic: apply the new ranks locally, take them back on failure.
     const rank = new Map(order.map((id, i) => [id, i]));
+    const seq = ++moveSeq.current;
     setCategories((prev) => prev.map((c) => (rank.has(c.id) ? { ...c, sortOrder: rank.get(c.id)! } : c)));
     try {
       await change(() => runAction({
@@ -320,6 +342,11 @@ export default function TicketCategoriesPage() {
         onUnauthorized: UNAUTHORIZED
       }));
     } catch (err) {
+      // The read can fail too: back to the order it had, unless another move started from this one.
+      if (seq === moveSeq.current) {
+        const was = new Map(categories.map((c) => [c.id, c.sortOrder]));
+        setCategories((prev) => prev.map((c) => ({ ...c, sortOrder: was.get(c.id) ?? c.sortOrder })));
+      }
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
     }
@@ -339,7 +366,7 @@ export default function TicketCategoriesPage() {
   const ordered = useMemo(() => hierarchyOrder(categories), [categories]);
 
   return (
-    <div className="max-w-3xl" data-testid="ticket-categories-page">
+    <div ref={root} className="max-w-3xl" data-testid="ticket-categories-page">
       <h2 className="text-lg font-semibold" data-testid="ticket-categories-heading">{t('ticketingSettingsTabs.categories')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {t('ticketCategoriesPage.intro')}</p>
@@ -349,6 +376,7 @@ export default function TicketCategoriesPage() {
         <div className="flex-1">
           <label className="text-sm font-medium" htmlFor="cat-name">{t('ticketCategoriesPage.newCategory')}</label>
           <input
+            ref={nameInput}
             id="cat-name"
             value={name}
             disabled={adding}
@@ -380,11 +408,14 @@ export default function TicketCategoriesPage() {
         <button
           type="button"
           onClick={() => void create()}
-          disabled={!name.trim() || adding}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          aria-disabled={!name.trim() || adding}
+          aria-describedby={name.trim() ? undefined : 'category-add-missing'}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-categories-create-button"
         >
           {t('ticketCategoriesPage.add')}</button>
+        {/* Seen at once: the field beside the button is empty. */}
+        <div className="sr-only"><MissingFieldsHint id="category-add-missing" fields={name.trim() ? [] : [t('ticketCategoriesPage.newCategory')]} /></div>
       </div>}
 
       <table className="mt-4 min-w-full divide-y" data-testid="ticket-categories-table">
@@ -398,17 +429,17 @@ export default function TicketCategoriesPage() {
         </thead>
         <tbody className="divide-y">
           {/* A list that is read again stays: an edit is open in it. */}
-          {loading && categories.length === 0 ? (
-            <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('ticketCategoriesPage.loading')}</td></tr>
-          ) : error ? (
+          {error > 0 && (
             <tr>
-              <td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="ticket-categories-error">
-                {t('ticketCategoriesPage.categoriesFailedToLoad')}{' '}
-                <button type="button" onClick={() => void load()} className="underline hover:text-foreground" data-testid="ticket-categories-retry">{t('ticketCategoriesPage.retry')}</button>
+              <td colSpan={4} className="px-4 py-2">
+                <ReadFailed variant="warning" message={<span key={error}>{everRead ? t('common:stateParts.error.refreshFailed') : t('ticketCategoriesPage.categoriesFailedToLoad')}</span>} onRetry={load} testId="ticket-categories-error" retryTestId="ticket-categories-retry" />
               </td>
             </tr>
+          )}
+          {!everRead && error === 0 ? (
+            <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('ticketCategoriesPage.loading')}</td></tr>
           ) : null}
-          {loading || error || categories.length > 0 ? null : (
+          {!everRead || categories.length > 0 ? null : (
             <tr>
               <td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="ticket-categories-empty">
                 {t('ticketCategoriesPage.noCategoriesYetAddTheFirstOneAbove')}</td>
@@ -416,7 +447,7 @@ export default function TicketCategoriesPage() {
           )}
           {ordered.map((c) => (
             <Fragment key={c.id}>
-              <tr key={c.id} data-testid={`ticket-category-row-${c.id}`} data-depth={c.depth}>
+              <tr key={c.id} data-testid={`ticket-category-row-${c.id}`} data-focus-row={c.id} data-depth={c.depth}>
                 <td className="px-4 py-2 text-sm">
                   {/* Indent here, not on the cell: the density rules set the cell's
                       px-4 padding with !important and would flatten the hierarchy. */}
@@ -433,8 +464,8 @@ export default function TicketCategoriesPage() {
                   <button
                     type="button"
                     onClick={() => void move(c, -1)}
-                    disabled={moveWithinSiblings(categories, c.id, -1) === null}
-                    className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    aria-disabled={moveWithinSiblings(categories, c.id, -1) === null}
+                    className="text-sm text-muted-foreground hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-30"
                     aria-label={t('ticketCategoriesPage.moveUp', { name: c.name })}
                     data-testid={`ticket-category-move-up-${c.id}`}
                   >
@@ -443,8 +474,8 @@ export default function TicketCategoriesPage() {
                   <button
                     type="button"
                     onClick={() => void move(c, 1)}
-                    disabled={moveWithinSiblings(categories, c.id, 1) === null}
-                    className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    aria-disabled={moveWithinSiblings(categories, c.id, 1) === null}
+                    className="text-sm text-muted-foreground hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-30"
                     aria-label={t('ticketCategoriesPage.moveDown', { name: c.name })}
                     data-testid={`ticket-category-move-down-${c.id}`}
                   >
@@ -453,6 +484,8 @@ export default function TicketCategoriesPage() {
                   <button
                     type="button"
                     onClick={() => startEdit(c)}
+                    data-focus-first=""
+                    aria-label={t('rowAction', { action: t('ticketCategoriesPage.edit'), name: c.name })}
                     className="text-sm text-muted-foreground hover:text-foreground"
                     data-testid={`ticket-category-edit-${c.id}`}
                   >
@@ -460,7 +493,9 @@ export default function TicketCategoriesPage() {
                   <button
                     type="button"
                     onClick={() => void toggleActive(c)}
-                    className="text-sm text-muted-foreground hover:text-foreground"
+                    aria-disabled={toggling.has(c.id)}
+                    aria-label={t('rowAction', { action: c.isActive ? t('ticketCategoriesPage.deactivate') : t('ticketCategoriesPage.activate'), name: c.name })}
+                    className="text-sm text-muted-foreground hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     data-testid={`ticket-category-toggle-${c.id}`}
                   >
                     {c.isActive ? t('ticketCategoriesPage.deactivate') : t('ticketCategoriesPage.activate')}
@@ -469,7 +504,7 @@ export default function TicketCategoriesPage() {
                 </td>
               </tr>
               {editingId === c.id && (
-                <tr key={`edit-${c.id}`}>
+                <tr key={`edit-${c.id}`} data-focus-row={c.id}>
                   <td colSpan={4} className="bg-muted/30 px-4 py-3">
                     {/* The edit closes with the answer: text typed meanwhile would go with it. */}
                     <fieldset disabled={saving} className="grid min-w-0 grid-cols-2 gap-3">
@@ -551,6 +586,8 @@ export default function TicketCategoriesPage() {
                         <label className="text-xs font-medium" htmlFor="edit-time-entry-minutes">{t('ticketCategoriesPage.defaultTimeEntryMinutes')}</label>
                         <input
                           type="number"
+                          aria-invalid={(showInvalid && !validDefaultTimeEntryMinutes) || undefined}
+                          aria-describedby={showInvalid && !validDefaultTimeEntryMinutes ? 'edit-time-entry-minutes-error' : undefined}
                           min={1}
                           max={1440}
                           step={1}
@@ -560,6 +597,7 @@ export default function TicketCategoriesPage() {
                           id="edit-time-entry-minutes"
                           data-testid="category-default-time-entry-minutes"
                         />
+                        {showInvalid && !validDefaultTimeEntryMinutes && <p id="edit-time-entry-minutes-error" role="alert" className="mt-1 text-xs text-destructive" data-testid="category-default-time-entry-minutes-error">{t('ticketCategoriesPage.defaultTimeEntryMinutesInvalid')}</p>}
                       </div>
                       <div>
                         <label className="flex flex-col gap-1 text-xs font-medium">
@@ -574,20 +612,24 @@ export default function TicketCategoriesPage() {
                         <p className="mt-1 text-xs text-muted-foreground">{t('ticketCategories.defaultWorkTypeHelp')}</p>
                       </div>
                     </fieldset>
+                    <div className="mt-3">
+                      <MissingFieldsHint id="category-edit-missing" fields={draft.name.trim() ? [] : [t('ticketCategoriesPage.name')]} />
+                    </div>
                     <div className="mt-3 flex gap-2">
                       <button
                         type="button"
                         onClick={() => void saveEdit(c.id)}
-                        disabled={saving || !draft.name.trim() || !validDefaultTimeEntryMinutes}
-                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                        aria-disabled={saving || !draft.name.trim()}
+                        aria-describedby={draft.name.trim() ? undefined : 'category-edit-missing'}
+                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         data-testid={`ticket-category-save-${c.id}`}
                       >
                         {t('ticketCategoriesPage.save')}</button>
                       <button
                         type="button"
                         onClick={cancelEdit}
-                        disabled={saving}
-                        className="rounded-md border px-3 py-1.5 text-sm font-medium"
+                        aria-disabled={saving}
+                        className="rounded-md border px-3 py-1.5 text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         data-testid={`ticket-category-cancel-${c.id}`}
                       >
                         {t('ticketCategoriesPage.cancel')}</button>

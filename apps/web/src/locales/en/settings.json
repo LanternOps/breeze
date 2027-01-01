@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Run",
@@ -5933,6 +5934,8 @@
     "ssoVerified": "Identity verified. Register this device within 5 minutes."
   },
   "cannedResponsesCard": {
+    "newTitle": "New canned response",
+    "editTitle": "Edit canned response",
     "cannedResponses": "Canned responses",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Reusable reply templates with merge variables. Shared across all of your technicians.",
     "new": "New",
@@ -7093,6 +7096,7 @@
     "languageLoadFailed": "Preference saved, but the language failed to load — showing English. Check your connection and try again."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Enter a whole number of minutes from 1 to 1440, or leave it empty.",
     "defaultTimeEntryMinutes": "Default time entry (minutes)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA minutes and hourly rate must be numbers.",
     "categoryUpdated": "Category updated",
@@ -7209,6 +7213,7 @@
     "routing": "Routing"
   },
   "ticketFormsCard": {
+    "editTitle": "Edit intake form",
     "heading": "Intake forms",
     "subheading": "Custom fields collected when a ticket is created. Share one form across all organizations or scope it to a single org.",
     "newForm": "New form",

@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}} : {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Exécution",
@@ -5923,13 +5924,15 @@
     "signInOptionsChanged": "Vos options de connexion ont changé. Rechargez la page et réessayez."
   },
   "cannedResponsesCard": {
+    "newTitle": "Nouvelle réponse préfabriquée",
+    "editTitle": "Modifier la réponse préfabriquée",
     "cannedResponses": "Réponses préfabriquées",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Modèles de réponse réutilisables avec variables de fusion. Partagé entre tous vos techniciens.",
     "new": "Nouveau",
     "name": "Nom",
     "category": "Catégorie",
     "optional": "(optionnel)",
-    "body": "Carrosserie",
+    "body": "Texte",
     "insert": "Insérer :",
     "cancel": "Annuler",
     "loading": "Chargement.",
@@ -7083,6 +7086,7 @@
     "languageLoadFailed": "Préférence enregistrée, mais la langue ne se chargeait pas — l’anglais montré. Vérifiez votre connexion et réessayez."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Saisissez un nombre entier de minutes de 1 à 1440, ou laissez le champ vide.",
     "defaultTimeEntryMinutes": "Saisie de temps par défaut (minutes)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA minutes et tarif horaire doivent être des chiffres.",
     "categoryUpdated": "Catégorie mise à jour",
@@ -7199,9 +7203,10 @@
     "routing": "Routage"
   },
   "ticketFormsCard": {
+    "editTitle": "Modifier le formulaire d’admission",
     "heading": "Formulaires d’admission",
     "subheading": "Champs personnalisés collectés lors de la création d’un billet. Partagez un formulaire à travers toutes les organisations ou délimitez-le à une seule organisation.",
-    "newForm": "Nouvelle forme",
+    "newForm": "Nouveau formulaire",
     "scopeLegend": "Portée",
     "allOrgsOption": "Toutes les organisations",
     "partnerWideHint": "(à l’échelle du partenaire)",
@@ -7233,7 +7238,7 @@
     "fieldsHeading": "Champs",
     "addField": "Ajouter un champ",
     "noFieldsYet": "Pas encore de champs. Ajoutez-en un pour commencer à collecter des réponses.",
-    "fieldLabelPlaceholder": "Étiquette de terrain",
+    "fieldLabelPlaceholder": "Libellé du champ",
     "fieldTypeAriaLabel": "Type de champ",
     "fieldTypeOptions": {
       "text": "Texte",

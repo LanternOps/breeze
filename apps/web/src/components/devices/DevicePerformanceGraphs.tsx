@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDown, ArrowUp, HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -118,6 +118,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [drilldownAt, setDrilldownAt] = useState<string | null>(null);
+  const momentId = useId();
+  const [chosenMoment, setChosenMoment] = useState<string | null>(null);
 
   // The one in-flight metrics request. A new load (range change, device
   // change, retry) cancels the previous one, and unmount cancels whatever is
@@ -190,6 +192,11 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
     const at = resolveDrilldownAt(state);
     if (at != null) setDrilldownAt(at);
   }, []);
+
+  // The same answer without a click on the chart. The newest moment first; it
+  // stands in for a chosen one that the range on screen does not have.
+  const moments = useMemo(() => [...new Set(data.map((d) => d.timestamp))].filter((at) => at !== '').reverse(), [data]);
+  const moment = chosenMoment !== null && moments.includes(chosenMoment) ? chosenMoment : moments[0];
 
   const latest = useMemo(() => data[data.length - 1], [data]);
   const hasBandwidth = useMemo(() => data.some(d => d.bandwidthInBps > 0 || d.bandwidthOutBps > 0), [data]);
@@ -290,7 +297,27 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
         </div>
       ) : (
         <>
-      <div className={compact ? 'mt-4 h-56' : 'mt-6 h-80'}>
+      {!compact && moment && (
+        <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor={momentId} className="font-medium">{t('devicePerformanceGraphs.processesAt')}</label>
+          <select
+            id={momentId}
+            value={moment}
+            onChange={(event) => setChosenMoment(event.target.value)}
+            className="h-9 min-w-0 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring max-sm:min-h-11"
+          >
+            {moments.map((at) => <option key={at} value={at}>{formatDateTime(at)}</option>)}
+          </select>
+          <button
+            type="button"
+            onClick={() => setDrilldownAt(moment)}
+            className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted max-sm:min-h-11"
+          >
+            {t('devicePerformanceGraphs.showProcesses')}
+          </button>
+        </div>
+      )}
+      <div className={compact ? 'mt-4 h-56' : 'mt-4 h-80'}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} onClick={handleChartClick}>
             <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />

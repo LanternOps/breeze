@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import AiModelPicker from './AiModelPicker';
 import { useAiModelPickerStore } from '@/stores/aiModelPickerStore';
 import type { AiModelChoicesDto } from '@breeze/shared';
@@ -92,5 +93,49 @@ describe('AiModelPicker (spec §11)', () => {
     fireEvent.click(screen.getByTestId('ai-model-picker-button'));
     fireEvent.click(screen.getByTestId('ai-model-option-haiku'));
     expect(useAiModelPickerStore.getState().effective().offeringId).toBe('haiku');
+  });
+
+  describe('without the mouse', () => {
+    it('names the model in use and chooses another; the focus stays on the button', async () => {
+      const user = userEvent.setup();
+      setChoices(base);
+      render(<AiModelPicker />);
+      const button = screen.getByRole('button', { name: 'Model: Sonnet 5.5' });
+      button.focus();
+      await user.keyboard('{Enter}');
+      expect(screen.getByTestId('ai-model-option-def')).toHaveFocus();
+      expect(screen.getByTestId('ai-model-option-def')).toHaveAttribute('aria-checked', 'true');
+      await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+      expect(useAiModelPickerStore.getState().effective().offeringId).toBe('haiku');
+      expect(screen.queryByTestId('ai-model-option-haiku')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Model: Haiku 4.5' })).toHaveFocus();
+    });
+
+    it('a model that needs a role can be read, not chosen', async () => {
+      const user = userEvent.setup();
+      setChoices(base);
+      render(<AiModelPicker />);
+      screen.getByTestId('ai-model-picker-button').focus();
+      await user.keyboard('{Enter}{ArrowDown}');
+      expect(screen.getByTestId('ai-model-option-opus')).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(useAiModelPickerStore.getState().effective().offeringId).toBe('def');
+    });
+
+    it('Escape closes the list and nothing else', async () => {
+      const user = userEvent.setup();
+      const onPage = vi.fn();
+      document.addEventListener('keydown', onPage);
+      setChoices(base);
+      render(<AiModelPicker />);
+      screen.getByTestId('ai-model-picker-button').focus();
+      await user.keyboard('{Enter}');
+      onPage.mockClear();
+      await user.keyboard('{Escape}');
+      document.removeEventListener('keydown', onPage);
+      expect(screen.queryByTestId('ai-model-option-def')).toBeNull();
+      expect(screen.getByTestId('ai-model-picker-button')).toHaveFocus();
+      expect(onPage).not.toHaveBeenCalled();
+    });
   });
 });
