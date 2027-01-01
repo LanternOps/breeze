@@ -2209,6 +2209,9 @@
       "tooManyRecipients": "Up to {{max}} addresses.",
       "recipientRequired": "Add at least one recipient.",
       "noBillingContactHint": "This company has no billing contact yet — <orgLink>add one</orgLink> or type an address above.",
+      "viewLinkNote": "The email includes a secure link your customer can use to view and download this invoice — no sign-in needed.",
+      "connectPayments": "To let customers pay online too, connect Stripe in <integrationsLink>Settings → Integrations</integrationsLink>.",
+      "connectPaymentsAsk": "To let customers pay online too, ask an administrator to connect Stripe.",
       "payLinkNote": "The email includes a secure link your customer can use to view, download, and pay this invoice — no sign-in needed.",
       "deviceAppendixUnread": "Your default for this could not be read. The invoice goes out exactly as this box shows."
     },
@@ -2525,7 +2528,21 @@
     },
     "fromContract": "From contract {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Time entries with no hourly rate",
+    "hours": "Hours: {{hours}}",
+    "setRate": "Set rate",
+    "setRateFor": "Set rate for {{description}} (opens in a new tab)",
+    "whoCan": "An administrator can set all of these rates. A technician whose role may manage billing for time entries can set the rates of their own entries until those are approved."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} time entry is not on the draft",
+      "title_other": "{{count}} time entries are not on the draft",
+      "explanation": "The draft was created, but this work has no hourly rate, so it is not on it and is still unbilled. Set a rate first. Then delete the draft and assemble again, or issue the draft and assemble the rest as a second invoice.",
+      "notAssembled": "The time entries below have no hourly rate, so they were not assembled. Set a rate, then assemble again.",
+      "openDraft": "Open the draft"
+    },
     "accessDenied": "You don't have permission to view invoices.",
     "bulk": {
       "deleteDrafts": "Delete drafts",

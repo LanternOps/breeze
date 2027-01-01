@@ -1,0 +1,190 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import InvoicesPage from './InvoicesPage';
+import { fetchWithAuth } from '../../stores/auth';
+
+type Perm = { resource: string; action: string };
+const ADMIN: Perm[] = [{ resource: '*', action: '*' }];
+const state = vi.hoisted(() => ({ user: { id: 'tech-me', permissions: [] as { resource: string; action: string }[] } }));
+
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
+  useAuthStore: Object.assign(
+    (selector: (s: unknown) => unknown) => selector(state),
+    { getState: () => ({ tokens: null }) },
+  ),
+}));
+const navigateTo = vi.fn();
+vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
+const showToast = vi.fn();
+vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
+  ({ ok, status, statusText: ok ? 'OK' : 'ERR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+
+// 2026-06-03 is a Wednesday: its timesheet week starts on 2026-06-01.
+const MINE = { timeEntryId: 'te-1', ticketId: 't-1', description: 'Printer repair', hours: '2.00', day: '2026-06-03', technicianId: 'tech-me' };
+const THEIRS = { timeEntryId: 'te-2', ticketId: null, description: 'Server move', hours: '1.00', day: '2026-06-04', technicianId: 'tech-other' };
+const DRAFT = { invoice: { id: 'inv-9' }, blockedByCurrency: [], missingRate: [MINE, THEIRS], heldForHourBlock: { count: 0, hours: 0 } };
+
+let assembleAnswer: () => Promise<Response>;
+const assembleCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/invoices/assemble'));
+const listCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/invoices?'));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.user.permissions = ADMIN;
+  window.location.hash = '';
+  assembleAnswer = async () => json({ data: DRAFT });
+  fetchMock.mockImplementation(async (input: string) => {
+    if (input.startsWith('/orgs/organizations')) return json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Globex' }] });
+    if (input.startsWith('/orgs/sites')) return json({ data: [] });
+    if (input.endsWith('/invoices/assemble')) return assembleAnswer();
+    return json({ data: [] });
+  });
+});
+
+async function openAndAssemble() {
+  render(<InvoicesPage />);
+  await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
+  fireEvent.click(screen.getByTestId('invoices-assemble-open'));
+  await waitFor(() => expect(within(screen.getByTestId('invoices-assemble-org')).getByText('Acme Corp')).toBeInTheDocument());
+  fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: 'org-1' } });
+  fireEvent.click(screen.getByTestId('invoices-assemble-submit'));
+}
+
+describe('InvoicesPage — work that the draft left out', () => {
+  it('stays on the page and lists the entries without a rate, with a link to the draft', async () => {
+    await openAndAssemble();
+    const dialog = await screen.findByTestId('invoices-left-out');
+
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('2 time entries are not on the draft');
+    expect(within(dialog).getByTestId('invoices-left-out-missing-rate-te-1')).toHaveTextContent(/Printer repair.*2/);
+    expect(within(dialog).getByTestId('invoices-left-out-missing-rate-te-2')).toHaveTextContent(/Server move.*1/);
+    expect(within(dialog).getByTestId('invoices-left-out-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-9');
+    // A second press of Assemble would make a second draft with the same work.
+    expect(screen.queryByTestId('invoices-assemble-submit')).toBeNull();
+  });
+
+  it('"Set rate" opens the entry in its week on the timesheet of its technician, and names the entry', async () => {
+    await openAndAssemble();
+    const link = await screen.findByTestId('invoices-left-out-set-rate-te-2');
+    expect(link).toHaveAttribute('href', '/timesheet#week=2026-06-01&tech=tech-other&entry=te-2');
+    expect(link).toHaveAccessibleName('Set rate for Server move (opens in a new tab)');
+    // The list exists only here: the next entry must still be there after the first rate.
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('reads the list again, so that the new draft is in it, and closes', async () => {
+    let answer!: (r: Response) => void;
+    assembleAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await openAndAssemble();
+    await waitFor(() => expect(assembleCalls()).toHaveLength(1));
+    const before = listCalls().length;
+    await act(async () => { answer(json({ data: DRAFT })); });
+    await screen.findByTestId('invoices-left-out');
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
+    fireEvent.click(screen.getByTestId('invoices-left-out-close'));
+    expect(screen.queryByTestId('invoices-left-out')).toBeNull();
+    expect(screen.getByTestId('invoices-page')).toBeInTheDocument();
+  });
+
+  it('moves the keyboard into the list, and back to "New invoice" when it closes', async () => {
+    render(<InvoicesPage />);
+    const opener = await screen.findByTestId('invoices-assemble-open');
+    opener.focus();
+    fireEvent.click(opener);
+    await waitFor(() => expect(within(screen.getByTestId('invoices-assemble-org')).getByText('Acme Corp')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: 'org-1' } });
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    fireEvent.click(screen.getByTestId('invoices-assemble-submit'));
+    const list = await screen.findByTestId('invoices-left-out-missing-rate');
+    await waitFor(() => expect(list).toHaveFocus());
+    fireEvent.keyDown(list, { key: 'Escape' });
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('names work in another currency and held hours in the same place', async () => {
+    assembleAnswer = async () => json({ data: {
+      ...DRAFT, blockedByCurrency: [{ currencyCode: 'CAD', count: 4, amount: '80.00' }], heldForHourBlock: { count: 2, hours: 1.5 },
+    } });
+    await openAndAssemble();
+    const dialog = await screen.findByTestId('invoices-left-out');
+    expect(dialog).toHaveTextContent(/4 unbilled items priced in CAD/);
+    expect(dialog).toHaveTextContent(/2 time entries \(1.5 hours\) are held/);
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+  });
+
+  it('still opens the draft at once when nothing lacks a rate', async () => {
+    assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [] } });
+    await openAndAssemble();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-9'));
+    expect(screen.queryByTestId('invoices-left-out')).toBeNull();
+  });
+
+  it('an answer that arrives after Cancel still says what was left out', async () => {
+    let answer!: (r: Response) => void;
+    assembleAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await openAndAssemble();
+    await waitFor(() => expect(assembleCalls()).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('invoices-assemble-submit'));
+    expect(assembleCalls()).toHaveLength(1);
+    fireEvent.click(screen.getByText('Cancel'));
+    await act(async () => { answer(json({ data: DRAFT })); });
+    expect(await screen.findByTestId('invoices-left-out')).toBeInTheDocument();
+  });
+
+  describe('a person who may not set a rate', () => {
+    const INVOICES: Perm[] = [{ resource: 'invoices', action: 'read' }, { resource: 'invoices', action: 'write' }];
+    const TIME: Perm[] = [{ resource: 'time_entries', action: 'read' }, { resource: 'time_entries', action: 'write' }];
+
+    it('sees who can, and no link that would be refused', async () => {
+      state.user.permissions = [...INVOICES, ...TIME];
+      await openAndAssemble();
+      await screen.findByTestId('invoices-left-out');
+      expect(screen.queryByTestId('invoices-left-out-set-rate-te-1')).toBeNull();
+      expect(screen.queryByTestId('invoices-left-out-set-rate-te-2')).toBeNull();
+      expect(screen.getByTestId('invoices-left-out-rate-rights')).toHaveTextContent(/administrator/);
+    });
+
+    it('with the billing right sets rates on their own entries; the entry of a colleague says who can', async () => {
+      state.user.permissions = [...INVOICES, ...TIME, { resource: 'time_entries', action: 'manage_billing' }];
+      await openAndAssemble();
+      await screen.findByTestId('invoices-left-out');
+      expect(screen.getByTestId('invoices-left-out-set-rate-te-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('invoices-left-out-set-rate-te-2')).toBeNull();
+      expect(screen.getByTestId('invoices-left-out-rate-rights')).toBeInTheDocument();
+    });
+
+    it('an administrator is told nothing about rights', async () => {
+      await openAndAssemble();
+      await screen.findByTestId('invoices-left-out');
+      expect(screen.queryByTestId('invoices-left-out-rate-rights')).toBeNull();
+    });
+  });
+
+  describe('when nothing could be assembled', () => {
+    const refuse = (code: string, details: unknown) => async () => json({ error: 'No hourly rate', code, details }, false, 409);
+
+    it('lists the entries in the open form, and forgets them when another organization is chosen', async () => {
+      assembleAnswer = refuse('ALL_MISSING_RATE', { missingRate: [MINE] });
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-assemble-missing-rate-te-1')).toHaveTextContent('Printer repair');
+      expect(screen.getByTestId('invoices-assemble-submit')).toBeEnabled();
+      expect(screen.queryByTestId('invoices-left-out')).toBeNull();
+      fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: 'org-2' } });
+      expect(screen.queryByTestId('invoices-assemble-missing-rate-te-1')).toBeNull();
+    });
+
+    it('lists them beside the other currencies too', async () => {
+      assembleAnswer = refuse('ALL_BLOCKED_BY_CURRENCY', { blockedByCurrency: [{ currencyCode: 'CAD', count: 1, amount: '5.00' }], missingRate: [MINE] });
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-assemble-in-CAD')).toBeInTheDocument();
+      expect(screen.getByTestId('invoices-assemble-missing-rate-te-1')).toBeInTheDocument();
+    });
+  });
+});

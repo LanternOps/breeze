@@ -2209,6 +2209,9 @@
       "tooManyRecipients": "Maximal {{max}} Adressen.",
       "recipientRequired": "Mindestens einen Empfänger angeben.",
       "noBillingContactHint": "Dieses Unternehmen hat noch keinen Rechnungskontakt – <orgLink>einen hinzufügen</orgLink> oder oben eine Adresse eingeben.",
+      "viewLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen und herunterladen kann — ohne Anmeldung.",
+      "connectPayments": "Damit Kunden auch online bezahlen können, verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>.",
+      "connectPaymentsAsk": "Damit Kunden auch online bezahlen können, bitten Sie einen Administrator, Stripe zu verbinden.",
       "payLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen, herunterladen und bezahlen kann — ohne Anmeldung.",
       "deviceAppendixUnread": "Ihre Standardeinstellung hierfür konnte nicht gelesen werden. Die Rechnung wird genau so versendet, wie dieses Kästchen es zeigt."
     },
@@ -2525,7 +2528,21 @@
     },
     "fromContract": "Aus Vertrag {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Zeiteinträge ohne Stundensatz",
+    "hours": "Stunden: {{hours}}",
+    "setRate": "Satz festlegen",
+    "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",
+    "whoCan": "Ein Administrator kann alle diese Sätze festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen, solange diese nicht genehmigt sind."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} Zeiteintrag steht nicht im Entwurf",
+      "title_other": "{{count}} Zeiteinträge stehen nicht im Entwurf",
+      "explanation": "Der Entwurf wurde erstellt, aber für diese Arbeit fehlt der Stundensatz. Sie steht deshalb nicht darin und ist weiterhin nicht abgerechnet. Legen Sie zuerst einen Satz fest. Löschen Sie dann den Entwurf und stellen Sie ihn neu zusammen, oder stellen Sie den Entwurf als Rechnung aus und fassen Sie den Rest in einer zweiten Rechnung zusammen.",
+      "notAssembled": "Für die folgenden Zeiteinträge fehlt der Stundensatz, daher wurden sie nicht zusammengestellt. Legen Sie einen Satz fest und stellen Sie die Rechnung dann erneut zusammen.",
+      "openDraft": "Entwurf öffnen"
+    },
     "accessDenied": "Sie sind nicht berechtigt, Rechnungen anzuzeigen.",
     "bulk": {
       "deleteDrafts": "Entwürfe löschen",

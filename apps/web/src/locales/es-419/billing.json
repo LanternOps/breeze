@@ -2209,6 +2209,9 @@
       "tooManyRecipients": "Hasta {{max}} direcciones.",
       "recipientRequired": "Agregue al menos un destinatario.",
       "noBillingContactHint": "Esta empresa aún no tiene contacto de facturación: <orgLink>agregue uno</orgLink> o escriba una dirección arriba.",
+      "viewLinkNote": "El correo incluye un enlace seguro para que tu cliente vea y descargue esta factura — sin iniciar sesión.",
+      "connectPayments": "Para que los clientes también puedan pagar en línea, conecta Stripe en <integrationsLink>Configuración → Integraciones</integrationsLink>.",
+      "connectPaymentsAsk": "Para que los clientes también puedan pagar en línea, pide a un administrador que conecte Stripe.",
       "payLinkNote": "El correo incluye un enlace seguro para que tu cliente vea, descargue y pague esta factura — sin iniciar sesión.",
       "deviceAppendixUnread": "No se pudo leer su valor predeterminado. La factura se envía exactamente como lo indica esta casilla."
     },
@@ -2525,7 +2528,21 @@
     },
     "fromContract": "Del contrato {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Registros de tiempo sin tarifa por hora",
+    "hours": "Horas: {{hours}}",
+    "setRate": "Definir tarifa",
+    "setRateFor": "Definir tarifa para {{description}} (se abre en una pestaña nueva)",
+    "whoCan": "Un administrador puede definir todas estas tarifas. Un técnico cuyo rol permita administrar la facturación de los registros de tiempo puede definir las de sus propios registros hasta que se aprueben."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} registro de tiempo no está en el borrador",
+      "title_other": "{{count}} registros de tiempo no están en el borrador",
+      "explanation": "Se creó el borrador, pero este trabajo no tiene tarifa por hora, por lo que no está incluido y sigue sin facturar. Primero define una tarifa. Luego elimina el borrador y ármalo de nuevo, o emite el borrador y arma el resto como una segunda factura.",
+      "notAssembled": "Los siguientes registros de tiempo no tienen tarifa por hora, por lo que no se incluyeron. Define una tarifa y vuelve a armar la factura.",
+      "openDraft": "Abrir el borrador"
+    },
     "accessDenied": "No tiene permiso para ver facturas.",
     "bulk": {
       "deleteDrafts": "Eliminar borradores",

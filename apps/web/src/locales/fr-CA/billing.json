@@ -2209,6 +2209,9 @@
       "tooManyRecipients": "Jusqu’à {{max}} adresses.",
       "recipientRequired": "Ajoutez au moins un destinataire.",
       "noBillingContactHint": "Cette entreprise n’a pas encore de contact de facturation — <orgLink>ajoutez-en un</orgLink> ou saisissez une adresse ci-dessus.",
+      "viewLinkNote": "Le courriel contient un lien sécurisé permettant à votre client de consulter et télécharger cette facture — sans connexion.",
+      "connectPayments": "Pour que les clients puissent aussi payer en ligne, connectez Stripe dans <integrationsLink>Paramètres → Intégrations</integrationsLink>.",
+      "connectPaymentsAsk": "Pour que les clients puissent aussi payer en ligne, demandez à un administrateur de connecter Stripe.",
       "payLinkNote": "Le courriel contient un lien sécurisé permettant à votre client de consulter, télécharger et payer cette facture — sans connexion.",
       "deviceAppendixUnread": "Votre valeur par défaut n'a pas pu être lue. La facture est envoyée exactement comme l'indique cette case."
     },
@@ -2525,7 +2528,21 @@
     },
     "fromContract": "Du contrat {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Saisies de temps sans taux horaire",
+    "hours": "Heures : {{hours}}",
+    "setRate": "Définir le taux",
+    "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",
+    "whoCan": "Un administrateur peut définir tous ces taux. Un technicien dont le rôle permet de gérer la facturation des saisies de temps peut définir ceux de ses propres saisies tant qu'elles ne sont pas approuvées."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} saisie de temps n'est pas dans le brouillon",
+      "title_other": "{{count}} saisies de temps ne sont pas dans le brouillon",
+      "explanation": "Le brouillon a été créé, mais ce travail n'a pas de taux horaire : il n'y figure pas et reste non facturé. Définissez d'abord un taux. Supprimez ensuite le brouillon et assemblez-le à nouveau, ou émettez le brouillon et assemblez le reste dans une deuxième facture.",
+      "notAssembled": "Les saisies de temps ci-dessous n'ont pas de taux horaire et n'ont donc pas été incluses. Définissez un taux, puis assemblez à nouveau la facture.",
+      "openDraft": "Ouvrir le brouillon"
+    },
     "accessDenied": "Vous n'avez pas l'autorisation de consulter les factures.",
     "bulk": {
       "deleteDrafts": "Supprimer les brouillons",

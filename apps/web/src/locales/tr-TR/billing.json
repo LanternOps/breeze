@@ -2209,6 +2209,9 @@
       "tooManyRecipients": "En fazla {{max}} adres.",
       "recipientRequired": "En az bir alıcı ekleyin.",
       "noBillingContactHint": "Bu şirketin henüz bir fatura iletişim kişisi yok — <orgLink>bir tane ekleyin</orgLink> veya yukarıya bir adres yazın.",
+      "viewLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği ve indirebileceği güvenli bir bağlantı içerir — oturum açma gerekmez.",
+      "connectPayments": "Müşterilerin çevrimiçi ödeme de yapabilmesi için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'ı bağlayın.",
+      "connectPaymentsAsk": "Müşterilerin çevrimiçi ödeme de yapabilmesi için bir yöneticiden Stripe'ı bağlamasını isteyin.",
       "payLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği, indirebileceği ve ödeyebileceği güvenli bir bağlantı içerir — oturum açma gerekmez.",
       "deviceAppendixUnread": "Bunun için varsayılan ayarınız okunamadı. Fatura tam olarak bu kutunun gösterdiği şekilde gönderilir."
     },
@@ -2525,7 +2528,21 @@
     },
     "fromContract": "{{name}} sözleşmesinden"
   },
+  "missingRate": {
+    "listLabel": "Saatlik ücreti olmayan zaman kayıtları",
+    "hours": "Saat: {{hours}}",
+    "setRate": "Ücret belirle",
+    "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",
+    "whoCan": "Bu ücretlerin hepsini bir yönetici belirleyebilir. Rolü zaman kayıtlarının faturalamasını yönetmeye izin veren bir teknisyen, onaylanana kadar kendi kayıtlarının ücretini belirleyebilir."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} zaman kaydı taslakta yok",
+      "title_other": "{{count}} zaman kaydı taslakta yok",
+      "explanation": "Taslak oluşturuldu, ancak bu işin saatlik ücreti olmadığı için taslakta yer almıyor ve hâlâ faturalanmadı. Önce bir ücret belirleyin. Ardından taslağı silip yeniden oluşturun veya taslağı faturaya dönüştürüp kalanı ikinci bir fatura olarak oluşturun.",
+      "notAssembled": "Aşağıdaki zaman kayıtlarının saatlik ücreti olmadığı için faturaya eklenmedi. Bir ücret belirleyin, ardından faturayı yeniden oluşturun.",
+      "openDraft": "Taslağı aç"
+    },
     "accessDenied": "Faturaları görüntüleme izniniz yok.",
     "bulk": {
       "deleteDrafts": "Taslakları sil",
