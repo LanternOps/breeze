@@ -26,6 +26,7 @@ export const READ_ONLY_POST_PATHS: readonly RegExp[] = [
   at('security/sweeps/preview'),
   at('software/deployment-requests/preview'),
   at(`update-rings/${ID}/held-indefinitely/preview`),
+  at('vulnerabilities/remediate/preview'),
   at('pam/rules/preview'),
   at('ai/agents/preview'),
   at('reports/series/recipients/preview'),
