@@ -223,7 +223,7 @@ describe('TicketDetails — pending approval banner (#8200)', () => {
 
 describe('TicketDetails — SLA status', () => {
   it.each([
-    ['breached', 'Reply time missed'],
+    ['breached', 'Later than planned'],
     ['on_track', 'On time'],
   ] as const)('renders %s with honest copy', (status, copy) => {
     render(<TicketDetails ticket={ticket({
@@ -250,7 +250,7 @@ describe('TicketDetails — no target', () => {
 
 describe('TicketDetails — after the customer answered', () => {
   const WAITING = /need something from you/i;
-  const GOT_IT = 'We have your reply. Your IT team will look at it.';
+  const GOT_IT = 'Your last message reached your IT team. If they asked you for something another way, answer here.';
   const at = (day: number) => `2026-08-0${day}T00:00:00Z`;
   const question = { id: 'q', authorName: 'Tech', authorType: 'user', authorRole: 'technician' as const, content: 'Which printer?', createdAt: at(2) };
   const answer = { id: 'a', authorName: 'Maya', authorType: 'portal', authorRole: 'requester' as const, content: 'The big one', createdAt: at(3) };
@@ -266,7 +266,7 @@ describe('TicketDetails — after the customer answered', () => {
     render(<TicketDetails ticket={ticket({ status: 'pending', comments: [answer, question] })} />);
     expect(activity()).toBe(GOT_IT);
     expect(screen.queryByText('Awaiting your reply')).toBeNull();
-    expect(screen.getByText('Reply received')).toBeTruthy();
+    expect(screen.getByText('You replied')).toBeTruthy();
   });
 
   it.each([

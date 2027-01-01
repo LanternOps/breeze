@@ -89,7 +89,7 @@ export function isTicketOpen(status: TicketStatus): boolean {
 export type SlaStatus = SlaDto['status'];
 
 const SLA_LABELS: Record<SlaStatus, string | null> = {
-  breached: 'Reply time missed',
+  breached: 'Later than planned',
   at_risk: 'Due soon',
   paused: 'Time paused',
   on_track: 'On time',

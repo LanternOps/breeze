@@ -44,10 +44,16 @@ function deadlineText(approval: PortalApproval): string | null {
     : `A decision is needed by ${date} (${words}).`;
 }
 
-/** What happens now. Money is only mentioned where the request names an amount. */
-function approvedText(approval: PortalApproval): string {
-  const costs = Number(approval.ask.amount) > 0 ? ' What it costs appears on an invoice.' : '';
-  return `Thank you. The work is approved and your IT team carries on.${costs}`;
+/**
+ * What an approval did, and no more than that: the work may be done already, or
+ * part of it may be held again on a new request. The amount is an upper limit,
+ * and a request without one can cost money too, so every answer names the invoice.
+ */
+function approvedText({ stillHeldEntryCount }: PortalApprovalDecisionResult): string {
+  const saved = stillHeldEntryCount > 0
+    ? 'Your approval is saved. Part of this work needs another approval.'
+    : 'Thank you. Your approval is saved and your IT team can see it.';
+  return `${saved} Any cost appears on your invoice.`;
 }
 
 /** Status copy for a viewer who cannot decide (notify-only, or already settled). */
@@ -156,7 +162,7 @@ export function ApprovalDecisionPanel({ approval, onChanged }: ApprovalDecisionP
     if (result) {
       setDecided(true);
       setMessage({
-        text: kind === 'approve' ? approvedText(approval) : 'You declined this request. Your IT team can see your answer.',
+        text: kind === 'approve' ? approvedText(result.data) : 'You declined this request. Your IT team can see your answer.',
         error: false,
       });
       await onChanged();
