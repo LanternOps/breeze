@@ -191,7 +191,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
         </HashLink>
       </div>
 
-      {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm" role="alert" data-testid="trust-docs-error">{error}</p>}
+      {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm [overflow-wrap:anywhere]" role="alert" data-testid="trust-docs-error">{error}</p>}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>

@@ -298,6 +298,6 @@ describe('the upcoming list on a small screen', () => {
     // jsdom has no layout: these are what lets one long word break and keeps the contract to its half.
     expect(button).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
     expect(button).not.toHaveClass('truncate');
-    expect(item.lastElementChild).not.toHaveClass('shrink-0');
+    expect(item.lastElementChild).toHaveClass('sm:max-w-[50%]');
   });
 });
