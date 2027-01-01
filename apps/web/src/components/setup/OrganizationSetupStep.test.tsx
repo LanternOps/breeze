@@ -54,6 +54,7 @@ describe('OrganizationSetupStep', () => {
       'GET /orgs/sites': [{ body: { data: [] } }],
       'POST /orgs/organizations': [{ status: 201, body: ORG }],
       'POST /orgs/sites': [{ status: 201, body: SITE }],
+      'PATCH /orgs/partners/me': [{ body: {} }],
       'PATCH /orgs/organizations/org-1': [{ body: ORG }],
       'PATCH /orgs/sites/site-1': [{ body: SITE }],
     };
@@ -142,6 +143,194 @@ describe('OrganizationSetupStep', () => {
     await waitFor(() => expect(onNext).toHaveBeenCalledWith('org-1', 'site-1', 'Contoso', 'Main Office'));
     expect(screen.queryByText('Organization details saved')).toBeNull();
     expect(writes()).toEqual([]);
+  });
+});
+
+/**
+ * #14905: a self-hosted server starts with a company called "Default Partner".
+ * No step asked for its name, so every quote, invoice and invitation carried it.
+ */
+describe('OrganizationSetupStep: your company', () => {
+  const PLACEHOLDER = { id: 'p-1', name: 'Default Partner', slug: 'default-partner' };
+  const COMPANY = /your company/i;
+  const sent = (path: string) => authMocks.fetchWithAuth.mock.calls
+    .filter(([url, init]) => url === path && init?.method === 'PATCH')
+    .map(([, init]) => JSON.parse(init.body as string));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    replies = {
+      'GET /partner/me': [{ body: PLACEHOLDER }],
+      'GET /orgs/organizations': [{ body: { data: [ORG] } }],
+      'GET /orgs/sites': [{ body: { data: [SITE] } }],
+      'PATCH /orgs/partners/me': [{ body: {} }],
+      'PATCH /orgs/organizations/org-1': [{ body: ORG }],
+      'PATCH /orgs/sites/site-1': [{ body: SITE }],
+      'POST /orgs/organizations': [{ status: 201, body: ORG }],
+      'POST /orgs/sites': [{ status: 201, body: SITE }],
+    };
+    authMocks.fetchWithAuth.mockImplementation(respond);
+  });
+
+  it('asks for the name instead of offering the placeholder, and writes it to the company', async () => {
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    const field = await screen.findByLabelText(COMPANY);
+    expect(field).toHaveValue('');
+    expect(screen.queryByText(/default partner/i)).toBeNull();
+
+    fireEvent.change(field, { target: { value: '  Example MSP ' } });
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+    expect(sent('/orgs/partners/me')).toEqual([{ name: 'Example MSP' }]);
+  });
+
+  it('does not put the placeholder into the organization either', async () => {
+    replies['GET /orgs/organizations'] = [{ body: { data: [] } }];
+    render(<OrganizationSetupStep onNext={vi.fn()} />);
+    expect(await screen.findByLabelText(/organization name/i)).toHaveValue('');
+  });
+
+  it('does not go on with the placeholder: an empty name is asked for, nothing is written, and the field has the focus', async () => {
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    await submit();
+    const field = screen.getByLabelText(COMPANY);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/name of your company/i);
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(/name of your company/i);
+    expect(writes()).toEqual([]);
+
+    fireEvent.change(field, { target: { value: 'Example MSP' } });
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+  });
+
+  it('offers a real name that is stored, and writes nothing when it stays', async () => {
+    replies['GET /partner/me'] = [{ body: { ...PLACEHOLDER, name: 'Example MSP' } }];
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    expect(await screen.findByLabelText(COMPANY)).toHaveValue('Example MSP');
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled());
+    expect(writes()).toEqual([]);
+  });
+
+  it('an internal team can enter the same name twice', async () => {
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    expect(await screen.findByText(/internal it team/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(COMPANY), { target: { value: 'Example Corp' } });
+    fireEvent.change(screen.getByLabelText(/organization name/i), { target: { value: 'Example Corp' } });
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalledWith('org-1', 'site-1', 'Example Corp', 'Main Office'), { timeout: 2000 });
+    expect(sent('/orgs/partners/me')).toEqual([{ name: 'Example Corp' }]);
+    expect(sent('/orgs/organizations/org-1')).toEqual([{ name: 'Example Corp' }]);
+  });
+
+  it('after a refused organization, the next Save does not write the saved company again', async () => {
+    replies['PATCH /orgs/organizations/org-1'] = [{ status: 400, body: { error: 'Name taken' } }, { body: ORG }];
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    fireEvent.change(screen.getByLabelText(/organization name/i), { target: { value: 'Fabrikam' } });
+    await submit();
+    expect(await screen.findByText('Name taken')).toBeInTheDocument();
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+    expect(sent('/orgs/partners/me')).toHaveLength(1);
+  });
+
+  it.each([
+    ['refused', { status: 400, body: { error: 'This name is reserved' } }, 'This name is reserved'],
+    ['not answered', { throws: true }, /unexpected error/i],
+  ] as [string, Reply, string | RegExp][])('stays and keeps what was typed when the company is %s', async (_name, failure, message) => {
+    replies['PATCH /orgs/partners/me'] = [failure, { body: {} }];
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    await submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByLabelText(COMPANY)).toHaveValue('Example MSP');
+    expect(onNext).not.toHaveBeenCalled();
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+  });
+
+  it('a person who may not change the company is told so, and can go on without it', async () => {
+    replies['PATCH /orgs/partners/me'] = [{ status: 403, body: { error: 'Full partner access required' } }];
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    fireEvent.change(screen.getByLabelText(/site name/i), { target: { value: 'HQ' } });
+    await submit();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Full partner access required');
+    expect(alert).toHaveTextContent(/go on without/i);
+    expect(onNext).not.toHaveBeenCalled();
+
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalledWith('org-1', 'site-1', 'Contoso', 'HQ'), { timeout: 2000 });
+    expect(sent('/orgs/partners/me')).toHaveLength(1);
+  });
+
+  it('after a denied company, a later error of another part does not speak of the company', async () => {
+    replies['PATCH /orgs/partners/me'] = [{ status: 403, body: { error: 'MFA required', code: 'MFA_REQUIRED' } }];
+    replies['PATCH /orgs/sites/site-1'] = [{ status: 400, body: { error: 'Site name taken' } }];
+    render(<OrganizationSetupStep onNext={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    fireEvent.change(screen.getByLabelText(/site name/i), { target: { value: 'HQ' } });
+    await submit();
+    expect(await screen.findByText('MFA required')).toBeInTheDocument();
+    await submit();
+    expect(await screen.findByText('Site name taken')).toBeInTheDocument();
+    expect(screen.queryByText(/go on without/i)).toBeNull();
+  });
+
+  it('a denied company can be tried again with another name', async () => {
+    replies['PATCH /orgs/partners/me'] = [{ status: 403, body: { error: 'Denied' } }, { body: {} }];
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    await submit();
+    await screen.findByText('Denied');
+    fireEvent.change(screen.getByLabelText(COMPANY), { target: { value: 'Example IT' } });
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+    expect(sent('/orgs/partners/me')).toEqual([{ name: 'Example MSP' }, { name: 'Example IT' }]);
+  });
+
+  it('when the company could not be read, an empty field is no reason to stop and a typed name is written', async () => {
+    replies['GET /partner/me'] = [{ status: 500 }];
+    const onNext = vi.fn();
+    const first = render(<OrganizationSetupStep onNext={onNext} />);
+    expect(await screen.findByLabelText(COMPANY)).toHaveValue('');
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled());
+    expect(writes()).toEqual([]);
+    first.unmount();
+
+    render(<OrganizationSetupStep onNext={onNext} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    await submit();
+    await waitFor(() => expect(sent('/orgs/partners/me')).toEqual([{ name: 'Example MSP' }]));
+  });
+
+  it('a Retry of the lists does not replace the company that was typed', async () => {
+    replies['GET /orgs/organizations'] = [{ body: { data: [] } }];
+    replies['POST /orgs/organizations'] = [{ throws: true }];
+    replies['PATCH /orgs/partners/me'] = [{ status: 400, body: { error: 'This name is reserved' } }, { body: {} }];
+    render(<OrganizationSetupStep onNext={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Breeze' } });
+    await submit();
+    await screen.findByText('This name is reserved');
+    fireEvent.change(screen.getByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    await submit();
+    fireEvent.click(await screen.findByTestId('setup-organization-error-retry'));
+    expect(await screen.findByLabelText(COMPANY)).toHaveValue('Example MSP');
   });
 });
 
