@@ -19,7 +19,7 @@ A backup you can't restore is worthless. The Verification tab helps you continuo
 
 ## Verification Types
 
-Go to **Backup > Device Backup > Verification** to access verification controls.
+Start a check on the device's **Backup** tab. **Backup > Device Backup > Verification** shows the failed checks and the devices with low readiness for the organization.
 
 | Type | Duration | What it checks | Impact |
 |------|----------|----------------|--------|
@@ -37,18 +37,17 @@ Go to **Backup > Device Backup > Verification** to access verification controls.
 ### Running a Verification
 
 <Steps>
-1. Go to **Backup > Device Backup > Verification**.
-2. Click **Run Integrity Check** or **Test Restore**.
-3. Confirm the action in the dialog.
-4. The verification appears in the history table with a status of **Running**.
-5. When complete, the status updates to **Passed**, **Failed**, or **Partial**.
+1. Open the device and go to its **Backup** tab.
+2. Under **Verification Actions**, click **Integrity Check** or **Test Restore**. The check starts at once.
+3. The verification appears in **Verification History** with a status of **Running**.
+4. When complete, the status updates to **Passed**, **Failed**, or **Partial**.
 </Steps>
 
 If the device is offline, Breeze shows `Device is offline. Verification requires a connected agent.` and the verification buttons stay disabled. If command dispatch fails for another reason, Breeze shows the dispatch error and lets you retry after the underlying issue is fixed.
 
 ### Verification History
 
-The history table shows all past verifications with:
+The history lists the newest 50 verifications of the device with:
 - Verification type
 - Status (Pending, Running, Passed, Failed, Partial)
 - Start time and duration

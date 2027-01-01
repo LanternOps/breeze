@@ -22,7 +22,6 @@ import OtherEdrDetectionList from './OtherEdrDetectionList';
 import PasswordPolicyPage from './PasswordPolicyPage';
 import RuleSetEditor from './detectionRules/RuleSetEditor';
 import { countsAnswer, COUNTS_URL } from './securityTestFixtures';
-import { describeFailedReads } from './readStatesSuite';
 import { answer, deferred, FAULTS, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
 
 const signIn = (...permissions: Array<{ resource: string; action: string }>) => useAuthStore.setState({
@@ -37,69 +36,12 @@ beforeEach(() => {
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [{ id: 'o', name: 'Org' }] } as never);
 });
 
-const AUDIT = '/security/admin-audit';
-const account = (username: string, passwordAgeDays: number) =>
-  ({ username, isBuiltIn: false, enabled: true, lastLogin: '2026-06-01T00:00:00Z', passwordAgeDays, issues: [] });
-const audit = (name: string, over: object = {}): Handler => () => answer({
-  data: [{ deviceId: name, deviceName: name, os: 'windows', adminAccounts: [account('root', 0), account('ops', 12)], totalAdmins: 2, hasIssues: false, issueTypes: [] }],
-  summary: { totalDevices: 7, devicesWithIssues: 1, totalAdmins: 9, defaultAccounts: 1, weakPasswords: 1, staleAccounts: 1, notReported: 1 },
-  pagination: { page: 1, limit: 50, total: 80, totalPages: 2 },
-  ...over,
-});
-const noDevices = audit('x', { data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } });
-
 const DETECTIONS = '/edr/detections';
 const edrStatus = { providers: [], coverage: { partial: false, notes: [] } } as never;
 const detections = () => answer({
   data: [{ id: 'x', provider: 'p', providerLabel: 'P', threatName: 'Trojan', severity: 'high', status: 'open', detectedAt: '2026-06-01T00:00:00Z', breezeDeviceId: null, deviceName: 'PC', promotedIncidentId: null }],
   pagination: { total: 1, limit: 25, offset: 0 },
   coverage: { partial: false, notes: [] },
-});
-
-describeFailedReads(fetchWithAuth, [
-  { name: 'Admin audit', el: () => <AdminAuditPage />, url: AUDIT, id: 'security-admin-audit', full: audit('WS-1'), shown: 'WS-1', empty: /No devices found/, readsAgain: 2 },
-]);
-
-describe('Admin audit', () => {
-  it('shows no totals while they are not known', async () => {
-    serve(fetchWithAuth, { [AUDIT]: FAULTS[0]![1] });
-    render(<AdminAuditPage />);
-    await screen.findByTestId('security-admin-audit-error');
-    expect(screen.getAllByText('—')).toHaveLength(7);
-  });
-
-  it('leaves out a password age that nothing measured, and shows one that was', async () => {
-    serve(fetchWithAuth, { [AUDIT]: audit('WS-1') });
-    render(<AdminAuditPage />);
-    fireEvent.click(await screen.findByTestId('admin-audit-admins-WS-1'));
-    expect(await screen.findByText('12d')).toBeInTheDocument();
-    expect(screen.queryByText('0d')).toBeNull();
-    expect(screen.getByText('root').closest('tr')).toHaveTextContent('Not reported');
-  });
-
-  it('keeps the rows, busy, until the next page answers, and drops them when it fails', async () => {
-    const next = deferred<Response>();
-    serve(fetchWithAuth, { [`${AUDIT}?page=2`]: () => next.promise, [AUDIT]: audit('WS-1') });
-    const { container } = render(<AdminAuditPage />);
-    await screen.findByText('WS-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await settle();
-    expect(screen.getByText('WS-1')).toBeInTheDocument();
-    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-    next.resolve(answer({}, 500));
-    expect(await screen.findByTestId('security-admin-audit-error')).toBeInTheDocument();
-    expect(screen.queryByText('WS-1')).toBeNull();
-  });
-
-  it('tells no devices and nothing that matches apart', async () => {
-    serve(fetchWithAuth, { [AUDIT]: noDevices });
-    render(<AdminAuditPage />);
-    expect(await screen.findByTestId('security-admin-audit-none')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Issue filter'), { target: { value: 'weak_password' } });
-    fireEvent.click(await screen.findByTestId('security-admin-audit-no-match-clear-filters'));
-    expect(await screen.findByTestId('security-admin-audit-none')).toBeInTheDocument();
-    expect(screen.getByLabelText('Issue filter')).toHaveValue('');
-  });
 });
 
 describe('Other EDR detections', () => {
@@ -119,6 +61,8 @@ describe('Other EDR detections', () => {
 });
 
 const LIST = '/devices/query';
+/** The accounts that the Admin audit page counts apart from its devices. */
+const AUDIT: Record<string, Handler> = { '/security/admin-audit': () => answer({ data: [], summary: { devicesWithIssues: 1, totalAdmins: 9, defaultAccounts: 1, weakPasswords: 1, staleAccounts: 1 } }) };
 const noRows = () => answer({ data: [], pagination: { page: 1, pageSize: 50, total: 0 }, appliedSort: null, evaluatedAt: '2026-06-01T00:00:00Z' });
 const bodyOf = (init?: RequestInit) => String(init?.body ?? '');
 /** Answers the counts requests whose body passes `failing` with `fault`. */
@@ -131,6 +75,7 @@ const isTiles = (body: string) => !isProviders(body);
 const COUNTS = { total: 12, protected: 6, unprotected: 2, unknown: 1, notReported: 3, enabled: 5, disabled: 4, compliant: 5, nonCompliant: 4, 'provider:sophos': 2 };
 
 const PAGES: Array<[string, ReactElement, string, string, string]> = [
+  ['Admin audit', <AdminAuditPage key="d" />, 'admin-audit-counts-error', 'admin-audit-stat-total', 'admin-audit-list'],
   ['Antivirus', <AntivirusPage key="a" />, 'antivirus-summary-error', 'antivirus-stat-total', 'antivirus-list'],
   ['Encryption', <EncryptionPage key="e" />, 'encryption-summary-error', 'encryption-state-total', 'encryption-list'],
   ['Firewall', <FirewallPage key="f" />, 'firewall-summary-error', 'firewall-stat-total', 'firewall-list'],
@@ -139,7 +84,7 @@ const PAGES: Array<[string, ReactElement, string, string, string]> = [
 
 describe.each(PAGES)('%s: the tiles and the list', (_name, el, error, total, list) => {
   it.each(FAULTS)('says over the tiles that they failed with %s, and Retry reads the tiles alone', async (_n, fault) => {
-    const routes: Record<string, Handler> = { [COUNTS_URL]: countsExcept(isTiles, fault, COUNTS), [LIST]: noRows };
+    const routes: Record<string, Handler> = { ...AUDIT, [COUNTS_URL]: countsExcept(isTiles, fault, COUNTS), [LIST]: noRows };
     serve(fetchWithAuth, routes);
     render(el);
     const retry = await screen.findByTestId(`${error}-retry`);

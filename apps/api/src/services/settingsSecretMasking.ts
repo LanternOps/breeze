@@ -36,6 +36,11 @@ import { hmacFingerprint, isEncryptedSecret } from './secretCrypto';
  * ones. A keyed marker whose entry is no longer stored — the list changed
  * since the page loaded — is refused, as is a bare marker, which cannot say
  * which entry it keeps.
+ *
+ * Such a list can also be sent as an edit, `{ add: [typed], remove: [markers] }`.
+ * It is applied to the stored list, so an entry that somebody else added since
+ * the page loaded stays (#15074). An entry to remove that is already gone needs
+ * nothing.
  */
 
 export const MASKED_SETTINGS_SECRET = INTEGRATION_MASKED_SECRET;
@@ -177,6 +182,38 @@ function restoreSecretStringList(incoming: unknown[], stored: unknown, path: Jso
   return result;
 }
 
+const SECRET_LIST_PATHS: readonly JsonPath[] = [['notifications', 'webhooks']];
+
+function isSecretListEdit(incoming: JsonRecord, path: JsonPath): incoming is { add?: unknown; remove?: unknown } {
+  const keys = Object.keys(incoming);
+  return keys.length > 0
+    && keys.every((key) => key === 'add' || key === 'remove')
+    && SECRET_LIST_PATHS.some((list) => isDeepStrictEqual(list, path));
+}
+
+/** The stored list with an edit applied: see the module comment. */
+function applySecretListEdit(edit: { add?: unknown; remove?: unknown }, stored: unknown, label: string): string[] {
+  const strings = (field: 'add' | 'remove'): string[] => {
+    const list = edit[field] ?? [];
+    if (!Array.isArray(list) || !list.every((entry): entry is string => typeof entry === 'string')) {
+      throw new SettingsSecretInputError(`settings.${label}.${field} must be a list of strings`);
+    }
+    return list;
+  };
+  const removed = new Set(strings('remove').map((entry) => {
+    const key = KEYED_MARKER.exec(entry)?.[1];
+    if (!key) throw new SettingsSecretInputError(`settings.${label}.remove must name saved entries`);
+    return key;
+  }));
+  const added = strings('add').filter((entry) => entry.length > 0);
+  if (added.some((entry) => isMaskedMarker(entry) || KEYED_MARKER.test(entry) || isEncryptedSecret(entry))) {
+    throw new SettingsSecretInputError(`settings.${label}.add must hold new entries only`);
+  }
+  const kept = (Array.isArray(stored) ? stored : [])
+    .filter((entry): entry is string => typeof entry === 'string' && entry.length > 0 && !removed.has(listEntryKey(entry)));
+  return [...kept, ...added];
+}
+
 function isNonEmptySecretValue(value: unknown): boolean {
   if (typeof value === 'string') return value.length > 0;
   return Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === 'string');
@@ -193,6 +230,7 @@ function restoreValue(incoming: unknown, stored: unknown, path: JsonPath, label:
   }
 
   if (isRecord(incoming)) {
+    if (isSecretListEdit(incoming, path)) return applySecretListEdit(incoming, stored, label);
     const storedRecord = isRecord(stored) ? stored : {};
     const result: JsonRecord = {};
     for (const [entryKey, entryValue] of Object.entries(incoming)) {

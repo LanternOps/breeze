@@ -10,7 +10,7 @@ vi.mock('./entityRefs', () => ({
 }));
 vi.mock('../sentry', () => ({ captureException: (...a: unknown[]) => h.captureException(...a) }));
 
-import { byUrgency, concernLine, concernSubjectNames, cutAtWord, joinForLockScreen, LOCK_SCREEN_BODY_MAX } from './concernLine';
+import { byUrgency, concernLine, concernNudgeTitle, concernSubjectNames, cutAtWord, joinForLockScreen, LOCK_SCREEN_BODY_MAX } from './concernLine';
 import type { GrantCeiling } from './grantAuthority';
 
 const ceiling = { grantId: 'g1' } as GrantCeiling;
@@ -55,6 +55,18 @@ describe('concernLine', () => {
     const line = concernLine({ summary: `${'Memory pressure '.repeat(8)}all day` }, undefined);
     expect(line).toBe(`${'Memory pressure '.repeat(5)}Memory…`);
     expect([...line].length).toBeLessThanOrEqual(90);
+  });
+});
+
+describe('concernNudgeTitle (#12942)', () => {
+  it('names the subject, then the problem, and cuts at a word within a push title', () => {
+    const title = concernNudgeTitle({ summary: 'Disk C: is 94% full and imaging exports fail tonight. Update 2026-11-30 08:00Z: 95%.' }, 'NW-FS-01');
+    expect(title).toBe('Wisp: NW-FS-01: Disk C: is 94% full and imaging exports…');
+    expect([...title].length).toBeLessThanOrEqual(60);
+  });
+
+  it('leaves out a dated update after the first sentence, and works without a name', () => {
+    expect(concernNudgeTitle({ summary: 'Disk spikes recurring. Update 2026-11-30 08:00Z: new spike.' }, undefined)).toBe('Wisp: Disk spikes recurring');
   });
 });
 

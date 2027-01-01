@@ -4,15 +4,19 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
+const inventoryPrefix = "inventory-"
+
 func inventoryDir(state, layout string) string {
-	return filepath.Join(state, fmt.Sprintf("inventory-%x", sha256.Sum256([]byte(layout))))
+	return filepath.Join(state, fmt.Sprintf(inventoryPrefix+"%x", sha256.Sum256([]byte(layout))))
 }
 
 // Serialize opens and removals across layouts, including the interval
@@ -28,11 +32,11 @@ func lockInventoryLayout(state *os.Root, layout string) (*os.Root, func(), error
 		return nil, nil, err
 	}
 	defer unlock()
-	return openLockedLayout(state, layout, true)
+	return openLockedLayout(state, inventoryDir("", layout), true)
 }
 
-func openLockedLayout(state *os.Root, layout string, create bool) (*os.Root, func(), error) {
-	dir, err := openStateChild(state, inventoryDir("", layout), create)
+func openLockedLayout(state *os.Root, name string, create bool) (*os.Root, func(), error) {
+	dir, err := openStateChild(state, name, create)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -55,19 +59,40 @@ func RemoveInventory(state, layout string) error {
 }
 
 func removeInventory(state *os.Root, layout string) error {
-	_, err := removeInventoryBefore(state, layout, nil)
+	_, err := removeInventoryBefore(state, inventoryDir("", layout), nil)
 	return err
+}
+
+// removeOtherInventories drops the saved lists that no owner names, except
+// keep. One that cannot go now must not stop the backup: the next run tries
+// again. The result is true when none is left.
+func removeOtherInventories(state *os.Root, keep string, cutoff *time.Time) (bool, error) {
+	entries, err := fs.ReadDir(state.FS(), ".")
+	if err != nil {
+		return false, err
+	}
+	all := true
+	for _, e := range entries {
+		if name := e.Name(); e.IsDir() && name != keep && strings.HasPrefix(name, inventoryPrefix) {
+			removed, err := removeInventoryBefore(state, name, cutoff)
+			if err != nil {
+				log.Warn("failed to remove an old seed inventory", "path", filepath.Join(state.Name(), name), "error", err)
+			}
+			all = all && removed && err == nil
+		}
+	}
+	return all, nil
 }
 
 // Check the last writes of older helpers and interrupted slices under the
 // same layout lock as deletion. Lock files themselves are not seed activity.
-func removeInventoryBefore(state *os.Root, layout string, cutoff *time.Time) (bool, error) {
+func removeInventoryBefore(state *os.Root, name string, cutoff *time.Time) (bool, error) {
 	release, err := lockInventoryState(state)
 	if err != nil {
 		return false, err
 	}
 	defer release()
-	dir, unlock, err := openLockedLayout(state, layout, false)
+	dir, unlock, err := openLockedLayout(state, name, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return true, nil
 	}
@@ -84,7 +109,6 @@ func removeInventoryBefore(state *os.Root, layout string, cutoff *time.Time) (bo
 	if err := errors.Join(err, statErr, dir.Close()); err != nil {
 		return false, err
 	}
-	name := inventoryDir("", layout)
 	current, err := state.Lstat(name)
 	if err != nil {
 		return false, err

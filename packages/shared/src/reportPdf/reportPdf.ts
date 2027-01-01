@@ -2685,7 +2685,7 @@ function generatedAtLabel(value: string | Date): string {
 }
 
 function buildReportPdfWithPalette(rows: unknown[], opts: RenderOpts): jsPDF {
-  const doc = new jsPDF({ orientation: 'landscape', format: L.pageSize });
+  const doc = new jsPDF({ orientation: 'landscape', format: L.pageSize, compress: true });
   const records = rows as Record<string, unknown>[];
   // Document metadata: the title a reader sees in their viewer tab and the
   // language a screen reader announces. Cheap, and the only structure jsPDF

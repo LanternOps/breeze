@@ -12,7 +12,6 @@ components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx
-components/settings/SsoProviderList.tsx
 components/settings/partnerSettings/PartnerSettingsStatus.tsx
 components/settings/portalAccess/EntraTenantPanel.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx

@@ -23,12 +23,12 @@ import {
 } from '../db/schema';
 import type { NotificationChannelWithConfig } from './notificationChannelConfig';
 import { resolveDeploymentTargets } from './deploymentEngine';
-import { storedGroupIdsForDevices } from './executionGroupMembers';
+import { readExecutionGroupMembers, storedGroupIdsForDevices } from './executionGroupMembers';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
 import { refusedFilterFieldsReason, refusedTargetFilterFields } from './targetFilterRefusal';
 import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
 import { isDeploymentTargetConfig, isEffectiveTargetCondition, triggerTargetDeviceIds } from './automationTargetShape';
-import { resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
+import { NO_MEMBERS_WARNING, resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
@@ -1190,7 +1190,7 @@ async function resolveAutomationGroupTargets(
   const resultWarnings = [...warnings];
   // Restricted to one device, no ids means "not a member", not "no members".
   if (problems.length === 0 && deviceIds.length === 0 && !options.onlyDevice) {
-    resultWarnings.push('The target device group(s) currently have no members; nothing to run');
+    resultWarnings.push(NO_MEMBERS_WARNING);
   }
 
   return { deviceIds, warnings: resultWarnings, problems };
@@ -4117,7 +4117,7 @@ async function executeAutomationActionsInOrder(args: {
           // never publish uncommitted state), so reconcile now if this upgrade
           // did not already.
           const upgraded = await persistActionExecutionOutcome(args.runId, currentDevice.id, actionIndex, result);
-          if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId));
+          if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId, { changedDeviceId: currentDevice.id }));
           const compensation = await cancelDispatchIfRunCancelled(args.runId, currentDevice.id, result);
           if (compensation !== 'not_needed') {
             cancelled = true;
@@ -4184,6 +4184,28 @@ async function executeAutomationActionsInOrder(args: {
     hasNonterminalActions,
     cancelled,
   };
+}
+
+/**
+ * Why a run that targets no device is recorded as skipped, as a configuration
+ * policy's slot is (#14024). `notAdmitted` is set when every target is a
+ * reviewed group and none of them has an admitted device.
+ */
+async function emptyTargetSkip(
+  conditions: AutomationRow['conditions'],
+): Promise<{ skipReason: AutomationRunSkipReason; notAdmitted: number | null; reason: string }> {
+  if (isDeploymentTargetConfig(conditions) && conditions.type === 'groups' && conditions.groupIds?.length) {
+    const { groups, refusedGroups } = await readExecutionGroupMembers(conditions.groupIds);
+    if (groups.length > 0 && refusedGroups.length === 0
+      && groups.every((group) => group.source === 'admissions' && group.deviceIds.length === 0)) {
+      return {
+        skipReason: 'no_admitted_members',
+        notAdmitted: groups.reduce((sum, group) => sum + (group.source === 'admissions' ? group.notAdmitted : 0), 0),
+        reason: 'Skipped: the target is a reviewed device group and no device of it is admitted yet; admit devices from the group\'s review list',
+      };
+    }
+  }
+  return { skipReason: 'no_target_devices', notAdmitted: null, reason: 'Skipped: the automation targets no devices right now' };
 }
 
 export async function createAutomationRunRecord(options: {
@@ -4287,6 +4309,12 @@ export async function createAutomationRunRecord(options: {
     }
   }
 
+  // Likewise a run without a device: no action can run, so it is born `skipped`
+  // with the reason and never reads as a success (#14024).
+  const skipped = !failedAtCreation && targetDeviceIds.length === 0
+    ? await emptyTargetSkip(options.automation.conditions)
+    : null;
+
   const delivery = options.webhookDelivery;
   const create = () => db.transaction(async (tx) => {
     await resolveStandaloneAutomationReferencesForAdmission(tx, options.automation, normalized);
@@ -4296,8 +4324,9 @@ export async function createAutomationRunRecord(options: {
       .values({
         automationId: options.automation.id,
         triggeredBy: options.triggeredBy,
-        status: failedAtCreation ? 'failed' : 'running',
-        ...(failedAtCreation ? { completedAt: new Date() } : {}),
+        status: failedAtCreation ? 'failed' : skipped ? 'skipped' : 'running',
+        ...(failedAtCreation || skipped ? { completedAt: new Date() } : {}),
+        ...(skipped ? { skipReason: skipped.skipReason, devicesNotAdmitted: skipped.notAdmitted } : {}),
         devicesTargeted: targetDeviceIds.length,
         devicesSucceeded: 0,
         devicesFailed: 0,
@@ -4314,12 +4343,16 @@ export async function createAutomationRunRecord(options: {
               ...options.details,
             },
           }),
-          ...diagnostics.warnings.map((warning) => logEntry(warning, 'warning', {
-            details: { phase: 'target_resolution' },
-          })),
+          // A reviewed group has members, only none that is admitted: its own reason says so.
+          ...diagnostics.warnings
+            .filter((warning) => skipped?.skipReason !== 'no_admitted_members' || warning !== NO_MEMBERS_WARNING)
+            .map((warning) => logEntry(warning, 'warning', {
+              details: { phase: 'target_resolution' },
+            })),
           ...diagnostics.problems.map((problem) => logEntry(problem, 'error', {
             details: { phase: 'target_resolution' },
           })),
+          ...(skipped ? [logEntry(skipped.reason, 'warning', { details: { phase: 'target_resolution' } })] : []),
         ],
       });
     const [created] = options.occurrenceKey
@@ -4398,6 +4431,9 @@ export async function createAutomationRunRecord(options: {
     );
     return { run, targetDeviceIds, reused };
   }
+
+  // Nor did a run that has no device to run on.
+  if (skipped) return { run, targetDeviceIds, reused };
 
   // Lifecycle events carry an org. An org-owned automation publishes to its
   // own org (unchanged); a partner-wide automation (orgId NULL, #2133) has no

@@ -13,6 +13,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromThrown, type LoadError } from '../shared/states';
 import type { RingFeatureUpdates, RingHeldCount } from './UpdateRingList';
 import { PATCH_SEVERITY_CHIP } from './patchChips';
+import RingWithoutPolicyNote from './RingWithoutPolicyNote';
 
 /** A Windows release token like 25H2. Mirrors the API's ringFeatureUpdatesSchema. */
 const RELEASE_TOKEN = /^\d{2}H[12]$/i;
@@ -153,7 +154,7 @@ type UpdateRingFormProps = {
   submitLabel?: string;
   loading?: boolean;
   /** When editing, surfaces the blast radius of a change. */
-  usage?: { deviceCount?: number };
+  usage?: { deviceCount?: number; usedByPolicy?: boolean };
   /**
    * Rollout orders of the rings that already exist. A new ring (no
    * `defaultValues.ringOrder`) defaults to one past the highest (#9565).
@@ -896,6 +897,10 @@ export default function UpdateRingForm({
           />
         )}
       />
+
+      {usage?.usedByPolicy === false && (
+        <RingWithoutPolicyNote className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2" />
+      )}
 
       {/* Blast-radius note (edit only) */}
       {usage?.deviceCount != null && usage.deviceCount > 0 && (

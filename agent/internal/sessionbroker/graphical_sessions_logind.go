@@ -102,11 +102,12 @@ const LinuxIPCGroupAddedRecordPath = "/etc/breeze/breeze_group_added_members"
 // DefaultGraphicalLoginServices are the PAM service names under which display
 // managers and remote-desktop session services open a user's graphical
 // session: GDM (password, automatic, fingerprint and smart-card logins),
-// SDDM, LightDM, LXDM, XDM, SLiM and xrdp. Greeter and lock-screen sessions
-// run under other names and have another Class.
+// SDDM, KDE's Plasma Login Manager, LightDM, LXDM, XDM, SLiM and xrdp. Greeter
+// and lock-screen sessions run under other names and have another Class.
 var DefaultGraphicalLoginServices = []string{
 	"gdm-password", "gdm-autologin", "gdm-fingerprint", "gdm-smartcard",
 	"sddm", "sddm-autologin",
+	"plasmalogin", "plasmalogin-autologin",
 	"lightdm", "lightdm-autologin",
 	"lxdm", "xdm", "slim",
 	"xrdp-sesman",

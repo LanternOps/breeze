@@ -169,6 +169,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // connection — so without this the admin sweep reproduces the #1105 / #2417
   // double-hold that D30 closed for the tenant-facing routes.
   { method: 'POST', pattern: /^\/api\/v1\/admin\/monitor-conversion\/partners\/[^/]+\/(preview|convert)\/?$/ },
+  // Tenant export: takes tens of seconds for a large org. Every read already runs
+  // in its own system context, so the request's transaction only pinned a second
+  // connection, idle, for the whole build.
+  { method: 'GET', pattern: /^\/api\/v1\/admin\/tenant-export\/[^/]+\/?$/ },
 
   // Only the entry points that open their OWN isolated transaction. /ledger and
   // /pending are ordinary reads and must keep the request's context.

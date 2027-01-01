@@ -4,8 +4,10 @@
 //   #add-network-asset&site=<uuid>   (the Assets tab with the add dialog open)
 //
 // The filters of a tab stand behind it and stay when another tab opens:
-//   Assets   all=1  state=<state>  type=<asset type>  q=<search>  sort=[-]<column>
+//   Assets   all=1, and the keys of the shared list: filters, q, sort=<column>.<asc|desc>, page, size
 //   Results  checkType=<type>  checkStatus=<status>
+// The Assets list reads its old keys `state`, `type` and `sort=[-]<column>` too, and
+// rewrites them (`networkAssets/legacyAssetKeys.ts`).
 //
 // `#checks` is the old name of `#results`. Built on the shared parser/writer in
 // lib/hashParams.ts: keys this file does not own are kept.
@@ -34,9 +36,9 @@ export function parseMonitoringSite(hash: string): string | null {
   return parseHashGrammar(hash, VIEW_TOKENS).params.site?.[0] ?? null;
 }
 
-/** The hash (no leading `#`) with the site removed and everything else kept. */
+/** The hash (no leading `#`) without the site and the page, a place in the rows of that site. Everything else is kept. */
 export function monitoringWithoutSite(hash: string): string {
-  return writeHashKeys(hash, { site: null }, VIEW_TOKENS).replace(/^#/, '');
+  return writeHashKeys(hash, { site: null, page: null }, VIEW_TOKENS).replace(/^#/, '');
 }
 
 /** Rewrite only the view and the site named in `next`; everything else in `current` stays. */
@@ -50,7 +52,8 @@ export function writeMonitoringHash(current: string, next: { view?: MonitoringVi
   return `#${[next.view, ...pairs].join('&')}`;
 }
 
-const FILTER_KEYS = ['all', 'state', 'type', 'q', 'sort', 'checkType', 'checkStatus'] as const;
+/** What the page itself reads; the shared list reads its own keys. */
+const FILTER_KEYS = ['all', 'checkType', 'checkStatus'] as const;
 /** A filter that is not set has no key. */
 export type MonitoringFilters = Partial<Record<(typeof FILTER_KEYS)[number], string>>;
 
@@ -69,5 +72,19 @@ export function readMonitoringFilters(hash: string): MonitoringFilters {
 export function writeMonitoringFilters(current: string, patch: MonitoringFilters): string {
   const owned: Record<string, string[] | null> = {};
   for (const [key, value] of Object.entries(patch)) owned[key] = value ? [value] : null;
+  return writeHashKeys(current, owned, VIEW_TOKENS);
+}
+
+/** The order the Assets list starts with. An asset that was never seen counts from when it was added. */
+export const MONITORING_DEFAULT_SORT = { key: 'lastSeen', dir: 'desc' } as const;
+
+/**
+ * The hash that shows an asset just added as the first row: it is not monitored
+ * and was never seen, so all assets, no filter or search in today's or the old
+ * keys, page 1, and the starting order, also over one the person saved.
+ */
+export function monitoringShowingNewAsset(current: string): string {
+  const { key, dir } = MONITORING_DEFAULT_SORT;
+  const owned = { all: ['1'], filters: null, q: null, state: null, type: null, page: null, sort: [`${key}.${dir}`] };
   return writeHashKeys(current, owned, VIEW_TOKENS);
 }

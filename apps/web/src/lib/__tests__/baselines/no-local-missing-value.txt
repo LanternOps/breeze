@@ -10,7 +10,6 @@ components/devices/networkDevice/PollConfigSummary.tsx
 components/devices/networkDevice/primitives.tsx
 components/fleet/findingMembers.tsx
 components/integrations/unifi/TelemetryViewerCard.tsx
-components/monitoring/printers/PrinterSuppliesTable.tsx
 components/monitoring/printers/PrinterUsageTable.tsx
 components/patches/patchDeviceList.tsx
 components/patches/vendorUpdatesList.tsx

@@ -68,8 +68,8 @@ export interface BreezeLegRow {
   lastSessionAt: Date | string | null;
   /** coalesce(completed_at, started_at) of the newest RESTORABLE run (D-06). */
   lastSuccessAt: Date | string | null;
-  /** backup_jobs.total_size of the newest run — the closest first-party analogue
-   *  of the vendor's "used storage". */
+  /** backup_jobs.total_size of the newest RESTORABLE run — the closest first-party
+   *  analogue of the vendor's "used storage". */
   totalSize: number | string | null;
   errorsCount: number | null;
   hasJobs: boolean;

@@ -40,6 +40,7 @@ import { auditLogRoutes } from '../../routes/auditLogs';
 import { correctionIdFor, correctionIdSql, waitForRunningCorrections } from '../../services/auditCorrections';
 import { writeAuditEvent, writeRouteAudit, type RouteAuditInput } from '../../services/auditEvents';
 import { resolveFallbackOrgId } from '../../services/auditFallbackOrg';
+import { READ_ONLY_POST_PATHS } from '../../services/auditFallbackReadPosts';
 import { _resetRetryQueueForTest, getAuditRetryQueueDepth, runWithAuditRequestTracking } from '../../services/auditService';
 import { isRecoverablePostgresConnectionTeardown } from '../../services/rejectionSuppressions';
 import { cancelScriptExecution } from '../../services/scriptCancellation';
@@ -58,9 +59,9 @@ const mwEnd = indexSource.indexOf('\n});', methodAt) + 2;
 if (helpersStart < 0 || helpersEnd < helpersStart || methodAt < 0) {
   throw new Error('index.ts layout changed: cannot locate the fallback audit middleware');
 }
-const fallbackAudit = new Function('writeAuditEvent', 'runWithAuditRequestTracking', 'resolveFallbackOrgId',
+const fallbackAudit = new Function('writeAuditEvent', 'runWithAuditRequestTracking', 'resolveFallbackOrgId', 'READ_ONLY_POST_PATHS',
   transpile(`${indexSource.slice(helpersStart, helpersEnd)}\nreturn ${indexSource.slice(mwStart, mwEnd)};`),
-)(writeAuditEvent, runWithAuditRequestTracking, resolveFallbackOrgId) as MiddlewareHandler;
+)(writeAuditEvent, runWithAuditRequestTracking, resolveFallbackOrgId, READ_ONLY_POST_PATHS) as MiddlewareHandler;
 
 type Handler = (c: Context) => Promise<Response>;
 
