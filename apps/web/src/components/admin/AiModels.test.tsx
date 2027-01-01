@@ -235,7 +235,8 @@ describe('AiModels admin page', () => {
         const user = userEvent.setup();
         act(() => edit.focus());
         await user.keyboard('{Enter}');
-        await screen.findByTestId('ai-models-drawer');
+        // The drawer places the focus one frame after it opens.
+        await waitFor(() => expect(screen.getByTestId('ai-models-drawer')).toContainElement(document.activeElement as HTMLElement));
         type('ai-models-rate-inputCentsPerM', '0.025');
         const save = screen.getByTestId('ai-models-save');
         act(() => save.focus());
