@@ -317,7 +317,7 @@
       "blockThisDevice": "Dieses Gerät sperren",
       "empty": "Dieser Benutzer hat keine gekoppelten Geräte.",
       "auditLink": "Auditereignisse dieser Person anzeigen",
-      "auditSuffix": "wie Genehmigungen und Anmeldungen. Eine Sperre durch einen Administrator steht bei diesem Administrator.",
+      "auditSuffix": "für die in der Kopfzeile ausgewählten Organisationen. Eine Sperre durch einen Administrator steht bei diesem Administrator.",
       "errors": {
         "missingUserId": "Benutzer-ID fehlt",
         "requestFailed": "Anfrage fehlgeschlagen ({{status}})",

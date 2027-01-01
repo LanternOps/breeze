@@ -317,7 +317,7 @@
       "blockThisDevice": "Bloquer cet appareil",
       "empty": "Cet utilisateur n’a pas d’appareils appariés.",
       "auditLink": "Voir les événements d’audit de cette personne",
-      "auditSuffix": "comme les approbations et les connexions. Un blocage effectué par un administrateur figure parmi les événements de cet administrateur.",
+      "auditSuffix": "pour les organisations sélectionnées dans l’en-tête. Un blocage effectué par un administrateur figure parmi les événements de cet administrateur.",
       "errors": {
         "missingUserId": "Identifiant utilisateur manquant",
         "requestFailed": "Demande échouée ({{status}})",

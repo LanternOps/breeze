@@ -317,7 +317,7 @@
       "blockThisDevice": "Bloquear este dispositivo",
       "empty": "Este usuario no tiene dispositivos emparejados.",
       "auditLink": "Ver los eventos de auditoría de esta persona",
-      "auditSuffix": "como aprobaciones e inicios de sesión. Un bloqueo hecho por un administrador aparece en los eventos de ese administrador.",
+      "auditSuffix": "de las organizaciones seleccionadas en el encabezado. Un bloqueo hecho por un administrador aparece en los eventos de ese administrador.",
       "errors": {
         "missingUserId": "Falta identificación de usuario",
         "requestFailed": "Solicitud fallida ({{status}})",
