@@ -62,7 +62,10 @@ import { lockExpiredMessage } from '../services/deviceLock';
 import { resolveBackupBaseLeaseMs } from '../services/backupGcKnobs';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
 import { deploymentIdOfInstall, lockInstallRowOfCommand, type InstallRowLock } from '../services/softwareInstallRowLock';
-import { attemptOf, policyWindowRowOf, returnRowToWaiting, rowOfCommandCondition } from '../services/softwareDeploymentWaiting';
+import {
+  attemptOf, policyWindowRowOf, returnRowToWaiting, rowOfCommandCondition, wasSentOnce,
+} from '../services/softwareDeploymentWaiting';
+import { CANCELLED_TOO_LATE, sweepPolicyWindowRows } from './policyWindowRowSweep';
 import {
   batchIdFromPayload,
   finalizeScriptExecutionTerminal,
@@ -888,14 +891,18 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
 
     const installRow = which === 'installs' ? await lockInstallForReap(cmd.id, observedGuard) : undefined;
     if (installRow === null) continue;
-    const inPolicyWindow = policyWindowRowOf(installRow) !== null;
+    const windowRow = policyWindowRowOf(installRow);
+    const inPolicyWindow = windowRow !== null;
+    const endKind = endKindOf(cmd);
 
     const updated = await db
       .update(deviceCommands)
       .set({
         status: 'failed',
         completedAt,
-        result,
+        // The note stays for policyWindowRowSweep.ts, should the row not be written below:
+        // the device may have this install, so it must not start again by itself.
+        result: inPolicyWindow && wasSentOnce(cmd.result) ? { ...result, sentOnce: true } : result,
         ...terminalPayloadErasureSet(),
       })
       .where(observedGuard)
@@ -923,10 +930,11 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
       const propagate = () => propagateTimedOutDeviceCommand({
         commandId: cmd.id,
         payload: (cmd.payload as Record<string, unknown> | null) ?? null,
-        errorMsg,
+        // A person cancelled when the device had the install already, and it never answered.
+        errorMsg: endKind === 'no_answer' && windowRow?.cancelRequestedAt ? CANCELLED_TOO_LATE : errorMsg,
         completedAt,
         kind,
-        endKind: endKindOf(cmd),
+        endKind,
         neverDelivered: cmd.status === 'pending',
         commandType: cmd.type,
         deviceId: cmd.deviceId,
@@ -1552,7 +1560,9 @@ export async function reapStaleDeploymentDevices(): Promise<number> {
  *     "queued — device offline" unreliable in the first place.
  *
  * Rows whose deployment has `dispatched_at` NULL (scheduled, not yet
- * dispatched) are NEVER candidates — the SQL filter excludes them.
+ * dispatched) are NEVER candidates — the SQL filter excludes them. Nor are the
+ * rows of a `policy_window` deployment, whose devices start one by one: a
+ * waiting one is not late, and policyWindowRowSweep.ts ends the others.
  */
 export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
   const now = Date.now();
@@ -1576,6 +1586,7 @@ export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
     .where(
       and(
         eq(deploymentResults.status, 'pending'),
+        isNull(deploymentResults.windowWaitUntil),
         isNotNull(softwareDeployments.dispatchedAt),
         lt(softwareDeployments.dispatchedAt, timeoutCutoff),
       ),
@@ -2292,6 +2303,9 @@ export const REAPER_DOMAINS = [
   ['settledPatchInstalls', closeSettledPatchInstallRows],
   ['deploymentDevices', reapStaleDeploymentDevices],
   ['softwareDeploymentResults', reapStaleSoftwareDeploymentResults],
+  // #15456: rows of `policy_window` deployments that nothing else ends. After
+  // `softwareInstallCommands`, which ends most of them with their command.
+  ['policyWindowRows', () => sweepPolicyWindowRows()],
   // #8959 W3b: open removal-run targets whose settle was lost.
   ['removalTargets', reapRemovalTargets],
   // #15470: CIS fixes still open although their command ended.
