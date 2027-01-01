@@ -27,6 +27,8 @@ const TOOL = 'manage_pax8_orders';
 const WRITES: ReadonlySet<(typeof PAX8_DRAFT_ACTIONS)[number]> = new Set(
   PAX8_DRAFT_ACTIONS.filter(action => action !== 'list' && action !== 'get' && action !== 'preview'),
 );
+/** Besides create_draft. What is staged can still be read, changed and removed after a disconnect. */
+const NEEDS_CONNECTION: ReadonlySet<string> = new Set(['add_line', 'preview', 'preflight', 'submit', 'reconcile']);
 function presentOrder(order: Pax8OrderRow) {
   return { id: order.id, orgId: order.orgId, source: order.source, sourceQuoteId: order.sourceQuoteId, status: order.status,
     pax8CompanyId: order.pax8CompanyId, pax8OrderId: order.pax8OrderId, createdAt: order.createdAt, updatedAt: order.updatedAt,
@@ -59,6 +61,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
       // Preview material includes contract_lines and catalog prices for the whole org.
       if (action === 'preview' && auth.allowedSiteIds !== undefined) return jsonError('Pax8 billing previews require unrestricted organization visibility', 'ACCESS_DENIED');
       const ctx = pax8DbContext(auth, partnerId);
+      const connected = () => withDbAccessContext(ctx, () => pax8Integration(partnerId));
       try {
         if (action === 'list') {
           if (typeof input.orgId === 'string' && !auth.canAccessOrg(input.orgId)) return jsonError('Access to organization denied', 'FORBIDDEN');
@@ -68,7 +71,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
         if (action === 'create_draft') {
           if (typeof input.orgId !== 'string') return jsonError('orgId is required', 'VALIDATION_ERROR');
           if (!auth.canAccessOrg(input.orgId)) return jsonError('Access to organization denied', 'FORBIDDEN');
-          if (!await withDbAccessContext(ctx, () => pax8Integration(partnerId))) return pax8NotConnected();
+          if (!await connected()) return pax8NotConnected();
           const order = await getOrCreateDraftOrder({ partnerId, orgId: input.orgId, actorUserId: await verifiedUserIdOrNull(auth) });
           audit(auth, partnerId, order.orgId, 'pax8.order.create', order.id);
           return bounded({ data: presentOrder(order) });
@@ -78,6 +81,7 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
         const bundle = await withDbAccessContext(ctx, () => getOrderWithLines({ partnerId, orderId }));
         if (!auth.canAccessOrg(bundle.order.orgId)) return jsonError('Access to organization denied', 'FORBIDDEN');
         if (action === 'get') return bounded({ data: { order: presentOrder(bundle.order), lines: bundle.lines.map(presentLine) } });
+        if (NEEDS_CONNECTION.has(action) && !await connected()) return pax8NotConnected();
         if (action === 'preview') return bounded(await runOutsideDbContext(() => previewPax8Order({ partnerId, orderId })));
         if (action === 'reconcile') {
           try {
@@ -169,7 +173,6 @@ export function registerPax8OrderTools(aiTools: Map<string, AiTool>): void {
         if (action === 'add_line') {
           const parsed = pax8AddLineSchema.safeParse(input.line);
           if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? 'Invalid line', 'VALIDATION_ERROR');
-          if (!await withDbAccessContext(ctx, () => pax8Integration(partnerId))) return pax8NotConnected();
           const line = await runOutsideDbContext(() => addOrderLine({ partnerId, orderId, ...parsed.data }));
           audit(auth, partnerId, bundle.order.orgId, 'pax8.order.line.create', orderId, { lineId: line.id, lineAction: line.action });
           return bounded({ data: presentLine(line) });

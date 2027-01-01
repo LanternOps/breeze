@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   inserts: [] as Record<string, unknown>[],
   locks: [] as string[],
   gates: [] as string[],
+  context: { open: false, calls: [] as string[] },
 }));
 
 vi.mock('../db', () => {
@@ -54,7 +55,10 @@ vi.mock('../db', () => {
   };
 });
 vi.mock('../middleware/auth', () => ({
-  withAuthDbAccessContext: vi.fn(async (_auth: unknown, fn: () => unknown) => fn()),
+  withAuthDbAccessContext: vi.fn(async (_auth: unknown, fn: () => unknown) => {
+    h.context.open = true;
+    try { return await fn(); } finally { h.context.open = false; h.context.calls.push('committed'); }
+  }),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', { ...h.auth, orgId: null, canAccessOrg: () => true, accessibleOrgIds: [], orgCondition: () => undefined, user: { id: 'user-1' } });
     return next();
@@ -73,7 +77,10 @@ vi.mock('../middleware/auth', () => ({
 vi.mock('../services/secretCrypto', () => ({ encryptSecret: vi.fn((value: string) => `enc:${value}`) }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
-vi.mock('../jobs/pax8SyncWorker', () => ({ enqueuePax8Sync: vi.fn(async () => 'job-1') }));
+vi.mock('../jobs/pax8SyncWorker', () => ({ enqueuePax8Sync: vi.fn(async () => {
+    h.context.calls.push(h.context.open ? 'queued inside' : 'queued');
+    return 'job-1';
+  }) }));
 vi.mock('../services/pax8SyncService', () => ({
   createPax8ClientForIntegration: vi.fn(),
   linkPax8SubscriptionToContractLine: vi.fn(),
@@ -109,6 +116,7 @@ beforeEach(() => {
   Object.assign(h.auth, { scope: 'partner', partnerId: PARTNER, partnerOrgAccess: 'all' });
   h.reads = []; h.returned = []; h.sets = []; h.inserts = []; h.locks = []; h.gates = [];
   h.failWrite = null;
+  h.context.open = false; h.context.calls = [];
 });
 
 describe('POST /pax8/integration/disconnect', () => {
@@ -273,6 +281,13 @@ describe('POST /pax8/integration after a disconnect', () => {
       lastSyncError: null,
     })]);
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'pax8.integration.reconnect' }));
+  });
+
+  it('queues the first sync only after the connection is stored, so the worker finds it connected', async () => {
+    h.reads = [[], [disconnected]];
+    h.returned = [[{ ...disconnected, isActive: true }]];
+    await post('/pax8/integration', credentials);
+    expect(h.context.calls).toEqual(['committed', 'queued']);
   });
 
   it('never revives a credential that an inactive connection still holds', async () => {

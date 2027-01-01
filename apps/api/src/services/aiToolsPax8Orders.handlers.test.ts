@@ -47,10 +47,19 @@ describe('Pax8 orders', () => {
   it.each([
     ['create_draft', { orgId: ORG }],
     ['add_line', { orderId: ID, line: { action: 'new_subscription', pax8ProductId: 'example-product', quantity: '5' } }],
+    ['preview', { orderId: ID }],
+    ['preflight', { orderId: ID }],
+    ['submit', { orderId: ID }],
+    ['reconcile', { orderId: ID }],
   ])('%s stages nothing after a disconnect and says that Pax8 is not connected', async (action, input) => {
     h.connection.mockResolvedValue([]);
     expect(await run({ action, ...input })).toMatchObject({ code: 'PAX8_NOT_CONFIGURED', error: expect.stringContaining('Pax8 is not connected') });
-    expect(h.draft).not.toHaveBeenCalled(); expect(h.add).not.toHaveBeenCalled();
+    for (const service of [h.draft, h.add, h.preview, h.preflight]) expect(service).not.toHaveBeenCalled();
+  });
+  it('still shows, changes and removes what is staged after a disconnect', async () => {
+    h.connection.mockResolvedValue([]); h.remove.mockResolvedValue({ removed: true });
+    expect((await run({ action: 'get', orderId: ID })).data.order.id).toBe(ID);
+    expect((await run({ action: 'remove_line', orderId: ID, lineId: ID })).removed).toBe(true);
   });
   it('validates strict add/update inputs and calls only matching service', async () => {
     expect((await run({ action: 'add_line', orderId: ID, line: { action: 'new', invented: true } })).code).toBe('VALIDATION_ERROR');

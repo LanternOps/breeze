@@ -328,6 +328,9 @@ describe('Pax8 orders while Pax8 is disconnected', () => {
   it.each([
     ['a new order', '/orders', json({ orgId: ORG_A }), mocks.getOrCreateDraftOrder],
     ['a new line', `/orders/${ORDER_ID}/lines`, json({ action: 'cancel', targetSubscriptionId: 'sub-1' }), mocks.addOrderLine],
+    ['preflight', `/orders/${ORDER_ID}/preflight`, { method: 'POST' }, mocks.preflightOrder],
+    ['submit', `/orders/${ORDER_ID}/submit`, { method: 'POST' }, mocks.submitOrder],
+    ['reconcile', `/orders/${ORDER_ID}/reconcile`, { method: 'POST' }, mocks.reconcileOrder],
   ])('refuses %s with a sentence, and raises no alert', async (_name, path, init, service) => {
     const res = await request(path, init);
     expect(res.status).toBe(409);
@@ -340,7 +343,8 @@ describe('Pax8 orders while Pax8 is disconnected', () => {
     ['preflight', mocks.preflightOrder, new Error('Pax8 integration is inactive')],
     ['reconcile', mocks.reconcileOrder, new Error('Pax8 integration is inactive')],
     ['submit', mocks.submitOrder, Object.assign(new Pax8OrderError('The Pax8 integration is unavailable.', 409), { code: 'INTEGRATION_UNAVAILABLE' })],
-  ])('%s says that Pax8 is not connected, and raises no alert', async (action, service, error) => {
+  ])('%s says so too when Pax8 is disconnected after its first check, and raises no alert', async (action, service, error) => {
+    mocks.dbSelect.mockImplementation(() => connectionRead([{ id: INTEGRATION_ID }]));
     service.mockRejectedValueOnce(error);
     const res = await request(`/orders/${ORDER_ID}/${action}`, { method: 'POST' });
     expect(res.status).toBe(409);

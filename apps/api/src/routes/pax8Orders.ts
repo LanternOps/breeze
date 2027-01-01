@@ -158,7 +158,10 @@ function asNotConnected(error: unknown): unknown {
     : error;
 }
 
-/** Run first by what stages new work: the services behind it would only find the mapping, which is kept. */
+/**
+ * Run first by everything that stages work for Pax8 or asks it. The services
+ * behind it check other things before the connection and would name those.
+ */
 async function requireConnectedPax8(auth: RouteAuth, partnerId: string): Promise<void> {
   const [integration] = await withDbAccessContext(partnerDbContext(auth, partnerId), () => db
     .select({ id: pax8Integrations.id })
@@ -576,8 +579,10 @@ pax8OrderRoutes.post(
       action: 'pax8.order.preflight', partnerId: partner.partnerId,
       orgId: bundle.order.orgId, orderId: id,
     };
-    const mutation = await runAuditedMutation(c, audit, () =>
-      preflightOrder({ partnerId: partner.partnerId, orderId: id }));
+    const mutation = await runAuditedMutation(c, audit, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return preflightOrder({ partnerId: partner.partnerId, orderId: id });
+    });
     if ('response' in mutation) return mutation.response;
     const result = mutation.value;
     if (!result.ok) {
@@ -612,8 +617,10 @@ pax8OrderRoutes.post(
       action: 'pax8.order.submit', partnerId: partner.partnerId,
       orgId: bundle.order.orgId, orderId: id,
     };
-    const mutation = await runAuditedMutation(c, audit, () =>
-      submitOrder({ partnerId: partner.partnerId, orderId: id, actorUserId: auth.user.id, mode: { kind: 'rest' } }));
+    const mutation = await runAuditedMutation(c, audit, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return submitOrder({ partnerId: partner.partnerId, orderId: id, actorUserId: auth.user.id, mode: { kind: 'rest' } });
+    });
     if ('response' in mutation) return mutation.response;
     const result = mutation.value;
     const details = submitAuditDetails(result);
@@ -655,8 +662,10 @@ pax8OrderRoutes.post(
       action: 'pax8.order.reconcile', partnerId: partner.partnerId,
       orgId: bundle.order.orgId, orderId: id,
     };
-    const mutation = await runAuditedMutation(c, audit, () =>
-      reconcileOrder({ partnerId: partner.partnerId, orderId: id }));
+    const mutation = await runAuditedMutation(c, audit, async () => {
+      await requireConnectedPax8(auth, partner.partnerId);
+      return reconcileOrder({ partnerId: partner.partnerId, orderId: id });
+    });
     if ('response' in mutation) return mutation.response;
     const result = mutation.value;
     if (result.stillUnknown === 0 && result.billingConflicts.length === 0) {

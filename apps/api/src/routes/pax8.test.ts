@@ -204,7 +204,7 @@ const CONTRACT_LINE_ID = '77777777-7777-7777-7777-777777777777';
 
 function partnerGlobalRequests() {
   return [
-    { name: 'GET /integration', path: '/pax8/integration', method: 'GET', body: undefined, fullPartnerStatus: 200, reads: 2 },
+    { name: 'GET /integration', path: '/pax8/integration', method: 'GET', body: undefined, fullPartnerStatus: 200, reads: INTEGRATION_READS },
     {
       name: 'POST /integration', path: '/pax8/integration', method: 'POST',
       body: { name: 'Pax8' }, fullPartnerStatus: 400,
@@ -248,6 +248,9 @@ function mockSelectOnce(rows: unknown[]) {
 }
 
 /** The read of a disconnected connection: none. */
+/** The connection, then the disconnected one with its two counts as subqueries. */
+const INTEGRATION_READS = 4;
+
 function mockNoDisconnected() {
   const chain: Record<string, any> = {};
   for (const step of ['from', 'where', 'orderBy']) chain[step] = vi.fn(() => chain);
@@ -391,7 +394,7 @@ describe('pax8 routes', () => {
     const res = await app.request('/pax8/integration');
 
     expect(res.status).toBe(expectedStatus);
-    expect(db.select).toHaveBeenCalledTimes(partnerOrgAccess === 'all' ? 2 : 0);
+    expect(db.select).toHaveBeenCalledTimes(partnerOrgAccess === 'all' ? INTEGRATION_READS : 0);
   });
 
   it('rejects integration upsert when billing permission is denied', async () => {

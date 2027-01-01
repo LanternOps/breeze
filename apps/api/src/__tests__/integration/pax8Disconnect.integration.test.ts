@@ -10,9 +10,8 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
-import { withSystemDbAccessContext } from '../../db';
 import {
   auditLogs,
   contractLines,
@@ -28,6 +27,8 @@ import { processPax8SyncIntegration } from '../../jobs/pax8SyncWorker';
 import { pax8Routes } from '../../routes/pax8';
 import { pax8OrderRoutes } from '../../routes/pax8Orders';
 import { createAccessToken } from '../../services/jwt';
+import { createPax8OrderSubmitService } from '../../services/pax8OrderSubmit';
+import { pax8OrderSubmitRepository } from '../../services/pax8OrderSubmitRepository';
 import { syncPax8Integration } from '../../services/pax8SyncService';
 import { encryptSecret } from '../../services/secretCrypto';
 import { createOrganization, setupTestEnvironment } from './db-utils';
@@ -41,6 +42,21 @@ vi.mock('../../jobs/pax8SyncWorker', async (original) => ({
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const DISCONNECT = '/pax8/integration/disconnect';
+
+const READY_COMPANY_METADATA = {
+  contacts: [{ types: [
+    { type: 'Admin', primary: true },
+    { type: 'Billing', primary: true },
+    { type: 'Technical', primary: true },
+  ] }],
+};
+
+/** How many requests wait for a row somebody else holds. */
+async function waiting(): Promise<number> {
+  const rows = await getTestDb().execute<{ n: number }>(sql`
+    select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+  return Number([...rows][0]!.n);
+}
 
 async function fixture() {
   const env = await setupTestEnvironment({ scope: 'partner' });
@@ -172,13 +188,20 @@ describe('Pax8 disconnect (real PostgreSQL)', () => {
   });
 
   runDb('stages no order, and says that Pax8 is not connected', async () => {
-    const { env, order, send, kept } = await fixture();
+    const { env, order, orderLine, send, kept } = await fixture();
+    // A draft with a new subscription: its product check comes before the one of the connection.
+    await getTestDb().update(pax8Orders).set({ status: 'draft', source: 'direct' }).where(eq(pax8Orders.id, order.id));
+    await getTestDb().update(pax8OrderLines)
+      .set({ submitState: 'pending', action: 'new_subscription', pax8ProductId: 'product-1', billingTerm: 'Monthly', targetSubscriptionId: null })
+      .where(eq(pax8OrderLines.id, orderLine.id));
     await send('POST', DISCONNECT);
     const before = await kept();
     const notConnected = { code: 'PAX8_NOT_CONNECTED', error: expect.stringContaining('Pax8 is not connected') };
 
     expect(await send('POST', '/pax8/orders', { orgId: env.organization.id })).toEqual({ status: 409, body: notConnected });
-    expect(await send('POST', `/pax8/orders/${order.id}/preflight`)).toMatchObject({ status: 409 });
+    for (const action of ['preflight', 'submit']) {
+      expect(await send('POST', `/pax8/orders/${order.id}/${action}`), action).toEqual({ status: 409, body: notConnected });
+    }
     expect(await send('POST', '/pax8/sync', {})).toEqual({ status: 404, body: notConnected });
     expect(await send('POST', '/pax8/integration/test', {})).toEqual({ status: 404, body: notConnected });
     expect((await send('GET', `/pax8/orders?orgId=${env.organization.id}`)).body.data).toHaveLength(1);
@@ -213,18 +236,61 @@ describe('Pax8 disconnect (real PostgreSQL)', () => {
   });
 
   runDb('of two people who connect at the same moment one gets the connection, the other an answer', async () => {
-    const { send, stored } = await fixture();
+    const { row, send, stored } = await fixture();
     await send('POST', DISCONNECT);
     const body = { name: 'Pax8', clientId: 'new-client', clientSecret: 'new-secret' };
-    const answers = await Promise.all([send('POST', '/pax8/integration', body), send('POST', '/pax8/integration', body)]);
-    for (const answer of answers) expect([200, 201, 409]).toContain(answer.status);
-    expect((await stored()).filter((r) => r.isActive)).toHaveLength(1);
+    let both!: Promise<Array<Awaited<ReturnType<typeof send>>>>;
+    // The row is held until both requests have found no connection and wait for it.
+    await getTestDb().transaction(async (tx) => {
+      await tx.select().from(pax8Integrations).where(eq(pax8Integrations.id, row.id)).for('update');
+      both = Promise.all([send('POST', '/pax8/integration', body), send('POST', '/pax8/integration', body)]);
+      await vi.waitFor(async () => expect(await waiting()).toBe(2), { timeout: 5000 });
+    });
+    const answers = await both;
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
+    expect(await stored()).toEqual([expect.objectContaining({ id: row.id, isActive: true })]);
+  });
+
+  runDb('an order that is claimed while the disconnect goes through sends nothing and can be ordered again', async () => {
+    const { env, row, order, orderLine, stored } = await fixture();
+    await getTestDb().update(pax8CompanyMappings)
+      .set({ status: 'Active', metadata: READY_COMPANY_METADATA })
+      .where(eq(pax8CompanyMappings.pax8CompanyId, 'co-1'));
+    await getTestDb().update(pax8CompanyMappings).set({ orgId: null }).where(eq(pax8CompanyMappings.pax8CompanyId, 'co-2'));
+    await getTestDb().update(pax8Orders).set({ status: 'ready', source: 'quote' }).where(eq(pax8Orders.id, order.id));
+    const [contractLine] = await getTestDb().select().from(pax8ContractLineLinks).where(eq(pax8ContractLineLinks.integrationId, row.id));
+    await getTestDb().update(pax8OrderLines)
+      .set({ submitState: 'pending', action: 'cancel', quantity: null, contractLineId: contractLine!.contractLineId })
+      .where(eq(pax8OrderLines.id, orderLine.id));
+    const reached = vi.fn();
+    const service = createPax8OrderSubmitService({
+      repository: {
+        ...pax8OrderSubmitRepository,
+        // The disconnect looked for open orders just before this claim was stored.
+        createClient: async (bundle) => {
+          await getTestDb().update(pax8Integrations)
+            .set({ isActive: false, clientIdEncrypted: '', clientSecretEncrypted: '' })
+            .where(eq(pax8Integrations.id, row.id));
+          const client = await pax8OrderSubmitRepository.createClient(bundle);
+          reached();
+          return client;
+        },
+      },
+      runOutsideDbContext: (fn) => fn(),
+    });
+
+    const result = await service.submitOrder({ partnerId: env.partner.id, orderId: order.id, actorUserId: env.user.id, mode: { kind: 'rest' } });
+
+    expect(result).toMatchObject({ kind: 'refused', refusalCode: 'INTEGRATION_CHANGED' });
+    const [after] = await getTestDb().select().from(pax8Orders).where(eq(pax8Orders.id, order.id));
+    expect(after!.status).toBe('ready');
+    expect(reached).not.toHaveBeenCalled();
+    expect((await stored())[0]!.isActive).toBe(false);
   });
 
   runDb('an edit and a disconnect at the same moment never leave a credential on an inactive connection', async () => {
     const { send, stored } = await fixture();
     await Promise.all([send('POST', '/pax8/integration', { name: 'Renamed' }), send('POST', DISCONNECT)]);
     expect(await stored()).toEqual([expect.objectContaining({ isActive: false, clientIdEncrypted: '', clientSecretEncrypted: '' })]);
-    expect(await withSystemDbAccessContext(async () => 'usable')).toBe('usable');
   });
 });

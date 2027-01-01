@@ -154,6 +154,31 @@ describe("disconnecting Pax8 on its page", () => {
     expect(screen.queryByTestId("pax8-disconnected-notice")).toBeNull();
   });
 
+  it("the late numbers of a disconnect do not take a new connection away", async () => {
+    let late!: (response: Response) => void;
+    await openQuestion();
+    const base = fetchWithAuth.getMockImplementation()!;
+    let held = false;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/pax8/integration" && !init?.method && !held) {
+        held = true;
+        return new Promise<Response>((resolve) => { late = resolve; });
+      }
+      return base(url, init);
+    });
+    confirm();
+    await screen.findByTestId("pax8-disconnected-notice");
+    fireEvent.change(screen.getByTestId("pax8-client-id"), { target: { value: "id" } });
+    fireEvent.change(screen.getByTestId("pax8-client-secret"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByTestId("pax8-save"));
+    await screen.findByTestId("pax8-status-connected");
+
+    await act(async () => late(json({ data: null, disconnected: KEPT })));
+
+    expect(screen.getByTestId("pax8-status-connected")).toBeTruthy();
+    expect(screen.queryByTestId("pax8-disconnected-notice")).toBeNull();
+  });
+
   it("an error keeps the page as it was, with what was typed", async () => {
     server.disconnect = async () => json({ error: "The server is busy" }, 500);
     render(<Pax8Integration />);

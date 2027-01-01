@@ -120,7 +120,7 @@ export default function Pax8Integration() {
   const [integration, setIntegration] = useState<Pax8Integration | null>(null);
   // Set while Pax8 is disconnected but was connected before.
   const [kept, setKept] = useState<Pax8KeptSoFar | null>(null);
-  // Counts the disconnects on this page: a read from before one is dropped.
+  // Counts what this page did to the connection: a read from before is dropped.
   const connectionRef = useRef(0);
 
   // Config form
@@ -350,6 +350,7 @@ export default function Pax8Integration() {
           : t("pax8Integration.integrationConnected"),
         onUnauthorized: UNAUTHORIZED,
       });
+      connectionRef.current += 1;
       setIntegration(result);
       setKept(null);
       setName(result.name);
