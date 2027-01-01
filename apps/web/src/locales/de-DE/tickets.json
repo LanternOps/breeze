@@ -823,6 +823,7 @@
     "aiDraft": {
       "kindReply": "KI-Antwortentwurf",
       "kindResolutionNote": "KI-Entwurf des Lösungsvermerks",
+      "waiting": "KI-Entwurf wartet",
       "sendAsMe": "Als ich senden",
       "sending": "Wird gesendet…",
       "discard": "Verwerfen",

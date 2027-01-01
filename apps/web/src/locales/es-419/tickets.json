@@ -823,6 +823,7 @@
     "aiDraft": {
       "kindReply": "Respuesta generada por IA",
       "kindResolutionNote": "Nota de resolución generada por IA",
+      "waiting": "Borrador de IA pendiente",
       "sendAsMe": "Enviar como yo",
       "sending": "Enviando…",
       "discard": "Descartar",

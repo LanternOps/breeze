@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { Sparkles } from 'lucide-react';
+import { ArrowDown, Sparkles } from 'lucide-react';
 import MaturityBadge from '@/components/shared/MaturityBadge';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
 import type { TicketAiAssist } from './useTicketAiAssist';
-import { draftDisplayText, translatedPriorityLabel } from './ticketWorkbenchTypes';
+import { draftDisplayText, translatedPriorityLabel, type TicketAiDraft } from './ticketWorkbenchTypes';
 
 interface Props {
   config: TicketConfig | null;
@@ -15,6 +16,71 @@ interface Props {
 }
 
 const PANEL = 'rounded-md border bg-muted/30 p-2';
+
+/** What was decided about a reply that the person reviews. The API's approvalStatus
+ *  survives a reload, the in-page outcome does not (#13580). */
+function replyDecision(draft: TicketAiDraft, ai: TicketAiAssist): 'approved' | 'sent' | null {
+  const state = draft.kind === 'reply' && draft.replyState?.mode === 'review' ? draft.replyState : null;
+  if (state?.approvalStatus === 'sent') return 'sent';
+  return ai.aiSendOutcome[draft.id]?.kind === 'pending' || state?.approvalStatus === 'approved_pending_send' ? 'approved' : null;
+}
+
+/** A card of which less than this is in view does not show yet what it is. */
+const CARD_HEAD_PX = 24;
+
+/**
+ * Says that a draft waits further down, over the composer, until its card is in view.
+ * It takes no height, so nothing moves when it comes or goes. Draw it last in the thread:
+ * there it always sticks to the lower edge of what is visible, which is what it measures by.
+ */
+function DraftWaiting({ card }: { card: RefObject<HTMLElement | null> }) {
+  const { t } = useTranslation('tickets');
+  const edge = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState(false);
+  useEffect(() => {
+    const thread = edge.current?.parentElement;
+    if (!thread) return;
+    const measure = () => {
+      const rect = card.current?.getBoundingClientRect();
+      const bottom = edge.current?.getBoundingClientRect().bottom ?? 0;
+      setBelow(!!rect && rect.bottom > bottom && rect.top > bottom - CARD_HEAD_PX);
+    };
+    measure();
+    // The thread scrolls, or on a phone the whole workbench: heard for both.
+    document.addEventListener('scroll', measure, { capture: true, passive: true });
+    // The window, the composer and every part of the thread can change their height.
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    for (const node of [thread, thread.parentElement, ...thread.children]) if (node) sizes?.observe(node);
+    return () => {
+      document.removeEventListener('scroll', measure, { capture: true });
+      sizes?.disconnect();
+    };
+  });
+
+  const go = () => {
+    const target = card.current;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    scrollWithinNearest(target, { block: 'start' });
+  };
+
+  return (
+    <div ref={edge} className="sticky bottom-0 z-10 h-0 max-w-[78ch] max-sm:bottom-(--pinned-bottom) [@media(max-height:719px)]:bottom-(--pinned-bottom)">
+      {below && (
+        <button
+          type="button"
+          onClick={go}
+          className="absolute bottom-2 right-4 inline-flex min-h-8 items-center gap-1.5 rounded-full border bg-card px-3 text-xs font-medium text-primary-ink shadow-md hover:underline max-sm:min-h-9"
+          data-testid="ticket-ai-draft-waiting"
+        >
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('ticketWorkbench.aiDraft.waiting')}
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 /**
  * What the AI proposes for a ticket: the triage suggestion, the proposal of the
@@ -38,9 +104,13 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
   const suggestedCategoryName = triageSuggestion?.categoryId
     ? (categories.find((category) => category.id === triageSuggestion.categoryId)?.name ?? triageSuggestion.categoryName ?? t('ticketWorkbench.triage.suggestedCategory'))
     : null;
+  const waitingDraft = checking ? undefined : aiDrafts.find((draft) => replyDecision(draft, ai) === null);
+  const waitingCard = useRef<HTMLDivElement>(null);
+  const headId = useId();
   const triageReasons = triageSuggestion?.reasons.filter((reason) => reason.trim().length > 0) ?? [];
 
   return (
+    <>
     <div className="max-w-[78ch] space-y-2 px-4 pb-4 empty:hidden" data-testid="ticket-ai-cards">
       {(triageSuggestion || checking) && (
         <div className={PANEL} data-testid="ticket-triage-suggestion">
@@ -106,17 +176,25 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
         const currentText = draftContent[draft.id] ?? draftDisplayText(draft);
         const sendingAsAi = ai.sendingAsAiId === draft.id;
         // #13580: canSendAsAi is also false once the reply is approved or sent.
-        // The API's approvalStatus survives a reload; the in-page outcome does not.
-        const aiReplySent = reviewState?.approvalStatus === 'sent';
-        const aiReplyApproved = !aiReplySent && (sendOutcome?.kind === 'pending' || reviewState?.approvalStatus === 'approved_pending_send');
+        const decision = replyDecision(draft, ai);
+        const aiReplySent = decision === 'sent';
+        const aiReplyApproved = decision === 'approved';
         return (
         // At most one `reply` + one `resolution_note` draft can be active at
         // once (ticket_drafts_active_uq) — testids are keyed per kind (not per
         // draft id) so both cards are independently addressable.
-        <div key={draft.id} className={PANEL} data-testid={`ticket-ai-draft-${draft.kind}`}>
+        <div
+          key={draft.id}
+          ref={draft === waitingDraft ? waitingCard : undefined}
+          className={PANEL}
+          role="group"
+          aria-labelledby={`${headId}-${draft.kind}`}
+          tabIndex={-1}
+          data-testid={`ticket-ai-draft-${draft.kind}`}
+        >
           <div className="flex items-center gap-1.5 text-xs font-medium">
             <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            {draft.kind === 'reply' ? t('ticketWorkbench.aiDraft.kindReply') : t('ticketWorkbench.aiDraft.kindResolutionNote')}
+            <span id={`${headId}-${draft.kind}`}>{draft.kind === 'reply' ? t('ticketWorkbench.aiDraft.kindReply') : t('ticketWorkbench.aiDraft.kindResolutionNote')}</span>
             <MaturityBadge feature="ai_helpdesk" />
             {draft.kind === 'reply' && draft.replyClass && (
               <span className="font-normal text-muted-foreground" data-testid="ticket-ai-draft-reply-class">
@@ -194,5 +272,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
         );
       })}
     </div>
+    {waitingDraft && <DraftWaiting card={waitingCard} />}
+    </>
   );
 }
