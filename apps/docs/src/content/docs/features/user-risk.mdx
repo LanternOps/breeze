@@ -140,7 +140,7 @@ Click on any user to view their full risk profile, including:
 - The name leads to where the user is managed: the **Users** tab of the organization for partner staff with access to all organizations, the Users page for the organization's own staff
 - Organization membership details
 
-Label buttons need the `users:write` permission. With `audit:read`, **Their actions in the audit log** opens the audit log filtered to that user.
+Label buttons need the `users:write` permission. The list and the record show the last judgement: what, for which score, by whom and when. When the risk level has changed since, it is marked as older and can be given again. With `audit:read`, **Their actions in the audit log** opens the audit log filtered to that user.
 
 ---
 
@@ -333,7 +333,7 @@ All endpoints require authentication with `organization`, `partner`, or `system`
 | `GET` | `/scores` | `users:read` | List risk scores with filters and summary stats |
 | `GET` | `/users/:userId` | `users:read` | Get detailed risk profile for a specific user |
 | `GET` | `/events` | `users:read` | List risk events with filters |
-| `GET` | `/evaluation` | `users:read` | Scoring-quality summary over a window (`days`, default 30): true/false positive counts and precision from reviewer feedback, training assignment/completion rates, and repeat-risk-signal rates |
+| `GET` | `/evaluation` | `users:read` | Scoring-quality summary over a window (`days`, default 30): true/false positive counts and precision from reviewer feedback (the newest judgement for each organization, person and risk level counts), training assignment/completion rates, and repeat-risk-signal rates |
 | `GET` | `/policy` | `users:read` | Get the current risk policy for the organization |
 | `PUT` | `/policy` | `users:write` | Update the risk policy (weights, thresholds, interventions) |
 | `POST` | `/assign-training` | `users:write` | Assign security training to a user |
