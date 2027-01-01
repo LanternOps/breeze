@@ -1813,6 +1813,22 @@
       "device": "Cihaz",
       "lastSeen": "Son görülme"
     },
+    "removal": {
+      "action": {
+        "encrypt": "Şifreleme",
+        "quarantine": "Karantina",
+        "secure_delete": "Güvenli silme"
+      },
+      "waiting": "{{action}}: {{when}} istendi, cihaz bekleniyor",
+      "silent": "{{action}}: {{when}} istendi, cihazdan yanıt yok",
+      "failed": "{{action}}: {{when}} başarısız oldu. {{reason}}",
+      "done": "{{action}}: {{when}} tamamlandı",
+      "notQueued": "{{action}}: sıraya alınmadı. {{reason}}",
+      "reason": {
+        "failed": "Cihaz bir hata bildirdi.",
+        "timeout": "Cihaz zamanında bitiremedi."
+      }
+    },
     "empty": {
       "neverScannedTitle": "Henüz hiçbir şey taranmadı",
       "neverScannedDescription": "Cihazlarınızda hassas veri aramak için bir tarama başlatın.",
@@ -1912,6 +1928,13 @@
     "selectedCount_other": "{{count}} bulgular seçildi",
     "badges": {
       "destructive": "Yıkıcı"
+    },
+    "waiting": {
+      "some_one": "Seçilen {{formatted}} bulgu bunu zaten bekliyor",
+      "some_other": "Seçilen {{formatted}} bulgu bunu zaten bekliyor",
+      "all": "Seçilen tüm bulgular bunu zaten bekliyor",
+      "leftOut_one": "{{formatted}} bulgu dışarıda bırakılıyor: bu işlemi zaten bekliyor.",
+      "leftOut_other": "{{formatted}} bulgu dışarıda bırakılıyor: bu işlemi zaten bekliyorlar."
     },
     "actions": {
       "processing": "İşleniyor...",
@@ -2448,6 +2471,7 @@
     "osFilterLabel": "İşletim sistemi"
   },
   "cisHardeningCisComplianceRow": {
+    "toggle": "{{device}} cihazının başarısız denetimleri",
     "severity": {
       "low": "düşük",
       "medium": "orta",
@@ -2666,6 +2690,35 @@
       "rejectFailed": "Düzeltme reddedilemedi",
       "queueFailed": "Onay kaydedildi ancak düzeltme kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
       "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın."
+    },
+    "bulk": {
+      "onlyWaiting": "Yalnızca onay bekleyen istekler seçilebilir",
+      "rollback": "Bir geri alma onaylanamaz, yalnızca reddedilebilir.",
+      "approveTitle_one": "{{formatted}} istek onaylansın mı?",
+      "approveTitle_other": "{{formatted}} istek onaylansın mı?",
+      "rejectTitle_one": "{{formatted}} istek reddedilsin mi?",
+      "rejectTitle_other": "{{formatted}} istek reddedilsin mi?",
+      "approveMessage_one": "Bu işlem CIS değişikliklerini {{formatted}} cihaz için kuyruğa alır. Ajan cihazın yapılandırmasını değiştirecek.",
+      "approveMessage_other": "Bu işlem CIS değişikliklerini {{formatted}} cihaz için kuyruğa alır. Ajan bu cihazların yapılandırmasını değiştirecek.",
+      "rejectMessage_one": "Bu işlem {{formatted}} cihaz için bekleyen CIS değişikliklerini iptal eder. Cihazda hiçbir şey çalışmaz.",
+      "rejectMessage_other": "Bu işlem {{formatted}} cihaz için bekleyen CIS değişikliklerini iptal eder. Bu cihazlarda hiçbir şey çalışmaz.",
+      "checks": "Denetimler",
+      "onDevices_one": "{{formatted}} cihaz",
+      "onDevices_other": "{{formatted}} cihaz",
+      "approved_one": "{{formatted}} istek onaylandı ve kuyruğa alındı.",
+      "approved_other": "{{formatted}} istek onaylandı ve kuyruğa alındı.",
+      "rejected_one": "{{formatted}} istek reddedildi.",
+      "rejected_other": "{{formatted}} istek reddedildi.",
+      "approvedPart": "{{total}} istekten {{done}} tanesi onaylandı ve kuyruğa alındı.",
+      "rejectedPart": "{{total}} istekten {{done}} tanesi reddedildi.",
+      "seeRows": "Diğerlerinin nedeni kendi satırlarında yazıyor.",
+      "refused": {
+        "notQueued": "Kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
+        "decided": "Artık onay beklemiyor. Başka biri karar vermiş olabilir.",
+        "missing": "İstek bulunamadı veya artık göremiyorsunuz.",
+        "denied": "Cihaz, sitelerinizin dışında.",
+        "unknown": "Sunucu isteğe ne olduğunu bildirmedi."
+      }
     },
     "detail": {
       "toggle": "Ayrıntıları aç/kapat",

@@ -1813,6 +1813,22 @@
       "device": "Dispositivo",
       "lastSeen": "Ultimo rilevamento"
     },
+    "removal": {
+      "action": {
+        "encrypt": "Crittografia",
+        "quarantine": "Quarantena",
+        "secure_delete": "Eliminazione sicura"
+      },
+      "waiting": "{{action}}: richiesta {{when}}, in attesa del dispositivo",
+      "silent": "{{action}}: richiesta {{when}}, nessuna risposta dal dispositivo",
+      "failed": "{{action}}: errore {{when}}. {{reason}}",
+      "done": "{{action}}: completata {{when}}",
+      "notQueued": "{{action}}: non accodata. {{reason}}",
+      "reason": {
+        "failed": "Il dispositivo ha segnalato un errore.",
+        "timeout": "Il dispositivo non ha terminato in tempo."
+      }
+    },
     "empty": {
       "neverScannedTitle": "Non è stato ancora scansionato nulla",
       "neverScannedDescription": "Avvia una scansione per cercare dati sensibili sui tuoi dispositivi.",
@@ -1912,6 +1928,13 @@
     "selectedCount_other": "{{count}} rilevamenti selezionati",
     "badges": {
       "destructive": "Distruttiva"
+    },
+    "waiting": {
+      "some_one": "{{formatted}} rilevamento selezionato attende già questa azione",
+      "some_other": "{{formatted}} rilevamenti selezionati attendono già questa azione",
+      "all": "Tutti i rilevamenti selezionati attendono già questa azione",
+      "leftOut_one": "{{formatted}} rilevamento viene escluso: attende già questa azione.",
+      "leftOut_other": "{{formatted}} rilevamenti vengono esclusi: attendono già questa azione."
     },
     "actions": {
       "processing": "Elaborazione...",
@@ -2448,6 +2471,7 @@
     "osFilterLabel": "Sistema operativo"
   },
   "cisHardeningCisComplianceRow": {
+    "toggle": "Controlli non superati di {{device}}",
     "severity": {
       "low": "bassa",
       "medium": "media",
@@ -2666,6 +2690,35 @@
       "rejectFailed": "Impossibile rifiutare la correzione",
       "queueFailed": "L'approvazione è stata registrata, ma non è stato possibile mettere in coda la correzione. È di nuovo in attesa di approvazione; riprova.",
       "mfaRequired": "Per approvare o rifiutare una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA."
+    },
+    "bulk": {
+      "onlyWaiting": "Si possono selezionare solo le richieste in attesa di approvazione",
+      "rollback": "Un ripristino non può essere approvato, solo rifiutato.",
+      "approveTitle_one": "Approvare {{formatted}} richiesta?",
+      "approveTitle_other": "Approvare {{formatted}} richieste?",
+      "rejectTitle_one": "Rifiutare {{formatted}} richiesta?",
+      "rejectTitle_other": "Rifiutare {{formatted}} richieste?",
+      "approveMessage_one": "Le modifiche CIS verranno messe in coda per {{formatted}} dispositivo. L'agente ne modificherà la configurazione.",
+      "approveMessage_other": "Le modifiche CIS verranno messe in coda per {{formatted}} dispositivi. L'agente ne modificherà la configurazione.",
+      "rejectMessage_one": "Le modifiche CIS in attesa per {{formatted}} dispositivo verranno annullate. Non vi verrà eseguito nulla.",
+      "rejectMessage_other": "Le modifiche CIS in attesa per {{formatted}} dispositivi verranno annullate. Non vi verrà eseguito nulla.",
+      "checks": "Controlli",
+      "onDevices_one": "{{formatted}} dispositivo",
+      "onDevices_other": "{{formatted}} dispositivi",
+      "approved_one": "{{formatted}} richiesta approvata e messa in coda.",
+      "approved_other": "{{formatted}} richieste approvate e messe in coda.",
+      "rejected_one": "{{formatted}} richiesta rifiutata.",
+      "rejected_other": "{{formatted}} richieste rifiutate.",
+      "approvedPart": "{{done}} richieste su {{total}} approvate e messe in coda.",
+      "rejectedPart": "{{done}} richieste su {{total}} rifiutate.",
+      "seeRows": "Ogni riga indica perché le altre non lo sono state.",
+      "refused": {
+        "notQueued": "Non è stato possibile metterla in coda. È di nuovo in attesa di approvazione; riprova.",
+        "decided": "Non è più in attesa di approvazione. Forse ha già deciso qualcun altro.",
+        "missing": "La richiesta non è stata trovata o non puoi più vederla.",
+        "denied": "Il dispositivo è fuori dalle tue sedi.",
+        "unknown": "Il server non ha indicato che cosa ne è stato."
+      }
     },
     "detail": {
       "toggle": "Mostra/nascondi dettagli",

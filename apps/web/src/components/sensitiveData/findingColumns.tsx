@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { formatDate } from '@/lib/dateTimeFormat';
+import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
 import { formatPercent } from '@/lib/i18n/format';
 import type { DeviceFacts } from '../incidents/useDeviceNames';
 import type { ConnectTarget } from '../remote/useDeviceConnect';
@@ -8,6 +8,7 @@ import { RowOrganization } from '../security/RowOrganization';
 import type { ListColumn } from '../shared/list/types';
 import { MissingValue } from '../shared/states';
 import { DATA_TYPE_COLORS, RISK_COLORS, STATUS_COLORS } from './constants';
+import { notQueuedOf, removalStateOf, type NotQueued } from './removalState';
 import type { useSensitiveDataLabels } from './useSensitiveDataLabels';
 
 export type Finding = {
@@ -23,19 +24,49 @@ export type Finding = {
   status: string;
   lastSeenAt: string | null;
   createdAt: string | null;
+  /** The last action asked for, and what became of it; each request and each answer of the device replaces it. */
+  remediationAction?: string | null;
+  remediationMetadata?: Record<string, unknown> | null;
 };
 
 const BADGE = 'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium';
+
+/** What was asked for on a finding, its state and since when. Nothing for a finding without a removal. */
+export function RemovalLine({ finding, notQueued }: { finding: Finding; notQueued?: NotQueued }) {
+  const { t } = useTranslation('security');
+  const refused = notQueuedOf(finding, notQueued);
+  const removal = removalStateOf(finding);
+  if (!refused && !removal) return null;
+  const action = t(/* i18n-dynamic */ `sensitiveDataFindingsTab.removal.action.${(refused ?? removal!).action}`);
+  const failed = refused !== null || removal!.state === 'failed';
+  return (
+    <p
+      data-testid={`sensitive-removal-${finding.id}`}
+      title={!refused && removal!.at ? formatDateTime(removal!.at) : undefined}
+      className={`mt-1 max-w-56 wrap-break-word text-xs ${failed ? 'text-destructive' : 'text-muted-foreground'}`}
+    >
+      {refused
+        ? t('sensitiveDataFindingsTab.removal.notQueued', { action, reason: refused.reason })
+        : t(/* i18n-dynamic */ `sensitiveDataFindingsTab.removal.${removal!.state}`, {
+            action,
+            when: formatRelativeTime(removal!.at),
+            reason: removal!.timedOut ? t('sensitiveDataFindingsTab.removal.reason.timeout') : t('sensitiveDataFindingsTab.removal.reason.failed'),
+          })}
+    </p>
+  );
+}
 
 interface FindingColumnsProps {
   labels: ReturnType<typeof useSensitiveDataLabels>;
   showOrg: boolean;
   factsOf: (deviceId: string) => DeviceFacts | null | undefined;
   onConnect: (target: ConnectTarget) => void;
+  /** What could not be queued for a finding, by its id. */
+  notQueued: Readonly<Record<string, NotQueued>>;
 }
 
 /** None can be sorted: `GET /sensitive-data/report` has one order, the last seen first. */
-export function useFindingColumns({ labels, showOrg, factsOf, onConnect }: FindingColumnsProps): ListColumn<Finding>[] {
+export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueued }: FindingColumnsProps): ListColumn<Finding>[] {
   const { t } = useTranslation('security');
   const { riskLabel, findingStatusLabel, dataTypeLabel } = labels;
   return [
@@ -63,7 +94,12 @@ export function useFindingColumns({ labels, showOrg, factsOf, onConnect }: Findi
     },
     {
       id: 'status', label: t('sensitiveDataFindingsTab.table.status'),
-      cell: (f) => <span className={`${BADGE} ${STATUS_COLORS[f.status] ?? ''}`}>{findingStatusLabel(f.status)}</span>,
+      cell: (f) => (
+        <>
+          <span className={`${BADGE} ${STATUS_COLORS[f.status] ?? ''}`}>{findingStatusLabel(f.status)}</span>
+          <RemovalLine finding={f} notQueued={notQueued[f.id]} />
+        </>
+      ),
     },
     ...(showOrg
       ? [{ id: 'organization', label: t('common:labels.organization'), cell: (f: Finding) => <span className="text-xs"><RowOrganization orgId={f.orgId} /></span> }]

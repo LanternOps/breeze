@@ -1813,6 +1813,22 @@
       "device": "Dispositif",
       "lastSeen": "Dernière détection"
     },
+    "removal": {
+      "action": {
+        "encrypt": "Chiffrement",
+        "quarantine": "Mise en quarantaine",
+        "secure_delete": "Suppression sécurisée"
+      },
+      "waiting": "{{action}} : demande envoyée {{when}}, en attente de l’appareil",
+      "silent": "{{action}} : demande envoyée {{when}}, aucune réponse de l’appareil",
+      "failed": "{{action}} : échec {{when}}. {{reason}}",
+      "done": "{{action}} : terminé {{when}}",
+      "notQueued": "{{action}} : non mis en file. {{reason}}",
+      "reason": {
+        "failed": "L’appareil a signalé une erreur.",
+        "timeout": "L’appareil n’a pas terminé à temps."
+      }
+    },
     "empty": {
       "neverScannedTitle": "Rien n'a encore été analysé",
       "neverScannedDescription": "Lancez une analyse pour rechercher des données sensibles sur vos appareils.",
@@ -1912,6 +1928,13 @@
     "selectedCount_other": "{{count}} constats sélectionnés",
     "badges": {
       "destructive": "Destructeur"
+    },
+    "waiting": {
+      "some_one": "{{formatted}} constat sélectionné attend déjà cette action",
+      "some_other": "{{formatted}} constats sélectionnés attendent déjà cette action",
+      "all": "Tous les constats sélectionnés attendent déjà cette action",
+      "leftOut_one": "{{formatted}} constat est laissé de côté : il attend déjà cette action.",
+      "leftOut_other": "{{formatted}} constats sont laissés de côté : ils attendent déjà cette action."
     },
     "actions": {
       "processing": "Traitement...",
@@ -2448,6 +2471,7 @@
     "osFilterLabel": "Système d'exploitation"
   },
   "cisHardeningCisComplianceRow": {
+    "toggle": "Contrôles en échec de {{device}}",
     "severity": {
       "low": "Faible",
       "medium": "Moyenne",
@@ -2666,6 +2690,35 @@
       "rejectFailed": "Échec du refus de la correction",
       "queueFailed": "L'approbation a été enregistrée, mais la correction n'a pas pu être mise en file. Elle est de nouveau en attente d'approbation ; réessayez.",
       "mfaRequired": "Approuver ou refuser une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA."
+    },
+    "bulk": {
+      "onlyWaiting": "Seules les demandes en attente d’approbation peuvent être sélectionnées",
+      "rollback": "Une restauration ne peut pas être approuvée, seulement refusée.",
+      "approveTitle_one": "Approuver {{formatted}} demande ?",
+      "approveTitle_other": "Approuver {{formatted}} demandes ?",
+      "rejectTitle_one": "Refuser {{formatted}} demande ?",
+      "rejectTitle_other": "Refuser {{formatted}} demandes ?",
+      "approveMessage_one": "Cela met en file les modifications CIS pour {{formatted}} appareil. L’agent modifiera sa configuration.",
+      "approveMessage_other": "Cela met en file les modifications CIS pour {{formatted}} appareils. L’agent modifiera leur configuration.",
+      "rejectMessage_one": "Cela annule les modifications CIS en attente pour {{formatted}} appareil. Rien n’y sera exécuté.",
+      "rejectMessage_other": "Cela annule les modifications CIS en attente pour {{formatted}} appareils. Rien n’y sera exécuté.",
+      "checks": "Contrôles",
+      "onDevices_one": "{{formatted}} appareil",
+      "onDevices_other": "{{formatted}} appareils",
+      "approved_one": "{{formatted}} demande approuvée et mise en file.",
+      "approved_other": "{{formatted}} demandes approuvées et mises en file.",
+      "rejected_one": "{{formatted}} demande refusée.",
+      "rejected_other": "{{formatted}} demandes refusées.",
+      "approvedPart": "{{done}} demandes sur {{total}} approuvées et mises en file.",
+      "rejectedPart": "{{done}} demandes sur {{total}} refusées.",
+      "seeRows": "Chaque ligne indique pourquoi les autres ne l’ont pas été.",
+      "refused": {
+        "notQueued": "Mise en file impossible. La demande attend de nouveau une approbation ; réessayez.",
+        "decided": "Elle n’attend plus d’approbation. Quelqu’un d’autre a peut-être déjà décidé.",
+        "missing": "La demande est introuvable, ou vous ne pouvez plus la voir.",
+        "denied": "L’appareil est en dehors de vos sites.",
+        "unknown": "Le serveur n’a pas indiqué ce qu’elle est devenue."
+      }
     },
     "detail": {
       "toggle": "Afficher/masquer les détails",

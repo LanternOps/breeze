@@ -1813,6 +1813,22 @@
       "device": "Gerät",
       "lastSeen": "Zuletzt gesehen"
     },
+    "removal": {
+      "action": {
+        "encrypt": "Verschlüsselung",
+        "quarantine": "Quarantäne",
+        "secure_delete": "Sicheres Löschen"
+      },
+      "waiting": "{{action}}: {{when}} angefordert, wartet auf das Gerät",
+      "silent": "{{action}}: {{when}} angefordert, keine Antwort vom Gerät",
+      "failed": "{{action}}: {{when}} fehlgeschlagen. {{reason}}",
+      "done": "{{action}}: {{when}} erledigt",
+      "notQueued": "{{action}}: nicht eingereiht. {{reason}}",
+      "reason": {
+        "failed": "Das Gerät hat einen Fehler gemeldet.",
+        "timeout": "Das Gerät wurde nicht rechtzeitig fertig."
+      }
+    },
     "empty": {
       "neverScannedTitle": "Es wurde noch nichts gescannt",
       "neverScannedDescription": "Starten Sie einen Scan, um auf Ihren Geräten nach sensiblen Daten zu suchen.",
@@ -1912,6 +1928,13 @@
     "selectedCount_other": "{{count}} Befunde ausgewählt",
     "badges": {
       "destructive": "Zerstörerisch"
+    },
+    "waiting": {
+      "some_one": "{{formatted}} ausgewählter Befund wartet bereits darauf",
+      "some_other": "{{formatted}} ausgewählte Befunde warten bereits darauf",
+      "all": "Alle ausgewählten Befunde warten bereits darauf",
+      "leftOut_one": "{{formatted}} Befund wird ausgelassen: Er wartet bereits auf diese Aktion.",
+      "leftOut_other": "{{formatted}} Befunde werden ausgelassen: Sie warten bereits auf diese Aktion."
     },
     "actions": {
       "processing": "Verarbeitung...",
@@ -2448,6 +2471,7 @@
     "osFilterLabel": "Betriebssystem"
   },
   "cisHardeningCisComplianceRow": {
+    "toggle": "Fehlgeschlagene Prüfungen von {{device}}",
     "severity": {
       "low": "niedrig",
       "medium": "mittel",
@@ -2666,6 +2690,35 @@
       "rejectFailed": "Behebung konnte nicht abgelehnt werden",
       "queueFailed": "Die Genehmigung wurde gespeichert, die Behebung konnte jedoch nicht eingereiht werden. Sie wartet wieder auf Genehmigung; versuchen Sie es erneut.",
       "mfaRequired": "Zum Genehmigen oder Ablehnen einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an."
+    },
+    "bulk": {
+      "onlyWaiting": "Nur Anfragen, die auf Genehmigung warten, können ausgewählt werden",
+      "rollback": "Ein Rollback kann nicht genehmigt, sondern nur abgelehnt werden.",
+      "approveTitle_one": "{{formatted}} Anfrage genehmigen?",
+      "approveTitle_other": "{{formatted}} Anfragen genehmigen?",
+      "rejectTitle_one": "{{formatted}} Anfrage ablehnen?",
+      "rejectTitle_other": "{{formatted}} Anfragen ablehnen?",
+      "approveMessage_one": "Damit werden die CIS-Änderungen für {{formatted}} Gerät eingereiht. Der Agent ändert dessen Konfiguration.",
+      "approveMessage_other": "Damit werden die CIS-Änderungen für {{formatted}} Geräte eingereiht. Der Agent ändert deren Konfiguration.",
+      "rejectMessage_one": "Damit werden die ausstehenden CIS-Änderungen für {{formatted}} Gerät abgebrochen. Darauf wird nichts ausgeführt.",
+      "rejectMessage_other": "Damit werden die ausstehenden CIS-Änderungen für {{formatted}} Geräte abgebrochen. Darauf wird nichts ausgeführt.",
+      "checks": "Prüfungen",
+      "onDevices_one": "{{formatted}} Gerät",
+      "onDevices_other": "{{formatted}} Geräte",
+      "approved_one": "{{formatted}} Anfrage genehmigt und eingereiht.",
+      "approved_other": "{{formatted}} Anfragen genehmigt und eingereiht.",
+      "rejected_one": "{{formatted}} Anfrage abgelehnt.",
+      "rejected_other": "{{formatted}} Anfragen abgelehnt.",
+      "approvedPart": "{{done}} von {{total}} Anfragen genehmigt und eingereiht.",
+      "rejectedPart": "{{done}} von {{total}} Anfragen abgelehnt.",
+      "seeRows": "Warum die übrigen es nicht wurden, steht in der jeweiligen Zeile.",
+      "refused": {
+        "notQueued": "Konnte nicht eingereiht werden. Sie wartet wieder auf Genehmigung; versuchen Sie es erneut.",
+        "decided": "Wartet nicht mehr auf Genehmigung. Möglicherweise hat jemand anderes bereits entschieden.",
+        "missing": "Die Anfrage wurde nicht gefunden, oder Sie dürfen sie nicht mehr sehen.",
+        "denied": "Das Gerät liegt außerhalb Ihrer Standorte.",
+        "unknown": "Der Server hat nicht mitgeteilt, was daraus geworden ist."
+      }
     },
     "detail": {
       "toggle": "Details umschalten",

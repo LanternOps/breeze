@@ -4,16 +4,20 @@ import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
+import { formatNumber } from '@/lib/i18n/format';
 import { REMEDIATION_ACTIONS } from './constants';
+import { REMOVAL_ACTIONS, type NotQueued, type RemovalAction } from './removalState';
 
 type RemediationModalProps = {
   findingIds: string[];
   /** What to call a finding in the list of failures, by id: its file path. */
   findingLabels?: Readonly<Record<string, string>>;
+  /** The action that a finding waits for already, by its id: it is not sent a second time. */
+  waiting?: Readonly<Record<string, RemovalAction>>;
   /** The dialog closed and nothing went through: the selection is as it was. */
   onClose: () => void;
-  /** The dialog closed on a result, however it was closed. `doneIds` went through and must not be sent again. */
-  onComplete: (doneIds: string[]) => void;
+  /** The dialog closed on a result, however it was closed. `doneIds` went through and must not be sent again; `failed` could not be queued. */
+  onComplete: (doneIds: string[], failed: Record<string, NotQueued>) => void;
 };
 
 /** The answer of `POST /sensitive-data/remediate`. `updated` counts the findings it looked at, a failed one too. */
@@ -42,7 +46,7 @@ function readResult(data: unknown): RemediationResult {
 
 type Step = 'select' | 'confirm' | 'second_approval' | 'result';
 
-export default function RemediationModal({ findingIds, findingLabels, onClose, onComplete }: RemediationModalProps) {
+export default function RemediationModal({ findingIds, findingLabels, waiting = {}, onClose, onComplete }: RemediationModalProps) {
   const { t } = useTranslation('security');
   const tokenId = useId();
   const [step, setStep] = useState<Step>('select');
@@ -58,7 +62,10 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
 
   // A destructive action queues one command per finding; the others change the
   // findings at once. A selected finding the answer leaves out was not queued.
-  const total = findingIds.length;
+  const waitingIds = (value: string) => findingIds.filter((id) => waiting[id] === value);
+  const sendIds = findingIds.filter((id) => waiting[id] !== action);
+  const leftOut = findingIds.length - sendIds.length;
+  const total = sendIds.length;
   const done = !result ? 0 : isDestructive ? result.queued.length : result.updated;
   const outcome: Outcome = done === 0 ? 'failed' : done < total || result!.failed.length > 0 ? 'partial' : 'success';
 
@@ -67,9 +74,15 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
   const handleClose = () => {
     if (submitting) return;
     if (!result) return onClose();
-    if (isDestructive) return onComplete(result.queued.map(({ findingId }) => findingId));
+    const removal = REMOVAL_ACTIONS.find((known) => known === action);
+    if (removal) {
+      return onComplete(
+        result.queued.map(({ findingId }) => findingId),
+        Object.fromEntries(result.failed.map(({ findingId, error: reason }) => [findingId, { action: removal, reason }])),
+      );
+    }
     const failedIds = new Set(result.failed.map(({ findingId }) => findingId));
-    onComplete(result.updated > 0 ? findingIds.filter((id) => !failedIds.has(id)) : []);
+    onComplete(result.updated > 0 ? sendIds.filter((id) => !failedIds.has(id)) : [], {});
   };
 
   const handleSelectAction = () => {
@@ -95,7 +108,7 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
       setError(undefined);
 
       const body: Record<string, unknown> = {
-        findingIds,
+        findingIds: sendIds,
         action,
       };
       if (confirmed) body.confirm = true;
@@ -174,12 +187,15 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
         {/* Step 1: Select Action */}
         {step === 'select' && (
           <div className="mt-4 space-y-3">
-            {REMEDIATION_ACTIONS.map((a) => (
+            {REMEDIATION_ACTIONS.map((a) => {
+              const waits = waitingIds(a.value).length;
+              return (
               <button
                 key={a.value}
                 type="button"
                 onClick={() => setAction(a.value)}
-                className={`flex w-full items-center gap-3 rounded-md border px-4 py-3 text-left transition ${
+                disabled={waits > 0 && waits === findingIds.length}
+                className={`flex w-full items-center gap-3 rounded-md border px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${
                   action === a.value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
                 }`}
               >
@@ -197,9 +213,17 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
                       })}
                     </span>
                   )}
+                  {waits > 0 && (
+                    <span className="block text-xs text-muted-foreground">
+                      {waits === findingIds.length
+                        ? t('sensitiveDataRemediationModal.waiting.all')
+                        : t('sensitiveDataRemediationModal.waiting.some', { count: waits, formatted: formatNumber(waits) })}
+                    </span>
+                  )}
                 </div>
               </button>
-            ))}
+              );
+            })}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={handleClose} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.cancel', { defaultValue: 'Cancel' })}
@@ -240,12 +264,17 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
                 {t('sensitiveDataRemediationModal.confirm.findingCount', {
                   defaultValue: '{{count}} finding.',
                   defaultValue_plural: '{{count}} findings.',
-                  count: findingIds.length,
+                  count: sendIds.length,
                 })}{' '}
                 {t('sensitiveDataRemediationModal.confirm.afterCount', {
                   defaultValue: 'This action may modify or remove files on target devices.',
                 })}
               </p>
+              {leftOut > 0 && (
+                <p className="mt-2 text-sm" data-testid="remediation-left-out">
+                  {t('sensitiveDataRemediationModal.waiting.leftOut', { count: leftOut, formatted: formatNumber(leftOut) })}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setStep('select')} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">

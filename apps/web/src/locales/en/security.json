@@ -1813,6 +1813,22 @@
       "device": "Device",
       "lastSeen": "Last seen"
     },
+    "removal": {
+      "action": {
+        "encrypt": "Encryption",
+        "quarantine": "Quarantine",
+        "secure_delete": "Secure deletion"
+      },
+      "waiting": "{{action}}: requested {{when}}, waiting for the device",
+      "silent": "{{action}}: requested {{when}}, no answer from the device",
+      "failed": "{{action}}: failed {{when}}. {{reason}}",
+      "done": "{{action}}: done {{when}}",
+      "notQueued": "{{action}}: not queued. {{reason}}",
+      "reason": {
+        "failed": "The device reported an error.",
+        "timeout": "The device did not finish in time."
+      }
+    },
     "empty": {
       "neverScannedTitle": "Nothing has been scanned yet",
       "neverScannedDescription": "Start a scan to look for sensitive data on your devices.",
@@ -1912,6 +1928,13 @@
     "selectedCount_other": "{{count}} findings selected",
     "badges": {
       "destructive": "Destructive"
+    },
+    "waiting": {
+      "some_one": "{{formatted}} selected finding already waits for this",
+      "some_other": "{{formatted}} selected findings already wait for this",
+      "all": "Every selected finding already waits for this",
+      "leftOut_one": "{{formatted}} finding is left out: it already waits for this action.",
+      "leftOut_other": "{{formatted}} findings are left out: they already wait for this action."
     },
     "actions": {
       "processing": "Processing...",
@@ -2448,6 +2471,7 @@
     "empty": "No compliance results found."
   },
   "cisHardeningCisComplianceRow": {
+    "toggle": "Failed checks of {{device}}",
     "severity": {
       "low": "low",
       "medium": "medium",
@@ -2666,6 +2690,35 @@
       "rejectFailed": "Failed to reject remediation",
       "queueFailed": "The approval was recorded but the remediation could not be queued. It is back to pending approval; try again.",
       "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA."
+    },
+    "bulk": {
+      "onlyWaiting": "Only requests that wait for approval can be selected",
+      "rollback": "A rollback cannot be approved, only rejected.",
+      "approveTitle_one": "Approve {{formatted}} request?",
+      "approveTitle_other": "Approve {{formatted}} requests?",
+      "rejectTitle_one": "Reject {{formatted}} request?",
+      "rejectTitle_other": "Reject {{formatted}} requests?",
+      "approveMessage_one": "This queues the CIS changes for {{formatted}} device. The agent will change its configuration.",
+      "approveMessage_other": "This queues the CIS changes for {{formatted}} devices. The agent will change their configuration.",
+      "rejectMessage_one": "This cancels the pending CIS changes for {{formatted}} device. Nothing will run on it.",
+      "rejectMessage_other": "This cancels the pending CIS changes for {{formatted}} devices. Nothing will run on them.",
+      "checks": "Checks",
+      "onDevices_one": "{{formatted}} device",
+      "onDevices_other": "{{formatted}} devices",
+      "approved_one": "{{formatted}} request approved and queued.",
+      "approved_other": "{{formatted}} requests approved and queued.",
+      "rejected_one": "{{formatted}} request rejected.",
+      "rejected_other": "{{formatted}} requests rejected.",
+      "approvedPart": "{{done}} of {{total}} requests approved and queued.",
+      "rejectedPart": "{{done}} of {{total}} requests rejected.",
+      "seeRows": "The rows say why the others were not.",
+      "refused": {
+        "notQueued": "Could not be queued. It waits for approval again; try again.",
+        "decided": "It no longer waits for approval. Somebody else may have decided it.",
+        "missing": "The request was not found, or you may not see it any more.",
+        "denied": "The device is outside your sites.",
+        "unknown": "The server did not say what became of it."
+      }
     },
     "detail": {
       "toggle": "Toggle details",

@@ -1813,6 +1813,22 @@
       "device": "Dispositivo",
       "lastSeen": "Visto pela última vez"
     },
+    "removal": {
+      "action": {
+        "encrypt": "Criptografia",
+        "quarantine": "Quarentena",
+        "secure_delete": "Exclusão segura"
+      },
+      "waiting": "{{action}}: solicitação {{when}}, aguardando o dispositivo",
+      "silent": "{{action}}: solicitação {{when}}, sem resposta do dispositivo",
+      "failed": "{{action}}: falha {{when}}. {{reason}}",
+      "done": "{{action}}: concluída {{when}}",
+      "notQueued": "{{action}}: não enfileirada. {{reason}}",
+      "reason": {
+        "failed": "O dispositivo informou um erro.",
+        "timeout": "O dispositivo não terminou a tempo."
+      }
+    },
     "empty": {
       "neverScannedTitle": "Nada foi varrido ainda",
       "neverScannedDescription": "Inicie uma varredura para procurar dados sensíveis nos seus dispositivos.",
@@ -1912,6 +1928,13 @@
     "selectedCount_other": "{{count}} achados selecionados",
     "badges": {
       "destructive": "Destrutiva"
+    },
+    "waiting": {
+      "some_one": "{{formatted}} achado selecionado já aguarda esta ação",
+      "some_other": "{{formatted}} achados selecionados já aguardam esta ação",
+      "all": "Todos os achados selecionados já aguardam esta ação",
+      "leftOut_one": "{{formatted}} achado fica de fora: ele já aguarda esta ação.",
+      "leftOut_other": "{{formatted}} achados ficam de fora: eles já aguardam esta ação."
     },
     "actions": {
       "processing": "Processando...",
@@ -2448,6 +2471,7 @@
     "osFilterLabel": "Sistema operacional"
   },
   "cisHardeningCisComplianceRow": {
+    "toggle": "Verificações com falha de {{device}}",
     "severity": {
       "low": "baixa",
       "medium": "média",
@@ -2666,6 +2690,35 @@
       "rejectFailed": "Falha ao rejeitar a correção",
       "queueFailed": "A aprovação foi registrada, mas a correção não pôde ser colocada na fila. Ela voltou a aguardar aprovação; tente novamente.",
       "mfaRequired": "Aprovar ou rejeitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA."
+    },
+    "bulk": {
+      "onlyWaiting": "Só é possível selecionar solicitações que aguardam aprovação",
+      "rollback": "Uma reversão não pode ser aprovada, apenas rejeitada.",
+      "approveTitle_one": "Aprovar {{formatted}} solicitação?",
+      "approveTitle_other": "Aprovar {{formatted}} solicitações?",
+      "rejectTitle_one": "Rejeitar {{formatted}} solicitação?",
+      "rejectTitle_other": "Rejeitar {{formatted}} solicitações?",
+      "approveMessage_one": "Isso coloca na fila as alterações CIS para {{formatted}} dispositivo. O agente alterará a configuração dele.",
+      "approveMessage_other": "Isso coloca na fila as alterações CIS para {{formatted}} dispositivos. O agente alterará a configuração deles.",
+      "rejectMessage_one": "Isso cancela as alterações CIS pendentes para {{formatted}} dispositivo. Nada será executado nele.",
+      "rejectMessage_other": "Isso cancela as alterações CIS pendentes para {{formatted}} dispositivos. Nada será executado neles.",
+      "checks": "Verificações",
+      "onDevices_one": "{{formatted}} dispositivo",
+      "onDevices_other": "{{formatted}} dispositivos",
+      "approved_one": "{{formatted}} solicitação aprovada e na fila.",
+      "approved_other": "{{formatted}} solicitações aprovadas e na fila.",
+      "rejected_one": "{{formatted}} solicitação rejeitada.",
+      "rejected_other": "{{formatted}} solicitações rejeitadas.",
+      "approvedPart": "{{done}} de {{total}} solicitações aprovadas e na fila.",
+      "rejectedPart": "{{done}} de {{total}} solicitações rejeitadas.",
+      "seeRows": "Cada linha informa por que as outras não foram.",
+      "refused": {
+        "notQueued": "Não foi possível colocar na fila. Ela voltou a aguardar aprovação; tente novamente.",
+        "decided": "Ela não aguarda mais aprovação. Outra pessoa pode já ter decidido.",
+        "missing": "A solicitação não foi encontrada ou você não pode mais vê-la.",
+        "denied": "O dispositivo está fora dos seus sites.",
+        "unknown": "O servidor não informou o que aconteceu com ela."
+      }
     },
     "detail": {
       "toggle": "Alternar detalhes",

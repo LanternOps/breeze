@@ -18,6 +18,7 @@ import { DETECTION_CLASSES, FINDING_STATUSES, RISK_LEVELS } from './constants';
 import { useFindingColumns, type Finding } from './findingColumns';
 import FindingsEmpty, { FindingsNoMatch } from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
+import { stampOf, waitingFor, type NotQueued, type RemovalAction } from './removalState';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { SENSITIVE_TABS, shortScanId, useMayRunActions } from './sensitiveDataView';
 import { SEARCH_MAX, useFindingsSource } from './useFindingsSource';
@@ -74,7 +75,16 @@ export default function FindingsTab() {
   }, [answer, untick]);
 
   // What the open dialog removes: the files it was opened for, whatever the list does meanwhile.
-  const [removing, setRemoving] = useState<{ ids: string[]; paths: Record<string, string> } | null>(null);
+  const [removing, setRemoving] = useState<{ ids: string[]; paths: Record<string, string>; waiting: Record<string, RemovalAction> } | null>(null);
+  // What the last answers said could not be queued; each is tied to the first state of its finding that is read after it.
+  const [notQueued, setNotQueued] = useState<Record<string, NotQueued>>({});
+  useIsomorphicLayoutEffect(() => {
+    if (!answer) return;
+    setNotQueued((known) => {
+      const untied = answer.rows.filter((f) => known[f.id] && known[f.id]!.stamp === undefined);
+      return untied.length === 0 ? known : { ...known, ...Object.fromEntries(untied.map((f) => [f.id, { ...known[f.id]!, stamp: stampOf(f) }])) };
+    });
+  }, [answer]);
 
   const list = useRef<ListToolbarApi | null>(null);
   const clearAll = () => {
@@ -124,7 +134,14 @@ export default function FindingsTab() {
       surfaces: ['bulk'], matching: false, appliesTo: always,
       run: async (targets) => {
         if (targets.mode !== 'ids') return;
-        setRemoving({ ids: targets.ids, paths: Object.fromEntries(findings.map((f) => [f.id, f.filePath])) });
+        setRemoving({
+          ids: targets.ids,
+          paths: Object.fromEntries(findings.map((f) => [f.id, f.filePath])),
+          waiting: Object.fromEntries(findings.flatMap((f) => {
+            const action = waitingFor(f, notQueued[f.id]);
+            return action ? [[f.id, action]] : [];
+          })),
+        });
       },
     },
   ];
@@ -135,7 +152,7 @@ export default function FindingsTab() {
   const none = !current ? reading
     : asked ? <FindingsNoMatch search={asked} onClearFilters={clearAll} />
       : <FindingsEmpty filtered={filterKey !== ''} onClearFilters={clearAll} />;
-  const columns = useFindingColumns({ labels, showOrg, factsOf, onConnect: connect.open });
+  const columns = useFindingColumns({ labels, showOrg, factsOf, onConnect: connect.open, notQueued });
 
   if (forbidden) return <SensitiveDataAccessDenied />;
 
@@ -226,11 +243,16 @@ export default function FindingsTab() {
         <RemediationModal
           findingIds={removing.ids}
           findingLabels={removing.paths}
+          waiting={removing.waiting}
           onClose={() => setRemoving(null)}
           // Files that went through lose their tick, or the next removal would queue them
           // a second time; those that failed keep it.
-          onComplete={(doneIds) => {
+          onComplete={(doneIds, failed) => {
             setRemoving(null);
+            setNotQueued((known) => ({
+              ...Object.fromEntries(Object.entries(known).filter(([id]) => !doneIds.includes(id))),
+              ...failed,
+            }));
             untick(doneIds);
             readAgain();
           }}
