@@ -127,3 +127,29 @@ The final merge of `origin/main` and the fixes were not reviewed a second time.
 In the first wide run two guards failed and were put right: `no-bare-hash-anchor` (the two new links) and `no-wipe-history-state` (the test helper). No allowlist entry was added.
 
 **Refused calls:** none. **Private notes:** none.
+
+## Round 2
+
+Commit `a6a3beaa47` on the feature branch. `main` was not merged.
+
+| point | what changed | seen red |
+|---|---|---|
+| 1. Old link followed on the open page of Security Response | While the browser moves on, the page draws its heading and the loading state only: no rows, no pager. The list and the device names are not asked for. Back draws the rows and the pager again. The same loading state stands there until the address is read, as on IOC Scans. It appears after the usual 300 ms. | The new test holds the move back on a page with incidents and two pages. Without the change it failed on the old row; with only the pager put back, it failed on the pager. The check that nothing more is asked, neither list nor names, was green before the change too: it only guards. |
+| 2. `incident-response.mdx` | One sentence says that "Create incident" needs `alerts:write` and, for a finding of an EDR product, the EDR interface switched on. The link to an incident is described as being there for people with `alerts:read`; others see only that there is an incident. | No test, text only. |
+| 3. `IncidentsPage.readStates.test.tsx` | The sample rows are tracked incidents. | Test data only. All its cases passed before and after. |
+
+**Point 2, different from the request.** The code does not look at whether the integration of the product is on. `threats/offeredActions.ts` looks at the build switch `PUBLIC_ENABLE_EDR_INTEGRATIONS`, one for all EDR products, which the published web image does not set. So the sentence names the web image and links to EDR Integrations, where the switch is explained.
+
+The link: the list and the detail draw it when the finding carries the id of its incident. That the id comes only with `alerts:read` is in the shared type and in section 4.8 of the specification; the server part is not on this branch, so it was not seen in server code. One exception: who creates an incident on the page gets its link at once.
+
+**Checks, after the last change**
+
+| check | result |
+|---|---|
+| `src/components/incidents`, `src/components/security` and the 200 web test files that read the source from disk | 291 test files passed; 6422 tests passed, 1 todo |
+| `npx astro check` in `apps/web` | 0 errors |
+| `pnpm --filter @breeze/docs check` and `build` | 0 errors; built |
+| `pnpm test:docs-automation`, `check-customer-pii.sh` | passed |
+| `pnpm pre-pr` | 62 passed, 0 failed, 0 skipped |
+
+A first run of `pnpm pre-pr` was stopped by a time limit of its caller, with no failure until then. The result above is a full second run. Nothing was looked at in a browser, and this round had no separate review.
