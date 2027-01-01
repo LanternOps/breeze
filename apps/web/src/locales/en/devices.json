@@ -1384,7 +1384,16 @@
       "removes_recovery_points": "Local snapshots are deleted. If the Time Machine disk is not connected, this device has no other restore points."
     },
     "confirmMessage_one": "{{count}} action will run on this device. It can take up to 90 minutes and cannot be undone.",
-    "confirmMessage_other": "{{count}} actions will run on this device. Some can take up to 90 minutes and cannot be undone."
+    "confirmMessage_other": "{{count}} actions will run on this device. Some can take up to 90 minutes and cannot be undone.",
+    "cancel": {
+      "action": "Cancel cleanup",
+      "waiting": "Being cancelled. A step the device has started can still finish; this stays here until the device answers.",
+      "failed": "The cancel request was not confirmed. If it arrived, this panel shows it shortly.",
+      "before_start": "Cancelled before the device started. Nothing was cleaned up.",
+      "answered": "Cancelled. The device had started already and reported what it still did:",
+      "unreadable": "Cancelled. The device answered, but its answer could not be read.",
+      "no_answer": "Cancelled, but the device did not report what it still did."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Device is offline. Scans require a connected agent.",

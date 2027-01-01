@@ -1384,7 +1384,16 @@
       "removes_recovery_points": "Se eliminan las instantáneas locales. Si el disco de Time Machine no está conectado, este dispositivo no tiene otros puntos de restauración."
     },
     "confirmMessage_one": "Se ejecutará {{count}} acción en este dispositivo. Puede tardar hasta 90 minutos y no se puede deshacer.",
-    "confirmMessage_other": "Se ejecutarán {{count}} acciones en este dispositivo. Algunas pueden tardar hasta 90 minutos y no se pueden deshacer."
+    "confirmMessage_other": "Se ejecutarán {{count}} acciones en este dispositivo. Algunas pueden tardar hasta 90 minutos y no se pueden deshacer.",
+    "cancel": {
+      "action": "Cancelar la limpieza",
+      "waiting": "Cancelando. Un paso que el dispositivo ya inició puede terminar; este aviso permanece hasta que el dispositivo responda.",
+      "failed": "No se confirmó la solicitud de cancelación. Si llegó, este panel lo mostrará en breve.",
+      "before_start": "Se canceló antes de que el dispositivo comenzara. No se limpió nada.",
+      "answered": "Cancelado. El dispositivo ya había comenzado e informó lo que aún hizo:",
+      "unreadable": "Cancelado. El dispositivo respondió, pero no se pudo leer su respuesta.",
+      "no_answer": "Cancelado, pero el dispositivo no informó lo que aún hizo."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "El dispositivo está fuera de línea. Los análisis requieren un agente conectado.",

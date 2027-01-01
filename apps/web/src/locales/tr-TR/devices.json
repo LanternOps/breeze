@@ -1384,7 +1384,16 @@
       "removes_recovery_points": "Yerel anlık görüntüler silinir. Time Machine diski bağlı değilse bu cihazın başka geri yükleme noktası kalmaz."
     },
     "confirmMessage_one": "Bu cihazda {{count}} işlem çalıştırılacak. 90 dakikaya kadar sürebilir ve geri alınamaz.",
-    "confirmMessage_other": "Bu cihazda {{count}} işlem çalıştırılacak. Bazıları 90 dakikaya kadar sürebilir ve geri alınamaz."
+    "confirmMessage_other": "Bu cihazda {{count}} işlem çalıştırılacak. Bazıları 90 dakikaya kadar sürebilir ve geri alınamaz.",
+    "cancel": {
+      "action": "Temizliği iptal et",
+      "waiting": "İptal ediliyor. Cihazın başlattığı bir adım yine de tamamlanabilir; cihaz yanıt verene kadar bu ileti burada kalır.",
+      "failed": "İptal isteği onaylanmadı. Ulaştıysa bu panel bunu birazdan gösterir.",
+      "before_start": "Cihaz başlamadan iptal edildi. Hiçbir şey temizlenmedi.",
+      "answered": "İptal edildi. Cihaz zaten başlamıştı ve yine de yaptıklarını bildirdi:",
+      "unreadable": "İptal edildi. Cihaz yanıt verdi ancak yanıtı okunamadı.",
+      "no_answer": "İptal edildi ancak cihaz yine de ne yaptığını bildirmedi."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Cihaz çevrimdışı. Taramalar için bağlı bir aracı gerekir.",

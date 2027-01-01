@@ -1384,7 +1384,16 @@
       "removes_recovery_points": "Lokale Snapshots werden gelöscht. Ohne angeschlossene Time-Machine-Festplatte hat dieses Gerät keine weiteren Wiederherstellungspunkte."
     },
     "confirmMessage_one": "{{count}} Aktion wird auf diesem Gerät ausgeführt. Sie kann bis zu 90 Minuten dauern und lässt sich nicht rückgängig machen.",
-    "confirmMessage_other": "{{count}} Aktionen werden auf diesem Gerät ausgeführt. Einige dauern bis zu 90 Minuten und lassen sich nicht rückgängig machen."
+    "confirmMessage_other": "{{count}} Aktionen werden auf diesem Gerät ausgeführt. Einige dauern bis zu 90 Minuten und lassen sich nicht rückgängig machen.",
+    "cancel": {
+      "action": "Bereinigung abbrechen",
+      "waiting": "Wird abgebrochen. Ein Schritt, den das Gerät begonnen hat, kann noch zu Ende laufen; diese Meldung bleibt, bis das Gerät antwortet.",
+      "failed": "Der Abbruch wurde nicht bestätigt. Falls die Anfrage angekommen ist, zeigt dieser Bereich es gleich.",
+      "before_start": "Abgebrochen, bevor das Gerät begann. Es wurde nichts bereinigt.",
+      "answered": "Abgebrochen. Das Gerät hatte schon begonnen und meldete, was es noch getan hat:",
+      "unreadable": "Abgebrochen. Das Gerät hat geantwortet, aber die Antwort war nicht lesbar.",
+      "no_answer": "Abgebrochen, aber das Gerät hat nicht gemeldet, was es noch getan hat."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Gerät ist offline. Scans erfordern einen verbundenen Agenten.",

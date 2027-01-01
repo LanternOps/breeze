@@ -1384,7 +1384,16 @@
       "removes_recovery_points": "Les instantanés locaux sont supprimés. Si le disque Time Machine n'est pas connecté, cet appareil n'a aucun autre point de restauration."
     },
     "confirmMessage_one": "{{count}} action va s’exécuter sur cet appareil. Elle peut durer jusqu’à 90 minutes et est irréversible.",
-    "confirmMessage_other": "{{count}} actions vont s’exécuter sur cet appareil. Certaines peuvent durer jusqu’à 90 minutes et sont irréversibles."
+    "confirmMessage_other": "{{count}} actions vont s’exécuter sur cet appareil. Certaines peuvent durer jusqu’à 90 minutes et sont irréversibles.",
+    "cancel": {
+      "action": "Annuler le nettoyage",
+      "waiting": "Annulation en cours. Une étape déjà commencée par l'appareil peut encore se terminer ; ce message reste affiché jusqu'à la réponse de l'appareil.",
+      "failed": "La demande d'annulation n'a pas été confirmée. Si elle est arrivée, ce panneau l'indiquera sous peu.",
+      "before_start": "Annulé avant que l'appareil ne commence. Rien n'a été nettoyé.",
+      "answered": "Annulé. L'appareil avait déjà commencé et a indiqué ce qu'il a encore fait :",
+      "unreadable": "Annulé. L'appareil a répondu, mais sa réponse n'a pas pu être lue.",
+      "no_answer": "Annulé, mais l'appareil n'a pas indiqué ce qu'il a encore fait."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "L'appareil est hors ligne. Les analyses nécessitent un agent connecté.",
