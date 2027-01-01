@@ -6,13 +6,8 @@ import { cn } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 import { formatSeconds } from './flowRunFormat';
+import { hashWithStep, stepAnchor, stepOfHash } from './stepHash';
 import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
-
-const STEP_HASH_PREFIX = 'step-';
-
-function parseStepHash(hash: string): string | null | undefined {
-  return hash.startsWith(STEP_HASH_PREFIX) ? hash.slice(STEP_HASH_PREFIX.length) : undefined;
-}
 
 type BuiltinDisplayTool =
   | 'notify' | 'http_request' | 'ai'
@@ -204,7 +199,7 @@ export function FlowStepList({
   preApprovedStepIds?: string[];
 }) {
   const { t } = useTranslation('flows');
-  const [hashSelected, setSelected] = useHashState<string | null>(null, parseStepHash);
+  const [hashSelected, setSelected] = useHashState<string | null>(null, stepOfHash);
   const selected = compact ? null : hashSelected;
   const byId = new Map(summaries.map((s) => [s.id, s]));
   const names = useFlowStepNames(steps);
@@ -219,7 +214,7 @@ export function FlowStepList({
         return (
           <li
             key={step.id}
-            id={compact ? undefined : `${STEP_HASH_PREFIX}${step.id}`}
+            id={compact ? undefined : stepAnchor(step.id)}
             data-testid={`flow-step-${step.id}`}
             aria-current={isSelected ? 'true' : undefined}
             className={cn('rounded-md border p-3 text-sm', isSelected && 'border-primary bg-primary/5')}
@@ -234,7 +229,7 @@ export function FlowStepList({
                   data-testid={`flow-step-${step.id}-select`}
                   className="font-mono text-xs font-medium hover:underline"
                   onClick={() => {
-                    window.location.hash = `${STEP_HASH_PREFIX}${step.id}`;
+                    window.location.hash = hashWithStep(window.location.hash, step.id);
                     setSelected(step.id);
                   }}
                 >

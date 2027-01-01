@@ -1111,6 +1111,7 @@
         "enableProxy": "Proxy de rede",
         "clipboardHostToViewer": "Área de transferência do dispositivo",
         "clipboardViewerToHost": "Área de transferência para o dispositivo",
+        "blankWallpaper": "Escurecer o papel de parede",
         "sessionPromptMode": "Aviso de sessão",
         "consentUnavailableBehavior": "Quando ninguém responde",
         "requireSignedReleaseToken": "Token de liberação assinado obrigatório",
@@ -2302,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Lançado em {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluído",
+      "excluded_other": "{{count}} excluídos",
+      "excludedHidden_one": "{{count}} excluído (oculto)",
+      "excludedHidden_other": "{{count}} excluídos (ocultos)",
       "compliant": "{{percent}}% em conformidade",
       "description": "Atualizações pendentes vs. instaladas",
       "installed": "{{count}} instaladas",
@@ -2322,6 +2327,7 @@
       "message_other": "Colocar na fila a instalação de {{count}} patches neste dispositivo? Pode ser necessário reiniciar."
     },
     "controls": {
+      "hideExcluded": "Ocultar excluídos",
       "description": "Coloque na fila as verificações e instalações deste dispositivo",
       "installOsPatches": "Instalar patches pendentes do OS ({{count}})",
       "installThirdPartyPatches": "Instalar patches de terceiros ({{count}})",
@@ -5932,9 +5938,9 @@
     "listShowsGroup": "A lista mostra um grupo. Para criar um novo grupo a partir dele, edite primeiro a regra do grupo.",
     "waitForList": "Aguarde até que a lista mostre este filtro e então salve-o em um grupo.",
     "notSaved": {
-      "search": "Texto de busca",
+      "maintenance": "Manutenção: o grupo também pode conter dispositivos que esta lista mostra em manutenção",
+      "acknowledgedAlerts": "Alertas críticos reconhecidos: o grupo conta apenas os ativos",
       "vpn": "Filtro de VPN",
-      "deviceClass": "Classe de dispositivo",
       "sort": "Ordem de classificação",
       "columns": "Seleção de colunas",
       "pageSize": "Tamanho da página"
@@ -5958,7 +5964,11 @@
     "updateConfirm": "Atualizar grupo",
     "updated": "A regra de “{{name}}” foi atualizada",
     "updateFailed": "Não foi possível atualizar o grupo",
-    "saveAsGroupPageFields": "Este filtro usa campos que só esta lista pode ler, então não pode ser um grupo de dispositivos"
+    "saveAsGroupPageFields": "Este filtro usa campos que só esta lista pode ler, então não pode ser um grupo de dispositivos",
+    "saveAsGroupPageFilter": "O filtro próprio desta página “{{name}}” não pode ser salvo em um grupo.",
+    "saveAsGroupSearch": "Remova o texto de busca para salvar este filtro como grupo.",
+    "saveAsGroupClass": "Um grupo contém apenas dispositivos com agente. Mude a classe de dispositivo de “{{name}}” para Agente ou Todos para salvar este filtro como grupo.",
+    "updateGroupPageFilter": "Esta página também filtra por “{{name}}”. Salve um novo grupo ou atualize a regra do grupo na página Dispositivos."
   },
   "deviceListV2": {
     "label": "Dispositivos",

@@ -18,6 +18,9 @@ import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import { updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
+import { isThirdPartyPatchSource } from '../../services/patchApprovalEvaluator';
+import { OS_PATCH_SOURCE_BY_OS_TYPE, type ScannedPatchGroups } from '../../services/patchCompliance/scannedGroups';
+import { recordPatchReport } from '../../services/patchCompliance/store';
 
 type PendingPatchData = z.infer<typeof submitPendingPatchesSchema>['patches'][number];
 type InstalledPatchData = z.infer<typeof submitInstalledPatchesSchema>['installed'][number];
@@ -36,9 +39,6 @@ type PatchSource = (typeof patches.$inferInsert)['source'];
 function sweepIsSafe(admission: PatchAdmission<unknown>): boolean {
   return admission.rejected === 0;
 }
-
-/** The source of the operating system's own updates, by `devices.os_type`. */
-const OS_PATCH_SOURCE: Readonly<Record<string, PatchSource>> = { windows: 'microsoft', macos: 'apple', linux: 'linux' };
 
 /**
  * Whether a stored pending report proves a patch scan of the device, for
@@ -69,10 +69,39 @@ function provesFullScan(
   osType: string | null,
   storedRows: number,
 ): boolean {
-  const osSource = OS_PATCH_SOURCE[osType ?? ''];
+  const osSource = OS_PATCH_SOURCE_BY_OS_TYPE[osType ?? ''];
   return data.full && data.source === undefined
     && osSource !== undefined && (data.coveredSources ?? []).includes(osSource)
     && sweepIsSafe(admission) && storedRows === admission.admitted.length;
+}
+
+/**
+ * Which groups of updates a stored pending report proves a scan of, for the scan dates
+ * of patch compliance (#15191). The system's own group follows `provesFullScan`. The
+ * third-party one needs its source among the covered ones: a report whose winget did
+ * not run says nothing about apps.
+ *
+ * An agent that sends no coverage (before #2217) sweeps every source with a full
+ * report, so its report counts for both groups; for the system's own alone on Linux,
+ * where no agent looks for third-party apps. One with no update in it counts for
+ * neither: it looks the same when the scan failed.
+ */
+function scannedGroups(
+  data: { source?: string; full: boolean; coveredSources?: PatchSource[] },
+  admission: PatchAdmission<unknown>,
+  osType: string | null,
+  storedRows: number,
+): ScannedPatchGroups {
+  const complete = data.full && data.source === undefined
+    && sweepIsSafe(admission) && storedRows === admission.admitted.length;
+  if (complete && data.coveredSources === undefined) {
+    const found = storedRows > 0;
+    return { os: found, thirdParty: found && osType !== 'linux' };
+  }
+  return {
+    os: provesFullScan(data, admission, osType, storedRows),
+    thirdParty: complete && (data.coveredSources ?? []).some(isThirdPartyPatchSource),
+  };
 }
 
 /**
@@ -873,6 +902,7 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
       return upsertPendingPatches(tx, device, ordered, await loadPlan(tx));
     });
     await pruneStaleTombstones(db, device.id, device.orgId);
+    await recordPatchReport(db, device.id, scannedGroups(data, pending, device.osType, counts.processed));
     return { deviceId: device.id, osType: device.osType, ...counts };
   });
   if (!stored) {
@@ -933,6 +963,7 @@ patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPa
         : 0;
       return { ...upserted, sweep, swept };
     });
+    await recordPatchReport(db, device.id, { os: false, thirdParty: false });
     return { deviceId: device.id, ...counts };
   });
   if (!stored) {
@@ -1016,6 +1047,8 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
     // Prune stale tombstones after the scan's savepoint, in the same context,
     // so it sees the rows the scan just wrote.
     await pruneStaleTombstones(db, device.id, device.orgId);
+    // This report restates the whole device and has no coverage, like a full one of an old agent.
+    await recordPatchReport(db, device.id, scannedGroups({ full: true }, pending, device.osType, counts.pending.processed));
     return { deviceId: device.id, ...counts };
   });
   if (!stored) {

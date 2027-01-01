@@ -193,6 +193,7 @@ vi.mock('../db/schema', () => ({
   softwareInventory: {},
   patches: {},
   devicePatches: {},
+  devicePatchCompliance: {},
   deviceEventLogs: {},
   deviceChangeLog: {},
   securityStatus: {},

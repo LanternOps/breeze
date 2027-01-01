@@ -85,6 +85,8 @@ describe('device group target judging', () => {
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group+scan'],
       // The save-time rule for a standalone automation's or a deployment's groups target.
       'apps/api/src/services/groupTargetSaveRule.ts': ['group'],
+      // A standalone automation's run without a device: whether reviewed groups are the reason.
+      'apps/api/src/services/automationRuntime.ts': ['group'],
       // The groups an automation's or a flow step's condition array names.
       'apps/api/src/services/automationRuntimeConditionGroups.ts': ['group'],
       // A partner's own groups as an execution target (a partner-wide automation's

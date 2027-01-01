@@ -1111,6 +1111,7 @@
         "enableProxy": "Network proxy",
         "clipboardHostToViewer": "Clipboard from the device",
         "clipboardViewerToHost": "Clipboard to the device",
+        "blankWallpaper": "Black out wallpaper",
         "sessionPromptMode": "Session prompt",
         "consentUnavailableBehavior": "When nobody answers",
         "requireSignedReleaseToken": "Signed release token required",
@@ -2302,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Released {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluded",
+      "excluded_other": "{{count}} excluded",
+      "excludedHidden_one": "{{count}} excluded (hidden)",
+      "excludedHidden_other": "{{count}} excluded (hidden)",
       "compliant": "{{percent}}% compliant",
       "description": "Pending vs installed updates",
       "installed": "{{count}} installed",
@@ -2322,6 +2327,7 @@
       "message_other": "Queue installation of {{count}} patches on this device? This may require a reboot."
     },
     "controls": {
+      "hideExcluded": "Hide excluded",
       "description": "Queue scans and installs for this device",
       "installOsPatches": "Install pending OS patches ({{count}})",
       "installThirdPartyPatches": "Install 3rd-party patches ({{count}})",
@@ -5932,9 +5938,9 @@
     "listShowsGroup": "The list shows a group. To start a new group from it, edit the group's rule first.",
     "waitForList": "Wait until the list shows this filter, then save it to a group.",
     "notSaved": {
-      "search": "Search text",
+      "maintenance": "Maintenance: the group can also hold devices that this list shows as in maintenance",
+      "acknowledgedAlerts": "Acknowledged critical alerts: the group counts only active ones",
       "vpn": "VPN filter",
-      "deviceClass": "Device class",
       "sort": "Sort order",
       "columns": "Column choice",
       "pageSize": "Page size"
@@ -5958,7 +5964,11 @@
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
     "updateFailed": "Could not update the group",
-    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group"
+    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group",
+    "saveAsGroupPageFilter": "This page's own filter \"{{name}}\" cannot be saved in a group.",
+    "saveAsGroupSearch": "Remove the search text to save this filter as a group.",
+    "saveAsGroupClass": "A group holds agent devices only. Switch the device class from \"{{name}}\" to Agent or All to save this filter as a group.",
+    "updateGroupPageFilter": "This page also filters by \"{{name}}\". Save as a new group, or update the group's rule on the Devices page."
   },
   "deviceListV2": {
     "label": "Devices",
