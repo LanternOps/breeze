@@ -829,7 +829,7 @@ The endpoints take these query parameters:
 |--------|----------|-------------|
 | `GET` | `/reports/:id/recipients` | List the contacts a report is sent to. |
 | `POST` | `/reports/:id/recipients` | Add a contact. |
-| `DELETE` | `/reports/:id/recipients/:contactId` | Remove a contact. |
+| `DELETE` | `/reports/:id/recipients/:contactId` | Remove a contact. On one organization's copy of a multi-org report, this removes only the exception for that contact, who then follows the rule again. |
 | `POST` | `/reports/:id/recipients/convert` | Turn an address on the email list into a contact. |
 | `GET` | `/reports/series` | List the [multi-org reports](#multi-org-reports-one-per-organization). Partner logins only, like every route below. |
 | `POST` | `/reports/series` | Create a multi-org report. |
