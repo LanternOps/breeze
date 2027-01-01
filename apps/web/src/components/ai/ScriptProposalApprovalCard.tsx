@@ -206,8 +206,8 @@ function ProposalCard({
   const canOverrideSave = reviewFailed && data.viewer.canOverrideSave;
   const overrideBlockedByStrict = strictHits.length > 0 && (!allAcked || !data.viewer.canAcknowledge);
 
-  // After the visible word, which two languages write otherwise than the buttons of the inbox.
-  const ofRequest = requestTitle && <span className="sr-only">, {requestTitle}</span>;
+  // The request after the visible word, which two languages write otherwise than the buttons of the inbox.
+  const named = (word: string) => <span>{word}{requestTitle && <span className="sr-only">, {requestTitle}</span>}</span>;
 
   return (
     <ProposalLinksInNewTab>
@@ -405,7 +405,7 @@ function ProposalCard({
             onClick={() => onApprove?.(strictHits.filter((h) => acked.has(h)))}
             className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-green-500 disabled:opacity-50"
           >
-            <span>{t('ai:aiApprovalDialog.approve')}{ofRequest}</span>
+            {named(t('ai:aiApprovalDialog.approve'))}
           </button>
           <button
             type="button"
@@ -421,7 +421,7 @@ function ProposalCard({
             onClick={() => onReject?.()}
             className="flex items-center gap-1.5 rounded-md bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
           >
-            <span>{t('ai:aiApprovalDialog.reject')}{ofRequest}</span>
+            {named(t('ai:aiApprovalDialog.reject'))}
           </button>
         </div>
       )}
