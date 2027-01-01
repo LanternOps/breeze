@@ -83,6 +83,30 @@ describe('the tags of a device with the keyboard (#14905)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('Add by key gives the focus back to the field: the button is off once it is empty', async () => {
+    const { user } = await edit([]);
+    await user.keyboard('kiosk');
+    button('Add').focus();
+    await user.keyboard('{Enter}');
+    expect(button('Remove tag kiosk')).toBeInTheDocument();
+    expect(field()).toHaveFocus();
+  });
+
+  it('nothing in the editor changes while it saves: the answer would drop it', async () => {
+    const { user, answer } = await edit(['lab']);
+    await user.keyboard('kiosk');
+    await user.click(button('Save: Tags'));
+    await user.click(button('Remove tag lab'));
+    await user.type(field(), 'late{Enter}');
+    expect(button('Remove tag lab')).toBeInTheDocument();
+    expect(field()).toHaveValue('kiosk');
+    await user.click(button('Add'));
+    expect(field()).toHaveValue('kiosk');
+    await answer(json({ success: true }));
+    expect(await screen.findByText('kiosk')).toBeInTheDocument();
+    expect(screen.getByText('lab')).toBeInTheDocument();
+  });
+
   it('a removed tag gives the focus to the Remove that took its place, and the last one to the field', async () => {
     const { user } = await edit(['a', 'b', 'c']);
     button('Remove tag b').focus();

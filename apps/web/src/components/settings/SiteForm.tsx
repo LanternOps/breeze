@@ -110,8 +110,10 @@ export default function SiteForm({
             placeholder={t('siteForm.placeholders.name')}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register('name')}
+            aria-invalid={errors.name ? true : undefined}
+            aria-describedby={errors.name ? 'site-name-error' : undefined}
           />
-          {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
+          {errors.name && <p id="site-name-error" className="text-sm text-destructive">{errors.name.message}</p>}
         </div>
 
         <div className="space-y-2">
@@ -248,9 +250,11 @@ export default function SiteForm({
               placeholder={t('siteForm.placeholders.contactEmail')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               {...register('contactEmail')}
+              aria-invalid={errors.contactEmail ? true : undefined}
+              aria-describedby={errors.contactEmail ? 'contact-email-error' : undefined}
             />
             {errors.contactEmail && (
-              <p className="text-sm text-destructive">{errors.contactEmail.message}</p>
+              <p id="contact-email-error" className="text-sm text-destructive">{errors.contactEmail.message}</p>
             )}
           </div>
 
@@ -274,8 +278,9 @@ export default function SiteForm({
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         <button
           type="button"
-          onClick={onCancel}
-          className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
+          onClick={() => { if (!isLoading) onCancel?.(); }}
+          aria-disabled={isLoading}
+          className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
         >
           {t('common:actions.cancel')}
         </button>

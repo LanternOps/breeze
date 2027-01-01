@@ -346,7 +346,7 @@ describe('SitesPage (#9794)', () => {
       await waitFor(() => expect(row(SITE_B.id)!.contains(document.activeElement)).toBe(true));
     });
 
-    it('a list that cannot be read again after a delete says so once; the focus goes to the heading, and after Try again to the list', async () => {
+    it('a list that cannot be read again after a delete says so once; the focus goes to the heading, also after Try again', async () => {
       const api = serve();
       const user = userEvent.setup();
       render(<SitesPage />);
@@ -363,7 +363,7 @@ describe('SitesPage (#9794)', () => {
       await tabTo(user, () => screen.getByRole('button', { name: /try again/i }));
       await user.keyboard('{Enter}');
       await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`);
-      await waitFor(() => expect(screen.getByTestId('sites-page').contains(document.activeElement)).toBe(true));
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
     });
 
     it('Add site stays while the list is read again, and has the focus after a new site', async () => {

@@ -53,8 +53,11 @@ export default function DeviceTagsCard({
   };
 
   const commitNewTag = () => {
+    if (saving) return;
     setDraft((d) => addTag(d, newTag));
     setNewTag('');
+    // Add is off while the field is empty, and would take the focus with it.
+    fieldRef.current?.focus();
   };
 
   const cancel = () => {
@@ -133,12 +136,14 @@ export default function DeviceTagsCard({
                     {tag}
                     <button
                       type="button"
+                      aria-disabled={saving}
                       onClick={() => {
+                        if (saving) return;
                         removedAt.current = index;
                         setDraft((d) => d.filter((x) => x !== tag));
                       }}
                       aria-label={t('deviceInfoTab.removeTag', { tag })}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -151,6 +156,7 @@ export default function DeviceTagsCard({
                 ref={fieldRef}
                 type="text"
                 value={newTag}
+                readOnly={saving}
                 onChange={(e) => setNewTag(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -169,7 +175,8 @@ export default function DeviceTagsCard({
                 type="button"
                 onClick={commitNewTag}
                 disabled={!newTag.trim()}
-                className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                aria-disabled={saving || undefined}
+                className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {t('common:actions.add')}

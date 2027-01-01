@@ -88,4 +88,31 @@ describe('SiteForm while it saves', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it('Cancel waits too', () => {
+    const onCancel = vi.fn();
+    const { rerender } = render(<SiteForm onCancel={onCancel} loading />);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(cancel);
+    expect(onCancel).not.toHaveBeenCalled();
+    rerender(<SiteForm onCancel={onCancel} loading={false} />);
+    fireEvent.click(cancel);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SiteForm with a field that is not right', () => {
+  it('the field says what is wrong with it', async () => {
+    render(<SiteForm onSubmit={vi.fn()} defaultValues={{ contactEmail: 'nobody' }} />);
+    const name = screen.getByLabelText('Site name');
+    expect(name).not.toHaveAttribute('aria-describedby');
+    // Not through the button: the browser's own check of the e-mail field comes before it.
+    fireEvent.submit(name.closest('form')!);
+    await waitFor(() => expect(name).toBeInvalid());
+    expect(name).toHaveFocus();
+    expect(name).toHaveAccessibleDescription(/required/i);
+    expect(screen.getByLabelText('Email')).toBeInvalid();
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(/email/i);
+  });
 });
