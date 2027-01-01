@@ -831,12 +831,17 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (ticksRefused) clearTicks();
   }, [ticksRefused, clearTicks]);
 
+  const tickable = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Why no row drawn can be ticked: what the rows say when they all say the same.
+  const reasons = new Set(tickable === 0 ? drawnRows.map((row) => selection.selectableReason(row)) : []);
+  const pageReason = reasons.size > 1 ? t('list.selection.noneSelectable') : ([...reasons][0] ?? null);
   const listSelection = {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
     onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: drawnRows }),
     pageState: selection.pageState(drawnRows),
     onTogglePage: () => selection.togglePage(drawnRows),
+    pageReason,
     rowLabel,
   };
   // What the table, the cards and `renderBody` draw checkboxes from; none when the list takes no selection.
@@ -862,7 +867,6 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const ownRowActions = props.renderRowActions;
   const renderRowActions = ownRowActions ? (row: Row) => ownRowActions(row) || null : menuFromActions;
 
-  const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
   // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
   const hiddenMatching =
     selection.selection.mode === 'matching' ? leftOut.filter((row) => selection.isSelected(getRowId(row))).length : leftOut.length;
@@ -879,7 +883,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     selection.selection.mode === 'ids' &&
     listSelection.pageState === 'all' &&
     data.total !== null &&
-    data.total > selectableOnPage;
+    data.total > tickable;
 
   const selectedLabel =
     selection.selection.mode === 'matching'
@@ -928,7 +932,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
       {offerMatching && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
-          {t('list.selection.pageSelected', { count: selectableOnPage, formatted: formatNumber(selectableOnPage) })}
+          {t('list.selection.pageSelected', { count: tickable, formatted: formatNumber(tickable) })}
           <button
             type="button"
             className="font-medium text-primary underline-offset-2 hover:underline"

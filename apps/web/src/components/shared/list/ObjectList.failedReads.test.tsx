@@ -449,4 +449,37 @@ describe('the box that ticks a whole page', () => {
     fireEvent.click(screen.getByTestId(box));
     expect(screen.getByTestId('pears-table-select-p50')).toBeChecked();
   });
+
+  const peel = { id: 'peel', label: 'Peel', surfaces: ['bulk' as const], appliesTo: () => true as const, run: async () => {} };
+  const boxes = ['pears-table-select-page', 'pears-cards-select-page'];
+  it.each(boxes)('%s is off when no row can be ticked, and says why as the rows do', async (box) => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, actions: [peel], isSelectable: () => ({ reason: 'Eaten already' }) });
+    await answer(calls[0]!, { rows: pears(3), total: 3 });
+    expect(screen.getByTestId(box)).toBeDisabled();
+    expect(screen.getByTestId(box)).toHaveAccessibleDescription('Eaten already');
+    expect(screen.getByTestId(box)).toHaveAccessibleName('Select all on this page');
+
+    // One that can be ticked is enough.
+    change({ isSelectable: (row) => (row.id === 'p1' ? true : { reason: 'Eaten already' }) });
+    expect(screen.getByTestId(box)).toBeEnabled();
+    expect(screen.getByTestId(box)).not.toHaveAttribute('title');
+    fireEvent.click(screen.getByTestId(box));
+    expect(screen.getByTestId('pears-table-select-p1')).toBeChecked();
+  });
+
+  it('says it in one sentence when each row has a reason of its own', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [peel], isSelectable: (row) => ({ reason: `${row.id} is eaten` }) });
+    await answer(calls[0]!, { rows: pears(3), total: 3 });
+    for (const box of boxes) expect(screen.getByTestId(box)).toHaveAccessibleDescription('No row on this page can be selected');
+  });
+
+  it('is off above a body of the page’s own too', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [peel], isSelectable: () => ({ reason: 'Eaten already' }), renderBody: (rows) => <p>{rows.length} pears</p> });
+    await answer(calls[0]!, { rows: pears(3), total: 3 });
+    expect(screen.getByTestId('pears-body-select-page')).toBeDisabled();
+    expect(screen.getByTestId('pears-body-select-page')).toHaveAccessibleDescription('Eaten already');
+  });
 });

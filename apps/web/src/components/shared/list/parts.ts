@@ -23,6 +23,8 @@ export interface ListRowSelection<Row> {
   onToggleRow(row: Row, shiftKey: boolean): void;
   pageState: PageSelectionState;
   onTogglePage(): void;
+  /** Why the box for the whole page is off: no row drawn can be ticked. Null or absent: one can. */
+  pageReason?: string | null;
   /** The row's name, for "Select <name>". */
   rowLabel(row: Row): string;
 }

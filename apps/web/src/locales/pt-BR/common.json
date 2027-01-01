@@ -3412,6 +3412,7 @@
     "selection": {
       "selectAll": "Selecionar tudo",
       "selectPage": "Selecionar tudo nesta página",
+      "noneSelectable": "Nenhuma linha desta página pode ser selecionada",
       "selectRow": "Selecionar {{name}}",
       "selectAllMatching": "Selecionar todos os {{formatted}} resultados correspondentes",
       "selectAllMatching_one": "Selecionar a linha correspondente ({{formatted}})",

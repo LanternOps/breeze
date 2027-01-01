@@ -3412,6 +3412,7 @@
     "selection": {
       "selectAll": "Alle auswählen",
       "selectPage": "Alle auf dieser Seite auswählen",
+      "noneSelectable": "Auf dieser Seite kann keine Zeile ausgewählt werden",
       "selectRow": "{{name}} auswählen",
       "selectAllMatching": "Alle {{formatted}} Treffer auswählen",
       "selectAllMatching_one": "Die {{formatted}} passende Zeile auswählen",
