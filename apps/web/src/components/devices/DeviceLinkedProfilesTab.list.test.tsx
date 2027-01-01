@@ -120,6 +120,7 @@ describe('DeviceLinkedProfilesTab on the shared device list', () => {
     expect(first).toHaveTextContent(/5 ?m/);
     const second = screen.getByTestId(`${LIST}-table-row-agent:dev-2`);
     expect(second).toHaveTextContent('Offline');
+    expect(second).toHaveTextContent('Not reported');
     expect(second).not.toHaveTextContent('(this device)');
   });
 });

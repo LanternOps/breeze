@@ -238,7 +238,7 @@ describe('ApplicationDevicesDrawer', () => {
   it.each([
     [403, 'software-app-devices-list-state-forbidden'],
     [404, 'software-app-devices-list-state-error'],
-  ])('a %i for the site shows a refusal, not "no devices", and is never asked again without the site', async (status, state) => {
+  ])('a list answered with %i shows a refusal, not "no devices", and is never asked again without the site', async (status, state) => {
     const site = uuid(55);
     const server = serveDeviceList(listFetch, () => json({ error: 'refused' }, status));
     render(<ApplicationDevicesDrawer softwareName="Chrome" siteId={site} onClose={() => {}} />);
