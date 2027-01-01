@@ -226,7 +226,9 @@
     "transcriptClientLink": "Impostazioni di conservazione IA client",
     "transcriptAboveCeiling": "Il tuo partner conserva le conversazioni IA dei tecnici per al massimo {{days}} giorni.",
     "partnerTranscriptHelp": "Scegli per quanto tempo conservare le conversazioni IA dei tecnici, oppure conservale per sempre. Le organizzazioni possono solo ridurlo. Quando l'applicazione della conservazione è attiva, le conversazioni più vecchie perdono messaggi, titoli e dettagli degli strumenti nell'esecuzione notturna.",
-    "invalidDays": "Inserisci un numero intero di giorni."
+    "invalidDays": "Inserisci un numero intero di giorni.",
+    "save": "Salva policy sui dati",
+    "discard": "Annulla modifiche"
   },
   "partnerServicePrincipals": {
     "title": "Entità servizio",
@@ -1844,7 +1846,8 @@
     "deleteExpiredCountOne_other": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
     "deleteExpiredCountAll": "Eliminare {{count}} chiavi di registrazione scadute?",
     "deleteExpiredCountAll_one": "Eliminare {{count}} chiave di registrazione scaduta?",
-    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?"
+    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?",
+    "newKeyLabel": "Nuova chiave, mostrata una sola volta"
   },
   "emailTemplates": {
     "title": "Modelli e-mail",
@@ -5822,7 +5825,8 @@
       "expirationInvalid": "Inserisci una data di scadenza valida",
       "expirationPast": "La data di scadenza deve essere oggi o successiva",
       "rateLimitInvalid": "Il limite di frequenza deve essere almeno 1",
-      "scopesRequired": "Seleziona almeno un ambito"
+      "scopesRequired": "Seleziona almeno un ambito",
+      "rateLimitWhole": "Inserisci un numero intero, 1 o superiore"
     },
     "readCustomFieldValues": "Leggere i valori dei campi personalizzati dei dispositivi",
     "writeCustomFieldValues": "Modificare i valori dei campi personalizzati dei dispositivi",

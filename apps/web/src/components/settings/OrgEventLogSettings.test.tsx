@@ -333,3 +333,28 @@ describe('one name for event logs', () => {
     }
   });
 });
+
+describe('OrgEventLogSettings: every field has its label', () => {
+  beforeEach(() => { fetchMock.mockReset(); });
+
+  it('the connection and the API key', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://logs.example.com:9200', elasticsearchApiKey: '********', indexPrefix: 'acme' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    const url = await screen.findByRole('textbox', { name: 'Log endpoint URL' });
+    expect(url).toHaveValue('https://logs.example.com:9200');
+    expect(url).toHaveAccessibleDescription(/^Base URL of an Elasticsearch/);
+    const prefix = screen.getByRole('textbox', { name: 'Index prefix' });
+    expect(prefix).toHaveValue('acme');
+    expect(prefix).toHaveAccessibleDescription(/acme-YYYY\.MM\.DD/);
+    const key = screen.getByLabelText('API Key', { selector: 'input[type="password"]' });
+    expect(key).toHaveAttribute('placeholder', SAVED_PLACEHOLDER());
+    expect(screen.getByRole('radiogroup', { name: 'Authentication' })).toContainElement(screen.getByRole('radio', { name: 'API Key' }));
+  });
+
+  it('the user name and the password', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://logs.example.com:9200', elasticsearchUsername: 'writer', elasticsearchPassword: '********', indexPrefix: 'acme' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    expect(await screen.findByRole('textbox', { name: 'Username' })).toHaveValue('writer');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');
+  });
+});

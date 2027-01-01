@@ -226,7 +226,9 @@
     "transcriptClientLink": "İstemci yapay zeka saklama ayarları",
     "transcriptAboveCeiling": "İş ortağınız teknisyen yapay zeka görüşmelerini en fazla {{days}} gün saklıyor.",
     "partnerTranscriptHelp": "Teknisyen yapay zeka görüşmelerinin ne kadar süre saklanacağını seçin veya süresiz saklayın. Kuruluşlar bu süreyi yalnızca kısaltabilir. Saklama uygulaması açıldığında, daha eski görüşmeler gece çalışmasında mesajlarını, başlıklarını ve araç ayrıntılarını kaybeder.",
-    "invalidDays": "Tam sayı olarak gün girin."
+    "invalidDays": "Tam sayı olarak gün girin.",
+    "save": "Veri ilkesini kaydet",
+    "discard": "Vazgeç"
   },
   "partnerServicePrincipals": {
     "title": "Hizmet sorumluları",
@@ -1844,7 +1846,8 @@
     "deleteExpiredCountOne_other": "{{organization}} kuruluşunun süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
     "deleteExpiredCountAll": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
     "deleteExpiredCountAll_one": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
-    "deleteExpiredCountAll_other": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?"
+    "deleteExpiredCountAll_other": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
+    "newKeyLabel": "Yeni anahtar, yalnızca bir kez gösterilir"
   },
   "emailTemplates": {
     "title": "E-posta şablonları",
@@ -5822,7 +5825,8 @@
       "expirationInvalid": "Geçerli bir son kullanma tarihi girin",
       "expirationPast": "Son kullanma tarihi bugün veya daha sonra olmalıdır",
       "rateLimitInvalid": "İstek sınırı en az 1 olmalıdır",
-      "scopesRequired": "En az bir kapsam seçin"
+      "scopesRequired": "En az bir kapsam seçin",
+      "rateLimitWhole": "1 veya daha büyük bir tam sayı girin"
     },
     "readCustomFieldValues": "Cihazların özel alan değerlerini okuma",
     "writeCustomFieldValues": "Cihazların özel alan değerlerini değiştirme",

@@ -226,7 +226,9 @@
     "transcriptClientLink": "Aufbewahrungseinstellungen für Client-KI",
     "transcriptAboveCeiling": "Ihr Partner bewahrt Techniker-KI-Unterhaltungen höchstens {{days}} Tage auf.",
     "partnerTranscriptHelp": "Legen Sie fest, wie lange Techniker-KI-Unterhaltungen aufbewahrt werden, oder bewahren Sie sie unbegrenzt auf. Organisationen können den Zeitraum nur verkürzen. Sobald die Durchsetzung der Aufbewahrung aktiv ist, verlieren ältere Unterhaltungen beim nächtlichen Lauf Nachrichten, Titel und Tool-Details.",
-    "invalidDays": "Geben Sie eine ganze Zahl von Tagen ein."
+    "invalidDays": "Geben Sie eine ganze Zahl von Tagen ein.",
+    "save": "Datenrichtlinie speichern",
+    "discard": "Verwerfen"
   },
   "partnerServicePrincipals": {
     "title": "Dienstprinzipale",
@@ -1844,7 +1846,8 @@
     "deleteExpiredCountOne_other": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",
     "deleteExpiredCountAll": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
     "deleteExpiredCountAll_one": "{{count}} abgelaufenen Registrierungsschlüssel löschen?",
-    "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?"
+    "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
+    "newKeyLabel": "Neuer Schlüssel, wird nur einmal angezeigt"
   },
   "emailTemplates": {
     "title": "E-Mail-Vorlagen",
@@ -5822,7 +5825,8 @@
       "expirationInvalid": "Geben Sie ein gültiges Ablaufdatum ein",
       "expirationPast": "Das Ablaufdatum muss heute oder später sein",
       "rateLimitInvalid": "Das Ratenlimit muss mindestens 1 sein",
-      "scopesRequired": "Wählen Sie mindestens eine Berechtigung"
+      "scopesRequired": "Wählen Sie mindestens eine Berechtigung",
+      "rateLimitWhole": "Geben Sie eine ganze Zahl ab 1 ein"
     },
     "readCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten lesen",
     "writeCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten ändern",

@@ -362,9 +362,9 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     </p>
                   ) : null}
                   {logoName ? (
-                    <p className="text-xs text-muted-foreground">{t('orgBrandingEditor.logo.selected', { name: logoName })}</p>
+                    <p id="org-branding-logo-upload-name" className="text-xs text-muted-foreground">{t('orgBrandingEditor.logo.selected', { name: logoName })}</p>
                   ) : null}
-                  <p className="text-xs text-muted-foreground">
+                  <p id="org-branding-logo-upload-source" className="text-xs text-muted-foreground">
                     {t(/* i18n-dynamic */ logoInheritanceKey, { source: t('orgBrandingEditor.logo.inheritedSource') })}
                   </p>
                 </div>
@@ -384,7 +384,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                       type="file"
                       accept={LOGO_ACCEPT}
                       className="sr-only"
-                      aria-describedby="org-branding-logo-upload-title org-branding-logo-upload-help"
+                      aria-describedby={`org-branding-logo-upload-title org-branding-logo-upload-help${logoName ? ' org-branding-logo-upload-name' : ''} org-branding-logo-upload-source`}
                       data-testid="branding-logo-upload"
                       onChange={handleLogoChange}
                     />

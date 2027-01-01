@@ -497,3 +497,114 @@ describe('OrgAiBudgetSettings: tells the page what is unsaved', () => {
     await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
   });
 });
+
+describe('OrgAiBudgetSettings: after a save the form stays', () => {
+  /** Answers the first read at once and holds each later one until it is let go. */
+  function holdLaterReads(first: Record<string, unknown>) {
+    const waiting: ((r: Response) => void)[] = [];
+    let reads = 0;
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init) return Promise.resolve(jsonRes({ success: true }));
+      reads += 1;
+      if (reads === 1) return Promise.resolve(jsonRes({ effective: { aiBudgets: first }, locked: [] }));
+      return new Promise<Response>((resolve) => { waiting.push(resolve); });
+    });
+    return waiting;
+  }
+  const later = (aiBudgets: Record<string, unknown>, locked: string[] = []) => jsonRes({ effective: { aiBudgets }, locked });
+
+  it.each([
+    ['budget', 'org-ai-budget-monthly', '12', 'org-ai-budget-save'],
+    ['approvals', 'org-ai-approval-mode', 'action_plan', 'org-ai-approval-mode-save'],
+  ] as const)('%s: the pressed Save button keeps the focus while the values are read again', async (section, field, value, save) => {
+    const waiting = holdLaterReads(DEFAULT_BUDGET);
+    const { container } = render(<OrgAiBudgetSettings orgId="org-1" section={section} />);
+    const view = within(container);
+    fireEvent.change(await view.findByTestId(field), { target: { value } });
+    const button = view.getByTestId(save);
+    button.focus();
+    fireEvent.click(button);
+    // A disabled button gives the focus away in a browser.
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    expect(view.getByTestId(save)).toBe(button);
+    expect(button).toHaveFocus();
+    waiting[0]!(later({ ...DEFAULT_BUDGET, monthlyBudgetCents: 1200, approvalMode: 'action_plan' }));
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(view.getByTestId(save)).toBe(button);
+    expect(button).toHaveFocus();
+  });
+
+  it('a second press while it saves sends nothing', async () => {
+    const waiting = holdLaterReads(DEFAULT_BUDGET);
+    const view = renderTab();
+    fireEvent.change(await view.findByTestId('org-ai-budget-monthly'), { target: { value: '12' } });
+    fireEvent.click(view.getByTestId('org-ai-budget-save'));
+    fireEvent.click(view.getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    fireEvent.click(view.getByTestId('org-ai-budget-save'));
+    expect(fetchWithAuth.mock.calls.filter(([, init]) => init)).toHaveLength(1);
+  });
+
+  it('a value typed while it saves stays, and is sent with the next save', async () => {
+    const waiting = holdLaterReads(DEFAULT_BUDGET);
+    const view = renderTab();
+    fireEvent.change(await view.findByTestId('org-ai-budget-monthly'), { target: { value: '12' } });
+    fireEvent.click(view.getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    fireEvent.change(view.getByTestId('org-ai-budget-daily'), { target: { value: '3' } });
+    waiting[0]!(later({ ...DEFAULT_BUDGET, monthlyBudgetCents: 1200 }));
+    await waitFor(() => expect(view.getByTestId('org-ai-budget-monthly')).toHaveValue(12));
+    await waitFor(() => expect(view.getByTestId('org-ai-budget-save')).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(view.getByTestId('org-ai-budget-daily')).toHaveValue(3);
+    fireEvent.click(view.getByTestId('org-ai-budget-save'));
+    const puts = () => fetchWithAuth.mock.calls.filter(([, init]) => init);
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(JSON.parse((puts()[1]![1] as RequestInit).body as string)).toEqual({ dailyBudgetCents: 300 });
+  });
+
+  it('a saved form stays when it cannot be read again, and holds nothing unsaved', async () => {
+    const waiting = holdLaterReads(DEFAULT_BUDGET);
+    const onDirty = vi.fn();
+    const { container } = render(<OrgAiBudgetSettings orgId="org-1" onDirty={onDirty} />);
+    const view = within(container);
+    fireEvent.change(await view.findByTestId('org-ai-budget-monthly'), { target: { value: '12' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(view.getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    waiting[0]!(jsonRes({ error: 'x' }, 500));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+    expect(view.getByTestId('org-ai-budget-monthly')).toHaveValue(12);
+    expect(view.queryByTestId('org-ai-budget-unavailable')).toBeNull();
+  });
+
+  it('a value whose save was refused is sent again with the next save', async () => {
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(init ? jsonRes({ error: 'no' }, 400) : later(DEFAULT_BUDGET)));
+    const view = renderTab();
+    fireEvent.change(await view.findByTestId('org-ai-budget-monthly'), { target: { value: '12' } });
+    const puts = () => fetchWithAuth.mock.calls.filter(([, init]) => init);
+    for (const count of [1, 2]) {
+      fireEvent.click(view.getByTestId('org-ai-budget-save'));
+      await waitFor(() => expect(puts()).toHaveLength(count));
+      await waitFor(() => expect(view.getByTestId('org-ai-budget-save')).not.toHaveAttribute('aria-disabled', 'true'));
+    }
+    expect(JSON.parse((puts()[1]![1] as RequestInit).body as string)).toEqual({ monthlyBudgetCents: 1200 });
+  });
+
+  it('another organization starts with Loading, and a late answer for the former one is dropped', async () => {
+    const answers: Record<string, (r: Response) => void> = {};
+    fetchWithAuth.mockImplementation((url: string) => new Promise<Response>((resolve) => { answers[url.split('/')[3]!] = resolve; }));
+    const { container, rerender } = render(<OrgAiBudgetSettings orgId="org-1" />);
+    const view = within(container);
+    await waitFor(() => expect(answers['org-1']).toBeDefined());
+    rerender(<OrgAiBudgetSettings orgId="org-2" />);
+    await waitFor(() => expect(answers['org-2']).toBeDefined());
+    answers['org-2']!(later({ ...DEFAULT_BUDGET, monthlyBudgetCents: 200 }));
+    expect(await view.findByTestId('org-ai-budget-monthly')).toHaveValue(2);
+    answers['org-1']!(later({ ...DEFAULT_BUDGET, monthlyBudgetCents: 100 }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(view.getByTestId('org-ai-budget-monthly')).toHaveValue(2);
+  });
+});
