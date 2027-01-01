@@ -148,7 +148,7 @@ describe("the list of Pax8 companies", () => {
 
 describe("the list of Pax8 subscriptions", () => {
   it("shows money and quantities in the shared format, and never a zero for a number that is missing", async () => {
-    subscriptions = [subscription("big", { quantity: 1234, unitCost: "1234.5" }), subscription("bare", { quantity: null, unitCost: null }), subscription("plain", { currencyCode: null })];
+    subscriptions = [subscription("big", { quantity: 1234, unitCost: "1234.5" }), subscription("bare", { quantity: null, unitCost: null }), subscription("plain", { currencyCode: null }), subscription("unread", { quantity: "0.00", quantityKnown: false })];
     await open();
     const big = await rowOf("Product big");
     expect(big).toHaveTextContent("1,234");
@@ -156,6 +156,7 @@ describe("the list of Pax8 subscriptions", () => {
     const bare = await rowOf("Product bare");
     expect(within(bare).getAllByText("Not reported").length).toBeGreaterThanOrEqual(2);
     expect(bare.textContent!.replace("Company 001", "")).not.toMatch(/0/);
+    expect(await rowOf("Product unread")).toHaveTextContent("Not reported");
     // Without a currency the amount is not called dollars.
     expect(await rowOf("Product plain")).toHaveTextContent("15.00 Pax8 sent no currency.");
     expect(await rowOf("Product plain")).not.toHaveTextContent("$");

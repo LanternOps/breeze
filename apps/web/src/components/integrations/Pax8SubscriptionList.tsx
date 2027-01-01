@@ -24,6 +24,8 @@ export interface Pax8Subscription {
   status: string | null;
   billingTerm: string | null;
   quantity: number | null;
+  /** False: Pax8 did not report one, and `quantity` holds a 0 in its place. */
+  quantityKnown?: boolean;
   unitPrice: string | null;
   unitCost: string | null;
   currencyCode: string | null;
@@ -110,7 +112,7 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
       id: "quantity",
       label: t("pax8Integration.qty"),
       align: "right",
-      cell: (sub) => (sub.quantity === null ? <MissingValue reason="notReported" /> : <span className="tabular-nums">{formatNumber(sub.quantity)}</span>),
+      cell: (sub) => (sub.quantity === null || sub.quantityKnown === false ? <MissingValue reason="notReported" /> : <span className="tabular-nums">{formatNumber(Number(sub.quantity))}</span>),
     },
     {
       id: "unitCost",
