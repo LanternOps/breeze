@@ -157,12 +157,13 @@ function OrgTicketList({ orgId, orgFetch, mode = 'native', onChanged }: OrgTicke
   rowsNow.current = tickets;
 
   /** Draws these rows. When that takes the row with the keyboard focus away, the next one takes it. */
-  const draw = useCallback((rows: TicketSummary[], count: number | null) => {
+  const draw = useCallback((rows: TicketSummary[], count: number | null, failure: 'failed' | 'forbidden' | null = null) => {
     const before = rowsNow.current;
     const place = before.findIndex((row) => queueRowHasFocus(row.id));
     flushSync(() => {
       setTickets(rows);
       setTotal(count);
+      setError(failure);
     });
     const stays = (row: TicketSummary) => rows.some((other) => other.id === row.id);
     if (place < 0 || stays(before[place]!)) return;
@@ -208,9 +209,7 @@ function OrgTicketList({ orgId, orgFetch, mode = 'native', onChanged }: OrgTicke
     } else if (result === 'failed' || result === 'forbidden') {
       shownFor.current = null;
       setStale(false);
-      setError(result);
-      setTickets([]);
-      setTotal(null);
+      draw([], null, result);
     } else {
       const last = lastPage(result.total ?? 0, PAGE_SIZE);
       if (result.rows.length === 0 && result.total && page > last) {
@@ -219,7 +218,6 @@ function OrgTicketList({ orgId, orgFetch, mode = 'native', onChanged }: OrgTicke
         return;
       }
       shownFor.current = request;
-      setError(null);
       setStale(false);
       draw(result.rows, result.total);
     }
@@ -335,8 +333,8 @@ function OrgTicketList({ orgId, orgFetch, mode = 'native', onChanged }: OrgTicke
 
       <StateRegion label={t('orgRecord.tabs.tickets')}>
       {/* The open tab names the list on screen. This is where the focus goes when the last row is gone. */}
-      <h2 ref={heading} tabIndex={-1} className="sr-only">{t('orgRecord.tabs.tickets')}</h2>
-      {stale && (
+      {native && <h2 ref={heading} tabIndex={-1} className="sr-only">{t('orgRecord.tabs.tickets')}</h2>}
+      {stale && !held && (
         <div className="mb-3">
           <ReadFailed
             variant="warning"

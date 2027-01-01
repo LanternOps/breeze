@@ -535,6 +535,7 @@ describe('OrgTicketsTab', () => {
       await screen.findByText('Subject 1');
       expect(screen.queryByTestId('ticket-row-menu-t-1')).toBeNull();
       expect(screen.queryByTestId('ticket-due-t-1')).toBeNull();
+      expect(screen.queryByRole('heading')).toBeNull();
     });
 
     it('assigns through the organization of the record, changes the row in place and reads the list again without a loading state', async () => {
@@ -673,6 +674,51 @@ describe('OrgTicketsTab', () => {
       await waitFor(() => expect(screen.queryByTestId('org-tickets-stale')).toBeNull());
       expect(reads(orgFetch)).toHaveLength(3);
       await waitFor(() => expect(screen.getByRole('heading', { name: 'Tickets' })).toHaveFocus());
+    });
+
+    it('says nothing about fresh rows while a filter holds the list and no row is shown', async () => {
+      let asked = 0;
+      const orgFetch = server(accept, async (path) => (++asked === 2 ? json({}, 500) : list(path)));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await assign(1);
+      await screen.findByTestId('org-tickets-stale');
+      act(() => {
+        at('&tickets.filters=nonsense');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(await screen.findByTestId('org-tickets-filter-held')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-tickets-stale')).toBeNull();
+    });
+
+    it('says that the tickets could not be read, not that they are old, when the rows on screen are of another list', async () => {
+      const gone = held();
+      const slow = held();
+      let asked = 0;
+      const orgFetch = server(() => gone.promise, (path) => (++asked === 1 ? list(path) : asked === 2 ? slow.promise : Promise.resolve(json({}, 500))));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await remove(1);
+      await userEvent.click(screen.getByTestId('org-tickets-tab-closed'));
+      await gone.answer(json({ data: {} }));
+      expect(await screen.findByTestId('org-tickets-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-tickets-stale')).toBeNull();
+    });
+
+    it('gives the focus to the heading when the list may not be read any more', async () => {
+      let asked = 0;
+      const orgFetch = server(accept, async (path) => (++asked === 2 ? json({}, 403) : list(path)));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await assign(1);
+      expect(await screen.findByTestId('org-tickets-forbidden')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Tickets' })).toHaveFocus();
+    });
+
+    it('does not offer a deletion again that is on its way', async () => {
+      const gone = held();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server(() => gone.promise)} />);
+      await remove(1);
+      await openMenu(1);
+      expect(screen.queryByTestId('org-ticket-delete-t-1')).toBeNull();
+      expect(screen.getByTestId('org-ticket-open-t-1')).toBeInTheDocument();
     });
 
     it('nothing of the organization before stays when another one is shown', async () => {
