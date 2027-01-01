@@ -79,7 +79,10 @@ async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], o
   const details: string[] = [];
   // The answer carries the id of a list also when it changed none, so the id alone names nothing.
   const changedAny = (result?.cancelled ?? 0) > 0 || (result?.titles ?? []).some((title) => title.outcome === 'changed');
-  if (result?.lists || changedAny) details.push(t('software.titleRemoval.onLists', namedDefaultLists(result?.lists)));
+  if (result?.lists || changedAny) {
+    const { count, lists } = namedDefaultLists(result?.lists);
+    details.push(t('software.titleRemoval.onLists', { count, lists }));
+  }
   if ((result?.cancelled ?? 0) > 0) {
     details.push(t('software.titleRemoval.cancelled', { formatted: formatNumber(result!.cancelled!) }));
   }

@@ -10,7 +10,9 @@ import { noteDefaultListWrite } from '../titles/defaultListNotes';
 export function keepRemovingState(summary: SoftwareRemovalTitleSummary): string {
   // An older API sends none of these fields.
   const named = namedDefaultLists(summary.keepRemovingLists);
-  if (summary.keepRemovingInactive) return i18n.t('policies:software.titleRemoval.keepRemovingInactive', named);
+  if (summary.keepRemovingInactive) {
+    return i18n.t('policies:software.titleRemoval.keepRemovingInactive', { count: named.count, lists: named.lists });
+  }
   const count = summary.keepRemovingGaveUp ?? 0;
   const state =
     summary.keepRemovingEnforced === false
