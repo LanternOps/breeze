@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle, CircleSlash, Clock, PlayCircle } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import type { FilterFieldDefinition } from '@breeze/shared';
 import { useLive } from '@/hooks/useLive';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -23,6 +22,7 @@ import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } f
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { RowActions } from '../shared/list/RowActions';
 import { EmptyState, MissingValue } from '../shared/states';
+import { JOB_STATUSES, discoveryJobFilterFields, jobStatusLabels } from './discoveryFilterFields';
 import { formatDiscoveryHash } from './discoveryHash';
 import { anyOne, flatFilterSupports, oldKeyOf, oneOf, withHeldValue } from './discoveryListFilter';
 import { missingProfileName, type ProfileNamesState } from './profileNames';
@@ -93,14 +93,6 @@ const BAR_TONE: Record<DiscoveryJobStatus, string> = {
   failed: 'bg-destructive',
   cancelled: 'bg-muted-foreground',
 };
-const statusLabels = (t: TFunction): Record<DiscoveryJobStatus, string> => ({
-  pending: t('discovery:discoveryJobList.status.pending'),
-  scheduled: t('discovery:discoveryJobList.status.scheduled'),
-  running: t('discovery:discoveryJobList.status.running'),
-  completed: t('discovery:discoveryJobList.status.completed'),
-  failed: t('discovery:discoveryJobList.status.failed'),
-  cancelled: t('discovery:discoveryJobList.status.cancelled'),
-});
 
 function durationOf(startedAt?: string | null, completedAt?: string | null): number | null {
   if (!startedAt || !completedAt) return null;
@@ -177,10 +169,9 @@ interface DiscoveryJobListProps {
   profileNamesState?: ProfileNamesState;
 }
 
-const STATUS_FILTERS: DiscoveryJobStatus[] = ['running', 'scheduled', 'completed', 'failed', 'cancelled', 'pending'];
 
 const HASH_PREFIX = 'jobs';
-const RULES = { profile: anyOne, status: oneOf(STATUS_FILTERS), subnet: anyOne };
+const RULES = { profile: anyOne, status: oneOf(JOB_STATUSES), subnet: anyOne };
 /** A profile opens this list on its own jobs (`#jobs&jobs.profile=<id>`), and older addresses hold the other two. */
 const LEGACY_KEYS = {
   'jobs.profile': oldKeyOf('profile', RULES.profile),
@@ -206,7 +197,7 @@ const ofARun = (cell: (job: DiscoveryJob) => ReactNode) => (job: DiscoveryJob) =
   job.status === 'pending' ? <MissingValue reason="notApplicable" /> : cell(job);
 
 function columnsOf(t: TFunction, timezone: string | undefined): ListColumn<DiscoveryJob>[] {
-  const labels = statusLabels(t);
+  const labels = jobStatusLabels(t);
   const time = (value: string | undefined) => {
     if (!value) return <MissingValue reason="notApplicable" />;
     const readable = !Number.isNaN(new Date(value).getTime());
@@ -381,26 +372,20 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
   const askedStatus = held ? null : valueOfField(filter, 'status');
   const askedSubnet = held ? null : valueOfField(filter, 'subnet');
 
-  const fields = useMemo<FilterFieldDefinition[]>(() => {
-    const own = { category: 'discoveryJob', categoryLabel: t('discovery:discoveryJobList.title'), type: 'enum', operators: ['equals'] } satisfies Partial<FilterFieldDefinition>;
-    const names: Record<string, string> = {
-      ...(askedProfile === null ? {} : { [askedProfile]: missingProfileName(profileNamesState, t) }),
-      ...Object.fromEntries(jobs.flatMap(({ profileId, profileName }) => (profileId ? [[profileId, profileName]] : []))),
-      ...profileNames,
-    };
-    // Only the subnets of profiles that have jobs: any other one finds nothing.
-    const subnets = new Set(jobs.flatMap(({ profileId }) => (profileId && profileSubnets?.[profileId]) || []));
-    return [
-      { ...own, key: 'status', label: t('common:labels.status'), enumValues: STATUS_FILTERS, enumLabels: statusLabels(t) },
-      { ...own, key: 'subnet', label: t('discovery:discoveryJobList.filters.subnet'), enumValues: withHeldValue([...subnets].sort(), askedSubnet) },
-      { ...own, key: 'profile', label: t('discovery:discoveryJobList.columns.profile'), enumValues: Object.keys(names), enumLabels: names },
-    ];
-  }, [t, jobs, profileNames, profileNamesState, profileSubnets, askedProfile, askedSubnet]);
+  // Only the subnets of profiles that have jobs: any other one finds nothing.
+  const subnets = useMemo(
+    () => withHeldValue([...new Set(jobs.flatMap(({ profileId }) => (profileId && profileSubnets?.[profileId]) || []))].sort(), askedSubnet),
+    [jobs, profileSubnets, askedSubnet],
+  );
+  const fields = useMemo(() => discoveryJobFilterFields(t, {
+    profileNames: { ...Object.fromEntries(jobs.flatMap(({ profileId, profileName }) => (profileId ? [[profileId, profileName]] : []))), ...profileNames },
+    profileNamesState, askedProfile, subnets,
+  }), [t, jobs, profileNames, profileNamesState, askedProfile, subnets]);
 
   const quickFilters = useMemo<QuickFilter[]>(() => {
-    const labels = statusLabels(t);
+    const labels = jobStatusLabels(t);
     const others = held ? [] : jobs.filter((job) => matchesJob(job, { filter, search }, profileSubnets, 'status'));
-    return STATUS_FILTERS.flatMap((status) => {
+    return JOB_STATUSES.flatMap((status) => {
       const count = others.filter((job) => job.status === status).length;
       return count === 0 && askedStatus !== status ? [] : [{ id: status, label: labels[status], count, condition: { field: 'status', operator: 'equals', value: status } }];
     });

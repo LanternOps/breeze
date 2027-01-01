@@ -2,7 +2,7 @@ import '@/lib/i18n';
 import { useMemo, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { formatHeldDateTime } from '@/lib/filterDateTime';
 import { CHIP_TONE } from '../shared/chipTones';
 import { EntityLink } from '../shared/EntityLink';
@@ -12,7 +12,8 @@ import type { ListFilterHashState } from '../shared/filter/useListFilterHash';
 import { FilterSelect } from '../shared/FilterSelect';
 import { DeviceCell, ObjectList, type ListColumn, type ObjectAction } from '../shared/list';
 import { MissingValue, type LoadError } from '../shared/states';
-import { ACKNOWLEDGED, CHANGES_PREFIX, CHANGE_STATES, UNACKNOWLEDGED, changesBarState, withAnyState, type AskedChanges } from './networkChangeFilter';
+import { changeStateLabels, changeTypeLabels, networkChangeFilterFields } from './discoveryFilterFields';
+import { ACKNOWLEDGED, CHANGES_PREFIX, UNACKNOWLEDGED, changesBarState, withAnyState, type AskedChanges } from './networkChangeFilter';
 import { NETWORK_EVENT_TYPES, eventTypeConfig, formatDateTime, type NetworkChangeEvent } from './networkTypes';
 import { missingProfileName, type ProfileNamesState } from './profileNames';
 import type { ChangeProfile } from './useNetworkChanges';
@@ -63,11 +64,9 @@ const typeIs = (type: string): FilterCondition => ({ field: 'type', operator: 'e
 
 const nameOf = (change: NetworkChangeEvent): string => change.hostname || change.ipAddress;
 
-const typeLabels = (t: TFunction): Record<string, string> =>
-  Object.fromEntries(NETWORK_EVENT_TYPES.map((type) => [type, t(/* i18n-dynamic */ `discovery:networkEvents.type.${type}`)]));
 
 function columnsOf(t: TFunction, profileName: (id: string) => string, devices: NetworkChangeListProps['devices'], timezone: string | undefined): ListColumn<NetworkChangeEvent>[] {
-  const types = typeLabels(t);
+  const types = changeTypeLabels(t);
   return [
     {
       id: 'event', label: t('discovery:networkChangesPanel.columns.event'), locked: true, card: 'title',
@@ -103,10 +102,10 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
     },
     {
       id: 'status', label: t('common:labels.status'),
-      exportValue: (change) => stateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged'],
+      exportValue: (change) => changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged'],
       cell: (change) => (
         <span className={`${CHIP} ${change.acknowledged ? CHIP_TONE.success : CHIP_TONE.warning}`}>
-          {stateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged']}
+          {changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged']}
         </span>
       ),
     },
@@ -120,11 +119,6 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
   ];
 }
 
-const stateLabels = (t: TFunction): Record<(typeof CHANGE_STATES)[number], string> => ({
-  unacknowledged: t('discovery:networkChangesPanel.status.unacknowledged'),
-  acknowledged: t('discovery:networkChangesPanel.status.acknowledged'),
-  all: t('common:labels.all'),
-});
 
 /** The network changes that are loaded, newest first as the server gives them. */
 export default function NetworkChangeList({
@@ -140,28 +134,13 @@ export default function NetworkChangeList({
   }, [t, profiles, profileNamesState, devices, timezone]);
 
   const baselineSubnet = asked.baseline === null ? null : changes.find(({ baselineId }) => baselineId === asked.baseline)?.baselineSubnet ?? null;
-  const fields = useMemo<FilterFieldDefinition[]>(() => {
-    const own = { category: 'networkChange', categoryLabel: t('discovery:networkChangesPanel.title'), type: 'enum', operators: ['equals'] } satisfies Partial<FilterFieldDefinition>;
-    const names: Record<string, string> = {
-      ...(asked.profile === null ? {} : { [asked.profile]: missingProfileName(profileNamesState, t) }),
-      ...Object.fromEntries(profiles.map(({ id, name }) => [id, name])),
-    };
-    return [
-      { ...own, key: 'state', label: t('common:labels.status'), enumValues: [...CHANGE_STATES], enumLabels: stateLabels(t) },
-      { ...own, key: 'type', label: t('discovery:networkChangesPanel.fields.eventType'), enumValues: [...NETWORK_EVENT_TYPES], enumLabels: typeLabels(t) },
-      { ...own, key: 'profile', label: t('discovery:networkChangesPanel.fields.profile'), enumValues: Object.keys(names), enumLabels: names },
-      { ...own, key: 'since', label: t('discovery:networkChangesPanel.fields.since'), type: 'datetime', operators: ['greaterThanOrEquals'] },
-      {
-        // Opened from a baseline, never chosen here. Its changes name its subnet; the address holds only the id.
-        ...own, key: 'baseline', label: t('discovery:networkChangesPanel.fields.baseline'),
-        enumValues: asked.baseline === null ? [] : [asked.baseline],
-        enumLabels: asked.baseline === null ? {} : { [asked.baseline]: baselineSubnet ?? t('common:states.unknown') },
-      },
-    ];
-  }, [t, profiles, profileNamesState, asked.profile, asked.baseline, baselineSubnet]);
+  const fields = useMemo(() => networkChangeFilterFields(t, {
+    profileNames: Object.fromEntries(profiles.map(({ id, name }) => [id, name])), profileNamesState, askedProfile: asked.profile,
+    baseline: asked.baseline === null ? null : { id: asked.baseline, subnet: baselineSubnet },
+  }), [t, profiles, profileNamesState, asked.profile, asked.baseline, baselineSubnet]);
   const quickFilters = useMemo<QuickFilter[]>(() => {
-    const types = typeLabels(t);
-    const states = stateLabels(t);
+    const types = changeTypeLabels(t);
+    const states = changeStateLabels(t);
     return [
       { id: 'unacknowledged', label: states.unacknowledged, condition: UNACKNOWLEDGED },
       { id: 'acknowledged', label: states.acknowledged, condition: ACKNOWLEDGED },
@@ -201,7 +180,7 @@ export default function NetworkChangeList({
 
   return (
     <ObjectList<NetworkChangeEvent, never>
-      listId={LIST}
+      listId="network-changes"
       hashPrefix={CHANGES_PREFIX}
       label={t('discovery:networkChangesPanel.title')}
       object={t('discovery:networkChangesPanel.object')}

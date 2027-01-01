@@ -581,7 +581,7 @@
     "eventsLoaded": "{{count}} Ereignisse geladen",
     "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Ereignisse.",
     "fields": {
-      "baseline": "Baseline",
+      "baseline": "Netzwerk-Baseline",
       "eventType": "Ereignistyp",
       "profile": "Profil",
       "since": "Seit"

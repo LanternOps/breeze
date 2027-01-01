@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import LoadMoreRows from './LoadMoreRows';
 import NetworkBaselineList from './NetworkBaselineList';
 import { readBaselines, readMoreBaselines, type LoadedBaselines } from './networkChangePages';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import type { NetworkBaseline } from './networkTypes';
@@ -180,7 +181,7 @@ export default function NetworkBaselinesPanel({
     setInfo(null);
     setError(null);
     // On a narrow screen the form stands below the list, out of sight.
-    formRef.current?.scrollIntoView?.({ block: 'nearest' });
+    if (formRef.current) scrollWithinNearest(formRef.current);
   };
 
   const validateForm = (): string | null => {

@@ -581,7 +581,7 @@
     "eventsLoaded": "{{count}} eventi caricati",
     "pagerCountsLoaded": "I numeri di pagina e i totali contano solo gli eventi caricati.",
     "fields": {
-      "baseline": "Baseline",
+      "baseline": "Baseline di rete",
       "eventType": "Tipo di evento",
       "profile": "Profilo",
       "since": "Da"

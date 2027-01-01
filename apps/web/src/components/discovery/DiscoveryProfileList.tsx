@@ -2,7 +2,6 @@ import '@/lib/i18n';
 import { useMemo } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import type { FilterFieldDefinition } from '@breeze/shared';
 import { valueOfField } from '../patches/oneValueFilter';
 import AccessDenied from '../shared/AccessDenied';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -10,8 +9,8 @@ import { FilterBar } from '../shared/filter';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
-import { anyOne, flatFilterSupports, oldKeyOf, oneOf, withHeldValue } from './discoveryListFilter';
-import { missingProfileName } from './profileNames';
+import { PROFILE_STATUSES, discoveryProfileFilterFields, profileStatusLabels } from './discoveryFilterFields';
+import { anyOne, flatFilterSupports, oldKeyOf, oneOf } from './discoveryListFilter';
 
 export type DiscoveryProfileStatus = 'active' | 'paused' | 'draft' | 'error';
 
@@ -42,22 +41,15 @@ type DiscoveryProfileListProps = {
   onViewJobs?: (profileId: string) => void;
 };
 
-const STATUSES = ['active', 'paused', 'draft', 'error'] as const satisfies readonly DiscoveryProfileStatus[];
 const STATUS_TONE: Record<DiscoveryProfileStatus, string> = {
   active: CHIP_TONE.success,
   paused: CHIP_TONE.warning,
   draft: CHIP_TONE.info,
   error: CHIP_TONE.danger,
 };
-const statusLabels = (t: TFunction): Record<DiscoveryProfileStatus, string> => ({
-  active: t('discovery:discoveryProfileList.status.active'),
-  paused: t('discovery:discoveryProfileList.status.paused'),
-  draft: t('discovery:discoveryProfileList.status.draft'),
-  error: t('discovery:discoveryProfileList.status.error'),
-});
 
 const HASH_PREFIX = 'profiles';
-const RULES = { profile: anyOne, status: oneOf(STATUSES) };
+const RULES = { profile: anyOne, status: oneOf(PROFILE_STATUSES) };
 /** A job or a network device opens this list on its own profile (`#profiles&profiles.profile=<id>`). */
 const LEGACY_KEYS = { 'profiles.profile': oldKeyOf('profile', RULES.profile) };
 const DEFAULT_COLUMNS = ['profile', 'subnets', 'methods', 'schedule', 'status'];
@@ -75,7 +67,7 @@ function matchesProfile(profile: DiscoveryProfile, { filter, search }: ListQuery
 const CHIP = 'whitespace-nowrap rounded-full border border-muted px-2 py-0.5 text-xs';
 
 function columnsOf(t: TFunction): ListColumn<DiscoveryProfile>[] {
-  const labels = statusLabels(t);
+  const labels = profileStatusLabels(t);
   return [
     {
       id: 'profile', sortKey: 'profile', label: t('discovery:discoveryProfileList.columns.profile'), locked: true, card: 'title',
@@ -149,20 +141,9 @@ export default function DiscoveryProfileList({
   const askedName = profiles.find(({ id }) => id === askedProfile)?.name;
   const columns = useMemo(() => columnsOf(t), [t]);
 
-  const fields = useMemo<FilterFieldDefinition[]>(() => {
-    const own = { category: 'discoveryProfile', categoryLabel: t('discovery:discoveryProfileList.title'), type: 'enum', operators: ['equals'] } satisfies Partial<FilterFieldDefinition>;
-    return [
-      { ...own, key: 'status', label: t('common:labels.status'), enumValues: [...STATUSES], enumLabels: statusLabels(t) },
-      {
-        ...own, key: 'profile', label: t('discovery:discoveryProfileList.columns.profile'),
-        enumValues: withHeldValue(profiles.map(({ id }) => id), askedProfile),
-        enumLabels: {
-          ...(askedProfile === null ? {} : { [askedProfile]: missingProfileName(loading ? 'loading' : 'known', t) }),
-          ...Object.fromEntries(profiles.map(({ id, name }) => [id, name])),
-        },
-      },
-    ];
-  }, [t, profiles, askedProfile, loading]);
+  const fields = useMemo(() => discoveryProfileFilterFields(t, {
+    profileNames: Object.fromEntries(profiles.map(({ id, name }) => [id, name])), profileNamesState: loading ? 'loading' : 'known', askedProfile,
+  }), [t, profiles, askedProfile, loading]);
 
   // An action is offered when the page hands it down: the page knows who may do what.
   const actions: ObjectAction<DiscoveryProfile, never>[] = [];
