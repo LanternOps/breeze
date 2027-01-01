@@ -9930,6 +9930,7 @@ describe('message-rate budget — tunnel data', () => {
       status: 'disconnected',
       endedAt: expect.any(Date),
       errorMessage: 'The device sent more data than the server accepts for one session. Start the session again.',
+      endReason: 'connection_lost',
     });
     expect(teardownDisconnectedTunnels).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ id: TUNNEL_A, deviceId: 'device-tunnel' }),

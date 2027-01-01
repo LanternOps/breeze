@@ -627,11 +627,13 @@ When a session ends (`disconnected` or `failed`), the platform records `duration
 
 Every remote session that ends records a reason, shown under its status in **Fleet → Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
 
+When the Breeze Viewer switches a desktop session to VNC, the history keeps one entry: its duration, end and reason include the time on VNC, and the details show **Time on VNC** (`vncSeconds`). A switch back to WebRTC starts a new entry. Sessions from before this was recorded show only their WebRTC part.
+
 | Reason | What happened |
 |--------|---------------|
 | Ended by the user | The person at the device ended it from the on-screen indicator. |
 | Ended by a technician | A technician ended it: closed the session window in the Breeze Viewer (with a current viewer, also when the window had stopped responding), cancelled a reconnect, or ended it from the web console, for example with the terminal's **Disconnect** button. |
-| Viewer closed | The viewer's connection closed normally (WebSocket desktop or terminal). |
+| Viewer closed | The viewer's connection closed normally (WebSocket desktop, VNC or terminal). |
 | Connection to the viewer lost | The viewer's connection failed, stopped answering heartbeats, or the API server holding it went away. |
 | Connection closed | The device reported that the peer connection closed without the viewer ending the session first: a dropped network connection, the Breeze Viewer quit or crashed, or the viewer could not reach the API in time when you closed the window. Older viewer versions show every hang-up this way. When the viewer was reconnecting, Breeze first waits a short grace period. |
 | Never connected | The session was still pending or connecting when it timed out. A device whose sessions keep ending this way is worth checking for a connection that cannot be established between viewer and device. |

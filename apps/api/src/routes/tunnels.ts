@@ -531,7 +531,7 @@ tunnelRoutes.post(
       });
       if (!sent) {
         await db.update(tunnelSessions)
-          .set({ status: 'failed', errorMessage: 'Agent disconnected before tunnel could be opened', endedAt: new Date() })
+          .set({ status: 'failed', errorMessage: 'Agent disconnected before tunnel could be opened', endReason: 'start_failed', endedAt: new Date() })
           .where(eq(tunnelSessions.id, session!.id));
         // It may have moved since the check above; then the answer names where (#13656 W3b).
         agentOnAnotherProcess(c, device.agentId!);
@@ -1228,7 +1228,7 @@ tunnelRoutes.delete(
 
     await db
       .update(tunnelSessions)
-      .set({ status: 'disconnected', endedAt: new Date() })
+      .set({ status: 'disconnected', endedAt: new Date(), endReason: 'operator_ended' })
       .where(eq(tunnelSessions.id, id));
     // Only once the row is ended for good: a rolled-back close keeps the
     // tunnel open, and its relay state with it.
@@ -1927,6 +1927,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
     targetHost: '127.0.0.1',
     targetPort: 5900,
     sourceIp: getClientIp(c),
+    remoteSessionId: auth.sessionId,
     ...inheritedSignInSnapshot(bound),
   })).catch((e: unknown) => {
     if (e instanceof RemoteSessionDeniedError) return e;
@@ -1956,7 +1957,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
   if (!sent) {
     await withSystemDbAccessContext(() =>
       db.update(tunnelSessions)
-        .set({ status: 'failed', errorMessage: 'Agent disconnected before tunnel could be opened', endedAt: new Date() })
+        .set({ status: 'failed', errorMessage: 'Agent disconnected before tunnel could be opened', endReason: 'start_failed', endedAt: new Date() })
         .where(eq(tunnelSessions.id, transitionTunnelId))
     );
     agentOnAnotherProcess(c, bound.agentId);

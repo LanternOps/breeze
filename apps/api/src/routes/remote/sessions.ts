@@ -8,6 +8,7 @@ import { and, eq, sql, desc, gte, lte, ilike, inArray, or, type SQL } from 'driz
 import { db, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import {
   remoteSessions,
+  tunnelSessions,
   devices,
   deviceHardware,
   users,
@@ -569,6 +570,9 @@ const sessionHistoryQuerySchema = sessionHistorySchema.extend({
   search: z.string().trim().max(200).optional(),
 });
 
+/** The VNC part of a desktop session; `endedAtMs` is null while it is open. */
+type VncPart = { seconds: number | null; endedAtMs: number | null; endReason: string | null };
+
 // GET /remote/sessions/history - Session history with duration stats.
 // `stats` and `pagination.total` cover every session that matches, not the page.
 sessionRoutes.get(
@@ -673,12 +677,24 @@ sessionRoutes.get(
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
+    // #15024: a desktop session that the viewer switched to VNC goes on in tunnel
+    // sessions of its own. It lasts until the last of them ends, and ends as that one
+    // did. Tunnels that never carried a picture (no started_at) do not count.
+    const vncParts = sql`FROM ${tunnelSessions}
+      WHERE ${tunnelSessions.remoteSessionId} = ${remoteSessions.id}
+        AND ${tunnelSessions.type} = 'vnc' AND ${tunnelSessions.startedAt} IS NOT NULL`;
+    const wholeDuration = sql`COALESCE((
+      SELECT CASE WHEN bool_and(${tunnelSessions.endedAt} IS NOT NULL) THEN GREATEST(0, round(extract(epoch FROM
+        max(${tunnelSessions.endedAt}) - LEAST(${remoteSessions.startedAt}, min(${tunnelSessions.startedAt}))
+      )))::int END ${vncParts}
+    ), ${remoteSessions.durationSeconds})`;
+
     // Get total count and stats
     const countResult = await db
       .select({
         count: sql<number>`count(*)`,
-        totalDuration: sql<number>`COALESCE(SUM(${remoteSessions.durationSeconds}), 0)`,
-        avgDuration: sql<number>`COALESCE(AVG(${remoteSessions.durationSeconds}), 0)`,
+        totalDuration: sql<number>`COALESCE(SUM(${wholeDuration}), 0)`,
+        avgDuration: sql<number>`COALESCE(AVG(${wholeDuration}), 0)`,
         // Null when no session reported its bytes: that is not zero bytes.
         totalBytes: sql<string | null>`SUM(${remoteSessions.bytesTransferred})`
       })
@@ -704,7 +720,15 @@ sessionRoutes.get(
         errorMessage: remoteSessions.errorMessage,
         startedAt: remoteSessions.startedAt,
         endedAt: remoteSessions.endedAt,
-        durationSeconds: remoteSessions.durationSeconds,
+        durationSeconds: sql<number | null>`${wholeDuration}`,
+        vnc: sql<VncPart | null>`(
+          SELECT json_build_object(
+            'seconds', GREATEST(0, round(sum(extract(epoch FROM ${tunnelSessions.endedAt} - ${tunnelSessions.startedAt}))))::int,
+            'endedAtMs', CASE WHEN bool_and(${tunnelSessions.endedAt} IS NOT NULL)
+              THEN round(extract(epoch FROM max(${tunnelSessions.endedAt})) * 1000) END,
+            'endReason', (array_agg(${tunnelSessions.endReason} ORDER BY ${tunnelSessions.startedAt} DESC))[1]
+          ) ${vncParts} HAVING count(*) > 0
+        )`,
         bytesTransferred: remoteSessions.bytesTransferred,
         recordingUrl: remoteSessions.recordingUrl,
         createdAt: remoteSessions.createdAt,
@@ -728,14 +752,17 @@ sessionRoutes.get(
         deviceId: s.deviceId,
         userId: s.userId,
         type: s.type,
-        status: s.status,
+        // On VNC now: the WebRTC part has ended, the session has not.
+        status: s.vnc && s.vnc.endedAtMs === null ? 'active' : s.status,
         terminationPhase: s.terminationPhase ?? 'none',
         // Why it ended (#11839, REMOTE_SESSION_END_REASONS); null on rows that predate it.
-        endReason: s.endReason ?? null,
+        endReason: (s.vnc ? s.vnc.endReason : s.endReason) ?? null,
         errorMessage: s.errorMessage ?? null,
         startedAt: s.startedAt,
-        endedAt: s.endedAt,
+        endedAt: s.vnc ? (s.vnc.endedAtMs === null ? null : new Date(s.vnc.endedAtMs)) : s.endedAt,
         durationSeconds: s.durationSeconds,
+        // Seconds of it on VNC; null when the viewer never switched.
+        vncSeconds: s.vnc ? s.vnc.seconds ?? 0 : null,
         bytesTransferred: s.bytesTransferred ? Number(s.bytesTransferred) : null,
         recordingUrl: s.recordingUrl,
         createdAt: s.createdAt,

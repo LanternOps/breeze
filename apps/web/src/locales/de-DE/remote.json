@@ -894,6 +894,7 @@
       "exportFetch": "Sitzungen für den Export konnten nicht abgerufen werden"
     },
     "fields": {
+      "vncTime": "Zeit über VNC",
       "dataTransferred": "Daten übertragen",
       "deviceId": "Geräte-ID",
       "duration": "Dauer",

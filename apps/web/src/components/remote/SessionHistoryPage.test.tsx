@@ -122,6 +122,20 @@ describe('SessionHistoryPage', () => {
     expect(screen.queryByRole('link', { name: 'View Recording' })).toBeNull();
   });
 
+  // #15024
+  it('shows the time on VNC, and no such line for a session that never was on it', () => {
+    sessionState.session = { ...sessionState.session, durationSeconds: 1200, vncSeconds: 720 };
+    const { unmount } = render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(screen.getByText('Time on VNC')).toBeTruthy();
+    expect(screen.getByTestId('session-detail-vnc').textContent).toBe('12m 0s');
+    unmount();
+    sessionState.session = { ...sessionState.session, vncSeconds: null };
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(screen.queryByTestId('session-detail-vnc')).toBeNull();
+  });
+
   // #5537 — the detail panel flags a teardown the device has not
   // yet acknowledged, and says nothing for a confirmed end.
   it('labels a pending teardown in the detail panel', () => {
