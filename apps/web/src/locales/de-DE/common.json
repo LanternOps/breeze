@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Rückgängig",
-      "dismiss": "Schließen"
+      "dismiss": "Schließen",
+      "keyHint": "Mit F8 gelangen Sie zu dieser Meldung"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Zeitzonen suchen…",
@@ -834,6 +835,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Zum Inhalt springen",
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
     "scope": {

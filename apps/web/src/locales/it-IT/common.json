@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Annulla",
-      "dismiss": "Ignora"
+      "dismiss": "Ignora",
+      "keyHint": "Premi F8 per andare a questo messaggio"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Cerca fusi orari…",
@@ -834,6 +835,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Vai al contenuto",
     "logoAlt": "Logo {{brand}}.",
     "breadcrumb": "Breadcrumb",
     "scope": {

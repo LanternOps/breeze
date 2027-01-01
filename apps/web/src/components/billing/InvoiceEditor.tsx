@@ -29,6 +29,8 @@ import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import PolishButton from '../catalog/PolishButton';
 import { listCatalog, type CatalogItem } from '../../lib/api/catalog';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { startUndoClock, UNDO_MS, type UndoClock } from '@/lib/undoClock';
+import { registerSignOutPressedHook } from '../../stores/logoutHooks';
 import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
 import { EntityLink } from '@/components/shared/EntityLink';
 
@@ -60,15 +62,15 @@ type AddMode = 'catalog' | 'manual';
 
 // Grace window for undo-able line deletion: the line leaves the UI instantly,
 // but the DELETE fires only after this window (or on Issue/unmount/page-hide),
-// so a fat-fingered Remove on a money document is recoverable.
-const UNDO_GRACE_MS = 6000;
+// so a fat-fingered Remove on a money document is recoverable. The clock is the
+// undo toast's too: a flush takes the toast away with it.
 
 /** One deferred line deletion awaiting its grace window. `memberIds` includes
  *  bundle children — the server FK-cascades them, so they hide and restore as
  *  one unit with their parent. Keyed by the parent line id in
  *  `pendingDeleteEntries`; the id is NOT repeated here, so an entry can't be
  *  filed under a key that disagrees with it. */
-type PendingDelete = { memberIds: string[]; timer: ReturnType<typeof setTimeout> };
+type PendingDelete = { memberIds: string[]; clock: UndoClock };
 
 export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showMargin }: Props) {
   const { t } = useTranslation('billing');
@@ -444,7 +446,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     }, stableT('invoiceEditor.errors.removeLine')),
   [runScoped, invoice.id, refresh, stableT]);
 
-  // undo → cancel the timer, unhide (nothing was ever sent).
+  // undo → stop the clock, unhide (nothing was ever sent).
   const undoLineDelete = useCallback((lineId: string) => {
     const entry = pendingDeleteEntries.current.get(lineId);
     if (!entry) {
@@ -454,8 +456,8 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
       showToast({ type: 'warning', message: t('invoiceEditor.undo.tooLate') });
       return;
     }
-    clearTimeout(entry.timer);
     pendingDeleteEntries.current.delete(lineId);
+    entry.clock.cancel();
     setPendingDeletedLineIds((s) => {
       const n = new Set(s);
       for (const id of entry.memberIds) n.delete(id);
@@ -468,8 +470,8 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const flushLineDelete = useCallback(async (lineId: string): Promise<boolean> => {
     const entry = pendingDeleteEntries.current.get(lineId);
     if (!entry) return true; // undone, or another flush already owns it — not a failure
-    clearTimeout(entry.timer);
     pendingDeleteEntries.current.delete(lineId);
+    entry.clock.finish(); // takes the toast away; its own flush finds no entry
     const ok = await deleteLine(lineId);
     // Success or failure, the ids leave the PENDING set (they no longer hold
     // Issue): success promotes them to the flushed set so they stay hidden
@@ -494,8 +496,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     // Bundle children ride with their parent (the server cascade deletes them),
     // so they hide — and restore — as one unit.
     const memberIds = [lineId, ...serverLines.filter((l) => l.parentLineId === lineId).map((l) => l.id)];
-    const timer = setTimeout(() => { void flushLineDelete(lineId); }, UNDO_GRACE_MS);
-    pendingDeleteEntries.current.set(lineId, { memberIds, timer });
+    const clock = startUndoClock(UNDO_MS);
+    clock.onEnd((undone) => { if (!undone) void flushLineDelete(lineId); });
+    pendingDeleteEntries.current.set(lineId, { memberIds, clock });
     setPendingDeletedLineIds((s) => {
       const n = new Set(s);
       for (const id of memberIds) n.add(id);
@@ -504,7 +507,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     showToast({
       type: 'undo',
       message: t('invoiceEditor.undo.lineDeleted'),
-      duration: UNDO_GRACE_MS,
+      clock,
       onUndo: () => undoLineDelete(lineId),
     });
   }, [serverLines, flushLineDelete, undoLineDelete, t]);
@@ -548,7 +551,10 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     const onPageHide = () => flushAllRef.current();
     document.addEventListener('visibilitychange', onVisibilityHidden);
     window.addEventListener('pagehide', onPageHide);
+    // After the sign-out the server refuses it.
+    const unregisterSignOut = registerSignOutPressedHook(onPageHide);
     return () => {
+      unregisterSignOut();
       document.removeEventListener('visibilitychange', onVisibilityHidden);
       window.removeEventListener('pagehide', onPageHide);
       flushAllRef.current();

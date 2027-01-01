@@ -67,7 +67,7 @@ async function confirmDelete() {
   vi.useFakeTimers();
   act(() => { fireEvent.click(screen.getByTestId('script-bulk-delete-confirm')); });
   expect(fetchMock).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
 }
 const deleted = vi.fn();
 window.addEventListener('breeze:scripts-deleted', deleted);
@@ -146,7 +146,7 @@ describe('useScriptListActions', () => {
     const undo = showToastMock.mock.calls.map(([toast]) => toast).find((toast) => toast.type === 'undo');
     expect(undo.message).toBe('Deleting 2 scripts…');
     act(() => undo.onUndo());
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

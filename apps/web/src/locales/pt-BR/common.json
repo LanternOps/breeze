@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Desfazer",
-      "dismiss": "Dispensar"
+      "dismiss": "Dispensar",
+      "keyHint": "Pressione F8 para ir até esta mensagem"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Pesquisar fusos horários…",
@@ -834,6 +835,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Ir para o conteúdo",
     "logoAlt": "Logotipo de {{brand}}",
     "breadcrumb": "Caminho de navegação",
     "scope": {

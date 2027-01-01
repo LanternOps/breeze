@@ -442,3 +442,31 @@ describe('ConfirmDialog on a narrow screen', () => {
     expect(screen.getByRole('heading', { name: 'Delete 2 drafts' }).parentElement).toHaveClass('min-w-0', 'flex-1', 'break-words');
   });
 });
+
+describe('what a screen reader says when the question opens', () => {
+  it.each([
+    ['a text', 'This cannot be undone.', 'This cannot be undone.'],
+    ['more than a text', <><p>5 devices are still there.</p><ul><li>pc-1</li></ul></>, /5 devices are still there\.\s*pc-1/],
+  ])('the message belongs to the dialog when it is %s', async (_name, message, said) => {
+    render(
+      <ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="Delete site" message={message}>
+        <label>Note<input /></label>
+      </ConfirmDialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Delete site' });
+    expect(dialog).toHaveAccessibleDescription(said);
+    // The note is a field of its own, read when the person gets there.
+    expect(dialog).not.toHaveAccessibleDescription(/Note/);
+  });
+
+  it('two questions on one page have each their own message', () => {
+    render(
+      <>
+        <ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="One" message="First" />
+        <ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="Two" message="Second" />
+      </>,
+    );
+    expect(screen.getByRole('dialog', { name: 'One' })).toHaveAccessibleDescription('First');
+    expect(screen.getByRole('dialog', { name: 'Two' })).toHaveAccessibleDescription('Second');
+  });
+});

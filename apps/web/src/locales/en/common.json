@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Undo",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "keyHint": "Press F8 to go to this message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Search time zones…",
@@ -834,6 +835,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Skip to content",
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
     "scope": {

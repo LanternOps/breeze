@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Annuler",
-      "dismiss": "Fermer"
+      "dismiss": "Fermer",
+      "keyHint": "Appuyez sur F8 pour accéder à ce message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Rechercher un fuseau horaire…",
@@ -834,6 +835,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Aller au contenu",
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
     "scope": {

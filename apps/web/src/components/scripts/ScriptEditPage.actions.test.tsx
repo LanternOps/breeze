@@ -85,7 +85,7 @@ describe('Delete on the script page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     confirm();
     expect(undoToast()).toMatchObject({ message: 'Deleting “Cleanup”…' });
-    await wait(4999);
+    await wait(19_999);
     expect(calls('DELETE /scripts/s1')).toHaveLength(0);
     expect(navigateTo).not.toHaveBeenCalled();
     await wait(1);
@@ -105,7 +105,7 @@ describe('Delete on the script page', () => {
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled();
     expect(screen.getByTestId('script-page-run')).toBeDisabled();
     act(() => undoToast().onUndo());
-    await wait(6000);
+    await wait(21_000);
     expect(calls('DELETE /scripts/s1')).toHaveLength(0);
     expect(form().held).toBe(false);
     expect(screen.getByTestId('script-page-delete')).toBeEnabled();
@@ -118,7 +118,7 @@ describe('Delete on the script page', () => {
     await screen.findByTestId('form');
     confirm();
     view.unmount();
-    await wait(6000);
+    await wait(21_000);
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
     expect(navigateTo).not.toHaveBeenCalled();
   });
@@ -136,7 +136,7 @@ describe('Delete on the script page', () => {
       expect(form().held).toBe(true);
       act(() => undoToast().onUndo());
       expect(form().held).toBe(false);
-      await wait(6000);
+      await wait(21_000);
       expect(calls('DELETE /scripts/s1')).toHaveLength(0);
     });
 
@@ -150,7 +150,7 @@ describe('Delete on the script page', () => {
       await wait(0);
       fireEvent.click(screen.getByTestId('script-page-delete'));
       fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
-      await wait(5000);
+      await wait(20_000);
       expect(calls('DELETE /scripts/s1')).toHaveLength(1);
       expect(navigateTo).toHaveBeenCalledWith('/scripts');
     });
@@ -163,7 +163,7 @@ describe('Delete on the script page', () => {
     act(() => runSignOutPressedHooks());
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
     act(() => runSignOutPressedHooks());
-    await wait(6000);
+    await wait(21_000);
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
   });
 
@@ -173,7 +173,7 @@ describe('Delete on the script page', () => {
     await show();
     await act(() => form().onSubmit({ name: 'Cleanup 2' }));
     confirm();
-    await wait(5000);
+    await wait(20_000);
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '"Cleanup 2" deleted' }));
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
   });
@@ -182,7 +182,7 @@ describe('Delete on the script page', () => {
     answers['DELETE /scripts/s1'] = () => json({ error: 'Cannot delete script with active executions' }, 409);
     await show();
     confirm();
-    await wait(5000);
+    await wait(20_000);
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error', message: expect.stringContaining('active executions'),
     }));

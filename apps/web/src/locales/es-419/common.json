@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Deshacer",
-      "dismiss": "Descartar"
+      "dismiss": "Descartar",
+      "keyHint": "Presiona F8 para ir a este mensaje"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Buscar zonas horarias…",
@@ -834,6 +835,7 @@
     }
   },
   "layout": {
+    "skipToContent": "Ir al contenido",
     "logoAlt": "logotipo {{brand}}",
     "breadcrumb": "Ruta de navegación",
     "scope": {

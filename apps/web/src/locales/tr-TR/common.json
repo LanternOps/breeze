@@ -294,7 +294,8 @@
     },
     "toast": {
       "undo": "Geri al",
-      "dismiss": "Kapat"
+      "dismiss": "Kapat",
+      "keyHint": "Bu iletiye gitmek için F8 tuşuna basın"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Saat dilimlerini arayın…",
@@ -834,6 +835,7 @@
     }
   },
   "layout": {
+    "skipToContent": "İçeriğe geç",
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
     "scope": {

@@ -97,14 +97,14 @@ describe('DeviceDetailPage permanent delete toasts success, with no warning bran
     const confirmBtn = await screen.findByTestId('detail-permanent-delete-confirm');
 
     // Only setTimeout is faked, and fake timers must be installed BEFORE the
-    // confirm — the 5s undo-window timer is scheduled synchronously inside the
+    // confirm — the undo-window timer is scheduled synchronously inside the
     // handler, so installing fake timers after it would leave it running on
     // the real clock.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       fireEvent.click(confirmBtn);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(20_000);
       });
     } finally {
       vi.useRealTimers();
@@ -187,7 +187,7 @@ describe('DeviceDetailPage permanent delete of an unconfirmed uninstall (#11153)
     try {
       fireEvent.click(confirmBtn);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(20_000);
       });
     } finally {
       vi.useRealTimers();
