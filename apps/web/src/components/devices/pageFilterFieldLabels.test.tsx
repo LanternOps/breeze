@@ -15,6 +15,7 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
+import { jobFilterFields } from '../automations/AutomationList';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
@@ -23,6 +24,7 @@ import { vaultFilterFields } from '../backup/vaultRows';
 import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
+import { ruleFilterFields } from '../monitoring/ruleListFilter';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
 import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
@@ -91,6 +93,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
+  ruleFilterFields: { factory: ruleFilterFields, ns: 'monitoring' },
+  jobFilterFields: { factory: jobFilterFields, ns: 'scripts' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
   policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },

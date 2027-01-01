@@ -142,6 +142,13 @@ const DEFAULT_COLUMNS = ['name', 'organization', 'trigger', 'lastRun', 'enabled'
 /** The keys of the list in the address are `jobs.…`: the tabs, a run history and the panel stand before them. */
 export const JOBS_HASH_PREFIX = 'jobs';
 
+/** The fields of the Jobs filter, for a `t` of the `scripts` namespace. */
+export const jobFilterFields = (t: TFunction): FilterFieldDefinition[] => [{
+  key: 'status', label: t('automationList.filters.statusLabel'), category: 'job', categoryLabel: t('automationList.title'),
+  type: 'enum', operators: ['equals'], enumValues: [...STATUS_VALUES.status],
+  enumLabels: { enabled: t('common:states.enabled'), disabled: t('common:states.disabled') },
+}];
+
 const NO_JOBS: Automation[] = [];
 
 function matchesJob(automation: Automation, { filter, search }: Pick<ListQueryState, 'filter' | 'search'>): boolean {
@@ -409,11 +416,7 @@ export default function AutomationList({
   offer({ id: 'delete', label: t('common:actions.delete'), confirm: 'destructive' }, onDelete);
 
   const supports = useMemo(() => oneValuePerField(STATUS_VALUES, t('automationList.filters.notHere')), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: 'status', label: t('automationList.filters.statusLabel'), category: 'job', categoryLabel: t('automationList.title'),
-    type: 'enum', operators: ['equals'], enumValues: [...STATUS_VALUES.status],
-    enumLabels: { enabled: t('common:states.enabled'), disabled: t('common:states.disabled') },
-  }], [t]);
+  const fields = useMemo(() => jobFilterFields(t), [t]);
   // A link can name a page of jobs that are still on their way: the list waits for it, instead of going to the last page there is so far.
   const [pageParam] = useHashParam(`${JOBS_HASH_PREFIX}.page`);
   const [sizeParam] = useHashParam(`${JOBS_HASH_PREFIX}.size`);

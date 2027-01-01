@@ -1,4 +1,3 @@
-components/automations/AutomationList.tsx
 components/backup/SnapshotBrowser.tsx
 components/devices/DeviceIpHistoryTab.tsx
 components/devices/DeviceNetworkConnections.tsx
