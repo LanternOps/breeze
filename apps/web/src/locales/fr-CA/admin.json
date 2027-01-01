@@ -925,8 +925,8 @@
       },
       "classifier": {
         "provider": "Classification des IP : fournisseur <strong>{{provider}}</strong>",
-        "offline": "Classification des IP : <strong>données de base hors ligne</strong> (sorties Tor et ASN d’hébergement ; aucun fournisseur configuré)",
-        "noRun": "Aucune classification n’a eu lieu depuis le démarrage du processus ; l’état des données n’est donc pas encore disponible.",
+        "offline": "Classification des IP : <strong>données de base hors ligne</strong> (sorties Tor et ASN d’hébergement; aucun fournisseur configuré)",
+        "noRun": "Aucune classification n’a eu lieu depuis le démarrage du processus; l’état des données n’est donc pas encore disponible.",
         "names": {
           "tor": "Liste des sorties Tor",
           "hosting": "ASN d’hébergement",
@@ -945,10 +945,10 @@
           "download": "téléchargé"
         },
         "dated": "{{origin}}, {{date}}",
-        "refreshFailed": "{{state}} ; échec de la dernière actualisation : {{error}}",
+        "refreshFailed": "{{state}}; échec de la dernière actualisation : {{error}}",
         "degraded": {
           "noStatus": "Le processus de classification n’indique aucun état. Tant qu’il ne signale pas de données récentes, les IP d’inscription restent non classées et bloquent l’approbation automatique.",
-          "noAsn": "La base de données ASN est indisponible ; seules les sorties Tor sont détectées. Les autres IP d’inscription restent non classées et bloquent l’approbation automatique jusqu’à son chargement.",
+          "noAsn": "La base de données ASN est indisponible; seules les sorties Tor sont détectées. Les autres IP d’inscription restent non classées et bloquent l’approbation automatique jusqu’à son chargement.",
           "notCurrent": "Les données hors ligne ne sont pas à jour (une copie fournie ou un téléchargement trop ancien). Les IP d’inscription restent non classées et bloquent l’approbation automatique jusqu’à l’actualisation de toutes les sources."
         }
       },

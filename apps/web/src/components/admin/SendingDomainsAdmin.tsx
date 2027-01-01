@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
+import { showToast } from '../shared/Toast';
 import { EmptyState, loadErrorFromStatus, readBody } from '../shared/states';
 import { readOffsetPage } from './offsetPage';
 import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText } from './secondFactorNeeded';
@@ -198,10 +199,17 @@ export default function SendingDomainsAdmin() {
   /** What the action of the open dialog still needs. Only while it stands on the page; else a toast says it. */
   const [refusal, setRefusal] = useState<string | null>(null);
   const dialogStands = useRef(false);
+  const refusalStands = useRef<string | null>(null);
   useEffect(() => {
     dialogStands.current = confirming !== null && !unauthorized;
+    refusalStands.current = dialogStands.current ? refusal : null;
     return () => { dialogStands.current = false; };
-  }, [confirming, unauthorized]);
+  }, [confirming, unauthorized, refusal]);
+  const endPage = useCallback(() => {
+    // The dialog goes with the page, and nobody may have read it yet.
+    if (refusalStands.current) showToast({ type: 'error', message: refusalStands.current });
+    setUnauthorized(true);
+  }, []);
 
   /** The button that opened the dialog is gone after the action: where the focus goes instead. */
   const focusNext = useRef<{ status: string } | 'title' | null>(null);
@@ -235,10 +243,10 @@ export default function SendingDomainsAdmin() {
       return page;
     } catch (error) {
       // Signed out or not a platform administrator: both are told to sign in as one.
-      if ((error === null || (error as { kind?: unknown }).kind === 'forbidden') && !signal.aborted) setUnauthorized(true);
+      if ((error === null || (error as { kind?: unknown }).kind === 'forbidden') && !signal.aborted) endPage();
       throw error;
     }
-  }, [t]);
+  }, [t, endPage]);
 
   const act = async (row: AdminSendingDomain, action: AdminAction) => {
     const successMessage = {
@@ -279,7 +287,7 @@ export default function SendingDomainsAdmin() {
         asksOn = true;
         setRefusal(error.message);
       } else if (error instanceof ActionError && endsAdminPage(error.status, error.code)) {
-        setUnauthorized(true);
+        endPage();
       } else {
         handleActionError(error, errorFallback);
         // Refused or without an answer: the row may not be as it is shown.
@@ -386,6 +394,7 @@ export default function SendingDomainsAdmin() {
           isLoading={actingOn.has(confirming.row.id)}
           confirmTestId="sending-domains-admin-confirm"
           scrollBody
+          startOnCancel
         >
           {refusal && <DialogError message={refusal} />}
         </ConfirmDialog>

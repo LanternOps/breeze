@@ -165,6 +165,34 @@ describe('the sending domains without the second factor', () => {
     expect(within(await screen.findByRole('dialog')).queryByRole('alert')).toBeNull();
   });
 
+  it.each(['Suspend', 'Force release'])('the window of %s opens on Cancel: Enter sends nothing', async (action) => {
+    server(() => domains());
+    render(<SendingDomainsAdmin />);
+    await press('mail.acme.test', action);
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+  });
+
+  it('what stands in the window is told in a toast when the page ends under it', async () => {
+    let release: (response: Response) => void = () => {};
+    let allowed = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return url.endsWith('/unsuspend') ? new Promise<Response>((resolve) => { release = resolve; }) : factorNeeded();
+      return allowed
+        ? answer({ data: [sendingDomain({ id: 'd1', domain: 'one.test', status: 'suspended' }), sendingDomain({ id: 'd2', domain: 'two.test' })], total: 2 })
+        : answer({ error: 'No' }, 403);
+    });
+    render(<SendingDomainsAdmin />);
+    await press('one.test', 'Unsuspend');
+    await press('two.test', 'Suspend');
+    await confirm();
+    await within(screen.getByRole('dialog')).findByRole('alert');
+    showToast.mockReset();
+    allowed = false;
+    await act(async () => release(answer({ success: true, status: 'pending' })));
+    expect(await screen.findByTestId('sending-domains-admin-requires-platform-admin')).toBeInTheDocument();
+    expect(showToast.mock.calls.filter(([toast]) => toast.type === 'error')).toEqual([[{ message: WORDS, type: 'error' }]]);
+  });
+
   it('Unsuspend, which has no window, says it in a toast', async () => {
     server(() => domains({ status: 'suspended' }));
     render(<SendingDomainsAdmin />);

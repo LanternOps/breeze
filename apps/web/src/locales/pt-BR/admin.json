@@ -934,7 +934,7 @@
         },
         "entries": {
           "tor": "{{entries}} endereços",
-          "hosting": "{{entries}} números de ASN",
+          "hosting": "{{entries}} ASNs",
           "asn": "{{entries}} intervalos"
         },
         "loaded": "{{source}}: {{entries}} ({{state}})",

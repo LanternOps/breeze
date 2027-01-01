@@ -1019,7 +1019,7 @@
         "reason": "Neden",
         "least": "En az {{least}} karakter.",
         "email": "Kendi hesabınızın e-postası",
-        "emailWhy": "Askıya almayı onaylamak için oturum açtığınız e-posta.",
+        "emailWhy": "Oturum açtığınız e-posta adresi; askıya almayı onaylamak için istenir.",
         "continue": "Devam"
       },
       "done": {

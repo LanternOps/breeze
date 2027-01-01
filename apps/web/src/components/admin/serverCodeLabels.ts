@@ -17,7 +17,7 @@ const WORDS = {
 
 /** A code of the server in the language of the person. One that is not known is shown as the server sent it. */
 export const codeLabel = (t: T, kind: keyof typeof WORDS, code: string): string =>
-  t(/* i18n-dynamic */ `admin.${WORDS[kind]}.${code}`, { defaultValue: code });
+  t(/* i18n-dynamic */ `admin:admin.${WORDS[kind]}.${code}`, { defaultValue: code });
 
 /** The state of a sending domain, with its reason when there is one. */
 export const domainStateLabel = (t: T, status: string, reason?: string | null): string =>
