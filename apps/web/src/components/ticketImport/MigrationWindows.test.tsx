@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { fetchMock, toastMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), toastMock: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock, registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => {
+  const state = { user: { id: 'u1', permissions: [] }, preferencesUnread: false };
+  return {
+    fetchWithAuth: fetchMock,
+    registerOrgIdProvider: vi.fn(),
+    useAuthStore: Object.assign((pick: (s: typeof state) => unknown) => pick(state), { getState: () => state, subscribe: () => () => {} }),
+  };
+});
 const refused = vi.hoisted(() => new Set<string>());
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !refused.has(`${r}:${a}`) }) }));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));

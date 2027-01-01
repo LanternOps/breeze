@@ -62,15 +62,19 @@ describe('characterKeyShortcuts preference (#9348, WCAG 2.1.4)', () => {
     expect(result.current).toBeNull();
   });
 
-  it('off: queue single keys do nothing but Escape still works', () => {
+  it('off: letters do nothing in the queue; arrows, Enter and Escape still work', () => {
     setPref(false);
     const h = queueHandlers();
     renderHook(() => useQueueKeyboard(h));
-    for (const k of ['a', 'j', 'k', 'r', 'n', 'e', 'o', 'Enter', 'ArrowDown']) press(k);
+    for (const k of ['a', 'j', 'k', 'r', 'n', 'e', 'o']) press(k);
     expect(h.onMove).not.toHaveBeenCalled();
     expect(h.onAssignMe).not.toHaveBeenCalled();
     expect(h.onOpen).not.toHaveBeenCalled();
     expect(h.onResolve).not.toHaveBeenCalled();
+    press('ArrowDown');
+    expect(h.onMove).toHaveBeenCalledTimes(1);
+    press('Enter');
+    expect(h.onOpen).toHaveBeenCalledTimes(1);
     press('Escape');
     expect(h.onEscape).toHaveBeenCalledTimes(1);
   });

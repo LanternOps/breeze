@@ -509,7 +509,7 @@ it.each([
   ['policies of a site', [() => rowAction('Baseline', 'Remove'), () => rowAction('Servers', 'Remove')]],
   ['Gmail mailboxes', [firstButton(/^disconnect$/i), firstButton(/^disconnect$/i)]],
   ['device groups', [firstButton(/^delete$/i), firstButton(/^delete$/i)]],
-  ['work types', [firstButton(/^archive$/i), firstButton(/^archive$/i)]],
+  ['work types', [firstButton(/^archive: /i), firstButton(/^archive: /i)]],
 ] as const)(
   '%s: a list read before a second change does not bring back what that change took out', async (page, asks) => {
     const c = CASES.find((one) => one.page === page)!;
@@ -586,7 +586,7 @@ it('accounting: a connection that was ended offers no Disconnect when its status
   render(<AccountingConnectionPanel provider="quickbooks" />);
   await pressId('quickbooks-disconnect');
   await pressId('quickbooks-disconnect-confirm');
-  expect(await screen.findByTestId('quickbooks-load-error')).toBeInTheDocument();
+  expect(await screen.findByTestId('quickbooks-refresh-failed')).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByTestId('quickbooks-disconnect')).toBeNull();
   expect(toasts('error')).toHaveLength(0);
