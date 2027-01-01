@@ -99,6 +99,8 @@ export interface BacklogRetry {
   sync(next: { pending: number; connected: boolean }): void;
   /** The app is in front again; timers do not run behind the lock. */
   resume(): void;
+  /** The server did not say what is running: ask again after a pause, also with nothing waiting. */
+  askAgain(): void;
   /** The person's own tap. Ignores the pauses, and `connected`, which can be wrong. */
   sendNow(): Promise<void>;
   dispose(): void;
@@ -110,9 +112,17 @@ export interface BacklogRetry {
  * Going from offline to online used to be the only trigger. A stop that was
  * stored while the phone counted as connected therefore had none, and the
  * timer kept running on the server.
+ *
+ * That change still counts by itself, with an empty queue too: a timer may run
+ * that this phone could not ask about, or a start may still be unconfirmed.
+ *
+ * `send` resolves to false when the server has to be asked again.
  */
-export function createBacklogRetry(send: () => Promise<void>): BacklogRetry {
+export function createBacklogRetry(send: () => Promise<boolean>): BacklogRetry {
   let pending = 0;
+  /** A send is due whatever the queue holds. */
+  let owed = false;
+  let reported = false;
   let connected = false;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -127,7 +137,7 @@ export function createBacklogRetry(send: () => Promise<void>): BacklogRetry {
   };
   const arm = () => {
     disarm();
-    if (disposed || running !== null || !connected || pending === 0) return;
+    if (disposed || running !== null || !connected || (pending === 0 && !owed)) return;
     timer = setTimeout(() => void run(), sendRetryDelayMs(attempt));
   };
   const reset = () => {
@@ -138,10 +148,12 @@ export function createBacklogRetry(send: () => Promise<void>): BacklogRetry {
     if (running !== null) return running;
     disarm();
     startOver = false;
+    owed = false;
     running = send()
-      .catch(() => undefined)
-      .then(() => {
+      .catch(() => false)
+      .then((done) => {
         running = null;
+        if (!done) owed = true;
         attempt = startOver ? 0 : attempt + 1;
         arm();
       });
@@ -150,15 +162,27 @@ export function createBacklogRetry(send: () => Promise<void>): BacklogRetry {
 
   return {
     sync(next) {
-      const fresh = next.pending > pending || (next.connected && !connected);
+      const back = next.connected && !connected;
+      // The first report is the start of the app, which asks the server itself.
+      if (back && reported) owed = true;
+      reported = true;
+      const fresh = next.pending > pending || back;
       const changed = fresh || next.pending !== pending || next.connected !== connected;
       pending = next.pending;
       connected = next.connected;
-      if (fresh || pending === 0) reset();
+      if (fresh || (pending === 0 && !owed)) reset();
       if (changed) arm();
     },
     resume() {
       reset();
+      arm();
+    },
+    askAgain() {
+      // A send on its way asks by itself.
+      if (running !== null) return;
+      owed = true;
+      if (timer !== null) return;
+      attempt = Math.max(attempt, 1);
       arm();
     },
     sendNow: run,
@@ -167,6 +191,11 @@ export function createBacklogRetry(send: () => Promise<void>): BacklogRetry {
       disarm();
     },
   };
+}
+
+/** Whether the server itself refused, which asking again does not change. */
+export function isRefusal(status: number | null): boolean {
+  return status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
 /**

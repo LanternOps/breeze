@@ -57,6 +57,7 @@ import {
 import {
   createBacklogRetry,
   isQueueWedged,
+  isRefusal,
   isRunningTimerLong,
   isStopWaiting,
   isTimerBarVisible,
@@ -76,6 +77,29 @@ function errorStatus(error: unknown): number | null {
   const value = status ?? statusCode;
   return typeof value === 'number' ? value : null;
 }
+
+interface Reconciled {
+  plan: ReconcilePlan;
+  /** The queued writes the server's answer covers. */
+  checked: ReadonlySet<string>;
+  /** What the question was refused with; null when it was answered, or not at all. */
+  status: number | null;
+}
+
+interface ReplayResult {
+  /** Nothing is left waiting. */
+  allSent: boolean;
+  /** The server said what is running, or refused to. */
+  answered: boolean;
+}
+
+const NOTHING_DONE: ReplayResult = { allSent: false, answered: false };
+
+/** Carries no status on purpose: the queue keeps such a write. */
+class StartUnansweredError extends Error {}
+
+const hasUnconfirmedStart = (write: QueuedWrite): boolean =>
+  write.kind === 'create' && write.payload.unconfirmedStart === true;
 
 /**
  * Persistent running-timer affordance, mounted above the tab bar.
@@ -201,21 +225,28 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
    * local start, or a queued `create` flagged `unconfirmedStart` — so the
    * ordinary reconnect still costs exactly one drain.
    */
-  const reconcile = useCallback(async (queue: QueuedWrite[]): Promise<ReconcilePlan> => {
+  const reconcile = useCallback(async (before: QueuedWrite[]): Promise<Reconciled> => {
     const empty: ReconcilePlan = { adopt: null, substitute: null };
-    const localTimer = await readLocalTimer().catch(() => null);
+    let localTimer = await readLocalTimer().catch(() => null);
     if (mounted.current) setStartUnconfirmed(localTimer !== null && !localTimer.startConfirmed);
-    if (!needsReconciliation(localTimer, queue)) return empty;
+    if (!needsReconciliation(localTimer, before)) return { plan: empty, checked: new Set(), status: null };
 
     let server;
     try {
       server = await getRunningTimer();
-    } catch {
-      // Never block a drain on the reconciliation probe: the writes are safe to
-      // send, and the worst case is a duplicate the technician can delete.
-      return empty;
+    } catch (error) {
+      // Nobody has said whether the server has that timer. Posting its entry
+      // now could record the work twice and leave the timer running.
+      return { plan: empty, checked: new Set(), status: errorStatus(error) };
     }
 
+    // Stop may have been tapped during the question. Then the timer must not
+    // come back, and its entry is the one to compare.
+    const queue = await readQueue().catch(() => before);
+    localTimer = await readLocalTimer().catch(() => null);
+    const start = localTimer?.startedAtWall;
+    // Stop stores the entry first and removes the timer after it.
+    if (queue.some((write) => write.kind === 'create' && write.payload.startedAt === start)) localTimer = null;
     const plan = planReconciliation({ localTimer, queue, server });
     if (plan.adopt !== null && localTimer !== null) {
       const adopted = {
@@ -239,7 +270,7 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
         );
       }
     }
-    return plan;
+    return { plan, checked: new Set(queue.map((write) => write.id)), status: null };
   }, [dispatch]);
 
   /**
@@ -256,26 +287,28 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
     [dispatch]
   );
 
-  /** True when nothing is left waiting. */
-  const replay = useCallback(async (): Promise<boolean> => {
+  const replay = useCallback(async (): Promise<ReplayResult> => {
     let gate: Promise<void> | null = null;
     // Again when another account's cold start has replaced the one waited for.
     while (coldStart.current !== null && gate !== coldStart.current) {
       gate = coldStart.current;
       await gate;
     }
-    if (gate === null || !mounted.current) return false;
+    if (gate === null || !mounted.current) return NOTHING_DONE;
     let queue: QueuedWrite[];
     try {
       queue = await readQueue();
     } catch {
       // QueueStorageError: the queue is intact and untouched, so a later try
       // sends it rather than draining a view we could not read.
-      return false;
+      return NOTHING_DONE;
     }
-    const plan = await reconcile(queue);
+    const { plan, checked, status } = await reconcile(queue);
 
-    const base = makeReplaySender({
+    let lastStatus: number | null = null;
+    /** Entries whose work the server may already have, and nobody could say. */
+    const unanswered = new Set<string>();
+    const post = makeReplaySender({
       createTimeEntry,
       updateTimeEntry,
       // W06 (#3900). Both carry their own timestamps, so they satisfy the same
@@ -285,28 +318,44 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
       serverNow: () => serverNowMs().ms,
     });
     const send = makeReconciledSender({
-      base,
+      base: async (write) => {
+        if (unanswered.has(write.id)) throw new StartUnansweredError();
+        await post(write);
+      },
       plan,
       updateTimeEntry,
       lookupWeekEntries: async (write) => {
         const startedAt = write.payload.startedAt;
         if (typeof startedAt !== 'string') return null;
-        const week = await getTimesheet(weekStartFor(new Date(startedAt))).catch(() => null);
+        const week = await getTimesheet(weekStartFor(new Date(startedAt))).catch((error) => {
+          // Its end may have been sent already, with the answer lost.
+          if (hasUnconfirmedStart(write)) {
+            unanswered.add(write.id);
+            lastStatus = errorStatus(error);
+          }
+          return null;
+        });
         return week === null ? null : week.days.flatMap((day) => day.entries);
       },
     });
 
-    let lastStatus: number | null = null;
     try {
       const result = await drain(async (write) => {
+        lastStatus = null;
+        if (hasUnconfirmedStart(write) && !checked.has(write.id)) {
+          lastStatus = status;
+          // Without a status the queue keeps it, and what is behind it, in order.
+          throw new StartUnansweredError();
+        }
         try {
           await send(write);
         } catch (error) {
-          lastStatus = errorStatus(error);
+          if (!(error instanceof StartUnansweredError)) lastStatus = errorStatus(error);
           throw error;
         }
       });
-      if (!mounted.current) return result.remaining === 0;
+      const allSent = result.remaining === 0;
+      if (!mounted.current) return { allSent, answered: true };
       dispatch(pendingWritesChanged(result.remaining));
       dispatch(needsAttentionChanged(result.needsAttentionTotal));
       // A retained failure that has burned several attempts is not "offline":
@@ -331,7 +380,7 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
         const before = runningRef.current;
         const timer = await getRunningTimer();
         // Somebody started or stopped a timer meanwhile; this answer is older.
-        if (runningRef.current !== before) return result.remaining === 0;
+        if (runningRef.current !== before) return { allSent, answered: true };
         if (timer !== null) await adoptServerTimer(timer);
         else if (mounted.current && timer === null) {
           const stillLocal = await readLocalTimer().catch(() => null);
@@ -339,14 +388,15 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
           // it is not supposed to be there yet.
           if (stillLocal === null) dispatch(runningTimerAdopted(null));
         }
-      } catch {
+      } catch (error) {
         // Leave the local view alone rather than clearing a real timer.
+        return { allSent, answered: isRefusal(errorStatus(error)) };
       }
-      return result.remaining === 0;
+      return { allSent, answered: true };
     } catch {
       await refreshQueueDepth();
       await refreshNeedsAttention();
-      return false;
+      return NOTHING_DONE;
     }
   }, [adoptServerTimer, dispatch, reconcile, refreshQueueDepth, refreshNeedsAttention, showToast]);
 
@@ -363,7 +413,9 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
     const retry = createBacklogRetry(async () => {
       if (mounted.current) setSending(true);
       try {
-        allSent.current = await replayRef.current();
+        const result = await replayRef.current();
+        allSent.current = result.allSent;
+        return result.allSent && result.answered;
       } finally {
         if (mounted.current) setSending(false);
       }
@@ -450,7 +502,9 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
           // reason instead of a blank screen.
           dispatch(timeAccessDenied(denied));
         }
-        // Any other failure is transient; the bar simply stays hidden.
+        // Any other failure is transient: the bar stays hidden until the server
+        // has been asked again.
+        if (!cancelled && !isRefusal(errorStatus(error))) backlog.current?.askAgain();
       }
     })().catch((error) => reportInternalError(error, 'timer-bar-cold-start'));
     return () => {
