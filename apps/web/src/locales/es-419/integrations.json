@@ -1497,6 +1497,7 @@
     "entitySynced": "Sincronizado con {{provider}}.",
     "confirmMatch": "Confirmar coincidencia",
     "chooseRecordFirst": "Primero elige un registro de {{provider}}.",
+    "decideFirst": "Primero confirma una coincidencia o elige «Crear nuevo».",
     "noProposals": "Aún no hay registros para asignar. Carga las asignaciones para comenzar.",
     "customersObject": "clientes",
     "itemsObject": "artículos",

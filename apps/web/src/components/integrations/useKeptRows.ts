@@ -10,16 +10,18 @@ export function useKeptRows(): {
   keep(id: string): void;
   keeps(id: string, state: ListQueryState): boolean;
 } {
-  const [kept, setKept] = useState<{ view: string; ids: ReadonlySet<string> }>({ view: "", ids: new Set() });
-  // What the list was last asked for.
-  const view = useRef("");
+  // Another filter or search forgets them, also for the way back to this one.
+  const kept = useRef<{ view: string; ids: Set<string> }>({ view: "", ids: new Set() });
+  const [count, setCount] = useState(0);
   const keep = useCallback((id: string) => {
-    const on = view.current;
-    setKept((prev) => ({ view: on, ids: new Set(prev.view === on ? [...prev.ids, id] : [id]) }));
+    kept.current.ids.add(id);
+    setCount((before) => before + 1);
   }, []);
   const keeps = useCallback((id: string, { filter, search }: ListQueryState) => {
-    view.current = JSON.stringify([filter, search]);
-    return kept.view === view.current && kept.ids.has(id);
-  }, [kept]);
+    const view = JSON.stringify([filter, search]);
+    if (kept.current.view !== view) kept.current = { view, ids: new Set() };
+    return kept.current.ids.has(id);
+    // A new function for each kept row: the list matches its rows again.
+  }, [count]);
   return { keep, keeps };
 }

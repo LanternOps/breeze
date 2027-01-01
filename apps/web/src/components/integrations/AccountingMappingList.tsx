@@ -54,6 +54,18 @@ const decisionLabels = (t: TFunction): Record<MappingLinkStatus, string> => ({
   unlinked: t("accountingMapping.notLinked"),
 });
 
+export function accountingMappingFilterFields(t: TFunction, provider: string): FilterFieldDefinition[] {
+  const field = (key: keyof typeof FILTER_VALUES, label: string, enumLabels: Record<string, string>): FilterFieldDefinition => ({
+    key, label, category: "accountingMapping", categoryLabel: t("accountingMapping.mappingTitle"),
+    type: "enum", operators: ["equals"], enumValues: [...FILTER_VALUES[key]], enumLabels,
+  });
+  return [
+    field("decision", t("accountingMapping.decision"), decisionLabels(t)),
+    field("sync", t("common:labels.status"), syncLabels(t, provider)),
+    field("match", t("accountingMapping.suggestedMatch"), matchLabels(t)),
+  ];
+}
+
 export interface AccountingMappingListProps {
   provider: AccountingProviderId;
   entityType: MappingEntityType;
@@ -110,7 +122,7 @@ export function AccountingMappingList({
         const hint = p.syncStatus === "pending" && (p.linkStatus === "confirmed" || p.linkStatus === "create_new")
           ? t("accountingMapping.notSyncedHint", { provider: providerName })
           : undefined;
-        const tone = p.syncStatus === "error" ? "text-destructive" : p.syncStatus === "pending" ? "text-warning-ink" : "text-muted-foreground";
+        const tone = p.syncStatus === "error" ? "text-destructive-ink" : p.syncStatus === "pending" ? "text-warning-ink" : "text-muted-foreground";
         return (
           <div className="min-w-0">
             <div className="break-words font-medium">
@@ -160,7 +172,7 @@ export function AccountingMappingList({
               />
             ) : proposed ? <span className="break-words">{proposed.displayName}</span> : <MissingValue reason="none" />}
             {errors[id] && (
-              <p data-testid={`${provider}-mapping-error-${id}`} className="max-w-xs break-words text-xs text-destructive">
+              <p data-testid={`${provider}-mapping-error-${id}`} className="max-w-xs break-words text-xs text-destructive-ink">
                 {errors[id]}
               </p>
             )}
@@ -203,21 +215,15 @@ export function AccountingMappingList({
     action({ id: "create", label: t("accountingMapping.createNew") }, onCreate, () => createBlocked),
     action({ id: "unlink", label: t("accountingMapping.unlink") }, onUnlink, (p) => (p.linkStatus === "unlinked" ? t("accountingMapping.notLinked") : null)),
     // Only a create needs the income account: a row that is linked sends an update.
-    action({ id: "sync", label: t("accountingMapping.syncNow") }, onSync, (p) => (p.linkStatus === "create_new" ? createBlocked : null)),
+    action({ id: "sync", label: t("accountingMapping.syncNow") }, onSync, (p) => {
+      // The server sends only what was decided.
+      if (p.linkStatus !== "confirmed" && p.linkStatus !== "create_new") return t("accountingMapping.decideFirst");
+      return p.linkStatus === "create_new" ? createBlocked : null;
+    }),
   ] : [];
 
   const supports = useMemo(() => oneValuePerField(FILTER_VALUES, t("accountingMapping.filterNotHere")), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => {
-    const field = (key: keyof typeof FILTER_VALUES, fieldLabel: string, enumLabels: Record<string, string>): FilterFieldDefinition => ({
-      key, label: fieldLabel, category: "accountingMapping", categoryLabel: t("accountingMapping.mappingTitle"),
-      type: "enum", operators: ["equals"], enumValues: [...FILTER_VALUES[key]], enumLabels,
-    });
-    return [
-      field("decision", t("accountingMapping.decision"), decisionLabels(t)),
-      field("sync", t("common:labels.status"), syncLabels(t, providerName)),
-      field("match", t("accountingMapping.suggestedMatch"), matchLabels(t)),
-    ];
-  }, [t, providerName]);
+  const fields = useMemo(() => accountingMappingFilterFields(t, providerName), [t, providerName]);
   const quickFilters = useMemo<QuickFilter[]>(() => [{
     id: "needs-decision",
     label: t("accountingMapping.needsDecision"),

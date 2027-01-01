@@ -77,6 +77,11 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [cancelCandidate, setCancelCandidate] = useState<{ subscription: Pax8Subscription; commitment: Pax8Commitment } | null>(null);
 
+  // An action that ends after a change of organization says and opens nothing on the next one.
+  const openOrg = useRef(orgId);
+  openOrg.current = orgId;
+  const isOpen = () => openOrg.current === orgId;
+
   const load = useCallback(async () => {
     const read = ++tabRead.current;
     const isCurrent = () => tabRead.current === read;
@@ -170,6 +175,7 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     setCancelCandidate(null);
     setActionError(null);
     setMappingChoice('');
+    setBusy(null);
   }, [orgId]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void loadBundle(); }, [loadBundle]);
@@ -191,6 +197,7 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     setBusy('mapping');
     try {
       await runAction({ request: () => mapPax8Company({ integrationId, pax8CompanyId: mappingChoice, orgId }), successMessage: t('pax8.toasts.companyMapped'), errorFallback: t('pax8.errors.mapCompany'), onUnauthorized });
+      if (!isOpen()) return;
       setMappingChoice('');
       await load();
     } catch (error) { handleActionError(error, t('pax8.errors.mapCompany')); }
@@ -208,6 +215,7 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
   const singleCommitment = async (subscription: Pax8Subscription): Promise<Pax8Commitment | null> => {
     if (!subscription.productId) return null;
     const dependencies = await getProductDependencies(subscription.productId).then((response) => readData<Pax8ProductDependencies>(response, t('pax8.errors.loadProduct')));
+    if (!isOpen()) return null;
     if (subscription.activeCommitmentAmbiguous) {
       setActionError(t('pax8.subscriptions.commitmentUnavailable'));
       return null;
@@ -229,17 +237,18 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     setBusy(subscription.id); setActionError(null);
     try {
       const commitment = await singleCommitment(subscription);
-      if (!commitment) return;
+      if (!commitment || !isOpen()) return;
       const current = Number(subscription.breezeQuantity);
       const requested = Number(target);
       const allowed = requested > current ? commitment.allowForQuantityIncrease : commitment.allowForQuantityDecrease;
       if (!allowed) { setActionError(requested > current ? t('pax8.subscriptions.increaseBlocked') : t('pax8.subscriptions.decreaseBlocked')); return; }
       const order = await ensureDraft(); if (!order) return;
       await runAction<Pax8OrderLine>({ request: () => addPax8OrderLine(order.id, { action: 'change_quantity', targetSubscriptionId: subscription.pax8SubscriptionId, quantity: target }), parseSuccess: (value) => (value as { data: Pax8OrderLine }).data, successMessage: t('pax8.toasts.changeStaged'), errorFallback: t('pax8.errors.stageChange'), onUnauthorized });
+      if (!isOpen()) return;
       // Staged: the field shows the quantity of Breeze again.
       setDrafts(({ [subscription.id]: _staged, ...rest }) => rest);
       await load(); selectOrder(order.id);
-    } catch (error) { if (!(error instanceof ActionError)) setActionError(error instanceof Error ? error.message : t('pax8.errors.stageChange')); handleActionError(error, t('pax8.errors.stageChange')); }
+    } catch (error) { if (!(error instanceof ActionError) && isOpen()) setActionError(error instanceof Error ? error.message : t('pax8.errors.stageChange')); handleActionError(error, t('pax8.errors.stageChange')); }
     finally { setBusy(null); }
   };
 
@@ -247,10 +256,10 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     setBusy(subscription.id); setActionError(null);
     try {
       const commitment = await singleCommitment(subscription);
-      if (!commitment) return;
+      if (!commitment || !isOpen()) return;
       if (!commitment.allowForEarlyCancellation) { setActionError(t('pax8.subscriptions.cancelBlocked')); return; }
       setCancelCandidate({ subscription, commitment });
-    } catch (error) { setActionError(error instanceof Error ? error.message : t('pax8.errors.stageCancel')); }
+    } catch (error) { if (isOpen()) setActionError(error instanceof Error ? error.message : t('pax8.errors.stageCancel')); }
     finally { setBusy(null); }
   };
 
@@ -260,6 +269,7 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     try {
       const order = await ensureDraft(); if (!order) return;
       await runAction<Pax8OrderLine>({ request: () => addPax8OrderLine(order.id, { action: 'cancel', targetSubscriptionId: cancelCandidate.subscription.pax8SubscriptionId }), parseSuccess: (value) => (value as { data: Pax8OrderLine }).data, successMessage: t('pax8.toasts.cancelStaged'), errorFallback: t('pax8.errors.stageCancel'), onUnauthorized });
+      if (!isOpen()) return;
       setCancelCandidate(null); await load(); selectOrder(order.id);
     } catch (error) { handleActionError(error, t('pax8.errors.stageCancel')); }
     finally { setBusy(null); }

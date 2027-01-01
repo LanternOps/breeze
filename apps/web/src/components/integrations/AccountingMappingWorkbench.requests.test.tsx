@@ -38,7 +38,7 @@ const proposals = (tab: Tab) => [1, 2, 3].map((n) => ({
   proposedRemoteId: `remote-${n}`,
   proposedRemoteName: `Remote ${n}`,
   confidence: "exact_name",
-  linkStatus: n === 3 ? "unlinked" : "suggested",
+  linkStatus: n === 3 ? "unlinked" : n === 2 ? "confirmed" : "suggested",
   syncStatus: "pending",
   lastError: null,
 }));
@@ -131,10 +131,11 @@ describe("which action of an accounting mapping is offered, and to whom", () => 
     });
   };
 
-  it("a row that is not linked has nothing to unlink", async () => {
+  it("a row that is not linked has nothing to unlink, and one that is not decided nothing to sync", async () => {
     await open("customers");
-    expect(await offered("Record 1")).toEqual(ACTIONS);
-    expect(await offered("Record 3")).toEqual(["Confirm match", "Create new", "Sync now"]);
+    expect(await offered("Record 1")).toEqual(["Confirm match", "Create new", "Unlink"]);
+    expect(await offered("Record 2")).toEqual(ACTIONS);
+    expect(await offered("Record 3")).toEqual(["Confirm match", "Create new"]);
   });
 
   it.each([
@@ -146,16 +147,17 @@ describe("which action of an accounting mapping is offered, and to whom", () => 
     session.denied = [right];
     await open(tab);
     expect(await offered("Record 1")).toEqual([]);
+    expect(await offered("Record 2")).toEqual([]);
   });
 
   it("the right for the other kind of record takes nothing away, and system scope needs none", async () => {
     session.denied = ["catalog:write"];
     await open("customers");
-    expect(await offered("Record 1")).toEqual(ACTIONS);
+    expect(await offered("Record 2")).toEqual(ACTIONS);
     session.denied = ["accounting:manage", "organizations:write"];
     session.scope = "system";
     cleanup();
     await open("customers");
-    expect(await offered("Record 1")).toEqual(ACTIONS);
+    expect(await offered("Record 2")).toEqual(ACTIONS);
   });
 });

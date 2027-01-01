@@ -153,11 +153,11 @@ describe('Pax8 organization mapping state', () => {
       const user = userEvent.setup();
       render(<Pax8OrgTab orgId="org-1" />);
       await user.click(await screen.findByTestId('pax8-subscriptions-pager-last'));
-      await user.type(screen.getByTestId('pax8-subscriptions-filter-search'), 'found');
+      await user.type(screen.getByTestId('pax8-subscriptions-search'), 'found');
       expect(await screen.findByTestId('pax8-breeze-quantity-found')).toBeInTheDocument();
       expect(listPax8Subscriptions).toHaveBeenLastCalledWith('org-1', { page: 1, limit: 50, search: 'found' }, expect.anything());
-      await user.clear(screen.getByTestId('pax8-subscriptions-filter-search'));
-      await user.type(screen.getByTestId('pax8-subscriptions-filter-search'), 'nothing');
+      await user.clear(screen.getByTestId('pax8-subscriptions-search'));
+      await user.type(screen.getByTestId('pax8-subscriptions-search'), 'nothing');
       expect(await screen.findByTestId('pax8-subscriptions-state-no-match')).toBeInTheDocument();
       expect(screen.queryByTestId('pax8-subscriptions-empty')).not.toBeInTheDocument();
     });
@@ -177,12 +177,18 @@ describe('Pax8 organization mapping state', () => {
     it('does not show a late page of the organization before, nor what was typed for it', async () => {
       const user = userEvent.setup();
       let late: (value: Response) => void = () => {};
+      // The same subscription on both, so that what was typed would show.
       vi.mocked(listPax8Subscriptions).mockImplementation((org, query) => (query.page === 2
-        ? new Promise<Response>((resolve) => { late = resolve; }) : pageOf(org, query)));
+        ? new Promise<Response>((resolve) => { late = resolve; }) : paged([row('shared'), row(`${org}-0`)], 120)));
       const { rerender } = render(<Pax8OrgTab orgId="org-1" />);
-      await user.click(await screen.findByTestId('pax8-subscriptions-pager-next'));
+      await screen.findByTestId('pax8-breeze-quantity-org-1-0');
+      const typed = () => screen.getByRole('spinbutton', { name: 'Target quantity for Product shared' });
+      await user.clear(typed());
+      await user.type(typed(), '9');
+      await user.click(screen.getByTestId('pax8-subscriptions-pager-next'));
       rerender(<Pax8OrgTab orgId="org-2" />);
       await screen.findByTestId('pax8-breeze-quantity-org-2-0');
+      expect(typed()).toHaveValue(1);
       await act(async () => { late(await paged([row('late')], 120)); });
       expect(screen.queryByTestId('pax8-breeze-quantity-late')).not.toBeInTheDocument();
       expect(screen.getByTestId('pax8-breeze-quantity-org-2-0')).toBeInTheDocument();
@@ -203,7 +209,20 @@ describe('Pax8 organization mapping state', () => {
       expect(addPax8OrderLine).not.toHaveBeenCalled();
     });
 
-    it('comes back from an order on the page and search it was opened from', async () => {
+    it('asks no question of the organization before', async () => {
+      const user = userEvent.setup();
+      let late: (value: Response) => void = () => {};
+      vi.mocked(getProductDependencies).mockImplementation(() => new Promise<Response>((resolve) => { late = resolve; }));
+      const { rerender } = render(<Pax8OrgTab orgId="org-1" />);
+      await user.click(await screen.findByTestId('pax8-subscriptions-menu-org-1-0'));
+      await user.click(screen.getByTestId('pax8-subscriptions-action-cancel-org-1-0'));
+      rerender(<Pax8OrgTab orgId="org-2" />);
+      await screen.findByTestId('pax8-breeze-quantity-org-2-0');
+      await act(async () => { late(await response({ data: { commitments: [{ id: 'c', term: 'Monthly', allowForQuantityIncrease: true, allowForQuantityDecrease: true, allowForEarlyCancellation: true, cancellationFeeApplied: false }] } })); });
+      expect(screen.queryByText(/Stage cancellation for/)).not.toBeInTheDocument();
+    });
+
+    it('comes back from an order on the page it was opened from', async () => {
       const user = userEvent.setup();
       render(<Pax8OrgTab orgId="org-1" />);
       await user.click(await screen.findByTestId('pax8-subscriptions-pager-last'));

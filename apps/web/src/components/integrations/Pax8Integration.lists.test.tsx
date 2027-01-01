@@ -1,7 +1,7 @@
 // The two lists of the Pax8 page: the companies are read whole, the
 // subscriptions come by page from the server. Neither saves anything by itself.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useAuthStore } from "../../stores/auth";
 import { psaRow as rowOf } from "../psa/psaListTestKit";
 import Pax8Integration from "./Pax8Integration";
@@ -112,6 +112,41 @@ describe("the list of Pax8 companies", () => {
     expect(within(screen.getByTestId("pax8-companies")).queryByTestId("pax8-company-map-c60")).toBeNull();
   });
 
+  it("does not say that there are no companies while they are still read", async () => {
+    let late: (value: Response) => void = () => {};
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    let connected = false;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/pax8/integration" && init?.method) { connected = true; return json({ id: "int-1", name: "Pax8" }); }
+      if (url === "/pax8/integration" && !connected) return json({ data: null });
+      if (url === "/pax8/companies") return new Promise<Response>((resolve) => { late = resolve; });
+      return answer(url, init);
+    });
+    window.location.hash = "#pax8";
+    render(<Pax8Integration />);
+    fireEvent.change(await screen.findByTestId("pax8-client-id"), { target: { value: "id" } });
+    fireEvent.change(screen.getByTestId("pax8-client-secret"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByTestId("pax8-save"));
+    expect(await screen.findByTestId("pax8-companies-state-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("pax8-companies-empty")).toBeNull();
+    await act(async () => { late(await json({ data: [] })); });
+    expect(await screen.findByTestId("pax8-companies-empty")).toBeInTheDocument();
+  });
+
+  it("holds each company while its own mapping is saved", async () => {
+    await open();
+    const saves: Array<(value: Response) => void> = [];
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      (url === "/pax8/companies/map" ? new Promise<Response>((resolve) => { saves.push(resolve); }) : answer(url, init)));
+    const field = (id: string) => within(table()).getByTestId(`pax8-company-map-${id}`);
+    fireEvent.change(field("c1"), { target: { value: "org-1" } });
+    fireEvent.change(field("c2"), { target: { value: "org-2" } });
+    await act(async () => { saves[0]!(await json({ data: {} })); });
+    await waitFor(() => expect(field("c1")).toBeEnabled());
+    expect(field("c2")).toBeDisabled();
+  });
+
   it("names the organization a company is mapped to also when it is not among the ones read", async () => {
     companies = [company(1, { mappedOrgId: "org-9", mappedOrgName: "Elsewhere" })];
     await open();
@@ -141,7 +176,7 @@ describe("the list of Pax8 companies", () => {
     await open("#pax8&companies.q=company&companies.sort=company.desc&companies.page=2&subscriptions.q=cloud");
     expect(screen.getByTestId("pax8-companies-filter-search")).toHaveValue("company");
     expect(names()[0]).toBe("Company 070");
-    expect(screen.getByTestId("pax8-subscriptions-filter-search")).toHaveValue("cloud");
+    expect(screen.getByTestId("pax8-subscriptions-search")).toHaveValue("cloud");
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith("/pax8/subscriptions?page=1&limit=50&search=cloud", expect.anything()));
   });
 });

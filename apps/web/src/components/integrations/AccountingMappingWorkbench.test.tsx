@@ -525,7 +525,7 @@ describe("AccountingMappingWorkbench", () => {
 
   it("surfaces sync errors on the affected row", async () => {
     fetchWithAuthMock
-      .mockResolvedValueOnce(jsonResponse({ data: [suggestedOrgProposal] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [{ ...suggestedOrgProposal, linkStatus: "confirmed" }] }))
       .mockResolvedValueOnce(
         jsonResponse({ error: "QuickBooks mapping is stale" }, 409),
       );
@@ -1113,7 +1113,7 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
 
   it("shows 'Sync failed' only when the mapping itself carries syncStatus=error", async () => {
     fetchWithAuthMock
-      .mockResolvedValueOnce(jsonResponse({ data: [suggestedOrgProposal] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [{ ...suggestedOrgProposal, linkStatus: "confirmed" }] }))
       .mockResolvedValueOnce(
         jsonResponse({
           data: {
@@ -1225,7 +1225,7 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     // returns the linked remote id, the row must show the link without the
     // operator reloading the whole list.
     fetchWithAuthMock
-      .mockResolvedValueOnce(jsonResponse({ data: [ambiguousOrgProposal] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [{ ...ambiguousOrgProposal, linkStatus: "create_new" }] }))
       .mockResolvedValueOnce(
         jsonResponse({ data: { ...confirmedSynced, remoteEntityId: "qb-99", confidence: "existing_link", proposedRemoteName: "Created customer in QuickBooks" } }),
       );

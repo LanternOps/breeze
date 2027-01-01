@@ -3,7 +3,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "../../stores/auth";
-import { psaRow as rowOf, psaRowAction as actionOf } from "../psa/psaListTestKit";
+import { isOff, psaRow as rowOf, psaRowAction as actionOf } from "../psa/psaListTestKit";
 import { giveTabsRoom } from "../../testUtils/tabWidths";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
 
@@ -148,6 +148,66 @@ describe("the list of accounting mappings", () => {
     expect(names()).toEqual(before);
     search("customer 060");
     expect(screen.queryByTestId("quickbooks-mapping-table-row-org-60")).toBeNull();
+  });
+
+  it("does not bring a decided row back into the filter when the filter is set again", async () => {
+    await open();
+    const needsDecision = () => fireEvent.click(screen.getByRole("button", { name: "Still needs a decision" }));
+    needsDecision();
+    fireEvent.click(actionOf(await rowOf("Customer 003"), "Unlink")!);
+    await waitFor(() => expect(inTable("quickbooks-mapping-linkstatus-org-3")).toHaveTextContent("Not linked"));
+    needsDecision();
+    expect(names()).toContain("Customer 003");
+    needsDecision();
+    expect(names()).not.toContain("Customer 003");
+  });
+
+  it("offers Sync now only for a row that was decided, and says why", async () => {
+    rows = [proposal(1), proposal(2, { linkStatus: "unlinked" }), proposal(3, { linkStatus: "confirmed", proposedRemoteId: "r" })];
+    await open();
+    expect(isOff(actionOf(await rowOf("Customer 003"), "Sync now"))).toBe(false);
+    for (const name of ["Customer 001", "Customer 002"]) {
+      const control = actionOf(await rowOf(name), "Sync now")!;
+      expect(isOff(control)).toBe(true);
+      expect(screen.getAllByText("Confirm a match or choose Create new first.").length).toBeGreaterThan(0);
+    }
+  });
+
+  it("a refresh that was read before a decision does not undo it on screen", async () => {
+    rows = [proposal(1), proposal(2)];
+    await open();
+    const before = [...rows];
+    let late: (value: Response) => void = () => {};
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      (!init?.method && url.includes("/mappings") ? new Promise<Response>((resolve) => { late = resolve; }) : answer(url, init)));
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    fireEvent.click(actionOf(await rowOf("Customer 001"), "Unlink")!);
+    await waitFor(() => expect(inTable("quickbooks-mapping-linkstatus-org-1")).toHaveTextContent("Not linked"));
+    await act(async () => { late(await json({ data: before.map((p) => ({ ...p, breezeDisplayName: `${p.breezeDisplayName} again` })) })); });
+    // The refresh arrived: the other row has what it read.
+    expect(screen.getByTestId("quickbooks-mapping-table-row-org-2")).toHaveTextContent("Customer 002 again");
+    expect(inTable("quickbooks-mapping-linkstatus-org-1")).toHaveTextContent("Not linked");
+  });
+
+  it("a search Breeze started for a row does not replace the record chosen meanwhile", async () => {
+    rows = [proposal(1, { proposedRemoteId: "r-1", proposedRemoteName: "Picked" })];
+    await open();
+    let late: (value: Response) => void = () => {};
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return json({ error: "The name exists", code: "duplicate_name", details: { remoteName: "Found customer" } }, 409);
+      if (url.includes("/remote-candidates")) return new Promise<Response>((resolve) => { late = resolve; });
+      return answer(url, init);
+    });
+    fireEvent.click(actionOf(await rowOf("Customer 001"), "Create new")!);
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes("/remote-candidates"))).toBe(true), { timeout: 2000 });
+    fireEvent.click(actionOf(await rowOf("Customer 001"), "Unlink")!);
+    await waitFor(() => expect(inTable("quickbooks-mapping-linkstatus-org-1")).toHaveTextContent("Not linked"));
+    const chosen = (inTable("quickbooks-mapping-remote-org-1") as HTMLSelectElement).value;
+    await act(async () => { late(await json({ data: [{ id: "r-9", displayName: "Found customer" }] })); });
+    expect(within(inTable("quickbooks-mapping-remote-org-1")).getByRole("option", { name: "Found customer" })).toBeInTheDocument();
+    expect(inTable("quickbooks-mapping-remote-org-1")).toHaveValue(chosen);
   });
 
   it("keeps filter, search, order and page in the address, and opens them from there", async () => {

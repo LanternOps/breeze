@@ -455,11 +455,11 @@ describe("Pax8Integration", () => {
       await screen.findByTestId("pax8-subscriptions-table");
       fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
       await screen.findByTestId("pax8-subscriptions-table-row-sub-119");
-      fireEvent.change(screen.getByTestId("pax8-subscriptions-filter-search"), { target: { value: "Row 119" } });
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "Row 119" } });
       expect(await screen.findByTestId("pax8-subscriptions-table-row-found")).toBeInTheDocument();
       expect(fetchWithAuth).toHaveBeenCalledWith("/pax8/subscriptions?page=1&limit=50&search=Row+119", expect.anything());
 
-      fireEvent.change(screen.getByTestId("pax8-subscriptions-filter-search"), { target: { value: "nothing" } });
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "nothing" } });
       expect(await screen.findByTestId("pax8-subscriptions-state-no-match")).toBeInTheDocument();
       expect(screen.queryByTestId("pax8-subscriptions-empty")).toBeNull();
       fireEvent.click(screen.getByTestId("pax8-subscriptions-state-clear-filters"));
@@ -530,7 +530,7 @@ describe("Pax8Integration", () => {
       serve((params) => (params.get("search") ? jsonResponse({ error: "boom" }, 500) : pageOf(params)));
       render(<Pax8Integration />);
       await screen.findByTestId("pax8-subscriptions-table");
-      fireEvent.change(screen.getByTestId("pax8-subscriptions-filter-search"), { target: { value: "x" } });
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "x" } });
       expect(await screen.findByTestId("pax8-subscriptions-state-error")).toBeInTheDocument();
       expect(screen.queryByTestId("pax8-subscriptions-table-row-sub-0")).toBeNull();
     });
@@ -541,7 +541,7 @@ describe("Pax8Integration", () => {
       render(<Pax8Integration />);
       await screen.findByTestId("pax8-subscriptions-table");
       fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
-      fireEvent.change(screen.getByTestId("pax8-subscriptions-filter-search"), { target: { value: "Row 119" } });
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "Row 119" } });
       await screen.findByTestId("pax8-subscriptions-table-row-found");
       await act(async () => { late(pageOf(new URLSearchParams("page=3"))); });
       expect(screen.getByTestId("pax8-subscriptions-table-row-found")).toBeInTheDocument();

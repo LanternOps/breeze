@@ -939,6 +939,7 @@ describe("IntegrationsPage — accounting provider cards (Xero W01)", () => {
     ["#quickbooks&q=acme&page=2", "stub-quickbooks"],
     ["#xero&q=acme", "stub-xero"],
     ["#accounting&sort=name", "stub-quickbooks"],
+    ["#distributors&companies.size=50&companies.q=acme", "stub-pax8"],
     ["#pax8&companies.q=acme", "stub-pax8"],
   ])("opens the panel of %s, as the link without the state of its lists does", async (hash, panel) => {
     providersBody = PROVIDERS_BOTH;

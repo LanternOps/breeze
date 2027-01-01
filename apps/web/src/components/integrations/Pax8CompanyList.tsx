@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import type { FilterFieldDefinition } from "@breeze/shared";
@@ -52,18 +53,28 @@ function optionsFor(company: Pax8Company, organizations: readonly OrgOption[]): 
     : options;
 }
 
+export function pax8CompanyFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: "mapping", label: t("pax8Integration.mapping"), category: "pax8Company", categoryLabel: t("pax8Integration.companyMapping"),
+    type: "enum", operators: ["equals"], enumValues: [...FILTER_VALUES.mapping],
+    enumLabels: { unmapped: t("pax8Integration.unmapped"), suggested: t("pax8Integration.withSuggestion"), mapped: t("pax8Integration.mapped") },
+  }];
+}
+
 interface Props {
   companies: Pax8Company[];
+  /** The first read still runs. */
+  loading: boolean;
   error: LoadError | null;
   onRetry(): void;
   organizations: readonly OrgOption[];
-  /** The company whose mapping is being saved. */
-  savingId: string | null;
+  /** The companies whose mapping is being saved. */
+  savingIds: ReadonlySet<string>;
   onMap(company: Pax8Company, orgId: string | null, source?: "suggestion"): Promise<void>;
 }
 
 /** The companies of Pax8 and the organization each is mapped to. The server sends all of them. */
-export function Pax8CompanyList({ companies, error, onRetry, organizations, savingId, onMap }: Props) {
+export function Pax8CompanyList({ companies, loading, error, onRetry, organizations, savingIds, onMap }: Props) {
   const { t } = useTranslation("integrations");
   const { keep, keeps } = useKeptRows();
 
@@ -85,7 +96,7 @@ export function Pax8CompanyList({ companies, error, onRetry, organizations, savi
             testId={testId}
             label={t("externalMatch.suggested", { target: s.orgName })}
             detail={detail}
-            disabled={savingId === company.pax8CompanyId}
+            disabled={savingIds.has(company.pax8CompanyId)}
             onAccept={() => map(company, s.orgId, "suggestion")}
           />
         )}
@@ -131,7 +142,7 @@ export function Pax8CompanyList({ companies, error, onRetry, organizations, savi
           {chip(company)}
           <select
             value={company.mappedOrgId ?? ""}
-            disabled={savingId === company.pax8CompanyId}
+            disabled={savingIds.has(company.pax8CompanyId)}
             onChange={(e) => map(company, e.target.value || null)}
             className="h-9 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
             data-testid={`pax8-company-map-${company.pax8CompanyId}`}
@@ -148,11 +159,7 @@ export function Pax8CompanyList({ companies, error, onRetry, organizations, savi
   ];
 
   const supports = useMemo(() => oneValuePerField(FILTER_VALUES, t("pax8Integration.filterNotHere")), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: "mapping", label: t("pax8Integration.mapping"), category: "pax8Company", categoryLabel: t("pax8Integration.companyMapping"),
-    type: "enum", operators: ["equals"], enumValues: [...FILTER_VALUES.mapping],
-    enumLabels: { unmapped: t("pax8Integration.unmapped"), suggested: t("pax8Integration.withSuggestion"), mapped: t("pax8Integration.mapped") },
-  }], [t]);
+  const fields = useMemo(() => pax8CompanyFilterFields(t), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => [
     { id: "unmapped", label: t("pax8Integration.unmapped"), condition: { field: "mapping", operator: "equals", value: "unmapped" }, excludes: ["suggested"] },
     { id: "suggested", label: t("pax8Integration.withSuggestion"), condition: { field: "mapping", operator: "equals", value: "suggested" }, excludes: ["unmapped"] },
@@ -165,7 +172,7 @@ export function Pax8CompanyList({ companies, error, onRetry, organizations, savi
     const needle = state.search.trim().toLowerCase();
     return needle === "" || [nameOf(company), company.mappedOrgName].some((text) => text?.toLowerCase().includes(needle));
   }, [keeps]);
-  const source: ListSource<Pax8Company, never> = { kind: "static", whole: true, rows: companies, supports, matches, error, onRetry };
+  const source: ListSource<Pax8Company, never> = { kind: "static", whole: true, rows: companies, supports, matches, loading, error, onRetry };
 
   return (
     <ObjectList<Pax8Company, never>

@@ -1497,6 +1497,7 @@
     "entitySynced": "Synchronisé avec {{provider}}.",
     "confirmMatch": "Confirmer la correspondance",
     "chooseRecordFirst": "Choisissez d'abord un enregistrement {{provider}}.",
+    "decideFirst": "Confirmez d'abord une correspondance ou choisissez « Créer un nouveau ».",
     "noProposals": "Aucun enregistrement à associer pour l'instant. Chargez les associations pour commencer.",
     "customersObject": "clients",
     "itemsObject": "articles",

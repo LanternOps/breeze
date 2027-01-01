@@ -113,7 +113,7 @@ export default function Pax8Integration() {
   // A change makes the list of subscriptions read its page again.
   const [subscriptionsToken, setSubscriptionsToken] = useState(0);
   const [orgOptions, setOrgOptions] = useState<OrgOption[]>([]);
-  const [mappingCompanyId, setMappingCompanyId] = useState<string | null>(null);
+  const [mappingCompanyIds, setMappingCompanyIds] = useState<ReadonlySet<string>>(new Set());
   const [linkingSub, setLinkingSub] = useState<Pax8Subscription | null>(null);
   const [summary, setSummary] = useState<Pax8MappingSummary | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -439,7 +439,8 @@ export default function Pax8Integration() {
       source?: "manual" | "suggestion",
     ) => {
       if (!integration) return;
-      setMappingCompanyId(company.pax8CompanyId);
+      const savingEnds = () => setMappingCompanyIds((ids) => new Set([...ids].filter((id) => id !== company.pax8CompanyId)));
+      setMappingCompanyIds((ids) => new Set([...ids, company.pax8CompanyId]));
       try {
         await runAction({
           request: () =>
@@ -460,7 +461,7 @@ export default function Pax8Integration() {
         });
       } catch (err) {
         handleActionError(err, t("pax8Integration.failedToMapThePax8Company"));
-        setMappingCompanyId(null);
+        savingEnds();
         return;
       }
       // Re-read: the server decides the row's final shape (mappedOrgId,
@@ -468,7 +469,7 @@ export default function Pax8Integration() {
       try {
         await refreshAfterMutation();
       } finally {
-        setMappingCompanyId(null);
+        savingEnds();
       }
     },
     [integration, refreshAfterMutation],
@@ -1014,10 +1015,11 @@ export default function Pax8Integration() {
             )}
             <Pax8CompanyList
               companies={companies}
+              loading={companiesLoading && companies.length === 0}
               error={companies.length === 0 ? companiesError : null}
               onRetry={() => void fetchCompanies()}
               organizations={orgOptions}
-              savingId={mappingCompanyId}
+              savingIds={mappingCompanyIds}
               onMap={mapCompany}
             />
           </StateRegion>

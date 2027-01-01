@@ -1,15 +1,13 @@
 import '@/lib/i18n';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FilterFieldDefinition } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { listPax8Subscriptions, type Pax8Subscription } from '../../lib/api/pax8Orders';
-import { FilterBar } from '../shared/filter';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListSource, type ObjectAction, type Page } from '../shared/list';
 import { loadErrorFromStatus } from '../shared/states';
 import { displayQuantity } from './pax8OrderUi';
 
-const NO_FIELDS: FilterFieldDefinition[] = [];
 const DEFAULT_COLUMNS = ['product', 'breeze', 'pax8', 'status', 'observed', 'target'];
 
 function isKnownDrift(subscription: Pax8Subscription): boolean {
@@ -93,7 +91,7 @@ export function Pax8OrgSubscriptionList({ orgId, drafts, onDraft, onChangeQuanti
             {subscription.quantityKnown ? displayQuantity(subscription.quantity) : t('pax8.subscriptions.notReported')}
           </span>
           {isKnownDrift(subscription) && (
-            <span data-testid={`pax8-drift-${subscription.id}`} className="ml-2 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-800 dark:text-amber-200">
+            <span data-testid={`pax8-drift-${subscription.id}`} className="ml-2 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-warning-ink">
               {t('pax8.subscriptions.drift')}
             </span>
           )}
@@ -183,12 +181,15 @@ export function Pax8OrgSubscriptionList({ orgId, drafts, onDraft, onChangeQuanti
       rowSelection={false}
       actions={actions}
       toolbar={(list) => (
-        <FilterBar
-          state={list}
-          fields={NO_FIELDS}
-          advanced={false}
-          search={{ scope: t('pax8.subscriptions.search'), wait: false, maxLength: 200 }}
-          testId="pax8-subscriptions-filter"
+        <SearchBox
+          framed
+          className="sm:w-80"
+          value={list.search}
+          onChange={list.setSearch}
+          scope={t('pax8.subscriptions.search')}
+          wait={false}
+          maxLength={200}
+          testId="pax8-subscriptions-search"
         />
       )}
       states={{

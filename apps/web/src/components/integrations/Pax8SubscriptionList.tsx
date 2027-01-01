@@ -1,13 +1,12 @@
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import type { FilterFieldDefinition } from "@breeze/shared";
 import { useOpensRecords } from "@/hooks/useOpensRecords";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { formatMoney } from "../billing/shared/format";
 import { EntityLink } from "../shared/EntityLink";
-import { FilterBar } from "../shared/filter";
+import { SearchBox } from "../shared/filter/SearchBox";
 import { ObjectList, type ListColumn, type ListSource, type ObjectAction } from "../shared/list";
 import { MissingValue, loadErrorFromStatus } from "../shared/states";
 import type { OrgOption } from "./Pax8CompanyList";
@@ -34,7 +33,6 @@ export interface Pax8Subscription {
 }
 
 const DEFAULT_COLUMNS = ["product", "company", "organization", "quantity", "unitCost", "observation"];
-const NO_FIELDS: FilterFieldDefinition[] = [];
 const nameOf = (sub: Pax8Subscription) => sub.productName ?? sub.productId ?? sub.pax8SubscriptionId;
 
 /** One page of the partner's subscriptions, whatever organization is selected. */
@@ -181,12 +179,15 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
       rowSelection={false}
       actions={actions}
       toolbar={(list) => (
-        <FilterBar
-          state={list}
-          fields={NO_FIELDS}
-          advanced={false}
-          search={{ scope: t("pax8Integration.searchSubscriptions"), wait: false, maxLength: 200 }}
-          testId="pax8-subscriptions-filter"
+        <SearchBox
+          framed
+          className="sm:w-80"
+          value={list.search}
+          onChange={list.setSearch}
+          scope={t("pax8Integration.searchSubscriptions")}
+          wait={false}
+          maxLength={200}
+          testId="pax8-subscriptions-search"
         />
       )}
       states={{

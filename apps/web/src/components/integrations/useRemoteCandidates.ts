@@ -48,7 +48,7 @@ export function useRemoteCandidates({ provider, onExactMatch, onUnauthorized }: 
   const latest = useRef({ onExactMatch, onUnauthorized });
   latest.current = { onExactMatch, onUnauthorized };
   // The newest search of each row, and its timer while it waits.
-  const turns = useRef(new Map<string, { turn: number; timer: ReturnType<typeof setTimeout> | undefined }>());
+  const turns = useRef(new Map<string, { turn: number; seeded: boolean; timer: ReturnType<typeof setTimeout> | undefined }>());
 
   useEffect(() => {
     const running = turns.current;
@@ -66,10 +66,11 @@ export function useRemoteCandidates({ provider, onExactMatch, onUnauthorized }: 
 
   /** Types into the search of a row. `seeded`: the term is the name of a record that exists, to be chosen when found. */
   const search = useCallback((rowId: string, entityType: MappingEntityType, term: string, seeded = false) => {
-    const entry = turns.current.get(rowId) ?? { turn: 0, timer: undefined };
+    const entry = turns.current.get(rowId) ?? { turn: 0, seeded: false, timer: undefined };
     turns.current.set(rowId, entry);
     clearTimeout(entry.timer);
     const turn = ++entry.turn;
+    entry.seeded = seeded;
     const isNewest = () => entry.turn === turn;
     const q = term.trim();
     if (q.length < MIN_SEARCH_LENGTH) {
@@ -99,7 +100,7 @@ export function useRemoteCandidates({ provider, onExactMatch, onUnauthorized }: 
         const names = { ...before.names, ...Object.fromEntries(found.map((c) => [c.id, c])) };
         return { ...prev, [rowId]: { ...before, candidates: found, searching: false, names } };
       });
-      if (!seeded) return;
+      if (!entry.seeded) return;
       const wanted = normalizeName(term);
       const exact = found.filter((c) => normalizeName(c.displayName) === wanted);
       if (exact.length === 1) latest.current.onExactMatch(rowId, exact[0]!.id);
@@ -107,5 +108,11 @@ export function useRemoteCandidates({ provider, onExactMatch, onUnauthorized }: 
     entry.timer = setTimeout(() => void ask(), SEARCH_DEBOUNCE_MS);
   }, [patch, provider, providerName, stableT]);
 
-  return { searchOf: (rowId: string): CandidateSearch => searches[rowId] ?? NOTHING, search };
+  /** The row was decided, or a record was chosen for it: a seeded search that still runs must not choose another. */
+  const keepChoice = useCallback((rowId: string) => {
+    const entry = turns.current.get(rowId);
+    if (entry) entry.seeded = false;
+  }, []);
+
+  return { keepChoice, searchOf: (rowId: string): CandidateSearch => searches[rowId] ?? NOTHING, search };
 }

@@ -188,6 +188,8 @@ export default function AccountingMappingWorkbench({
   // Every change of tab and every load takes the next number. Only the load that
   // still holds the newest one writes rows, speaks up or ends the loading mark.
   const turnRef = useRef(0);
+  // The rows that got an answer of their own since the newest load started: what that load read may be older.
+  const answeredRef = useRef(new Set<string>());
   useLayoutEffect(() => {
     if (openTabRef.current === tab) return;
     openTabRef.current = tab;
@@ -216,6 +218,7 @@ export default function AccountingMappingWorkbench({
   async function load() {
     const turn = ++turnRef.current;
     const superseded = () => turnRef.current !== turn;
+    answeredRef.current = new Set();
     setLoading(true);
     try {
       // Isolated from the mapping load below on purpose. The income-account
@@ -252,10 +255,12 @@ export default function AccountingMappingWorkbench({
       });
       if (superseded()) return;
       setLoadError(null);
-      setProposals(mappingsRes.data);
+      const answered = answeredRef.current;
+      setProposals((prev) => mappingsRes.data.map((p) =>
+        (answered.has(p.breezeEntityId) && prev?.find((row) => row.breezeEntityId === p.breezeEntityId)) || p));
       setRowError((prev) => {
         const next = { ...prev };
-        for (const p of mappingsRes.data) next[p.breezeEntityId] = p.lastError;
+        for (const p of mappingsRes.data) if (!answered.has(p.breezeEntityId)) next[p.breezeEntityId] = p.lastError;
         return next;
       });
     } catch (err) {
@@ -274,6 +279,7 @@ export default function AccountingMappingWorkbench({
    * until the whole list was reloaded (paper cut #2).
    */
   function applyMapping(mapping: CuratedMapping) {
+    answeredRef.current.add(mapping.breezeEntityId);
     setProposals((prev) =>
       prev
         ? prev.map((p) =>
@@ -417,6 +423,7 @@ export default function AccountingMappingWorkbench({
       if (superseded()) return;
       const fresh =res.data.find((row) => row.breezeEntityId === p.breezeEntityId);
       if (!fresh || fresh.syncStatus === "pending") continue;
+      answeredRef.current.add(fresh.breezeEntityId);
       setProposals((prev) => prev?.map((row) => (row.breezeEntityId === fresh.breezeEntityId ? { ...row, ...fresh } : row)) ?? prev);
       setRowError((prev) => ({
         ...prev,
@@ -438,6 +445,7 @@ export default function AccountingMappingWorkbench({
   async function decide(p: MappingProposal, decision: MappingDecision, remoteEntityId?: string) {
     const id = p.breezeEntityId;
     supersedeSettlePolls(id);
+    remote.keepChoice(id);
     setRowBusy((prev) => ({ ...prev, [id]: true }));
     setRowError((prev) => ({ ...prev, [id]: null }));
     setSearchSeed((prev) => {
@@ -506,6 +514,7 @@ export default function AccountingMappingWorkbench({
   async function sync(p: MappingProposal) {
     const id = p.breezeEntityId;
     supersedeSettlePolls(id);
+    remote.keepChoice(id);
     setRowBusy((prev) => ({ ...prev, [id]: true }));
     setRowError((prev) => ({ ...prev, [id]: null }));
     setSearchSeed((prev) => {
@@ -681,7 +690,7 @@ export default function AccountingMappingWorkbench({
           onRetry={() => void load()}
           canWrite={canWriteMapping}
           remoteIdFor={remoteIdFor}
-          onSelectRemote={selectRemote}
+          onSelectRemote={(id, remoteId) => { remote.keepChoice(id); selectRemote(id, remoteId); }}
           searchOf={remote.searchOf}
           onSearchRemote={(id, term) => remote.search(id, entityType, term)}
           busy={rowBusy}

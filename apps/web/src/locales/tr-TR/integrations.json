@@ -1497,6 +1497,7 @@
     "entitySynced": "{{provider}} ile senkronize edildi.",
     "confirmMatch": "Eşleşmeyi onayla",
     "chooseRecordFirst": "Önce bir {{provider}} kaydı seçin.",
+    "decideFirst": "Önce bir eşleşmeyi onaylayın veya “Yeni oluştur” seçeneğini kullanın.",
     "noProposals": "Henüz eşlenecek kayıt yok. Başlamak için eşlemeleri yükleyin.",
     "customersObject": "müşteri",
     "itemsObject": "ürün",

@@ -1497,6 +1497,7 @@
     "entitySynced": "Sincronizzato con {{provider}}.",
     "confirmMatch": "Conferma corrispondenza",
     "chooseRecordFirst": "Scegli prima un record {{provider}}.",
+    "decideFirst": "Conferma prima una corrispondenza o scegli «Crea nuovo».",
     "noProposals": "Nessun record da mappare ancora. Carica le mappature per iniziare.",
     "customersObject": "clienti",
     "itemsObject": "articoli",

@@ -165,7 +165,7 @@ function parseHashValue(hash: string, fallbackTab: TabId): ParsedHash {
   // The two PSA lists keep their filters, order, page and columns behind this tab's key.
   if (hash.startsWith("psa&")) return { tab: "psa" };
   // So do the lists of customers, mappings, companies and subscriptions of accounting and Pax8.
-  const listsOf = /^((?:accounting|quickbooks|xero|pax8)(?:-[a-z]+)?)&/.exec(hash);
+  const listsOf = /^((?:accounting|distributors|quickbooks|xero|pax8)(?:-[a-z]+)?)&/.exec(hash);
   if (listsOf) return parseHashValue(listsOf[1]!, fallbackTab);
   const customerGraphReadPrefix = "m365/customer-graph-read/";
   if (hash.startsWith(customerGraphReadPrefix)) {
