@@ -316,7 +316,6 @@
     "notReported": "Bildirilmedi",
     "detailsNotListed": "Bu cihaz, bu bağlantının açtığı liste sayfasında değil.",
     "openDevice": "Cihazı aç",
-    "securityReport": "Güvenlik raporu alındı",
     "totalsFailed": "Toplamlar yüklenemedi."
   },
   "securityEdrPage": {

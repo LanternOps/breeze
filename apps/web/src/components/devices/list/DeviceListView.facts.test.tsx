@@ -580,8 +580,7 @@ describe('a page with columns, fields and filters of its own', () => {
   const operatorsOf = async (field: string) => {
     openAddFilter();
     fireEvent.click(screen.getByTestId(`filter-add-field-${field}`));
-    // A number starts with a value, so it is applied at once; its chip opens the editor.
-    fireEvent.click(await screen.findByTestId(`filter-chip-${field}`));
+    // A number waits for its value with the editor open.
     return [...(await screen.findByRole('combobox', { name: i18n.t('common:filterBar.operator', { field: 'Library drift' }) })).querySelectorAll('option')].map((option) => option.value);
   };
   it('newOperators are offered only when the server names the family', async () => {

@@ -316,7 +316,6 @@
     "notReported": "Nicht gemeldet",
     "detailsNotListed": "Dieses Gerät steht nicht auf der Listenseite, die dieser Link öffnet.",
     "openDevice": "Gerät öffnen",
-    "securityReport": "Sicherheitsbericht empfangen",
     "totalsFailed": "Die Gesamtzahlen konnten nicht geladen werden."
   },
   "securityEdrPage": {

@@ -24,7 +24,6 @@ import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
 import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
-import { adminAuditFilterFields } from '../security/AdminAuditPage';
 import { recommendationFilterFields } from '../security/recommendationFilter';
 import { ruleSetFilterFields } from '../security/detectionRules/ruleSetFilter';
 import { edrFilterFields } from '../security/edr/edrFilter';
@@ -86,7 +85,6 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
-  adminAuditFilterFields: { factory: adminAuditFilterFields, ns: 'security' },
   recommendationFilterFields: { factory: recommendationFilterFields, ns: 'security' },
   securityFactFilterFields: { factory: securityFactFilterFields, ns: 'factsSecurity' },
   ruleSetFilterFields: { factory: ruleSetFilterFields, ns: 'security' },
@@ -329,11 +327,6 @@ describe('the Not reported filter reads as labels on every security page', () =>
     expect(field).toMatchObject({ type: 'boolean', label: 'Security report' });
   });
 
-  it.each(['adminAuditFilterFields'])('%s ends with the reported field, by its label', (name) => {
-    const field = build(FACTORIES[name]!).fields.at(-1)!;
-    expect(field).toMatchObject({ key: NOT_REPORTED_CONDITION.field, type: 'boolean', label: 'Security report received' });
-  });
-
   it('the Not reported chip reads as the field\'s label and a yes/no value', () => {
     const field = build(FACTORIES.securityFactFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
     render(
@@ -352,10 +345,11 @@ describe('the Not reported filter reads as labels on every security page', () =>
     expect(all).toHaveLength(8);
     for (const locale of all) {
       const security = JSON.parse(readFileSync(join(locales, locale, 'security.json'), 'utf8')) as {
-        securityDeviceList?: { notReported?: string; securityReport?: string };
+        securityDeviceList?: { notReported?: string };
       };
       expect(security.securityDeviceList?.notReported?.trim(), `${locale} notReported`).toBeTruthy();
-      expect(security.securityDeviceList?.securityReport?.trim(), `${locale} securityReport`).toBeTruthy();
+      const facts = JSON.parse(readFileSync(join(locales, locale, 'factsSecurity.json'), 'utf8')) as { fields?: { reported?: string } };
+      expect(facts.fields?.reported?.trim(), `${locale} reported`).toBeTruthy();
     }
     expect(i18n.t('security:securityDeviceList.notReported', { lng: 'en' })).toBe('Not reported');
   });

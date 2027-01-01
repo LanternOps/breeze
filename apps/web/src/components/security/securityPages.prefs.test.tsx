@@ -55,7 +55,7 @@ const PAGES: Array<[string, () => ReactElement, string, string, string, string]>
   ['Firewall', () => <FirewallPage />, '/security/firewall', 'firewall-list', 'Firewall', 'securityStatus.firewallEnabled'],
   ['Password policy', () => <PasswordPolicyPage />, '/security/password-policy', 'password-policy-list', 'Password policy', 'securityStatus.passwordPolicyCompliant'],
   ['Antivirus', () => <AntivirusPage />, '/security/antivirus', 'antivirus-list', 'Antivirus(?! status)', 'securityStatus.provider'],
-  ['Admin audit', () => <AdminAuditPage />, '/security/admin-audit', 'admin-audit-list', 'Administrators', 'securityStatus.adminAccounts'],
+  ['Admin audit', () => <AdminAuditPage />, '/security/admin-audit', 'admin-audit-list', 'Admin accounts', 'securityStatus.adminAccounts'],
 ];
 
 describe('security pages save list preferences under their list id', () => {

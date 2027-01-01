@@ -1,6 +1,6 @@
 /**
- * What the Encryption, Firewall, Password policy and Antivirus pages give the
- * shared device list: the security facts as their own family, the operating
+ * What the Encryption, Firewall, Password policy, Antivirus and Admin audit
+ * pages give the shared device list: the security facts as their own family, the operating
  * system quick filters, and the list itself. The columns and filter fields are
  * the family's (`devices/facts/security.tsx`), the same as on every device list
  * (#15690). Each page adds its default columns, quick filters and row actions.
@@ -8,11 +8,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import type {
   DeviceListQuery,
   FilterCondition,
-  FilterFieldDefinition,
 } from '@breeze/shared';
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from '@/lib/httpError';
 import { friendlyFetchError } from '@/lib/utils';
@@ -23,15 +21,12 @@ import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import { HostedDeviceList } from '../devices/DevicesPage';
-import { NotReported as FactNotReported } from '../devices/facts/cells';
-import { securityFilterField } from '../devices/facts/security';
 import { EmptyState } from '../shared/EmptyState';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states';
 import { STATE_BUTTON } from '../shared/states/stateButton';
 import { usePermissions } from '../../lib/permissions';
 import type { DeviceAction } from '../devices/list/deviceActions';
-import type { ListColumn } from '../shared/list/types';
 
 export { Pill, type PillTone } from '../devices/facts/cells';
 export { securityFilterField, securityStatusOf } from '../devices/facts/security';
@@ -196,28 +191,6 @@ export function osQuickFilters(labels: { windows: string; macos: string; linux: 
   );
 }
 
-/**
- * Whether the device sent a security report (#13852): the field of the "Not
- * reported" quick filter, last among every security page's filter fields.
- */
-export function securityReportFilterField(t: TFunction<'security'>): FilterFieldDefinition {
-  return securityFilterField('reported', t('security:securityDeviceList.securityReport'), 'boolean');
-}
-
-// ---------------------------------------------------------------------------
-// Cells
-// ---------------------------------------------------------------------------
-
-/** A value the device did not give, or a device with no report: left blank, as the server left it. */
-export function Blank({ testId }: { testId?: string }) {
-  return <span className="text-muted-foreground" data-testid={testId}>-</span>;
-}
-
-/** The page's own reading of a device that never sent a security report: said, not left blank. */
-export function NotReported({ testId }: { testId?: string; t?: TFunction<'security'> }) {
-  return <FactNotReported testId={testId} />;
-}
-
 // ---------------------------------------------------------------------------
 // The list
 // ---------------------------------------------------------------------------
@@ -226,12 +199,8 @@ export interface SecurityDeviceListProps {
   /** Preference key; matches `LIST_ID_PATTERN`. */
   listId: string;
   label: string;
-  /** Columns the page draws in another way than the family does; its own win. */
-  columns?: ListColumn<DeviceRow>[];
   defaultColumns: readonly string[];
   defaultSort?: NonNullable<DeviceListQuery['sort']>;
-  /** Filter fields the page offers in another way than the family does; its own win. */
-  filterFields?: readonly FilterFieldDefinition[];
   quickFilters: readonly QuickFilter[];
   pageActions?: DeviceAction[];
   /** Every page of rows the list shows, for the page's row actions. */
@@ -258,10 +227,8 @@ export interface SecurityDeviceListProps {
 export function SecurityDeviceList({
   listId,
   label,
-  columns,
   defaultColumns,
   defaultSort,
-  filterFields,
   quickFilters,
   pageActions,
   onRowsLoaded,
@@ -317,9 +284,7 @@ export function SecurityDeviceList({
         // Manual and network assets have no security readings (#14434).
         agentOnly: true,
         defaultSort,
-        extraColumns: columns,
         defaultColumns,
-        filterFields,
         quickFilters: allQuickFilters,
         pageActions,
         onRowsLoaded,

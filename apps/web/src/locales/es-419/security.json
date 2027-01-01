@@ -316,7 +316,6 @@
     "notReported": "No reportado",
     "detailsNotListed": "Este dispositivo no está en la página de la lista que abre este enlace.",
     "openDevice": "Abrir el dispositivo",
-    "securityReport": "Informe de seguridad recibido",
     "totalsFailed": "No se pudieron cargar los totales."
   },
   "securityEdrPage": {
