@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
 import BillablesExportCard from './BillablesExportCard';
+import { BulkIssueQuestion, type TimeChangesAnswer } from './BulkIssueQuestion';
 import { ApproximateMoneyLine } from './shared/ApproximateMoneyLine';
 import AccessDenied from '../shared/AccessDenied';
 import { PageHeader } from '../shared/PageHeader';
@@ -64,6 +65,16 @@ interface BlockedCurrencyGroup { currencyCode: string; count: number; amount: st
 interface HeldForHourBlock { count: number; hours: number }
 interface AssembleResult {
   data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; heldForHourBlock?: HeldForHourBlock };
+}
+
+/** What the bulk actions answer; the two lists come from the issue alone. */
+interface BulkAnswer {
+  succeeded: number;
+  skipped: number;
+  failed: number;
+  /** Not issued: their hours were corrected and nobody answered for exactly those. */
+  leftOutForHours?: string[];
+  hoursChangedWhileIssuing?: string[];
 }
 
 /** What GET /invoices is asked for, apart from the page. Every choice runs on the server, over every invoice. */
@@ -329,16 +340,16 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, refresh, t]);
 
   const runBulkInvoices = useCallback(
-    async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>): Promise<boolean> => {
+    async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>, onDone?: (data: BulkAnswer) => string[]): Promise<boolean> => {
       if (ids.length === 0 || bulkRunning.current) return false;
       bulkRunning.current = true;
       setBulkBusy(true);
       try {
-        const result = await runAction<{ data: { succeeded: number; skipped: number; failed: number } }>({
+        const result = await runAction<{ data: BulkAnswer }>({
           request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ ids, ...extraBody }) }),
           errorFallback: t('invoicesPage.bulk.failed', { verb }),
           suppressErrorToast: isUnknownOutcome,
-          parseSuccess: (data) => requireApiAnswer(data) as { data: { succeeded: number; skipped: number; failed: number } },
+          parseSuccess: (data) => requireApiAnswer(data) as { data: BulkAnswer },
           onUnauthorized: UNAUTHORIZED,
         });
         const { succeeded, skipped, failed } = result.data;
@@ -347,7 +358,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             ? { type: 'warning', message: t('invoicesPage.bulk.partial', { succeeded, verb, skipped, failedText: failed ? t('invoicesPage.bulk.failedSuffix', { failed }) : '' }) }
             : { type: 'success', message: t('invoicesPage.bulk.success', { succeeded, verb }) },
         );
-        untick(ids);
+        const open = new Set(onDone?.(result.data));
+        untick(ids.filter((id) => !open.has(id)));
         refresh();
         return true;
       } catch (err) {
@@ -364,6 +376,21 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       }
     },
     [close, untick, refresh, t],
+  );
+
+  const scopeNow = useRef(scope);
+  useEffect(() => { scopeNow.current = scope; }, [scope]);
+  const issueSelected = (ids: string[], timeChanges: TimeChangesAnswer[]) => void runBulkInvoices(
+    '/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), ids, timeChanges.length > 0 ? { timeChanges } : undefined,
+    ({ leftOutForHours = [], hoursChangedWhileIssuing = [] }) => {
+      if (hoursChangedWhileIssuing.length > 0) {
+        const names = pages.rowsOf(hoursChangedWhileIssuing).map((inv) => `${invoiceName(t, inv)} (${orgName(inv.orgId)})`).join(', ');
+        showToast({ type: 'warning', message: t('invoicesPage.bulkIssue.hours.changedWhileIssuing', { names }) });
+      }
+      // Hours that nobody was asked about: these are still drafts, and are named in a new question.
+      if (leftOutForHours.length > 0 && scopeNow.current === scope) ask('issue', leftOutForHours);
+      return leftOutForHours;
+    },
   );
 
   // Bulk accounting push (Phase C, Task 7). Deliberately NOT routed through
@@ -507,6 +534,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             value={formatByCurrency(outstanding, totals.fallbackCurrencyCode)}
             hint={t('invoicesPage.stats.open', { count: totals.openCount })}
             detail={<ApproximateMoneyLine byCurrency={outstanding} testId="invoices-outstanding-approx" />}
+            onClick={() => showStatus('open')}
+            active={activeStatus === 'open'}
             testId="invoices-outstanding-card"
           />
           {totals.draftCount > 0 && (
@@ -638,19 +667,14 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         </div>
       </Dialog>
 
-      <ConfirmDialog
-        open={asked?.kind === 'issue'}
+      <BulkIssueQuestion
+        asked={asked?.kind === 'issue' ? asked : null}
+        records={askedRecords}
+        orgName={orgName}
+        canTakeOver={can('invoices', 'write')}
         onClose={close}
-        onConfirm={() => { close(); void runBulkInvoices('/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), asked?.ids ?? []); }}
-        variant="warning"
-        title={t('invoicesPage.bulkIssue.title')}
-        message={t('invoicesPage.bulkIssue.message', { count: asked?.ids.length ?? 0 })}
-        confirmLabel={t('invoicesPage.bulkIssue.confirm')}
-        confirmTestId="invoices-bulk-issue-confirm"
-        dialogTestId="invoices-bulk-issue-question"
-      >
-        {askedRecords}
-      </ConfirmDialog>
+        onIssue={issueSelected}
+      />
 
       <ConfirmDialog
         open={asked?.kind === 'delete'}

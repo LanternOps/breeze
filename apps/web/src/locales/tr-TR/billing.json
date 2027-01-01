@@ -2540,7 +2540,21 @@
       "title": "Seçilen faturalar düzenlensin mi?",
       "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen fatura atlanır.",
       "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen faturalar atlanır.",
-      "confirm": "Faturaları kes"
+      "confirm": "Faturaları kes",
+      "hours": {
+        "title_one": "{{count}} taslağın saatleri, taslak oluşturulduktan sonra düzeltildi",
+        "title_other": "{{count}} taslağın saatleri, taslaklar oluşturulduktan sonra düzeltildi",
+        "intro": "Her taslak için hangi saatlerin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
+        "forAll": "Tümü için:",
+        "choiceFor": "{{name}} için saatler",
+        "leaveOut": "Dışarıda bırak, şimdi düzenleme",
+        "tickHint": "İşaretli satırlar zaman çizelgesindeki saatleri alır. Diğerleri faturadaki saatleri korur.",
+        "checking": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol ediliyor…",
+        "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Şimdi düzenleyebilirsiniz: saatleri düzeltilmiş taslaklar dışarıda bırakılır ve ardından adlarıyla gösterilir.",
+        "changedWhileIssuing": "Bu faturalar düzenlenirken saatler değişti. Faturalar değişiklikten önceki saatleri içeriyor: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
@@ -2589,7 +2603,8 @@
       "loadSites": "Siteler yüklenemedi."
     },
     "filters": {
-      "searchPlaceholder": "Numarayı veya kuruluşu arayın"
+      "searchPlaceholder": "Numarayı veya kuruluşu arayın",
+      "issuedNotEmailed": "Düzenlendi, e-postayla gönderilmedi"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -2802,8 +2817,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Muhasebe",
-      "description": "Stripe, QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
+      "description": "QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
       "cta": "Muhasebe bağlantılarını yönet →"
+    },
+    "payments": {
+      "title": "Çevrimiçi ödemeler",
+      "description": "Stripe, faturalar için kart ödemelerini ve teklifler için ön ödemeleri alır. Bağlantı Entegrasyonlar altında kurulur.",
+      "cta": "Stripe bağlantısını aç →"
     },
     "catalog": {
       "title": "Katalog ve distribütörler",
@@ -3182,7 +3202,8 @@
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
       "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
-      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:"
+      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
+      "linkEnds": "Daha önce gönderilen e-postadaki bağlantı artık çalışmaz."
     },
     "selectFirst": "En az bir kuruluş seçin."
   },

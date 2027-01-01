@@ -2540,7 +2540,21 @@
       "title": "¿Emitir las facturas seleccionadas?",
       "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se puede anular. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Una factura que no es borrador o que no se puede emitir se omite.",
       "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se pueden anular. Esto no envía las facturas por correo electrónico, pero los clientes con pago automático reciben el aviso del próximo cargo. Las facturas que no son borradores o que no se pueden emitir se omiten.",
-      "confirm": "Emitir facturas"
+      "confirm": "Emitir facturas",
+      "hours": {
+        "title_one": "Las horas de {{count}} borrador se corrigieron desde que se creó",
+        "title_other": "Las horas de {{count}} borradores se corrigieron desde que se crearon",
+        "intro": "Elige para cada borrador qué horas factura. Un borrador sin elección se deja fuera y sigue siendo un borrador.",
+        "forAll": "Para todos:",
+        "choiceFor": "Horas para {{name}}",
+        "leaveOut": "Dejar fuera, no emitir ahora",
+        "tickHint": "Las líneas marcadas toman las horas de la hoja de horas. Las demás mantienen las horas de la factura.",
+        "checking": "Comprobando si los registros de tiempo cambiaron desde que se crearon estos borradores…",
+        "leftOut_one": "{{count}} borrador se deja fuera y no se emite.",
+        "leftOut_other": "{{count}} borradores se dejan fuera y no se emiten.",
+        "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se crearon estos borradores. Puedes emitir ahora: los borradores con horas corregidas se dejan fuera y se nombran después.",
+        "changedWhileIssuing": "Las horas cambiaron mientras se emitían estas facturas. Facturan las horas anteriores al cambio: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "El período de facturación de un contrato sigue facturado. Para volver a facturarlo, abre la factura y anúlala allí con «{{reissue}}».",
@@ -2589,7 +2603,8 @@
       "loadSites": "No se pudieron cargar los sitios."
     },
     "filters": {
-      "searchPlaceholder": "Buscar número u organización"
+      "searchPlaceholder": "Buscar número u organización",
+      "issuedNotEmailed": "Emitida, no enviada por correo"
     },
     "newInvoice": "Nueva factura",
     "stats": {
@@ -2802,8 +2817,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Contabilidad",
-      "description": "Stripe, QuickBooks y Xero se conectan en Integraciones — adminístralos allí.",
+      "description": "QuickBooks y Xero se conectan en Integraciones — adminístralos allí.",
       "cta": "Administrar conexiones contables →"
+    },
+    "payments": {
+      "title": "Pagos en línea",
+      "description": "Stripe recibe pagos con tarjeta de facturas y anticipos de cotizaciones. Se conecta en Integraciones.",
+      "cta": "Abrir la conexión de Stripe →"
     },
     "catalog": {
       "title": "Catálogo y distribuidores",
@@ -3182,7 +3202,8 @@
     "sendNowConfirm": {
       "title": "¿Enviar las solicitudes ahora?",
       "message_one": "{{count}} organización recibirá un correo que solicita el pago automático:",
-      "message_other": "{{count}} organizaciones recibirán un correo que solicita el pago automático:"
+      "message_other": "{{count}} organizaciones recibirán un correo que solicita el pago automático:",
+      "linkEnds": "El enlace del correo enviado antes deja de funcionar."
     },
     "selectFirst": "Seleccione al menos una organización."
   },

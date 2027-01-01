@@ -10,9 +10,12 @@ const supports = invoiceFilterSupports('no');
 describe('the filter of the invoice list', () => {
   it.each<[string, FilterConditionGroup, object]>([
     ['a status', all(status('overdue')), { status: 'overdue' }],
+    ['what is outstanding', all(status('open')), { status: 'open' }],
+    ['issued and not emailed', all(status('issued_not_emailed')), { status: 'issued_not_emailed' }],
+    ['"Sent", the rows that say so', all(status('sent')), { status: 'issued_emailed' }],
     ['a first day', all(issued('greaterThanOrEquals', '2026-03-01')), { from: '2026-03-01' }],
     ['a last day', all(issued('lessThanOrEquals', '2026-03-31')), { to: '2026-03-31' }],
-    ['a status and both days', all(status('sent'), issued('greaterThanOrEquals', '2026-03-01'), issued('lessThanOrEquals', '2026-03-31')), { status: 'sent', from: '2026-03-01', to: '2026-03-31' }],
+    ['a status and both days', all(status('sent'), issued('greaterThanOrEquals', '2026-03-01'), issued('lessThanOrEquals', '2026-03-31')), { status: 'issued_emailed', from: '2026-03-01', to: '2026-03-31' }],
     ['a range', all(issued('between', { from: '2026-03-01', to: '2026-03-31' })), { from: '2026-03-01', to: '2026-03-31' }],
   ])('%s is what the server is asked for', (_what, filter, params) => {
     expect(supports(filter)).toEqual({ ok: true });

@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 import AutopayListPage from './AutopayListPage';
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const id = '11111111-1111-4111-8111-111111111111';
@@ -99,6 +100,7 @@ it('stacks each client as a card at phone width with the same facts and actions 
   fireEvent.click(within(card).getByTestId(`autopay-card-select-${id}`));
   expect(screen.getByTestId(`autopay-select-${id}`)).toBeChecked();
   fireEvent.click(screen.getByTestId('autopay-bulk-send'));
+  fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
   await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
   const call = vi.mocked(fetchWithAuth).mock.calls.find(([, init]) => init?.method === 'POST')!;
   expect(JSON.parse(call[1]!.body as string)).toEqual({ orgIds: [id] });
@@ -291,5 +293,77 @@ describe('says what a row is about and why a control is off', () => {
     fireEvent.click(await screen.findByTestId('autopay-send-now'));
     expect(container).toHaveTextContent('1 organization not yet asked');
     expect(document.body.textContent).not.toMatch(/client/i);
+  });
+});
+
+describe('a question before every request', () => {
+  const asked = { orgId: id, orgName: 'Asked before', billingContact: null, status: 'requested', enrollment: { status: 'requested' }, method: null, requestNoticeStatus: 'failed' };
+  const fresh = { orgId: '22222222-2222-4222-8222-222222222222', orgName: 'Never asked', billingContact: null, status: 'not_requested', enrollment: null, method: null };
+  const posts = () => vi.mocked(fetchWithAuth).mock.calls.filter(([, i]) => i?.method === 'POST');
+  beforeEach(() => { vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => Response.json(init?.method === 'POST' ? { requested: [id], skipped: [] } : { data: [asked, fresh] })); });
+
+  it('names the ticked organizations, and says whose earlier link stops working', async () => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId(`autopay-select-${asked.orgId}`));
+    fireEvent.click(screen.getByTestId(`autopay-select-${fresh.orgId}`));
+    fireEvent.click(screen.getByTestId('autopay-bulk-send'));
+    const dialog = await screen.findByTestId('autopay-send-now-dialog');
+    expect(posts()).toHaveLength(0);
+    const [first, second] = within(dialog).getAllByRole('listitem');
+    expect(first).toHaveTextContent('Asked before');
+    expect(first).toHaveTextContent('The link in the email sent earlier stops working.');
+    expect(second).toHaveTextContent('Never asked');
+    expect(second).not.toHaveTextContent('link');
+    expect(screen.getByTestId('autopay-send-now-confirm')).toHaveTextContent('Send request');
+    fireEvent.click(screen.getByTestId('autopay-send-now-confirm'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(JSON.parse(posts()[0]![1]!.body as string)).toEqual({ orgIds: [asked.orgId, fresh.orgId] });
+  });
+
+  it('asks before a request is sent again, and sends nothing on Cancel', async () => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId(`autopay-resend-${id}`));
+    const dialog = await screen.findByTestId('autopay-send-now-dialog');
+    expect(dialog).toHaveTextContent('Asked before');
+    expect(dialog).toHaveTextContent('The link in the email sent earlier stops working.');
+    expect(screen.getByTestId('autopay-send-now-confirm')).toHaveTextContent('Resend request');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('autopay-send-now-dialog')).toBeNull());
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId(`autopay-resend-${id}`));
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(JSON.parse(posts()[0]![1]!.body as string)).toEqual({ orgIds: [id] });
+  });
+});
+
+describe('another organization in view', () => {
+  const row = (orgId: string, orgName: string) => ({ orgId, orgName, billingContact: null, status: 'not_requested', enrollment: null, method: null });
+  beforeEach(() => { useOrgStore.setState({ currentOrgId: 'org-a', error: null }); });
+  afterEach(() => { act(() => useOrgStore.setState({ currentOrgId: null, error: null })); });
+
+  it('reads the list again; the question and the late answer of the former are gone', async () => {
+    const late: Array<(r: Response) => void> = [];
+    vi.mocked(fetchWithAuth).mockImplementation(() => new Promise<Response>((resolve) => { late.push(resolve); }));
+    render(<AutopayListPage />);
+    await waitFor(() => expect(late).toHaveLength(1));
+    await act(async () => late[0]!(Response.json({ data: [row('org-a', 'Acme'), row('org-x', 'Other')] })));
+    fireEvent.click(screen.getByTestId('autopay-select-org-a'));
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    expect(await screen.findByTestId('autopay-send-now-dialog')).toHaveTextContent('Acme');
+
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+    await waitFor(() => expect(late).toHaveLength(2));
+    expect(screen.queryByTestId('autopay-send-now-dialog')).toBeNull();
+    expect(screen.queryByTestId('autopay-row-org-a')).toBeNull();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-c' }));
+    await waitFor(() => expect(late).toHaveLength(3));
+    await act(async () => late[2]!(Response.json({ data: [row('org-c', 'Cobalt')] })));
+    await act(async () => late[1]!(Response.json({ data: [row('org-b', 'Birch')] })));
+    expect(screen.getByTestId('autopay-row-org-c')).toBeInTheDocument();
+    expect(screen.queryByTestId('autopay-row-org-b')).toBeNull();
+    // "Send now" asks only for what the list of this organization holds.
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    expect(within(await screen.findByTestId('autopay-send-now-dialog')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Cobalt']);
   });
 });

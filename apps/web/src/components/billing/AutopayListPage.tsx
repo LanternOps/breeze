@@ -13,10 +13,13 @@ import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { formatMoney } from './invoiceTypes';
+import { useListScope } from './shared/useListScope';
 type Variant = 'row' | 'card';
 export default function AutopayListPage() {
   const { t } = useTranslation('billing');
-  return <StateRegion label={t('autopay.title')}><AutopayList /></StateRegion>;
+  // A list per organization in view: with another one the rows, ticks, questions and late answers of the former are gone.
+  const scope = useListScope();
+  return <StateRegion label={t('autopay.title')}><AutopayList key={scope} /></StateRegion>;
 }
 function AutopayList() {
   const { t } = useTranslation('billing');
@@ -25,8 +28,8 @@ function AutopayList() {
   const [dismissed, setDismissed] = useState(false); const [busy, setBusy] = useState(false);
   // Names are kept with the result: the list read afterwards may be old, or no longer hold a skipped organization.
   const [result, setResult] = useState<{ requested: number; skipped: { orgId: string; name: string; reason: string }[] } | null>(null);
-  // The organizations the "Send now" confirmation names; exactly these are asked.
-  const [confirming, setConfirming] = useState<AutopayRow[] | null>(null);
+  // The organizations the question names, and the button it was opened with; exactly these are asked.
+  const [confirming, setConfirming] = useState<{ rows: AutopayRow[]; label: string } | null>(null);
   const [retrying, setRetrying] = useState(false);
   // Once the list was read, a failed later read only makes it old; it never takes the page away.
   const listed = useRef(false); const [stale, setStale] = useState(false);
@@ -67,6 +70,8 @@ function AutopayList() {
   // Desktop row and phone card render the same facts and actions; card test ids carry "autopay-card-".
   const id = (variant: Variant, base: string) => variant === 'card' ? base.replace(/^autopay-/, 'autopay-card-') : base;
   const deliveryFailed = (row: AutopayRow) => row.requestNoticeStatus === 'failed' || row.requestNoticeStatus === 'handler_failed';
+  // A new request ends the link of the one before it (requestAutopay revokes the enrollment's links).
+  const linkOut = (row: AutopayRow) => row.status === 'requested' || row.enrollment?.status === 'requested';
   const paysAlready = (row: AutopayRow) => row.enrollment?.status === 'active';
   const renderSelect = (row: AutopayRow, variant: Variant) => <input type="checkbox" aria-label={t('autopay.selectClient', { name: row.orgName })}
     data-testid={id(variant, `autopay-select-${row.orgId}`)} className="h-4 w-4"
@@ -80,7 +85,7 @@ function AutopayList() {
     {deliveryFailed(row) && <p role="alert" data-testid={id(variant, `autopay-delivery-${row.orgId}`)} className="mt-1 text-amber-800 dark:text-amber-200">{t('autopay.requestDeliveryFailed')}</p>}
   </>;
   const renderResend = (row: AutopayRow, variant: Variant) => deliveryFailed(row) &&
-    <button type="button" data-testid={id(variant, `autopay-resend-${row.orgId}`)} className={autopayButton.secondary} disabled={busy} onClick={() => void send([row.orgId])}>{t('autopay.resend')}</button>;
+    <button type="button" data-testid={id(variant, `autopay-resend-${row.orgId}`)} className={autopayButton.secondary} disabled={busy} onClick={() => setConfirming({ rows: [row], label: t('autopay.resend') })}>{t('autopay.resend')}</button>;
   const renderLastCharge = ({ lastCharge }: AutopayRow) => !lastCharge ? t('autopay.noCharge') : <>
     <span className="block">{t(/* i18n-dynamic */ `autopay.attemptStates.${lastCharge.state}`, { defaultValue: lastCharge.state })}</span>
     <span className="flex flex-wrap items-center gap-x-2"><span className="tabular-nums">{formatMoney(lastCharge.principalAmount, lastCharge.currency)}</span>
@@ -103,21 +108,22 @@ function AutopayList() {
       actions={<>
         {nothingSelected && <span id="autopay-bulk-send-why" className="text-xs text-muted-foreground">{t('autopay.selectFirst')}</span>}
         <button type="button" data-testid="autopay-bulk-send" className={autopayButton.primary} disabled={busy || nothingSelected}
-          aria-describedby={nothingSelected ? 'autopay-bulk-send-why' : undefined} onClick={() => void send(selected)}>{t('autopay.request')}</button></>} />
+          aria-describedby={nothingSelected ? 'autopay-bulk-send-why' : undefined} onClick={() => setConfirming({ rows: rows.filter(row => selected.includes(row.orgId)), label: t('autopay.request') })}>{t('autopay.request')}</button></>} />
     {!dismissed && unasked.length > 0 && <aside data-testid="autopay-unasked" className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm">{t('autopay.unasked', { count: unasked.length })}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="autopay-send-now" className={autopayButton.primary} disabled={busy} onClick={() => setConfirming(unasked)}>{t('autopay.sendNow')}</button>
+        <button type="button" data-testid="autopay-send-now" className={autopayButton.primary} disabled={busy} onClick={() => setConfirming({ rows: unasked, label: t('autopay.sendNow') })}>{t('autopay.sendNow')}</button>
         <button type="button" data-testid="autopay-dismiss" className={autopayButton.secondary} onClick={() => setDismissed(true)}>{t('autopay.dismiss')}</button>
       </div></aside>}
     {result && <section data-testid="autopay-bulk-result" role={result.skipped.length?'alert':'status'} className={`space-y-1 text-sm ${result.skipped.length?'text-amber-800 dark:text-amber-200':''}`}><p>{t('autopay.requestedCount', { count: result.requested })}</p>
       {result.skipped.map(item => <p key={item.orgId}>{item.name}: {skippedAutopayReason(item.reason)}</p>)}</section>}
     {stale && <ReadFailed variant="warning" testId="autopay-list-stale" message={t('autopay.listStale')} onRetry={() => retry()} retrying={retrying} />}
     <ConfirmDialog open={confirming !== null} onClose={() => setConfirming(null)}
-      onConfirm={() => { const ids = (confirming ?? []).map(row => row.orgId); setConfirming(null); void send(ids); }}
-      variant="warning" title={t('autopay.sendNowConfirm.title')} message={t('autopay.sendNowConfirm.message', { count: confirming?.length ?? 0 })}
-      confirmLabel={t('autopay.sendNow')} confirmTestId="autopay-send-now-confirm" dialogTestId="autopay-send-now-dialog">
-      <ul className="max-h-60 list-disc space-y-1 overflow-y-auto pl-5 text-sm" tabIndex={0} aria-label={t('autopay.client')}>{(confirming ?? []).map(row => <li key={row.orgId}>{row.orgName}</li>)}</ul>
+      onConfirm={() => { const ids = (confirming?.rows ?? []).map(row => row.orgId); setConfirming(null); void send(ids); }}
+      variant="warning" title={t('autopay.sendNowConfirm.title')} message={t('autopay.sendNowConfirm.message', { count: confirming?.rows.length ?? 0 })}
+      confirmLabel={confirming?.label} confirmTestId="autopay-send-now-confirm" dialogTestId="autopay-send-now-dialog">
+      <ul className="max-h-60 list-disc space-y-1 overflow-y-auto pl-5 text-sm" tabIndex={0} aria-label={t('autopay.client')}>{(confirming?.rows ?? []).map(row => <li key={row.orgId}>{row.orgName}
+        {linkOut(row) && <span className="block text-muted-foreground">{t('autopay.sendNowConfirm.linkEnds')}</span>}</li>)}</ul>
     </ConfirmDialog>
     {rows.length === 0 ? <p data-testid="autopay-empty" className="text-sm text-muted-foreground">{t('autopay.empty')}</p> : <ResponsiveTable
       table={<table data-testid="autopay-table" className="min-w-full divide-y text-sm">

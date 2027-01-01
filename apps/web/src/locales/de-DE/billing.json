@@ -2540,7 +2540,21 @@
       "title": "Ausgewählte Rechnungen ausstellen?",
       "message_one": "{{count}} Rechnung ist ausgewählt. Ein Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach kann er nur noch storniert werden. Die Rechnung wird dabei nicht per E-Mail gesendet; ein Kunde mit automatischer Zahlung erhält aber die Ankündigung der Abbuchung. Eine Rechnung, die kein Entwurf ist oder nicht ausgestellt werden kann, wird übersprungen.",
       "message_other": "{{count}} Rechnungen sind ausgewählt. Jeder Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach können sie nur noch storniert werden. Die Rechnungen werden dabei nicht per E-Mail gesendet; Kunden mit automatischer Zahlung erhalten aber die Ankündigung der Abbuchung. Rechnungen, die keine Entwürfe sind oder nicht ausgestellt werden können, werden übersprungen.",
-      "confirm": "Rechnungen ausstellen"
+      "confirm": "Rechnungen ausstellen",
+      "hours": {
+        "title_one": "Die Stunden von {{count}} Entwurf wurden seit der Erstellung korrigiert",
+        "title_other": "Die Stunden von {{count}} Entwürfen wurden seit der Erstellung korrigiert",
+        "intro": "Wählen Sie für jeden Entwurf, welche Stunden er berechnet. Ein Entwurf ohne Auswahl wird ausgelassen und bleibt ein Entwurf.",
+        "forAll": "Für alle:",
+        "choiceFor": "Stunden für {{name}}",
+        "leaveOut": "Auslassen, jetzt nicht ausstellen",
+        "tickHint": "Angehakte Zeilen übernehmen die Stunden der Zeiterfassung. Die anderen behalten die Stunden der Rechnung.",
+        "checking": "Es wird geprüft, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden …",
+        "leftOut_one": "{{count}} Entwurf wird ausgelassen und nicht ausgestellt.",
+        "leftOut_other": "{{count}} Entwürfe werden ausgelassen und nicht ausgestellt.",
+        "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Sie können trotzdem ausstellen: Entwürfe mit korrigierten Stunden werden ausgelassen und danach genannt.",
+        "changedWhileIssuing": "Die Stunden haben sich geändert, während diese Rechnungen ausgestellt wurden. Sie berechnen die Stunden von vor der Änderung: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Der Abrechnungszeitraum eines Vertrags bleibt abgerechnet. Um ihn erneut abzurechnen, öffnen Sie die Rechnung und stornieren Sie sie dort mit „{{reissue}}“.",
@@ -2589,7 +2603,8 @@
       "loadSites": "Die Standorte konnten nicht geladen werden."
     },
     "filters": {
-      "searchPlaceholder": "Nach Nummer oder Organisation suchen"
+      "searchPlaceholder": "Nach Nummer oder Organisation suchen",
+      "issuedNotEmailed": "Ausgestellt, nicht per E-Mail gesendet"
     },
     "newInvoice": "Neue Rechnung",
     "stats": {
@@ -2802,8 +2817,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Buchhaltung",
-      "description": "Stripe, QuickBooks und Xero werden unter Integrationen verbunden — dort verwalten.",
+      "description": "QuickBooks und Xero werden unter Integrationen verbunden — dort verwalten.",
       "cta": "Buchhaltungsverbindungen verwalten →"
+    },
+    "payments": {
+      "title": "Online-Zahlungen",
+      "description": "Stripe nimmt Kartenzahlungen für Rechnungen und Anzahlungen für Angebote entgegen. Verbunden wird es unter Integrationen.",
+      "cta": "Stripe-Verbindung öffnen →"
     },
     "catalog": {
       "title": "Katalog & Distributoren",
@@ -3182,7 +3202,8 @@
     "sendNowConfirm": {
       "title": "Anfragen jetzt senden?",
       "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",
-      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
+      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:",
+      "linkEnds": "Der Link in der früher gesendeten E-Mail funktioniert dann nicht mehr."
     },
     "selectFirst": "Wählen Sie mindestens eine Organisation aus."
   },

@@ -2540,7 +2540,21 @@
       "title": "Emettere le fatture selezionate?",
       "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito può solo essere stornata. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. Una fattura che non è una bozza o che non può essere emessa viene ignorata.",
       "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito possono solo essere stornate. Le fatture non vengono inviate via email, ma i clienti con pagamento automatico ricevono l'avviso del prossimo addebito. Le fatture che non sono bozze o che non possono essere emesse vengono ignorate.",
-      "confirm": "Emetti fatture"
+      "confirm": "Emetti fatture",
+      "hours": {
+        "title_one": "Le ore di {{count}} bozza sono state corrette dopo la creazione",
+        "title_other": "Le ore di {{count}} bozze sono state corrette dopo la creazione",
+        "intro": "Scegli per ogni bozza quali ore fatturare. Una bozza senza scelta viene esclusa e resta una bozza.",
+        "forAll": "Per tutte:",
+        "choiceFor": "Ore per {{name}}",
+        "leaveOut": "Escludi, non emettere ora",
+        "tickHint": "Le righe selezionate prendono le ore del foglio ore. Le altre mantengono le ore della fattura.",
+        "checking": "Verifica delle registrazioni di tempo cambiate dopo la creazione di queste bozze…",
+        "leftOut_one": "{{count}} bozza viene esclusa e non emessa.",
+        "leftOut_other": "{{count}} bozze vengono escluse e non emesse.",
+        "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di queste bozze. Puoi emettere ora: le bozze con ore corrette vengono escluse e poi indicate per nome.",
+        "changedWhileIssuing": "Le ore sono cambiate durante l'emissione di queste fatture. Fatturano le ore precedenti alla modifica: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Il periodo di fatturazione di un contratto resta fatturato. Per fatturarlo di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\".",
@@ -2589,7 +2603,8 @@
       "loadSites": "Impossibile caricare i siti."
     },
     "filters": {
-      "searchPlaceholder": "Cerca numero o org"
+      "searchPlaceholder": "Cerca numero o org",
+      "issuedNotEmailed": "Emessa, non inviata via email"
     },
     "newInvoice": "Nuova fattura",
     "stats": {
@@ -2802,8 +2817,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Contabilità",
-      "description": "Stripe, QuickBooks e Xero si collegano da Integrazioni — gestiscili lì.",
+      "description": "QuickBooks e Xero si collegano da Integrazioni — gestiscili lì.",
       "cta": "Gestisci connessioni contabili →"
+    },
+    "payments": {
+      "title": "Pagamenti online",
+      "description": "Stripe incassa i pagamenti con carta delle fatture e gli acconti dei preventivi. Si collega da Integrazioni.",
+      "cta": "Apri la connessione Stripe →"
     },
     "catalog": {
       "title": "Catalogo e distributori",
@@ -3182,7 +3202,8 @@
     "sendNowConfirm": {
       "title": "Inviare ora le richieste?",
       "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
-      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:",
+      "linkEnds": "Il link nell'e-mail inviata in precedenza smette di funzionare."
     },
     "selectFirst": "Seleziona almeno un'organizzazione."
   },

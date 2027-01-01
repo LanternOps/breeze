@@ -434,6 +434,17 @@ describe('InvoiceDetail', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-detail')).toBeInTheDocument());
     expect(screen.getByTestId('invoice-stripe-nudge')).toBeInTheDocument();
     expect(screen.getByTestId('invoice-pay-link')).toBeInTheDocument();
+    expect(within(screen.getByTestId('invoice-stripe-nudge')).getByRole('link', { name: 'Set up' })).toHaveAttribute('href', '/integrations#stripe');
+  });
+
+  it('offers no Stripe set-up to someone who may not connect it', async () => {
+    authPerms.permissions = [{ resource: 'invoices', action: 'read' }, { resource: 'invoices', action: 'write' }, { resource: 'invoices', action: 'send' }];
+    try {
+      render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+      expect(within(await screen.findByTestId('invoice-stripe-nudge')).queryByRole('link')).toBeNull();
+    } finally {
+      authPerms.permissions = [{ resource: '*', action: '*' }];
+    }
   });
 
   it('shows a dashed empty state with an Editor CTA on an empty draft (no CTA once issued)', async () => {
