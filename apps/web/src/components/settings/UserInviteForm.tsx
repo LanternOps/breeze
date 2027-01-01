@@ -95,7 +95,7 @@ export default function UserInviteForm({
     handleSubmit,
     watch,
     setValue,
-    formState: { errors, isDirty, isSubmitting }
+    formState: { errors, isDirty, isSubmitting, submitCount }
   } = useForm<InviteFormValues>({
     resolver: zodResolver(inviteSchema),
     defaultValues: {
@@ -154,6 +154,12 @@ export default function UserInviteForm({
         <form
           onSubmit={handleSubmit(async values => {
             await onSubmit?.(values);
+          }, refused => {
+            // The two choices are no registered fields, so the form library moves no focus to them.
+            const names = Object.keys(refused);
+            if (names.length !== 1) return;
+            if (names[0] === 'orgIds') document.getElementById('invite-org-search')?.focus();
+            if (names[0] === 'siteIds') document.getElementById('invite-site-search')?.focus();
           })}
           className="mt-6 space-y-5"
         >
@@ -247,6 +253,7 @@ export default function UserInviteForm({
                 }
               }}
               orgIdsError={errors.orgIds?.message}
+              refusals={submitCount}
             />
           )}
 
@@ -267,6 +274,7 @@ export default function UserInviteForm({
                 }
               }}
               siteIdsError={errors.siteIds?.message}
+              refusals={submitCount}
             />
           )}
 

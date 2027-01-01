@@ -13,6 +13,8 @@ type OrgAccessFieldsProps = {
   onChange: (orgAccess: OrgAccessLevel, orgIds: string[]) => void;
   /** Validation message for the organization list, if any. */
   orgIdsError?: string;
+  /** How often the choice was refused: another number has the same message read out again. */
+  refusals?: number;
 };
 
 /**
@@ -26,7 +28,8 @@ export default function OrgAccessFields({
   orgIds,
   organizations,
   onChange,
-  orgIdsError
+  orgIdsError,
+  refusals
 }: OrgAccessFieldsProps) {
   const { t } = useTranslation('settings');
 
@@ -57,7 +60,6 @@ export default function OrgAccessFields({
         <div
           role="group"
           aria-labelledby={`${idPrefix}-org-label`}
-          aria-describedby={orgIdsError ? `${idPrefix}-org-error` : undefined}
           className="space-y-2"
         >
           <label id={`${idPrefix}-org-label`} htmlFor={`${idPrefix}-org-search`} className="text-sm font-medium">
@@ -72,9 +74,12 @@ export default function OrgAccessFields({
             emptyLabel={t('userInviteForm.orgAccess.noOrganizations')}
             noMatchLabel={t('userInviteForm.orgAccess.noMatches')}
             removeLabel={name => t('userInviteForm.orgAccess.removeOrg', { name })}
+            errorId={orgIdsError ? `${idPrefix}-org-error` : undefined}
           />
           {/* In the page before the text comes, or it would not be read out; empty, it takes no room. */}
-          <p id={`${idPrefix}-org-error`} role="alert" className="text-sm text-destructive empty:-mt-2">{orgIdsError}</p>
+          <p id={`${idPrefix}-org-error`} role="alert" className="text-sm text-destructive empty:-mt-2">
+            {orgIdsError && <span key={refusals}>{orgIdsError}</span>}
+          </p>
         </div>
       )}
     </div>

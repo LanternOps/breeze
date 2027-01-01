@@ -142,6 +142,22 @@ describe('UsersPage — edit organization access (#7034)', () => {
     expect(screen.getByLabelText(/^Role$/)).toBeInTheDocument();
   });
 
+  it('a second Save with the same reason puts it into the alert anew, so it is read again', async () => {
+    seed([{ ...TECH, orgAccess: 'none', orgIds: null }]);
+    await openEdit('Tessa');
+    fireEvent.change(screen.getByLabelText(/^Access level$/), { target: { value: 'selected' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    const reason = await screen.findByText(/at least one organization/i);
+    const region = reason.closest('[role="alert"]');
+    expect(screen.getByTestId('edit-org-search')).toHaveAccessibleDescription(reason.textContent!);
+
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(reason).not.toBeInTheDocument());
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent(reason.textContent!);
+    expect(orgAccessCalls()).toHaveLength(0);
+  });
+
   it('keeps the modal open on an org-access failure and does not re-POST an already-committed role', async () => {
     seed([TECH], 403);
     await openEdit('Tessa');
@@ -191,5 +207,40 @@ describe('UsersPage — edit organization access (#7034)', () => {
 
     await waitFor(() => expect(screen.queryByLabelText(/^Role$/)).not.toBeInTheDocument());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+});
+
+describe('UsersPage — what the role is for, when editing', () => {
+  const roles = [
+    { ...ROLE_TECH, description: 'Works on the devices of some organizations' },
+    { ...ROLE_ADMIN, description: 'May do everything' },
+    { id: 'role-own-uuid', name: 'Helpdesk', scope: 'partner', description: '  ' },
+  ];
+  const seedRoles = () => {
+    seed([TECH]);
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, opts) => (url === '/users/roles' ? jsonResponse({ data: roles }) : rest(url, opts)));
+  };
+
+  it('shows the description of the present role at once, tied to the field, and follows the choice', async () => {
+    seedRoles();
+    await openEdit('Tessa');
+    const field = screen.getByLabelText(/^Role$/);
+    expect(screen.getByTestId('edit-role-description')).toHaveTextContent('Works on the devices of some organizations');
+    expect(field).toHaveAccessibleDescription(/^Works on the devices of some organizations .+/);
+    fireEvent.change(field, { target: { value: ROLE_ADMIN.id } });
+    expect(field).toHaveAccessibleDescription(/^May do everything .+/);
+    expect(screen.getByTestId('edit-role-description').parentElement).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('leaves no empty line for a role without one, and the hint stays', async () => {
+    seedRoles();
+    await openEdit('Tessa');
+    const field = screen.getByLabelText(/^Role$/);
+    const live = screen.getByTestId('edit-role-description').parentElement!;
+    fireEvent.change(field, { target: { value: 'role-own-uuid' } });
+    expect(live).toBeInTheDocument();
+    expect(live).toBeEmptyDOMElement();
+    expect(field).toHaveAttribute('aria-describedby', 'edit-role-hint');
   });
 });
