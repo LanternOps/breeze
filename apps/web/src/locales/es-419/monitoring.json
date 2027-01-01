@@ -21,17 +21,17 @@
     "columns": {
       "name": "Nombre",
       "kind": "Tipo",
-      "severity": "Severidad",
-      "deployedTo": "Desplegado en",
+      "severity": "Gravedad",
+      "deployedTo": "Implementado en",
       "enabled": "Habilitado",
-      "owner": "Responsable"
+      "owner": "Propietario"
     },
-    "allOrgs": "Todas las orgs",
+    "allOrgs": "Todas las org.",
     "policiesCount_one": "{{count}} política de configuración",
     "policiesCount_other": "{{count}} políticas de configuración",
     "policiesTitle": "Políticas de configuración con “{{name}}”",
     "policiesHidden": "No figuran aquí: {{total}}",
-    "notDeployed": "No desplegado",
+    "notDeployed": "Sin implementar",
     "toggleEnabled": "Habilitado: {{name}}",
     "switchedOn": "Monitor {{name}} habilitado",
     "switchedOff": "Monitor {{name}} deshabilitado",
@@ -59,7 +59,7 @@
       "attached": "{{formatted}} de ellos están adjuntos a políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas."
     },
     "builtIn": "Integrado",
-    "builtInHint": "Aprovisionado por Breeze. Edita los umbrales, desactívalo o elimínalo; no volverá a aparecer.",
+    "builtInHint": "Aprovisionado por Breeze. Edite los umbrales, deshabilítelo o elimínelo; no volverá a aparecer.",
     "recommended": {
       "title": "Recomendados",
       "description": "Adjunte los monitores integrados a una política de configuración."
@@ -70,7 +70,7 @@
     "attachedOne": "Está adjunto a {{formatted}} políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas."
   },
   "monitorFilters": {
-    "searchScope": "Buscar monitores por nombre, tipo, severidad, despliegue o responsable",
+    "searchScope": "Buscar monitores por nombre, tipo, gravedad, implementación o propietario",
     "disabled": "Deshabilitado",
     "notHere": "La lista de monitores no se puede filtrar por esto",
     "ownerNotKnown": "Organización desconocida",
@@ -98,7 +98,7 @@
     "inheritOptionPlain": "Heredar",
     "sources": {
       "org": "Predeterminado de la organización",
-      "partner": "Predeterminado del partner",
+      "partner": "Valor predeterminado del socio",
       "builtin": "Predeterminado integrado"
     },
     "errors": {
@@ -110,8 +110,8 @@
   "lifecycleDefaults": {
     "title": "Valores predeterminados del ciclo de vida",
     "descriptionPartner": "El valor predeterminado para los monitores de todas las organizaciones. Una organización puede reemplazarlo, y la configuración propia de un monitor prevalece sobre ambos.",
-    "descriptionOrg": "Reemplaza el valor predeterminado del partner para esta organización. Deje un campo en blanco para heredarlo. La configuración propia de un monitor prevalece sobre este valor.",
-    "readOnly": "No tiene permiso para cambiar el valor predeterminado del partner.",
+    "descriptionOrg": "Reemplaza el valor predeterminado del socio para esta organización. Deje un campo en blanco para heredarlo. La configuración propia de un monitor prevalece sobre este valor.",
+    "readOnly": "No tiene permiso para cambiar el valor predeterminado del socio.",
     "saved": "Valores predeterminados del ciclo de vida guardados",
     "saveAction": "Guardar valores predeterminados",
     "overrideCount_one": "{{count}} monitor reemplaza este valor",
@@ -136,12 +136,12 @@
       "respond": "Responder",
       "notify": "Notificar",
       "escalate": "Escalar a una persona",
-      "deployed": "Desplegado en"
+      "deployed": "Implementado en"
     },
     "lifecycle": {
       "overrides": {
         "org": "Este monitor reemplaza el valor predeterminado de la organización ({{value}})",
-        "partner": "Este monitor reemplaza el valor predeterminado del partner ({{value}})",
+        "partner": "Este monitor reemplaza el valor predeterminado del socio ({{value}})",
         "builtin": "Este monitor reemplaza el valor predeterminado integrado ({{value}})",
         "unknown": "Este monitor reemplaza el valor predeterminado heredado."
       },
@@ -159,7 +159,7 @@
       "name": "Nombre",
       "description": "Descripción",
       "kind": "Tipo",
-      "severity": "Severidad",
+      "severity": "Gravedad",
       "cooldownMinutes": "Enfriamiento (minutos)",
       "autoResolve": "Resolver automáticamente cuando la condición se normalice",
       "deliveryMode": "Entrega",
@@ -194,7 +194,7 @@
       "load": "No se pudo cargar el monitor",
       "save": "No se pudo guardar el monitor",
       "delete": "No se pudo eliminar el monitor",
-      "test": "Prueba fallida",
+      "test": "La prueba falló",
       "generic": "Algo salió mal",
       "invalidCondition": "Faltan valores de la condición o están fuera de rango. No se guardó nada.",
       "invalidResponses": "Faltan ajustes de respuesta o están fuera de rango. No se guardó nada.",
@@ -203,7 +203,7 @@
     },
     "saved": "Monitor guardado",
     "deleted": "Monitor eliminado",
-    "detached": "Monitor separado",
+    "detached": "Monitor desvinculado",
     "loading": "Cargando monitor…",
     "noAttachments": "Aún no está adjunto a ninguna política de configuración.",
     "testResult": {
@@ -217,15 +217,15 @@
       "saveToTest": "Guarde para probar sus cambios"
     },
     "deliveryPreview": {
-      "selectOrg": "Selecciona una organización para ver la entrega.",
+      "selectOrg": "Seleccione una organización para ver la entrega.",
       "failed": "No se pudo obtener la vista previa.",
       "loading": "Resolviendo la entrega…",
       "disabled": "{{name}} (deshabilitado)",
       "unavailable": "Canal no disponible",
       "destination": "Entrega para {{severity}}: {{channels}}",
-      "partnerRule": "Regla del partner: {{name}}",
+      "partnerRule": "Regla del socio: {{name}}",
       "orgRule": "Regla de la organización: {{name}}",
-      "partnerDefault": "Valor predeterminado del partner: {{name}}",
+      "partnerDefault": "Valor predeterminado del socio: {{name}}",
       "orgDefault": "Valor predeterminado de la organización: {{name}}",
       "everythingElse": "Todo lo demás",
       "inboxOnly": "Solo bandeja de entrada",
@@ -262,7 +262,7 @@
       "label": "Activo",
       "unbound": "Sin activo vinculado",
       "failed": "No se pudieron cargar los activos",
-      "orgRequired": "Selecciona una organización como propietaria para vincular un activo.",
+      "orgRequired": "Seleccione una organización como propietaria para vincular un activo.",
       "pingName": "Ping a {{label}}"
     },
     "psaBoardDefault": "Usar el tablero predeterminado de la conexión",
@@ -270,9 +270,9 @@
     "psaBoardReadOnly": "Los tickets de alertas van al tablero #{{id}} del PSA",
     "psaBoardUnavailable": "No se pudieron cargar los tableros del PSA, por lo que la sustitución del tablero no está disponible por ahora.",
     "clearsWhen": {
-      "title": "Se borra cuando",
-      "hint": "Solo se borra con un evento registrado después del evento que activó la alerta.",
-      "noneHint": "No hay una condición de recuperación, así que la alerta se borra cuando el activador deja de coincidir.",
+      "title": "Se resuelve cuando",
+      "hint": "Solo se resuelve con un evento registrado después del evento que activó la alerta.",
+      "noneHint": "No hay una condición de recuperación, así que la alerta se resuelve cuando el desencadenador deja de coincidir.",
       "add": "Agregar una condición de recuperación",
       "removeCondition": "Quitar",
       "keepCustom": "Conservar la condición personalizada",
@@ -280,7 +280,7 @@
       "customHint": "Esta condición se configuró mediante la API y no se puede editar aquí. Al guardar, se conserva tal como está.",
       "replaceCustom": "Reemplazar",
       "invalid": "Uno de los valores de la condición de recuperación no es válido.",
-      "customUnusable": "Esta condición no se puede evaluar, así que las alertas de este monitor no se resolverán automáticamente. Reemplázala para solucionarlo."
+      "customUnusable": "Esta condición no se puede evaluar, así que las alertas de este monitor no se resolverán automáticamente. Reemplácela para solucionarlo."
     },
     "load": {
       "notFound": "No se encontró este monitor. Es posible que se haya eliminado.",
@@ -307,13 +307,13 @@
     "service": "Servicio detenido",
     "process": "Proceso detenido",
     "process_resource": "Recurso del proceso",
-    "cert_expiry": "Vencimiento del certificado",
+    "cert_expiry": "Vencimiento del certificado mTLS del agente",
     "bandwidth": "Ancho de banda",
     "disk_io": "E/S de disco",
     "network_errors": "Errores de red",
     "antivirus": "Software antivirus",
     "software_presence": "Presencia de software",
-    "backup_continuity": "Continuidad de respaldo",
+    "backup_continuity": "Continuidad de las copias de seguridad",
     "script": "Verificación de script",
     "network_check": "Verificación de red",
     "hardware_health": "Estado del hardware",
@@ -376,8 +376,8 @@
     "nameserver": "Servidor DNS",
     "degradedIsFailure": "Tratar degradado como falla",
     "maxResponseMs": "Fallar si tarda más de (ms)",
-    "eventLogCollectionNoSource": "Los eventos de aplicación de nivel Información y Advertencia solo se recopilan de {{providers}}. Los eventos de otros orígenes solo coinciden con esta regla en los niveles Error o Crítico, a menos que una directiva de configuración de registros de eventos incluya el origen (Directiva de configuración → Registros de eventos → Proveedores de aplicaciones).",
-    "eventLogCollectionSourceNotCollected": "El agente no recopila eventos de aplicación de nivel Información o Advertencia de «{{source}}», a menos que una directiva de configuración de registros de eventos lo incluya (Directiva de configuración → Registros de eventos → Proveedores de aplicaciones). De lo contrario, esta regla solo coincide con sus eventos de Error o Crítico. Proveedores integrados: {{providers}}."
+    "eventLogCollectionNoSource": "Los eventos de aplicación de nivel Información y Advertencia solo se recopilan de {{providers}}. Los eventos de otros orígenes solo coinciden con esta regla en los niveles Error o Crítico, a menos que una política de configuración de registros de eventos incluya el origen (Política de configuración → Registros de eventos → Proveedores de aplicaciones).",
+    "eventLogCollectionSourceNotCollected": "El agente no recopila eventos de aplicación de nivel Información o Advertencia de “{{source}}”, a menos que una política de configuración de registros de eventos lo incluya (Política de configuración → Registros de eventos → Proveedores de aplicaciones). De lo contrario, esta regla solo coincide con sus eventos de Error o Crítico. Proveedores integrados: {{providers}}."
   },
   "operators": {
     "gt": "mayor que",
@@ -388,11 +388,11 @@
     "neq": "distinto de"
   },
   "severities": {
-    "critical": "Crítico",
-    "high": "Alto",
-    "medium": "Medio",
-    "low": "Bajo",
-    "info": "Información"
+    "critical": "Crítica",
+    "high": "Alta",
+    "medium": "Media",
+    "low": "Baja",
+    "info": "Informativa"
   },
   "eventCategories": {
     "security": "Seguridad",
@@ -424,7 +424,7 @@
   "antivirusChecks": {
     "not_protected": "Sin protección",
     "definitions_stale": "Definiciones desactualizadas",
-    "realtime_disabled": "Protección en tiempo real desactivada",
+    "realtime_disabled": "Protección en tiempo real deshabilitada",
     "threats_present": "Amenazas presentes"
   },
   "presences": {
@@ -433,9 +433,9 @@
     "version_below": "Versión inferior a"
   },
   "backupChecks": {
-    "no_successful_backup": "Sin respaldo exitoso",
+    "no_successful_backup": "Sin copia de seguridad correcta",
     "consecutive_failures": "Fallos consecutivos",
-    "completed_with_errors": "Completado con errores de archivos"
+    "completed_with_errors": "Completada con errores de archivos"
   },
   "checkTypes": {
     "icmp_ping": "Ping ICMP",
@@ -453,7 +453,7 @@
     "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
     "partnerWideMonitorsHidden": "Los monitores de todo el socio no se muestran: adjuntarlos requiere acceso completo al socio.",
     "partnerWidePoliciesRefused": "No puede cambiar las políticas de configuración para todas las organizaciones, por lo que aquí no se puede elegir ni crear ninguna.",
-    "noPolicyFits": "Ninguna política de configuración puede recibir esto. Crea una abajo.",
+    "noPolicyFits": "Ninguna política de configuración puede recibir esto. Cree una abajo.",
     "existingPolicy": "Adjuntar a una política de configuración existente",
     "newPolicy": "Crear una política de configuración para",
     "levels": {
@@ -464,7 +464,7 @@
     "selectPolicy": "Política de configuración",
     "attachToPolicy": "Adjuntar a una política de configuración…",
     "selectTarget": "Destino",
-    "noOrgSelected": "Primero selecciona una organización.",
+    "noOrgSelected": "Primero seleccione una organización.",
     "unknownOrganization": "Organización desconocida",
     "policyName": "Nombre de la política de configuración",
     "defaultName": "Monitores: {{target}}",
@@ -479,22 +479,22 @@
       "none": "No se adjuntó ningún monitor.",
       "created": "Se creó la política de configuración “{{policy}}”.",
       "monitorGone": "El monitor ya no existe.",
-      "policyGone": "La política de configuración ya no existe. Elige otra.",
+      "policyGone": "La política de configuración ya no existe. Elija otra.",
       "noAnswer": "El servidor no respondió. Es posible que el monitor se haya adjuntado de todos modos.",
-      "noAnswerNew": "El servidor no respondió. Es posible que la política de configuración exista de todos modos: búscala entre las existentes antes de crear otra.",
+      "noAnswerNew": "El servidor no respondió. Es posible que la política de configuración exista de todos modos: búsquela entre las existentes antes de crear otra.",
       "notSent": "No enviados: {{names}}",
       "before": "Ya estaban adjuntos: {{names}}"
     },
     "cancel": "Cancelar",
-    "detachConfirm": "¿Separar de {{policy}}?",
-    "detach": "Separar",
-    "detachFrom": "Separar de {{policy}}",
+    "detachConfirm": "¿Desvincular de {{policy}}?",
+    "detach": "Desvincular",
+    "detachFrom": "Desvincular de {{policy}}",
     "detachMessage": "El monitor “{{name}}” deja de vigilar los dispositivos que lo reciben de “{{policy}}”: allí se detienen sus alertas, salvo que otra política de configuración todavía lo adjunte.",
     "errors": {
       "loadGroups": "No se pudieron cargar los grupos de dispositivos.",
       "loadSites": "No se pudieron cargar los sitios.",
       "attach": "No se pudo adjuntar el monitor",
-      "detach": "No se pudo separar el monitor",
+      "detach": "No se pudo desvincular el monitor",
       "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra.",
       "notAttachable": "Este monitor no se puede adjuntar a esa política de configuración. Una política para todas las organizaciones solo admite monitores para todas las organizaciones, y la de una organización no admite monitores de otra.",
       "notAttachableShort": "Esta política de configuración no los admite porque pertenece a otra organización o a todas",
@@ -537,8 +537,8 @@
     "columns": {
       "name": "Nombre",
       "template": "Plantilla",
-      "target": "Objetivo",
-      "owner": "Responsable",
+      "target": "Destino",
+      "owner": "Propietario",
       "active": "Activo"
     },
     "targets": {
@@ -560,14 +560,14 @@
     "truncated": "No se muestran todas las reglas. Convierta las reglas que aparecen aquí y vuelva a abrir esta lista para ver el resto."
   },
   "ruleLists": {
-    "filterNotHere": "Esta lista solo se puede filtrar por una severidad y un estado a la vez.",
+    "filterNotHere": "Esta lista solo se puede filtrar por una gravedad y un estado a la vez.",
     "cut": "No se muestran todas las alertas integradas. Seleccione una organización para ver todas las suyas.",
     "noneInPart": "Ninguna de las reglas leídas coincide. No se leyeron todas las reglas.",
     "sortCut": "Solo se leyó una parte de las reglas, por lo que no se pueden ordenar."
   },
   "builtInRules": {
     "title": "Alertas integradas",
-    "description": "Alertas que Breeze genera por sí mismo. Desactiva una para detener esa alerta en su organización; las alertas ya abiertas siguen abiertas hasta que las resuelvas.",
+    "description": "Alertas que Breeze genera por sí mismo. Desactive una para detener esa alerta en su organización; las alertas ya abiertas siguen abiertas hasta que las resuelva.",
     "object": "alertas integradas",
     "searchScope": "Buscar alertas integradas por nombre u organización",
     "columns": {
@@ -576,7 +576,7 @@
       "active": "Activa"
     },
     "kinds": {
-      "policyViolation": "Infracciones de directiva: {{subject}}",
+      "policyViolation": "Infracciones de política: {{subject}}",
       "configCompliance": "Cumplimiento de configuración: {{subject}}"
     },
     "toggle": "Activar o desactivar {{name}}",
@@ -618,7 +618,7 @@
       "responses": "Respuestas"
     },
     "state": {
-      "ok": "Saludable",
+      "ok": "En buen estado",
       "breach": "Incumplimiento",
       "unknown": "Desconocido"
     },
@@ -671,7 +671,7 @@
       "review": "Revisar",
       "convertEverything": "Convertir todo…",
       "confirmTitle": "¿Convertir todas las reglas heredadas, vigilancias y automatizaciones activadas por alertas de todas sus políticas de configuración?",
-      "confirmBody": "{{rows}} en {{policies}} de todo el partner. Las filas convertidas se retiran en su lugar. Las demás quedan ahora para revisión o retiro manual; una versión futura convierte las restantes y retira las que no puede convertir.",
+      "confirmBody": "{{rows}} en {{policies}} de todo el socio. Las filas convertidas se retiran en su lugar. Las que no se pueden convertir quedan ahora para revisión o retiro manual; una versión futura convierte las restantes y retira las que no puede convertir.",
       "confirmRun": "Convertir todo",
       "convertedAll": "Se convirtieron {{rows}} en {{policies}}; {{unconvertible}} no se pudieron convertir.",
       "errors": {
@@ -687,8 +687,8 @@
     "title": "Requiere conversión",
     "description": "Las reglas de alerta en línea, las vigilancias de servicios/procesos y las automatizaciones activadas por alertas de esta política aún no se convirtieron en monitores. Convertir retira la fila de origen en su lugar; no se elimina nada.",
     "checking": "Comprobando dispositivos…",
-    "devicesChecked_one": "{{count}} dispositivo comprobado para un comportamiento idéntico.",
-    "devicesChecked_other": "{{count}} dispositivos comprobados para un comportamiento idéntico.",
+    "devicesChecked_one": "Se comprobó en {{count}} dispositivo si el comportamiento es idéntico.",
+    "devicesChecked_other": "Se comprobó en {{count}} dispositivos si el comportamiento es idéntico.",
     "blocked": {
       "parent_unconverted": "Convierta primero la política superior: sus reglas en línea deciden lo que hereda esta política.",
       "prerequisite_missing": "Una corrección previa aún no está implementada en este servidor. La conversión está deshabilitada hasta entonces."
@@ -727,7 +727,7 @@
       "unknown": "No se puede convertir ({{code}}).",
       "nested_group": "La regla anida grupos de condiciones; un monitor compuesto es un solo grupo plano.",
       "no_condition": "La plantilla no tiene una condición evaluable y nunca se activó.",
-      "escalation_policy_axis": "La política de escalamiento pertenece a una organización, pero la política es de todo el partner.",
+      "escalation_policy_axis": "La política de escalamiento pertenece a una organización, pero la política es de todo el socio.",
       "custom": "Las condiciones personalizadas no tienen tipo de monitor.",
       "process_count": "Las condiciones de cantidad de procesos no tienen tipo de monitor."
     },
@@ -749,27 +749,27 @@
       "deadline": "Deshacer no está disponible cuando el retiro de alertas heredadas elimina el evaluador de origen."
     },
     "errorCodes": {
-      "preview_stale": "La política cambió desde esta vista previa. Genera otra vista previa antes de convertir.",
-      "conversion_contended": "Otros cambios simultáneos interrumpieron la conversión. No se modificó nada. Inténtalo de nuevo.",
-      "preview_failed": "No se pudo generar la vista previa. Inténtalo más tarde.",
-      "equivalence_delta": "Los monitores convertidos no se comportarían como las reglas heredadas en todos los dispositivos. Revisa la vista previa antes de convertir.",
+      "preview_stale": "La política cambió desde esta vista previa. Genere otra vista previa antes de convertir.",
+      "conversion_contended": "Otros cambios simultáneos interrumpieron la conversión. No se modificó nada. Inténtelo de nuevo.",
+      "preview_failed": "No se pudo generar la vista previa. Inténtelo más tarde.",
+      "equivalence_delta": "Los monitores convertidos no se comportarían como las reglas heredadas en todos los dispositivos. Revise la vista previa antes de convertir.",
       "CONVERSION_PREREQUISITE_MISSING": "Aún no se implementó una actualización necesaria de la plataforma, así que no se puede convertir.",
-      "blocked": "Esta conversión está bloqueada. Convierte primero la política principal y vuelve a intentarlo.",
-      "already_converted": "Estas reglas ya se convirtieron. Actualiza para ver el estado actual.",
-      "partner_wide_denied": "Se requiere acceso completo de partner para convertir políticas de todo el partner.",
+      "blocked": "Esta conversión está bloqueada. Convierta primero la política superior y vuelva a intentarlo.",
+      "already_converted": "Estas reglas ya se convirtieron. Actualice para ver el estado actual.",
+      "partner_wide_denied": "Se requiere acceso completo al socio para convertir políticas de todo el socio.",
       "policy_not_found": "No se encontró la política. Es posible que se haya eliminado.",
       "source_not_found": "No se encontró la regla heredada. Es posible que ya se haya convertido o eliminado.",
       "conversion_not_found": "No se encontró esa conversión.",
       "conversion_revert_unavailable": "Esta conversión ya no se puede deshacer.",
       "invalid_reason": "Ese motivo de retiro no es válido.",
-      "unknown": "La conversión falló. Vuelve a intentarlo."
+      "unknown": "La conversión falló. Vuelva a intentarlo."
     },
     "retirement": {
-      "summary_one": "{{count}} regla heredada no pudo convertirse en un monitor; revísala.",
-      "summary_other": "{{count}} reglas heredadas no pudieron convertirse en monitores; revísalas.",
+      "summary_one": "{{count}} regla heredada no pudo convertirse en un monitor; revísela.",
+      "summary_other": "{{count}} reglas heredadas no pudieron convertirse en monitores; revíselas.",
       "review": "Revisar",
       "dismiss": "Descartar",
-      "openAlertsNote": "Estas reglas ya no se disparan. Sus alertas abiertas siguen abiertas hasta que alguien las resuelva; vuelve a crear la condición como monitor si aún la necesitas.",
+      "openAlertsNote": "Estas reglas ya no se disparan. Sus alertas abiertas siguen abiertas hasta que alguien las resuelva; vuelva a crear la condición como monitor si aún la necesita.",
       "reasons": {
         "custom_condition": "condición personalizada",
         "nested_group": "grupo de condiciones anidado",
@@ -780,7 +780,7 @@
         "policy_inactive": "la política está inactiva o archivada",
         "prerequisite_missing": "falta una corrección previa en este servidor",
         "metric_without_kind": "la métrica no tiene tipo de monitor",
-        "child_kind_not_composable": "la condición no admite un monitor compuesto",
+        "child_kind_not_composable": "la condición no puede formar parte de un monitor compuesto",
         "too_many_conditions": "demasiadas condiciones",
         "too_many_responses": "se necesitarían más de diez respuestas",
         "auto_resolve_conditions": "no se pueden conservar las condiciones de resolución personalizadas",
@@ -799,7 +799,7 @@
         "no_rules": "la plantilla no tiene reglas para convertir",
         "target_or_owner": "el destino o el propietario de una regla difiere de su plantilla",
         "blocked": "la conversión está bloqueada",
-        "disabled_response_automation": "la automatización de respuesta está desactivada",
+        "disabled_response_automation": "la automatización de respuesta está deshabilitada",
         "alert_workflow_kept": "el flujo de alertas se mantiene sin cambios",
         "unknown": "conversión rechazada; revise el origen"
       }
@@ -858,7 +858,7 @@
         }
       },
       "container_image_currency": {
-        "minDaysBehind": "Días mínimos desactualizada"
+        "minDaysBehind": "Mínimo de días de atraso"
       },
       "disk_runway": {
         "withinDays": "Llenado previsto dentro de (días)",
@@ -884,14 +884,14 @@
   "printers": {
     "pages30dPartial": "Las lecturas no cubren los 30 días completos",
     "title": "Impresoras",
-    "subtitle": "Niveles de tóner, estimaciones de agotamiento y conteo de páginas de tus impresoras.",
+    "subtitle": "Niveles de tóner, estimaciones de agotamiento y conteo de páginas de sus impresoras.",
     "loading": "Cargando impresoras…",
     "cards": {
-      "monitored": "Supervisadas",
+      "monitored": "Monitoreadas",
       "low": "Consumibles bajos",
       "runsOutSoon": "Se agota en 14 días",
       "notReporting": "Sin reportar",
-      "notMonitored": "Sin supervisar"
+      "notMonitored": "Sin monitorear"
     },
     "tabs": {
       "supplies": "Consumibles",
@@ -899,7 +899,7 @@
     },
     "filters": {
       "allSites": "Todos los sitios",
-      "clear": "Borrar filtros",
+      "clear": "Limpiar filtros",
       "site": "Filtrar por sitio"
     },
     "columns": {
@@ -907,10 +907,10 @@
       "site": "Sitio"
     },
     "state": {
-      "notMonitored": "Sin supervisar",
+      "notMonitored": "Sin monitorear",
       "noSupplyData": "Sin datos de consumibles",
       "notReporting": "Sin reportar",
-      "paused": "Supervisión en pausa",
+      "paused": "Monitoreo en pausa",
       "notReportingSince": "Sin reportar desde {{date}}"
     },
     "reason": {
@@ -938,31 +938,31 @@
       "capped": "Más de 180 días",
       "basis": "De {{from}} % a {{to}} % en {{days}} días",
       "learning": "Necesita al menos 7 días de lecturas",
-      "historyTooLong": "El historial de suministros es demasiado largo para leerlo"
+      "historyTooLong": "El historial de consumibles es demasiado largo para leerlo"
     },
     "actions": {
-      "setUp": "Configurar supervisión",
+      "setUp": "Configurar monitoreo",
       "exportCsv": "Exportar CSV",
-      "retry": "Intentar de nuevo"
+      "retry": "Intentar otra vez"
     },
     "empty": {
       "noPrinters": "Aún no se encontraron impresoras",
-      "noPrintersHint": "Ejecuta un descubrimiento de red para encontrar impresoras",
+      "noPrintersHint": "Ejecute un descubrimiento de red para encontrar impresoras",
       "noMatch": "Ninguna impresora coincide con estos filtros",
       "runsOutUnknown": "No se sabe qué impresoras se agotan en 14 días"
     },
     "truncated": "Se muestran las primeras {{count}} impresoras, y las cifras de arriba cuentan solo estas.",
     "narrow": {
-      "orgOrSite": "Elige una organización o un sitio para ver todo.",
-      "site": "Elige un sitio para ver todo."
+      "orgOrSite": "Elija una organización o un sitio para ver todo.",
+      "site": "Elija un sitio para ver todo."
     },
     "error": "No se pudieron cargar las impresoras",
     "errors": {
-      "forbidden": "No tienes acceso a las impresoras en este alcance."
+      "forbidden": "No tiene acceso a las impresoras en este alcance."
     },
     "export": {
-      "truncated": "Esta exportación solo contiene las primeras {{count}} impresoras. Acota la organización o el sitio para exportar el resto.",
-      "noEstimates": "Esta exportación no incluye estimaciones de agotamiento: el historial de suministros es demasiado largo para leerlo."
+      "truncated": "Esta exportación solo contiene las primeras {{count}} impresoras. Acote la organización o el sitio para exportar el resto.",
+      "noEstimates": "Esta exportación no incluye estimaciones de agotamiento: el historial de consumibles es demasiado largo para leerlo."
     },
     "usage": {
       "period": {
@@ -975,7 +975,7 @@
       },
       "from": "Desde",
       "to": "Hasta",
-      "pickRange": "Elige una fecha de inicio y una de fin, con el inicio igual o anterior al fin.",
+      "pickRange": "Elija una fecha de inicio y una de fin, con el inicio igual o anterior al fin.",
       "utcHint": "Los días se cuentan en UTC.",
       "columns": {
         "serial": "Número de serie",
@@ -1009,7 +1009,7 @@
       "empty": "No hay lecturas en este período",
       "truncated": "Se muestra parte de este informe.",
       "error": "No se pudo cargar el informe de uso",
-      "tooLarge": "Este informe es demasiado grande. Elige un período más corto (366 días como máximo) o limítalo a una organización o un sitio."
+      "tooLarge": "Este informe es demasiado grande. Elija un período más corto (366 días como máximo) o limítelo a una organización o un sitio."
     },
     "csv": {
       "organization": "Organización",
@@ -1033,6 +1033,6 @@
       "replaced": "Consumibles reemplazados",
       "notes": "Notas del contador"
     },
-    "estimatesMissing": "El historial de suministros es demasiado largo para leerlo, por lo que no se muestra ninguna estimación de agotamiento. Los suministros bajos se cuentan solo por su nivel."
+    "estimatesMissing": "El historial de consumibles es demasiado largo para leerlo, por lo que no se muestra ninguna estimación de agotamiento. Los consumibles bajos se cuentan solo por su nivel."
   }
 }

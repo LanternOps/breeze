@@ -42,14 +42,14 @@
     "auditBaselinesDetail": "Línea base de cumplimiento",
     "auditBaselines": "Líneas base de cumplimiento",
     "audit": "Pista de auditoría",
-    "auth": "Inicia sesión o crea una cuenta",
-    "authConnectSso": "Conecta tu acceso",
+    "auth": "Inicie sesión o cree una cuenta",
+    "authConnectSso": "Conecte su acceso",
     "authMfaSetup": "Configurar MFA",
     "authVerifyEmail": "Verificar correo electrónico",
     "jobsDetail": "Editar trabajo",
     "jobs": "Trabajos",
     "jobsNew": "Nuevo trabajo",
-    "backup": "Respaldo de dispositivos",
+    "backup": "Copia de seguridad de dispositivos",
     "billingInvoices": "Facturas",
     "billingInvoicesDetail": "Factura",
     "billingQuotes": "Cotizaciones",
@@ -71,7 +71,7 @@
     "devicesNetworkDetail": "Detalles del activo de red",
     "devicesPosture": "Postura de la flota",
     "discovery": "Descubrimiento de red",
-    "dnsSecurity": "DNS Seguridad",
+    "dnsSecurity": "Seguridad de DNS",
     "dr": "Recuperación ante desastres",
     "extensionsNamePath": "Extensión",
     "fleet": "Hallazgos",
@@ -94,8 +94,8 @@
     "patches": "Parches",
     "peripherals": "Control de periféricos",
     "quick": "Soporte rápido",
-    "verify": "Revisa una solicitud de soporte",
-    "registerPartner": "Registra tu empresa",
+    "verify": "Revise una solicitud de soporte",
+    "registerPartner": "Registre su empresa",
     "remoteFilesDevice": "Administrador de archivos remoto",
     "remoteFiles": "Iniciar transferencia de archivos",
     "remote": "Acceso remoto",
@@ -166,7 +166,7 @@
     "ticketsDetail": "Ticket",
     "tickets": "Tickets",
     "ticketsNew": "Crear ticket",
-    "timesheet": "Hoja de tiempo",
+    "timesheet": "Hoja de horas",
     "vulnerabilities": "Vulnerabilidades",
     "aiAgentsFleetDesign": "Diseño de flota",
     "agreementTemplates": "Plantillas de acuerdo",
@@ -179,7 +179,7 @@
     "adminAiModels": "Modelos de IA",
     "adminWisp": "Wisp",
     "billingAutopay": "Pagos automáticos",
-    "endpointMessages": "Mensajes al equipo",
+    "endpointMessages": "Mensajes a endpoints",
     "securityDetectionRules": "Reglas de detección",
     "settingsPlan": "Plan y funciones",
     "settingsWispMemory": "Memoria de Wisp",
@@ -194,8 +194,8 @@
     "adminPatchAdvisories": "Avisos de parches"
   },
   "layout": {
-    "metaDescription": "Breeze RMM - Monitoreo y Gestión Remota",
-    "metaDescriptionSetup": "Breeze RMM - Configuración Inicial"
+    "metaDescription": "Breeze RMM - Monitoreo y gestión remotos",
+    "metaDescriptionSetup": "Breeze RMM - Configuración inicial"
   },
   "authShell": {
     "tagline": "La plataforma RMM moderna creada para velocidad, claridad y escala."
@@ -205,8 +205,8 @@
     "security": "Seguridad"
   },
   "errorPage": {
-    "notFoundBody": "La página que buscas no existe o pudo haber sido movida.",
-    "serverErrorBody": "Ocurrió un error inesperado de nuestro lado. Nuestro equipo fue notificado — intenta de nuevo en un momento.",
+    "notFoundBody": "La página que busca no existe o pudo haber sido movida.",
+    "serverErrorBody": "Ocurrió un error inesperado de nuestro lado. Nuestro equipo fue notificado — inténtelo de nuevo en un momento.",
     "referenceIdLabel": "ID de referencia:",
     "dashboardLink": "Ir al panel",
     "signInLink": "Iniciar sesión"
@@ -221,7 +221,7 @@
       "body": "La app pidió a Breeze que lo enviara de regreso a una dirección que nunca registró, así que Breeze se detuvo aquí para proteger su cuenta. El desarrollador de la app o su administrador debe corregir la URL de redireccionamiento de la app."
     },
     "sessionExpired": {
-      "heading": "Este inicio de sesión expiró",
+      "heading": "Este inicio de sesión venció",
       "body": "La conexión tardó demasiado o se inició en otro navegador. Regrese a la app y conéctese nuevamente."
     },
     "invalidRequest": {
@@ -244,11 +244,11 @@
     "cards": {
       "ticketing": {
         "title": "Tickets",
-        "description": "Configura los estados de tickets, SLAs de prioridad, categorías y valores predeterminados de exportación."
+        "description": "Configure los estados de los tickets, los SLA por prioridad, las categorías y los valores predeterminados de exportación."
       },
       "catalog": {
         "title": "Catálogo de productos",
-        "description": "Gestiona artículos de hardware, software y servicios, precios y paquetes."
+        "description": "Administre artículos de hardware, software y servicios, precios y paquetes."
       },
       "billing": {
         "title": "Facturación",
@@ -259,41 +259,41 @@
       },
       "organizations": {
         "title": "Organizaciones",
-        "description": "Gestiona organizaciones, contratos y configuración de cuentas."
+        "description": "Administre organizaciones, contratos y configuración de cuentas."
       },
       "users": {
         "title": "Usuarios",
-        "description": "Invita usuarios, gestiona roles y controla los permisos de acceso."
+        "description": "Invite usuarios, administre roles y controle los permisos de acceso."
       },
       "roles": {
-        "description": "Define qué puede ver y cambiar cada rol."
+        "description": "Defina qué puede ver y cambiar cada rol."
       },
       "sso": {
         "title": "Inicio de sesión único",
-        "description": "Configura proveedores de SSO, verifica dominios de correo y exige el inicio de sesión mediante SSO."
+        "description": "Configure proveedores de SSO, verifique dominios de correo y exija el inicio de sesión mediante SSO."
       },
       "accessReviews": {
         "title": "Revisiones de acceso",
-        "description": "Ejecuta certificaciones periódicas de acceso de usuarios y exporta registros de certificación."
+        "description": "Ejecute certificaciones periódicas de acceso de usuarios y exporte registros de certificación."
       },
       "connectedApps": {
         "title": "Aplicaciones conectadas",
-        "description": "Revisa y revoca los clientes de IA autorizados para acceder a tu tenant."
+        "description": "Revise y revoque los clientes de IA autorizados para acceder a su inquilino."
       },
       "integrations": {
         "description": "Conecte Microsoft 365, contabilidad, seguridad, copias de seguridad y otros servicios."
       },
       "officeAddinBindings": {
         "title": "Vínculos del complemento de Outlook",
-        "description": "Gestiona los técnicos vinculados al complemento de Outlook y revoca el acceso."
+        "description": "Administre los técnicos vinculados al complemento de Outlook y revoque el acceso."
       },
       "sites": {
         "title": "Sitios",
-        "description": "Configura ubicaciones, zonas horarias y ajustes específicos de cada sitio."
+        "description": "Configure ubicaciones, zonas horarias y ajustes específicos de cada sitio."
       },
       "deliverableTemplates": {
         "title": "Plantillas de entregables",
-        "description": "Define un nivel de servicio una vez y aplica sus entregables a cualquier cliente."
+        "description": "Defina un nivel de servicio una vez y aplique sus entregables a cualquier cliente."
       },
       "enrollmentKeys": {
         "description": "Claves que agregan dispositivos nuevos a un sitio al instalar el agente."
@@ -306,11 +306,11 @@
       },
       "ticketChecklistTemplates": {
         "title": "Plantillas de lista de verificación de tickets",
-        "description": "Listas de pasos reutilizables que tus técnicos pueden aplicar a cualquier ticket."
+        "description": "Listas de pasos reutilizables que sus técnicos pueden aplicar a cualquier ticket."
       },
       "profile": {
         "title": "Mi perfil",
-        "description": "Su nombre, contraseña, verificación en dos pasos, idioma y dispositivos de aprobación."
+        "description": "Su nombre, contraseña, autenticación de dos factores, idioma y dispositivos de aprobación."
       },
       "apiKeys": {
         "title": "Claves de API",
@@ -322,11 +322,11 @@
       },
       "plan": {
         "title": "Plan y funciones",
-        "description": "Tu plan, qué funciones incluye y de dónde proviene cada una."
+        "description": "Su plan, qué funciones incluye y de dónde proviene cada una."
       },
       "wispMemory": {
         "title": "Memoria de Wisp",
-        "description": "Revisa, confirma y retira lo que Wisp recuerda."
+        "description": "Revise, confirme y retire lo que Wisp recuerda."
       },
       "aiAgents": {
         "description": "Active o desactive agentes de IA y defina qué pueden hacer por su cuenta."
@@ -353,7 +353,7 @@
     },
     "groups": {
       "account": "Cuenta y acceso",
-      "billing": "Facturación y mesa de ayuda",
+      "billing": "Facturación y mesa de servicio",
       "devices": "Dispositivos e inscripción",
       "data": "Automatización y datos",
       "ai": "IA",
@@ -363,17 +363,17 @@
       "label": "Buscar configuraciones",
       "placeholder": "Buscar configuraciones…"
     },
-    "noResults": "Ninguna configuración coincide con tu búsqueda.",
+    "noResults": "Ninguna configuración coincide con su búsqueda.",
     "noResultsAi": "Ninguna configuración de IA coincide con la búsqueda.",
     "openAll": "Abrir toda la configuración"
   },
   "settingsBillingPage": {
     "heading": "Configuración de facturación",
-    "description": "Moneda de facturación, impuestos, numeración, términos y pie de página para tus clientes."
+    "description": "Moneda de facturación, impuestos, numeración, términos y pie de página para sus clientes."
   },
   "settingsConnectedAppsPage": {
     "heading": "Aplicaciones conectadas",
-    "description": "Clientes de IA autorizados para acceder a los datos de tu partner mediante OAuth. Revoca el acceso en cualquier momento: el token de la aplicación será rechazado en un plazo de 10 minutos."
+    "description": "Clientes de IA autorizados para acceder a los datos de su socio mediante OAuth. Revoque el acceso en cualquier momento: el token de la aplicación será rechazado en un plazo de 10 minutos."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Configuración de la organización",
@@ -381,7 +381,7 @@
     "description": "Identidad fiscal y dirección de facturación usadas en las facturas de esta organización."
   },
   "alertsCorrelationsPage": {
-    "description": "Revisa incidentes de alertas agrupados, evidencia compartida y RCA bajo demanda."
+    "description": "Revise incidentes de alertas agrupados, evidencia compartida y RCA bajo demanda."
   },
   "reportsAdhocPage": {
     "breadcrumbReports": "Informes",
@@ -391,11 +391,11 @@
     "breadcrumbReports": "Informes",
     "breadcrumbNew": "Nuevo informe",
     "heading": "Crear informe",
-    "description": "Configura un nuevo informe para monitorear y analizar tu infraestructura."
+    "description": "Configure un nuevo informe para monitorear y analizar su infraestructura."
   },
   "remoteToolsPage": {
     "loading": "Cargando herramientas remotas...",
-    "loadingHint": "Selecciona un dispositivo para acceder a las herramientas de gestión remota"
+    "loadingHint": "Seleccione un dispositivo para acceder a las herramientas de gestión remota"
   },
   "remoteDesktopPage": {
     "loading": "Cargando el escritorio remoto..."
@@ -405,11 +405,11 @@
     "loadingDeviceName": "Cargando dispositivo..."
   },
   "authLayout": {
-    "tagline": "Monitoreo y Gestión Remota"
+    "tagline": "Monitoreo y gestión remotos"
   },
   "authPage": {
-    "description": "Breeze RMM - Inicia sesión o crea tu cuenta",
-    "tagline": "Inicia sesión o crea tu cuenta para comenzar."
+    "description": "Breeze RMM - Inicie sesión o cree su cuenta",
+    "tagline": "Inicie sesión o cree su cuenta para comenzar."
   },
   "maturity": {
     "beta": "Beta",
