@@ -744,6 +744,10 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `POST` | `/software/deployments/:id/cancel` | Cancel deployment |
 | `POST` | `/software/deployments/:id/retry` | Retry failed devices; `deviceIds` names at most 1,000 |
 | `GET` | `/software/deployments/:id/results` | Get results per device; `waiting=true` gives only the devices that wait for a maintenance window |
+| `GET` | `/software/deployment-requests` | List the deployment requests for several organizations |
+| `POST` | `/software/deployment-requests` | Deploy a partner-owned package to partner-wide device groups: one deployment per organization, at most 500 devices. `scheduleType` is `immediate`, `scheduled` or `policy_window` |
+| `POST` | `/software/deployment-requests/preview` | What such a request would reach, per organization |
+| `GET` | `/software/deployment-requests/:requestId` | Get a request with the deployments of each organization |
 | `GET` | `/software/inventory` | Full software inventory |
 | `GET` | `/software/inventory/:deviceId` | Device software |
 | `POST` | `/software/inventory/:deviceId/:softwareId/uninstall` | Uninstall software |
@@ -763,6 +767,8 @@ Each row of the results of such a deployment also has:
 | `cancelRequested` | `true` when the deployment was cancelled after the install had been handed to the device, until the outcome is known |
 
 Cancelling such a deployment answers with `cancelledWaiting`, `cancelledQueued` and `alreadyHandedOver`, and with the deployment and its `counts` after the cancel in `data`. A retry answers with `retriedDeviceIds` and `skippedDeviceIds`.
+
+A deployment request for several organizations takes `policy_window` too, and each device follows its own window. Its preview then also has `asOf` and `windows` for all devices, and `windows` for each organization. The `201` answer has `windows` for each organization with the outcome `created`. In the list of requests, `counts` says how many devices wait. Read the outcome of each organization: for one that is `not_created`, send the same request with the same `requestId` again, which makes only what is missing. While the servers are being updated, the request answers `409` with `code: 'SERVERS_UPDATING'`. The same `requestId` with another schedule type is refused with `409` and `code: 'DEPLOYMENT_REQUEST_ID_REUSED'`. There is no cancel or retry for a whole request; use those of each deployment.
 
 ## Monitors
 

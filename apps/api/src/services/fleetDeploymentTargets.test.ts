@@ -22,6 +22,7 @@ import {
   MAX_FLEET_DEPLOYMENT_DEVICES,
   checkFleetPackage,
   fleetDeploymentAccess,
+  fleetDeploymentPreviewSchema,
   fleetDeploymentRequestSchema,
   resolveFleetDeploymentTargets,
 } from './fleetDeploymentTargets';
@@ -280,6 +281,24 @@ describe('fleetDeploymentRequestSchema', () => {
 
   it('scheduleType maintenance → FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED', () => {
     expect(issueCodes({ ...base, scheduleType: 'maintenance' })).toContain('FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED');
+  });
+
+  it('the refusal of maintenance names what to use instead', () => {
+    const parsed = fleetDeploymentRequestSchema.safeParse({ ...base, scheduleType: 'maintenance' });
+    expect(parsed.error!.issues.map((issue) => issue.message).join()).toContain('policy_window');
+  });
+
+  it('accepts policy_window, for the create and for the preview, and refuses a start time or a window id with it', () => {
+    const body = { ...base, scheduleType: 'policy_window' };
+    const { requestId: _drop, ...previewBody } = body;
+    expect(issueCodes(body)).toBeNull();
+    for (const [schema, input] of [[fleetDeploymentRequestSchema, body], [fleetDeploymentPreviewSchema, previewBody]] as const) {
+      expect(schema.safeParse(input).success).toBe(true);
+      const withTime = schema.safeParse({ ...input, scheduledAt: new Date(Date.now() + 3_600_000).toISOString() });
+      expect(withTime.error!.issues.map((issue) => issue.path)).toEqual([['scheduledAt']]);
+      expect(schema.safeParse({ ...input, maintenanceWindowId: G2 }).success).toBe(false);
+    }
+    expect(issueCodes({ ...body, deploymentType: 'uninstall' })).not.toBeNull();
   });
 
   it('deploymentType uninstall → refused', () => {

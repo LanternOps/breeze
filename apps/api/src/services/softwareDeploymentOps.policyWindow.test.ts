@@ -192,11 +192,10 @@ describe('who may pass the type', () => {
     expectTypeOf<Parameters<typeof createSoftwareDeployment>[0]['scheduleType']>().toEqualTypeOf<'immediate' | 'scheduled' | 'maintenance'>();
   });
 
-  it('a deployment request for several organizations refuses it', () => {
-    expectTypeOf<FleetDeploymentPayload['scheduleType']>().toEqualTypeOf<'immediate' | 'scheduled' | 'maintenance'>();
-    const parsed = fleetDeploymentRequestSchema.safeParse({
-      name: 'App', softwareVersionId: VERSION, deploymentType: 'install', targets: [{ orgId: ORG, deviceIds: [WIN] }], scheduleType: 'policy_window',
-    });
-    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toContain('scheduleType');
+  it('a deployment request for several organizations can: it makes each deployment with the create above', () => {
+    expectTypeOf<FleetDeploymentPayload['scheduleType']>().toEqualTypeOf<CreateDeploymentPayload['scheduleType']>();
+    expect(fleetDeploymentRequestSchema.safeParse({
+      requestId: VERSION, name: 'App', softwareVersionId: VERSION, deploymentType: 'install', partnerGroupIds: [ORG], scheduleType: 'policy_window',
+    }).success).toBe(true);
   });
 });

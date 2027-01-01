@@ -11,7 +11,7 @@ vi.mock('./deviceWindows', () => ({ readDeviceWindows: h.windows }));
 vi.mock('./softwareDeploymentOps', () => ({ resolveSoftwareTargetDeviceIds: h.resolve }));
 vi.mock('./groupTargetSaveRule', () => ({ checkGroupTargetsForSave: h.saveCheck }));
 
-import { countPolicyWindows, policyWindowStateOf, previewPolicyWindows, type PreviewPolicyWindowsInput } from './policyWindowPreview';
+import { countPolicyWindows, countPolicyWindowsByGroup, policyWindowStateOf, previewPolicyWindows, type PreviewPolicyWindowsInput } from './policyWindowPreview';
 
 const NOW = new Date('2027-06-10T12:00:00Z');
 const HOUR = 3_600_000;
@@ -162,5 +162,26 @@ describe('the preview', () => {
   it('a failed read of the windows is an error, never a count', async () => {
     h.windows.mockRejectedValue(new Error('read failed'));
     await expect(previewPolicyWindows(input({ targetType: 'all' }))).rejects.toThrow('read failed');
+  });
+});
+
+describe('the counts of several organizations', () => {
+  it('come from one read: each organization has its own, and the sum is the count over all devices', async () => {
+    const windows = new Map<string, DeviceWindow | null>([
+      ['a1', OPEN], ['a2', window({ next: part(5 * DAY), suppressPatching: true })], ['b1', window({ next: part(DAY), timezone: 'Europe/Paris' })], ['c1', null],
+    ]);
+    h.windows.mockImplementation(async (ids: string[]) => new Map(ids.filter((id) => windows.has(id)).map((id) => [id, windows.get(id)])));
+    // c2 is not visible, and nobody sees a device of D.
+    const groups = new Map([['A', ['a1', 'a2']], ['B', ['b1']], ['C', ['c1', 'c2']], ['D', ['d1']]]);
+    const { byGroup, all } = await countPolicyWindowsByGroup(groups, NOW);
+    expect(h.windows.mock.calls).toEqual([[['a1', 'a2', 'b1', 'c1', 'c2', 'd1'], NOW]]);
+    expect([...byGroup.keys()]).toEqual(['A', 'B', 'C', 'D']);
+    for (const [group, ids] of groups) expect(byGroup.get(group), group).toEqual(await countPolicyWindows(ids, NOW));
+    expect(all).toEqual(await countPolicyWindows([...groups.values()].flat(), NOW));
+    expect(all).toMatchObject({
+      devices: 4, withWindow: 3, openNow: 1, suppressPatching: 1, withoutWindow: { none: 1 },
+      nextOpening: { timezone: 'Europe/Paris' }, lastDeviceOpening: { timezone: 'UTC' },
+    });
+    expect(byGroup.get('D')).toMatchObject({ devices: 0, withWindow: 0, nextOpening: null });
   });
 });

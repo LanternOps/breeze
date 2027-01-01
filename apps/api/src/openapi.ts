@@ -55,6 +55,47 @@ const softwareDeploymentOrgIdParam = {
   description: 'The organization of the deployment. Required when the caller can access several.'
 } as const;
 
+/** The body of a deployment request for several organizations; the create also takes `requestId`. */
+const deploymentRequestProperties = {
+  name: { type: 'string', maxLength: 255 },
+  softwareVersionId: { type: 'string', format: 'uuid', description: 'Exactly one of softwareVersionId and catalogId. The package belongs to the partner.' },
+  catalogId: { type: 'string', format: 'uuid', description: 'A catalog item with package manager install methods. Windows and macOS devices of one organization give two deployments.' },
+  versionMode: { type: 'string', enum: ['latest', 'exact'] },
+  requestedVersion: { type: 'string', maxLength: 64 },
+  deploymentType: { type: 'string', enum: ['install'] },
+  partnerGroupIds: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', format: 'uuid' }, description: 'Partner-wide device groups.' },
+  scheduleType: {
+    type: 'string',
+    enum: ['immediate', 'scheduled', 'policy_window'],
+    description: '`policy_window`: each device waits for the maintenance window of its own Configuration Policy; takes no `scheduledAt`. `scheduled` needs `scheduledAt`.'
+  },
+  scheduledAt: { type: 'string', format: 'date-time', description: 'For `scheduled` only, and in the future.' },
+  options: { type: 'object' }
+} as const;
+const deploymentRequestRequired = ['name', 'deploymentType', 'partnerGroupIds', 'scheduleType'] as const;
+
+const deploymentRequestOutcomesSchema = {
+  type: 'array',
+  description: 'One entry per organization, by name.',
+  items: {
+    type: 'object',
+    required: ['orgId', 'orgName', 'outcome', 'deploymentIds', 'deviceCount'],
+    properties: {
+      orgId: { type: 'string', format: 'uuid' },
+      orgName: { type: 'string' },
+      outcome: {
+        type: 'string',
+        enum: ['created', 'existing', 'failed', 'not_created'],
+        description: '`existing`: an earlier send of this request made the deployment. `failed`: there is a deployment, and no device can install. `not_created`: nothing was made; send the same request again to make only what is missing.'
+      },
+      deploymentIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+      deviceCount: { type: 'integer' },
+      message: { type: 'string', description: 'Why an organization is `failed` or `not_created`.' },
+      windows: { ...policyWindowCountsSchema, description: 'For `policy_window` only, and only when the outcome is `created`: the devices by the window they have now.' }
+    }
+  }
+} as const;
+
 export const openApiSpec = {
   openapi: '3.0.3',
   info: {
@@ -4091,6 +4132,241 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '403': { $ref: '#/components/responses/Forbidden' }
+        }
+      }
+    },
+    '/software/deployment-requests': {
+      get: {
+        operationId: 'listSoftwareDeploymentRequests',
+        tags: ['Software'],
+        summary: 'List deployment requests for several organizations',
+        description: 'Newest first. Needs the devices:read permission, and a partner user with access to every organization. Counts and states cover the organizations that the caller can access.',
+        parameters: [
+          { $ref: '#/components/parameters/pageParam' },
+          { $ref: '#/components/parameters/limitParam' },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'in_progress', 'completed', 'completed_with_errors', 'failed', 'cancelled'] } },
+          { name: 'createdFrom', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'Included.' },
+          { name: 'createdBefore', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'Not included.' }
+        ],
+        responses: {
+          '200': {
+            description: 'One page of requests',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          requestId: { type: 'string', format: 'uuid' },
+                          name: { type: 'string' },
+                          createdAt: { type: 'string', format: 'date-time' },
+                          createdBy: { type: 'string', format: 'uuid', nullable: true },
+                          organizationCount: { type: 'integer' },
+                          deviceCount: { type: 'integer' },
+                          status: {
+                            type: 'string',
+                            enum: ['pending', 'in_progress', 'completed', 'completed_with_errors', 'failed', 'cancelled'],
+                            description: 'Over the devices of all organizations. A `policy_window` request is `pending` while every device still waits for its first start, and then `in_progress` until every device has ended.'
+                          },
+                          counts: { ...softwareDeploymentCountsSchema, description: 'For a `policy_window` request only: how many devices are in each state. `waiting` is a part of `pending`.' }
+                        }
+                      }
+                    },
+                    pagination: { $ref: '#/components/schemas/Pagination' }
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' }
+        }
+      },
+      post: {
+        operationId: 'createSoftwareDeploymentRequest',
+        tags: ['Software'],
+        summary: 'Deploy a package to several organizations',
+        description: 'Makes one deployment per organization with devices in the named partner-wide groups, at most 500 devices. Needs the devices:execute permission, MFA, and a partner user with access to every organization. Sending the same request again, with the same `requestId`, makes only what is missing. With `scheduleType: "policy_window"` each device installs in the maintenance window of its own Configuration Policy.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['requestId', ...deploymentRequestRequired],
+                properties: {
+                  requestId: { type: 'string', format: 'uuid', description: 'Made by the client, one per request. Use it again to send the same request again.' },
+                  ...deploymentRequestProperties
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'No organization got a deployment. Send the same request again.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean', enum: [false] },
+                    code: { type: 'string', enum: ['FLEET_DEPLOYMENT_NOT_CREATED'] },
+                    error: { type: 'string' },
+                    requestId: { type: 'string', format: 'uuid' },
+                    warnings: { type: 'array', items: { type: 'string' } },
+                    organizations: deploymentRequestOutcomesSchema
+                  }
+                }
+              }
+            }
+          },
+          '201': {
+            description: 'At least one organization has a deployment. Read the outcome of each one.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['requestId', 'warnings', 'organizations'],
+                  properties: {
+                    requestId: { type: 'string', format: 'uuid' },
+                    warnings: { type: 'array', items: { type: 'string' } },
+                    organizations: deploymentRequestOutcomesSchema
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '409': {
+            description: '`SERVERS_UPDATING`, for `policy_window` only: this call created nothing; send the same request again in a few minutes. `DEPLOYMENT_REQUEST_ID_REUSED`: the request id was used for another package, deployment type, schedule type or user. `DEPLOYMENT_REQUEST_IN_PROGRESS`: the same request is still being processed.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['code', 'error'],
+                  properties: {
+                    code: { type: 'string', enum: ['SERVERS_UPDATING', 'DEPLOYMENT_REQUEST_ID_REUSED', 'DEPLOYMENT_REQUEST_IN_PROGRESS'] },
+                    error: { type: 'string' }
+                  }
+                }
+              }
+            }
+          },
+          '503': { description: 'Requests cannot be processed right now. Nothing was created. Try again shortly.' }
+        }
+      }
+    },
+    '/software/deployment-requests/preview': {
+      post: {
+        operationId: 'previewSoftwareDeploymentRequest',
+        tags: ['Software'],
+        summary: 'Preview a deployment to several organizations',
+        description: 'The organizations and the number of devices that a request with this body would reach. Creates no deployment. Needs the same permission, MFA and access as the create.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: [...deploymentRequestRequired], properties: deploymentRequestProperties }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'What the request would reach',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['deviceCount', 'warnings', 'organizations'],
+                  properties: {
+                    deviceCount: { type: 'integer' },
+                    warnings: { type: 'array', items: { type: 'string' } },
+                    asOf: { type: 'string', format: 'date-time', description: 'For `policy_window` only: the moment of the counts.' },
+                    windows: { ...policyWindowCountsSchema, description: 'For `policy_window` only: the devices of all organizations by the window they have at `asOf`.' },
+                    organizations: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['orgId', 'orgName', 'deviceCount'],
+                        properties: {
+                          orgId: { type: 'string', format: 'uuid' },
+                          orgName: { type: 'string' },
+                          deviceCount: { type: 'integer' },
+                          windows: { ...policyWindowCountsSchema, description: 'For `policy_window` only: the devices of this organization.' }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' }
+        }
+      }
+    },
+    '/software/deployment-requests/{requestId}': {
+      get: {
+        operationId: 'getSoftwareDeploymentRequest',
+        tags: ['Software'],
+        summary: 'Get one deployment request with its deployments',
+        description: 'Needs the devices:read permission, and a partner user with access to every organization. Each deployment is cancelled or retried by itself.',
+        parameters: [{ name: 'requestId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': {
+            description: 'The deployments per organization',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    requestId: { type: 'string', format: 'uuid' },
+                    name: { type: 'string' },
+                    organizations: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          orgId: { type: 'string', format: 'uuid' },
+                          orgName: { type: 'string' },
+                          deployments: {
+                            type: 'array',
+                            items: {
+                              type: 'object',
+                              description: 'The deployment, with its status and counts.',
+                              properties: {
+                                id: { type: 'string', format: 'uuid' },
+                                name: { type: 'string' },
+                                scheduleType: { type: 'string' },
+                                status: { type: 'string', enum: ['pending', 'in_progress', 'completed', 'completed_with_errors', 'failed', 'cancelled'] },
+                                counts: softwareDeploymentCountsSchema
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' }
         }
       }
     },

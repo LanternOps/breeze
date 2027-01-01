@@ -37,7 +37,31 @@ export function policyWindowStateOf(window: DeviceWindow | null, asOf: Date): Po
 
 /** The counts over the given devices. Runs in the caller's DB context; a device that is not visible there is not counted. */
 export async function countPolicyWindows(deviceIds: readonly string[], asOf: Date): Promise<PolicyWindowCounts> {
-  const windows = [...(await readDeviceWindows(deviceIds, asOf)).values()];
+  return countsOfWindows([...(await readDeviceWindows(deviceIds, asOf)).values()], asOf);
+}
+
+/**
+ * The counts of each group of devices (one per organization) and of all of
+ * them, from one read of the windows: its statements grow with the number of
+ * devices, in batches, and not with the number of groups. A device is in one
+ * group. Runs in the caller's DB context, as `countPolicyWindows`.
+ */
+export async function countPolicyWindowsByGroup(
+  groups: ReadonlyMap<string, readonly string[]>,
+  asOf: Date,
+): Promise<{ byGroup: Map<string, PolicyWindowCounts>; all: PolicyWindowCounts }> {
+  const windows = await readDeviceWindows([...groups.values()].flat(), asOf);
+  const visible = (deviceIds: readonly string[]) => deviceIds.flatMap((id) => {
+    const window = windows.get(id);
+    return window === undefined ? [] : [window];
+  });
+  return {
+    byGroup: new Map([...groups].map(([group, deviceIds]) => [group, countsOfWindows(visible(deviceIds), asOf)])),
+    all: countsOfWindows([...windows.values()], asOf),
+  };
+}
+
+function countsOfWindows(windows: ReadonlyArray<DeviceWindow | null>, asOf: Date): PolicyWindowCounts {
   const byState = { open: 0, later: 0, none: 0, too_late: 0 };
   let suppressPatching = 0;
   let first: { at: Date; timezone: string } | null = null;

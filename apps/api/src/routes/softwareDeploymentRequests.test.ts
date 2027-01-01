@@ -169,6 +169,28 @@ describe('POST /software/deployment-requests', () => {
     expect(h.create).not.toHaveBeenCalled();
   });
 
+  it('scheduleType policy_window reaches the service, for the create and the preview; with a start time → 400', async () => {
+    const answer = { code: 'SERVERS_UPDATING', error: 'x' };
+    h.create.mockResolvedValue({ status: 409, body: answer });
+    h.preview.mockResolvedValue({ status: 200, body: {} });
+    const waiting = { ...body, scheduleType: 'policy_window' };
+    const { requestId: _drop, ...previewBody } = waiting;
+
+    const res = await send('', { json: waiting });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual(answer);
+    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ payload: waiting }));
+    expect((await send('/preview', { json: previewBody })).status).toBe(200);
+    expect(h.preview).toHaveBeenCalledWith(expect.objectContaining({ payload: previewBody }));
+
+    vi.clearAllMocks();
+    const scheduledAt = new Date(Date.now() + 3_600_000).toISOString();
+    expect((await send('', { json: { ...waiting, scheduledAt } })).status).toBe(400);
+    expect((await send('/preview', { json: { ...previewBody, scheduledAt } })).status).toBe(400);
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.preview).not.toHaveBeenCalled();
+  });
+
   it('deploymentType uninstall → 400', async () => {
     const res = await send('', { json: { ...body, deploymentType: 'uninstall' } });
     expect(res.status).toBe(400);

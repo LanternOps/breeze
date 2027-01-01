@@ -11,8 +11,11 @@
  *     taken → 409 DEPLOYMENT_REQUEST_IN_PROGRESS; Redis unavailable → 503.
  *     It never proceeds unlocked.
  *  2. In one short read context: the package check, the reuse pre-check (a
- *     row of this request id with another package, type or sender → 409
- *     DEPLOYMENT_REQUEST_ID_REUSED) and target resolution.
+ *     row of this request id with another package, type, schedule type or
+ *     sender → 409 DEPLOYMENT_REQUEST_ID_REUSED) and target resolution.
+ *     For `policy_window` the running servers are asked next, once, outside
+ *     that context: not ready → 409 SERVERS_UPDATING for the whole request.
+ *     The create of each organization asks again.
  *  3. Per organization, sorted by id, in sequence, each in its own
  *     transaction (`commitThenDeliverWithAuth`, pushes sent after commit): the
  *     first statement is an advisory lock on (request id, org), then that
@@ -30,6 +33,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import type { PolicyWindowCounts } from '@breeze/shared';
 import { db } from '../db';
 import { deploymentResults, organizations, softwareDeployments, softwareInstallMethods } from '../db/schema';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
@@ -41,7 +45,9 @@ import {
   type FleetDeploymentPreviewPayload,
 } from './fleetDeploymentTargets';
 import type { UserPermissions } from './permissions';
+import { countPolicyWindowsByGroup } from './policyWindowPreview';
 import { getRedis } from './redis';
+import { serverFeatureReady } from './serverFeatures';
 import { pgErrorCode } from '../utils/pgErrors';
 import {
   commitThenDeliverWithAuth,
@@ -53,9 +59,11 @@ import {
   computeSoftwareDeploymentAggregateStatus,
   emptyStatusCounts,
   softwareDeploymentAggregateStatusSql,
+  summarizeStatusCounts,
   type SoftwareDeploymentAggregateStatus,
+  type SoftwareDeploymentStatusCounts,
 } from './softwareDeploymentQueries';
-import { POLICY_WINDOW_SCHEDULE_TYPE } from './softwareDeploymentScheduleTypes';
+import { POLICY_WINDOW_SCHEDULE_TYPE, isPolicyWindowScheduleType } from './softwareDeploymentScheduleTypes';
 
 export type FleetOrgOutcomeKind = 'created' | 'existing' | 'failed' | 'not_created';
 
@@ -66,6 +74,8 @@ export interface FleetOrgOutcome {
   deploymentIds: string[];
   deviceCount: number;
   message?: string;
+  /** Only for a `policy_window` deployment that this call created: its devices by the window they have now. */
+  windows?: PolicyWindowCounts;
 }
 
 export type FleetServiceResult = {
@@ -157,10 +167,11 @@ type EarlierRow = {
   softwareVersionId: string | null;
   methodCatalogId: string | null;
   deploymentType: string;
+  scheduleType: string;
   createdBy: string | null;
 };
 
-/** True when an earlier row of this request id was made for the same package, type and sender. */
+/** True when an earlier row of this request id was made for the same package, type and sender. The schedule type is compared beside it. */
 function sameRequest(row: EarlierRow, payload: FleetDeploymentPayload, createdBy: string | null): boolean {
   const samePackage = payload.softwareVersionId
     ? row.softwareVersionId === payload.softwareVersionId
@@ -178,6 +189,19 @@ function resultDeploymentIds(body: Record<string, unknown>): string[] {
   if (Array.isArray(deployments)) return deployments.map((row) => row.id).filter((id): id is string => typeof id === 'string');
   const id = (body.data as { id?: unknown } | undefined)?.id;
   return typeof id === 'string' ? [id] : [];
+}
+
+/**
+ * The answer of a single create while not every running server is known to
+ * support waiting devices (services/softwareDeploymentOps.ts), for the whole
+ * request. Null: go on. The reason is for the operator's log only.
+ */
+async function refusalWhileServersUpdate(payload: FleetDeploymentPayload): Promise<FleetServiceResult | null> {
+  if (!isPolicyWindowScheduleType(payload.scheduleType)) return null;
+  const ready = await serverFeatureReady('policy_window');
+  if (ready.ok) return null;
+  console.warn(`[fleetDeploymentRequests] request ${payload.requestId}: refused, because not every running server is known to support policy_window deployments: ${ready.reason}`);
+  return { status: 409, body: { code: 'SERVERS_UPDATING', error: 'The servers are being updated. Try again in a few minutes.' } };
 }
 
 export async function createFleetDeploymentRequest(input: {
@@ -229,17 +253,23 @@ async function createUnderLock(input: {
         softwareVersionId: softwareDeployments.softwareVersionId,
         methodCatalogId: softwareInstallMethods.catalogId,
         deploymentType: softwareDeployments.deploymentType,
+        scheduleType: softwareDeployments.scheduleType,
         createdBy: softwareDeployments.createdBy,
       })
       .from(softwareDeployments)
       .leftJoin(softwareInstallMethods, eq(softwareInstallMethods.id, softwareDeployments.installMethodId))
       .where(eq(softwareDeployments.requestId, requestId));
-    if (earlier.some((row) => !sameRequest(row, payload, createdBy))) {
+    const otherRequest = earlier.some((row) => !sameRequest(row, payload, createdBy));
+    // Whatever organizations it reached: the rest must not get another schedule.
+    const otherSchedule = earlier.some((row) => row.scheduleType !== payload.scheduleType);
+    if (otherRequest || otherSchedule) {
       return {
         refusal: {
           status: 409,
           body: {
-            error: 'This request id was already used for another package, deployment type or user. Start a new request.',
+            error: otherRequest
+              ? 'This request id was already used for another package, deployment type or user. Start a new request.'
+              : 'This request id was already used with another schedule type. Start a new request.',
             code: 'DEPLOYMENT_REQUEST_ID_REUSED',
             requestId,
           },
@@ -256,6 +286,10 @@ async function createUnderLock(input: {
   });
   if ('refusal' in plan) return plan.refusal;
   const { targets } = plan;
+
+  // Outside the context above: it waits for Redis, and no transaction should.
+  const updating = await refusalWhileServersUpdate(payload);
+  if (updating) return updating;
 
   const partnerGroupIds = [...new Set(payload.partnerGroupIds.map((id) => id.toLowerCase()))];
   const fleetDetails = { requestId, partnerGroupIds };
@@ -323,7 +357,12 @@ async function createUnderLock(input: {
         const data = body.data as { id?: string; status?: string; message?: string } | undefined;
 
         if (result.status === 201) {
-          return { ...base, outcome: 'created', deploymentIds: resultDeploymentIds(body) } satisfies FleetOrgOutcome;
+          return {
+            ...base,
+            outcome: 'created',
+            deploymentIds: resultDeploymentIds(body),
+            ...(body.windows ? { windows: body.windows as PolicyWindowCounts } : {}),
+          } satisfies FleetOrgOutcome;
         }
         if (result.status === 200 && data?.status === 'failed') {
           const ids = resultDeploymentIds(body);
@@ -393,7 +432,11 @@ async function createUnderLock(input: {
 // Preview
 // ---------------------------------------------------------------------------
 
-/** What a request would reach, per organization; writes nothing (a refused group's audit aside). */
+/**
+ * What a request would reach, per organization; writes nothing (a refused
+ * group's audit aside). With `policy_window` also what the windows of the
+ * devices say at the moment `asOf`, per organization and for all of them.
+ */
 export async function previewFleetDeploymentRequest(input: {
   auth: AuthContext;
   partnerId: string;
@@ -407,10 +450,25 @@ export async function previewFleetDeploymentRequest(input: {
     const { ok: _ok, status, ...body } = targets;
     return { status, body };
   }
+  const asOf = new Date();
+  const windows = isPolicyWindowScheduleType(payload.scheduleType) ? await countPolicyWindowsByGroup(targets.byOrg, asOf) : null;
   const organizationsOut = [...targets.byOrg.entries()]
-    .map(([orgId, deviceIds]) => ({ orgId, orgName: targets.orgNames.get(orgId) ?? orgId, deviceCount: deviceIds.length }))
+    .map(([orgId, deviceIds]) => ({
+      orgId,
+      orgName: targets.orgNames.get(orgId) ?? orgId,
+      deviceCount: deviceIds.length,
+      ...(windows ? { windows: windows.byGroup.get(orgId)! } : {}),
+    }))
     .sort((a, b) => a.orgName.localeCompare(b.orgName) || a.orgId.localeCompare(b.orgId));
-  return { status: 200, body: { deviceCount: targets.deviceCount, warnings: targets.warnings, organizations: organizationsOut } };
+  return {
+    status: 200,
+    body: {
+      deviceCount: targets.deviceCount,
+      warnings: targets.warnings,
+      ...(windows ? { asOf: asOf.toISOString(), windows: windows.all } : {}),
+      organizations: organizationsOut,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -425,6 +483,11 @@ export interface FleetRequestRow {
   organizationCount: number;
   deviceCount: number;
   status: SoftwareDeploymentAggregateStatus;
+  /**
+   * Only for a `policy_window` request: its devices by state over the
+   * organizations the caller can access, as `counts` of a single deployment.
+   */
+  counts?: SoftwareDeploymentStatusCounts;
 }
 
 /**
@@ -518,16 +581,17 @@ export async function listFleetDeploymentRequests(input: {
       requestId: sql<string>`${softwareDeployments.requestId}`,
       status: deploymentResults.status,
       count: sql<number>`count(*)::int`,
+      waiting: sql<number>`(count(*) FILTER (WHERE ${deploymentResults.status} = 'pending' AND ${deploymentResults.windowNextCheckAt} IS NOT NULL))::int`,
     })
     .from(deploymentResults)
     .innerJoin(softwareDeployments, eq(softwareDeployments.id, deploymentResults.deploymentId))
     .where(and(inArray(softwareDeployments.requestId, requestIds), auth.orgCondition(softwareDeployments.orgId)))
     .groupBy(softwareDeployments.requestId, deploymentResults.status);
 
-  const byRequest = new Map<string, Array<{ status: string; count: number }>>();
+  const byRequest = new Map<string, Array<{ status: string; count: number; waiting: number }>>();
   for (const row of statusRows) {
     const bucket = byRequest.get(row.requestId) ?? [];
-    bucket.push({ status: row.status, count: Number(row.count) });
+    bucket.push({ status: row.status, count: Number(row.count), waiting: Number(row.waiting) });
     byRequest.set(row.requestId, bucket);
   }
 
@@ -542,6 +606,9 @@ export async function listFleetDeploymentRequests(input: {
         organizationCount: Number(row.organizationCount),
         deviceCount: buckets.reduce((sum, bucket) => sum + bucket.count, 0),
         status: computeSoftwareDeploymentAggregateStatus(buckets, { scheduleType: row.scheduleType, started: row.started }),
+        ...(isPolicyWindowScheduleType(row.scheduleType)
+          ? { counts: { ...summarizeStatusCounts(buckets), waiting: buckets.reduce((sum, bucket) => sum + bucket.waiting, 0) } }
+          : {}),
       };
     }),
     pagination: { page, limit, total: Number(totalRow?.total ?? 0) },

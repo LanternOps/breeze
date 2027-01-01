@@ -38,6 +38,7 @@ import {
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
 import type { UserPermissions } from './permissions';
 import { activeCatalog } from './softwareCatalogOps';
+import { SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES, type SoftwareDeploymentScheduleType } from './softwareDeploymentScheduleTypes';
 
 /**
  * Distinct devices one fleet request may reach (owner ruling 2026-12-20). The
@@ -80,8 +81,10 @@ const fleetDeploymentBody = {
   // Only install runs: uninstall and update are refused for every deployment.
   deploymentType: z.literal('install'),
   partnerGroupIds: z.array(z.string().guid()).min(1).max(MAX_FLEET_DEPLOYMENT_GROUPS),
-  // 'maintenance' is parsed only to be refused with its own code below.
-  scheduleType: z.enum(['immediate', 'scheduled', 'maintenance']),
+  // 'policy_window': each device waits for the maintenance window of its own
+  // Configuration Policy. 'maintenance' is parsed only to be refused with its
+  // own code below.
+  scheduleType: z.enum(SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES),
   scheduledAt: z.string().datetime().optional(),
   options: z.record(z.string(), z.unknown()).optional(),
 };
@@ -91,7 +94,7 @@ type FleetBodyShape = {
   catalogId?: string;
   versionMode?: 'latest' | 'exact';
   requestedVersion?: string;
-  scheduleType: 'immediate' | 'scheduled' | 'maintenance';
+  scheduleType: SoftwareDeploymentScheduleType;
   scheduledAt?: string;
 };
 
@@ -109,13 +112,13 @@ function refineFleetBody(data: FleetBodyShape, ctx: z.RefinementCtx): void {
   if (data.requestedVersion && data.versionMode !== 'exact') {
     ctx.addIssue({ code: 'custom', path: ['versionMode'], message: "requestedVersion requires versionMode 'exact'" });
   }
-  // Owner ruling 2026-12-20: a window is one organization's, so a fleet
-  // request runs immediately or at one absolute time.
+  // Owner ruling 2026-12-20: the window that `maintenance` names is one
+  // organization's. With `policy_window` every device brings its own.
   if (data.scheduleType === 'maintenance') {
     ctx.addIssue({
       code: 'custom',
       path: ['scheduleType'],
-      message: 'A fleet deployment runs immediately or at a scheduled time; maintenance windows are not supported',
+      message: "A fleet deployment runs immediately, at a scheduled time or in each device's own maintenance window (policy_window); scheduleType 'maintenance' is not supported",
       params: { code: 'FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED' },
     });
   }

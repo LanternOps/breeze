@@ -5,7 +5,7 @@
  * of one organization) is proven in
  * __tests__/integration/softwareDeploymentRequest.integration.test.ts.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   selectQueue: [] as unknown[][],
@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   resolveMock: vi.fn(),
   packageMock: vi.fn(),
   statusMapMock: vi.fn(),
+  ready: vi.fn(),
+  countByGroup: vi.fn(),
 }));
 
 function chain(rows: unknown[]): any {
@@ -35,6 +37,8 @@ function sqlText(query: any): string {
 
 // Only the results read asks it, and it brings the whole fan-out with it.
 vi.mock('./policyWindowStart', () => ({}));
+vi.mock('./policyWindowPreview', () => ({ countPolicyWindowsByGroup: h.countByGroup }));
+vi.mock('./serverFeatures', () => ({ serverFeatureReady: h.ready }));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => {
@@ -93,7 +97,8 @@ vi.mock('./fleetDeploymentTargets', async (importOriginal) => ({
 
 import { db } from '../db';
 import { commitThenDeliverWithAuth } from './softwareDeploymentOps';
-import { createFleetDeploymentRequest, fleetRequestLockKey } from './fleetDeploymentRequests';
+import { withAuthDbAccessContext } from '../middleware/auth';
+import { createFleetDeploymentRequest, fleetRequestLockKey, previewFleetDeploymentRequest } from './fleetDeploymentRequests';
 import type { FleetDeploymentPayload } from './fleetDeploymentTargets';
 
 const P1 = '99999999-9999-4999-8999-999999999999';
@@ -153,6 +158,9 @@ beforeEach(() => {
   h.resolveMock.mockReset();
   h.packageMock.mockReset().mockResolvedValue({ ok: true, catalogId: C1 });
   h.statusMapMock.mockReset().mockResolvedValue(new Map());
+  h.ready.mockReset().mockResolvedValue({ ok: true });
+  h.countByGroup.mockReset();
+  vi.mocked(withAuthDbAccessContext).mockClear();
   vi.mocked(commitThenDeliverWithAuth).mockClear();
   vi.mocked(db.execute).mockClear();
   audit = vi.fn();
@@ -294,7 +302,7 @@ describe('createFleetDeploymentRequest', () => {
     resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
     h.selectQueue.push(
       // reuse pre-check: an earlier row in A with the same package, type and sender
-      [{ id: 'dep-a', orgId: OA, softwareVersionId: null, methodCatalogId: C1, deploymentType: 'install', createdBy: USER }],
+      [{ id: 'dep-a', orgId: OA, softwareVersionId: null, methodCatalogId: C1, deploymentType: 'install', scheduleType: 'immediate', createdBy: USER }],
       // A: existing rows, then their result count
       [{ id: 'dep-a' }],
       [{ count: 1 }],
@@ -318,10 +326,11 @@ describe('createFleetDeploymentRequest', () => {
     ['a version row for a catalog request', { softwareVersionId: V1, methodCatalogId: null }],
     ['another sender', { createdBy: 'someone-else' }],
     ['another deployment type', { deploymentType: 'uninstall' }],
+    ['another schedule type', { scheduleType: 'policy_window' }],
   ])('calls nothing when the reuse pre-check finds %s → 409 DEPLOYMENT_REQUEST_ID_REUSED', async (_label, differ) => {
     resolvesTo({ [OA]: ['d1'] }, { [OA]: 'Org A' });
     h.selectQueue.push([{
-      id: 'dep-x', orgId: OA, softwareVersionId: null, methodCatalogId: C1, deploymentType: 'install', createdBy: USER, ...differ,
+      id: 'dep-x', orgId: OA, softwareVersionId: null, methodCatalogId: C1, deploymentType: 'install', scheduleType: 'immediate', createdBy: USER, ...differ,
     }]);
 
     const result = await call();
@@ -453,5 +462,111 @@ describe('createFleetDeploymentRequest', () => {
       action: 'software.deployment.create',
       details: { deviceCount: 1, requestId: REQ, partnerGroupIds: [G1] },
     }));
+  });
+});
+
+describe('createFleetDeploymentRequest with policy_window', () => {
+  const waiting = { scheduleType: 'policy_window' as const };
+  const WINDOWS = { devices: 1, withWindow: 1 };
+  const UPDATING = { code: 'SERVERS_UPDATING', error: 'The servers are being updated. Try again in a few minutes.' };
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
+  afterEach(() => { warn.mockRestore(); });
+
+  it('passes the type on, and answers `windows` only for an organization that was created', async () => {
+    resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
+    noEarlierRows(2);
+    h.createMock
+      .mockResolvedValueOnce({ status: 201, body: { data: { id: 'dep-a' }, windows: WINDOWS } })
+      .mockResolvedValueOnce({ status: 409, body: UPDATING });
+
+    const result = await call(waiting);
+
+    expect(h.createMock.mock.calls[0]![0].payload).toMatchObject({ scheduleType: 'policy_window', scheduledAt: undefined });
+    expect(result).toEqual({
+      status: 201,
+      body: {
+        requestId: REQ, warnings: [],
+        organizations: [
+          { orgId: OA, orgName: 'Org A', deviceCount: 1, outcome: 'created', deploymentIds: ['dep-a'], windows: WINDOWS },
+          { orgId: OB, orgName: 'Org B', deviceCount: 1, outcome: 'not_created', deploymentIds: [], message: UPDATING.error },
+        ],
+      },
+    });
+  });
+
+  it.each(['old_process', 'no_process', 'no_worker', 'unreadable', 'too_soon'])('the servers are not ready (%s) → 409 for the whole request, and its lock is free', async (reason) => {
+    resolvesTo({ [OA]: ['d1'] }, { [OA]: 'Org A' });
+    h.selectQueue.push([]);
+    h.ready.mockResolvedValue({ ok: false, reason });
+
+    expect(await call(waiting)).toEqual({ status: 409, body: UPDATING });
+
+    expect(warn.mock.calls.flat().join(' ')).toContain(reason);
+    expect(commitThenDeliverWithAuth).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+    expect(h.redisStore.has(fleetRequestLockKey(P1, REQ))).toBe(false);
+  });
+
+  it('asks the servers once, after the targets and outside of every database context', async () => {
+    resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
+    noEarlierRows(2);
+    h.createMock.mockResolvedValue(created('dep'));
+    let open = 0;
+    vi.mocked(withAuthDbAccessContext).mockImplementationOnce(async (_auth, fn) => {
+      open += 1;
+      try { return await fn(); } finally { open -= 1; }
+    });
+    h.ready.mockImplementation(async () => {
+      expect(open).toBe(0);
+      expect(h.resolveMock).toHaveBeenCalledTimes(1);
+      expect(commitThenDeliverWithAuth).not.toHaveBeenCalled();
+      return { ok: true };
+    });
+
+    expect((await call(waiting)).status).toBe(201);
+    expect(h.ready.mock.calls).toEqual([['policy_window']]);
+  });
+
+  it('the other schedules ask no server', async () => {
+    h.ready.mockResolvedValue({ ok: false, reason: 'old_process' });
+    resolvesTo({ [OA]: ['d1'] }, { [OA]: 'Org A' });
+    noEarlierRows(1);
+    h.createMock.mockResolvedValueOnce(created('dep-a'));
+    expect((await call()).status).toBe(201);
+    expect(h.ready).not.toHaveBeenCalled();
+  });
+
+  it('another schedule type has its own text; another package keeps the one it had', async () => {
+    const earlier = { id: 'dep-x', orgId: OA, softwareVersionId: null, methodCatalogId: C1, deploymentType: 'install', scheduleType: 'immediate', createdBy: USER };
+    h.selectQueue.push([earlier]);
+    expect((await call(waiting)).body.error).toBe('This request id was already used with another schedule type. Start a new request.');
+    h.selectQueue.push([{ ...earlier, methodCatalogId: C2 }]);
+    expect((await call(waiting)).body.error).toBe('This request id was already used for another package, deployment type or user. Start a new request.');
+    expect(h.ready).not.toHaveBeenCalled();
+  });
+});
+
+describe('previewFleetDeploymentRequest', () => {
+  const { requestId: _drop, ...previewPayload } = payload;
+  const preview = (scheduleType: 'immediate' | 'policy_window') => previewFleetDeploymentRequest({
+    auth: { canAccessOrg: () => true } as never, partnerId: P1, payload: { ...previewPayload, scheduleType },
+  });
+
+  it('reads the windows once for all organizations, and only for policy_window', async () => {
+    resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
+    expect((await preview('immediate')).body).toEqual({
+      deviceCount: 2, warnings: [], organizations: [{ orgId: OA, orgName: 'Org A', deviceCount: 1 }, { orgId: OB, orgName: 'Org B', deviceCount: 1 }],
+    });
+    expect(h.countByGroup).not.toHaveBeenCalled();
+
+    h.countByGroup.mockResolvedValue({ byGroup: new Map([[OA, 'of A'], [OB, 'of B']]), all: 'of all' });
+    const { body } = await preview('policy_window');
+    expect(body).toEqual({
+      deviceCount: 2, warnings: [], asOf: expect.any(String), windows: 'of all',
+      organizations: [{ orgId: OA, orgName: 'Org A', deviceCount: 1, windows: 'of A' }, { orgId: OB, orgName: 'Org B', deviceCount: 1, windows: 'of B' }],
+    });
+    expect(h.countByGroup).toHaveBeenCalledTimes(1);
+    expect(h.countByGroup.mock.calls[0]).toEqual([new Map([[OA, ['d1']], [OB, ['d2']]]), new Date(body.asOf as string)]);
   });
 });
