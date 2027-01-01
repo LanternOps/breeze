@@ -14,7 +14,6 @@ import RunArtifactsSection from './RunArtifactsSection';
 import RunWorkspaceSection from './RunWorkspaceSection';
 import RunChainSection, { analysisScopeLabel } from './RunChainSection';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
-import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import ReadFailed from '../shared/ReadFailed';
