@@ -1525,6 +1525,7 @@
         "loading": "Cargando organizaciones…",
         "error": "No se pudieron cargar las organizaciones.",
         "empty": "No hay organizaciones en esta lista.",
+        "notSearched": "No se pudo buscar en las organizaciones.",
         "noMatch": "Ninguna organización de esta lista coincide con la búsqueda.",
         "shown_one": "{{shown}} de {{total}} organización",
         "shown_other": "{{shown}} de {{total}} organizaciones",

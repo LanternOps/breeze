@@ -257,7 +257,8 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
             testId="pax8-subscriptions-filter"
             testIds={(part) => (part === "search" ? "pax8-subscriptions-search" : undefined)}
           />
-          {leftOut !== null && leftOut > 0 && valueOfField(list.filter, "mapping") === null && (
+          {/* The number is of a search: nothing is said while another one is read, or after that failed. */}
+          {list.rowsCurrent && leftOut !== null && leftOut > 0 && valueOfField(list.filter, "mapping") === null && (
             <p className="text-sm text-muted-foreground" data-testid="pax8-subscriptions-left-out">
               {t("pax8Integration.unmappedLeftOut", { count: leftOut })}{" "}
               <button

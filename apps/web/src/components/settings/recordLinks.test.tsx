@@ -162,7 +162,7 @@ describe('other records', () => {
         { orgId: 'org-2', orgName: 'Borealis', ownValue: { set: false }, inEffect: true, channels: channel('c-2', 'Night shift') },
       ],
     });
-    render(<InheritanceDrilldown fieldId="notifications.pushoverDefaultSound" bucket="ownValue" />);
+    render(<InheritanceDrilldown fieldId="notifications.pushoverDefaultSound" bucket="ownValue" search="" onSearchChange={() => {}} revision={0} />);
     expect((await screen.findByRole('link', { name: 'On-call' })).getAttribute('href')).toBe('/alerts/delivery#channel=c-1');
     // That page would show the channels of Acme.
     expect(screen.getByText('Night shift')).toBeTruthy();
@@ -170,7 +170,7 @@ describe('other records', () => {
 
     cleanup();
     signIn('organizations:read');
-    render(<InheritanceDrilldown fieldId="notifications.pushoverDefaultSound" bucket="ownValue" />);
+    render(<InheritanceDrilldown fieldId="notifications.pushoverDefaultSound" bucket="ownValue" search="" onSearchChange={() => {}} revision={0} />);
     expect(await screen.findByText('On-call')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'On-call' })).toBeNull();
   });
