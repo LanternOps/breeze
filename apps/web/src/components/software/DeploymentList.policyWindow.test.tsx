@@ -69,6 +69,39 @@ describe("DeploymentList, deployments in maintenance windows", () => {
     expect(lastRead().get("scheduleType")).toBe("policy_window");
   });
 
+  describe("a server that refuses the filter", () => {
+    /** Refuses with `status` while the address asks for `type`. */
+    const refuse = (type: string, status: number) => fetchMock.mockImplementation(async (url: string) =>
+      new URLSearchParams(url.split("?")[1]).get("scheduleType") === type
+        ? json({ error: "Invalid option" }, status)
+        : json({ data: [pwDeployment("pending", { pending: 1, waiting: 1 })], pagination: { page: 1, limit: 20, total: 1 } }));
+    const clear = "deployment-list-clear-type";
+
+    it("keeps the error and offers the way on, which takes only this filter away", async () => {
+      window.history.replaceState(null, "", "/software#deployments&status=pending&type=policy_window&page=2");
+      refuse("policy_window", 400);
+      render(<DeploymentList />);
+      expect(await screen.findByTestId("deployment-list-error")).toBeInTheDocument();
+      const button = screen.getByTestId(clear);
+      expect(button).toHaveTextContent(/^Clear filters$/);
+      fireEvent.click(button);
+      await cells();
+      expect(window.location.hash).not.toContain("type=");
+      expect(window.location.hash).toContain("status=pending");
+      expect([lastRead().get("scheduleType"), lastRead().get("status"), lastRead().get("page")]).toEqual([null, "pending", "1"]);
+      expect(screen.getByTestId("deployment-type-filter")).toHaveValue("all");
+      expect(screen.queryByTestId(clear)).toBeNull();
+    });
+
+    it.each([["policy_window", 500], ["scheduled", 400]])("does not offer it for %s and a %d", async (type, status) => {
+      window.history.replaceState(null, "", `/software#deployments&type=${type}`);
+      refuse(type, status);
+      render(<DeploymentList />);
+      expect(await screen.findByTestId("deployment-list-error")).toBeInTheDocument();
+      expect(screen.queryByTestId(clear)).toBeNull();
+    });
+  });
+
   it("the cancel question separates what waits from what may be with a device", async () => {
     answer = pwCancelAnswer({ cancelledWaiting: 12, cancelledQueued: 0, alreadyHandedOver: 2 });
     serve([pwDeployment("in_progress", { pending: 14, waiting: 12, completed: 1 })]);

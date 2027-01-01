@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CalendarClock } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { orgConfigPolicies } from "@/lib/orgLinks";
 import { cn } from "@/lib/utils";
 import { ENTITY_LINK_CLASS } from "../../shared/EntityLink";
 import { openingText, windowTime, type PolicyWindowResultFields, type WindowState } from "../deploymentPolicyWindow";
@@ -16,18 +17,22 @@ export const windowStateStyles: Record<WindowState, { labelKey: string; color: s
   cancelled_too_late: { labelKey: "policies:software.deploymentProgress.policyWindow.cancelledTooLate", color: AT_RISK },
 };
 
-/** Where a device gets its window from. */
-export function SetWindowLink() {
+/** Where a device gets its window from: the policies of the deployment's organization, whatever the header shows. */
+export function SetWindowLink({ orgId }: { orgId: string | undefined }) {
   const { t } = useTranslation("policies");
   return (
-    <a href="/configuration-policies" className={cn(ENTITY_LINK_CLASS, "text-xs")}>
+    <a href={orgConfigPolicies(orgId ?? "") ?? "/configuration-policies"} className={cn(ENTITY_LINK_CLASS, "text-xs")}>
       {t("software.deploymentProgress.policyWindow.setWindow")}
     </a>
   );
 }
 
 /** The reason under the chip of a device that has not ended. */
-export function WindowDetails({ row, state }: { row: PolicyWindowResultFields & { id: string }; state: WindowState }) {
+export function WindowDetails({ row, state, orgId }: {
+  row: PolicyWindowResultFields & { id: string };
+  state: WindowState;
+  orgId: string | undefined;
+}) {
   const { t } = useTranslation("policies");
   if (state === "cancelled_too_late") {
     return (
@@ -47,7 +52,7 @@ export function WindowDetails({ row, state }: { row: PolicyWindowResultFields & 
       {row.windowReason === "earlier_install_may_run" && (
         <p>{t("software.deploymentProgress.policyWindow.earlierInstall")}</p>
       )}
-      {state !== "starts" && <SetWindowLink />}
+      {state !== "starts" && <SetWindowLink orgId={orgId} />}
     </div>
   );
 }
@@ -56,7 +61,12 @@ export function WindowDetails({ row, state }: { row: PolicyWindowResultFields & 
  * One problem in place of N rows: these devices end without an install unless a
  * policy gives them a window. `otherPages`: devices on other pages may be meant too.
  */
-export function WithoutWindowNotice({ count, otherPages, children }: { count: number; otherPages: boolean; children?: ReactNode }) {
+export function WithoutWindowNotice({ count, otherPages, orgId, children }: {
+  count: number;
+  otherPages: boolean;
+  orgId: string | undefined;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation("policies");
   if (count === 0) {
     return otherPages ? (
@@ -76,7 +86,7 @@ export function WithoutWindowNotice({ count, otherPages, children }: { count: nu
           {t("software.deploymentProgress.policyWindow.withoutWindow", { count })}
           {children}
         </p>
-        <SetWindowLink />
+        <SetWindowLink orgId={orgId} />
       </div>
     </div>
   );

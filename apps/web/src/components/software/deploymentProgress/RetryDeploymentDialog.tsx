@@ -52,6 +52,7 @@ export function RetryDeploymentDialog({
     <ConfirmDialog
       open
       variant="warning"
+      scrollBody
       onClose={onClose}
       onConfirm={() => onConfirm(known?.deviceIds ?? [])}
       title={t("software.deploymentProgress.policyWindow.retryTitle", { name })}

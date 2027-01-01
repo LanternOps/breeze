@@ -721,6 +721,7 @@ function DeploymentProgressView({
 
         <WithoutWindowNotice
           count={withoutWindow}
+          orgId={deployment.orgId ?? orgId}
           otherPages={morePages && open.toStart > 0 && [ALL, WAITING, "pending"].includes(view.status)}
         >
           {morePages && <> {t("policies:software.deploymentProgress.countedOnThisPage")}</>}
@@ -830,7 +831,7 @@ function DeploymentProgressView({
                           ? t(/* i18n-dynamic */ style.labelKey)
                           : result.status}
                       </span>
-                      {ofWindow && <WindowDetails row={result} state={ofWindow} />}
+                      {ofWindow && <WindowDetails row={result} state={ofWindow} orgId={deployment.orgId ?? orgId} />}
                       {result.restorePoint && (
                         <div className="mt-1">
                           <RestorePointBadge outcome={result.restorePoint} />
@@ -898,7 +899,7 @@ function DeploymentProgressView({
                         !outputExcerpt && "—"
                       )}
                       {result.status === "failed" && lacksWindow(result) && (
-                        <p className="mt-1"><SetWindowLink /></p>
+                        <p className="mt-1"><SetWindowLink orgId={deployment.orgId ?? orgId} /></p>
                       )}
                       {outputExcerpt && (
                         <div

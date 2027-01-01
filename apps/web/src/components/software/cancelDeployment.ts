@@ -59,7 +59,10 @@ export async function cancelDeployment(
       showToast(ofWindows);
       return;
     }
-    if (counts.cancelled > cancelledBefore || Number(answer.cancelledQueuedCommands) > 0) {
+    // All three numbers are there and 0: what was cancelled since the question, somebody else cancelled.
+    const nothingByNumbers = [answer.cancelledWaiting, answer.cancelledQueued, answer.alreadyHandedOver]
+      .every((number) => typeof number === "number");
+    if (!nothingByNumbers && (counts.cancelled > cancelledBefore || Number(answer.cancelledQueuedCommands) > 0)) {
       showToast({ type: "success", message: i18n.t("policies:software.deploymentList.deploymentCancelled") });
       return;
     }
@@ -67,7 +70,7 @@ export async function cancelDeployment(
       type: "info",
       message:
         // In maintenance windows an install that began is still stored as pending.
-        counts.inProgress > 0 || (answer.alreadyHandedOver !== undefined && counts.pending > 0)
+        counts.inProgress > 0 || (nothingByNumbers && counts.pending > 0)
           ? i18n.t("policies:software.cancelDeployment.nothingAllStarted")
           : i18n.t("policies:software.cancelDeployment.nothingEnded"),
     });

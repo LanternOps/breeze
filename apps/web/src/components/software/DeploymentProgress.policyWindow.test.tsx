@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { orgConfigPolicies } from "@/lib/orgLinks";
 import { fetchWithAuth } from "../../stores/auth";
+import { useOrgStore } from "../../stores/orgStore";
 import DeploymentProgress, { DEPLOYMENT_POLL_INTERVAL_MS } from "./DeploymentProgress";
 import {
   PW_ID, PW_NOW, PW_ORG, deviceId, pwCancelAnswer, pwDeployment, pwFailed, pwHandedOver, pwRetryAnswer, pwRow, pwWaiting, pwWithoutWindow,
@@ -113,7 +115,7 @@ describe("what a device of a policy window deployment says", () => {
     await open();
     expect(row(2)).toHaveTextContent("No maintenance window");
     expect(row(2)).toHaveTextContent(/Waits until .*Feb 5, 2027/);
-    expect(within(row(2)).getByRole("link", { name: "Set a window in Configuration Policies" })).toHaveAttribute("href", "/configuration-policies");
+    expect(within(row(2)).getByRole("link", { name: "Set a window in Configuration Policies" })).toHaveAttribute("href", orgConfigPolicies(PW_ORG));
     expect(row(2)).not.toHaveTextContent("Starts in its maintenance window");
   });
 
@@ -183,6 +185,26 @@ describe("what a device of a policy window deployment says", () => {
     expect(row(1)).toHaveTextContent(errorMessage);
     expect(within(row(1)).getByRole("link", { name: "Set a window in Configuration Policies" })).toBeInTheDocument();
     expect(within(row(2)).queryByRole("link", { name: /Configuration Policies/ })).toBeNull();
+  });
+
+  it("every link to the policies opens those of the deployment's organization, not of the header's", async () => {
+    useOrgStore.setState({ currentOrgId: "5b0c1b2e-0000-4000-8000-0000000000bb", allOrgs: false } as never);
+    rows = [pwWithoutWindow(1), pwWaiting(2, { windowReason: "opens_too_late" }), pwFailed(3, { windowReason: "none" })];
+    await open();
+    const links = screen.getAllByRole("link", { name: "Set a window in Configuration Policies" });
+    // The notice, two rows that wait and one that failed.
+    expect(links).toHaveLength(4);
+    for (const link of links) expect(link.getAttribute("href")).toContain(`org=${PW_ORG}`);
+  });
+
+  it("the address names the organization when the answer does not", async () => {
+    detail = { ...detail, orgId: undefined as never };
+    rows = [pwWithoutWindow(1)];
+    render(<DeploymentProgress deploymentId={PW_ID} orgId={PW_ORG} />);
+    await screen.findByTestId("deployment-progress");
+    for (const link of screen.getAllByRole("link", { name: "Set a window in Configuration Policies" })) {
+      expect(link).toHaveAttribute("href", orgConfigPolicies(PW_ORG));
+    }
   });
 
   it("a device that ended because the person who started the deployment lost the permission says so", async () => {
@@ -383,6 +405,26 @@ describe("cancel", () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: every install that is left has already started." }));
   });
 
+  it.each([
+    ["ended", pwDeployment("cancelled", { cancelled: 4 }), "Nothing was cancelled: the deployment had already ended."],
+    ["goes on", pwDeployment("in_progress", { pending: 1, cancelled: 3 }), "Nothing was cancelled: every install that is left has already started."],
+  ])("does not claim what somebody else cancelled in between, when the deployment %s", async (_name, after, message) => {
+    post = () => json({ ...pwCancelAnswer({ cancelledWaiting: 0, cancelledQueued: 0, alreadyHandedOver: 0 }, after), cancelledQueuedCommands: 2 });
+    await open();
+    fireEvent.click(screen.getByTestId("deployment-cancel"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledWith({ type: "info", message });
+  });
+
+  it("without the three numbers the counts still tell whether something was cancelled", async () => {
+    post = () => json({ data: pwDeployment("cancelled", { cancelled: 3, completed: 1 }) });
+    await open();
+    fireEvent.click(screen.getByTestId("deployment-cancel"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: "success", message: "Deployment cancelled" }));
+  });
+
   it("a question that lost its subject is gone for good, not only hidden", async () => {
     detail = pwDeployment("in_progress", { pending: 1, waiting: 0 });
     rows = [pwHandedOver(1)];
@@ -498,6 +540,11 @@ describe("retry", () => {
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(dialog).toHaveTextContent("1,000 failed devices go back to waiting."));
     expect(dialog).toHaveTextContent("200 more failed devices are left. Retry again for them.");
+    // On a low screen the text scrolls and the buttons stay.
+    const scrolls = within(dialog).getByRole("group");
+    expect(scrolls).toHaveClass("overflow-y-auto");
+    expect(scrolls).toHaveTextContent("200 more failed devices are left.");
+    expect(scrolls).not.toContainElement(screen.getByTestId("confirm-retry-deployment"));
     fireEvent.click(screen.getByTestId("confirm-retry-deployment"));
     await waitFor(() => expect(calls("post")).toHaveLength(1));
     expect(body().deviceIds).toHaveLength(1000);

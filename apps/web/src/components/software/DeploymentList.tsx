@@ -16,6 +16,7 @@ import { useHashState } from "../../lib/useHashState";
 import { fetchWithAuth } from "../../stores/auth";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, OrgRequiredState, StateRegion, readBody, useRead } from "../shared/states";
+import { STATE_BUTTON } from "../shared/states/stateButton";
 import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
 import { PageHeader } from "../shared/PageHeader";
 import ReadFailed from "../shared/ReadFailed";
@@ -38,7 +39,7 @@ import {
   fleetRequestHash,
   type DeploymentListView,
 } from "./deploymentLinks";
-import { isPolicyWindow, openDevices, parseListView, policyWindowStatusText } from "./deploymentPolicyWindow";
+import { POLICY_WINDOW, isPolicyWindow, openDevices, parseListView, policyWindowStatusText } from "./deploymentPolicyWindow";
 
 /** Aggregate deployment status computed by the API over deployment_results. */
 export type SoftwareDeploymentAggregateStatus =
@@ -223,14 +224,18 @@ export default function DeploymentList({
   const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), ...query });
   // The key names the view and the whole question: rows and number of another
   // filter, page or view are never shown as the answer to this one.
+  // The question that a server refused because it does not know the filter for policy windows.
+  const refusedType = useRef<string | null>(null);
   const list = useRead<ListAnswer>(withoutOrg ? null : `${fleetView ? "fleet" : "deployments"}|${scope.key}?${params}`, async () => {
     if (fleetView) {
       const answer = await listFleetRequests(page, PAGE_SIZE, query);
       return { fleet: answer.data, deployments: [], total: answer.pagination.total };
     }
-    const body = await readBody<{ data?: unknown; pagination?: { total?: unknown } }>(
-      await fetchWithAuth(`/software/deployments?${params}`),
-    );
+    const asked = params.toString();
+    const response = await fetchWithAuth(`/software/deployments?${asked}`);
+    if (response.status === 400 && query.scheduleType === POLICY_WINDOW) refusedType.current = asked;
+    else if (refusedType.current === asked) refusedType.current = null;
+    const body = await readBody<{ data?: unknown; pagination?: { total?: unknown } }>(response);
     if (!Array.isArray(body?.data)) throw new Error("deployments: malformed response");
     return { fleet: [], deployments: body.data, total: Number(body.pagination?.total ?? 0) };
   }, { keepOnFailure: (data) => data.fleet.length + data.deployments.length > 0 });
@@ -420,12 +425,25 @@ export default function DeploymentList({
           </div>
         )}
         {list.error && !list.data ? (
-          <LoadErrorState
-            error={list.error}
-            title={i18n.t("policies:software.deploymentList.failedToLoadDeployments")}
-            onRetry={list.reload}
-            testId="deployment-list-error"
-          />
+          <>
+            <LoadErrorState
+              error={list.error}
+              title={i18n.t("policies:software.deploymentList.failedToLoadDeployments")}
+              onRetry={list.reload}
+              testId="deployment-list-error"
+            />
+            {/* The filter is in the address: without this a reload would be refused again. */}
+            {!fleetView && refusedType.current === params.toString() && (
+              <button
+                type="button"
+                className={cn(STATE_BUTTON, "mt-3")}
+                onClick={() => changeFilter({ type: "all" })}
+                data-testid="deployment-list-clear-type"
+              >
+                {t("common:stateParts.noMatch.clearFilters")}
+              </button>
+            )}
+          </>
         ) : !list.data || pastEnd ? (
           <LoadingState
             layout="rows"
