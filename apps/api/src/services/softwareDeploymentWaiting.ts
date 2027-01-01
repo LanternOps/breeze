@@ -8,11 +8,12 @@
  * Every function that writes expects the row locked, before any command
  * (softwareInstallRowLock.ts).
  */
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { db } from '../db';
 import { deploymentResults, deviceCommands } from '../db/schema';
 import { SERVER_TIMEOUT_RESULT_STATUS } from './commandResultAcceptance';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
+import { lockPendingRowsOfDevice } from './softwareDeploymentDeviceExit';
 import { deploymentIdOfInstall, isPolicyWindowRow, type InstallRowLock } from './softwareInstallRowLock';
 
 type Reader = Pick<typeof db, 'select'>;
@@ -25,7 +26,9 @@ export const NOT_STARTED_IN_ITS_WINDOWS =
   'The install could not begin on this device in its maintenance windows in 35 days. The device was offline, or not ready in time. The software was not installed.';
 export const AGENT_INSTALLED_AGAIN =
   'The agent was installed again before it answered. The software may be installed.';
-const CANCELLED_AFTER_SENDING = 'Cancelled after it was sent to the device once. The device may have it all the same.';
+/** What a cancel says of an install that was sent once: nobody knows if the device has it. `why`: the reason of a refusal. */
+export const cancelledAfterSending = (why?: string): string =>
+  `Cancelled after it was sent to the device once${why ? `: ${why}` : ''}. The device may have it all the same.`;
 
 /** The locked row, when it belongs to a `policy_window` deployment. */
 export function policyWindowRowOf(lock: InstallRowLock | undefined): LockedInstallRow | null {
@@ -78,7 +81,9 @@ export async function isPolicyWindowInstall(
 
 /**
  * The install of this command did not begin, and nothing was changed on the
- * device. `row` is locked and was read under that lock.
+ * device. `row` is locked and was read under that lock. `now` is the clock of
+ * this process, read after the lock was held: a path can wait long for the row,
+ * and a time from before the wait would send a device back whose 35 days are over.
  * - `waiting`: waits again, first check now, attempt number plus one.
  * - `cancelled`: a person had asked to cancel, so the row ends as cancelled.
  * - `ended`: its 35 days are over, so the row ends as failed with the reason.
@@ -145,7 +150,7 @@ export const wasSentOnce = (result: unknown): boolean => (result as { sentOnce?:
 export function closedAfterSending(cancel: Record<string, unknown>) {
   return {
     status: 'failed' as const,
-    result: { error: CANCELLED_AFTER_SENDING, ...cancel, status: SERVER_TIMEOUT_RESULT_STATUS, timedOutBy: 'server' },
+    result: { error: cancelledAfterSending(), ...cancel, status: SERVER_TIMEOUT_RESULT_STATUS, timedOutBy: 'server' },
   };
 }
 
@@ -188,39 +193,26 @@ export async function closeQueuedCommandOfRow(
     .where(locked);
 }
 
-/** Locks the pending `policy_window` rows of a device by id. */
-export function lockPolicyWindowRowsOfDevice(tx: Reader, deviceId: string): Promise<LockedInstallRow[]> {
-  return tx
-    .select({
-      id: deploymentResults.id,
-      status: deploymentResults.status,
-      retryCount: deploymentResults.retryCount,
-      deviceCommandId: deploymentResults.deviceCommandId,
-      windowNextCheckAt: deploymentResults.windowNextCheckAt,
-      windowWaitUntil: deploymentResults.windowWaitUntil,
-      cancelRequestedAt: deploymentResults.cancelRequestedAt,
-    })
-    .from(deploymentResults)
-    .where(and(
-      eq(deploymentResults.deviceId, deviceId),
-      eq(deploymentResults.status, 'pending'),
-      isNotNull(deploymentResults.windowWaitUntil),
-    ))
-    .orderBy(asc(deploymentResults.id))
-    .for('update');
+/**
+ * Locks every pending row of the device by id, the rows of the other schedules
+ * too, and answers with those of `policy_window` deployments.
+ */
+export async function lockPolicyWindowRowsOfDevice(tx: Reader, deviceId: string): Promise<LockedInstallRow[]> {
+  return (await lockPendingRowsOfDevice(tx, deviceId)).filter(isPolicyWindowRow);
 }
 
 /**
  * The agent of the device was installed again, and no answer of the old one is
  * accepted any more. `commands` are the ones that the caller closes for it, as
  * they were before. A queued install waits again; one that the old agent had, or
- * may have had, fails: nobody can say what became of it.
+ * may have had, fails: nobody can say what became of it. `now` as in
+ * {@link returnRowToWaiting}.
  */
 export async function endInstallsOfOldAgent(
   tx: Writer,
   input: {
     rows: readonly LockedInstallRow[];
-    commands: ReadonlyArray<{ id: string; status: string; result: unknown }>;
+    commands: ReadonlyArray<{ id: string; status: string; payload: unknown; result: unknown }>;
     now: Date;
   },
 ): Promise<void> {
@@ -228,7 +220,7 @@ export async function endInstallsOfOldAgent(
   const unknownOutcome: string[] = [];
   for (const command of input.commands) {
     const row = rowOf.get(command.id);
-    if (!row || !isOpenFor(row, command.id)) continue;
+    if (!row || !isOpenFor(row, command.id) || attemptOf(command.payload) !== row.retryCount) continue;
     if (command.status === 'pending' && !wasSentOnce(command.result)) {
       await returnRowToWaiting(tx, { row, commandId: command.id, now: input.now });
     } else {
