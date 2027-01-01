@@ -120,7 +120,7 @@ describe('resolveDynamicRoutes', () => {
 describe('routeSlug', () => {
   it('produces a filesystem-safe, collision-resistant slug', () => {
     expect(routeSlug('/')).toBe('root');
-    expect(routeSlug('/settings/sites')).toBe('settings__sites');
+    expect(routeSlug('/settings/users')).toBe('settings__users');
     expect(routeSlug('/devices/[id]')).toBe('devices___id_');
     expect(routeSlug('/portal')).toBe('portal');
   });

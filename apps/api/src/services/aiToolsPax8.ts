@@ -19,7 +19,7 @@ import { listPax8Products, Pax8OrderError, snapshotActiveCommitmentEvidence } fr
 import { createPax8ClientForIntegration, linkPax8SubscriptionToContractLine, unlinkPax8Subscription } from './pax8SyncService';
 import { auditToolWrite, bounded, deviceBoundDenied, jsonError, notFound, thrown } from './aiToolsSoftwareShared';
 
-const PAX8_NOT_CONFIGURED_MESSAGE = 'Pax8 is not configured. Connect an active integration with valid credentials.';
+const PAX8_NOT_CONFIGURED_MESSAGE = 'Pax8 is not connected. Connect it under Integrations with valid credentials.';
 
 /** Credential decoding can throw plain crypto Errors before the client exists. */
 async function withPax8ConfigurationErrors<T>(resolve: () => Promise<T>): Promise<T> {
@@ -61,6 +61,10 @@ export function pax8Clip(value: string | null | undefined): string | null {
   }
   return result;
 }
+/** Pax8 was never connected or was disconnected: an answer, not a failure. */
+export function pax8NotConnected(): string {
+  return jsonError(PAX8_NOT_CONFIGURED_MESSAGE, 'PAX8_NOT_CONFIGURED');
+}
 export function pax8Error(tool: string, error: unknown): string {
   if (error instanceof Pax8ApiError) return jsonError(pax8Clip(error.body || error.message) ?? 'Pax8 request failed', 'PAX8_API_ERROR');
   if (error instanceof Pax8CatalogError || error instanceof CatalogServiceError) {
@@ -71,7 +75,7 @@ export function pax8Error(tool: string, error: unknown): string {
     'Pax8 integration not found', 'Pax8 integration is inactive',
     'Pax8 integration credentials could not be decrypted',
   ].includes(error.message)) {
-    return jsonError(PAX8_NOT_CONFIGURED_MESSAGE, 'PAX8_NOT_CONFIGURED');
+    return pax8NotConnected();
   }
   return thrown(tool, error);
 }
@@ -102,9 +106,13 @@ function presentIntegration(row: NonNullable<Awaited<ReturnType<typeof pax8Integ
     lastSyncAt: row.lastSyncAt, lastSyncStatus: row.lastSyncStatus, lastSyncError: pax8Clip(row.lastSyncError),
     hasClientId: row.hasClientId, hasClientSecret: row.hasClientSecret, hasWebhookSecret: row.hasWebhookSecret };
 }
+/** An id that is not the partner's connected one is unknown; without any connection Pax8 is not connected. */
+async function missingIntegration(partnerId: string, integrationId?: string): Promise<string> {
+  return integrationId && await pax8Integration(partnerId) ? notFound('Pax8 integration') : pax8NotConnected();
+}
 async function companies(partnerId: string, integrationId?: string) {
   const integration = await pax8Integration(partnerId, integrationId);
-  if (!integration) return notFound('Pax8 integration');
+  if (!integration) return missingIntegration(partnerId, integrationId);
   const rows = await db.select({ pax8CompanyId: pax8CompanyMappings.pax8CompanyId, pax8CompanyName: pax8CompanyMappings.pax8CompanyName,
     status: pax8CompanyMappings.status, mappedOrgId: pax8CompanyMappings.orgId, mappedOrgName: organizations.name,
     ignored: pax8CompanyMappings.ignored, lastSeenAt: pax8CompanyMappings.lastSeenAt, metadata: pax8CompanyMappings.metadata,
@@ -144,7 +152,7 @@ async function subscriptions(partnerId: string, input: Record<string, unknown>, 
 }
 async function subscriptionAction(input: Record<string, unknown>, auth: AuthContext, partnerId: string): Promise<string> {
   const integration = await pax8Integration(partnerId, input.integrationId as string | undefined);
-  if (!integration) return notFound('Pax8 integration');
+  if (!integration) return missingIntegration(partnerId, input.integrationId as string | undefined);
   const action = String(input.action);
   if (action === 'list') return subscriptions(partnerId, input, auth, integration.id);
   if (action === 'drift') return pax8Page('manage_pax8_subscriptions', input, (await detectPax8Drift({ partnerId, integrationId: integration.id })).filter(row => auth.canAccessOrg(row.orgId)));
@@ -212,7 +220,7 @@ export function registerPax8Tools(aiTools: Map<string, AiTool>): void {
         }
         const created = await runOutsideDbContext(() => withDbAccessContext(pax8DbContext(auth, partner.partnerId), async () => {
           const integration = await pax8Integration(partner.partnerId);
-          if (!integration) throw new Pax8OrderError('Pax8 integration not found', 404);
+          if (!integration) throw new Error('Pax8 integration not found');
           return withPax8ConfigurationErrors(() => createPax8ClientForIntegration(integration.id));
         }));
         if (created.integration.partnerId !== partner.partnerId) return notFound('Pax8 integration');

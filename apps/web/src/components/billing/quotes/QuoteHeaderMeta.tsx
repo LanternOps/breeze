@@ -1,18 +1,15 @@
-// The workspace header's identity chrome for a DRAFT quote, in two pieces:
+// The workspace header's identity chrome for a DRAFT quote that the person may
+// change (`quotes:write`), in two pieces:
 //
 //   QuoteHeaderMeta       — the page title IS the editable quote title
 //                           (seamless h1-styled input, blur-save, same
 //                           amber/green save language as every other field).
-//                           Rendered into DocumentWorkspace's titleSlot.
-//   QuoteCustomerSwitcher — the customer (organization) selector, rendered
-//                           into DocumentWorkspace's metaSlot: inline AFTER the
-//                           title + status pill, wrapping to its own line when
-//                           the header row runs out of width. (An early design
-//                           put it BETWEEN the title and the pill, which
-//                           squeezed the title — after-the-pill + wrap avoids
-//                           that while keeping the pinned header one row.)
+//                           The record header's `heading.field`.
+//   QuoteCustomerSwitcher — the customer (organization) selector, a fact of
+//                           the record header: under the title and the actions,
+//                           where it takes no width from the title.
 //
-// Non-draft quotes keep the plain read-only h1 and no switcher. Each piece
+// Every other quote keeps the plain read-only h1, and its customer as text. Each piece
 // reports its own pending state; QuoteWorkspace ORs them into the Send gate.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,8 +20,9 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { OrgCombobox, orgComboboxOptions } from '../shared/OrgCombobox';
 import { type QuoteDetail as QuoteDetailData } from './quoteTypes';
-import { UNAUTHORIZED, SrSaved, fieldRing, seamless, useSavedFlash } from './quoteEditorShared';
+import { UNAUTHORIZED, SrSaved, UnsavedOnBorder, fieldRing, seamless, useSavedFlash } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
+import { useUnsavedForm } from '../shared/draftWork';
 
 interface Props {
   detail: QuoteDetailData;
@@ -33,9 +31,6 @@ interface Props {
    *  editor's own savePending). Deliberately not true for a merely-dirty
    *  field — see the note on the effects below. */
   onPendingChange?: (pending: boolean) => void;
-  /** Reports a translated field label when this surface's save FAILED and the
-   *  field is still dirty, so Send can name it instead of waiting forever. */
-  onUnsavedChange?: (label: string | null) => void;
   /** Reports every save FAILURE (the workspace bumps its failure nonce). A
    *  failed title PATCH still reads as "quiet" once titleBusy clears, so a
    *  queued Send must be canceled by this signal rather than open a composer
@@ -43,7 +38,7 @@ interface Props {
   onSaveFailure?: () => void;
 }
 
-export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedChange, onSaveFailure }: Props) {
+export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onSaveFailure }: Props) {
   const { t } = useTranslation('billing');
   const { quote } = detail;
 
@@ -55,6 +50,8 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
   // instead of clobbering it with the echo (#4296) — see useServerSyncedDraft.
   const { draft: title, dirty: titleDirty, edit: editTitle, markSaved: markTitleSaved } =
     useServerSyncedDraft(quote.title ?? '');
+  // Refused AND still different: typing the old title back in frees Send.
+  useUnsavedForm(titleDirty && !titleBusy && title.trim() !== (quote.title ?? ''), titleFailed && { name: t('quotes.editor.title.label'), fieldId: 'quote-title' });
 
   const saveTitle = useCallback(async () => {
     if (!titleDirty) return;
@@ -90,23 +87,20 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
   // handler runs.
   useEffect(() => { onPendingChange?.(titleBusy); }, [titleBusy, onPendingChange]);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
-  // Failed AND still dirty — see the same pairing in InvoiceEditor.
-  const unsavedLabel = !titleBusy && titleFailed && titleDirty ? t('quotes.editor.title.label') : null;
-  useEffect(() => { onUnsavedChange?.(unsavedLabel); }, [unsavedLabel, onUnsavedChange]);
-  useEffect(() => () => onUnsavedChange?.(null), [onUnsavedChange]);
 
   return (
-    // min-w-52, not min-w-0: this slot is a flex child of DocumentWorkspace's
-    // title cluster, and a zero floor let the header row shrink it below its own
+    // min-w-52, not min-w-0: this slot is a flex child of the record
+    // header's title row, and a zero floor let that row shrink it below its own
     // content — the input measured 102px against 208px of text at a 1280px
-    // viewport (#4937). The floor is what makes the cluster wrap the status pill
+    // viewport (#4937). The floor is what makes the row wrap the status pill
     // onto the next line instead of taking the title's last pixels.
     <div className="flex min-w-52 flex-1 items-center gap-2" data-testid="quote-header-meta">
       {/* NOT an <h1> wrapper: "heading level 1, edit text" is a confusing AT
-          announcement. DocumentWorkspace renders an sr-only h1 with the
-          document identity whenever a titleSlot replaces the visual heading. */}
-      <div className="min-w-0 flex-1">
+          announcement. The record header draws an sr-only h1 with the
+          document identity whenever a field stands in place of the heading. */}
+      <div className="relative min-w-0 flex-1">
         <input
+          id="quote-title"
           type="text"
           value={title}
           maxLength={200}
@@ -115,9 +109,11 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
           onChange={(e) => editTitle(e.target.value)}
           onBlur={() => void saveTitle()}
           disabled={titleBusy}
+          aria-describedby={titleDirty ? 'quote-title-unsaved' : undefined}
           data-testid="quote-title"
           className={`w-full rounded-md border bg-transparent px-2 py-0.5 text-lg font-semibold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(titleDirty, titleSaved))}`}
         />
+        <UnsavedOnBorder id="quote-title-unsaved" show={titleDirty} />
       </div>
       <SrSaved show={titleSaved} testId="quote-title-saved" />
     </div>

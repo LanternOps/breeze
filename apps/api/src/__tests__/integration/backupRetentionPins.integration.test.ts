@@ -1271,7 +1271,7 @@ runDb('opens and resolves both SLA events using job completion without waiting f
     return row!;
   });
   const scheduled = vi.spyOn(resolver, 'resolveAllBackupAssignedDevices').mockResolvedValue([{
-    deviceId, configId, featureLinkId, selectionSpecs: null, selectionError: null, resolvedTimezone: 'UTC',
+    deviceId, configId, featureLinkId, inlineSettings: null, selectionSpecs: null, selectionError: null, resolvedTimezone: 'UTC',
     settings: {...settings, schedule: {frequency: 'daily', time: '01:00'}},
   }]);
   try {

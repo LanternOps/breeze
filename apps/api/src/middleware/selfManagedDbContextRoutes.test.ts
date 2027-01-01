@@ -154,6 +154,8 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/sso/providers/abc-123/test'],
     ['POST', '/api/v1/sso/providers/abc-123/test/'],
     // Pax8 line authoring may fetch commitment dependencies from Pax8.
+    ['POST', '/api/v1/pax8/integration'],
+    ['POST', '/api/v1/pax8/integration/'],
     ['POST', '/api/v1/pax8/orders/ord-1/lines'],
     ['POST', '/api/v1/pax8/orders/ord-1/lines/'],
     ['post', '/api/v1/pax8/orders/ord-1/lines'], // method is case-insensitive

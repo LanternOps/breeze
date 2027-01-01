@@ -113,6 +113,8 @@ export interface BulkBarProps<Row, Q> {
   note?: string;
   /** Actions shown as buttons; the rest go to the overflow menu. */
   inlineCount?: number;
+  /** Stays in the flow of its list on a phone too, instead of docking to the window. */
+  inList?: boolean;
   testId: string;
 }
 
@@ -121,14 +123,18 @@ const ACTION_BUTTON =
 const DESTRUCTIVE_BUTTON =
   'inline-flex h-9 items-center rounded-md border border-destructive/40 bg-background px-3 text-sm font-medium text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background';
 
+const DOCKED_BAR =
+  'fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:sticky sm:top-0 sm:z-20 sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs';
+const IN_LIST_BAR = 'sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 shadow-xs';
+
 /**
  * The list's bulk bar: a labelled toolbar with the selected count, the first
  * actions as buttons and the rest in an `ActionMenu`. Docked to the bottom of
- * the viewport on a phone; from `sm` up it sits above the rows and sticks to
+ * the viewport on a phone, unless `inList`; from `sm` up it sits above the rows and sticks to
  * the top of the scrolling page, so the count stays in view while rows below
  * the fold are ticked (#14316).
  */
-export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, note, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
+export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, note, inlineCount = 3, inList = false, testId }: BulkBarProps<Row, Q>) {
   const { t } = useTranslation('common');
   const barRef = useRef<HTMLDivElement>(null);
   const reasonIdBase = useId();
@@ -205,7 +211,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
       aria-label={t('list.bulk.toolbarLabel')}
       onKeyDown={onKeyDown}
       data-testid={testId}
-      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:sticky sm:top-0 sm:z-20 sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs"
+      className={inList ? IN_LIST_BAR : DOCKED_BAR}
     >
       <span className="mr-1 text-sm font-medium tabular-nums" data-testid={`${testId}-count`}>
         {selectedLabel}

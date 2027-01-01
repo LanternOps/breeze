@@ -24,7 +24,7 @@ describe('AuthPanelBranding', () => {
   it('renders stock Breeze content when branding is null', async () => {
     resolveWith({ branding: null, partnerSso: null });
 
-    render(<AuthPanelBranding tagline="The modern RMM platform." />);
+    render(<AuthPanelBranding tagline="The modern RMM platform." year={2027} />);
 
     // Stock wordmark + marketing copy present.
     expect(screen.getByText('Breeze')).toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('AuthPanelBranding', () => {
       partnerSso: null,
     });
 
-    const { container } = render(<AuthPanelBranding tagline="The modern RMM platform." />);
+    const { container } = render(<AuthPanelBranding tagline="The modern RMM platform." year={2027} />);
 
     await screen.findByText('Acme IT');
 
@@ -87,7 +87,7 @@ describe('AuthPanelBranding', () => {
   it('renders server-resolved branding on the first render without fetching', () => {
     const { container } = render(
       <AuthPanelBranding
-        tagline="t"
+        tagline="t" year={2027}
         ssrBranding={{ logoUrl: 'https://x/logo.png', accentColor: '#112233', headline: 'Acme IT' }}
       />
     );
@@ -106,7 +106,7 @@ describe('AuthPanelBranding', () => {
   it('server-renders the partner branding into the HTML (first paint)', () => {
     const html = renderToString(
       <AuthPanelBranding
-        tagline="t"
+        tagline="t" year={2027}
         ssrBranding={{ logoUrl: 'https://x/logo.png', accentColor: '#112233', headline: 'Acme IT' }}
       />
     );
@@ -119,14 +119,14 @@ describe('AuthPanelBranding', () => {
   });
 
   it('server-renders the stock panel when the server resolved no branding', () => {
-    const html = renderToString(<AuthPanelBranding tagline="t" ssrBranding={null} />);
+    const html = renderToString(<AuthPanelBranding tagline="t" year={2027} ssrBranding={null} />);
 
     expect(html).toContain('10,000+ endpoints');
     expect(html).toContain('Breeze');
   });
 
   it('renders the stock panel without fetching when the server resolved no branding', async () => {
-    render(<AuthPanelBranding tagline="t" ssrBranding={null} />);
+    render(<AuthPanelBranding tagline="t" year={2027} ssrBranding={null} />);
 
     expect(screen.getByText('10,000+ endpoints')).toBeInTheDocument();
     await Promise.resolve();
@@ -139,7 +139,7 @@ describe('AuthPanelBranding', () => {
       partnerSso: null,
     });
 
-    render(<AuthPanelBranding tagline="t" partnerSlug="acme-msp" ssrBranding={undefined} />);
+    render(<AuthPanelBranding tagline="t" year={2027} partnerSlug="acme-msp" ssrBranding={undefined} />);
 
     await screen.findByText('Acme IT');
     expect(mockedGetLoginContext).toHaveBeenCalledWith('acme-msp');
@@ -148,7 +148,7 @@ describe('AuthPanelBranding', () => {
   it('asks for the slug-scoped context when rendered for a partner slug (#4017)', async () => {
     resolveWith({ branding: null, partnerSso: null });
 
-    render(<AuthPanelBranding tagline="t" partnerSlug="acme-msp" />);
+    render(<AuthPanelBranding tagline="t" year={2027} partnerSlug="acme-msp" />);
 
     await waitFor(() => expect(mockedGetLoginContext).toHaveBeenCalledWith('acme-msp'));
   });

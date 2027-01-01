@@ -400,6 +400,8 @@ describe('the windows of a policy', () => {
     await act(async () => { release(); });
     await waitFor(() => expect(choice).toHaveDisplayValue('Package 1'));
     fireEvent.blur(choice);
+    // A save sends the rules only when one of them changed.
+    fireEvent.change(screen.getByPlaceholderText('Reason'), { target: { value: 'New reason' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Policy' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
     const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!;
@@ -410,6 +412,7 @@ describe('the windows of a policy', () => {
     stored = [policy('pol-1', 'No Games', { rules: { software: [{ name: 'Tool', catalogId: 'cat-gone' }] } })];
     await openForm();
     expect(screen.getByTestId('software-rule-catalog-0')).toHaveDisplayValue('Linked package (not in this list)');
+    fireEvent.change(screen.getByPlaceholderText('Reason'), { target: { value: 'New reason' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Policy' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
     const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!;

@@ -205,8 +205,9 @@ function buildQuery(q: ListCatalogQuery): string {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-export function listCatalog(query: ListCatalogQuery = {}): Promise<Response> {
-  return fetchWithAuth(`/catalog${buildQuery(query)}`);
+export function listCatalog(query: ListCatalogQuery = {}, signal?: AbortSignal): Promise<Response> {
+  const path = `/catalog${buildQuery(query)}`;
+  return signal ? fetchWithAuth(path, { signal }) : fetchWithAuth(path);
 }
 
 export function getCatalogItem(id: string): Promise<Response> {
