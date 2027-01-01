@@ -362,6 +362,10 @@ A row of the last kind then ends in one of these ways:
 | No answer until the install timeout | failed: "The install was already with the device when the deployment was cancelled, and the device did not answer. The software may be installed." |
 | A success comes later than any of these | completed (section 2.5) |
 
+**When a device is being changed.** If another path holds one of the devices for more than 3 seconds (section 2.8),
+cancel answers 409: "A device of this deployment is being changed. Try again in a moment." One such device refuses the
+whole action, and nothing is changed. A retry gives the same answer.
+
 So a cancelled row never leads to an install, and an install that happened never reads as cancelled. A row with
 `cancel_requested_at` never goes back to waiting. Until its last such row
 has ended, the deployment is "In progress", and the device shows "Cancelled too late: the install was already handed
@@ -402,8 +406,8 @@ several rows of one table in the order of their ids. A path can leave steps out,
 |---|---|---|---|---|---|
 | Start (section 2.3) | 1. no-key update | 2. key share, with skip | 3. update | 4. insert | new, in wave 2b |
 | New check time, end of the wait | – | – | 1. with skip | – | new, in wave 2b |
-| Cancel | 1. no-key update | – | 2. update | 3. update | takes the deployment also after the first start; reads the commands under a lock before it decides |
-| Retry of a `policy_window` deployment | 1. no-key update | – | 2. update | – | takes the deployment first |
+| Cancel of a `policy_window` deployment | 1. no-key update | 2. key share, with skip | 3. update | 4. update | takes the deployment also after the first start; reads the commands under a lock before it decides; a busy device is below the table |
+| Retry of a `policy_window` deployment | 1. no-key update | 2. key share, with skip | 3. update | 4. update | takes the deployment first; closes a command that is still queued; a busy device is below the table |
 | Reaper: a command that ran out of time | – | – | 1. with skip | 2. with skip | locks the row of an install before its command, in a transaction for installs only |
 | Reaper: rows (section 2.9) | – | – | 1. with skip | 2. update | same |
 | Answer of the agent | – | – | 1. update | 2. update | same |
@@ -421,6 +425,15 @@ several rows of one table in the order of their ids. A path can leave steps out,
 
 "Locks the row first" is one shared function. It reads the command without a lock, finds the row by the deployment and
 the device in the command, locks it, and then goes on to the command. For other types of command it does nothing.
+
+**Cancel and retry never wait for a device while they hold anything.** The clean-up of Quick Support takes a device
+and its rows, then the next device and its rows, in one transaction and in no fixed order, and a merge takes the
+devices before the deployments. No order of waits fits both. So cancel and retry read the devices of their rows with
+a key-share lock and with skip, in the order of their ids. When one is busy, they give everything back, wait for that
+device alone for at most 3 seconds, and start again, ten times at most. After that the answer is the 409 of section
+2.6. While they hold the devices, no other path can be inside the rows of several of them, so they can wait for the
+rows and the commands. After the devices are locked, the sites of a person who is limited to some sites are read once
+more with a new statement. If the deployment is out of reach by then, the answer is the same 404 as before.
 
 **A command that is given back in the transaction that claimed it** was never seen as handed over by anyone else, so
 no cancel can have set `cancel_requested_at` because of it. A cancel that came meanwhile waits for the command and

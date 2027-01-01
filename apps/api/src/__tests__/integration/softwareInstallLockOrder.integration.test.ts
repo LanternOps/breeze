@@ -391,9 +391,10 @@ describe('the reaper beside the cancel of all commands of a tenant', () => {
       .values({ scriptId: script!.id, deviceId: install.deviceId, orgId: first.orgId, status: 'running' })
       .returning({ id: scriptExecutions.id });
     const [low, high] = [randomUUID(), randomUUID()].sort();
+    await silentCommand(install.deviceId, { id: high, type: 'script', payload: { executionId: execution!.id, timeoutSeconds: 300 } });
+    // Written last, so the table gives the script's command first: the order of the ids must come from the query.
     await setCommand(install.commandId, { id: low });
     await getTestDb().update(deploymentResults).set({ deviceCommandId: low }).where(eq(deploymentResults.id, install.resultId));
-    await silentCommand(install.deviceId, { id: high, type: 'script', payload: { executionId: execution!.id, timeoutSeconds: 300 } });
     const ids = [low!, high!];
     const cancelAll = () => withSystemDbAccessContext(() => cancelDeviceCommands({
       where: sql`${inArray(deviceCommands.id, ids)} AND ${inArray(deviceCommands.status, ['pending', 'sent'])}`,

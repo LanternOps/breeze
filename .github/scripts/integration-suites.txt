@@ -539,6 +539,8 @@ suite software sources apps/api/src/services/automationActionResults.ts
 suite software sources apps/api/src/services/partnerTrust.commands.ts
 # softwareDeploymentSweep.integration.test.ts reads the counter of the last limit there
 suite software sources apps/api/src/services/metricsRegistry.ts
+# softwareDeploymentCancelRetry.integration.test.ts runs the clean-up of Quick Support beside a cancel and a retry
+suite software sources apps/api/src/jobs/quickSupportReaper.ts
 
 # ── ticket ──
 suite ticket tests apps/api/src/__tests__/integration/ticket[!a-z0-9]*
