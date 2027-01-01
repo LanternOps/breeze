@@ -58,6 +58,7 @@ export function setup(
     getSession: vi.fn(async () => historyOf([])),
     listSessions: vi.fn(async () => []),
     flagSession: vi.fn(async () => undefined),
+    stopSession: vi.fn(async () => ({ stopped: true as const })),
     ...options.api,
   };
   const execute = vi.fn(async (_input: Record<string, unknown>): Promise<unknown> => ({ written: true }));

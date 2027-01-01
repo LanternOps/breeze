@@ -25,9 +25,8 @@ const TOOL_STATUS_LABEL: Record<Extract<ThreadMessage, { kind: 'tool' }>['status
   error: 'failed',
   rejected: 'rejected',
   timeout: 'timed out',
-  not_done: 'not done',
-  open: 'no result',
-  unknown: 'result not known',
+  open: 'Result not known',
+  unknown: 'Result not known',
 };
 
 function ToolRow({ item }: { item: Extract<ThreadMessage, { kind: 'tool' }> }) {
@@ -242,6 +241,7 @@ export function ChatThread({
                 Working…
               </span>
             )}
+            {state.announcement && <span className="sr-only">{state.announcement}</span>}
           </div>
           {approvals.length > 0 && (
             <div key={approvals.at(-1)!.toolUseId} role="alert" className="sr-only">

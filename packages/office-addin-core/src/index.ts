@@ -11,6 +11,9 @@ export type {
   ToolResultBody,
   ClientHost,
   CreateSessionBody,
+  SessionStopped,
+  SessionHistory,
+  SessionMessage,
 } from './api/types';
 export * from './tools/helpers';
 export * from './config';

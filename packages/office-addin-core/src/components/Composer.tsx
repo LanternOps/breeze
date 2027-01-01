@@ -1,4 +1,4 @@
-import { useId, useRef, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 import { useSelectionAddress } from '../hooks/useSelectionAddress';
 import { parseAddress, stripSheet } from '../lib/address';
 import type { WorkbookContextKind } from '../api/types';
@@ -47,6 +47,9 @@ function excelContextChip(kind: WorkbookContextKind, selection: string | undefin
         : 'Selection';
 }
 
+/** Send and Stop stand in the same place: the same size, so that nothing moves when one replaces the other. */
+const BUTTON = 'w-16 self-end rounded py-2 text-sm text-white disabled:opacity-50';
+
 export function Composer({
   draft,
   busy,
@@ -56,6 +59,9 @@ export function Composer({
   onDraftChange,
   onContextKindChange,
   onSend,
+  canStop = false,
+  stopping = false,
+  onStop,
   contextOptions = DEFAULT_CONTEXT_OPTIONS,
   composerPlaceholder = DEFAULT_COMPOSER_PLACEHOLDER,
   formatContextChip,
@@ -72,6 +78,11 @@ export function Composer({
   onDraftChange: (text: string) => void;
   onContextKindChange: (kind: WorkbookContextKind) => void;
   onSend: () => void;
+  /** An answer runs: Stop stands in the place of Send. */
+  canStop?: boolean;
+  /** Stop waits for its own request. */
+  stopping?: boolean;
+  onStop?: () => void;
   // OPTIONAL host vocabulary (Outlook supplies mail-flavored strings); when
   // omitted the Excel defaults above are used so Excel/Word/PPT are untouched.
   contextOptions?: Array<{ value: WorkbookContextKind; label: string }>;
@@ -91,6 +102,16 @@ export function Composer({
   const inputId = useId();
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = givenRef ?? ownRef;
+  const showStop = canStop || stopping;
+  /** The person was at Stop last: when it goes, the focus would fall to the page. */
+  const atStop = useRef(false);
+  useLayoutEffect(() => {
+    if (showStop || !atStop.current) return;
+    atStop.current = false;
+    // Not while the person works in the document or went to something else in the pane.
+    const nowhere = !document.activeElement || document.activeElement === document.body;
+    if (nowhere && document.hasFocus()) inputRef.current?.focus();
+  }, [showStop, inputRef]);
   const hint = contextPickerHint(documentNoun);
   const chip = (formatContextChip ?? excelContextChip)(contextKind, selection ?? undefined);
   return (
@@ -146,14 +167,38 @@ export function Composer({
           className="flex-1 resize-none rounded border border-gray-300 p-2 text-sm"
           data-testid="composer-input"
         />
-        <button
-          type="submit"
-          disabled={busy || !draft.trim()}
-          className="self-end rounded bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50"
-          data-testid="composer-send"
-        >
-          Send
-        </button>
+        {showStop ? (
+          <button
+            key="stop"
+            type="button"
+            aria-label="Stop answer"
+            title="Stop answer"
+            disabled={stopping}
+            onFocus={() => {
+              atStop.current = true;
+            }}
+            onClick={(e) => {
+              // The second click of a double click on Send lands here.
+              if (e.detail > 1) return;
+              atStop.current = true;
+              onStop?.();
+            }}
+            className={`${BUTTON} bg-gray-700`}
+            data-testid="composer-stop"
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            key="send"
+            type="submit"
+            disabled={busy || !draft.trim()}
+            className={`${BUTTON} bg-blue-600`}
+            data-testid="composer-send"
+          >
+            Send
+          </button>
+        )}
       </form>
     </div>
   );

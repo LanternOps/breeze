@@ -15,7 +15,7 @@ const TURN_IS_OVER_MS = 10 * 60_000;
 
 type ToolItem = Extract<ThreadMessage, { kind: 'tool' }>;
 
-function resultStatus(row: SessionMessage): ToolItem['status'] {
+function storedStatus(row: SessionMessage): ToolItem['status'] {
   switch (row.toolStatus) {
     case 'completed':
       return 'success';
@@ -25,16 +25,10 @@ function resultStatus(row: SessionMessage): ToolItem['status'] {
       return 'error';
     case 'timed_out':
       return 'timeout';
-    case undefined:
-      break;
     default:
-      return 'unknown';
+      // Breeze does not know, or an older Breeze does not say.
+      return isResult(row) ? 'unknown' : 'open';
   }
-  // Without the field an error result does not say whether the person rejected
-  // the change or the change failed. It was not made, that much is sure.
-  const output = row.toolOutput;
-  const failed = !!output && typeof output === 'object' && typeof (output as { error?: unknown }).error === 'string';
-  return failed ? 'not_done' : 'success';
 }
 
 const isResult = (row: SessionMessage): boolean => row.role === 'tool_result';
@@ -64,7 +58,7 @@ export function threadFromHistory(
         id: nextId(),
         toolUseId: m.toolUseId,
         toolName: m.toolName,
-        status: m.role === 'tool_use' ? 'open' : resultStatus(m),
+        status: storedStatus(m),
         redactions: 0,
         blockReason: null,
       };
@@ -95,7 +89,7 @@ export function threadFromHistory(
 
 function isSame(known: ThreadMessage, item: ThreadMessage): boolean {
   if (known.kind === 'tool')
-    return item.kind === 'tool' && !!known.toolUseId && known.toolUseId === item.toolUseId && known.status !== 'open' && known.status !== 'not_done';
+    return item.kind === 'tool' && !!known.toolUseId && known.toolUseId === item.toolUseId && (known.status === item.status || (known.status !== 'open' && known.status !== 'unknown'));
   if (known.kind === 'user') return item.kind === 'user' && (!known.delivery || known.delivery === 'unanswered') && known.text === item.text;
   return item.kind === 'assistant' && known.text === item.text;
 }
@@ -143,9 +137,9 @@ export function markUnanswered(thread: ThreadMessage[]): ThreadMessage[] {
 }
 
 /**
- * Whether an answer is being written: what Breeze says, else what the last row
- * shows. 'unknown' when the rows end in the middle of a turn: it may still run,
- * or it may have ended without an answer.
+ * Whether an answer is being written: what Breeze says. 'unknown' when Breeze says
+ * that it does not know (null). An older Breeze does not say anything: then the last
+ * row decides, and it is 'unknown' when the rows end in the middle of a turn.
  */
 export function turnOf({ session, messages, running }: SessionHistory): 'done' | 'running' | 'unknown' {
   if (typeof running === 'boolean') return running ? 'running' : 'done';
@@ -156,7 +150,7 @@ export function turnOf({ session, messages, running }: SessionHistory): 'done' |
   const isFull = messages.length >= HISTORY_LIMIT;
   const age = Date.now() - Date.parse((isFull ? session.lastActivityAt : last.createdAt) ?? '');
   if (age > TURN_IS_OVER_MS) return 'done';
-  if (isFull) return 'unknown';
+  if (isFull || running === null) return 'unknown';
   const callsTool =
     Array.isArray(last.contentBlocks) &&
     last.contentBlocks.some((b: unknown) => !!b && typeof b === 'object' && (b as { type?: unknown }).type === 'tool_use');

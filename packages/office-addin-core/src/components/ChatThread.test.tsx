@@ -15,6 +15,9 @@ function baseState(overrides: Partial<ChatState> = {}): ChatState {
     waiting: null,
     threadKey: 0,
     banner: null,
+    canStop: false,
+    stopping: false,
+    announcement: '',
     draft: '',
     contextKind: 'selection',
     usage: null,
@@ -243,17 +246,22 @@ describe('ChatThread shows what happens', () => {
   });
 
   it('actions have plain names and a true ending', () => {
-    const tool = (id: number, status: 'success' | 'not_done' | 'open' | 'unknown'): ThreadMessage => ({
+    const tool = (id: number, status: 'success' | 'open' | 'unknown'): ThreadMessage => ({
       kind: 'tool', id, toolUseId: `t${id}`, toolName: 'find_replace', status, redactions: 0, blockReason: null,
     });
-    renderThread(baseState({ thread: [tool(1, 'success'), tool(2, 'not_done'), tool(3, 'open'), tool(4, 'unknown')] }));
+    renderThread(baseState({ thread: [tool(1, 'success'), tool(2, 'open'), tool(3, 'unknown')] }));
     expect(screen.getAllByTestId('tool-activity').map((row) => row.textContent)).toEqual([
-      'Find replacedone', 'Find replacenot done', 'Find replaceno result', 'Find replaceresult not known',
+      'Find replacedone', 'Find replaceResult not known', 'Find replaceResult not known',
     ]);
   });
 });
 
 describe('ChatThread for a screen reader', () => {
+  it('says "Answer stopped" in the region that says "Working…"', () => {
+    renderThread(baseState({ thread: [asked(1), said(2)], announcement: 'Answer stopped' }));
+    expect(screen.getByRole('status').textContent).toBe('Answer stopped');
+  });
+
   it('finished messages are in a log; the half-written answer is not', () => {
     renderThread(baseState({ thread: [asked(1), said(2)], streamingText: 'half' }));
     const log = screen.getByRole('log');

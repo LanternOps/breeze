@@ -223,6 +223,9 @@ export function ChatPane({
           onDraftChange={(text) => controller.setDraft(text)}
           onContextKindChange={(kind) => controller.setContextKind(kind)}
           onSend={() => void controller.send()}
+          canStop={state.canStop}
+          stopping={state.stopping}
+          onStop={() => void controller.stop()}
           {...(host.contextOptions ? { contextOptions: host.contextOptions } : {})}
           {...(host.composerPlaceholder ? { composerPlaceholder: host.composerPlaceholder } : {})}
           {...(host.formatContextChip ? { formatContextChip: host.formatContextChip } : {})}

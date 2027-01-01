@@ -38,6 +38,7 @@ function stubApi(overrides: Partial<ChatApi> = {}): ChatApi {
     })),
     listSessions: vi.fn(async () => []),
     flagSession: vi.fn(async () => undefined),
+    stopSession: vi.fn(async () => ({ stopped: true as const })),
     ...overrides,
   };
 }

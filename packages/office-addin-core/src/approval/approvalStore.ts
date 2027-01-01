@@ -299,6 +299,11 @@ export class ApprovalStore {
     return wasOpen;
   }
 
+  /** The requests that were neither made nor refused yet. */
+  getOpen(): string[] {
+    return [...this.open.keys()];
+  }
+
   /** The answer is over: nothing waits for its changes any more. Returns true when one was still open. */
   withdrawAll(): boolean {
     const ids = [...this.open.keys()];

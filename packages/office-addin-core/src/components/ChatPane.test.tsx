@@ -53,21 +53,21 @@ describe('ChatPane (core, host-parameterized)', () => {
   });
 });
 
-describe('ChatPane — messages stand above the text field', () => {
-  function mounted() {
-    let controller!: ChatController;
-    const subscribe = vi.spyOn(ChatController.prototype, 'subscribe').mockImplementation(function (this: ChatController, cb) {
-      controller = this;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const listeners = (this as any).listeners as Set<() => void>;
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    });
-    render(<ChatPane session={SESSION} host={fakeHost()} clientHost="outlook" />);
-    subscribe.mockRestore();
-    return controller;
-  }
+function mounted() {
+  let controller!: ChatController;
+  const subscribe = vi.spyOn(ChatController.prototype, 'subscribe').mockImplementation(function (this: ChatController, cb) {
+    controller = this;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const listeners = (this as any).listeners as Set<() => void>;
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  });
+  render(<ChatPane session={SESSION} host={fakeHost()} clientHost="outlook" />);
+  subscribe.mockRestore();
+  return controller;
+}
 
+describe('ChatPane — messages stand above the text field', () => {
   it('an error is an alert, outside the thread, and can be dismissed', () => {
     const controller = mounted();
     act(() => controller.handleEvent({ type: 'session_error', message: 'No budget left.' }));
@@ -105,6 +105,20 @@ describe('ChatPane — messages stand above the text field', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     act(() => (controller as any).update({ waiting: 'asking' }));
     expect((screen.getByTestId('ask-again') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('ChatPane — Stop', () => {
+  it('is offered while an answer runs and calls the controller', () => {
+    const stop = vi.spyOn(ChatController.prototype, 'stop').mockResolvedValue();
+    const controller = mounted();
+    expect(screen.queryByRole('button', { name: 'Stop answer' })).toBeNull();
+    act(() => controller.handleEvent({ type: 'message_delta', text: 'The' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop answer' }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    stop.mockRestore();
+    act(() => controller.handleEvent({ type: 'turn_complete', usage: null }));
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
   });
 });
 

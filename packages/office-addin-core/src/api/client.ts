@@ -28,6 +28,7 @@ import {
   type SessionCreated,
   type SessionHistory,
   type SessionListItem,
+  type SessionStopped,
   type ToolResultBody,
 } from './types';
 
@@ -235,6 +236,13 @@ export async function postToolResult(
   await expectOk(
     await conversationFetch(sessionId, '/tool-results', { method: 'POST', body: JSON.stringify(result) }, fetchImpl),
   );
+}
+
+/** POST /client-ai/sessions/:id/stop: ends the answer that is being written; the chat stays open. */
+export async function stopSession(sessionId: string, fetchImpl?: FetchLike): Promise<SessionStopped> {
+  return (await expectOk(
+    await conversationFetch(sessionId, '/stop', { method: 'POST', body: '{}' }, fetchImpl),
+  )) as SessionStopped;
 }
 
 /** POST /client-ai/sessions/:id/flag — the end user flags their own conversation for review. */

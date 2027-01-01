@@ -123,7 +123,7 @@ describe('one row for each action', () => {
     historyRow('tool_result', { toolName: 'write_range', toolUseId: id, toolOutput: output, ...extra }),
   ];
 
-  it('joins request and result, and does not call a refused change "ran"', async () => {
+  it('joins request and result, and calls only what Breeze says was made "done"', async () => {
     const { controller } = setup({
       api: {
         getSession: vi.fn(async () => historyOf([
@@ -141,7 +141,7 @@ describe('one row for each action', () => {
     });
     await controller.resumeSession('past-1');
     expect(texts(controller.getState().thread)).toEqual([
-      'q', '[write_range:success]', '[write_range:not_done]', '[write_range:rejected]', '[write_range:error]',
+      'q', '[write_range:unknown]', '[write_range:unknown]', '[write_range:rejected]', '[write_range:error]',
       '[write_range:timeout]', '[write_range:unknown]', '[write_range:unknown]', 'done',
     ]);
   });

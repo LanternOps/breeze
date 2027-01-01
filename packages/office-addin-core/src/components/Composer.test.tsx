@@ -28,6 +28,66 @@ const baseProps = {
   onSend: () => {},
 };
 
+describe('Composer: Stop in the place of Send', () => {
+  const pane = (props: object) => <Composer {...baseProps} {...selectionProps(undefined)} {...props} />;
+
+  it('is a button of its own, as large as Send, and does not send the form', () => {
+    const onStop = vi.fn();
+    const onSend = vi.fn();
+    const { rerender } = render(pane({ draft: 'next question', onSend }));
+    const size = (el: HTMLElement) => el.className.split(' ').filter((c) => /^(w-|p[xy]?-|text-sm|self-)/.test(c));
+    const sendSize = size(screen.getByRole('button', { name: 'Send' }));
+    expect(sendSize).toContain('w-16');
+    rerender(pane({ draft: 'next question', busy: true, canStop: true, onStop, onSend }));
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    const stop = screen.getByRole('button', { name: 'Stop answer' }) as HTMLButtonElement;
+    expect(size(stop)).toEqual(sendSize);
+    expect(stop.type).toBe('button');
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('the second click of a double click on Send does not stop the answer', () => {
+    const onStop = vi.fn();
+    render(pane({ busy: true, canStop: true, onStop }));
+    fireEvent.click(screen.getByTestId('composer-stop'), { detail: 2 });
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it('is off only while its own request is under way, also when the answer has ended meanwhile', () => {
+    const { rerender } = render(pane({ busy: true, canStop: true, stopping: true }));
+    expect((screen.getByTestId('composer-stop') as HTMLButtonElement).disabled).toBe(true);
+    rerender(pane({ busy: true, canStop: true }));
+    expect((screen.getByTestId('composer-stop') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('when the answer has ended, the focus goes from Stop to the text field', () => {
+    const { rerender } = render(pane({ busy: true, canStop: true }));
+    screen.getByTestId('composer-stop').focus();
+    fireEvent.click(screen.getByTestId('composer-stop'));
+    rerender(pane({ busy: true, canStop: true, stopping: true }));
+    rerender(pane({ busy: true, canStop: true }));
+    rerender(pane({}));
+    expect(document.activeElement).toBe(screen.getByTestId('composer-input'));
+  });
+
+  it('but not when the person has gone somewhere else, in the pane or in the document', () => {
+    const { rerender } = render(pane({ busy: true, canStop: true }));
+    screen.getByTestId('composer-stop').focus();
+    screen.getByTestId('context-select').focus();
+    rerender(pane({}));
+    expect(document.activeElement).toBe(screen.getByTestId('context-select'));
+
+    rerender(pane({ busy: true, canStop: true }));
+    screen.getByTestId('composer-stop').focus();
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    rerender(pane({}));
+    hasFocus.mockRestore();
+    expect(document.activeElement).not.toBe(screen.getByTestId('composer-input'));
+  });
+});
+
 describe('Composer', () => {
   it('renders the composer input and send button', () => {
     render(<Composer {...baseProps} {...selectionProps(undefined)} />);

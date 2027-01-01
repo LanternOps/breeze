@@ -12,6 +12,7 @@ import {
   listSessions,
   postToolResult,
   sendMessage,
+  stopSession,
   streamEvents,
   type StreamCallbacks,
   type StreamHandle,
@@ -43,6 +44,7 @@ import type {
   SessionCreated,
   SessionHistory,
   SessionListItem,
+  SessionStopped,
   ToolCompletedStatus,
   ToolExecutor,
   ToolResultBody,
@@ -84,6 +86,13 @@ const STILL_RUNNING_MS = 30_000;
 
 /** Max time for reading the history; a half-open connection would else hold Send for minutes. */
 const HISTORY_TIMEOUT_MS = 15_000;
+
+/** Breeze waits up to 10 seconds for the assistant before it answers a Stop. */
+const STOP_TIMEOUT_MS = 20_000;
+
+const NOT_STOPPED = 'The answer could not be stopped. Try again.';
+const NO_STOP_HERE = 'Stopping an answer is not available yet. This answer goes on.';
+const WAS_STOPPED = 'Answer stopped';
 
 const NOT_IN_TIME = 'This change was not applied in time. Ask again if you still want it.';
 const CLOSED_BY_BREEZE = 'This change was not applied: Breeze no longer waits for it.';
@@ -157,6 +166,7 @@ export type ChatApi = {
   getSession: (sessionId: string) => Promise<SessionHistory>;
   listSessions: (host?: ClientHost) => Promise<SessionListItem[]>;
   flagSession: (sessionId: string, reason?: string) => Promise<void>;
+  stopSession: (sessionId: string) => Promise<SessionStopped>;
 };
 
 const realApi: ChatApi = {
@@ -167,6 +177,7 @@ const realApi: ChatApi = {
   getSession,
   listSessions,
   flagSession,
+  stopSession,
 };
 
 export type ThreadMessage =
@@ -191,11 +202,10 @@ export type ThreadMessage =
       toolUseId: string | null;
       toolName: string;
       /**
-       * From the history also 'open' (no result yet) and 'not_done' (rejected or
-       * failed: the history of an older Breeze does not say which) and 'unknown'
-       * (Breeze itself does not know how it ended).
+       * From the history also 'open' (no result yet) and 'unknown' (Breeze does not
+       * know, or an older one does not say, how it ended).
        */
-      status: ToolCompletedStatus | 'open' | 'not_done' | 'unknown';
+      status: ToolCompletedStatus | 'open' | 'unknown';
       redactions: number;
       blockReason: string | null;
     };
@@ -211,6 +221,12 @@ export type ChatState = {
    * still being written (the pane offers "Ask again"), 'asking' while it asks.
    */
   waiting: 'unsure' | 'asking' | null;
+  /** An answer is known to run, so Stop can be pressed. Never true when nothing is under way. */
+  canStop: boolean;
+  /** Stop was pressed and Breeze has not answered it yet: `busy` holds until then. */
+  stopping: boolean;
+  /** Said once by a screen reader when a stopped answer has ended; '' else. */
+  announcement: string;
   /** Changes when the thread becomes another one (new chat, chat opened from the history). */
   threadKey: number;
   /** 'notice': something the user should know that is not a failure (a change not applied, a policy change). */
@@ -264,6 +280,9 @@ export class ChatController {
     streamingText: '',
     busy: false,
     waiting: null,
+    canStop: false,
+    stopping: false,
+    announcement: '',
     threadKey: 0,
     banner: null,
     draft: '',
@@ -300,6 +319,18 @@ export class ChatController {
   /** Why the history could not be read the last time. */
   private historyError: unknown = null;
   private lookAgainTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Stop in the answer that runs. 'pressed': whatever else it asks for is not done.
+   * 'confirmed': Breeze ends it. 'refused': this Breeze cannot stop an answer.
+   */
+  private stopped: 'no' | 'pressed' | 'confirmed' | 'refused' = 'no';
+  /** The answer ended while Stop was on its way. */
+  private endedWhileStopping = false;
+  /** What the answer that runs has asked for, and what it asked for after Stop was pressed. */
+  private asked = new Set<string>();
+  private heldRequests: ToolRequest[] = [];
+  /** Actions of answers that were stopped: Breeze does not take their results, and that is no news. */
+  private ofStoppedAnswer = new Set<string>();
   private results: ResultSender;
   private api: ChatApi;
   private host: HostAdapter;
@@ -355,8 +386,84 @@ export class ChatController {
   }
 
   private update(patch: Partial<ChatState>): void {
-    this.state = { ...this.state, ...patch };
+    const next = { ...this.state, ...patch };
+    if (next.stopping && !next.busy) {
+      // The answer ended before Breeze answered Stop: Send waits for both.
+      this.endedWhileStopping = true;
+      next.busy = true;
+    }
+    if (!next.busy || next.waiting) next.canStop = false;
+    if (next.busy) next.announcement = '';
+    else if (this.state.busy) {
+      if (this.stopped === 'confirmed') next.announcement = WAS_STOPPED;
+      this.forgetStop();
+    }
+    this.state = next;
     for (const listener of [...this.listeners]) listener();
+  }
+
+  /** The next answer starts without the Stop of this one. */
+  private forgetStop(): void {
+    this.stopped = 'no';
+    this.endedWhileStopping = false;
+    this.asked.clear();
+    this.heldRequests = [];
+  }
+
+  /**
+   * "Stop answer". The open cards go before Breeze is asked, and nothing else that the answer
+   * asks for is done. A change that is being made already stays. The answer itself ends as every
+   * answer does, by `turn_complete`.
+   */
+  async stop(): Promise<void> {
+    const { sessionId, chat } = this;
+    if (!sessionId || !this.state.canStop || this.state.stopping) return;
+    this.stopped = 'pressed';
+    for (const id of this.asked) this.ofStoppedAnswer.add(id);
+    const withdrawn = this.approvals.getOpen();
+    this.approvals.withdrawAll();
+    this.update({ stopping: true, ...(this.state.banner?.text === NOT_STOPPED ? { banner: null } : {}) });
+    let outcome: SessionStopped | null = null;
+    let failure: unknown;
+    try {
+      outcome = await within(STOP_TIMEOUT_MS, this.api.stopSession(sessionId));
+    } catch (err) {
+      failure = err;
+    }
+    if (chat !== this.chat) return;
+    if (outcome?.stopped) this.stopped = 'confirmed';
+    if (this.endedWhileStopping) {
+      this.update({ stopping: false, busy: false });
+      return;
+    }
+    this.update({ stopping: false });
+    if (outcome) {
+      if (outcome.stopped) this.watchAnswer();
+      else await this.settle();
+      return;
+    }
+    this.watchAnswer();
+    if (failure instanceof ApiError && failure.status === 404) {
+      this.goOnWithoutStop(sessionId, withdrawn);
+      return;
+    }
+    // A lost sign-in has a screen of its own.
+    if (!isSignInLost(failure)) this.update({ banner: { kind: 'error', text: NOT_STOPPED } });
+  }
+
+  /** This Breeze cannot stop an answer. It still waits for what was not done meanwhile. */
+  private goOnWithoutStop(sessionId: string, withdrawn: string[]): void {
+    this.stopped = 'refused';
+    this.update({ canStop: false, banner: { kind: 'notice', text: NO_STOP_HERE } });
+    for (const toolUseId of withdrawn)
+      void this.results.send(sessionId, {
+        toolUseId,
+        status: 'rejected',
+        output: { reason: 'The user pressed Stop. Nothing was changed.' },
+      });
+    const held = this.heldRequests;
+    this.heldRequests = [];
+    for (const request of held) void this.handleToolRequest(request);
   }
 
   setDraft(text: string): void {
@@ -533,6 +640,8 @@ export class ChatController {
     this.maybeSent.clear();
     this.notTold.clear();
     this.stopLooking();
+    this.forgetStop();
+    this.ofStoppedAnswer.clear();
     this.results.stop();
     // Cards proposed in the chat that is left can no longer be applied.
     this.approvals.discardPending();
@@ -541,6 +650,8 @@ export class ChatController {
       threadKey: this.state.threadKey + 1,
       streamingText: '',
       busy: false,
+      stopping: false,
+      announcement: '',
       waiting: null,
       banner: null,
       usage: null,
@@ -754,7 +865,7 @@ export class ChatController {
       if (chat !== this.chat) return;
       this.sending = false;
       this.patchQuestion(id, { delivery: undefined });
-      if (this.endedWhileSending) this.update({ busy: false });
+      this.update(this.endedWhileSending ? { busy: false } : { canStop: true });
       // The turn's start carries the org's current write policy.
       if (accepted?.writeApproval) this.applyWriteApproval(accepted.writeApproval);
     } catch (err) {
@@ -782,11 +893,16 @@ export class ChatController {
     this.epoch += 1;
     // A question marked "Not sent" is being answered: its confirmation was lost.
     if (this.maybeSent.size > 0) this.missed = true;
-    if (this.state.busy && !this.state.waiting) return;
+    const canStop = !this.sending && this.stopped !== 'refused';
+    if (this.state.busy && !this.state.waiting) {
+      if (canStop && !this.state.canStop) this.update({ canStop });
+      return;
+    }
     this.stopLooking();
     this.update({
       busy: true,
       waiting: null,
+      canStop,
       thread: this.state.thread.map((m) =>
         m.kind === 'user' && m.delivery === 'unanswered' ? { ...m, delivery: undefined } : m,
       ),
@@ -851,6 +967,16 @@ export class ChatController {
     this.endTurn({});
   }
 
+  /** The end of an answer that runs may have been missed: without an event, look again. */
+  private watchAnswer(): void {
+    const { chat, epoch } = this;
+    this.stopLooking();
+    this.lookAgainTimer = setTimeout(() => {
+      // An event shows that the stream brings this answer, and so its end.
+      if (chat === this.chat && epoch === this.epoch) void this.settle();
+    }, STILL_RUNNING_MS);
+  }
+
   private stopLooking(): void {
     clearTimeout(this.lookAgainTimer);
     this.lookAgainTimer = undefined;
@@ -908,7 +1034,9 @@ export class ChatController {
         break;
       case 'tool_request':
         this.signOfLife();
-        void this.handleToolRequest(event);
+        // The person does not want any more of this answer.
+        if (this.stopped === 'pressed' || this.stopped === 'confirmed') this.heldRequests.push(event);
+        else void this.handleToolRequest(event);
         break;
       case 'tool_completed': {
         // It can also come after the end of the turn, which it does not start again.
@@ -918,7 +1046,8 @@ export class ChatController {
           id: this.nextId++,
           toolUseId: event.toolUseId,
           toolName: event.toolName,
-          status: event.status,
+          // Breeze closed it with the answer, but the change was being made and stands in the document.
+          status: this.isMadeAfterStop(event.toolUseId) ? 'success' : event.status,
           redactions: event.redactions.reduce((n, r) => n + r.count, 0),
           blockReason: event.blockReason,
         };
@@ -960,9 +1089,14 @@ export class ChatController {
     }
   }
 
+  private isMadeAfterStop(toolUseId: string): boolean {
+    return this.ofStoppedAnswer.has(toolUseId) && this.approvals.wasApplied(toolUseId);
+  }
+
   private async handleToolRequest(request: ToolRequest): Promise<void> {
     const sessionId = this.sessionId;
     if (!sessionId) return; // events only flow on an open stream, which implies a session
+    this.asked.add(request.toolUseId);
     // Defense-in-depth: the server flag is OR-ed with the host's local set so a
     // server bug can never auto-execute a write.
     const mutating = request.mutating || this.host.mutatingTools.has(request.toolName);
@@ -1020,6 +1154,17 @@ export class ChatController {
 
   /** Breeze does not wait for this result: it stopped waiting, or it has the result already. */
   private resultCameTooLate({ toolUseId }: ToolResultBody): void {
+    if (this.ofStoppedAnswer.has(toolUseId)) {
+      // Stop closed it. A change that was made all the same is shown as made.
+      this.clearNotTold(toolUseId);
+      if (this.approvals.wasApplied(toolUseId))
+        this.update({
+          thread: this.state.thread.map((m) =>
+            m.kind === 'tool' && m.toolUseId === toolUseId ? { ...m, status: 'success' } : m,
+          ),
+        });
+      return;
+    }
     if (this.approvals.wasApplied(toolUseId) && !this.hasArrived(toolUseId))
       this.sayNotTold(toolUseId, 'notice', NOT_TOLD.success);
     else this.clearNotTold(toolUseId);
@@ -1077,12 +1222,8 @@ export class ChatController {
       this.stopLooking();
       this.update({ busy: false, waiting: null });
     } else if (turn === 'running') {
-      this.stopLooking();
-      this.update({ busy: true, waiting: null });
-      this.lookAgainTimer = setTimeout(() => {
-        // An event shows that the stream brings this answer, and so its end.
-        if (chat === this.chat && epoch === this.epoch) void this.settle();
-      }, STILL_RUNNING_MS);
+      this.update({ busy: true, waiting: null, canStop: this.stopped !== 'refused' });
+      this.watchAnswer();
     }
     this.wasToldAfterAll();
     return turn;

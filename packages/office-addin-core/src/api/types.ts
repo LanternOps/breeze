@@ -207,12 +207,15 @@ export type SessionMessage = {
   toolOutput: unknown;
   toolUseId: string | null;
   /**
-   * How the action ended, on its result row; null: Breeze does not know. Absent
-   * from an older Breeze: the pane then only knows whether the result was an error.
+   * How the action ended, the same on its request and its result; null, or absent
+   * from an older Breeze: not known, and never to be shown as done.
    */
   toolStatus?: 'completed' | 'failed' | 'rejected' | 'timed_out' | null;
   createdAt: string;
 };
+
+/** POST /client-ai/sessions/:id/stop. Pressing it twice, or with nothing running, is no error. */
+export type SessionStopped = { stopped: true } | { stopped: false; reason: 'not_running' };
 
 /**
  * GET /client-ai/sessions/:id. `writeApproval` is the org's CURRENT write
@@ -224,8 +227,8 @@ export type SessionHistory = {
   messages: SessionMessage[];
   writeApproval?: WriteApproval;
   /**
-   * Whether Breeze is working on an answer right now. null (this server does not
-   * know) or absent (an older Breeze): the pane judges by the last rows.
+   * Whether Breeze is working on an answer right now. null: Breeze itself does not
+   * know, so nobody does. Absent (an older Breeze): the last rows may tell.
    */
   running?: boolean | null;
 };

@@ -4,6 +4,7 @@ import {
   createSession,
   decodeStreamFrame,
   flagSession,
+  stopSession,
   getTemplates,
   listSessions,
   sendMessage,
@@ -166,6 +167,15 @@ describe('apiFetch wrappers', () => {
     expect(url).toContain('/client-ai/sessions/sess-9/flag');
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({ reason: 'looks wrong' });
+  });
+
+  it('stopSession POSTs an empty object to /sessions/:id/stop and gives the answer back', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { stopped: false, reason: 'not_running' }));
+    await expect(stopSession('sess-9', fetchImpl as unknown as typeof fetch)).resolves.toEqual({ stopped: false, reason: 'not_running' });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/client-ai/sessions/sess-9/stop');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{}');
   });
 
   it('flagSession sends an empty body when no reason is given', async () => {
