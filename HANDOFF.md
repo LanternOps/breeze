@@ -190,3 +190,78 @@ https://claude.ai/code/session_013fj5MhAz4WuzkNiTDtwDZn
 - S18: **closed**
 - S25: **closed**
 - T11: **open**. Only the part about sending a quote was in this package, and that part is done; the rest of T11 was not looked at.
+
+## Round 2
+
+All eight points were true (point 6 in its words). Each got a test that failed first, then the fix.
+
+| Point | What changed | Seen red |
+|---|---|---|
+| 1. Last check outside the lock | `issueInvoice` takes `timeChanges: { kept, taken }`. It compares on the locked lines and time entries, before anything is written, and refuses with `TIME_ENTRY_CHANGED`. The draft stays a draft and is named in `leftOutForHours`. Callers that pass nothing behave as before. `hoursChangedWhileIssuing` and its text are gone. | Route tests, and two cases on a real database: a second connection corrects the entry while the issue waits for its row. The old code issued both. |
+| 2. Amounts of the question | The answer carries `lineTotal` and `entryTotal` too. They are compared under the same lock, and when hours are taken over. An answer without amounts is refused (400). | Route and web tests, and a changed price on a real database. |
+| 3. A failed check | The confirm button stays disabled while the hours could not be read; Retry and Cancel are there. The text says so, in 8 languages. | 3 web cases: a refusal, a lost connection, an answer without a list. |
+| 4. Organization in view | The page keeps only the rows of the chosen organization before it stores them. | 1 web test. |
+| 5. No answer to "Send request" | The page says that it is not known whether the request went out, with the names, and reads the list again. Nothing can be sent until the list was read. An answer that is not a result counts as none. The question before a resend stays. | 5 web tests. |
+| 6. Words of the filter | "Issued, not emailed" is now "Issued, not sent": the words of the rows, in 8 languages. The documentation no longer says that "Sent" means emailed. | 8 cases, one for each language. |
+| 7. Which draft was refused | The answer has a new field `notIssued`, as the shared bulk helper gives only counts. The page names these invoices and keeps them ticked. | 1 route test, 3 web tests. |
+| 8. Figures and rows | A click on a figure reads the totals again with the list, once each, on invoices and quotes. | 2 web tests. |
+
+### Notes
+
+- **Point 1:** lines that took the timesheet hours over are checked as well: under the lock they must still have the hours and the amount that were shown. The route keeps its earlier comparison only before a takeover, so that no hours are taken over into a draft that is then left out.
+- **Point 1:** if something changes between the takeover and the issue, the draft already has the timesheet hours. It is then named in both `leftOutForHours` and `hoursTakenNotIssued`.
+- **Point 6, not changed:** `services/invoicePdf.ts` sets the time of sending also when no email could go out (no billing contact, or no email service). Such an invoice reads "Sent". The page warns at the moment of sending, but nothing in the list shows it later. To show it, the server would have to store the result of the sending beside its time. The list values in the API keep their names, `issued_not_emailed` and `issued_emailed`; their comments now say what they mean.
+- **Point 7:** with up to 50 refused invoices the message is long. The ticks show the same invoices.
+- Two existing tests were changed on purpose: a bare 500 after "Send request" is now "not known" and no longer "failed", and a failed check no longer allows the issue.
+
+### Checks of round 2
+
+| Check | Result |
+|---|---|
+| Web: `components/billing`, `components/shared`, `lib/__tests__`, `lib/i18n`, `src/locales`, and every test that reads source from disk | 519 of 519 files, 9289 passed, 1 skipped, 1 todo |
+| API: contract tests, `routes/invoices`, `routes/autopay`, `billingListRoutes`, `services/invoice*`, `services/quoteListQuery` | 334 files, 10805 passed, 3 skipped |
+| Integration, real database: `invoiceBulkTimeChanges`, `billingListTotals`, `index.autopay`, `billingListPaging`, `invoiceRefreshTimeLines`, `hourBlockIssueHold`, `invoiceService.issue` | 7 files, 88 passed, on the final server code. `invoiceBulkTimeChanges` (6 passed) was run again after one more case was added to a test. |
+| Shared: the invoice and quote validators | 4 files, 178 passed |
+| API typecheck, one half after the other | `tsconfig.src.json`: 0 errors. `tsconfig.tests.json`: 0 errors |
+| Lint of the changed folders and files, web and API | clean |
+| `astro check` | 0 errors, 0 warnings |
+| `pnpm pre-pr`, after the last change | 68 passed, 0 failed, 0 skipped |
+
+Seen red first: API 19 unit tests and 4 on a real database; web 24.
+
+**Not verified:** nothing was looked at in a browser, the Playwright specs were not run, the whole API and web suites are left to CI, and the translations were not read by a native speaker.
+
+### What no longer holds above
+
+- "Something for another file" and the owner's decision 4 are done.
+- In row 5 of the table, in the browser steps and in decision 2, "Issued, not emailed" is now "Issued, not sent". Decision 2: "Sent" shows the invoices whose sending was started.
+- More to look at in a browser: a failed check in the issue question (block the request `bulk-time-changes`), and "Send request" with the connection cut.
+
+### Corrected sentences for the pull request text
+
+Summary, first point, in place of its last two sentences:
+
+> A draft without an answer to exactly the shown hours and amounts is not issued and is named; the others are issued. The issue itself compares them under its lock. Invoices that could not be issued are named and stay ticked, and nothing can be issued while the hours could not be checked.
+
+Summary, second point, in place of its last sentence:
+
+> "Issued, not sent" can be filtered, and "Sent" lists the rows that say "Sent". A click on a figure reads the figure again with its rows.
+
+Summary, third point, add at the end:
+
+> When no answer comes to a request, the page says that it is not known whether it went out, and nothing can be sent until the list was read again.
+
+Testing, the evidence:
+
+> - Shared validators: 4 files, 178 passed
+> - API contract tests with the invoice, autopay and billing list routes and the invoice services: 334 files, 10805 passed, 3 skipped
+> - Real database: 7 files, 88 passed. They compare each figure with the rows of its list, and correct hours on a second connection while an issue is waiting.
+> - API typecheck in two halves: 0 errors
+> - Web (billing, shared, `lib/__tests__`, i18n, locales, all tests that read source from disk): 519 of 519 files, 9289 passed
+> - ESLint clean, `astro check` 0 errors, `pnpm pre-pr` 68 passed, 0 failed
+
+"Not verified": remove the line "A time entry that changes between the check and the lock of the issue is named afterwards, not prevented."
+
+### Corrected release note
+
+> Issuing several invoices at once now names the drafts whose hours were corrected, and lets you leave them out, keep the invoice hours, or use the timesheet hours. Invoices that could not be issued are named and stay selected. The "Outstanding" and "Out for signature" figures open their lists, invoices that were issued but not sent can be filtered, and automatic payment follows the organization you chose and asks before every request.
