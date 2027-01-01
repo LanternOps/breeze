@@ -1,6 +1,6 @@
 import { orgSwitchKeptHash } from '../../../lib/orgSwitch';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -49,6 +49,9 @@ import { usePolicyListTitleActions } from './policyListActions';
 import { useCreatePolicyTitleAction } from './createPolicyAction';
 import { SOFTWARE_TITLE_ACTION_PROVIDERS, type SoftwareTitleActionContext } from './registry';
 import { titleRowId, type SoftwareTitleRow } from './types';
+import {
+  CODE_A, CODE_B, listOffRefusal, managedRefusal, notReadyRefusal, requiredRefusal, takeoverQuestion, vendorsQuestion, wouldNotApplyRefusal,
+} from './listAnswers.fixture';
 import { parseListHash } from '../../shared/list/useListHashState';
 import { readDrawerHash, readSiteHash, SOFTWARE_APP_DEVICES_HASH_PREFIX } from '../softwareDeviceList';
 
@@ -508,22 +511,29 @@ describe('software title bulk actions', () => {
     expect(dialog).toHaveTextContent('Denied titles go on the default blocklist');
   });
 
-  it.each([['approve', 'Approve Slack?'], ['deny', 'Deny Slack?']])(
-    '%s of one title without a publisher asks first: it takes every title of that name', async (id, question) => {
-      const c = ctx({ orgId: ORG_A });
-      const h = mountHarness(c);
-      await act(() => h.action(id).run({ mode: 'ids', ids: [titleRowId(row({ name: 'Slack', vendor: null }))], facts: [] }));
-      expect(fetchMock).not.toHaveBeenCalled();
-      const dialog = await screen.findByTestId('software-titles-ticked-confirm');
-      expect(dialog).toHaveTextContent(question);
-      expect(dialog).toHaveTextContent('Slack: every publisher, all versions');
-      fetchMock.mockResolvedValueOnce(json({ success: true }));
-      fireEvent.click(screen.getByTestId('software-titles-ticked-confirm-submit'));
-      await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0]).toEqual([`/software-inventory/${id}`, {
-        method: 'POST', orgIdOverride: ORG_A, body: JSON.stringify({ softwareName: 'Slack' }),
-      }]);
-    });
+  it('approve of one title without a publisher asks first: it takes every title of that name', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    await act(() => h.action('approve').run({ mode: 'ids', ids: [titleRowId(row({ name: 'Slack', vendor: null }))], facts: [] }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    const dialog = await screen.findByTestId('software-titles-ticked-confirm');
+    expect(dialog).toHaveTextContent('Approve Slack?');
+    expect(dialog).toHaveTextContent('Slack: every publisher, all versions');
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    fireEvent.click(screen.getByTestId('software-titles-ticked-confirm-submit'));
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0]).toEqual(['/software-inventory/approve', {
+      method: 'POST', orgIdOverride: ORG_A, body: JSON.stringify({ softwareName: 'Slack' }),
+    }]);
+  });
+
+  it('deny of one title without a publisher leaves the question to the server, which names the other publishers', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(vendorsQuestion(CODE_A), 409));
+    await act(async () => { await h.action('deny').run({ mode: 'ids', ids: [titleRowId(row({ vendor: null }))], facts: [] }); });
+    expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull();
+    expect(screen.getByTestId('software-list-question')).toHaveTextContent('"Zoom" from Zoom Video');
+  });
 
   it('Cancel on the question about ticked titles writes nothing', async () => {
     const h = mountHarness(ctx({ orgId: ORG_A }));
@@ -1304,13 +1314,9 @@ describe('what an Approve did', () => {
     expect(c.refresh).not.toHaveBeenCalled();
   });
 
-  it("a refusal without the list's name shows the server's own words, and a Deny always does", async () => {
+  it("a refusal without the list's name shows the server's own words", async () => {
     fetchMock.mockResolvedValueOnce(json({ error: 'server text', code: 'SOFTWARE_DEFAULT_LIST_OFF' }, 409));
     await runOn(ctx({ orgId: ORG_A }), 'approve', row());
-    expect(onlyToast().message).toBe('server text');
-    showToastMock.mockClear();
-    fetchMock.mockResolvedValueOnce(json({ error: 'server text', code: 'SOFTWARE_DEFAULT_LIST_OFF', lists: ['Default Blocklist'] }, 409));
-    await runOn(ctx({ orgId: ORG_A }), 'deny', row());
     expect(onlyToast().message).toBe('server text');
   });
 
@@ -1518,5 +1524,440 @@ describe('what an Approve did', () => {
     answerAfterSwitch({ error: 'server text', code: 'SOFTWARE_ANSWER_NOT_STORABLE' }, 409);
     await runOn(c, 'approve', row());
     expect(onlyToast().message).toMatch(/then try again\. Organization: First Org$/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The two questions of a Deny (#15430, W3).
+// ---------------------------------------------------------------------------
+
+describe('the questions of a Deny', () => {
+  const rowIds = (...rows: SoftwareTitleRow[]) => ({ mode: 'ids' as const, ids: rows.map(titleRowId), facts: [] });
+  const ZOOM = row({ vendor: null });
+  const SLACK = row({ name: 'Slack', vendor: null });
+  const writes = () => fetchMock.mock.calls.filter(([url]) => url === '/software-inventory/deny' || url === '/software-inventory/bulk');
+  const sent = (n: number) => JSON.parse(writes()[n]![1].body);
+  const question = () => screen.queryByTestId('software-list-question');
+  const yes = () => fireEvent.click(screen.getByTestId('software-list-question-confirm'));
+  /** Several titles: the page first names them, and the request goes out after that yes. */
+  const agree = () => act(async () => { fireEvent.click(screen.getByTestId('software-titles-ticked-confirm-submit')); });
+  const deny = async (h: ReturnType<typeof mountHarness>, ...rows: SoftwareTitleRow[]) => {
+    await act(async () => { await h.action('deny').run(rowIds(...rows)); });
+    if (rows.length > 1) await agree();
+  };
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
+    fetchMock.mockReset();
+    showToastMock.mockReset();
+    window.history.replaceState(null, '', '/software-inventory');
+    useOrgStore.setState({ currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'First Org' }, { id: ORG_B, name: 'Second Org' }] as never });
+  });
+
+  it('yes repeats the same request with the code: one title', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    expect(question()).toBeTruthy();
+    expect(showToastMock).not.toHaveBeenCalled();
+    expect(c.refresh).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]![0]).toBe(writes()[0]![0]);
+    expect(writes()[1]![1].orgIdOverride).toBe(ORG_A);
+    expect(sent(0)).toEqual({ softwareName: 'Zoom' });
+    expect(sent(1)).toEqual({ softwareName: 'Zoom', confirm: { takeover: CODE_A } });
+    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: '"Zoom" added to blocklist' }]]);
+    expect(c.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('yes repeats the same request with the code: many titles', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM, SLACK);
+    // The question takes the place of the confirm that named the titles.
+    expect(question()).toBeTruthy();
+    expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull();
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(sent(1)).toEqual({ ...sent(0), confirm: { takeover: CODE_A } });
+    expect(sent(1).titles).toHaveLength(2);
+  });
+
+  it('all matching: the question takes the place of the confirm and repeats the resolved titles', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    fireEvent.click(await screen.findByTestId('software-titles-bulk-confirm-submit'));
+    await waitFor(() => expect(question()).toBeTruthy());
+    expect(screen.queryByTestId('software-titles-bulk-confirm')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    yes();
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(sent(1)).toEqual({ action: 'deny', titles: resolution().eligibleIds, confirm: { takeover: CODE_A } });
+  });
+
+  it('after the yes the list hears which titles are denied now, and not about the skipped ones', async () => {
+    const written = vi.fn();
+    const h = mountHarness(ctx({ orgId: ORG_A, written }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM, SLACK);
+    expect(written).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(json(bulkResult({
+      total: 2, succeeded: 1, skipped: 1, skippedReasons: { SOFTWARE_TITLE_REQUIRED: 1 },
+      results: [
+        { id: { name: 'Zoom', vendor: null }, outcome: 'changed' },
+        { id: { name: 'Slack', vendor: null }, outcome: 'skipped', code: 'SOFTWARE_TITLE_REQUIRED' },
+      ],
+    })));
+    yes();
+    await waitFor(() => expect(written.mock.calls).toEqual([[{ rowIds: [titleRowId(ZOOM)] }]]));
+  });
+
+  it('a confirm that is closed while its Deny runs: the question does not come back over the page', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    await act(async () => { await h.action('deny').run(rowIds(ZOOM, SLACK)); });
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await agree();
+    fireEvent.keyDown(screen.getByTestId('software-titles-ticked-confirm'), { key: 'Escape' });
+    expect(screen.queryByTestId('software-titles-ticked-confirm')).toBeNull();
+    await act(async () => { answer(json(takeoverQuestion(), 409)); });
+    expect(question()).toBeNull();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Nothing was saved') }));
+  });
+
+  it('both questions after each other: each is answered, and the last request carries both codes', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(vendorsQuestion(CODE_A), 409));
+    await deny(h, ZOOM);
+    expect(question()).toHaveTextContent('"Zoom" from Zoom Video');
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_B), 409));
+    yes();
+    await waitFor(() => expect(question()).toHaveTextContent('MSP Blocklist'));
+    expect(question()).not.toHaveTextContent('from Zoom Video');
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(sent(1).confirm).toEqual({ otherVendors: CODE_A });
+    expect(sent(2).confirm).toEqual({ otherVendors: CODE_A, takeover: CODE_B });
+  });
+
+  it('a second, different question replaces the first and needs its own yes', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_A), 409));
+    await deny(h, ZOOM);
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_B, { gainedDeviceCount: 99 }), 409));
+    yes();
+    await waitFor(() => expect(question()).toHaveTextContent('99 more devices'));
+    expect(writes()).toHaveLength(2);
+    // The next key press must not answer a question nobody has read.
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(sent(2).confirm).toEqual({ takeover: CODE_B });
+  });
+
+  it('the write goes to the organization in which it was asked', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    act(() => useOrgStore.setState({ currentOrgId: ORG_B }));
+    expect(question()).toHaveTextContent('Organization: First Org');
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(writes()[1]![1].orgIdOverride).toBe(ORG_A);
+  });
+
+  it.each([
+    ['filter', (h: ReturnType<typeof mountHarness>) => { void h; window.location.hash = '#inventory&q=other'; window.dispatchEvent(new Event('hashchange')); }],
+    ['site', (h: ReturnType<typeof mountHarness>) => h.rerender(ctx({ orgId: ORG_A, siteId: 'site-2' }))],
+    ['organization', (h: ReturnType<typeof mountHarness>) => h.rerender(ctx({ orgId: ORG_B }))],
+  ])('another %s drops the question', async (_what, change) => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    expect(question()).toBeTruthy();
+    act(() => change(h));
+    expect(question()).toBeNull();
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('a question that comes after the page moved on is not asked, and the person hears that nothing was saved', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    let done!: Promise<void>;
+    act(() => { done = Promise.resolve(h.action('deny').run(rowIds(ZOOM))) as Promise<void>; });
+    h.rerender(ctx({ orgId: ORG_B }));
+    await act(async () => { answer(json(takeoverQuestion(), 409)); await done; });
+    expect(question()).toBeNull();
+    expect(showToastMock.mock.calls).toEqual([[expect.objectContaining({
+      type: 'warning', message: 'Nothing was saved for "Zoom" in First Org: Breeze has a question first. Choose Deny there again to see it.',
+    })]]);
+  });
+
+  it('the other order works too: first the takeover, then the other vendors', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_A), 409));
+    await deny(h, ZOOM);
+    fetchMock.mockResolvedValueOnce(json(vendorsQuestion(CODE_B), 409));
+    yes();
+    await waitFor(() => expect(question()).toHaveTextContent('from Zoom Video'));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(sent(2).confirm).toEqual({ takeover: CODE_A, otherVendors: CODE_B });
+  });
+
+  it('the second half of a double click neither answers nor closes a question that has just appeared', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_A), 409));
+    // No guard is left over from the dialog of another test.
+    fireEvent.mouseDown(document.body, { detail: 1 });
+    await deny(h, ZOOM);
+    fireEvent.click(screen.getByRole('dialog').parentElement!, { detail: 2 });
+    fireEvent.click(screen.getByTestId('software-list-question-confirm'), { detail: 2 });
+    expect(question()).toBeTruthy();
+    expect(writes()).toHaveLength(1);
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(CODE_B, { gainedDeviceCount: 99 }), 409));
+    fireEvent.click(screen.getByTestId('software-list-question-confirm'), { detail: 1 });
+    // The answer takes longer than a dialog allows for a close that a click caused.
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 400);
+    try {
+      await waitFor(() => expect(question()).toHaveTextContent('99 more devices'));
+      fireEvent.click(screen.getByTestId('software-list-question-confirm'), { detail: 2 });
+      expect(writes()).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a second press on Deny while the first is on its way sends nothing more', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await act(async () => {
+      const first = h.action('deny').run(rowIds(ZOOM));
+      await h.action('deny').run(rowIds(ZOOM));
+      answer(json(takeoverQuestion(), 409));
+      await first;
+    });
+    expect(writes()).toHaveLength(1);
+    expect(question()).toBeTruthy();
+    expect(showToastMock).not.toHaveBeenCalled();
+    // Afterwards the same titles can be denied again.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    await deny(h, ZOOM);
+    expect(writes()).toHaveLength(2);
+  });
+
+  it.each([
+    ['it is saved', { success: true }, 200, { type: 'success', message: '"Zoom" added to blocklist' }],
+    ['another question comes', takeoverQuestion(CODE_B), 409, expect.objectContaining({ type: 'warning', message: expect.stringContaining('Nothing was saved for "Zoom" in First Org') })],
+  ])('the page moves on while the yes is on its way: %s', async (_what, body, status, toast) => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    yes();
+    h.rerender(ctx({ orgId: ORG_A, siteId: 'site-2' }));
+    expect(question()).toBeNull();
+    await act(async () => answer(json(body, status)));
+    await waitFor(() => expect(showToastMock.mock.calls).toEqual([[toast]]));
+    expect(question()).toBeNull();
+  });
+
+  it('the confirm of all matching closed while its request runs: the question does not come back over the page', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(await screen.findByTestId('software-titles-bulk-confirm-submit'));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await act(async () => answer(json(takeoverQuestion(), 409)));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
+    expect(showToastMock.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringContaining('Nothing was saved for 2 applications in First Org') });
+    expect(question()).toBeNull();
+  });
+
+  describe('a late question does not come up over a confirm that was opened after the press', () => {
+    type Harness = ReturnType<typeof mountHarness>;
+    const later: Array<[string, (h: Harness) => Promise<void>, string]> = [
+      ['Approve selected', (h) => act(() => h.action('approve').run(rowIds(ZOOM, SLACK))), 'software-titles-ticked-confirm'],
+      ['Deny selected', (h) => act(() => h.action('deny').run(rowIds(ZOOM, SLACK))), 'software-titles-ticked-confirm'],
+      ['all matching', async (h) => {
+        fetchMock.mockResolvedValueOnce(json(resolution()));
+        await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+      }, 'software-titles-bulk-confirm'],
+      ['Clear', async (h) => {
+        Object.assign(keepRemovingOn, { names: new Set(['Zoom']), inactive: false, site: null });
+        await act(() => h.action('clear').run(rowIds(ZOOM)));
+      }, 'software-clear-keep-removing-confirm'],
+    ];
+    afterEach(() => { keepRemovingOn.names = new Set(); });
+    it.each(later)('%s', async (_what, open, dialog) => {
+      const h = mountHarness(ctx({ orgId: ORG_A }));
+      let answer!: (r: Response) => void;
+      fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+      let first!: Promise<unknown>;
+      act(() => { first = Promise.resolve(h.action('deny').run(rowIds(ZOOM))); });
+      await open(h);
+      expect(screen.getByTestId(dialog)).toBeTruthy();
+      await act(async () => { answer(json(takeoverQuestion(), 409)); await first; });
+      expect(question()).toBeNull();
+      expect(screen.getByTestId(dialog)).toBeTruthy();
+      expect(showToastMock.mock.calls).toEqual([[expect.objectContaining({
+        type: 'warning', message: expect.stringContaining('Nothing was saved for "Zoom" in First Org'),
+      })]]);
+    });
+
+    it('a question that came while the matching titles were read gives way to their confirm, and says so', async () => {
+      const h = mountHarness(ctx({ orgId: ORG_A }));
+      let read!: (r: Response) => void;
+      fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { read = resolve; }));
+      let matching!: Promise<unknown>;
+      act(() => { matching = Promise.resolve(h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] })); });
+      fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+      await deny(h, ZOOM);
+      expect(question()).toBeTruthy();
+      await act(async () => { read(json(resolution())); await matching; });
+      expect(screen.getByTestId('software-titles-bulk-confirm')).toBeTruthy();
+      expect(question()).toBeNull();
+      expect(showToastMock.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: expect.stringContaining('Nothing was saved for "Zoom"') })]]);
+    });
+  });
+
+  it('the vendors question counts every vendor that the server counts', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    const titles = Array.from({ length: 50 }, (_, i) => ({ name: 'Zoom', vendor: `V${i}` }));
+    fetchMock.mockResolvedValueOnce(json({ ...vendorsQuestion(CODE_A, titles), titleCount: 65 }, 409));
+    await deny(h, ZOOM);
+    expect(screen.getByTestId('software-list-question-vendors-more')).toHaveTextContent('and 15 more');
+  });
+
+  it('the takeover question counts the applications that are written, and says how many are left out', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json({ ...takeoverQuestion(), titleCount: 1 }, 409));
+    await deny(h, ZOOM, SLACK);
+    expect(question()).toHaveTextContent('Denying 1 application puts');
+    expect(screen.getByTestId('software-list-question-left-out')).toHaveTextContent('1 of the chosen applications is left out');
+  });
+
+  it('Cancel sends nothing', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(question()).toBeNull();
+    expect(writes()).toHaveLength(1);
+    expect(showToastMock).not.toHaveBeenCalled();
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('while the yes is on its way a second press, Cancel and Escape do nothing', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    act(() => {
+      const button = screen.getByTestId('software-list-question-confirm');
+      button.click();
+      button.click();
+    });
+    yes();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(question()).toBeTruthy();
+    expect(writes()).toHaveLength(2);
+    await act(async () => answer(json({ success: true })));
+    await waitFor(() => expect(question()).toBeNull());
+  });
+
+  it('a refusal or a failure after the yes closes the question and says why', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+    await deny(h, ZOOM);
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    yes();
+    await waitFor(() => expect(question()).toBeNull());
+    expect(showToastMock.mock.calls).toEqual([[expect.objectContaining({ type: 'error', message: 'Failed to deny' })]]);
+  });
+
+  it('an older server never asks: the request and the toast are those of today', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    await deny(h, ZOOM);
+    expect(sent(0)).not.toHaveProperty('confirm');
+    expect(question()).toBeNull();
+    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: '"Zoom" added to blocklist' }]]);
+    expect(c.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['no facts', { ...takeoverQuestion(), takeover: undefined }],
+    ['facts without the rules that remove', { ...takeoverQuestion(), takeover: { ...takeoverQuestion().takeover, removing: undefined } }],
+    ['a rule without its wait', { ...takeoverQuestion(), takeover: { ...takeoverQuestion().takeover, removing: { count: 1, rules: [{ name: 'A', vendor: null }] } } }],
+    ['a policy without its devices', { ...takeoverQuestion(), takeover: { ...takeoverQuestion().takeover, displaced: [null] } }],
+    ['no code', { ...takeoverQuestion(), confirmCode: undefined }],
+    ['no titles', vendorsQuestion(CODE_A, [])],
+  ])('a question that cannot be shown in full is not asked: %s', async (_what, body) => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(body, 409));
+    await deny(h, ZOOM);
+    expect(question()).toBeNull();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: 'Nothing was saved. This answer needs a confirmation that this page could not show. Reload the page, then try again.',
+    }));
+  });
+
+  it.each([
+    ['a switched-off list', listOffRefusal, 'Nothing was saved, because this list is switched off: "Default Blocklist". Switch it on under Software Policies, then try again.'],
+    ['a required title', requiredRefusal, 'Nothing was saved. The rule "Zoom*" requires this application. Change that rule under Software Policies first, then try again.'],
+    ['a required title, from a server that names no field', { ...requiredRefusal, rule: undefined }, requiredRefusal.error],
+    ['a required title, with neither', { code: requiredRefusal.code }, 'Nothing was saved. Another rule requires this application. Change the rule under Software Policies first, then try again.'],
+    ['managed software', managedRefusal, 'Nothing was saved. Breeze installs this application through the configuration policy "Security Baseline". Change it under Configuration Policies first, then try again.'],
+    ['managed software, from a server that names no field', { ...managedRefusal, configPolicyName: undefined }, managedRefusal.error],
+    ['managed software, with a name the person may not see', { ...managedRefusal, error: 'x', configPolicyName: null },
+      'Nothing was saved. Breeze installs this application through a configuration policy. Change it under Configuration Policies first, then try again.'],
+    ['servers still being updated', notReadyRefusal, 'Nothing was saved. Some servers are still being updated. Try again in a few minutes.'],
+    ['a list that would not apply', wouldNotApplyRefusal, expect.stringContaining('"Baseline" in Configuration Policies')],
+    ['an answer that cannot be stored', { error: 'x', code: 'SOFTWARE_ANSWER_NOT_STORABLE' }, 'This version cannot store this answer yet. Nothing was saved.'],
+    ['an unknown code', { error: 'The list is being repaired.', code: 'SOMETHING_NEW' }, 'The list is being repaired.'],
+  ])('a refusal says what it is about and where to change it: %s', async (_what, body, message) => {
+    for (const rows of [[ZOOM], [ZOOM, SLACK]]) {
+      showToastMock.mockReset();
+      const h = mountHarness(ctx({ orgId: ORG_A }));
+      fetchMock.mockResolvedValueOnce(json(body, 409));
+      await deny(h, ...rows);
+      expect(showToastMock.mock.calls).toEqual([[{ type: 'error', message }]]);
+    }
+  });
+
+  it('in bulk the titles that are required or managed are skipped with their reason', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(bulkResult({
+      total: 3, succeeded: 1, skipped: 2, skippedReasons: { SOFTWARE_TITLE_REQUIRED: 1, SOFTWARE_MANAGED_BY_POLICY: 1 },
+    })));
+    await deny(h, ZOOM, SLACK);
+    const { detail } = showToastMock.mock.calls[0]![0] as { detail: string };
+    expect(detail).toContain('1 skipped: another rule requires it; change the rule under Software Policies');
+    expect(detail).toContain('1 skipped: Breeze installs it through a configuration policy; change that under Configuration Policies');
   });
 });

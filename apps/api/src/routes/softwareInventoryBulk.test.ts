@@ -84,10 +84,10 @@ function inventoryHolds(titles: Array<{ name: string; vendor: string | null }>) 
   });
 }
 
-function wrote(results: Array<{ title: { name: string; vendor: string | null }; outcome: 'succeeded' | 'unchanged'; code?: string }>) {
+function wrote(results: Array<{ title: { name: string; vendor: string | null }; outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: string }>) {
   vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
     action: 'approve', target: { id: 'allow-1', name: 'Default Allowlist' }, created: false, overrides: [],
-    results: results as any, link: null, uninstallsCancelled: 0,
+    results: results as any, gainedDeviceIds: [], uninstallsCancelled: 0,
   });
 }
 
@@ -245,18 +245,31 @@ describe('POST /software-inventory/bulk', () => {
     expect(await res.json()).toMatchObject({ total: 1, succeeded: 1 });
   });
 
-  it('informational codes ride on the item, and the link and overrides fields on the body', async () => {
+  it('informational codes ride on the item, and the overrides field on the body', async () => {
     inventoryHolds([{ name: 'Zoom', vendor: null }]);
     const overrides = [{ policyId: 'pw', name: 'MSP Blocklist' }];
     vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
       action: 'deny', target: { id: 'block-1', name: 'Default Blocklist' }, created: true, overrides: overrides as any,
       results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' }],
-      link: { linked: false, error: 'not linked', code: 'PAM_MANAGE_POLICY_REQUIRED' }, uninstallsCancelled: 0,
+      gainedDeviceIds: [], uninstallsCancelled: 0,
     });
     const body = await (await post('/bulk', { action: 'deny', titles: [{ name: 'Zoom' }] })).json();
     expect(body.results).toEqual([{ id: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' }]);
     expect(body.overrides).toEqual(overrides);
-    expect(body.defaultConfigPolicyLink).toEqual({ linked: false, error: 'not linked', code: 'PAM_MANAGE_POLICY_REQUIRED' });
+  });
+
+  it('deny hands the code over, a question is the answer, and a skipped title is counted by its reason', async () => {
+    inventoryHolds([{ name: 'Zoom', vendor: null }]);
+    const question = { error: 'q', code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', takeover: { displaced: [] }, confirmCode: 'c1' };
+    vi.mocked(writeInventoryDefaultLists).mockResolvedValue({ refusal: { status: 409, body: question } });
+    const asked = await post('/bulk', { action: 'deny', titles: [{ name: 'Zoom' }] });
+    expect([asked.status, await asked.json()]).toEqual([409, question]);
+
+    wrote([{ title: { name: 'Zoom', vendor: null }, outcome: 'skipped', code: 'SOFTWARE_TITLE_REQUIRED' }]);
+    const confirm = { takeover: 'c1', otherVendors: 'c2' };
+    const body = await (await post('/bulk', { action: 'deny', titles: [{ name: 'Zoom' }], confirm })).json();
+    expect(writeInventoryDefaultLists).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'deny', confirm }));
+    expect(body).toMatchObject({ succeeded: 0, skipped: 1, skippedReasons: { SOFTWARE_TITLE_REQUIRED: 1 } });
   });
 
   // #14797: Approve says how many titles were allowed and how many only left the blocklist.
@@ -268,7 +281,7 @@ describe('POST /software-inventory/bulk', () => {
         { title: { name: 'A', vendor: null }, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST' },
         { title: { name: 'B', vendor: null }, outcome: 'skipped', code: 'SOFTWARE_ANSWER_NOT_STORABLE' },
       ],
-      link: null, uninstallsCancelled: 0,
+      gainedDeviceIds: [], uninstallsCancelled: 0,
     });
     const body = await (await post('/bulk', { action: 'approve', titles: [{ name: 'A' }, { name: 'B' }] })).json();
     expect(body).toMatchObject({
@@ -296,7 +309,7 @@ describe('POST /software-inventory/bulk', () => {
       alsoAllows: [{ title: { name: 'A', vendor: null }, vendors: ['Acme'] }],
     };
     const outcome = {
-      action: 'approve' as const, target: { id: 'allow-1', name: 'Default Allowlist' }, created: false, overrides: [], link: null,
+      action: 'approve' as const, target: { id: 'allow-1', name: 'Default Allowlist' }, created: false, overrides: [], gainedDeviceIds: [],
       results: [
         { title: { name: 'A', vendor: null }, outcome: 'succeeded' as const, code: 'MOVED_FROM_OTHER_LIST' as const, stillCoveredBy: rules },
         { title: { name: 'B', vendor: null }, outcome: 'unchanged' as const, alreadyRequired: true as const },
@@ -325,14 +338,14 @@ describe('POST /software-inventory/bulk', () => {
     inventoryHolds([{ name: 'Zoom', vendor: null }]);
     vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
       action: 'clear', target: null, created: false, overrides: [],
-      results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded' }], link: null, uninstallsCancelled: 4,
+      results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded' }], gainedDeviceIds: [], uninstallsCancelled: 4,
     });
     const body = await (await post('/bulk', { action: 'clear', titles: [{ name: 'Zoom' }] })).json();
     expect(body.uninstallsCancelled).toBe(4);
 
     vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
       action: 'clear', target: null, created: false, overrides: [],
-      results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded' }], link: null, uninstallsCancelled: 0,
+      results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded' }], gainedDeviceIds: [], uninstallsCancelled: 0,
     });
     const quiet = await (await post('/bulk', { action: 'clear', titles: [{ name: 'Zoom' }] })).json();
     expect(quiet).not.toHaveProperty('uninstallsCancelled');

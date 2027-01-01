@@ -427,10 +427,12 @@ describe('the rules that come into force', () => {
     });
   });
 
-  runDb('with the list-wide option every rule removes', async () => {
+  runDb('with the list-wide option every rule removes, the one that the request adds too', async () => {
     await device();
     await list({ rules: RULES, enforceMode: true, remediationOptions: { autoUninstall: true, gracePeriod: 1 } });
-    expect(await ask()).toMatchObject({ facts: { removing: { count: 2 } } });
+    expect(await ask()).toMatchObject({ facts: { removing: { count: 3 } } });
+    // One that the list holds already is counted once.
+    expect(await ask({ titles: [{ name: 'Remote Tool', vendor: 'Tool Vendor' }] })).toMatchObject({ facts: { removing: { count: 2 } } });
   });
 
   runDb('"keep removing" switches enforcement on, so the flagged rules of a list without it are named', async () => {
