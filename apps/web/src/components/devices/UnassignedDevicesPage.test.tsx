@@ -384,3 +384,15 @@ describe('UnassignedDevicesPage — technician triage (#8318 wave H)', () => {
   });
 });
 
+
+it('writes the time a device began to wait the German way when the console is German', async () => {
+  localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    fetchMock.mockResolvedValue(list([row('d-1', 'PC-1')]));
+    render(<UnassignedDevicesPage />);
+    await screen.findByText('PC-1');
+    expect(screen.getByText(/^27\.9\.2026, \d{2}:\d{2}:\d{2}$/)).toBeInTheDocument();
+  } finally {
+    localStorage.clear();
+  }
+});

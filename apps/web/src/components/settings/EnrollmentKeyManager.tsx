@@ -1115,7 +1115,7 @@ export default function EnrollmentKeyManager() {
                   <div className="mt-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink">
                     {t('enrollmentKeys.noSitesForOrg')}{' '}
                     <a
-                      href={isOrgSession ? '/settings/sites' : destinationTarget('sites', formOrgId)}
+                      href={isOrgSession ? '/sites' : destinationTarget('sites', formOrgId)}
                       onClick={(event) => claimSamePageHashClick(event)}
                       className="font-medium underline hover:no-underline"
                     >

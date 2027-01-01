@@ -32,6 +32,14 @@ const LISTED_ROOTS = [
   'public.alerts',
   'public.tickets',
   'public.device_vulnerabilities',
+  'public.device_hardware',
+  'public.device_network',
+  'public.device_group_memberships',
+  'public.remote_sessions',
+  'public.security_status',
+  'public.script_executions',
+  'public.device_reliability',
+  'public.user_notifications',
 ];
 const METRIC_ROOT = 'public.metric_rollups';
 const SAMPLE_ROOT = 'public.topology_interface_samples';

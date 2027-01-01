@@ -561,6 +561,24 @@ describe('the finding that the incident came from', () => {
     expect(link()).toBeNull();
   });
 
+  it.each([
+    ['bitdefender', 'Found by Bitdefender GravityZone: script.ps1'],
+    ['emsisoft', 'Found by Emsisoft: script.ps1'],
+    // A server that does not say, or a source that this web does not know yet.
+    [undefined, 'Found by an EDR product: script.ps1'],
+    ['constructor', 'Found by an EDR product: script.ps1'],
+    ['newvendor', 'Found by an EDR product: script.ps1'],
+    [7, 'Found by an EDR product: script.ps1'],
+  ])('a detection of the EDR framework names its product: %s', async (source, text) => {
+    await withFinding({ key: 'edr:f0000000-0000-4000-8000-000000000001', title: 'script.ps1', source }, 'edr_detection');
+    expect(link()).toHaveTextContent(text);
+  });
+
+  it('a source that this web does not know leaves the name that it has by the type', async () => {
+    await withFinding({ key: KEY, title: 'example.exe', source: 'newvendor' });
+    expect(link()).toHaveTextContent('Found by SentinelOne: example.exe');
+  });
+
   it.each([null, 'something_else'])('says nothing for the source %s', async (sourceType) => {
     await withFinding(null, sourceType, null);
     expect(line()).toBeNull();

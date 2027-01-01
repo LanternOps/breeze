@@ -180,6 +180,10 @@
         "label": "Time correction was refused",
         "hint": "The clock is too far off for Windows to correct itself; resync or fix manually."
       },
+      "clock_offset": {
+        "label": "Device clock is wrong",
+        "hint": "The clock differs from the Breeze server by {offset} (+ is ahead, - is behind). Check the date and time on {device}, then resync."
+      },
       "timezone_mismatch": {
         "label": "Timezone differs from expected",
         "hint": "Timezone is {actual}, expected {expected} (from {site or policy})."
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Viewing a {{org}} device",
       "switch": "Switch to {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Cancel restart",
+      "keep": "Keep it",
+      "title": "Cancel the scheduled restart?",
+      "message": "The restart of {{device}} at {{time}} will not happen. Updates that need a restart keep waiting for one, and Breeze can schedule another later, for example after the next patch run.",
+      "sent": "{{device}} was told to cancel its restart. The badge goes with its next report.",
+      "offline": "The device is not online, so its restart cannot be cancelled now.",
+      "error": "Could not cancel the restart"
     }
   },
   "deviceEdrPanel": {
@@ -1062,7 +1075,7 @@
     "effectiveConfiguration": "Effective Configuration",
     "refresh": "Refresh",
     "from": "From:",
-    "inheritedFrom": "Based on {{name}}",
+    "inheritedFrom": "Based on <policy/>",
     "notEnforced": "Not enforced",
     "usingBreezeDefaults": "— using Breeze Defaults",
     "inheritanceChain": "Precedence",
@@ -1083,7 +1096,7 @@
     "viaLevel": "via {{level}}",
     "managedByYourMsp": "Managed by your MSP",
     "precedenceLegend": "Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.",
-    "lostClause": "Replaced for {{features}} by {{winner}}: {{reason}}.",
+    "lostClause": "Replaced for {{features}} by <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "it is set at a more specific level",
       "lower_priority_number": "same level, lower priority number",
@@ -1091,7 +1104,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} is restricted by",
-      "throughGroup": "through the group \"{{group}}\".",
+      "throughGroup": "through the group \"<group/>\".",
       "explain": "The group matches on details the device reports about itself, so this policy can only make settings stricter. The device gets the stricter value of each setting:",
       "promptUnreadable": "The session prompt settings could not be read, so remote sessions will not start until the policy is saved again.",
       "restrictionUnreadable": "The restricting policy's settings could not be read, so the device gets no extra destinations while isolated.",
@@ -1143,7 +1156,7 @@
       "peripheralExplainAdmission": "The device has not been admitted to this group yet, so until it is, the group's policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "peripheralExplain": "This group is not used to run anything on its devices, so its policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
       "afterAdmission": "Once the device is admitted to the group, this policy applies in full.",
-      "peripheralRule": "{{action}}, from {{policy}}",
+      "peripheralRule": "{{action}}, from <policy/>",
       "peripheralFromRestriction": "stricter, so the group's policy applies",
       "peripheralNoRule": "No device class has a rule, so peripherals are allowed.",
       "peripheralClassesUnreadable": "The device's rule per device class could not be read. Its Peripherals tab shows the rules it gets."
@@ -2460,7 +2473,17 @@
       "decisionDeferredUntil": "Deferred until {{date}}",
       "decisionDeferredUntilTitle": "Somebody deferred this patch. No scheduled run installs it before {{date}}; after that the update ring's own rules count again.",
       "decisionDeferredNoDate": "Deferred until somebody decides",
-      "decisionDeferredNoDateTitle": "Somebody deferred this patch without a date, so scheduled runs skip it until it is approved or declined."
+      "decisionDeferredNoDateTitle": "Somebody deferred this patch without a date, so scheduled runs skip it until it is approved or declined.",
+      "advisory": "Breeze advisory",
+      "advisoryUntil": "Breeze advisory until {{date}}",
+      "excludedAdvisoryTitle": "Breeze advises against this version, so scheduled installs skip it until the advisory expires or the version is released.",
+      "heldWhy": {
+        "removesApp": "Removed the app on devices",
+        "failsToInstall": "Failed to install on devices",
+        "manual": "Held manually",
+        "advisoryRemovesApp": "Reported to remove the app",
+        "advisoryFailsToInstall": "Reported to fail to install"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval.",
     "heldInstall": {
@@ -2473,8 +2496,11 @@
       "why": {
         "removesApp": "it removed the app on devices",
         "failsToInstall": "it failed to install on devices",
-        "manual": "it was held manually"
-      }
+        "manual": "it was held manually",
+        "advisoryRemovesApp": "a Breeze advisory reports that it removes the app",
+        "advisoryFailsToInstall": "a Breeze advisory reports that it fails to install"
+      },
+      "leftOut": "These are left out, because this device's agent is too old to check held versions for them. Update the agent to install them:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2896,6 +2922,11 @@
       "noReason": "The device did not report a reason.",
       "running": "Uninstalling…",
       "succeeded": "Uninstalled"
+    },
+    "heldUpdate": {
+      "title": "Update a package with a held version?",
+      "confirm": "Update anyway",
+      "question": "The update installs the version the package manager offers, which can be a held one. Update on this device anyway?"
     }
   },
   "deviceUserIdleStat": {
@@ -6014,7 +6045,8 @@
       "network": "The device list could not be loaded. Check your connection and retry."
     },
     "columns": {
-      "organizationHidden": "Hidden because one organization is selected"
+      "organizationHidden": "Hidden because one organization is selected",
+      "factsLimit": "This list already loads the most extra data it can."
     },
     "classes": {
       "sortNotForClass": "This column can't be sorted while this device class is shown."

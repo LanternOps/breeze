@@ -36,19 +36,21 @@ const READERS: Record<string, Reader> = {
 
   // Findings and removal
   'apps/api/src/services/softwarePolicyRemovalArming.ts': ALL,
-  'apps/api/src/services/softwarePolicyService.ts': one('the normalizer reads all lists; the evaluator and the rule arming read software', 'A4'),
-  'apps/api/src/jobs/softwareComplianceWorker.ts': one('the install count and the service watches concern required rules, which only software holds; the evaluator gets all rules', 'A4'),
-  'apps/api/src/jobs/softwareRemediationWorker.ts': one('it hands all rules to matchArmedUninstallViolations, which reads software', 'A4'),
-  'apps/api/src/services/softwareUninstallRevalidation.ts': one('it hands all rules to matchArmedUninstallViolations, which reads software', 'A4'),
+  'apps/api/src/services/softwarePolicyService.ts': one('the normalizer reads all lists; the evaluator and the rule arming read software and denied, and an approval decides no finding'),
+  'apps/api/src/jobs/softwareComplianceWorker.ts': one('the install count and the service watches concern required rules, which only software holds; the evaluator gets all rules'),
+  'apps/api/src/jobs/softwareRemediationWorker.ts': one('it hands all rules to matchArmedUninstallViolations, which reads the list that denies'),
+  'apps/api/src/services/softwareUninstallRevalidation.ts': one('it hands all rules to matchArmedUninstallViolations, which reads the list that denies'),
   'apps/api/src/services/softwarePolicyInstallPreview.ts': one('only a required rule installs, and only software holds required rules'),
   'apps/api/src/services/softwarePolicyUninstallCancel.ts': one('the denied titles come from softwarePolicyRemovalArming; it reads software for what an allowlist allows'),
   'apps/api/src/services/configPolicyAutomaticSoftwareChange.ts': one('it hands all rules to softwarePolicyRemovalArming, which reads every list'),
 
   // The inventory
-  'apps/api/src/services/softwareInventoryDefaultLists.ts': one('Approve, Deny and Clear write software and keep the other lists as they are', 'A7'),
-  'apps/api/src/services/softwareInventoryReads.ts': one('the status of a title on the page', 'A7'),
-  'apps/api/src/services/softwareInventoryTargets.ts': one('whether an action is already applied', 'A7'),
-  'apps/api/src/services/softwareRemoval/refusals.ts': one('the skip of an approved or managed title', 'A7'),
+  'apps/api/src/services/softwareInventoryDefaultLists.ts': ALL,
+  'apps/api/src/services/softwareInventoryDenial.ts': one('it asks whether a rule that denies covers the title already, and only software holds those of a blocklist'),
+  'apps/api/src/services/softwareListTakeover.ts': one('it counts the rules that come into force, which are those of the list that denies, by mode'),
+  'apps/api/src/services/softwareInventoryReads.ts': ALL,
+  'apps/api/src/services/softwareInventoryTargets.ts': ALL,
+  'apps/api/src/services/softwareRemoval/refusals.ts': ALL,
   'apps/api/src/services/softwareRemoval/summary.ts': one('"keep removing" is a flag on a blocklist rule', 'A11'),
   'apps/api/src/services/softwareKeepRemoving.ts': one('"keep removing" is a flag on a blocklist rule', 'A11'),
 
@@ -63,6 +65,7 @@ const READERS: Record<string, Reader> = {
   'apps/api/src/services/securityAgents/managedRuleApplicability.ts': one('a managed policy holds only required rules'),
   'apps/api/src/services/securityAgents/coverageRead.ts': one('a managed policy holds only required rules'),
   'apps/api/src/services/securityAgents/coverageReconcileRun.ts': one('a managed policy holds only required rules'),
+  'apps/api/src/services/softwareManagedTitles.ts': one('a managed policy holds only required rules'),
 
   // The policy page. A save without the lists keeps them.
   'apps/web/src/components/software/ComplianceDashboard.tsx': one('the form edits software and does not send the lists it does not show', 'W1'),

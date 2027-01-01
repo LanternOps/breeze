@@ -16,7 +16,11 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../hooks/useEventStream', () => ({
   useEventStream: () => ({ subscribe: vi.fn() }),
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
+}));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));

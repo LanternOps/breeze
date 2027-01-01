@@ -347,7 +347,7 @@ describe('BackupHealthDeviceTable on the shared list (F42)', () => {
     expect(within(screen.getByTestId('backup-health-cards')).getByTestId('backup-health-name-provider:p1').tabIndex).toBe(-1);
   });
 
-  it('offers no checkbox, as no action takes several rows', () => {
+  it('offers no checkbox to a person who may not start a backup', () => {
     render(<BackupHealthDeviceTable rows={[makeRow()]} />);
     expect(screen.queryByRole('checkbox')).toBeNull();
   });

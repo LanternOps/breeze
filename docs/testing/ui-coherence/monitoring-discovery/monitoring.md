@@ -2,6 +2,7 @@
 
 - Component: `components/monitoring/MonitoringPage.tsx`. Type: List (a hub of tabs; opens on Assets).
 - Marked in code at `d841adae485b0ac2cbb1b9b1ea3a5078aa800416`, 2026-12-22. In the app: not run.
+- The Assets tab was read again with #15711; the line numbers of `MonitoringAssetsDashboard.tsx` in the findings are those of the commit above.
 - Not looked at: the way a new check is made (`/alerts/monitors/new`, marked in the Alerts area); a real SNMP poll; how the page behaves for each role.
 
 | # | Rule | Mark | Checked |
@@ -26,9 +27,11 @@
 
 | Tab | Where it differs |
 |---|---|
-| Assets | Opens first. Network assets with their SNMP and check state; tiles above (F5, F6). |
+| Assets | Opens first. Since #15711 the shared list of network assets (`components/networkAssets/NetworkAssetListView.tsx`) with four tiles, the shared filter bar, columns, pages and a row menu. Since #15715 it lists the assets of every organization with All organizations. SF1 to SF5 no longer apply to this tab. |
 | Results | A list of network checks. Type and status filters; the empty text ignores them (F4). The check opens in a dialog, its monitor on the Alerts pages. |
 | SNMP Templates | A list with an editor below it, so partly an Editor. The findings on saving are here (F1, F2, F3, F9, F10, F11). Not filtered by site; the page hides the site chip there. |
+
+With All organizations (#15715): Results asks for an organization inside its tab, except for the checks of one asset (`?assetId=`); SNMP Templates lists the templates, with their use unknown; Add network asset is disabled and says why.
 
 Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), SF2 (rule 3), SF3 (rule 2), SF4 (rule 1, 7), SF5 (rule 10), SF6 (rule 13), SF8 (rule 4), SF9 (rule 11).
 
@@ -66,28 +69,28 @@ Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), S
 - Rule: 5. Mark: Partial.
 - Evidence: `components/monitoring/MonitoringAssetsDashboard.tsx:213-216` counts two states; the poller writes others (`apps/api/src/jobs/snmpWorker.ts:139` and `:90-93`) and drawn as a warning at `components/monitoring/MonitoringAssetsDashboard.tsx:62` and `:72`, the rest as failing at `:66`, verified in code.
 - Cost: B. Size: S.
-- Fix: Count from the same function as the row badge. Filed: . Fixed: .
+- Fix: Count from the same function as the row badge. Filed: . Fixed: #15476 (the tile counts every state that needs attention).
 - Belongs to: this area.
 
 ### F6. The five tiles count assets but do not open them.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/monitoring/MonitoringAssetsDashboard.tsx:483-539`, verified in code.
 - Cost: B. Size: S.
-- Fix: Each tile sets the filter of the list, as on Printers. Filed: . Fixed: .
+- Fix: Each tile sets the filter of the list, as on Printers. Filed: . Fixed: #15476 (each tile sets the filter of the list; still so in the shared list of #15711).
 - Belongs to: this area.
 
 ### F7. The red cross on a row switches SNMP monitoring off at once; the settings of the same asset ask first.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/monitoring/MonitoringAssetsDashboard.tsx:242-254`, `:376-387`; `components/devices/networkDevice/settings/MonitoringSection.tsx:309-319`, verified in code.
 - Cost: B. Size: S.
-- Fix: The same `ConfirmDialog`. Filed: . Fixed: .
+- Fix: The same `ConfirmDialog`. Filed: . Fixed: #15204 (the row menu asks first).
 - Belongs to: this area.
 
 ### F8. Polling intervals are cut to whole minutes or hours: 90 seconds reads "1m", 90 minutes reads "1h".
 - Rule: 4. Mark: Partial.
 - Evidence: `components/monitoring/MonitoringAssetsDashboard.tsx:125-130`; `components/monitors/NetworkMonitorList.tsx:87-91`, verified in code.
 - Cost: B. Size: S.
-- Fix: A shared duration formatter that keeps the rest. Filed: . Fixed: .
+- Fix: A shared duration formatter that keeps the rest. Filed: . Fixed: #15476 (`formatInterval` keeps the rest).
 - Belongs to: this area.
 
 ### F9. Saving an SNMP template gives no message.
@@ -115,14 +118,14 @@ Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), S
 - Rule: 12. Mark: Partial.
 - Evidence: `components/monitors/NetworkMonitorList.tsx:110-111`; `components/monitoring/MonitoringAssetsDashboard.tsx:157`, verified in code.
 - Cost: B. Size: S.
-- Fix: `useHashState`. Filed: . Fixed: .
+- Fix: `useHashState`. Filed: . Fixed: #15476 (`useMonitoringFilters`).
 - Belongs to: this area.
 
 ### F13. The assets can be neither searched nor filtered by type or state.
 - Rule: 6. Mark: Partial.
 - Evidence: the only choice is monitored or all (`components/monitoring/MonitoringAssetsDashboard.tsx:455-461`); a search for `<select` and `type="search"` in the file finds nothing, verified in code.
 - Cost: B. Size: M.
-- Fix: The shared filter bar with search, type and state. Filed: . Fixed: .
+- Fix: The shared filter bar with search, type and state. Filed: . Fixed: #15476 (search, type and state); the shared filter bar with #15711.
 - Belongs to: this area.
 
 ### F14. A network check does not say which asset or site it checks.

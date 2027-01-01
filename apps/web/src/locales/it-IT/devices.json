@@ -180,6 +180,10 @@
         "label": "La correzione dell’ora è stata rifiutata",
         "hint": "Lo scostamento dell’orologio è eccessivo perché Windows lo corregga automaticamente; risincronizza o correggi manualmente."
       },
+      "clock_offset": {
+        "label": "L’orologio del dispositivo è errato",
+        "hint": "L’orologio differisce dal server Breeze di {offset} (+ è avanti, - è indietro). Controlla data e ora su {device}, poi risincronizza."
+      },
       "timezone_mismatch": {
         "label": "Il fuso orario è diverso da quello previsto",
         "hint": "Il fuso orario è {actual}, ma è previsto {expected} (da {site or policy})."
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Stai visualizzando un dispositivo di {{org}}",
       "switch": "Passa a {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Annulla riavvio",
+      "keep": "Mantienilo",
+      "title": "Annullare il riavvio programmato?",
+      "message": "Il riavvio di {{device}} alle {{time}} non avverrà. Gli aggiornamenti che richiedono un riavvio continuano ad attenderlo, e Breeze può programmarne un altro più tardi, per esempio dopo la prossima esecuzione delle patch.",
+      "sent": "A {{device}} è stato chiesto di annullare il riavvio. L’indicazione sparisce con il suo prossimo rapporto.",
+      "offline": "Il dispositivo non è online, quindi il riavvio non può essere annullato ora.",
+      "error": "Impossibile annullare il riavvio"
     }
   },
   "deviceEdrPanel": {
@@ -1069,7 +1082,7 @@
     "level": "Livello",
     "policy2": "Criterio",
     "features": "Funzionalità",
-    "inheritedFrom": "Basato su {{name}}",
+    "inheritedFrom": "Basato su <policy/>",
     "patchApproval": {
       "label": "Approvazione",
       "byRing": "definita dall'anello di aggiornamento collegato",
@@ -1083,7 +1096,7 @@
     "viaLevel": "tramite {{level}}",
     "managedByYourMsp": "Gestito dal tuo MSP",
     "precedenceLegend": "Vince il più specifico, per funzionalità: Dispositivo › Gruppo di dispositivi › Sito › Organizzazione › Tutte le organizzazioni. Un criterio più vicino sostituisce l'intera funzionalità; non si uniscono.",
-    "lostClause": "Sostituito per {{features}} da {{winner}}: {{reason}}.",
+    "lostClause": "Sostituito per {{features}} da <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "è impostato a un livello più specifico",
       "lower_priority_number": "stesso livello, numero di priorità più basso",
@@ -1091,7 +1104,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} è limitato da",
-      "throughGroup": "tramite il gruppo \"{{group}}\".",
+      "throughGroup": "tramite il gruppo \"<group/>\".",
       "explain": "Il gruppo si basa su dati segnalati dal dispositivo stesso, quindi questo criterio può solo rendere le impostazioni più restrittive. Il dispositivo riceve il valore più restrittivo di ogni impostazione:",
       "promptUnreadable": "Non è stato possibile leggere le impostazioni dell’avviso di sessione, quindi le sessioni remote non si avvieranno finché il criterio non verrà salvato di nuovo.",
       "restrictionUnreadable": "Non è stato possibile leggere le impostazioni del criterio restrittivo, quindi il dispositivo non riceve destinazioni aggiuntive durante l’isolamento.",
@@ -1143,7 +1156,7 @@
       "peripheralExplainAdmission": "Il dispositivo non è ancora stato ammesso in questo gruppo, quindi fino ad allora il criterio del gruppo si applica solo alle classi di dispositivi in cui è almeno altrettanto restrittivo della regola che il dispositivo riceve altrimenti. La regola del dispositivo per classe:",
       "peripheralExplain": "Questo gruppo non viene usato per eseguire nulla sui suoi dispositivi, quindi il suo criterio si applica solo alle classi di dispositivi in cui è almeno altrettanto restrittivo della regola che il dispositivo riceve altrimenti. La regola del dispositivo per classe:",
       "afterAdmission": "Una volta ammesso il dispositivo nel gruppo, questo criterio si applica per intero.",
-      "peripheralRule": "{{action}}, da {{policy}}",
+      "peripheralRule": "{{action}}, da <policy/>",
       "peripheralFromRestriction": "più restrittivo, quindi si applica il criterio del gruppo",
       "peripheralNoRule": "Nessuna classe di dispositivi ha una regola, quindi le periferiche sono consentite.",
       "peripheralClassesUnreadable": "Non è stato possibile leggere la regola del dispositivo per classe di dispositivi. La scheda Periferiche mostra le regole che riceve."
@@ -2460,7 +2473,17 @@
       "decisionDeferredUntil": "Rimandata fino al {{date}}",
       "decisionDeferredUntilTitle": "Qualcuno ha rimandato questa patch. Nessuna esecuzione pianificata la installa prima del {{date}}; dopo, valgono di nuovo le regole dell'anello di aggiornamento.",
       "decisionDeferredNoDate": "Rimandata finché qualcuno non decide",
-      "decisionDeferredNoDateTitle": "Qualcuno ha rimandato questa patch senza data, quindi le esecuzioni pianificate la saltano finché non viene approvata o rifiutata."
+      "decisionDeferredNoDateTitle": "Qualcuno ha rimandato questa patch senza data, quindi le esecuzioni pianificate la saltano finché non viene approvata o rifiutata.",
+      "advisory": "Avviso Breeze",
+      "advisoryUntil": "Avviso Breeze fino al {{date}}",
+      "excludedAdvisoryTitle": "Breeze sconsiglia questa versione, quindi le installazioni pianificate la saltano finché l'avviso non scade o la versione non viene sbloccata.",
+      "heldWhy": {
+        "removesApp": "Ha rimosso l'app su alcuni dispositivi",
+        "failsToInstall": "Installazione non riuscita su alcuni dispositivi",
+        "manual": "Bloccata manualmente",
+        "advisoryRemovesApp": "Segnalata perché rimuove l'app",
+        "advisoryFailsToInstall": "Segnalata perché l'installazione non riesce"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} è gestita dall'anello di aggiornamento {{ring}} e si installa con la prossima esecuzione pianificata delle patch. Installarla ora richiede un'approvazione manuale.",
     "heldInstall": {
@@ -2473,8 +2496,11 @@
       "why": {
         "removesApp": "ha rimosso l'app su alcuni dispositivi",
         "failsToInstall": "l'installazione è fallita su alcuni dispositivi",
-        "manual": "è stata bloccata manualmente"
-      }
+        "manual": "è stata bloccata manualmente",
+        "advisoryRemovesApp": "un avviso Breeze segnala che rimuove l'app",
+        "advisoryFailsToInstall": "un avviso Breeze segnala che l'installazione non riesce"
+      },
+      "leftOut": "Questi elementi sono esclusi perché l'agent di questo dispositivo è troppo vecchio per controllarne le versioni bloccate. Aggiorna l'agent per installarli:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2896,6 +2922,11 @@
       "noReason": "Il dispositivo non ha indicato un motivo.",
       "running": "Disinstallazione in corso…",
       "succeeded": "Disinstallato"
+    },
+    "heldUpdate": {
+      "title": "Aggiornare un pacchetto con una versione bloccata?",
+      "confirm": "Aggiorna comunque",
+      "question": "L'aggiornamento installa la versione offerta dal gestore di pacchetti, che può essere una versione bloccata. Aggiornare comunque su questo dispositivo?"
     }
   },
   "deviceUserIdleStat": {
@@ -6014,7 +6045,8 @@
       "network": "Impossibile caricare l’elenco dei dispositivi. Controlla la connessione e riprova."
     },
     "columns": {
-      "organizationHidden": "Nascosta perché è selezionata una sola organizzazione"
+      "organizationHidden": "Nascosta perché è selezionata una sola organizzazione",
+      "factsLimit": "Questo elenco carica già il massimo di dati aggiuntivi possibile."
     },
     "classes": {
       "sortNotForClass": "Questa colonna non può essere ordinata mentre è mostrata questa classe di dispositivo."

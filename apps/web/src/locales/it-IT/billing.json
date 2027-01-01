@@ -451,6 +451,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} fatture in bozza",
       "blockingDrafts_one": "{{count}} fattura in bozza",
+      "blockingDraftsMore_one": "e un'altra ({{count}})",
+      "blockingDraftsMore_other": "e altre {{count}}",
       "columns": {
         "contract": "Contratto",
         "organization": "Organizzazione",
@@ -2260,7 +2262,22 @@
     "unsavedHint": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
     "unsavedTitle": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
     "staleHint": "In sospeso finché non sarà possibile rileggere questa fattura: potrebbe essere già stata emessa o inviata, oppure essere cambiata.",
-    "sentMeanwhile": "Questa fattura è stata inviata nel frattempo: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
+    "sentMeanwhile": "Questa fattura è stata inviata nel frattempo: il messaggio è stato chiuso e non è stato inviato di nuovo nulla.",
+    "timeChanges": {
+      "title": "Alcune registrazioni di tempo sono cambiate dopo la creazione di questa bozza",
+      "intro": "Queste righe fatturano ore diverse da quelle ora presenti nel foglio ore. Il foglio ore è stato corretto, oppure la quantità è stata modificata qui. Seleziona le righe che prendono le ore del foglio ore.",
+      "line": "Riga",
+      "onInvoice": "Sulla fattura",
+      "onTimesheet": "Nel foglio ore",
+      "hours": "{{hours}} h ({{amount}})",
+      "takeOver": "Usa le ore del foglio ore",
+      "keep": "Mantieni le ore della fattura",
+      "takenOver_one": "{{count}} riga ora fattura le ore del foglio ore",
+      "takenOver": "{{count}} righe ora fatturano le ore del foglio ore",
+      "error": "Impossibile riprendere le ore",
+      "changedAgain": "Una registrazione di tempo è cambiata di nuovo. Queste sono le ore attuali.",
+      "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di questa bozza."
+    }
   },
   "invoiceDetail": {
     "currency": {

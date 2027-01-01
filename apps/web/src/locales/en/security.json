@@ -316,7 +316,6 @@
     "notReported": "Not reported",
     "detailsNotListed": "This device is not on the page of the list that this link opens.",
     "openDevice": "Open the device",
-    "securityReport": "Security report received",
     "totalsFailed": "The totals could not be loaded."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Coverage",
-    "disabled": "Disabled",
     "unknown": "Unknown",
-    "unknownFilterChip": "Firewall is Unknown",
-    "enabled": "Enabled",
     "firewall": "Firewall",
     "firewallStatus": "Firewall Status",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Total Devices",
     "windows": "Windows",
     "details": "Details",
-    "unknown": "Unknown",
-    "unknownFilterChip": "Compliance is Unknown"
+    "unknown": "Unknown"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Could not update the recommendation.",
@@ -2591,7 +2586,7 @@
     "title": "Request remediation of {{checkId}}?",
     "message_one": "A request to fix this check is stored for {{count}} device:",
     "message_other": "A request to fix this check is stored for {{count}} devices:",
-    "approval": "Nothing changes on a device until another person approves the request on the Remediations tab.",
+    "approval": "Nothing changes on a device until the request is approved on the Remediations tab.",
     "devices": "Devices of the request",
     "leftOut": "Left out of the request:",
     "alreadyWaits": "A request for this check already waits for approval.",
@@ -2668,8 +2663,7 @@
       "approveFailed": "Failed to approve remediation",
       "rejectFailed": "Failed to reject remediation",
       "queueFailed": "The approval was recorded but the remediation could not be queued. It is back to pending approval; try again.",
-      "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA.",
-      "ownRequest": "You requested this remediation, so another user must approve it."
+      "mfaRequired": "Approving or rejecting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA."
     },
     "detail": {
       "toggle": "Toggle details",
@@ -2951,7 +2945,7 @@
     },
     "approvalRequired": {
       "title": "Approval Required",
-      "description": "Applying a baseline requires approval from another user before execution."
+      "description": "An apply request must be approved before the baseline can be applied."
     },
     "emptyApprovals": {
       "title": "No approval requests",
@@ -2985,7 +2979,6 @@
       "you": "You",
       "requesterLoading": "Loading the name...",
       "requesterUnnamed": "Another user (name not available)",
-      "ownRequest": "Somebody else has to approve your request.",
       "namesLoading": "Loading device names...",
       "unnamedDevices_one": "{{count}} more device whose name cannot be shown",
       "unnamedDevices_other": "{{count}} more devices whose names cannot be shown"

@@ -6,9 +6,10 @@ vi.unmock('./tenantWorkEligibility');
 vi.mock('./tenantStatus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./tenantStatus')>()),
   readAgentTenantStateForDevice: vi.fn(),
+  readAgentTenantStatesForDevices: vi.fn(),
 }));
 
-import { readAgentTenantStateForDevice } from './tenantStatus';
+import { readAgentTenantStateForDevice, readAgentTenantStatesForDevices } from './tenantStatus';
 import { DRAIN_CLAIM_TYPE_ALLOWLIST } from './drainClaimAllowlist';
 import { LIFECYCLE_COMMAND_TYPES } from './partnerTrust';
 import { Hono } from 'hono';
@@ -19,6 +20,7 @@ import {
   TenantInactiveCommandRefusedError,
   assertDeviceTenantAcceptsCommand,
   deviceTenantAcceptsCommand,
+  devicesOfTenantsRefusingCommand,
   isRemovalOrTeardownCommandType,
   isTenantInactiveRefusal,
   tenantInactiveRefusalBody,
@@ -123,6 +125,15 @@ describe('deviceTenantAcceptsCommand', () => {
   it('leaves the not-found answer to the caller when no device row exists', async () => {
     read.mockResolvedValue({ found: false });
     await expect(deviceTenantAcceptsCommand({ deviceId: 'missing', commandType: 'script' })).resolves.toBe(true);
+  });
+
+  it('answers for many devices in one read as it does for each alone', async () => {
+    const readMany = vi.mocked(readAgentTenantStatesForDevices);
+    readMany.mockResolvedValue(new Map([['active', 'active'], ['draining', 'draining'], ['inactive', null]]));
+    const deviceIds = ['active', 'draining', 'inactive', 'missing'];
+    await expect(devicesOfTenantsRefusingCommand({ deviceIds, commandType: 'script' })).resolves.toEqual(new Set(['draining', 'inactive']));
+    await expect(devicesOfTenantsRefusingCommand({ deviceIds, commandType: 'script_cancel' })).resolves.toEqual(new Set());
+    expect(readMany).toHaveBeenCalledTimes(1);
   });
 
   it('rejects when the tenant read fails, and the insert chokepoint writes no row', async () => {

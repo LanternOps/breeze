@@ -3,7 +3,7 @@
 // learns which type it is rendering.
 
 import type { JSX } from 'react';
-import type { DiscoveredAssetType } from '../../../discovery/DiscoveredAssetList';
+import type { DiscoveredAssetType } from '../../../networkAssets/assetTypes';
 import type { Collection } from '../types';
 
 export type HealthCardProps = {

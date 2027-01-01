@@ -65,10 +65,10 @@ describe('device group target judging', () => {
       'apps/api/src/services/configurationPolicy.ts': ['device'],
       // featureConfigResolver, in file order: the automation winner (group+scan); an execution-gated
       // winner's candidate groups, per device for a maintenance window (device) and whole for a
-      // software policy (group+scan); the software-policy batch winner (group+scan); the capability
-      // expansion of a group assignment (group+scan); security agents per device (device) and in a
-      // batch (group+scan); containment permits (device).
-      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group+scan', 'group+scan', 'group+scan', 'device', 'group+scan', 'device'],
+      // software policy (group); the capability expansion of a group assignment (group+scan);
+      // security agents per device (device); the chunk resolver that the software-policy and
+      // security-agent batches share (group+scan); containment permits (device).
+      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group', 'group+scan', 'device', 'group+scan', 'device'],
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
@@ -94,6 +94,11 @@ describe('device group target judging', () => {
       'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
       // A security-scan sweep's groups scope: protective (every stored member and a reviewed group's admitted devices).
       'apps/api/src/services/securityScanSweepTargets.ts': ['group'],
+      // The devices that a software policy on a group can decide, for the answer of an inventory
+      // Approve: judged as the software-policy winner judges them, with the same scan.
+      'apps/api/src/services/softwareApproveFacts.ts': ['group+scan'],
+      // The devices that a default software list would take over: as above, one scan with the winners it asks for.
+      'apps/api/src/services/softwareListTakeover.ts': ['group+scan'],
       // The number of the target picker: a filter's groups, judged as its run does, one scan for all organizations.
       'apps/api/src/services/targetCount.ts': ['group+scan'],
       // A message sent to groups: each group's execution members (#13950).

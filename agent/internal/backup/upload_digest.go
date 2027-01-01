@@ -260,6 +260,7 @@ func digestLocalFile(path string) (providers.UploadDigest, error) {
 type controlRecorder struct {
 	journal *snapshotJournal
 	objects map[string]PublishedObject
+	limits  manifestLimits // zero in production
 }
 
 func newControlRecorder(journal *snapshotJournal) *controlRecorder {

@@ -324,3 +324,15 @@ describe('device labels (#9679)', () => {
     expect(row).not.toHaveTextContent('dev-1');
   });
 });
+
+it('writes the dates of a possible device the German way when the console is German', async () => {
+  localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    renderTable([{ ...ambiguous, candidates: ambiguous.candidates.map((c) => ({ ...c, enrolledAt: '2025-03-14T12:00:00Z', lastSeenAt: '2026-09-15T12:00:00Z' })) }]);
+    await userEvent.click(screen.getByTestId('cf-import-expand-2'));
+    expect(screen.getAllByText(/14\.3\.2025/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/15\.9\.2026/).length).toBeGreaterThan(0);
+  } finally {
+    localStorage.clear();
+  }
+});

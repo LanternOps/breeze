@@ -451,6 +451,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} faturas em rascunho",
       "blockingDrafts_one": "{{count}} fatura em rascunho",
+      "blockingDraftsMore_one": "e mais {{count}}",
+      "blockingDraftsMore_other": "e mais {{count}}",
       "columns": {
         "contract": "Contrato",
         "organization": "Organização",
@@ -2260,7 +2262,22 @@
     "unsavedHint": "“{{field}}” tem uma alteração não salva — a emissão será liberada quando ela for salva.",
     "unsavedTitle": "“{{field}}” tem uma alteração não salva — a emissão será liberada quando ela for salva.",
     "staleHint": "Em espera até que esta fatura possa ser lida novamente: ela pode já ter sido emitida ou enviada, ou pode ter mudado.",
-    "sentMeanwhile": "Esta fatura foi enviada nesse meio-tempo. A mensagem foi fechada e nada foi enviado de novo."
+    "sentMeanwhile": "Esta fatura foi enviada nesse meio-tempo. A mensagem foi fechada e nada foi enviado de novo.",
+    "timeChanges": {
+      "title": "Há apontamentos de tempo que mudaram desde a criação deste rascunho",
+      "intro": "Estas linhas faturam horas diferentes das que a folha de horas mostra agora. A folha de horas foi corrigida, ou a quantidade foi editada aqui. Marque as linhas que assumem as horas da folha de horas.",
+      "line": "Linha",
+      "onInvoice": "Na fatura",
+      "onTimesheet": "Na folha de horas",
+      "hours": "{{hours}} h ({{amount}})",
+      "takeOver": "Usar as horas da folha de horas",
+      "keep": "Manter as horas da fatura",
+      "takenOver_one": "{{count}} linha agora fatura as horas da folha de horas",
+      "takenOver": "{{count}} linhas agora faturam as horas da folha de horas",
+      "error": "Não foi possível assumir as horas",
+      "changedAgain": "Um apontamento de tempo mudou de novo. Estas são as horas agora.",
+      "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação deste rascunho."
+    }
   },
   "invoiceDetail": {
     "currency": {

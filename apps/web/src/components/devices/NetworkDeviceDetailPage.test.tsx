@@ -965,7 +965,7 @@ describe('NetworkDeviceDetailPage', () => {
         makeJsonResponse({ data: { ...baseAsset, siteId: 'site-7', siteName: 'HQ Office' } }),
       );
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
-      expect(within(await screen.findByTestId('network-detail-site')).getByRole('link', { name: 'HQ Office' })).toHaveAttribute('href', '/settings/sites/site-7');
+      expect(within(await screen.findByTestId('network-detail-site')).getByRole('link', { name: 'HQ Office' })).toHaveAttribute('href', '/sites/site-7');
     });
 
     it('omits the site element when the asset endpoint returns no site name', async () => {

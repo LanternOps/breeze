@@ -451,6 +451,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} draft invoices",
       "blockingDrafts_one": "{{count}} draft invoice",
+      "blockingDraftsMore_one": "and {{count}} more",
+      "blockingDraftsMore_other": "and {{count}} more",
       "columns": {
         "contract": "Contract",
         "organization": "Organization",
@@ -2260,7 +2262,22 @@
     "unsavedHint": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
     "unsavedTitle": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
     "staleHint": "On hold until this invoice can be read again: it may already have been issued or sent, or it may have changed.",
-    "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again."
+    "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again.",
+    "timeChanges": {
+      "title": "Time entries changed since this draft was created",
+      "intro": "These lines bill other hours than the timesheet shows now. The timesheet was corrected, or the quantity was edited here. Tick the lines that take the hours of the timesheet.",
+      "line": "Line",
+      "onInvoice": "On the invoice",
+      "onTimesheet": "On the timesheet",
+      "hours": "{{hours}} h ({{amount}})",
+      "takeOver": "Use the timesheet hours",
+      "keep": "Keep the invoice hours",
+      "takenOver_one": "{{count}} line now bills the hours of the timesheet",
+      "takenOver": "{{count}} lines now bill the hours of the timesheet",
+      "error": "Could not take the hours over",
+      "changedAgain": "A time entry changed again. These are the hours now.",
+      "notChecked": "Could not check whether time entries changed since this draft was created."
+    }
   },
   "invoiceDetail": {
     "currency": {

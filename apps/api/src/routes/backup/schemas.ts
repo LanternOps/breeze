@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { hasSlaTarget, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
-import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
+import { BACKUP_HEALTH_SORTS, EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
 import {
   backupRetentionSchema as sharedBackupRetentionSchema,
   backupRetentionUpdateSchema as sharedBackupRetentionUpdateSchema,
@@ -242,7 +242,8 @@ export const jobListSchema = z.object({
   deviceId: z.string().optional(),
   date: z.string().optional(),
   from: z.string().optional(),
-  to: z.string().optional()
+  to: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional()
 });
 
 export const snapshotListSchema = z.object({
@@ -366,6 +367,9 @@ export const backupHealthDevicesQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
   cursor: z.string().max(4096).optional(),
   limit: z.coerce.number().int().min(1).max(BACKUP_HEALTH_MAX_LIMIT).optional(),
+  /** Without it the rows come by name, and `order` changes nothing. */
+  sort: z.enum(BACKUP_HEALTH_SORTS).optional(),
+  order: z.enum(['asc', 'desc']).optional(),
 });
 
 export const recoveryReadinessQuerySchema = z.object({

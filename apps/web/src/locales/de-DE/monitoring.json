@@ -837,6 +837,7 @@
           "sync_disabled": "Zeitsynchronisierung ist deaktiviert",
           "sync_stale": "Keine aktuelle erfolgreiche Synchronisierung",
           "correction_refused": "Zeitkorrektur wurde abgelehnt",
+          "clock_offset": "Die Geräteuhr geht falsch",
           "timezone_mismatch": "Zeitzone weicht von der erwarteten Zeitzone ab",
           "policy_not_applied": "Zeitrichtlinie wurde nicht angewendet",
           "policy_conflict_gpo": "Gruppenrichtlinie steuert die Zeiteinstellungen"
@@ -884,21 +885,12 @@
     },
     "filters": {
       "allSites": "Alle Standorte",
-      "allStates": "Alle Drucker",
-      "search": "Drucker suchen",
       "clear": "Filter zurücksetzen",
-      "site": "Nach Standort filtern",
-      "state": "Nach Zustand filtern"
+      "site": "Nach Standort filtern"
     },
     "columns": {
       "printer": "Drucker",
-      "organization": "Organisation",
-      "site": "Standort",
-      "supplies": "Verbrauchsmaterial",
-      "lowest": "Niedrigster Stand",
-      "runsOut": "Leer in",
-      "pages30d": "Seiten, 30 Tage",
-      "lastReading": "Letzte Messung"
+      "site": "Standort"
     },
     "state": {
       "notMonitored": "Nicht überwacht",

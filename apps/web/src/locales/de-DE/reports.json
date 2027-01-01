@@ -28,6 +28,16 @@
         "failedToLoadAnalytics": "Analysedaten konnten nicht geladen werden",
         "unableToLoad": "Laden nicht möglich: {{sources}}"
       },
+      "sources": {
+        "metrics": "Kennzahlen",
+        "analytics": "Trends",
+        "performance": "Leistungsverlauf",
+        "os": "Betriebssysteme",
+        "alerts": "Warnungen",
+        "compliance": "Compliance",
+        "sla": "Service-Level",
+        "devices": "Geräte"
+      },
       "lastUpdated": "Aktualisiert {{time}}",
       "subtitle": "Einblicke in Ihre Flotte und Dienstleistungen",
       "tilesAsOfNow": "Nur die Remote-Sitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",
@@ -966,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "letzten 30 Tage",
       "previewAlt": "{{name}} Vorschau",
       "reportTypes": {
         "ai_fleet_design": "Flottendesign",
@@ -1088,6 +1097,8 @@
       "title": "Berichtsvorlagen",
       "useTemplate": "Vorlage verwenden",
       "useTemplateTitle": "Vorlage {{name}} verwenden",
+      "savedReport": "Gespeicherter Bericht",
+      "linkGone": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Möglicherweise wurde sie gelöscht, gehört zu einer anderen Organisation oder ist für Sie nicht verfügbar.",
       "groups": {
         "business": "Geschäftlich",
         "general": "Allgemein",

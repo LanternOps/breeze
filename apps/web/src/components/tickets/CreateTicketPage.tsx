@@ -8,6 +8,7 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { coerceFormResponses, type TicketFormField } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
@@ -326,14 +327,18 @@ export default function CreateTicketPage() {
       }
       // The ticket is saved: the way to it must not ask about unsaved work.
       flushSync(() => setCreated(true));
-      void navigateTo(`/tickets#${result.data.internalNumber ?? result.data.id}`);
+      const ticket = `/tickets#${result.data.internalNumber ?? result.data.id}`;
+      // The queue lists the header's organization: it goes to the ticket's own, or the ticket could not open there (#13748).
+      if (orgScope.scope === 'org' && orgScope.orgId !== orgId) {
+        void applyOrgSwitch(orgId, t('common:layout.org.toast.switched', { name: orgs.find((o) => o.id === orgId)?.name ?? '' }), ticket);
+      } else void navigateTo(ticket);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       sent.current = ticketCreated;
       setSaving(false);
     }
-  }, [canSubmit, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, t]);
+  }, [canSubmit, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, orgScope.scope, orgScope.orgId, orgs, t]);
 
   if (loadError) {
     return (

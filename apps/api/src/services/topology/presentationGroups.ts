@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { topologyInterfaceKindEvidence, topologyIpSchema, topologyNetworkClass, type GraphQuery, type PresentationEdge, type PresentationNode, type TopologyNetworkClass, type TopologyScope } from '@breeze/shared';
+import { TOPOLOGY_CACHE_ONLY_ADDRESS_CAP, TOPOLOGY_CACHE_ONLY_ROW_CAP, topologyInterfaceKindEvidence, topologyIpSchema, topologyNetworkClass, type GraphQuery, type PresentationEdge, type PresentationNode, type TopologyNetworkClass, type TopologyScope } from '@breeze/shared';
 import type { db } from '../../db';
 import { assetScanPresenceSql, nodeFilter, observedFreshUntilSql, relationshipExposure, relationshipFilter, scoped, type ReadExposure } from './graphRead';
 import { cidrContains, parseIpAddress, parsePrefix, type Family } from './ipAddress';
 import { normalizeDeclaredPrefix, readSiteNetworkDeclarations, type DeclarationKind } from './siteNetworkDeclarations';
-import { addressKey, buildNeighborEvidenceIndex, canonicalMac, readNeighborEvidence, type NeighborEvidenceIndex, type NeighborEvidenceRead, type NeighborTuple } from './neighborEvidence';
+import { addressKey, buildCacheOnlyIndex, buildNeighborEvidenceIndex, canonicalMac, readNeighborEvidence, type NeighborEvidenceIndex, type NeighborEvidenceRead, type NeighborTuple } from './neighborEvidence';
 
 export { cidrContains, parseIpAddress } from './ipAddress';
 
@@ -85,6 +85,8 @@ const CONTRIBUTING_CAP = 2_000;
 const LIST_CAP = 1_000;
 const GATEWAY_ADDRESS_CAP = 16;
 const TEXT_CAP = 64;
+/** Cache-only rows listed in one response, over all its cards (#7842); the per-card counts stay exact. */
+const CACHE_ONLY_RESPONSE_ROWS = 500;
 
 type Membership = PresentationGroupInput['memberships'][number] & { prefix: string; family: Family; networkClass: TopologyNetworkClass };
 type Route = PresentationGroupInput['routes'][number] & { address: string; family: Family };
@@ -145,6 +147,51 @@ function withoutRetiredAgents(input: PresentationGroupInput): PresentationGroupI
   const agentLive = (row: { endpointId: string }) => !retired.has(row.endpointId);
   return { ...input, memberships: input.memberships.filter(agentLive), routes: input.routes.filter(agentLive), unplaced: input.unplaced.filter(live),
     ...(input.inventoryPairs ? { inventoryPairs: input.inventoryPairs.filter(live) } : {}) };
+}
+
+type CacheOnlyDevice = { mac: string; tuples: NeighborTuple[] };
+/**
+ * Devices only the caches know (#7842), per LAN candidate: each row goes to the card its observer
+ * reports on that interface, context and prefix. Left out, because the overview already shows them:
+ * reported next hops (and whatever else the caches map to such a gateway's MAC) and the observers'
+ * own interfaces. Nothing here places an endpoint, splits a card or makes a node.
+ */
+function cacheOnlyDevices(neighbors: NeighborEvidenceRead, index: NeighborEvidenceIndex, evidence: NeighborEvidenceIndex | null, routes: Iterable<Route>,
+  candidateKeysOf: (tuple: NeighborTuple) => string[]): Map<string, CacheOnlyDevice[]> {
+  const shownAddresses = new Set<string>();
+  const shownMacs = new Set<string>();
+  for (const route of routes) {
+    const key = addressKey(route.address);
+    if (!key) continue;
+    shownAddresses.add(key);
+    for (const tuple of [...(evidence?.byAddress.get(key) ?? []), ...(index.byAddress.get(key) ?? [])]) shownMacs.add(tuple.mac);
+  }
+  for (const own of neighbors.baselines.flatMap((baseline) => baseline.interfaces?.rows ?? [])) {
+    for (const mac of [canonicalMac(own.currentMac), canonicalMac(own.permanentMac)]) if (mac) shownMacs.add(mac);
+    for (const address of own.addresses ?? []) { const key = addressKey(address.address); if (key) shownAddresses.add(key); }
+  }
+  const byCandidate = new Map<string, Map<string, NeighborTuple[]>>();
+  for (const [key, tuples] of index.byAddress) {
+    if (shownAddresses.has(key)) continue;
+    for (const tuple of tuples) {
+      if (tuple.linkLocal || tuple.networkClass !== 'lan' || shownMacs.has(tuple.mac)) continue;
+      for (const candidateKey of new Set(candidateKeysOf(tuple))) {
+        const devices = byCandidate.get(candidateKey) ?? new Map<string, NeighborTuple[]>();
+        const seen = devices.get(tuple.mac);
+        if (seen) seen.push(tuple); else devices.set(tuple.mac, [tuple]);
+        byCandidate.set(candidateKey, devices);
+      }
+    }
+  }
+  return new Map([...byCandidate].map(([key, devices]) => [key,
+    sorted(devices.keys()).map((mac) => ({ mac, tuples: [...devices.get(mac)!].sort(latestFirst) }))]));
+}
+function cacheOnlyRow({ mac, tuples }: CacheOnlyDevice) {
+  const latest = tuples[0]!;
+  const addresses = sorted(new Map(tuples.map((tuple) => [tuple.addressKey, tuple.address.slice(0, TEXT_CAP)])).values());
+  return { mac, addresses: addresses.slice(0, TOPOLOGY_CACHE_ONLY_ADDRESS_CAP), addressCount: addresses.length,
+    observerCount: new Set(tuples.map((tuple) => tuple.observerNodeId)).size, observerNodeId: latest.observerNodeId, observerLabel: latest.observerLabel,
+    interfaceName: latest.interfaceName, state: latest.state, confirmedAt: latest.confirmedAt, expiresAt: latest.expiresAt };
 }
 
 type OrphanPlacement = {
@@ -400,6 +447,9 @@ function analysePresentationGroups(raw: PresentationGroupInput, now?: Date) {
     const [key, tuples] = [...matches.entries()][0]!;
     return { candidate: candidates.get(key)!, tuple: [...tuples].sort(latestFirst)[0]! };
   }
+  const cacheIndex = input.neighbors ? buildCacheOnlyIndex(input.neighbors, now ?? new Date()) : null;
+  const cacheOnly = cacheIndex ? { coverage: cacheIndex.coverage, devices: cacheOnlyDevices(input.neighbors!, cacheIndex, evidence, [...routesByObserver.values()].flat(),
+    (tuple) => (observerMemberships.get(`${tuple.observerNodeId}|${tuple.interfaceId}|${tuple.context}|${tuple.prefix}`) ?? []).map((m) => membershipCandidate.get(m.id)!)) } : null;
   const lanCandidates = [...candidates.values()].filter((candidate) => candidate.networkClass === 'lan');
   const observers = (candidate: Candidate) => new Set(candidate.memberships.map((m) => m.endpointId)).size;
   const unidentified: string[] = [];
@@ -462,7 +512,7 @@ function analysePresentationGroups(raw: PresentationGroupInput, now?: Date) {
   const reported = new Set([...candidates.values()].map((candidate) => normalizeDeclaredPrefix(candidate.prefix)));
   const declaredEmpty = new Map(sorted(declared.keys()).filter((prefix) => !reported.has(prefix))
     .map((prefix) => [`${DECLARED_KEY_PREFIX}${prefix}`, { prefix, sources: declared.get(prefix)! }]));
-  return { memberships, membershipCandidate, candidates, gatewayGroups, unidentified, primary, evidence, neighborCoverage, orphans, declaration, declaredEmpty };
+  return { memberships, membershipCandidate, candidates, gatewayGroups, unidentified, primary, evidence, neighborCoverage, cacheOnly, orphans, declaration, declaredEmpty };
 }
 type SiteGrouping = ReturnType<typeof analysePresentationGroups>;
 
@@ -519,7 +569,8 @@ export function buildPresentationGroups(input: PresentationGroupInput, options: 
 
 function buildCardGroups(site: SiteGrouping, options: PresentationGroupOptions): PresentationGroups {
   const { view, scopeHash, visibleNodeIds, tokenFor } = options;
-  const { memberships, membershipCandidate, candidates, gatewayGroups, unidentified, primary, evidence, neighborCoverage, declaration, declaredEmpty } = site;
+  const { memberships, membershipCandidate, candidates, gatewayGroups, unidentified, primary, evidence, neighborCoverage, cacheOnly, declaration, declaredEmpty } = site;
+  let cacheOnlyBudget = CACHE_ONLY_RESPONSE_ROWS;
   const visible = (ids: Iterable<string>) => sorted(new Set(ids)).filter((nodeId) => visibleNodeIds.has(nodeId));
   const canonicalNetworks = (candidate: Candidate) => sorted(new Set(candidate.memberships.map((m) => m.networkId)));
   const nodeIds = new Map<string, string>();
@@ -542,6 +593,9 @@ function buildCardGroups(site: SiteGrouping, options: PresentationGroupOptions):
     const id = presentationId(view, scopeHash, 'net', candidate.key);
     nodeIds.set(candidate.key, id);
     const declared = declaration(candidate);
+    const unmatched = cacheOnly?.devices.get(candidate.key) ?? [];
+    const rows = unmatched.slice(0, Math.min(TOPOLOGY_CACHE_ONLY_ROW_CAP, cacheOnlyBudget)).map(cacheOnlyRow);
+    cacheOnlyBudget -= rows.length;
     return { id, view, role: 'network_group', label: candidate.prefix.slice(0, 255),
       memberCount: new Set([...observed.keys(), ...candidate.addressMatches, ...candidate.neighborSeen.keys()]).size,
       frontierToken: tokenFor(groupRef('network', candidate.key)), authority: false,
@@ -550,6 +604,7 @@ function buildCardGroups(site: SiteGrouping, options: PresentationGroupOptions):
         members, canonicalNodeIds,
         ...(candidate.conflict && candidate.conflictBasis.size ? { conflictBasis: sorted(candidate.conflictBasis) } : {}),
         ...(neighborCoverage && candidate.networkClass === 'lan' ? { neighborCoverage } : {}),
+        ...(cacheOnly && unmatched.length ? { cacheOnly: { deviceCount: unmatched.length, coverage: cacheOnly.coverage, rows } } : {}),
         ...(declared ? { declaration: declared } : {}) } };
   };
   /** A declared prefix no observer reports (site location W1, S§9; C §6 "a configured but empty network gets its tile"). */
@@ -786,7 +841,9 @@ export async function readPresentationGroupInput(
   };
   for (const pair of input.inventoryPairs) if (unplaced.has(pair.endpointId)) ask(pair.ip);
   for (const route of input.routes) ask(route.address);
-  input.neighbors = await readNeighborEvidence(tx, scope, view, exposure, requested);
+  // Cache-only devices (#7842) hang on a card an observer reports by interface and context; without one there is nothing to read.
+  const cacheOnly = input.memberships.some((m) => m.interfaceId && m.context);
+  input.neighbors = await readNeighborEvidence(tx, scope, view, exposure, requested, { cacheOnly });
   // Site location W1: this site's declared networks, so cards can say declared/undeclared (S§9).
   const declarations = await readSiteNetworkDeclarations(tx, scope);
   input.declarations = [...declarations.prefixes].map(([prefix, sources]) => ({ prefix, sources: sorted(new Set(sources.map((source) => source.kind))) }));

@@ -11,6 +11,7 @@ export * from './deviceOptions';
 export * from './agentHealth';
 export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
+export * from './softwareListAnswers';
 export * from './softwareRemoval';
 export * from './scriptProposals';
 export * from './scriptRunGroupPreview';
@@ -967,6 +968,7 @@ export * from './ticketWork';
 export * from './ticketReply';
 export * from './ticketLinkProvenance';
 export * from './contactOrigin';
+export * from './aiAgentRunFilters';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 export * from './aiAgentImpactHelpdesk';
@@ -1132,7 +1134,12 @@ export type {
   SoftwareTitleKey,
   SoftwareTitleBulkAction,
   SoftwareTitleBulkCode,
+  SoftwareApproveFacts,
+  SoftwareTitleAlsoAllowed,
   SoftwareTitleApproval,
+  SoftwareTitleApproveSkipCode,
+  SoftwareTitleDenySkipCode,
+  SoftwareTitleSwitchedOffList,
   SoftwareTitleApprovalCounts,
   SoftwareTitleCoveringRule,
   SoftwareTitleStillCovered,

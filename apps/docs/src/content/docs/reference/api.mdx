@@ -732,6 +732,7 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `GET` | `/software/catalog/search` | Search catalog |
 | `GET` | `/software/catalog/:id/versions` | List versions |
 | `POST` | `/software/catalog/:id/versions` | Add version |
+| `DELETE` | `/software/catalog/:id/versions/:versionId` | Delete a version; `409` for the latest one and for one that a deployment used |
 | `POST` | `/software/catalog/:id/versions/uploads` | Start a chunked installer upload (then `PUT` chunks and complete). The session belongs to the catalog item's owner; on a partner-wide package it ignores `?orgId` and requires full partner access |
 | `POST` | `/software/catalog/:id/versions/upload` | Single-request multipart installer upload, same ownership rules |
 | `GET` | `/software/catalog/:id` | Get software details |
@@ -1164,8 +1165,9 @@ Pax8 integration and ordering routes require partner or system scope plus `billi
 
 | Method | Path | MFA | Description |
 |---|---|---|---|
-| `GET` | `/pax8/integration` | No | Get the active integration and credential-presence/sync-status fields |
-| `POST` | `/pax8/integration` | Yes | Create or update the integration; queues an initial sync when active |
+| `GET` | `/pax8/integration` | No | Get the active integration and credential-presence/sync-status fields. While Pax8 is disconnected, `data` is `null` and `disconnected` holds `{ name, mappedOrganizations, linkedSubscriptions }` |
+| `POST` | `/pax8/integration` | Yes | Create or update the integration and queue a sync. After a disconnect it reactivates the same integration and needs both credentials. `isActive: false` is refused with `400` |
+| `POST` | `/pax8/integration/disconnect` | Yes | Delete the stored credentials and deactivate the integration; mappings, subscriptions, and orders stay. Returns `{ success, changed }`; `409` with code `PAX8_ORDER_OPEN` while an order has no answer from Pax8 |
 | `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? \| error? }` |
 | `POST` | `/pax8/sync` | Yes | Queue a company, subscription, and product sync; returns `{ queued, jobId, integrationId }` |
 | `GET` | `/pax8/companies` | No | List company mappings and non-PII ordering-readiness flags |
@@ -1186,6 +1188,8 @@ Pax8 integration and ordering routes require partner or system scope plus `billi
 | `POST` | `/pax8/orders/:id/submit` | Yes | Claim and execute the order once; returns per-line outcomes |
 | `POST` | `/pax8/orders/:id/reconcile` | Yes | Read Pax8 state to classify uncertain writes; never issues a Pax8 write |
 | `GET` | `/pax8/drift?integrationId=:id` | No | List known Pax8 quantity observations that differ from linked Breeze manual quantities |
+
+While Pax8 is not connected, routes that need it answer `404` or `409` with code `PAX8_NOT_CONNECTED`. Orders and their history stay readable.
 
 #### Company mapping and subscription quantities
 

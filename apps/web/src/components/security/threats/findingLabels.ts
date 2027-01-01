@@ -2,8 +2,9 @@
 // language, so they are constants; everything else is in `threatFilters.json`,
 // except the severities, categories and stored words that `securityLabels.ts` has.
 import {
-  FINDING_STATUS_TO_STATE, type FINDING_ACTION_BLOCKS, type FindingSeverity, type FindingSource, type FindingState,
+  FINDING_STATUS_TO_STATE, type FINDING_ACTION_BLOCKS, type FindingActionFailure, type FindingSeverity, type FindingSource, type FindingState,
 } from '@breeze/shared';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { severityLabel, threatCategoryLabel, threatStatusLabel } from '../securityLabels';
 
 /** The `t` of any namespace: every key here names its own. */
@@ -22,6 +23,9 @@ const SOURCE_NAMES: Readonly<Record<string, string>> = {
   bitdefender: 'Bitdefender GravityZone',
   emsisoft: 'Emsisoft',
 } satisfies Record<(typeof FINDING_SOURCES)[number], string>;
+
+/** Whether this web has a name for the source. */
+export const isKnownFindingSource = (source: unknown): source is FindingSource => FINDING_SOURCES.some((known) => known === source);
 
 /** The name a person knows the source by; a source this web does not know yet, as it came. */
 export const findingSourceLabel = (source: FindingSource): string =>
@@ -53,3 +57,7 @@ export const findingStatusLabel = (status: string, t: FindingTranslate): string 
 /** Why an action that the source has cannot run on this row now. */
 export const findingBlockReason = (block: (typeof FINDING_ACTION_BLOCKS)[number], source: FindingSource, t: FindingTranslate): string =>
   t(/* i18n-dynamic */ `threatFilters:blocks.${block}`, { source: findingSourceLabel(source) });
+
+/** Which action failed at the last try, and when. */
+export const findingFailureLabel = ({ action, at }: FindingActionFailure, t: FindingTranslate): string =>
+  t('threatFilters:lastFailure', { action: t(/* i18n-dynamic */ `security:threatActionDialog.${action}.label`), when: formatDateTime(at) });

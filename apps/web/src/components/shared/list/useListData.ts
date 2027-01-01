@@ -32,6 +32,8 @@ export interface ListData<Row, Q> {
   sorted: Row[] | null;
   /** The list state of the request `error` answers; null without an error. */
   errorState: ListQueryState | null;
+  /** The last quiet re-read failed, so the rows shown may be old. Null when they are not. */
+  stale: { retry(): void; retrying: boolean } | null;
   retry(): void;
 }
 
@@ -144,6 +146,10 @@ export function useListData<Row, Q>({
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
   const error = failure?.error ?? null;
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  // Presses of the Retry above old rows: each is one more quiet re-read.
+  const [rereads, setRereads] = useState(0);
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -183,6 +189,7 @@ export function useListData<Row, Q>({
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
         setResult({ rows: page.rows, total, query, state: settled, dataKey, setKey: settledKey });
         setFailure(null);
+        setRefreshFailed(false);
         setLoading(false);
       },
       (err: unknown) => {
@@ -198,31 +205,42 @@ export function useListData<Row, Q>({
   }, [enabled, queryKey, totalKey, dataKey, reloadToken]);
 
   // The quiet re-read. Its request ends when the query changes: that load wins.
-  const quietToken = useRef(refreshToken);
+  const quietKey = `${refreshToken}/${rereads}`;
+  const quietToken = useRef(quietKey);
   const quietReady = result !== null && result.dataKey === dataKey && !loading && error === null;
   useEffect(() => {
-    if (quietToken.current === refreshToken) return undefined;
-    quietToken.current = refreshToken;
+    if (quietToken.current === quietKey) return undefined;
+    quietToken.current = quietKey;
     const current = sourceRef.current;
     if (!enabled || !quietReady || current.kind !== 'server') return undefined;
     const query = current.toServerQuery({ ...settled, includeTotal: true });
     const controller = new AbortController();
+    setRefreshing(true);
     current.load(query, controller.signal).then(
       (page) => {
         if (controller.signal.aborted) return;
+        setRefreshing(false);
+        setRefreshFailed(false);
         if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
         setResult((shown) => ({
           rows: page.rows, total: page.total ?? shown?.total ?? null, query, state: settled, dataKey, setKey: settledKey,
         }));
       },
       (err: unknown) => {
-        if (controller.signal.aborted || isAbort(err)) return;
+        if (controller.signal.aborted) return;
+        setRefreshing(false);
+        if (isAbort(err)) return;
         console.warn('[list] re-reading the rows failed; the ones shown stay', err);
+        // An ended session has nothing to say here: the login page is on its way.
+        if (toLoadError(err)) setRefreshFailed(true);
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setRefreshing(false);
+    };
     // `quietReady` and `settled` are read at the time of the change only.
-  }, [refreshToken, enabled, queryKey, totalKey, dataKey, reloadToken]);
+  }, [quietKey, enabled, queryKey, totalKey, dataKey, reloadToken]);
 
   const matches = source.kind === 'static' ? source.matches : undefined;
   const allRows = source.kind === 'static' ? source.rows : null;
@@ -293,6 +311,7 @@ export function useListData<Row, Q>({
       matching: staticRows,
       sorted: sortedRows,
       errorState: staticError ? state : null,
+      stale: null,
       retry,
     };
   }
@@ -310,6 +329,7 @@ export function useListData<Row, Q>({
     matching: null,
     sorted: null,
     errorState: failure?.state ?? null,
+    stale: refreshFailed && current ? { retry: () => setRereads((n) => n + 1), retrying: refreshing } : null,
     retry,
   };
 }

@@ -23,6 +23,7 @@
     "hasIncident": "Ha un incidente",
     "disconnected": "Includi le origini disconnesse"
   },
+  "lastFailure": "Ultimo tentativo non riuscito: {{action}}, {{when}}",
   "blocks": {
     "disconnected": "{{source}} è disconnesso",
     "already_contained": "Già in quarantena",

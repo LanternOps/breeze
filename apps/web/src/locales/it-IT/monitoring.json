@@ -837,6 +837,7 @@
           "sync_disabled": "La sincronizzazione dell’ora è disabilitata",
           "sync_stale": "Nessuna sincronizzazione recente riuscita",
           "correction_refused": "La correzione dell’ora è stata rifiutata",
+          "clock_offset": "L’orologio del dispositivo è errato",
           "timezone_mismatch": "Il fuso orario è diverso da quello previsto",
           "policy_not_applied": "Il criterio relativo all’ora non è stato applicato",
           "policy_conflict_gpo": "Criteri di gruppo controlla le impostazioni dell’ora"
@@ -884,21 +885,12 @@
     },
     "filters": {
       "allSites": "Tutte le sedi",
-      "allStates": "Tutte le stampanti",
-      "search": "Cerca stampanti",
       "clear": "Cancella filtri",
-      "site": "Filtra per sede",
-      "state": "Filtra per stato"
+      "site": "Filtra per sede"
     },
     "columns": {
       "printer": "Stampante",
-      "organization": "Organizzazione",
-      "site": "Sede",
-      "supplies": "Materiali di consumo",
-      "lowest": "Più basso",
-      "runsOut": "Esaurimento",
-      "pages30d": "Pagine, 30 giorni",
-      "lastReading": "Ultima lettura"
+      "site": "Sede"
     },
     "state": {
       "notMonitored": "Non monitorata",

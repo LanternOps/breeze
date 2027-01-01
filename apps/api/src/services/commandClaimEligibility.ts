@@ -6,6 +6,7 @@ import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
 import { isolationUpgradeFloorRefusal } from './networkIsolation/upgradeFloor';
 import { agentOsFloorRefusal, commandOsFloorComponent } from './agentOsFloorCommands';
+import type { RemovalRule } from './softwarePolicyService';
 import { DR_COMMAND_TOO_LATE, DR_COMMAND_TOO_LATE_MESSAGE, type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
 import type { OsFloorHoldReason } from './agentOsFloor';
 import {
@@ -424,8 +425,24 @@ export type CommandRevalidationRow = {
   /** What each software policy removes from the device, by policy id, shared the same way (softwareUninstallRevalidation.ts). */
   policyRemovalsOnDevice?: Map<string, Promise<PolicyRemovals | null>>;
 };
-/** The titles (trimmed, lower case) a policy removes from a device now, and whether a rule limits a title to some versions. */
-export type PolicyRemovals = { titles: ReadonlyArray<{ name: string; version: string }>; versionLimited: (name: string) => boolean };
+/**
+ * What a policy removes from a device now. `rule` is the rule that made the
+ * finding behind the uninstall, null when no rule names the title, undefined
+ * for a command from before commands named one. `vendor` and `catalogId` say
+ * which copy the uninstall is for, and count with `rule`. All texts are trimmed
+ * and folded (the name with `foldRuleName`), except those of the rule.
+ */
+export type PolicyRemovals = {
+  stillRemoves: (uninstall: {
+    name: string;
+    version: string;
+    vendor: string;
+    catalogId: string;
+    rule: RemovalRule | null | undefined;
+  }) => boolean;
+  /** Whether a title that is still removed has to wait first, as the policy, its rules and the finding are now. */
+  mustWait: PolicyRemovals['stillRemoves'];
+};
 /** `permissions` null: no membership to judge the requester on. */
 export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
 
@@ -549,6 +566,7 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // (services/deviceActionCommandRevalidation.ts). A lost registration cancels
   // rather than delivering on stale authority.
   'reboot',
+  'cancel_reboot',
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',

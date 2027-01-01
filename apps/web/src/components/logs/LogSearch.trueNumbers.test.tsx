@@ -1,11 +1,13 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+const session = vi.hoisted(() => ({ denied: [] as string[] }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string) => !session.denied.includes(resource) }) }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: null, organizations: [] }),
 }));
@@ -177,5 +179,37 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     serve(response({ results: rows(count), total: 500, totalMode: 'exact', limit: 100, hasMore: true }));
     render(<LogSearch />);
     expect(await screen.findByRole('button', { name })).toBeEnabled();
+  });
+
+  it('leads from the site of a line to its record, and only for who may open it', async () => {
+    serve(response({ results: [row('a')], total: 1, totalMode: 'exact', limit: 100 }));
+    const { unmount } = render(<LogSearch />);
+    expect(await screen.findByRole('link', { name: 'Site One' })).toHaveAttribute('href', '/sites/site-1');
+    unmount();
+    session.denied = ['sites'];
+    render(<LogSearch />);
+    expect(await screen.findByText('Site One')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Site One' })).toBeNull();
+    session.denied = [];
+  });
+
+  it('writes the file in the language of the page; times and the order of the columns stay', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    const createObjectURL = vi.fn((_file: Blob) => 'blob:x');
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      serve(response({ results: [row('a')], total: 1, totalMode: 'exact', limit: 100 }));
+      render(<LogSearch />);
+      fireEvent.click(await screen.findByRole('button', { name: /CSV/ }));
+      const csv = await createObjectURL.mock.calls[0]![0].text();
+      const [header, line] = csv.replace(/["\ufeff]/g, '').split(/\r?\n/);
+      expect(header).toBe('Zeitstempel,Ebene,Kategorie,Quelle,Ereignis-ID,Nachricht,Gerät,Standort');
+      expect(line).toBe('2026-02-08T10:00:00.000Z,Fehler,System,kernel,,Message a,host-1,Site One');
+    } finally {
+      vi.restoreAllMocks();
+      await i18n.changeLanguage('en');
+    }
   });
 });

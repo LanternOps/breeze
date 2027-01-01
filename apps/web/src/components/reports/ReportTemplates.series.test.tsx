@@ -6,7 +6,7 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: Object.assign(
-    (selector: (s: Record<string, unknown>) => unknown) => selector({ user: { canManagePartnerWide: true } }),
+    (selector: (s: Record<string, unknown>) => unknown) => selector({ user: { canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }] } }),
     { getState: () => ({}) },
   ),
 }));
@@ -39,6 +39,7 @@ async function useTemplate(name: string) {
 
 describe('ReportTemplates — one report per organization (W03)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
       if (url === '/reports/series' && init?.method === 'POST') return ok({ series: { id: 's-t' }, targets: [], orgs: [] }, 201);

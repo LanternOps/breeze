@@ -84,7 +84,7 @@ export interface SdkTurnObservation {
    * status never overwrites a terminal cause (#7784).
    */
   providerFailure: { cause: ProviderFailureCause; status: number | null; retries: number; terminal: boolean } | null;
-  /** W09: assistant content (text / thinking / tool_use) was produced this turn: never fail over after it. */
+  /** W09: assistant content (text / thinking / tool_use) was produced this turn: never fail over after it. A reply the stream cut off does not count. */
   sawOutput: boolean;
   /** #10577: the model gateway refused a request of this turn because its prompt does not fit the model's context window. */
   contextWindowExceeded: boolean;
@@ -114,7 +114,7 @@ export function observeSdkMessage(obs: SdkTurnObservation, message: unknown): vo
   if (!message || typeof message !== 'object') return;
   const m = message as {
     type?: unknown; subtype?: unknown; scope?: unknown; fallback_model?: unknown; api_refusal_category?: unknown;
-    error?: unknown; error_status?: unknown; attempt?: unknown; api_error_status?: unknown;
+    error?: unknown; error_status?: unknown; attempt?: unknown; api_error_status?: unknown; aborted?: unknown;
     message?: { content?: unknown }; event?: { type?: unknown };
   };
   // W05: any frame that reports fast mode not serving (rate-limit cooldown,
@@ -139,6 +139,12 @@ export function observeSdkMessage(obs: SdkTurnObservation, message: unknown): vo
     // A synthetic API-error assistant message carries `error`: a failure, not
     // output. Anything else with a content block is output.
     if (typeof m.error === 'string') { recordFailure(m.error, null, undefined, true); return; }
+    // From SDK 0.3.339 a reply cut off by a broken stream is also emitted, with
+    // `aborted: true`, before that failure. The provider never finished it, so
+    // it must not stop an agent run from failing over; a tool the run executed
+    // still does (the run loop counts those). Chat streams its text, so there
+    // the `content_block_start` below has already recorded the output.
+    if (m.aborted === true) return;
     const content = Array.isArray(m.message?.content) ? (m.message!.content as Array<{ type?: unknown }>) : [];
     if (content.some((b) => typeof b?.type === 'string' && OUTPUT_BLOCKS.has(b.type))) obs.sawOutput = true;
     return;
