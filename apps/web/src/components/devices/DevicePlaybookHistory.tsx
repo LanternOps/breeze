@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
+import { CHIP_TONE } from '../shared/chipTones';
+import { NEUTRAL_CHIP_TEXT } from '../tickets/ticketConfig';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { fetchForOrg } from '@/lib/orgFetch';
@@ -62,29 +64,21 @@ type DevicePlaybookHistoryProps = {
 };
 
 const statusConfig: Record<string, { label: string; icon: typeof CheckCircle; color: string }> = {
-  pending: { label: 'devicePlaybookHistory.status.pending', icon: Clock, color: 'text-gray-600' },
-  running: { label: 'devicePlaybookHistory.status.running', icon: Loader2, color: 'text-blue-600' },
-  waiting: { label: 'devicePlaybookHistory.status.waiting', icon: Clock, color: 'text-yellow-600' },
-  completed: { label: 'devicePlaybookHistory.status.completed', icon: CheckCircle, color: 'text-green-600' },
-  failed: { label: 'devicePlaybookHistory.status.failed', icon: XCircle, color: 'text-red-600' },
-  rolled_back: { label: 'devicePlaybookHistory.status.rolledBack', icon: Undo2, color: 'text-orange-600' },
-  cancelled: { label: 'devicePlaybookHistory.status.cancelled', icon: Ban, color: 'text-gray-500' },
+  pending: { label: 'devicePlaybookHistory.status.pending', icon: Clock, color: 'text-muted-foreground' },
+  running: { label: 'devicePlaybookHistory.status.running', icon: Loader2, color: 'text-primary-ink' },
+  waiting: { label: 'devicePlaybookHistory.status.waiting', icon: Clock, color: 'text-warning-ink' },
+  completed: { label: 'devicePlaybookHistory.status.completed', icon: CheckCircle, color: 'text-success-ink' },
+  failed: { label: 'devicePlaybookHistory.status.failed', icon: XCircle, color: 'text-destructive-ink' },
+  rolled_back: { label: 'devicePlaybookHistory.status.rolledBack', icon: Undo2, color: 'text-warning-ink' },
+  cancelled: { label: 'devicePlaybookHistory.status.cancelled', icon: Ban, color: 'text-muted-foreground' },
 };
 
 const stepStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  pending: { label: 'devicePlaybookHistory.stepStatus.pending', color: 'text-gray-600', bg: 'bg-gray-100' },
-  running: { label: 'devicePlaybookHistory.stepStatus.running', color: 'text-blue-600', bg: 'bg-blue-50' },
-  completed: { label: 'devicePlaybookHistory.stepStatus.completed', color: 'text-green-600', bg: 'bg-green-50' },
-  failed: { label: 'devicePlaybookHistory.stepStatus.failed', color: 'text-red-600', bg: 'bg-red-50' },
-  skipped: { label: 'devicePlaybookHistory.stepStatus.skipped', color: 'text-gray-400', bg: 'bg-gray-50' },
-};
-
-const categoryStyles: Record<string, string> = {
-  disk: 'bg-blue-500/15 text-blue-700 border-blue-500/30',
-  service: 'bg-purple-500/15 text-purple-700 border-purple-500/30',
-  memory: 'bg-amber-500/15 text-amber-700 border-amber-500/30',
-  patch: 'bg-green-500/15 text-green-700 border-green-500/30',
-  security: 'bg-red-500/15 text-red-700 border-red-500/30',
+  pending: { label: 'devicePlaybookHistory.stepStatus.pending', color: 'text-muted-foreground', bg: 'bg-muted/40' },
+  running: { label: 'devicePlaybookHistory.stepStatus.running', color: 'text-primary-ink', bg: 'bg-primary/5' },
+  completed: { label: 'devicePlaybookHistory.stepStatus.completed', color: 'text-success-ink', bg: 'bg-success/5' },
+  failed: { label: 'devicePlaybookHistory.stepStatus.failed', color: 'text-destructive-ink', bg: 'bg-destructive/5' },
+  skipped: { label: 'devicePlaybookHistory.stepStatus.skipped', color: 'text-muted-foreground', bg: 'bg-muted/40' },
 };
 
 function formatDateTime(value?: string, timezone?: string) {
@@ -124,7 +118,6 @@ function ExecutionRow({
   const { execution, playbook } = exec;
   const config = statusConfig[execution.status] ?? statusConfig.pending;
   const StatusIcon = config.icon;
-  const catStyle = categoryStyles[playbook?.category ?? ''] ?? 'bg-gray-100 text-gray-600 border-gray-300';
 
   return (
     <div className="rounded-lg border bg-card shadow-xs">
@@ -139,7 +132,7 @@ function ExecutionRow({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-medium truncate">{playbook?.name ?? t('devicePlaybookHistory.unknownPlaybook')}</span>
-            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${catStyle}`}>
+            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}>
               {playbook?.category ?? '—'}
             </span>
           </div>
@@ -160,14 +153,14 @@ function ExecutionRow({
       {expanded && (
         <div className="border-t px-4 pb-4 pt-3 space-y-3">
           {execution.errorMessage && (
-            <div className="flex items-start gap-2 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">
+            <div className="flex items-start gap-2 rounded-md bg-destructive/10 border border-destructive/30 p-3 text-sm text-destructive-ink">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{execution.errorMessage}</span>
             </div>
           )}
 
           {execution.rollbackExecuted && (
-            <div className="flex items-center gap-2 rounded-md bg-orange-50 border border-orange-200 p-2 text-sm text-orange-700">
+            <div className="flex items-center gap-2 rounded-md bg-warning/10 border border-warning/30 p-2 text-sm text-warning-ink">
               <Undo2 className="h-4 w-4 shrink-0" />
               {t('devicePlaybookHistory.rollbackExecuted')}
             </div>
@@ -181,18 +174,18 @@ function ExecutionRow({
                 return (
                   <div
                     key={step.stepIndex}
-                    className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm ${sc.bg}`}
+                    className={`flex items-center gap-x-3 gap-y-1 rounded-md px-3 py-2 text-sm max-sm:flex-wrap ${sc.bg}`}
                   >
-                    <span className="w-5 text-center text-xs text-muted-foreground font-mono">
+                    <span className={`w-5 text-center text-xs ${NEUTRAL_CHIP_TEXT} font-mono`}>
                       {step.stepIndex + 1}
                     </span>
-                    <span className="flex-1 truncate">{step.stepName}</span>
+                    <span className="flex-1 truncate max-sm:basis-48" title={step.stepName}>{step.stepName}</span>
                     {step.toolUsed && (
-                      <code className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                      <code className={`text-xs px-1.5 py-0.5 rounded ${CHIP_TONE.neutral}`}>
                         {step.toolUsed}
                       </code>
                     )}
-                    <span className="text-xs text-muted-foreground">
+                    <span className={`text-xs ${NEUTRAL_CHIP_TEXT}`}>
                       {formatDurationMs(step.durationMs)}
                     </span>
                     <span className={`text-xs font-medium ${sc.color}`}>{t(/* i18n-dynamic */ sc.label)}</span>

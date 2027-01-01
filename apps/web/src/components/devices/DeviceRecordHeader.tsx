@@ -103,7 +103,7 @@ export function useDeviceHeader(
     // The location line below says whose it is, organization and site in one sentence.
     scope: { orgId: null },
     facts: [
-      <p data-testid="device-header-location" className="basis-full text-sm text-muted-foreground">
+      <p data-testid="device-header-location" className="min-w-0 basis-full text-sm text-muted-foreground">
         <Trans
           t={t}
           i18nKey="deviceDetails.locatedIn"
@@ -128,7 +128,7 @@ export function useDeviceHeader(
         />
       </p>,
       maintenanceUntil && (
-        <p data-testid="device-maintenance-window" className="basis-full text-sm break-words text-muted-foreground">
+        <p data-testid="device-maintenance-window" className="min-w-0 basis-full text-sm break-words text-muted-foreground">
           {t("deviceRecord.maintenanceUntil", { date: formatDateTime(maintenanceUntil) })}
           {device.maintenanceReason && (
             <> {t("deviceRecord.maintenanceReason", { reason: device.maintenanceReason })}</>
@@ -139,9 +139,9 @@ export function useDeviceHeader(
       scopeMismatch && (
         <p
           data-testid="device-scope-cue"
-          className="flex basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
+          className="flex min-w-0 basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
         >
-          <span>{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
+          <span className="min-w-0 break-words">{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
           {onSwitchToDeviceOrg && (
             <>
               <span aria-hidden="true">·</span>
@@ -149,7 +149,7 @@ export function useDeviceHeader(
                 type="button"
                 data-testid="device-scope-switch"
                 onClick={onSwitchToDeviceOrg}
-                className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+                className="min-w-0 break-words text-left font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
               >
                 {t("deviceDetails.scopeCue.switch", { org: device.orgName })}
               </button>
