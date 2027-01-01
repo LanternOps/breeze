@@ -592,15 +592,22 @@ describe('SessionsTab', () => {
       expect(window.location.hash).toContain('sessions.page=2');
     });
 
-    it('reads the list again after a flag that was set before the list was there', async () => {
+    it('a session flagged while the list still loads is shown as flagged', async () => {
       mockPages();
       const answer = fetchMock.getMockImplementation()!;
       let release = () => {};
       let first = true;
+      let flagged = false;
       fetchMock.mockImplementation(async (input, init) => {
         if (String(input).startsWith('/client-ai/admin/sessions?') && first) {
           first = false;
           await new Promise<void>((resolve) => { release = resolve; });
+          // What the server read before the flag was set.
+          return answer(input, init);
+        }
+        if (String(input).endsWith('/flag')) flagged = true;
+        if (flagged && String(input).startsWith('/client-ai/admin/sessions?')) {
+          return makeJsonResponse({ data: [{ ...LIST_ROW, flaggedAt: '2026-06-11T00:00:00Z' }], pagination: { total: 1, limit: 50, offset: 0 } });
         }
         return answer(input, init);
       });
@@ -612,6 +619,7 @@ describe('SessionsTab', () => {
       expect(reads('sessions')).toHaveLength(1);
       await act(async () => { release(); });
       await waitFor(() => expect(reads('sessions')).toHaveLength(2));
+      await waitFor(() => expect(screen.getByTestId(`ai-office-sessions-list-table-row-${SESSION_ID}`)).toHaveTextContent('Flagged'));
     });
   });
 });
