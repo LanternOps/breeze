@@ -53,6 +53,8 @@ describe('accepting a proposal says what follows', () => {
     const panel = await screen.findByTestId('quote-accept-success');
     expect(panel.textContent).toBe('Accepted. Your service starts as agreed; the first invoice follows.');
     expect(panel.querySelector('a, button')).toBeNull();
+    // The form and its focused button are gone; the keyboard continues here.
+    await waitFor(() => expect(document.activeElement).toBe(panel));
     // The draft is a 404 to the customer: it is not looked up either.
     expect(getInvoice).not.toHaveBeenCalled();
   });
@@ -89,9 +91,20 @@ describe('accepting a proposal says what follows', () => {
     getQuote.mockResolvedValue({ data: { data: detail({ status: 'viewed' }) } });
     render(<QuoteDetailView detail={detail()} />);
     sign();
-    await screen.findByTestId('quote-expired');
+    const notice = await screen.findByTestId('quote-expired');
     expect(screen.queryByTestId('quote-sign')).toBeNull();
     expect(screen.queryByTestId('quote-msg')).toBeNull();
+    await waitFor(() => expect(document.activeElement?.contains(notice)).toBe(true));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('a proposal replaced while the page was open links the new one', async () => {
+    acceptQuote.mockResolvedValue({ error: 'This quote has been replaced by a newer version', code: 'QUOTE_SUPERSEDED', statusCode: 410 });
+    getQuote.mockResolvedValue({ data: { data: detail({ status: 'superseded', supersededByQuoteId: 'next-quote' }) } });
+    render(<QuoteDetailView detail={detail()} />);
+    sign();
+    expect((await screen.findByTestId('portal-quote-successor-link')).getAttribute('href')).toMatch(/\/quotes\/next-quote$/);
+    expect(screen.queryByTestId('quote-sign')).toBeNull();
   });
 
   it('keeps the form and the reason when the refusal changes nothing or the re-read fails', async () => {
@@ -127,6 +140,11 @@ describe('who may accept', () => {
     expect(notice.textContent).toContain('Only the person this proposal was sent to can accept or decline it.');
     expect(notice.textContent).toContain('Example MSP');
     expect(notice.querySelector('a')?.getAttribute('href')).toBe('mailto:help@example.com');
+  });
+
+  it('leaves the keyboard alone on a page that merely opens', () => {
+    render(<QuoteDetailView detail={detail({}, { canAccept: false })} />);
+    expect(document.activeElement).toBe(document.body);
   });
 
   it.each([['a recipient', true], ['an API that does not say', undefined]])('%s gets the signing form', (_n, canAccept) => {

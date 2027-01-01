@@ -1,5 +1,5 @@
 import { withBase } from '@/lib/basePath';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, AlertCircle, Download } from 'lucide-react';
 import { QuoteDocumentView, quoteAgreementLinks, type DocumentHostComponents } from '@breeze/document-ui';
 import { type ApiResponse, type QuoteDetail, publicApiPath, portalApi } from '@/lib/api';
@@ -36,6 +36,8 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   const [invoiceFollows, setInvoiceFollows] = useState(false);
   // Only an explicit false withholds the form; the accept route decides anyway.
   const [canAccept, setCanAccept] = useState(detail?.canAccept !== false);
+  // Known only after a re-read when the proposal was replaced while the page was open.
+  const [successorId, setSuccessorId] = useState(detail?.quote.supersededByQuoteId ?? null);
   // The pay route 409s when this proposal can't be paid online (no Stripe connection,
   // nothing left to charge). That's terminal, so drop the CTA instead of leaving a
   // button whose only outcome is the same error again.
@@ -44,6 +46,13 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   // onlinePaymentAvailable. Only an explicit false hides the CTA; a failed lookup
   // keeps it, and the pay route's 409 stays the backstop.
   const [onlinePaymentOff, setOnlinePaymentOff] = useState(false);
+  // Once this person's answer replaced the form, and the focused button with it,
+  // the keyboard continues at the outcome. Never on a page that merely opened.
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (answered.current) outcomeRef.current?.focus();
+  }, [status, canAccept]);
   // The model follows the status this page moved the proposal into, so the header pill changes without a refetch.
   const model = useMemo(() => (detail ? quoteModelFor(detail, status) : null), [detail, status]);
   const hostComponents = useMemo(
@@ -109,8 +118,10 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
       setMsg('This proposal has been declined.');
       return;
     }
-    if (now === 'superseded') setStatus(now);
-    else if (latest?.canAccept === false) {
+    if (now === 'superseded') {
+      setStatus(now);
+      setSuccessorId(latest?.quote.supersededByQuoteId ?? null);
+    } else if (latest?.canAccept === false) {
       setCanAccept(false);
       return;
     }
@@ -120,6 +131,7 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
 
   const accept = async (signerName: string) => {
     if (busy || !signerName.trim()) return;
+    answered.current = true;
     setBusy(true);
     setMsg(null);
     setMsgError(false);
@@ -160,6 +172,7 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
   // so backing out of the prompt declined the proposal anyway.
   const decline = async (reason?: string) => {
     if (busy) return;
+    answered.current = true;
     setBusy(true);
     setMsg(null);
     setMsgError(false);
@@ -271,8 +284,8 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
       {status === 'superseded' && (
         <div className="rounded-md border border-muted-foreground/30 bg-muted/40 p-4 text-sm" data-testid="portal-quote-superseded">
           <p>This proposal has been replaced by a newer version.</p>
-          {quote.supersededByQuoteId && (
-            <a className="underline" href={withBase(`/quotes/${quote.supersededByQuoteId}`)} data-testid="portal-quote-successor-link">
+          {successorId && (
+            <a className="underline" href={withBase(`/quotes/${successorId}`)} data-testid="portal-quote-successor-link">
               View the current proposal
             </a>
           )}
@@ -308,28 +321,38 @@ export function QuoteDetailView({ detail: detailProp, initial, components, error
                 </div>
               )}
             </div>
-          ) : noForm,
+          ) : noForm && (
+            <div ref={outcomeRef} tabIndex={-1} className="focus:outline-none">{noForm}</div>
+          ),
         }}
       />
 
       {/* Failures render on their own, outside the accepted panel, so a failed pay
           attempt is never dressed up in success styling. */}
       {!open && msg && msgError && (
-        <div data-testid="quote-msg" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive-on-tint">
+        <div
+          ref={status === 'converted' ? undefined : outcomeRef}
+          tabIndex={-1}
+          data-testid="quote-msg"
+          role="alert"
+          className="rounded-md bg-destructive/10 p-3 text-sm text-destructive-on-tint focus:outline-none"
+        >
           {msg}
         </div>
       )}
       {!open && msg && !msgError && status !== 'converted' && (
-        <div data-testid="quote-msg" role="status" className="rounded-md bg-muted p-3 text-sm">
+        <div ref={outcomeRef} tabIndex={-1} data-testid="quote-msg" role="status" className="rounded-md bg-muted p-3 text-sm focus:outline-none">
           {msg}
         </div>
       )}
 
       {status === 'converted' && (
         <div
+          ref={outcomeRef}
+          tabIndex={-1}
           data-testid="quote-accept-success"
           role="status"
-          className="space-y-3 rounded-md bg-success/10 p-4 text-sm text-success-on-tint"
+          className="focus:outline-none space-y-3 rounded-md bg-success/10 p-4 text-sm text-success-on-tint"
         >
           <p>{!msgError && msg ? msg : 'This proposal has been accepted.'}</p>
           {quote.acceptanceOrigin === 'on_behalf' && (

@@ -162,6 +162,40 @@ describe('the kept request belongs to one person at one company, for a limited t
     expect(stored()).toBeNull();
   });
 
+  it('stays when Cancel is opened in another tab: the form is still here', async () => {
+    await open();
+    type();
+    await settle();
+    const cancel = screen.getByRole('link', { name: 'Cancel' });
+    cancel.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(cancel, { ctrlKey: true });
+    expect(stored()).not.toBeNull();
+  });
+
+  it('a visit without a keystroke does not extend the day', async () => {
+    await leaveWithText();
+    const savedAt = JSON.parse(stored()!).savedAt as number;
+    vi.spyOn(Date, 'now').mockReturnValue(savedAt + 60_000);
+    const view = await open();
+    expect(title().value).toBe(TITLE);
+    expect(JSON.parse(stored()!).savedAt).toBe(savedAt);
+    fireEvent.change(title(), { target: { value: 'Printer is still broken' } });
+    await settle();
+    expect(JSON.parse(stored()!).savedAt).toBe(savedAt + 60_000);
+    view.unmount();
+  });
+
+  it('asks again after a failed answer, and then keeps what was typed', async () => {
+    vi.useFakeTimers();
+    getProfile.mockResolvedValueOnce({ error: 'Network error' });
+    await open();
+    type();
+    expect(stored()).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(getProfile).toHaveBeenCalledTimes(2);
+    expect(stored()).toContain(TEXT);
+  });
+
   it('survives unusable or foreign content in the store', async () => {
     sessionStorage.setItem(KEY, '{"nonsense":');
     await open();
@@ -181,7 +215,7 @@ describe('the kept request belongs to one person at one company, for a limited t
 });
 
 describe('a late answer about who is signed in', () => {
-  function latePro() {
+  function lateAnswer() {
     let resolve!: (v: unknown) => void;
     getProfile.mockReturnValue(new Promise((r) => { resolve = r; }));
     return () => act(async () => { resolve(PAT); });
@@ -189,7 +223,7 @@ describe('a late answer about who is signed in', () => {
 
   it('does not overwrite what was typed meanwhile, and keeps that instead', async () => {
     await leaveWithText();
-    const answer = latePro();
+    const answer = lateAnswer();
     await open();
     fireEvent.change(title(), { target: { value: 'Something newer' } });
     await answer();
@@ -197,8 +231,29 @@ describe('a late answer about who is signed in', () => {
     expect(stored()).toContain('Something newer');
   });
 
+  it('opens the kept text in place of a request type that was opened but not filled in', async () => {
+    await leaveWithText();
+    const answer = lateAnswer();
+    await open([FORM]);
+    fireEvent.click(screen.getByTestId('portal-ticket-form-card-form-1'));
+    await answer();
+    expect(title().value).toBe(TITLE);
+    expect(screen.queryByTestId('ticket-form-field-model')).toBeNull();
+  });
+
+  it('does not bring back a request that was cancelled meanwhile', async () => {
+    const answer = lateAnswer();
+    await open();
+    type();
+    const cancel = screen.getByRole('link', { name: 'Cancel' });
+    cancel.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(cancel);
+    await answer();
+    expect(stored()).toBeNull();
+  });
+
   it('does not keep a request that was already sent', async () => {
-    const answer = latePro();
+    const answer = lateAnswer();
     createTicket.mockResolvedValue({ data: { id: 'ticket-9' } });
     await open();
     type();

@@ -1,5 +1,5 @@
 import { withBase } from '@/lib/basePath';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -33,6 +33,9 @@ const inputCls = INPUT;
  */
 const DRAFT_KEY = 'portal:new-ticket-draft';
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** When the question whose draft it is gets no answer: ask again, for five minutes. */
+const OWNER_RETRY_MS = 10_000;
+const OWNER_TRIES = 30;
 
 const draftSchema = z.object({
   /** The chosen intake form; null = the free-text form. */
@@ -161,10 +164,14 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
   const [draftOwner, setDraftOwner] = useState<DraftOwner | null>(null);
   const [restored, setRestored] = useState(false);
   const draftKept = useRef(false);
-  const sent = useRef(false);
+  // The next draft the effect below sees is the one just restored, not new typing.
+  const justRestored = useRef(false);
+  // Sent or cancelled: from here on nothing is kept or brought back.
+  const closed = useRef(false);
 
   const restoreDraft = (saved: Draft) => {
     if (saved.formId === null) {
+      setSelectedForm(null);
       setShowLegacy(true);
       setValue('subject', saved.subject);
       setValue('description', saved.description);
@@ -179,6 +186,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
       setFormPriority(saved.priority);
       setFormPriorityTouched(saved.priorityTouched);
     }
+    justRestored.current = true;
     setRestored(true);
   };
 
@@ -187,25 +195,38 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
   // an answer nothing is kept or shown.
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const askOwner = async (triesLeft: number) => {
       const profile = await portalApi.getProfile({ redirectOnUnauthorized: false });
-      if (cancelled || !profile.data) return;
+      if (cancelled) return;
+      if (!profile.data) {
+        if (profile.statusCode !== 401 && triesLeft > 1) {
+          timer = setTimeout(() => void askOwner(triesLeft - 1), OWNER_RETRY_MS);
+        }
+        return;
+      }
       const owner = { userId: profile.data.id, orgId: profile.data.orgId };
       const saved = readDraft(owner);
       // The answer can be late: what was typed meanwhile wins.
-      if (saved && !typedRef.current && !sent.current) restoreDraft(saved);
+      if (saved && !typedRef.current && !closed.current) restoreDraft(saved);
       setDraftOwner(owner);
-    })();
+    };
+    void askOwner(OWNER_TRIES);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
     // Once per visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (!draftOwner || sent.current) return;
-    if (typed) {
+    if (!draftOwner || closed.current) return;
+    if (justRestored.current) {
+      // Looking at a kept draft does not extend its day; changing it does.
+      justRestored.current = false;
+      draftKept.current = true;
+    } else if (typed) {
       writeDraft(draftOwner, JSON.parse(typed) as Draft);
       draftKept.current = true;
     } else if (draftKept.current) {
@@ -214,9 +235,15 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
     }
   }, [draftOwner, typed]);
 
-  const markSent = () => {
-    sent.current = true;
+  const closeDraft = () => {
+    closed.current = true;
     removeDraft();
+  };
+
+  const onCancel = (e: MouseEvent) => {
+    // Opened in another tab or window: this form, and its text, stay.
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    closeDraft();
   };
 
   // Legacy free-text path — unchanged behaviour from before intake forms.
@@ -231,7 +258,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
     });
 
     if (result.data) {
-      markSent();
+      closeDraft();
       await navigateTo(`/tickets/${result.data.id}`);
     } else {
       setError(result.error || 'We couldn\'t send your request. Nothing you typed was lost — try again.');
@@ -305,7 +332,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
     });
 
     if (result.data) {
-      markSent();
+      closeDraft();
       await navigateTo(`/tickets/${result.data.id}`);
     } else {
       setError(result.error || 'We couldn\'t send your request. Nothing you typed was lost — try again.');
@@ -472,7 +499,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
               </div>
 
               <div className="flex justify-end gap-3">
-                <a href={withBase('/tickets')} onClick={removeDraft} className={BTN_SECONDARY}>
+                <a href={withBase('/tickets')} onClick={onCancel} className={BTN_SECONDARY}>
                   Cancel
                 </a>
                 <button
@@ -597,7 +624,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
               </div>
 
               <div className="flex justify-end gap-3">
-                <a href={withBase('/tickets')} onClick={removeDraft} className={BTN_SECONDARY}>
+                <a href={withBase('/tickets')} onClick={onCancel} className={BTN_SECONDARY}>
                   Cancel
                 </a>
                 <button
