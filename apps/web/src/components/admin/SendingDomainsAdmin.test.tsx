@@ -23,7 +23,7 @@ vi.mock('../shared/Toast', () => ({ showToast }));
 import { useAuthStore } from '../../stores/auth';
 import SendingDomainsAdmin from './SendingDomainsAdmin';
 import { adminRow, adminRowAction, isOff } from './adminListTestKit';
-import { answer as jsonResponse, hold, sendingDomain } from './adminPagesTestServer';
+import { answer as jsonResponse, hold, sendingDomain, type HeldRead } from './adminPagesTestServer';
 
 const DOMAIN_ID = '22222222-2222-4222-8222-222222222222';
 const PATH = '/admin/sending-domains';
@@ -38,7 +38,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState(null, '', PATH);
   useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
-  fetchWithAuth.mockResolvedValue(jsonResponse({ data: [row()] }));
+  fetchWithAuth.mockResolvedValue(jsonResponse({ data: [row()], total: 1 }));
 });
 
 describe('SendingDomainsAdmin', () => {
@@ -87,7 +87,7 @@ describe('SendingDomainsAdmin', () => {
     await press('Suspend');
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
     await waitFor(() => expect(runAction).toHaveBeenCalledTimes(1));
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
+    expect(fetchWithAuth).toHaveBeenCalledWith(
       `/admin/sending-domains/${DOMAIN_ID}/suspend`,
       expect.objectContaining({ method: 'POST' }),
     );
@@ -103,7 +103,7 @@ describe('SendingDomainsAdmin', () => {
     fetchWithAuth.mockResolvedValue(jsonResponse({ success: true, status, statusReason: null }));
     await press('Unsuspend');
     await waitFor(() => expect(statusText()).toBe(status));
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
+    expect(fetchWithAuth).toHaveBeenCalledWith(
       `/admin/sending-domains/${DOMAIN_ID}/unsuspend`,
       expect.objectContaining({ method: 'POST' }),
     );
@@ -216,23 +216,46 @@ describe('SendingDomainsAdmin', () => {
   });
 });
 
-/** A server with `count` domains that pages, searches and orders. */
-function serveMany(count: number) {
-  const all = Array.from({ length: count }, (_, i) => sendingDomain({ id: `d${i + 1}`, domain: `d${i + 1}.example.test`, partnerName: i % 2 ? 'Beta IT' : 'Acme MSP' }));
-  const gone = new Set<string>();
+type Domain = ReturnType<typeof sendingDomain>;
+const SORT_VALUE: Record<string, (d: Domain) => string> = { partner: (d) => d.partnerName.toLowerCase(), domain: (d) => d.domain, status: (d) => d.status };
+
+/** A server with `count` domains that pages, searches, orders and keeps what an action did, as the real one does. */
+function serveMany(count: number, make: (n: number) => Record<string, unknown> = () => ({})) {
+  let all = Array.from({ length: count }, (_, i) => sendingDomain({ id: `d${i + 1}`, domain: `d${i + 1}.example.test`, partnerName: i % 2 ? 'Beta IT' : 'Acme MSP', ...make(i + 1) }));
+  const AFTER: Record<string, Pick<Domain, 'status' | 'statusReason'>> = {
+    suspend: { status: 'suspended', statusReason: 'platform_suspended' as never },
+    unsuspend: { status: 'pending', statusReason: null },
+  };
   fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') {
       const [, id, action] = /domains\/([^/]+)\/(.+)$/.exec(url)!;
-      if (action === 'force-release') gone.add(id!);
-      return jsonResponse({ success: true, ...(action === 'suspend' ? { status: 'suspended', statusReason: 'platform_suspended' } : {}) });
+      if (action === 'force-release') {
+        all = all.filter((d) => d.id !== id);
+        return jsonResponse({ success: true });
+      }
+      // The state that changed last comes first.
+      all = [...all.filter((d) => d.id === id).map((d) => ({ ...d, ...AFTER[action!] })), ...all.filter((d) => d.id !== id)];
+      return jsonResponse({ success: true, ...AFTER[action!] });
     }
     const params = new URL(url, 'http://x').searchParams;
     const limit = Number(params.get('limit'));
     const offset = Number(params.get('offset'));
-    const found = all.filter((d) => !gone.has(d.id) && `${d.domain} ${d.partnerName}`.toLowerCase().includes((params.get('search') ?? '').toLowerCase()));
+    const found = all.filter((d) => `${d.domain} ${d.partnerName}`.toLowerCase().includes((params.get('search') ?? '').toLowerCase()));
+    const value = SORT_VALUE[params.get('sort') ?? ''];
+    const sign = params.get('order') === 'desc' ? -1 : 1;
+    // Equal ones, and all without a sort, stand by their last change of state.
+    if (value) found.sort((a, b) => sign * (value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0));
     return jsonResponse({ data: found.slice(offset, offset + limit), total: found.length, limit, offset });
   });
 }
+/** The server before this page had pages: up to `limit` domains by their last change of state, and nothing about how many there are. */
+function serveOlder(count: number) {
+  const all = Array.from({ length: count }, (_, i) => sendingDomain({ id: `d${i + 1}`, domain: `d${i + 1}.example.test` }));
+  fetchWithAuth.mockImplementation(async (url: string) =>
+    jsonResponse({ data: all.slice(0, Math.min(Number(new URL(url, 'http://x').searchParams.get('limit')), 200)) }));
+}
+/** The domains of the table, in its order. */
+const domainsShown = () => screen.getAllByTestId(/^sending-domains-admin-table-row-/).map((tr) => tr.getAttribute('data-testid')!.replace('sending-domains-admin-table-row-', ''));
 const range = () => screen.getByTestId('sending-domains-admin-pager-range').textContent;
 
 describe('the pages of the sending domains', () => {
@@ -292,7 +315,96 @@ describe('a sending domain after an action', () => {
     await waitFor(() => expect(inTable('status', 'd55').textContent).toBe('suspended (platform_suspended)'));
     expect(range()).toBe('51–60 of 60');
     expect(window.location.hash).toContain('sort=domain.asc');
-    expect(reads()).toHaveLength(1);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1]).toBe(reads()[0]);
+  });
+
+  it('sorted by status, is neither missing nor there twice on the pages after it was suspended', async () => {
+    // Sorted: d1 to d20 pending, then d21 to d60 verified. A suspended one comes between them.
+    serveMany(60, (n) => ({ status: n <= 20 ? 'pending' : 'verified' }));
+    window.history.replaceState(null, '', `${PATH}#page=1&size=50&sort=status.asc`);
+    render(<SendingDomainsAdmin />);
+    await press('Suspend', 'd50.example.test');
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await waitFor(() => expect(domainsShown()[20]).toBe('d50'));
+    // Its row took another place in the table, up here and down below: the focus went with it.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(inTable('status', 'd50')).toHaveFocus();
+    await press('Suspend', 'd1.example.test');
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await waitFor(() => expect(domainsShown()[19]).toBe('d1'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(inTable('status', 'd1')).toHaveFocus();
+    const first = domainsShown();
+    fireEvent.click(screen.getByTestId('sending-domains-admin-pager-next'));
+    await waitFor(() => expect(range()).toBe('51–60 of 60'));
+    await adminRow('d60.example.test');
+    const seen = [...first, ...domainsShown()];
+    expect(seen).toHaveLength(60);
+    expect(new Set(seen).size).toBe(60);
+  });
+
+  it('that now belongs to another page leaves this one, and the domain that moved up is there', async () => {
+    serveMany(60, () => ({ status: 'pending' }));
+    window.history.replaceState(null, '', `${PATH}#page=1&size=50&sort=status.asc`);
+    render(<SendingDomainsAdmin />);
+    await press('Suspend', 'd3.example.test');
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await adminRow('d51.example.test');
+    expect(domainsShown()).not.toContain('d3');
+    // The row that had the focus is gone: it goes to the one in its place, not to the top of the page.
+    await waitFor(() => expect(screen.getByTestId('sending-domains-admin-table-row-d4')).toContainElement(document.activeElement as HTMLElement));
+    fireEvent.click(screen.getByTestId('sending-domains-admin-pager-next'));
+    await waitFor(() => expect(domainsShown()).toEqual(['d52', 'd53', 'd54', 'd55', 'd56', 'd57', 'd58', 'd59', 'd60', 'd3']));
+  });
+
+  it('without a sort goes to the top of the first page, as on the server, and none is missing or twice', async () => {
+    serveMany(60);
+    window.history.replaceState(null, '', `${PATH}#page=2&size=50`);
+    render(<SendingDomainsAdmin />);
+    await press('Suspend', 'd52.example.test');
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await adminRow('d50.example.test');
+    const second = domainsShown();
+    expect(second).toEqual(['d50', 'd51', 'd53', 'd54', 'd55', 'd56', 'd57', 'd58', 'd59', 'd60']);
+    await waitFor(() => expect(screen.getByTestId('sending-domains-admin-table')).toContainElement(document.activeElement as HTMLElement));
+    fireEvent.click(screen.getByTestId('sending-domains-admin-pager-prev'));
+    await adminRow('d52.example.test');
+    expect(domainsShown()[0]).toBe('d52');
+    expect(new Set([...domainsShown(), ...second]).size).toBe(60);
+  });
+
+  it.each([
+    ['the answer is there', async (read: HeldRead) => read.answer({ data: [sendingDomain({ id: 'd1', domain: 'd1.example.test', status: 'suspended', statusReason: 'platform_suspended' })], total: 1 })],
+    ['the read failed', async (read: HeldRead) => read.fail()],
+  ])('shows its new state at once, with the focus on it, and still after %s', async (_when, settle) => {
+    serveMany(1);
+    render(<SendingDomainsAdmin />);
+    await press('Suspend', 'd1.example.test');
+    const waiting = hold(fetchWithAuth, `${PATH}?`);
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    const same = () => {
+      expect(inTable('status', 'd1').textContent).toBe('suspended (platform_suspended)');
+      expect(inTable('status', 'd1')).toHaveFocus();
+      expect(screen.queryByTestId('sending-domains-admin-state-loading')).toBeNull();
+    };
+    await waitFor(same);
+    await act(async () => settle(waiting[0]!));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    same();
+  });
+
+  it('is read again after an action that the server refused: the row was not of now', async () => {
+    serveMany(1);
+    render(<SendingDomainsAdmin />);
+    await press('Suspend', 'd1.example.test');
+    const reading = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'POST'
+      ? ({ ok: false, status: 409, json: async () => { throw new Error('gone'); } } as unknown as Response)
+      : reading(url, init)));
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await waitFor(() => expect(reads()).toHaveLength(2));
   });
 
   it('leaves the list at once when released, and the number of all follows', async () => {
@@ -340,5 +452,64 @@ describe('a sending domain on a phone', () => {
     for (const text of ['mail.acme.test', 'Acme MSP', 'verified', '1,000', '9.00%']) expect(card).toHaveTextContent(text);
     expect(within(card).getByRole('button', { name: 'Suspend' })).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Actions for mail.acme.test' })).toBeInTheDocument();
+  });
+});
+
+describe('a server that is one version older and has no pages', () => {
+  const NOTE = 'sending-domains-admin-older-server';
+
+  it('says which domains are listed, reads as many as it gives, and turns their pages', async () => {
+    serveOlder(230);
+    render(<SendingDomainsAdmin />);
+    await adminRow('d1.example.test');
+    expect(screen.getByTestId(NOTE)).toHaveTextContent('The server is older than this page. It lists at most 200 domains, those whose status changed last, and they cannot be searched or sorted.');
+    expect(range()).toBe('1–50 of 200');
+    fireEvent.click(screen.getByTestId('sending-domains-admin-pager-next'));
+    await adminRow('d51.example.test');
+    expect(domainsShown()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('sending-domains-admin-pager-last'));
+    await adminRow('d200.example.test');
+  });
+
+  it('offers no search and no sort, and takes neither from a link', async () => {
+    serveOlder(3);
+    window.history.replaceState(null, '', `${PATH}#q=d2&sort=domain.desc`);
+    render(<SendingDomainsAdmin />);
+    await adminRow('d1.example.test');
+    await waitFor(() => expect(window.location.hash).not.toContain('q='));
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    expect(domainsShown()).toEqual(['d1', 'd2', 'd3']);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    for (const key of ['partner', 'domain', 'status']) {
+      expect(screen.queryByTestId(`sending-domains-admin-table-sort-${key}`)).toBeNull();
+      expect(screen.getByTestId(`sending-domains-admin-table-sort-disabled-${key}`)).toHaveTextContent('older');
+    }
+  });
+
+  it('says so as well when it has no domain', async () => {
+    serveOlder(0);
+    window.history.replaceState(null, '', `${PATH}#q=d2`);
+    render(<SendingDomainsAdmin />);
+    expect(await screen.findByTestId('sending-domains-admin-empty')).toBeInTheDocument();
+    expect(screen.getByTestId(NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('offers both again once the server has pages', async () => {
+    serveOlder(3);
+    render(<SendingDomainsAdmin />);
+    await press('Suspend', 'd1.example.test');
+    serveMany(3);
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await waitFor(() => expect(screen.queryByTestId(NOTE)).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Search by domain or partner' })).toBeInTheDocument();
+    expect(screen.getByTestId('sending-domains-admin-table-sort-status')).toBeInTheDocument();
+  });
+
+  it('an answer without a list is a failed read, not an empty list', async () => {
+    fetchWithAuth.mockResolvedValue(jsonResponse({ success: true }));
+    render(<SendingDomainsAdmin />);
+    expect(await screen.findByTestId('sending-domains-admin-state-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('sending-domains-admin-empty')).toBeNull();
   });
 });
