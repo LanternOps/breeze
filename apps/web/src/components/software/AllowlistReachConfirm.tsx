@@ -28,15 +28,14 @@ export default function AllowlistReachConfirm({ risk, impact, confirmLabel, retr
         ? t('configurationPolicies.allowlistReach.uninstallUnknownCount', { policy })
         : t('configurationPolicies.allowlistReach.reportUnknownCount', { policy });
     }
-    const values = { policy, count: impact.count };
     if (risk.uninstalls) {
       return impact.atLeast
-        ? t('configurationPolicies.allowlistReach.uninstallAtLeast', values)
-        : t('configurationPolicies.allowlistReach.uninstallUpTo', values);
+        ? t('configurationPolicies.allowlistReach.uninstallAtLeast', { policy, count: impact.count })
+        : t('configurationPolicies.allowlistReach.uninstallUpTo', { policy, count: impact.count });
     }
     return impact.atLeast
-      ? t('configurationPolicies.allowlistReach.reportAtLeast', values)
-      : t('configurationPolicies.allowlistReach.reportUpTo', values);
+      ? t('configurationPolicies.allowlistReach.reportAtLeast', { policy, count: impact.count })
+      : t('configurationPolicies.allowlistReach.reportUpTo', { policy, count: impact.count });
   };
 
   return (
