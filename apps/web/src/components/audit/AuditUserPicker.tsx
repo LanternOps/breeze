@@ -26,10 +26,10 @@ async function readUsers(url: string, signal: AbortSignal): Promise<UserOption[]
 /** The people a user filter can name. `denied`: this person may not read them. */
 export function useAuditUsers(): { read: Read<UserOption[]>; denied: boolean } {
   const { permissions, can } = usePermissions();
-  const allowed = can('users', 'read');
-  const read = useRead(allowed ? '/api/users' : null, readUsers);
-  // Undefined: the permissions are not known yet.
-  return { read, denied: (permissions !== undefined && !allowed) || read.error?.kind === 'forbidden' };
+  // Undefined: not known yet. Then the server decides.
+  const refused = permissions !== undefined && !can('users', 'read');
+  const read = useRead(refused ? null : '/api/users', readUsers);
+  return { read, denied: refused || read.error?.kind === 'forbidden' };
 }
 
 /** Two people can have one name, so the email always stands beside it. */
@@ -53,9 +53,13 @@ export function AuditUserPicker({ read, selectedId, selectedFallback, typed, onT
   const { t } = useTranslation('admin');
   const users = read.data ?? [];
   const failed = read.error !== null;
-  const search = typed.trim().toLowerCase();
+  const text = typed.trim();
+  const search = text.toLowerCase();
+  const isNamed = (user: UserOption) => user.name.toLowerCase() === search || user.email.toLowerCase() === search;
   const matches = users
     .filter((user) => user.name.toLowerCase().includes(search) || user.email.toLowerCase().includes(search))
+    // Enter takes the first: a name typed in full stands before those that only hold it.
+    .sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || a.name.localeCompare(b.name))
     .map((user) => ({ id: user.id, name: optionName(user) }));
 
   const everyone = { id: '', name: t('audit.auditFilters.allUsers') };
@@ -63,10 +67,12 @@ export function AuditUserPicker({ read, selectedId, selectedFallback, typed, onT
   const selected = selectedId
     ? { id: selectedId, name: selectedUser ? optionName(selectedUser) : selectedFallback ?? selectedId }
     : everyone;
-  const chosen = selectedId && !matches.some((option) => option.id === selectedId) ? [selected] : [];
-  // While searching the matches lead, and without a match the present choice does:
-  // Enter takes the best match or changes nothing.
-  const options = search ? [...matches, ...chosen, everyone] : [everyone, ...chosen, ...matches];
+  const choices = selectedId ? [selected, everyone] : [everyone];
+  // The first option is the one that Enter takes at once. Without a text that is the
+  // present choice, and for a text that finds nobody (yet) the text itself, which stays.
+  const options = search
+    ? [...(matches.length > 0 ? matches : [{ id: text, name: text }]), ...choices.filter(({ id }) => matches.every((match) => match.id !== id))]
+    : [...choices, ...matches.filter(({ id }) => id !== selectedId)];
 
   const failure = t('audit.auditFilters.usersFailed');
   let note: string | undefined;
@@ -76,15 +82,15 @@ export function AuditUserPicker({ read, selectedId, selectedFallback, typed, onT
 
   const label = t('audit.auditFilters.user');
   // Typed and not picked: the closed field shows it, since it counts when the filters are applied.
-  const shown = search ? typed.trim() : selected.name;
+  const shown = search ? text : selected.name;
   return (
     <StateRegion label={label} className="space-y-3">
       <div role="group" aria-label={label} aria-describedby={errorId}>
         <OrgCombobox
           options={options}
           // A value that is no option is shown as it is.
-          value={search ? typed.trim() : selected.id}
-          onSelect={(id) => onSelect(id || undefined)}
+          value={search ? text : selected.id}
+          onSelect={(id) => { if (!search || id !== text) onSelect(id || undefined); }}
           label={`${label}: ${shown}`}
           testId="audit-user-filter"
           onQueryChange={onTyped}

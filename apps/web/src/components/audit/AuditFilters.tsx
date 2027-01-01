@@ -52,6 +52,8 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   const [userSearch, setUserSearch] = useState('');
   const [userNotPicked, setUserNotPicked] = useState(false);
   const userErrorId = useId();
+  // A picker that is open keeps the text in its search box, so Clear All draws a new one.
+  const [timesCleared, setTimesCleared] = useState(0);
   const [selectedUserId, setSelectedUserId] = useState<string | undefined>(initialFilters?.userId);
   const [selectedActions, setSelectedActions] = useState<string[]>(initialFilters?.actions ?? []);
   const [selectedResources, setSelectedResources] = useState<string[]>(initialFilters?.resources ?? []);
@@ -116,6 +118,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
     setCustomStart('');
     setCustomEnd('');
     selectUser(undefined);
+    setTimesCleared((n) => n + 1);
     setSelectedActions([]);
     setSelectedResources([]);
     setSelectedResults([]);
@@ -190,6 +193,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
             </p>
           ) : (
             <AuditUserPicker
+              key={timesCleared}
               read={usersRead}
               selectedId={selectedUserId}
               selectedFallback={appliedUserEmail}
