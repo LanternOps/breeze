@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useShallow } from 'zustand/react/shallow';
+import { chatBusy } from '../../stores/chatBusy';
 import { useChatStore } from '../../stores/chatStore';
 import ChatFileCard, {
   openWorkspaceFile,
@@ -229,7 +230,9 @@ export default function ChatView({
   draft: string;
   setDraft: (value: string) => void;
 }) {
-  const { messages, isStreaming, username, sendMessage, retryMessage, returnedText, approvalNeeded } = useChatStore();
+  const chat = useChatStore();
+  const { messages, isStreaming, username, sendMessage, retryMessage, readAgain, reading, returnedText, approvalNeeded } = chat;
+  const busy = chatBusy(chat);
   // The same name Home and Welcome greet by; the chat's own username (the OS
   // username) is the last fallback, while the account is still loading.
   const greetName = greetingName(useOsAccount()) ?? username;
@@ -277,7 +280,7 @@ export default function ChatView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim() || isStreaming) return;
+    if (!draft.trim() || busy) return;
     setDraft('');
     void sendMessage(draft);
     focusBox();
@@ -366,8 +369,23 @@ export default function ChatView({
                 </div>
                 {msg.unsent && (
                   <p className="ws-request-error">
-                    {t('chat.notSent')}{' '}
-                    {!isStreaming && (
+                    {t(msg.uncertain ? 'chat.sentUnknown' : 'chat.notSent')}{' '}
+                    {msg.uncertain && !isStreaming && (
+                      <>
+                        <button
+                          type="button"
+                          className="ws-link"
+                          aria-disabled={reading}
+                          onClick={() => {
+                            void readAgain();
+                            focusBox();
+                          }}
+                        >
+                          {t('chat.readAgain')}
+                        </button>{' '}
+                      </>
+                    )}
+                    {!busy && (
                       <button
                         type="button"
                         className="ws-link"
@@ -376,7 +394,7 @@ export default function ChatView({
                           focusBox();
                         }}
                       >
-                        {t('requests.error.retry')}
+                        {t(msg.uncertain ? 'chat.sendAgain' : 'requests.error.retry')}
                       </button>
                     )}
                   </p>
@@ -390,6 +408,7 @@ export default function ChatView({
           {approvalNeeded && (
             <p className="ws-approval-line">
               {partner ? t('chat.approvalNeeded', { partnerName: partner }) : t('chat.approvalNeededGeneric')}
+              {!busy && <span> {t('chat.sendEndsWait')}</span>}
             </p>
           )}
           {/* Text being written shows its own cursor. */}
@@ -416,7 +435,7 @@ export default function ChatView({
         />
         <button
           type="submit"
-          disabled={isStreaming || !draft.trim()}
+          disabled={busy || !draft.trim()}
           className="helper-btn helper-btn-send bg-ws-accent text-[var(--ws-accent-contrast)]"
         >
           {t('chat.send')}

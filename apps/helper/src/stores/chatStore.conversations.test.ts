@@ -23,6 +23,8 @@ const fetchMock = vi.fn();
 const store = () => useChatStore.getState();
 const texts = () => store().messages.map((m) => m.content);
 const ok = (body: unknown) => ({ ok: true, status: 200, body: JSON.stringify(body) });
+const NO_ANSWER = 'The Breeze server did not answer. It is not known whether the request arrived.';
+const row = (role: string, content: string, id = content) => ({ id, role, content, toolName: null, createdAt: '2026-07-19T00:00:00Z' });
 const OFFLINE = 'Cannot connect to the Breeze server. Check your network connection.';
 
 /** One open answer: push events, then end or break the connection. */
@@ -103,6 +105,7 @@ beforeEach(async () => {
     sessionsFailed: false,
     parked: {},
     flagged: {},
+    returnedText: null,
   });
 });
 
@@ -274,7 +277,6 @@ describe('a question that did not go through', () => {
     ["Cannot connect to the Breeze server: its TLS certificate is not trusted on this computer. If…", 'secure'],
     ["Cannot connect to the Breeze server: the server rejected this computer's TLS client certificate. The Breeze agent may need to be re-enrolled.", 'secure'],
     ['Breeze Assist has not received its credentials from the Breeze agent. Check that the Breeze agent is running, then retry. If this keeps happening, contact your administrator.', 'agent'],
-    ['something nobody expected', 'failed'],
   ])('%s is the kind %s', async (thrown, kind) => {
     fetchMock.mockRejectedValue(thrown);
     await store().sendMessage('q');
@@ -455,6 +457,293 @@ describe('each part belongs to its conversation', () => {
     expect(store().messages).toEqual([]);
     await store().loadSession('s1');
     expect(store().messages.map((m) => m.role)).toEqual(['user', 'tool_result']);
+  });
+});
+
+const WAIT = { type: 'approval_required', executionId: 'e1' };
+const resolved = (executionId: string, outcome = 'approved') => ({ type: 'approval_resolved', executionId, outcome });
+
+describe('a step that waits for approval', () => {
+  it.each(['approved', 'not_approved', 'expired', 'ended'])('the line goes when the wait ended: %s', async (outcome) => {
+    const a = openStream();
+    fetchMock.mockResolvedValue(a.response);
+    await store().sendMessage('q');
+    await a.send(WAIT);
+    expect(store().approvalNeeded).toBe(true);
+    await a.send(resolved('e1', outcome));
+    expect(store()).toMatchObject({ approvalNeeded: false, isStreaming: true });
+  });
+
+  it('a step approved by itself leaves no line', async () => {
+    const a = openStream();
+    fetchMock.mockResolvedValue(a.response);
+    await store().sendMessage('q');
+    await a.send(WAIT, resolved('e1'), { type: 'done' });
+    expect(store().approvalNeeded).toBe(false);
+  });
+
+  it('two steps: the line stays until the last one is decided', async () => {
+    const a = openStream();
+    fetchMock.mockResolvedValue(a.response);
+    await store().sendMessage('q');
+    await a.send(WAIT, { ...WAIT, executionId: 'e2' }, resolved('e1'));
+    expect(store().approvalNeeded).toBe(true);
+    await a.send(resolved('e2'));
+    expect(store().approvalNeeded).toBe(false);
+  });
+
+  it.each([
+    ['the answer is done', (a: ReturnType<typeof openStream>) => a.send({ type: 'done' })],
+    ['the connection is gone', (a: ReturnType<typeof openStream>) => a.drop()],
+  ])('the line goes when %s', async (_name, end) => {
+    const a = openStream();
+    fetchMock.mockResolvedValue(a.response);
+    await store().sendMessage('q');
+    await a.send(WAIT);
+    await end(a);
+    expect(store()).toMatchObject({ approvalNeeded: false, isStreaming: false });
+  });
+
+  it('a new question may be sent meanwhile: the old answer ends above it, and the new one stays busy', async () => {
+    const a = openStream();
+    const b = openStream();
+    fetchMock.mockResolvedValueOnce(a.response).mockResolvedValueOnce(b.response);
+    await store().sendMessage('one');
+    await a.send(WAIT);
+    await store().sendMessage('two');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await a.send(resolved('e1', 'ended'), START, delta('That step was not done.'), { type: 'message_end' }, { type: 'done' });
+    expect(texts()).toEqual(['one', 'That step was not done.', 'two']);
+    expect(store()).toMatchObject({ isStreaming: true, approvalNeeded: false, error: null });
+    await b.send({ ...START, messageId: 'b1' }, delta('Second'), { type: 'done' });
+    expect(texts()).toEqual(['one', 'That step was not done.', 'two', 'Second']);
+    expect(store().isStreaming).toBe(false);
+  });
+
+  it('only one question goes along: a third is not sent', async () => {
+    fetchMock.mockResolvedValueOnce(openStream().response);
+    await store().sendMessage('one');
+    useChatStore.setState({ approvalNeeded: true });
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
+    void store().sendMessage('two');
+    await store().sendMessage('three');
+    expect(texts()).toEqual(['one', 'two']);
+  });
+
+  it('a refused new question comes back, and the step still waits', async () => {
+    const a = openStream();
+    fetchMock.mockResolvedValueOnce(a.response).mockResolvedValueOnce(refused(409, { error: 'The assistant is wrapping up' }));
+    await store().sendMessage('one');
+    await a.send(WAIT);
+    await store().sendMessage('two');
+    expect(store()).toMatchObject({ returnedText: 'two', error: 'busy', isStreaming: true, approvalNeeded: true });
+    await a.send(resolved('e1'), { type: 'done' });
+    expect(store()).toMatchObject({ isStreaming: false, approvalNeeded: false });
+  });
+
+  it('the old connection may simply end once a new question was sent', async () => {
+    const a = openStream();
+    fetchMock.mockResolvedValueOnce(a.response).mockResolvedValueOnce(openStream().response);
+    await store().sendMessage('one');
+    await a.send(WAIT);
+    await store().sendMessage('two');
+    await a.end();
+    expect(store()).toMatchObject({ isStreaming: true, error: null, approvalNeeded: false });
+  });
+});
+
+describe('a lost connection: the conversation can be read again', () => {
+  const lose = async () => {
+    const a = openStream();
+    fetchMock.mockResolvedValueOnce(a.response);
+    await store().sendMessage('q');
+    await a.send(START, delta('Half'));
+    await a.drop();
+    expect(store()).toMatchObject({ error: 'interrupted', unread: true });
+  };
+
+  it('reads the finished answer, once for two presses, and the error goes', async () => {
+    await lose();
+    request.mockResolvedValueOnce(ok([row('user', 'q'), row('assistant', 'The whole answer')]));
+    await Promise.all([store().readAgain(), store().readAgain()]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(texts()).toEqual(['q', 'The whole answer']);
+    expect(store()).toMatchObject({ error: null, unread: false, reading: false, sessionId: 's1' });
+  });
+
+  it('an answer still being written says so, and can be read again', async () => {
+    await lose();
+    request.mockResolvedValueOnce(ok([row('user', 'q')]));
+    await store().readAgain();
+    expect(store()).toMatchObject({ error: 'unfinished', unread: true, reading: false });
+    // The server has no part of the answer yet: what was already shown stays.
+    expect(texts()).toEqual(['q', 'Half']);
+  });
+
+  it('with no connection the parts stay, and it can be tried again', async () => {
+    await lose();
+    request.mockRejectedValueOnce(OFFLINE);
+    await store().readAgain();
+    expect(texts()).toEqual(['q', 'Half']);
+    expect(store()).toMatchObject({ error: 'network', unread: true, reading: false });
+  });
+
+  it('a read that never comes back is given up', async () => {
+    await lose();
+    vi.useFakeTimers();
+    request.mockReturnValueOnce(new Promise(() => {}));
+    const reading = store().readAgain();
+    await vi.advanceTimersByTimeAsync(CREATE_TIMEOUT_MS);
+    await reading;
+    expect(store()).toMatchObject({ error: 'network', unread: true, reading: false });
+  });
+
+  it('a late copy does not replace a question asked meanwhile', async () => {
+    await lose();
+    let answer!: (v: unknown) => void;
+    request.mockReturnValueOnce(new Promise((r) => (answer = r)) as never);
+    const reading = store().readAgain();
+    fetchMock.mockResolvedValueOnce(openStream().response);
+    await store().sendMessage('next');
+    answer(ok([row('user', 'q')]));
+    await reading;
+    expect(texts()).toEqual(['q', 'Half', 'next']);
+    expect(store()).toMatchObject({ isStreaming: true, error: null, reading: false });
+  });
+
+  it('a missing credential is waited for, then it is read', async () => {
+    await lose();
+    request.mockRejectedValueOnce('principal_unavailable');
+    await store().readAgain();
+    expect(store().principalBlocked).toBe(true);
+    request.mockResolvedValueOnce(ok([row('user', 'q'), row('assistant', 'A')]));
+    store().retryPersonal();
+    await vi.waitFor(() => expect(texts()).toEqual(['q', 'A']));
+  });
+
+  it('a request card of the conversation stays', async () => {
+    useCapabilitiesStore.setState({ server: { assistant: 'on', requests: 'on', firstTab: 'home' } });
+    const a = openStream();
+    fetchMock.mockResolvedValueOnce(a.response);
+    await store().sendMessage('q');
+    await a.send(PROPOSAL);
+    await a.drop();
+    request.mockResolvedValueOnce(ok([row('user', 'q'), row('assistant', 'A')]));
+    await store().readAgain();
+    expect(store().messages.map((m) => m.role)).toEqual(['user', 'assistant', 'request_proposal']);
+  });
+});
+
+describe('a question of which nobody knows whether it was sent', () => {
+  const unknown = async (thrown: unknown = NO_ANSWER) => {
+    fetchMock.mockRejectedValueOnce(thrown);
+    await store().sendMessage('q');
+  };
+
+  it.each([NO_ANSWER, 'Failed to read response body: reset', 'something nobody expected', new TypeError('fetch failed')])(
+    'no answer and not known to be unreached (%s)',
+    async (thrown) => {
+      await unknown(thrown);
+      expect(store().messages).toMatchObject([{ content: 'q', unsent: true, uncertain: true }]);
+      expect(store()).toMatchObject({ error: 'unknown', isStreaming: false });
+    },
+  );
+
+  it('a server that was never reached is plainly "not sent"', async () => {
+    await unknown(OFFLINE);
+    expect(store().messages[0]!.uncertain).toBeFalsy();
+    expect(store().error).toBe('network');
+  });
+
+  it('a first question whose conversation never opened was not sent, whatever the reason', async () => {
+    useChatStore.setState({ sessionId: null });
+    request.mockRejectedValueOnce(NO_ANSWER);
+    await store().sendMessage('q');
+    expect(store().messages[0]).toMatchObject({ unsent: true });
+    expect(store().messages[0]!.uncertain).toBeFalsy();
+  });
+
+  it('silence before the server took it counts as unknown too, and its late answer is let go', async () => {
+    vi.useFakeTimers();
+    const a = openStream();
+    let respond!: (v: unknown) => void;
+    fetchMock.mockReturnValueOnce(new Promise((r) => (respond = r)));
+    const sending = store().sendMessage('q');
+    await vi.advanceTimersByTimeAsync(STREAM_SILENCE_MS);
+    expect(store().messages).toMatchObject([{ content: 'q', uncertain: true }]);
+    respond(a.response);
+    await sending;
+    expect(a.reader.cancel).toHaveBeenCalled();
+  });
+
+  it('reading again finds it: the server copy replaces it, not a second one', async () => {
+    await unknown();
+    request.mockResolvedValueOnce(ok([row('user', 'q'), row('assistant', 'A')]));
+    await store().readAgain();
+    expect(texts()).toEqual(['q', 'A']);
+    expect(store().messages.some((m) => m.unsent)).toBe(false);
+  });
+
+  it('reading again does not find it: it was not sent, and can be tried again', async () => {
+    useChatStore.setState({ messages: [{ id: 'older', role: 'user', content: 'older', createdAt: new Date() }] });
+    await unknown();
+    request.mockResolvedValueOnce(ok([row('user', 'older'), row('assistant', 'B')]));
+    await store().readAgain();
+    expect(texts()).toEqual(['older', 'B', 'q']);
+    expect(store().messages[2]).toMatchObject({ unsent: true, uncertain: false });
+    expect(store().error).toBeNull();
+  });
+
+  it('the same words asked earlier do not count as this question', async () => {
+    useChatStore.setState({ messages: [{ id: 'x', role: 'user', content: 'q', createdAt: new Date() }] });
+    await unknown();
+    request.mockResolvedValueOnce(ok([row('user', 'q', 'x'), row('assistant', 'A')]));
+    await store().readAgain();
+    expect(store().messages[2]).toMatchObject({ content: 'q', unsent: true, uncertain: false });
+  });
+
+  it('a question on the server that matches nothing keeps it unknown', async () => {
+    await unknown();
+    request.mockResolvedValueOnce(ok([row('user', 'q with something taken out'), row('assistant', 'A')]));
+    await store().readAgain();
+    expect(store().messages[2]).toMatchObject({ content: 'q', uncertain: true });
+  });
+
+  it('left and opened again, it is read by itself', async () => {
+    await unknown();
+    await store().loadSession('s2');
+    request.mockResolvedValueOnce(ok([row('user', 'q'), row('assistant', 'A')]));
+    await store().loadSession('s1');
+    await vi.waitFor(() => expect(texts()).toEqual(['q', 'A']));
+  });
+
+  it('Send again sends it', async () => {
+    await unknown();
+    fetchMock.mockResolvedValueOnce(openStream().response);
+    store().retryMessage(store().messages[0]!.id);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(store().messages).toHaveLength(1);
+    expect(store().messages[0]!.uncertain).toBeFalsy();
+  });
+});
+
+describe('New does not throw a question away', () => {
+  it.each([null, 's1'])('a question that was not sent comes back into the box (conversation: %s)', async (sessionId) => {
+    useChatStore.setState({ sessionId });
+    (sessionId ? fetchMock : request).mockRejectedValueOnce(OFFLINE);
+    await store().sendMessage('q');
+    await store().clearMessages();
+    expect(store()).toMatchObject({ messages: [], returnedText: 'q', error: null });
+    useChatStore.setState({ returnedText: null });
+    await store().clearMessages();
+    expect(store().returnedText).toBeNull();
+  });
+
+  it('one that may have been sent does not', async () => {
+    fetchMock.mockRejectedValueOnce(NO_ANSWER);
+    await store().sendMessage('q');
+    await store().clearMessages();
+    expect(store().returnedText).toBeNull();
   });
 });
 

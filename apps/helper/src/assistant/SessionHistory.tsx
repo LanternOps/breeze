@@ -78,11 +78,7 @@ export function SessionHistory({
         {sessions.map((s) => (
           <button key={s.id} className="helper-history-item" onClick={() => handleSelect(s)}>
             <span className="helper-history-item-title">{s.title || t('history.untitled')}</span>
-            <span className="helper-history-item-meta">
-              {formatRelativeTime(s.updatedAt, locale)}
-              {s.turnCount > 0 &&
-                ` · ${s.turnCount === 1 ? t('history.turnOne') : t('history.turns', { count: s.turnCount })}`}
-            </span>
+            <span className="helper-history-item-meta">{formatRelativeTime(s.updatedAt, locale)}</span>
           </button>
         ))}
       </div>

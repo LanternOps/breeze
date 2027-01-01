@@ -5,7 +5,7 @@
  * (#14420), or a sentence the server wrote.
  */
 
-export const CHAT_ERROR_KINDS = ['busy', 'network', 'secure', 'agent', 'interrupted', 'failed'] as const;
+export const CHAT_ERROR_KINDS = ['busy', 'network', 'secure', 'agent', 'interrupted', 'unfinished', 'unknown', 'failed'] as const;
 export type ChatErrorKind = (typeof CHAT_ERROR_KINDS)[number];
 
 export function isChatErrorKind(error: string): error is ChatErrorKind {
@@ -15,7 +15,7 @@ export function isChatErrorKind(error: string): error is ChatErrorKind {
 /**
  * The kind of something thrown by a request: no answer arrived. The sentences
  * are Rust's (src-tauri/src/lib.rs: the *_CONNECT_ERROR constants,
- * CLIENT_CERTIFICATE_REJECTED_ERROR, HELPER_TOKEN_UNAVAILABLE and
+ * CLIENT_CERTIFICATE_REJECTED_ERROR, NO_ANSWER_ERROR, HELPER_TOKEN_UNAVAILABLE and
  * load_agent_config_full); chatErrors.test.ts reads them from there.
  */
 export function thrownErrorKind(err: unknown): ChatErrorKind {
@@ -23,13 +23,23 @@ export function thrownErrorKind(err: unknown): ChatErrorKind {
   if (message.startsWith('Cannot connect to the Breeze server')) {
     return message.includes('certificate') ? 'secure' : 'network';
   }
-  if (message.startsWith('Failed to read response body')) return 'network';
+  if (/^(Failed to read response body|The Breeze server did not answer)/.test(message)) return 'network';
   if (/credentials from the Breeze agent|requires the Breeze agent|Agent configuration is corrupt/.test(message)) {
     return 'agent';
   }
   // fetch() in browser development.
   if (err instanceof TypeError) return 'network';
   return 'failed';
+}
+
+/**
+ * True when what was thrown says that the server never got the request: it was
+ * not reached, or nothing was sent for want of the agent's credentials. Any
+ * other failure without an answer leaves it open.
+ */
+export function neverSent(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.startsWith('Cannot connect to the Breeze server') || thrownErrorKind(err) === 'agent';
 }
 
 /** A machine code such as AI_BUDGET_LOCK_TIMEOUT, which says nothing to a person. */

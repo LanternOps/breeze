@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import rust from '../../src-tauri/src/lib.rs?raw';
 import { englishCatalog } from '../i18n';
-import { CHAT_ERROR_KINDS, thrownErrorKind } from './chatErrors';
+import { CHAT_ERROR_KINDS, neverSent, thrownErrorKind } from './chatErrors';
 
 /** A Rust string constant: a trailing backslash joins the next line without its indent. */
 function rustConst(name: string): string {
@@ -13,12 +13,14 @@ function rustConst(name: string): string {
 
 describe('the sentences Rust returns are recognised', () => {
   it.each([
-    ['GENERIC_CONNECT_ERROR', 'network'],
-    ['CERTIFICATE_CONNECT_ERROR', 'secure'],
-    ['CLIENT_CERTIFICATE_REJECTED_ERROR', 'secure'],
-    ['HELPER_TOKEN_UNAVAILABLE', 'agent'],
-  ])('%s is %s', (name, kind) => {
+    ['GENERIC_CONNECT_ERROR', 'network', true],
+    ['CERTIFICATE_CONNECT_ERROR', 'secure', true],
+    ['CLIENT_CERTIFICATE_REJECTED_ERROR', 'secure', true],
+    ['HELPER_TOKEN_UNAVAILABLE', 'agent', true],
+    ['NO_ANSWER_ERROR', 'network', false],
+  ])('%s is %s, never sent: %s', (name, kind, never) => {
     expect(thrownErrorKind(rustConst(name))).toBe(kind);
+    expect(neverSent(rustConst(name))).toBe(never);
   });
 
   it.each(['Breeze Assist requires the Breeze agent.', 'Agent configuration is corrupt.'])('%s is agent', (start) => {

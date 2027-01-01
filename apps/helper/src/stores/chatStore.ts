@@ -11,7 +11,8 @@ import {
   executeWorkspaceChatTool,
   type ClientToolDeclaration,
 } from '../lib/workspaceChatTools';
-import { refusedError, thrownErrorKind } from './chatErrors';
+import { chatBusy } from './chatBusy';
+import { neverSent, refusedError, thrownErrorKind } from './chatErrors';
 import { useWorkspaceStore } from './workspaceStore';
 import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 import {
@@ -34,6 +35,8 @@ interface ChatMessage {
   isStreaming?: boolean;
   /** A question the assistant never got: shown with "Try again". */
   unsent?: boolean;
+  /** With `unsent`: no answer came, so it is not known whether the assistant got it. */
+  uncertain?: boolean;
   createdAt: Date;
 }
 
@@ -47,6 +50,12 @@ interface Conversation {
   messages: ChatMessage[];
   /** An answer is on its way: from sending until the server's `done`, or until the connection is gone. */
   isStreaming: boolean;
+  /** The questions being answered, by message id: two when one was sent while a step waited for approval. */
+  turns: string[];
+  /** The server may hold more of this conversation than is shown: the connection was lost. */
+  unread: boolean;
+  /** It is being read from the server again. */
+  reading: boolean;
   /** A `ChatErrorKind`, `ai_unavailable`, or a sentence the server wrote. */
   error: string | null;
   /** A step in this turn waits for approval from the IT team (the
@@ -116,6 +125,8 @@ export interface ChatState extends Conversation {
   sendMessage: (content: string) => Promise<void>;
   /** Send a question marked `unsent` again. */
   retryMessage: (messageId: string) => void;
+  /** Read the conversation on screen from the server again, after a lost connection. */
+  readAgain: () => Promise<void>;
   clearMessages: () => Promise<void>;
   loadSessions: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
@@ -464,6 +475,13 @@ export function withProposalCard(
   return { messages: [...s.messages, marker], proposals: { ...s.proposals, [id]: card } };
 }
 
+/** Where one answer's stream is: the message being written, the steps waiting for approval, and the end. */
+interface StreamCursor {
+  value: string | null;
+  done?: boolean;
+  waiting?: Set<string>;
+}
+
 type SetConversation = (fn: (s: Conversation) => Partial<Conversation>) => void;
 
 /**
@@ -473,7 +491,7 @@ type SetConversation = (fn: (s: Conversation) => Partial<Conversation>) => void;
  */
 export async function processSSELines(
   lines: string[],
-  currentAssistantId: { value: string | null; done?: boolean },
+  currentAssistantId: StreamCursor,
   set: SetConversation,
   setDirect: (partial: Partial<Conversation>) => void,
   streamSessionId: string | null = null,
@@ -557,7 +575,15 @@ export async function processSSELines(
         }
 
         case 'approval_required': {
+          (currentAssistantId.waiting ??= new Set()).add(String(event.executionId));
           setDirect({ approvalNeeded: true });
+          break;
+        }
+
+        // However the wait ended: approved (also by itself), refused, expired or given up.
+        case 'approval_resolved': {
+          currentAssistantId.waiting?.delete(String(event.executionId));
+          if (!currentAssistantId.waiting?.size) setDirect({ approvalNeeded: false });
           break;
         }
 
@@ -732,6 +758,9 @@ const emptyConversation = (): Conversation => ({
   sessionId: null,
   messages: [],
   isStreaming: false,
+  turns: [],
+  unread: false,
+  reading: false,
   error: null,
   approvalNeeded: false,
   isFlagged: false,
@@ -743,6 +772,9 @@ const conversationOf = (s: ChatState): Conversation => ({
   sessionId: s.sessionId,
   messages: s.messages,
   isStreaming: s.isStreaming,
+  turns: s.turns,
+  unread: s.unread,
+  reading: s.reading,
   error: s.error,
   approvalNeeded: s.approvalNeeded,
   isFlagged: s.isFlagged,
@@ -756,7 +788,9 @@ const worthKeeping = (c: Conversation): boolean =>
 
 const joinTexts = (...texts: (string | null)[]): string | null => texts.filter(Boolean).join('\n\n') || null;
 
-const unsentTexts = (c: Conversation): string[] => c.messages.filter((m) => m.unsent).map((m) => m.content);
+/** Questions that were certainly not sent. */
+const unsentTexts = (c: Conversation): string[] =>
+  c.messages.filter((m) => m.unsent && !m.uncertain).map((m) => m.content);
 
 /** The conversation with this key, on screen or parked; undefined once New closed it. */
 function conversation(key: string): Conversation | undefined {
@@ -843,12 +877,30 @@ let sessionsLoad = 0;
 export const STREAM_SILENCE_MS = 11 * 60 * 1000;
 export const APPROVAL_SILENCE_MS = 65 * 60 * 1000;
 
-/** How long opening a conversation may take before the question counts as not sent. */
+/** How long opening or reading a conversation may take before it counts as failed. */
 export const CREATE_TIMEOUT_MS = 60 * 1000;
+
+class TimedOut extends Error {}
+
+/** `request`, given up after `CREATE_TIMEOUT_MS`. */
+async function inTime<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new TimedOut()), CREATE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const failureKind = (err: unknown) => (err instanceof TimedOut ? 'network' : thrownErrorKind(err));
 
 /** Open a conversation. One that opens after the wait was given up is closed again. */
 async function createSession(config: AgentConfig, body: string): Promise<Awaited<ReturnType<typeof helperRequest>>> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let givenUp = false;
   const created = helperRequest(config, `${config.api_url}/api/v1/helper/chat/sessions`, {
     method: 'POST',
@@ -862,21 +914,12 @@ async function createSession(config: AgentConfig, body: string): Promise<Awaited
     })
     .catch(() => {});
   try {
-    return await Promise.race([
-      created,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          givenUp = true;
-          reject(new CreateTimeout());
-        }, CREATE_TIMEOUT_MS);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
+    return await inTime(created);
+  } catch (err) {
+    givenUp = true;
+    throw err;
   }
 }
-
-class CreateTimeout extends Error {}
 
 const parseJson = (body: string): unknown => {
   try {
@@ -895,7 +938,7 @@ const parseJson = (body: string): unknown => {
 async function runTurn(key: string, text: string, replaces?: string): Promise<void> {
   const { agentConfig, connectionState, username } = useChatStore.getState();
   const current = conversation(key);
-  if (!current || current.isStreaming) return;
+  if (!current || chatBusy(current)) return;
   if (!agentConfig || connectionState !== 'connected') {
     if (!replaces) patchConversation(key, (c) => ({ returnedText: joinTexts(c.returnedText, text) }));
     return;
@@ -905,11 +948,15 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
   patchConversation(key, (c) => ({
     messages: [...c.messages.filter((m) => m.id !== replaces), userMsg],
     isStreaming: true,
+    turns: [...c.turns, userMsg.id],
+    unread: false,
     error: null,
-    approvalNeeded: false,
   }));
   reportChatActive();
 
+  const cursor: StreamCursor = { value: null };
+  /** The question is on its way to the server, so from here on it may arrive. */
+  let asked = false;
   let finished = false;
   let silence: ReturnType<typeof setTimeout> | undefined;
   const finish = (change: (c: Conversation) => Partial<Conversation> = () => ({})) => {
@@ -917,8 +964,16 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
     finished = true;
     clearTimeout(silence);
     patchConversation(key, (c) => {
-      const settled = { ...c, isStreaming: false, messages: c.messages.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m)) };
-      return { isStreaming: false, messages: settled.messages, ...change(settled) };
+      const turns = c.turns.filter((id) => id !== userMsg.id);
+      const ended = {
+        turns,
+        isStreaming: turns.length > 0,
+        approvalNeeded: turns.length > 0 && c.approvalNeeded && !cursor.waiting?.size,
+        messages: c.messages.map((m) =>
+          m.isStreaming && (turns.length === 0 || m.id === cursor.value) ? { ...m, isStreaming: false } : m,
+        ),
+      };
+      return { ...ended, ...change({ ...c, ...ended }) };
     });
     reportChatActive();
   };
@@ -942,6 +997,13 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
         : { messages: c.messages.map((m) => (m.id === userMsg.id ? { ...m, unsent: true } : m)), error },
     );
   };
+  /** No answer came, and the server may have the question: reading the conversation again tells. */
+  const unknown = () =>
+    finish((c) => ({
+      messages: c.messages.map((m) => (m.id === userMsg.id ? { ...m, unsent: true, uncertain: true } : m)),
+      unread: true,
+      error: 'unknown',
+    }));
   /** The server answered with a refusal: the text goes back to the box. */
   const refused = (status: number, body: string) => {
     if (needsPrincipal(status, body, useChatStore.getState().principalStatus)) throw new PrincipalNeeded();
@@ -993,21 +1055,36 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
     }
 
     const streamSessionId = sessionId;
-    const cursor: { value: string | null; done?: boolean } = { value: null };
-    const set: SetConversation = (fn) => patchConversation(key, fn);
+    // What this answer still says after the next question was asked belongs above that question.
+    const set: SetConversation = (fn) =>
+      patchConversation(key, (c) => {
+        const change = fn(c);
+        const next = c.turns[c.turns.indexOf(userMsg.id) + 1];
+        const at = c.messages.findIndex((m) => m.id === next);
+        if (!change.messages || at < 0) return change;
+        const added = change.messages.slice(c.messages.length);
+        const before = change.messages.slice(0, c.messages.length);
+        return { ...change, messages: [...before.slice(0, at), ...added, ...before.slice(at)] };
+      });
     let buffer = '';
     let taken = false;
     let closed = false;
     let cancel = () => {};
     const apply = (lines: string[]) => {
       if (finished) return;
-      void processSSELines(lines, cursor, set, (partial) => set(() => partial), streamSessionId);
+      // Whether the conversation is still busy is `finish`'s to say: another question may be open.
+      void processSSELines(lines, cursor, set, ({ isStreaming: _, ...partial }) => set(() => partial), streamSessionId);
       if (cursor.done) finish();
     };
     const connectionGone = () => {
       if (buffer.trim()) apply(buffer.split('\n'));
       if (finished) return;
-      finish((c) => ({ error: c.error ?? 'interrupted' }));
+      if (!taken) {
+        unknown();
+        return;
+      }
+      // With a newer question open, the server has ended this answer: nothing is lost.
+      finish((c) => (c.turns.length > 0 ? {} : { error: c.error ?? 'interrupted', unread: true }));
       // The server may have gone on answering: a conversation that is not on
       // screen is read from there when the person goes back to it.
       useChatStore.setState((s) => {
@@ -1028,6 +1105,7 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
     };
 
     heard();
+    asked = true;
     const stream = await helperStreamRequest(
       agentConfig,
       `${agentConfig.api_url}/api/v1/helper/chat/sessions/${sessionId}/messages`,
@@ -1049,6 +1127,11 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
         if (taken) connectionGone();
       },
     );
+    if (finished) {
+      // Given up as unknown in the meantime.
+      stream.cancel();
+      return;
+    }
     if (!stream.ok) {
       refused(stream.status, buffer.trim());
       return;
@@ -1059,7 +1142,8 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
   } catch (err) {
     if (!isPrincipalUnavailable(err)) {
       console.error('[Helper] Failed to send message:', err);
-      notTaken(err instanceof CreateTimeout ? 'network' : thrownErrorKind(err), false);
+      if (asked && !neverSent(err)) unknown();
+      else notTaken(failureKind(err), false);
       return;
     }
     // Nothing reached the assistant. Keep the question and send it once the
@@ -1077,6 +1161,91 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
 async function resend(key: string, messageId: string): Promise<void> {
   const message = conversation(key)?.messages.find((m) => m.id === messageId);
   if (message?.unsent) await runTurn(key, message.content, messageId);
+}
+
+/** The server's copy of a conversation, as messages. */
+function serverMessages(body: string): ChatMessage[] {
+  const rows = JSON.parse(body) as Array<{
+    id: string;
+    role: 'user' | 'assistant' | 'tool_use' | 'tool_result';
+    content: string | null;
+    toolName: string | null;
+    toolOutput?: unknown;
+    createdAt: string;
+  }>;
+  // Persisted tool_result rows carry toolOutput (the executed tool's return),
+  // so ChatView's citation-resolution map and result cards work on reload —
+  // otherwise citations render as raw [file:<id>|<path>] tokens and cards vanish.
+  return rows.map((m) => ({
+    id: m.id,
+    role: m.role,
+    content: m.content ?? '',
+    toolName: m.toolName ?? undefined,
+    ...(m.role === 'tool_result' ? { toolOutput: m.toolOutput } : {}),
+    createdAt: new Date(m.createdAt),
+  }));
+}
+
+/**
+ * The conversation with the server's copy in place of what was shown. Request
+ * cards and questions the server does not have stay, at the end. An uncertain
+ * question is settled by this: it is in the copy, or it was not sent. Only a
+ * question there that matches none of ours leaves it open.
+ */
+function withServerCopy(c: Conversation, copy: ChatMessage[]): Partial<Conversation> {
+  const asked = copy.filter((m) => m.role === 'user').map((m) => m.content.trim());
+  const take = (m: ChatMessage): boolean => {
+    const at = asked.indexOf(m.content.trim());
+    if (at >= 0) asked.splice(at, 1);
+    return at >= 0;
+  };
+  c.messages.filter((m) => m.role === 'user' && !m.unsent).forEach(take);
+  const open = c.messages.filter((m) => m.unsent && !(m.uncertain && take(m)));
+  const last = copy[copy.length - 1];
+  const finished = !last || last.role === 'assistant';
+  // Nothing of the answer is there yet: what is shown is as new, or newer.
+  if (last?.role === 'user' && !c.messages.some((m) => m.uncertain)) return { unread: true, error: 'unfinished' };
+  return {
+    messages: [
+      ...copy,
+      ...c.messages.filter((m) => m.role === 'request_proposal'),
+      ...open.map((m) => (m.uncertain && asked.length === 0 ? { ...m, uncertain: false } : m)),
+    ],
+    unread: !finished,
+    error: finished ? null : 'unfinished',
+  };
+}
+
+/** Read a conversation from the server again. What changed in it meanwhile is newer and stays. */
+async function readAgain(key: string): Promise<void> {
+  const { agentConfig } = useChatStore.getState();
+  const before = conversation(key);
+  if (!agentConfig || !before?.sessionId || before.reading || before.isStreaming) return;
+  const settle = (fn: (c: Conversation) => Partial<Conversation>) =>
+    patchConversation(key, (c) => ({ reading: false, ...(c.messages === before.messages ? fn(c) : {}) }));
+  patchConversation(key, () => ({ reading: true }));
+  try {
+    const res = await inTime(
+      helperRequest(agentConfig, `${agentConfig.api_url}/api/v1/helper/chat/sessions/${before.sessionId}/messages`, {
+        method: 'GET',
+      }),
+    );
+    if (!res.ok) {
+      if (needsPrincipal(res.status, res.body, useChatStore.getState().principalStatus)) throw new PrincipalNeeded();
+      settle(() => ({ error: refusedError(parseJson(res.body)) }));
+      return;
+    }
+    const copy = serverMessages(res.body);
+    settle((c) => withServerCopy(c, copy));
+  } catch (err) {
+    if (isPrincipalUnavailable(err)) {
+      settle(() => ({}));
+      useChatStore.setState({ principalBlocked: true, pendingRetry: () => readAgain(key) });
+      return;
+    }
+    console.error('[Helper] Failed to read the conversation again:', err);
+    settle(() => ({ error: failureKind(err) }));
+  }
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -1259,6 +1428,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const held = Object.entries(shown.parked).find(([, c]) => c.sessionId === id);
     if (held) {
       set((s) => switchTo(s, held[0], held[1]));
+      if (held[1].unread) await readAgain(held[0]);
       return;
     }
 
@@ -1277,27 +1447,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return;
       }
 
-      const rawMessages = JSON.parse(res.body) as Array<{
-        id: string;
-        role: 'user' | 'assistant' | 'tool_use' | 'tool_result';
-        content: string | null;
-        toolName: string | null;
-        toolOutput?: unknown;
-        createdAt: string;
-      }>;
-
-      // Persisted tool_result rows carry toolOutput (the executed tool's return),
-      // so ChatView's citation-resolution map and result cards work on reload —
-      // otherwise citations render as raw [file:<id>|<path>] tokens and cards vanish.
-      const messages: ChatMessage[] = rawMessages.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content ?? '',
-        toolName: m.toolName ?? undefined,
-        ...(m.role === 'tool_result' ? { toolOutput: m.toolOutput } : {}),
-        createdAt: new Date(m.createdAt),
-      }));
-
+      const messages = serverMessages(res.body);
       set((s) => switchTo(s, crypto.randomUUID(), { ...emptyConversation(), sessionId: id, messages }));
     } catch (err) {
       if (mine !== choice) return;
@@ -1322,12 +1472,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
     void resend(get().chatKey, messageId);
   },
 
+  readAgain: () => readAgain(get().chatKey),
+
   clearMessages: async () => {
     const { agentConfig, sessionId } = get();
     choice++;
     // The new conversation is there at once; closing the old one, which also
     // ends its answer, may take as long as the connection does.
-    set({ ...emptyConversation(), chatKey: crypto.randomUUID() });
+    // A question that was not sent comes along into the box.
+    set((s) => ({
+      ...emptyConversation(),
+      returnedText: joinTexts(s.returnedText, ...unsentTexts(s)),
+      chatKey: crypto.randomUUID(),
+    }));
     reportChatActive();
     if (agentConfig && sessionId) await closeSession(agentConfig, sessionId);
   },

@@ -111,7 +111,9 @@ function errorWords(error: string, t: TFunction): string {
 function AssistantChat() {
   const t = useT();
   const { draft, setDraft } = useChatDraft();
-  const { sessionId, error, isFlagged, clearMessages, flagSession } = useChatStore();
+  const { sessionId, error, isFlagged, clearMessages, flagSession, reading, readAgain } = useChatStore();
+  // A question that may have been sent has this button beside itself.
+  const canReadAgain = useChatStore((s) => s.unread && !s.isStreaming && !s.messages.some((m) => m.uncertain));
   const requestsOn = useCapabilities().requests === 'on';
   // With no model on the server the chat stays, because the next message may well be answered.
   const noModel = error === 'ai_unavailable';
@@ -137,11 +139,10 @@ function AssistantChat() {
 
   // Back from the past conversations, whose button had the focus: into the question box.
   const chat = useRef<HTMLDivElement>(null);
+  const focusBox = () => chat.current?.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
   const historyWasOpen = useRef(false);
   useEffect(() => {
-    if (historyWasOpen.current && !showHistory) {
-      chat.current?.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
-    }
+    if (historyWasOpen.current && !showHistory) focusBox();
     historyWasOpen.current = showHistory;
   }, [showHistory]);
 
@@ -189,13 +190,26 @@ function AssistantChat() {
         <div className="helper-error-banner" role="alert">
           {/* The banner's own rule cuts a line off at the edge; a reason is read whole. */}
           <span style={{ whiteSpace: 'normal' }}>{errorWords(error, t)}</span>
+          {canReadAgain && (
+            <button
+              type="button"
+              className="helper-btn helper-btn-sm"
+              aria-disabled={reading}
+              onClick={() => {
+                void readAgain();
+                focusBox();
+              }}
+            >
+              {t('chat.readAgain')}
+            </button>
+          )}
           {noModel && requestsOn && <SendRequestButton className="helper-btn helper-btn-sm" />}
           <button
             type="button"
             aria-label={t('message.close')}
             onClick={() => {
               // The button goes away: keep a keyboard user in the question box rather than on the page.
-              chat.current?.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
+              focusBox();
               useChatStore.setState({ error: null });
             }}
             className="helper-btn-close"

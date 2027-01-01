@@ -740,5 +740,8 @@ Work through [What requests need](#what-requests-need): the server rollout for y
 **Assist says it is reconnecting.**
 The agent could not renew the person's credential. Check that the agent service is running and connected. Home, **This computer** and the contact card keep working meanwhile.
 
+**Assist says the assistant and requests aren't available because the support program isn't answering.**
+Assist has no access from the agent yet. Check that the agent service is running and connected. Assist keeps checking and continues by itself; **Retry** checks at once. Home, **This computer** and the contact card keep working meanwhile. If it says that the settings of the support program are missing or damaged, `agent.yaml` is missing or cannot be read: repair or re-enroll the agent.
+
 **Session expired after 24 hours.**
 Assist chat sessions have a 24-hour maximum lifetime. Expired sessions cannot receive new messages. Start a new session to continue the conversation. Previous session history is preserved and can be listed via `GET /helper/chat/sessions`.

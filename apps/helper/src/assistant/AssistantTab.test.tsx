@@ -152,7 +152,6 @@ describe('past conversations', () => {
     open();
     expect(screen.getByRole('alert')).toHaveTextContent('This list may be out of date.');
     expect(screen.getByText('Printer')).toBeInTheDocument();
-    expect(screen.getByText(/3 questions/)).toBeInTheDocument();
   });
 
   it('while it tries again, a second press does nothing and the button keeps the focus; then the heading has it', () => {
@@ -174,6 +173,22 @@ describe('past conversations', () => {
     open();
     expect(screen.getByRole('heading', { name: 'History' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name }));
+    expect(screen.getByRole('textbox')).toHaveFocus();
+  });
+
+  it('past conversations show title and date, and no count', () => {
+    useChatStore.setState({ sessions: [row] });
+    open();
+    expect(screen.getByRole('button', { name: /Printer/ }).textContent).not.toMatch(/3|question|turn/);
+  });
+
+  it('a lost connection leads to the answer', () => {
+    const readAgain = vi.fn(async () => {});
+    useChatStore.setState({ error: 'interrupted', unread: true, readAgain });
+    renderTab();
+    expect(screen.getByRole('alert')).toHaveTextContent(/The connection was lost\. The answer may still be/);
+    fireEvent.click(screen.getByRole('button', { name: 'Read the conversation again' }));
+    expect(readAgain).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('textbox')).toHaveFocus();
   });
 });

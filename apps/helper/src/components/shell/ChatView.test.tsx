@@ -644,6 +644,38 @@ describe('the box and what the person typed', () => {
     expect(box()).toHaveFocus();
   });
 
+  it('an unknown outcome says so: read the conversation first, or send again', () => {
+    const retryMessage = vi.fn();
+    const readAgain = vi.fn(async () => {});
+    useChatStore.setState(baseChatState({ retryMessage, readAgain, messages: [user('u1', { unsent: true, uncertain: true })] }));
+    render(<Shell />);
+    expect(screen.getByText('It is not known whether this was sent.')).toBeInTheDocument();
+    expect(screen.queryByText('Not sent')).toBeNull();
+    const buttons = ['Read the conversation again', 'Send again'].map((name) => screen.getByRole('button', { name }));
+    expect(buttons[0]!.compareDocumentPosition(buttons[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(buttons[0]!);
+    expect(readAgain).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    fireEvent.click(buttons[1]!);
+    expect(retryMessage).toHaveBeenCalledWith('u1');
+  });
+
+  it('while a step waits for approval a question can be sent, and the line says what that does', () => {
+    const sendMessage = vi.fn(async () => {});
+    useChatStore.setState(baseChatState({ sendMessage, isStreaming: true, approvalNeeded: true, turns: ['u1'], messages: [user('u1')] }));
+    render(<Shell initial="next" />);
+    expect(screen.getByText(/the wait ends and this step is not carried out/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(sendMessage).toHaveBeenCalledWith('next');
+  });
+
+  it('with that question on its way nothing more can be sent, and the line is gone', () => {
+    useChatStore.setState(baseChatState({ isStreaming: true, approvalNeeded: true, turns: ['u1', 'u2'], messages: [user('u1'), user('u2')] }));
+    render(<Shell initial="next" />);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.queryByText(/the wait ends/)).toBeNull();
+  });
+
   it('an unsent question cannot be sent again while an answer is on its way', () => {
     useChatStore.setState(baseChatState({ isStreaming: true, messages: [user('u1', { unsent: true }), user('u2')] }));
     render(<Shell />);
