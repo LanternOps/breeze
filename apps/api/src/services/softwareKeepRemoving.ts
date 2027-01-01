@@ -25,7 +25,7 @@
  * (`restartGivenUpDevices`): the attempt counter is one per device and policy,
  * so a title that failed five times otherwise holds every other one.
  */
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import {
   ERROR_CODES,
   type KeepRemovingResult,
@@ -49,6 +49,7 @@ import {
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
 import { evaluateRuleArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { readRuleList } from './softwarePolicyRuleLists';
 import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 
@@ -219,11 +220,12 @@ const RESTART_WAIT_MS = 100;
  * decommissioned device keeps its row, and is reset but not counted.
  *
  * Lock order. The caller holds the policy row FOR UPDATE. The compliance pass
- * writes its audits (a key-share lock on the policy) before its rows, so it and
- * this function are apart from each other from the policy row on. The
- * remediation worker takes the two the other way round: the compliance row,
- * then its audit. No order suits both, so this never WAITS for a row: a held one
- * is skipped, and looked at again for a moment, since most writers (a result
+ * and "remediate now" take the policy FOR KEY SHARE before its rows
+ * (settlePolicyForce), so they and this function are apart from each other from
+ * the policy row on, and so is the remediation worker's uninstall, which holds
+ * the policy FOR SHARE. FOR NO KEY UPDATE would not wait for a pass, which then
+ * writes `gave_up` over the restart. A result holds a row first and refers to
+ * the policy later, so this never WAITS for a row: a held one is skipped, and looked at again for a moment, since most writers (a result
  * that settles) are done at once. A row still held then belongs to a worker
  * that is on an attempt, which must not be overwritten anyway.
  */
@@ -297,7 +299,9 @@ function writeAudits(
 /**
  * The organization's Default Blocklist, as the default-list writer finds it
  * (oldest first), locked FOR UPDATE until the request transaction ends: a
- * policy edit cannot change what the refusal judged before the write lands.
+ * policy edit cannot change what the refusal judged before the write lands, and
+ * a pass or "remediate now" that is running is waited for here, before the
+ * removal that may follow waits for its rows (settlePolicyForce).
  */
 async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
   const [row] = await tx
@@ -319,19 +323,21 @@ async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
   return row ?? null;
 }
 
-/** Titles of `titles` the organization's active Default Allowlist lists. */
+/** Titles of `titles` that an active default list of the organization allows: the Default Allowlist, or `approved` of the Default Blocklist. */
 async function titlesOnDefaultAllowlist(orgId: string, titles: SoftwareTitleKey[]): Promise<SoftwareTitleKey[]> {
   const rows = await db
-    .select({ rules: softwarePolicies.rules })
+    .select({ mode: softwarePolicies.mode, rules: softwarePolicies.rules })
     .from(softwarePolicies)
     .where(and(
       eq(softwarePolicies.orgId, orgId),
-      eq(softwarePolicies.name, DEFAULT_ALLOWLIST_NAME),
-      eq(softwarePolicies.mode, 'allowlist'),
+      or(
+        and(eq(softwarePolicies.name, DEFAULT_ALLOWLIST_NAME), eq(softwarePolicies.mode, 'allowlist')),
+        and(eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME), eq(softwarePolicies.mode, 'blocklist')),
+      ),
       eq(softwarePolicies.isActive, true),
       isNull(softwarePolicies.managedByLinkId),
     ));
-  const rules = rows.flatMap((row) => readRules(row.rules).software);
+  const rules = rows.flatMap((row) => readRuleList(row.rules, row.mode === 'blocklist' ? 'approved' : 'software'));
   return titles.filter((title) => rules.some((rule) => ruleMatchesTitle(rule, title)));
 }
 
@@ -387,6 +393,7 @@ async function denyAndArm(
       })
       .from(softwarePolicies)
       .where(eq(softwarePolicies.id, target.id))
+      // As lockDefaultBlocklist, for a list that the Deny has just created too.
       .for('update');
     if (!row) throw new Error('The Default Blocklist disappeared during the write');
     const plan = planRuleFlags(row.rules, titles, true);
@@ -478,7 +485,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
       ok: false,
       status: 409,
       body: {
-        error: 'This application is approved on the Default Allowlist. Clear it first, then turn on keep removing.',
+        error: 'This application is approved on a default software list of the organization. Clear it first, then turn on keep removing.',
         code: ERROR_CODES.KEEP_REMOVING_APPROVED,
         titles: approved,
       },
@@ -560,7 +567,8 @@ export async function stopRemovingTitles(params: KeepRemovingParams): Promise<Ke
       ))
       .orderBy(asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
       .limit(1)
-      .for('update');
+      // Not FOR UPDATE: the cancel below waits for status rows (settlePolicyForce).
+      .for('no key update');
     if (!row) return null;
     const plan = planRuleFlags(row.rules, titles, false);
     let generation = row.approvalGeneration;

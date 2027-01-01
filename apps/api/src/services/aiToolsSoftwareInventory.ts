@@ -33,10 +33,11 @@
  *    list's queued automatic uninstalls of it; the title stays blocked. Also
  *    AGENT_HUMAN_ONLY_ACTIONS.
  *
- * Approve permits a title (an allowlist rule marked permitted, not required)
- * and takes it off the default blocklist; deny takes it off the default
- * allowlist; clear removes it from both (#7947). The two default lists stay
- * exclusive. No partner-wide row is ever written
+ * Approve records that a title may stay: permitted on the active default
+ * allowlist, and off its own denials on the active default lists. It creates no
+ * list, link or assignment, and refuses an answer that no active list can hold
+ * (#15430). Deny puts it on the default blocklist and takes it off the default
+ * allowlist; clear removes it from both (#7947). No partner-wide row is ever written
  * (W12-D9): partner-wide allowlists stay with `manage_software_policy`.
  */
 import { withDbTransactionIfHeld } from '../db';
@@ -56,6 +57,7 @@ import { createRemovalRuns, type KeepRemovingStep, type QueueFn } from './softwa
 import { resolveRemovalScope } from './softwareRemoval/scope';
 import { listRemovalRuns, stopRemovalRuns } from './softwareRemoval/stop';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
+import { SOFTWARE_DEFAULT_LIST_OFF } from './softwareInventoryDefaultLists';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY } from './softwarePolicyCoverage';
 import {
   approveInventorySoftware, clearInventorySoftware, denyInventorySoftware, listInventory, listInventoryDevices,
@@ -67,6 +69,11 @@ import {
   auditToolWrite, bounded, clampLimit, clampOffset, deviceBoundDenied, httpResult, jsonError, notFound, orgWideWriteDenied, requireFields, str,
   thrown, verifiedUserIdOrNull,
 } from './aiToolsSoftwareShared';
+
+/** The refusals of approve and deny that go to the model with their code and details. */
+const EXPLAINED_REFUSALS: ReadonlySet<string> = new Set([
+  SOFTWARE_POLICY_WOULD_NOT_APPLY, SOFTWARE_DEFAULT_LIST_OFF, ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE,
+]);
 
 type Action = (typeof SOFTWARE_INVENTORY_ACTIONS)[number];
 const TOOL = 'manage_software_inventory';
@@ -384,9 +391,10 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
             ? denyInventorySoftware(params)
             : clearInventorySoftware(params)));
         // #9635: keep the refusal's structure (which policy wins, same mode or
-        // not) so the model can explain it instead of a bare CONFLICT.
+        // not; which list is switched off) so the model can explain it instead
+        // of a bare CONFLICT.
         const body = result.body as { code?: unknown } | null;
-        if (result.status === 409 && body?.code === SOFTWARE_POLICY_WOULD_NOT_APPLY) {
+        if (result.status === 409 && typeof body?.code === 'string' && EXPLAINED_REFUSALS.has(body.code)) {
           return bounded(result.body);
         }
         return httpResult(result);

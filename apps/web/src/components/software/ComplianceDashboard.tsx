@@ -79,6 +79,22 @@ const namesTitle = (rule: SoftwareRule, title: SoftwareTitleKey) =>
   rule.name.toLowerCase() === title.name.toLowerCase() &&
   (rule.vendor ?? "").toLowerCase() === (title.vendor ?? "").toLowerCase() &&
   (!rule.name.includes("*") || rule.literalName === true);
+/** The software rules of the form as a request holds them under a mode. */
+function softwareRulesToSend(software: PolicyFormValues["software"], mode: Policy["mode"]) {
+  return software.map((s) => ({
+    name: s.name,
+    vendor: s.vendor || undefined,
+    minVersion: s.minVersion || undefined,
+    maxVersion: s.maxVersion || undefined,
+    reason: s.reason || undefined,
+    catalogId: s.catalogId || undefined,
+    // Only meaningful (and only accepted) on an allowlist policy.
+    permittedOnly: mode === "allowlist" && s.permittedOnly ? true : undefined,
+    literalName: s.literalName ? true : undefined,
+    // Blocklist only; the server refuses it on allowlist and audit.
+    autoRemove: mode === "blocklist" && s.autoRemove ? true : undefined,
+  }));
+}
 function parsePolicyMode(
   value: string | null | undefined,
 ): Policy["mode"] | null {
@@ -566,32 +582,34 @@ export default function ComplianceDashboard({
       selectedPolicy.enforceMode &&
       selectedPolicy.remediationOptions?.gracePeriod == null &&
       values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
+    // An edit sends only what the person changed: the server keeps a list that
+    // the request leaves out, as it is stored (#15440). The software rules and
+    // the mode go together, because the mode says what the rules mean, and
+    // `allowUnknown` goes with them, because the server reads it as off when it
+    // is missing beside new rules.
+    const before = isEdit ? policyToFormDefaults(selectedPolicy) : null;
+    const modeChanged = before?.mode !== values.mode;
+    const software = softwareRulesToSend(values.software, values.mode);
+    const softwareEdited =
+      modeChanged ||
+      JSON.stringify(software) !== JSON.stringify(softwareRulesToSend(before?.software ?? [], values.mode));
+    const allowUnknownEdited =
+      values.mode === "allowlist" && (softwareEdited || values.allowUnknown !== before?.allowUnknown);
     const body = {
       name: values.name,
-      description: values.description || undefined,
-      mode: values.mode,
+      // The server keeps the stored text when this is left out, so an edit
+      // sends an emptied field too.
+      description: isEdit ? values.description : values.description || undefined,
+      mode: softwareEdited ? values.mode : undefined,
       // Ownership is immutable after create — only send the intent on create.
       // The server derives the partner from the caller's own token (#2126).
       ownerScope: modalMode === "create" ? values.ownerScope : undefined,
-      rules: {
-        software: values.software.map((s) => ({
-          name: s.name,
-          vendor: s.vendor || undefined,
-          minVersion: s.minVersion || undefined,
-          maxVersion: s.maxVersion || undefined,
-          reason: s.reason || undefined,
-          catalogId: s.catalogId || undefined,
-          // Only meaningful (and only accepted) on an allowlist policy.
-          permittedOnly:
-            values.mode === "allowlist" && s.permittedOnly ? true : undefined,
-          literalName: s.literalName ? true : undefined,
-          // Blocklist only; the server refuses it on allowlist and audit.
-          autoRemove:
-            values.mode === "blocklist" && s.autoRemove ? true : undefined,
-        })),
-        allowUnknown:
-          values.mode === "allowlist" ? values.allowUnknown : undefined,
-      },
+      rules: softwareEdited || allowUnknownEdited
+        ? {
+            software: softwareEdited ? software : undefined,
+            allowUnknown: allowUnknownEdited ? values.allowUnknown : undefined,
+          }
+        : undefined,
       enforceMode: values.enforceMode,
       // The API replaces the stored object with this one, so the options the
       // editor does not show (cooldownMinutes) go back as they were (#14840).
@@ -852,11 +870,12 @@ export default function ComplianceDashboard({
       : formReadOnly
         ? i18n.t("policies:software.complianceDashboard.viewSoftwarePolicy")
         : i18n.t("policies:software.complianceDashboard.editSoftwarePolicy");
-  const policyToFormDefaults = (policy: Policy): Partial<PolicyFormValues> => ({
+  /** `added`: the rules put into the open form (#15264). Without them it is what is stored, which a save compares with. */
+  const policyToFormDefaults = (policy: Policy, added: SoftwareRule[] = []): Partial<PolicyFormValues> => ({
     name: policy.name,
     description: policy.description ?? "",
     mode: policy.mode,
-    software: (titlesAdded ? [...(policy.rules?.software ?? []), ...titlesAdded.added] : policy.rules?.software)?.map((s) => ({
+    software: (added.length > 0 ? [...(policy.rules?.software ?? []), ...added] : policy.rules?.software)?.map((s) => ({
       name: s.name,
       vendor: s.vendor ?? "",
       minVersion: s.minVersion ?? "",
@@ -867,16 +886,20 @@ export default function ComplianceDashboard({
       ...(s.literalName ? { literalName: true } : {}),
       ...("addedTitle" in s ? { addedTitle: true } : {}),
       ...(s.autoRemove ? { autoRemove: true } : {}),
-    })) ?? [
-      {
-        name: "",
-        vendor: "",
-        minVersion: "",
-        maxVersion: "",
-        reason: "",
-        catalogId: "",
-      },
-    ],
+    })) ??
+      // One blank row to fill in, unless approved or denied titles stand alone.
+      (policy.rules?.approved?.length || policy.rules?.denied?.length
+        ? []
+        : [
+            {
+              name: "",
+              vendor: "",
+              minVersion: "",
+              maxVersion: "",
+              reason: "",
+              catalogId: "",
+            },
+          ]),
     allowUnknown: policy.rules?.allowUnknown ?? false,
     enforceMode: policy.enforceMode,
     autoUninstall: policy.remediationOptions?.autoUninstall ?? false,
@@ -1230,7 +1253,7 @@ export default function ComplianceDashboard({
                 defaultValues={
                   modalMode === "edit" && selectedPolicy
                     ? {
-                        ...policyToFormDefaults(selectedPolicy),
+                        ...policyToFormDefaults(selectedPolicy, titlesAdded?.added),
                         // What the compliance worker applies, unset included;
                         // before enforcement, a new policy's default (#14840).
                         gracePeriod:
@@ -1241,7 +1264,7 @@ export default function ComplianceDashboard({
                       }
                     : modalMode === "create" && selectedPolicy
                       ? {
-                          ...policyToFormDefaults(selectedPolicy),
+                          ...policyToFormDefaults(selectedPolicy, titlesAdded?.added),
                           ownerScope: defaultOwnerScope,
                         }
                       : { ownerScope: defaultOwnerScope }
@@ -1269,6 +1292,9 @@ export default function ComplianceDashboard({
                   modalMode === "edit"
                     ? selectedPolicy?.rules?.executable?.length
                     : undefined
+                }
+                keptRules={
+                  modalMode === "edit" ? selectedPolicy?.rules : undefined
                 }
                 autoUninstallError={autoUninstallError}
                 catalogItems={catalog.items}
