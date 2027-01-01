@@ -2503,10 +2503,9 @@
     "draftTitle": "Fattura in bozza",
     "errors": {
       "loadFailed": "Impossibile caricare la fattura",
-      "missingId": "ID fattura mancante",
-      "notFound": "Fattura non trovata.",
-      "unavailable": "Fattura non disponibile."
+      "missingId": "ID fattura mancante"
     },
+    "object": "fattura",
     "tabs": {
       "editor": "Editor",
       "preview": "Anteprima",

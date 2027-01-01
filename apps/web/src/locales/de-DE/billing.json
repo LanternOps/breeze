@@ -2503,10 +2503,9 @@
     "draftTitle": "Rechnungsentwurf",
     "errors": {
       "loadFailed": "Rechnung konnte nicht geladen werden",
-      "missingId": "Fehlende Rechnungs-ID",
-      "notFound": "Rechnung nicht gefunden.",
-      "unavailable": "Rechnung nicht verfügbar."
+      "missingId": "Fehlende Rechnungs-ID"
     },
+    "object": "Rechnung",
     "tabs": {
       "editor": "Herausgeber",
       "preview": "Vorschau",

@@ -2503,10 +2503,9 @@
     "draftTitle": "Taslak fatura",
     "errors": {
       "loadFailed": "Fatura yüklenemedi",
-      "missingId": "Eksik fatura kimliği",
-      "notFound": "Fatura bulunamadı.",
-      "unavailable": "Fatura mevcut değil."
+      "missingId": "Eksik fatura kimliği"
     },
+    "object": "fatura",
     "tabs": {
       "editor": "Editör",
       "preview": "Önizleme",

@@ -2,7 +2,7 @@
  * What the invoice's page promises whatever draws its frame: what it reads, which
  * actions it offers to whom, what each asks first, and its addresses.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (original) => ({ ...(await original<object>()), fetchWithAuth: vi.fn() }));
@@ -143,5 +143,80 @@ describe('what an invoice reads', () => {
     await screen.findByTestId('invoice-workspace-status');
     expect(fetchMock.mock.calls.filter(([url]) => url === '/invoices/inv-1')).toHaveLength(1);
     expect(changes()).toEqual([]);
+  });
+});
+
+describe('an invoice that cannot be shown', () => {
+  const answer = (status: number, body: unknown = {}) => {
+    window.history.replaceState(null, '', '/billing/invoices/inv-1');
+    fetchMock.mockImplementation(async (url: string) => (url === '/invoices/inv-1' ? json(body, status) : json({ data: [] })));
+  };
+  const toList = () => screen.getByRole('link', { name: 'Back to invoices' });
+
+  it('gone: says so, with the way to the list and no Retry', async () => {
+    answer(404);
+    render(<InvoiceWorkspace id="inv-1" />);
+    expect(await screen.findByText('This invoice was not found')).toBeInTheDocument();
+    expect(toList()).toHaveAttribute('href', '/billing/invoices');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('no access: says so, and not that it failed or is gone', async () => {
+    answer(403);
+    render(<InvoiceWorkspace id="inv-1" />);
+    expect(await screen.findByTestId('invoice-workspace-forbidden')).toBeInTheDocument();
+    expect(toList()).toHaveAttribute('href', '/billing/invoices');
+    expect(screen.queryByText('Failed to load invoice')).toBeNull();
+    expect(screen.queryByText('This invoice was not found')).toBeNull();
+  });
+
+  it.each([
+    ['the server fails', 500, {}],
+    ['the answer holds no invoice', 200, { data: {} }],
+  ])('not read, because %s: Retry reads it again and shows it', async (_why, status, body) => {
+    answer(status, body);
+    render(<InvoiceWorkspace id="inv-1" />);
+    expect(await screen.findByText('Failed to load invoice')).toBeInTheDocument();
+    answer(200, { data: invoice('sent') });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('invoice-workspace-title')).toHaveTextContent('INV-0001');
+  });
+});
+
+it('a late answer for the invoice before it never shows under the next one', async () => {
+  let late!: (r: Response) => void;
+  const second = invoice('sent', { id: 'inv-2', invoiceNumber: 'INV-0002' });
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/invoices/inv-1') return new Promise<Response>((resolve) => { late = resolve; });
+    return Promise.resolve(json(url === '/invoices/inv-2' ? { data: second } : { data: [] }));
+  });
+  const view = render(<InvoiceWorkspace id="inv-1" />);
+  await waitFor(() => expect(late).toBeDefined());
+  view.rerender(<InvoiceWorkspace id="inv-2" />);
+  expect(await screen.findByTestId('invoice-workspace-title')).toHaveTextContent('INV-0002');
+  await act(async () => { late(json({ data: invoice('sent') })); });
+  expect(screen.getByTestId('invoice-workspace-title')).toHaveTextContent('INV-0002');
+});
+
+describe('the frame of an invoice', () => {
+  it('leads back to the list, and keeps title, actions and tabs in view', async () => {
+    open(invoice('draft'));
+    const block = await screen.findByTestId('invoice-workspace-pinned');
+    expect(within(block).getByRole('link', { name: 'Invoices' })).toHaveAttribute('href', '/billing/invoices');
+    expect(within(block).getByRole('heading', { level: 1, name: 'Draft invoice' })).toBeInTheDocument();
+    expect(block).toContainElement(screen.getByTestId('invoice-issue-send'));
+    expect(block).toContainElement(screen.getByTestId('invoice-tab-preview'));
+  });
+
+  it('strikes a void one through', async () => {
+    open(invoice('void'));
+    expect(await screen.findByTestId('invoice-workspace-status')).toHaveClass('line-through');
+  });
+
+  it('shows money that is not applied on every tab, once', async () => {
+    open({ ...invoice('draft'), unappliedCount: 2 } as never);
+    expect(await screen.findAllByTestId('autopay-unapplied-banner')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('invoice-tab-preview'));
+    expect(screen.getAllByTestId('autopay-unapplied-banner')).toHaveLength(1);
   });
 });

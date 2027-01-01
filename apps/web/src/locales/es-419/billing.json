@@ -2503,10 +2503,9 @@
     "draftTitle": "Borrador de factura",
     "errors": {
       "loadFailed": "No se pudo cargar la factura",
-      "missingId": "Falta el ID de la factura",
-      "notFound": "Factura no encontrada.",
-      "unavailable": "Factura no disponible."
+      "missingId": "Falta el ID de la factura"
     },
+    "object": "factura",
     "tabs": {
       "editor": "Editor",
       "preview": "Vista previa",

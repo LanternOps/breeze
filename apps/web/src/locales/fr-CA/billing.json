@@ -2503,10 +2503,9 @@
     "draftTitle": "Facture brouillon",
     "errors": {
       "loadFailed": "Impossible de charger la facture",
-      "missingId": "ID de facture manquant",
-      "notFound": "Facture introuvable.",
-      "unavailable": "Facture indisponible."
+      "missingId": "ID de facture manquant"
     },
+    "object": "facture",
     "tabs": {
       "editor": "Éditeur",
       "preview": "Aperçu",

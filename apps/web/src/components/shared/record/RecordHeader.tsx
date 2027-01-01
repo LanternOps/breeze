@@ -182,7 +182,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1${spec.heading?.clamp ? ' flex-col max-md:items-start md:flex-row' : ''}`}>
             <Heading title={spec.title} heading={spec.heading} testId={slot('title', 'title')} />
             {spec.status && (
-              <StatusPill role={spec.status.role} label={spec.status.label} testId={spec.status.testId ?? `${testId}-status`} />
+              <StatusPill role={spec.status.role} label={spec.status.label} className={spec.status.className} testId={spec.status.testId ?? `${testId}-status`} />
             )}
             <ScopeOf kind={kind} id={id} scope={spec.scope} slot={slot} />
           </div>

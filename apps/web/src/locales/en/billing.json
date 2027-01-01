@@ -2503,10 +2503,9 @@
     "draftTitle": "Draft invoice",
     "errors": {
       "loadFailed": "Failed to load invoice",
-      "missingId": "Missing invoice id",
-      "notFound": "Invoice not found.",
-      "unavailable": "Invoice unavailable."
+      "missingId": "Missing invoice id"
     },
+    "object": "invoice",
     "tabs": {
       "editor": "Editor",
       "preview": "Preview",

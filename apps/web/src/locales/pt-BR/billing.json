@@ -2503,10 +2503,9 @@
     "draftTitle": "Fatura em rascunho",
     "errors": {
       "loadFailed": "Falha ao carregar fatura",
-      "missingId": "ID da fatura ausente",
-      "notFound": "Fatura não encontrada.",
-      "unavailable": "Fatura indisponível."
+      "missingId": "ID da fatura ausente"
     },
+    "object": "fatura",
     "tabs": {
       "editor": "Editor",
       "preview": "Visualização",
