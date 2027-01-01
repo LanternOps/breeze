@@ -426,6 +426,7 @@ const TARGET_GLOBS = [
   'src/components/admin/LlmProviderCatalog.tsx',
   'src/components/admin/OrgConnectedAppsPage.tsx',
   'src/components/admin/ThirdPartyCatalogEditor.tsx',
+  'src/components/admin/ThirdPartyCatalogTestDialog.tsx',
   'src/components/admin/UserDevicesPage.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.

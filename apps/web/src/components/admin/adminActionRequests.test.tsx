@@ -232,9 +232,11 @@ describe('third-party catalog', () => {
   });
 
   it('a test of the version that was typed', async () => {
-    vi.spyOn(window, 'prompt').mockReturnValue(' 2.0 ');
     await open();
     clickId('catalog-row-app-1-retest');
+    type(screen.getByTestId('catalog-test-version'), ' 2.0 ');
+    expect(writes()).toEqual([]);
+    clickId('catalog-test-submit');
     await sent('/third-party-catalog/app-1/test', { method: 'POST', headers: JSON_HEADERS, body: { version: '2.0' } });
   });
 

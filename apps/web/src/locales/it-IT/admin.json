@@ -227,7 +227,6 @@
       },
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "queueTestStatus": "Impossibile accodare il test ({{status}})",
         "queueTest": "Impossibile accodare il test",
         "deleteEntry": "Impossibile eliminare la voce"
       },
@@ -236,8 +235,10 @@
         "testQueued": "Test accodato per {{name}}. Polling del risultato…",
         "deleted": "{{name}} eliminato dal catalogo."
       },
-      "prompt": {
-        "runSmokeTest": "Per quale versione vuoi eseguire lo smoke test di {{name}}?"
+      "testDialog": {
+        "title": "Eseguire lo smoke test di {{name}}?",
+        "message": "Breeze installa questa versione di {{packageId}} sul computer di test e mostra il risultato nella colonna dell’ultimo test.",
+        "version": "Versione da testare"
       },
       "platformAdmin": {
         "title": "Accesso amministratore piattaforma richiesto",

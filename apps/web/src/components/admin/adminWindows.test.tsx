@@ -133,6 +133,10 @@ const WINDOWS: AdminWindow[] = [
     name: 'Delete Example App from the catalog?', says: [/Example\.App/, /every customer/], confirm: 'Delete',
   },
   {
+    title: 'test a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => screen.findByTestId('catalog-row-app-1-retest'),
+    name: 'Run smoke test for Example App?', says: [/Example\.App/, /test machine/], fill: () => type(screen.getByTestId('catalog-test-version'), '2.0'), confirm: 'Run smoke test',
+  },
+  {
     title: 'change a catalog entry', page: () => <ThirdPartyCatalog />, opener: () => screen.findByTestId('catalog-row-app-1-edit'),
     name: 'Edit catalog entry', says: [/Package ID cannot be changed/], fill: () => type(screen.getByTestId('catalog-editor-vendor'), 'Changed'), confirm: 'Save changes',
   },

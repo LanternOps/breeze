@@ -227,7 +227,6 @@
       },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "queueTestStatus": "Test konnte nicht eingereiht werden ({{status}})",
         "queueTest": "Test konnte nicht eingereiht werden",
         "deleteEntry": "Eintrag konnte nicht gelöscht werden"
       },
@@ -236,8 +235,10 @@
         "testQueued": "Test für {{name}} eingereiht. Ergebnis wird abgefragt…",
         "deleted": "{{name}} wurde aus dem Katalog gelöscht."
       },
-      "prompt": {
-        "runSmokeTest": "Für welche Version soll der Smoke-Test für {{name}} ausgeführt werden?"
+      "testDialog": {
+        "title": "Smoke-Test für {{name}} ausführen?",
+        "message": "Breeze installiert {{packageId}} in dieser Version auf dem Testrechner und zeigt das Ergebnis unter „Letzter Test“.",
+        "version": "Zu testende Version"
       },
       "platformAdmin": {
         "title": "Zugriff als Plattformadministrator erforderlich",

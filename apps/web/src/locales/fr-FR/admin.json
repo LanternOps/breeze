@@ -227,7 +227,6 @@
       },
       "errors": {
         "load": "Impossible de charger le catalogue",
-        "queueTestStatus": "Impossible de tester la file d’attente ({{status}})",
         "queueTest": "Impossible de faire le test en file d’attente",
         "deleteEntry": "Impossible de supprimer l’entrée"
       },
@@ -236,8 +235,10 @@
         "testQueued": "Test en file d’attente pour {{name}}. Sondage pour le résultat...",
         "deleted": "{{name}} a été supprimé du catalogue."
       },
-      "prompt": {
-        "runSmokeTest": "Sur quelle version souhaitez-vous exécuter le test de vérification de {{name}} ?"
+      "testDialog": {
+        "title": "Exécuter le test de vérification de {{name}} ?",
+        "message": "Breeze installe cette version de {{packageId}} sur la machine de test et affiche le résultat dans la colonne « Dernier test ».",
+        "version": "Version à tester"
       },
       "platformAdmin": {
         "title": "Accès administrateur de plateforme requis",

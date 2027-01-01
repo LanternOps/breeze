@@ -227,7 +227,6 @@
       },
       "errors": {
         "load": "Katalog yüklenemedi",
-        "queueTestStatus": "Test sıraya alınamadı ({{status}})",
         "queueTest": "Test sıraya alınamadı",
         "deleteEntry": "Giriş silinemedi"
       },
@@ -236,8 +235,10 @@
         "testQueued": "Test {{name}} için sıraya alındı. Sonuç için oylama…",
         "deleted": "{{name}} katalogdan silindi."
       },
-      "prompt": {
-        "runSmokeTest": "{{name}} için duman testini hangi sürümde çalıştırın?"
+      "testDialog": {
+        "title": "{{name}} için duman testi çalıştırılsın mı?",
+        "message": "Breeze, {{packageId}} paketinin bu sürümünü test makinesine kurar ve sonucu son test sütununda gösterir.",
+        "version": "Test edilecek sürüm"
       },
       "platformAdmin": {
         "title": "Platform yöneticisi erişimi gerekli",
