@@ -232,7 +232,7 @@ export async function decideApprovalRequest(db: Tx, args: {
 
   const who = actor.kind === 'customer' ? `${actor.signerName.trim()} (customer)` : `${actor.signerName.trim()} (recorded on the customer's behalf)`;
   await insertApprovalComment(db, req.ticketId, commentAuthorOf(actor),
-    approved ? `Customer approval granted by ${who}.` : `Customer approval denied by ${who}.`);
+    approved ? `Customer approval granted by ${who}.` : `Customer approval declined by ${who}.`);
   const decided = approvalDecidedEvent(req, args.decision, actor.kind === 'on_behalf' ? actor.userId : null, scope.partnerId);
 
   if (!approved) {

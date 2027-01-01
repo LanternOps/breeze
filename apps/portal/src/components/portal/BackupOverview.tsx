@@ -158,7 +158,7 @@ export function BackupOverview({
     <section data-testid="portal-backup-overview">
       <PageHeader
         title="Backups"
-        lede="Restore readiness and recovery coverage for your devices."
+        lede="Whether your devices are backed up, and how well they could be restored."
       />
 
       {status && (
@@ -215,8 +215,10 @@ export function BackupOverview({
           )}
         </LedgerRow>
 
-        <LedgerRow testId="portal-backup-overview-readiness" label="Recovery readiness">
-          <Figure value={overview.meanReadinessScore} />
+        <LedgerRow testId="portal-backup-overview-readiness" label="Recovery score">
+          <Figure
+            value={overview.meanReadinessScore === null ? null : `${Math.round(overview.meanReadinessScore)} of 100`}
+          />
           {overview.readinessScoredDevices !== null &&
             overview.readinessTotalDevices !== null && (
               <span className="text-xs text-muted-foreground">

@@ -133,14 +133,14 @@ describe('BackupOverview', () => {
       'Aug 30, 2026'
     );
     expect(screen.getByTestId('portal-backup-overview-as-of').textContent).toContain('Sep 2, 2026');
-    expect(screen.getByTestId('portal-backup-overview-readiness').textContent).toContain('76');
+    expect(screen.getByTestId('portal-backup-overview-readiness').textContent).toContain('76 of 100');
     expect(screen.getByTestId('portal-backup-overview-rpo-breaches').textContent).toContain('2');
     expect(screen.getByTestId('portal-backup-overview-rto-breaches').textContent).toContain('1');
 
     // Nothing on this page explains itself with an acronym.
     expect(overview.textContent).toContain('Backups behind schedule');
     expect(overview.textContent).toContain('Restores slower than promised');
-    expect(overview.textContent).toContain('Recovery readiness');
+    expect(overview.textContent).toContain('Recovery score');
     expect(overview.textContent).toContain('Last restore test');
     expect(overview.textContent).not.toContain('RPO');
     expect(overview.textContent).not.toContain('RTO');
@@ -265,7 +265,7 @@ describe('BackupOverview', () => {
       'Backup health',
       'Last verification',
       'Last restore test',
-      'Recovery readiness',
+      'Recovery score',
       'Backups behind schedule',
       'Restores slower than promised',
       'Third-party backup',

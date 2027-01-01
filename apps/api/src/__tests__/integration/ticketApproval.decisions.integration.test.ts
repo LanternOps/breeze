@@ -12,9 +12,9 @@ vi.mock('../../services/ticketEvents', async (orig) => ({
   emitTicketEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { portalUsers } from '../../db/schema';
+import { portalUsers, ticketComments } from '../../db/schema';
 import * as timeSvc from '../../services/timeEntryService';
 import {
   cancelApprovalRequest, createStaffApprovalRequest, decideApprovalRequest, expireDueApprovalRequests,
@@ -71,6 +71,19 @@ describe.runIf(RUN)('decideApprovalRequest — approve', () => {
     const e = await readEntry(held.id);
     expect(e.billingStatus).toBe('not_billed');
     expect(e.approvalRequestId).toBe(requestId); // provenance kept
+  });
+
+  it.each([
+    ['approved', "Customer approval granted by Pat Customer (recorded on the customer's behalf)."],
+    ['denied', "Customer approval declined by Pat Customer (recorded on the customer's behalf)."],
+  ] as const)('%s: the line the customer reads in the request is in the portal\'s words', async (decision, line) => {
+    const f = await seedApprovalFixture({ budgetMinutes: 60 });
+    await insertSettledEntry(f, 60);
+    const held = await logHeld(f, 30);
+    await asTech(f, () => decideApprovalRequest(db, { requestId: held.approvalHold!.requestId, decision, revision: 1, actor: onBehalf(f) }));
+    const comments = await withSystemDbAccessContext(() => db.select({ content: ticketComments.content, isPublic: ticketComments.isPublic })
+      .from(ticketComments).where(eq(ticketComments.ticketId, f.ticketId)));
+    expect(comments).toContainEqual({ content: line, isPublic: true });
   });
 
   it('a stale revision is 409 REQUEST_CHANGED and releases nothing', async () => {
