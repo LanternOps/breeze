@@ -65,7 +65,7 @@ export function sentLine(
     case 'empty':
       return `Sent with: ${placeOf(sent, labels)} (nothing in it)`;
     case 'nothing':
-      return `Sent without the ${noun}`;
+      return `Sent with: ${labels.find((l) => l.value === 'none')?.label ?? '(none)'}`;
     case 'unreadable':
       return `The ${noun} could not be read, only your question was sent`;
   }

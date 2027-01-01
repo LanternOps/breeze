@@ -23,7 +23,7 @@ export type ResultSenderHooks = {
   /** The message failed. `willRetry`: it goes again by itself. Called for the first failure and the last. */
   onFailed: (result: ToolResultBody, willRetry: boolean) => void;
   /** A message that had failed has arrived. */
-  onArrived: () => void;
+  onArrived: (result: ToolResultBody) => void;
   onNoLongerWanted: (result: ToolResultBody) => void;
 };
 
@@ -72,7 +72,7 @@ export class ResultSender {
       this.timers.delete(timer);
       this.hooks.post(sessionId, result).then(
         () => {
-          if (run === this.run) this.hooks.onArrived();
+          if (run === this.run) this.hooks.onArrived(result);
         },
         (next: unknown) => {
           if (run === this.run) this.handle(next, sessionId, result, attempt + 1, since);

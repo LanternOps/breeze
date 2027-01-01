@@ -177,7 +177,10 @@ export function ChatPane({
           <>
             <QuickActions
               capture={host.captureContext.bind(null, 'selection')}
-              onSelect={(prompt) => void controller.send(prompt)}
+              onSelect={(prompt) => {
+                threadArea.current?.focus({ preventScroll: true });
+                void controller.send(prompt);
+              }}
               {...(host.quickActions ? { compute: host.quickActions } : {})}
             />
             <TemplatePicker host={clientHost} onPick={(body) => controller.insertTemplate(body)} />

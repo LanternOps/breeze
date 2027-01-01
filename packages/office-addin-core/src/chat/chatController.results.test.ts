@@ -125,6 +125,20 @@ describe('a change that was made, but Breeze was not told', () => {
     expect(controller.getState().banner).toBeNull();
   });
 
+  it('one result that arrives does not take the message away for another one', async () => {
+    const postToolResult = vi.fn(async (_s: string, r: { toolUseId: string }) => {
+      if (r.toolUseId === 'tu-1' || postToolResult.mock.calls.length < 3) throw new TypeError('Failed to fetch');
+    });
+    const { controller } = await withCard({ api: { postToolResult } });
+    controller.handleEvent(write('tu-2'));
+    await vi.advanceTimersByTimeAsync(0);
+    await controller.approvals.apply('tu-1');
+    await controller.approvals.apply('tu-2');
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(postToolResult.mock.calls.filter(([, r]) => r.toolUseId === 'tu-2')).toHaveLength(2);
+    expect(controller.getState().banner?.text).toContain('Breeze was not told');
+  });
+
   it('a dismissed message stays away while the sending goes on, and the sending ends', async () => {
     const postToolResult = vi.fn(async () => {
       throw new ApiError(503, 'http_503');

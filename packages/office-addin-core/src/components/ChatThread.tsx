@@ -121,13 +121,17 @@ export function ChatThread({
   const contentRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const following = useRef(true);
+  const lastTop = useRef(0);
   const [atEnd, setAtEnd] = useState(true);
   const seen = useRef({ questionId: -1, cards: new Set<string>() });
 
   const measure = useCallback(() => {
     const area = areaRef.current;
     if (!area) return;
-    following.current = area.scrollHeight - area.scrollTop - area.clientHeight <= AT_END_PX;
+    const left = area.scrollHeight - area.scrollTop - area.clientHeight;
+    // One small step up is enough to get away from the words that come.
+    following.current = left <= (area.scrollTop < lastTop.current ? 1 : AT_END_PX);
+    lastTop.current = area.scrollTop;
     setAtEnd(following.current);
   }, [areaRef]);
 
@@ -135,6 +139,7 @@ export function ChatThread({
     const area = areaRef.current;
     if (!area) return;
     area.scrollTop = area.scrollHeight;
+    lastTop.current = area.scrollTop;
     following.current = true;
     setAtEnd(true);
   }, [areaRef]);
@@ -142,7 +147,9 @@ export function ChatThread({
   // Before paint, so that the page does not jump. A new card and the person's
   // own new question count more than where the person had scrolled to.
   useLayoutEffect(() => {
-    const questionId = state.thread.filter((m) => m.kind === 'user').at(-1)?.id ?? -1;
+    // By its state too: a history that is read again can give an old question a new number.
+    const last = state.thread.filter((m) => m.kind === 'user').at(-1);
+    const questionId = last?.delivery === 'sending' || last?.delivery === 'failed' ? last.id : seen.current.questionId;
     const newCard = approvals.find((a) => !seen.current.cards.has(a.toolUseId));
     const asked = questionId > seen.current.questionId;
     seen.current = { questionId, cards: new Set(approvals.map((a) => a.toolUseId)) };

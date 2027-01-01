@@ -108,6 +108,18 @@ describe('ChatPane — messages stand above the text field', () => {
   });
 });
 
+describe('ChatPane — suggestions', () => {
+  it('keeps the focus in the chat when a pressed suggestion goes away', async () => {
+    const send = vi.spyOn(ChatController.prototype, 'send').mockResolvedValue();
+    const quickActions = () => [{ id: 'a', label: 'Summarize', prompt: 'Summarize this' }];
+    render(<ChatPane session={SESSION} host={fakeHost({ quickActions })} clientHost="outlook" />);
+    fireEvent.click(await screen.findByText('Summarize'));
+    expect(send).toHaveBeenCalledWith('Summarize this');
+    expect(document.activeElement).toBe(screen.getByTestId('chat-scroll'));
+    send.mockRestore();
+  });
+});
+
 describe('ChatPane — History and Changes are windows', () => {
   it.each([
     ['changes-button', 'changes-panel', 'changes-close'],

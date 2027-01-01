@@ -142,8 +142,26 @@ describe('ChatThread follows the answer', () => {
     const { rerender, area } = start();
     area.scrollTop = 100;
     fireEvent.scroll(area);
-    rerender(thread(baseState({ thread: [asked(1), said(2), asked(3)], busy: true })));
+    rerender(thread(baseState({ thread: [asked(1), said(2), { ...asked(3), delivery: 'sending' } as ThreadMessage], busy: true })));
     expect(area.scrollTop).toBe(3000);
+  });
+
+  it('stays where the person reads when the history only gives a question a new number', () => {
+    const { rerender, area } = start();
+    area.scrollTop = 100;
+    fireEvent.scroll(area);
+    rerender(thread(baseState({ thread: [asked(7), said(8)], busy: true })));
+    expect(area.scrollTop).toBe(100);
+  });
+
+  it('a small step up is enough to stop following', () => {
+    const { rerender, area } = start();
+    area.scrollTop = 2600;
+    fireEvent.scroll(area);
+    area.scrollTop = 2590;
+    fireEvent.scroll(area);
+    rerender(thread(baseState({ thread: [asked(1)], busy: true, streamingText: 'more' })));
+    expect(area.scrollTop).toBe(2590);
   });
 
   it('goes to a card that appears, also when the person scrolled up; a tall one shows its start', () => {
@@ -192,7 +210,7 @@ describe('ChatThread shows what happens', () => {
     [{ what: 'address_only', kind: 'selection', address: "'My!Sheet'!A1:Z900", sheetName: 'My!Sheet' }, 'My!Sheet A1:Z900 is too large, only the address was sent'],
     [{ what: 'content', kind: 'selection' }, 'Sent with: This email'],
     [{ what: 'empty', kind: 'selection' }, 'Sent with: This email (nothing in it)'],
-    [{ what: 'nothing', kind: 'none' }, 'Sent without the email'],
+    [{ what: 'nothing', kind: 'none' }, 'Sent with: (none)'],
     [{ what: 'unreadable', kind: 'selection' }, 'The email could not be read, only your question was sent'],
   ] as const)('the line under a question: %j', (sent, line) => {
     renderThread(baseState({ thread: [asked(1, { sent })] }));

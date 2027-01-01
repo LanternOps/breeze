@@ -95,18 +95,44 @@ function isSame(known: ThreadMessage, item: ThreadMessage): boolean {
 
 /**
  * Questions marked "Not sent" that the history does not have. One that the
- * history does have arrived after all: only its confirmation was lost.
+ * history does have arrived after all: only its confirmation was lost. It is
+ * found by its words, or, when a data rule changed the stored words, by the
+ * number of questions; `mayHaveArrived` says for which ones that is possible.
  */
-export function stillUnsent(known: readonly ThreadMessage[], thread: readonly ThreadMessage[]): ThreadMessage[] {
-  const count = (items: readonly ThreadMessage[], text: string) =>
-    items.filter((m) => m.kind === 'user' && m.delivery !== 'failed' && m.text === text).length;
-  const arrived = new Map<string, number>();
-  return known.filter((item) => {
+export function stillUnsent(
+  known: readonly ThreadMessage[],
+  thread: readonly ThreadMessage[],
+  mayHaveArrived: (id: number) => boolean,
+): ThreadMessage[] {
+  const sent = (items: readonly ThreadMessage[]) =>
+    items.flatMap((m) => (m.kind === 'user' && m.delivery !== 'failed' ? [m.text] : []));
+  const surplus = sent(thread);
+  let extra = surplus.length;
+  for (const text of sent(known)) {
+    extra -= 1;
+    const at = surplus.indexOf(text);
+    if (at !== -1) surplus.splice(at, 1);
+  }
+  const left = known.filter((item) => {
     if (item.kind !== 'user' || item.delivery !== 'failed') return false;
-    const left = arrived.get(item.text) ?? count(thread, item.text) - count(known, item.text);
-    arrived.set(item.text, left - 1);
-    return left <= 0;
+    const at = surplus.indexOf(item.text);
+    if (at === -1) return true;
+    surplus.splice(at, 1);
+    extra -= 1;
+    return false;
   });
+  return left.filter((item) => {
+    if (extra <= 0 || !mayHaveArrived(item.id)) return true;
+    extra -= 1;
+    return false;
+  });
+}
+
+/** For a turn that is over: marks the last question when no answer follows it. */
+export function markUnanswered(thread: ThreadMessage[]): ThreadMessage[] {
+  const last = thread.filter((m) => m.kind !== 'tool').at(-1);
+  if (last?.kind !== 'user' || last.delivery) return thread;
+  return thread.map((m) => (m === last ? { ...last, delivery: 'unanswered' as const } : m));
 }
 
 /**
