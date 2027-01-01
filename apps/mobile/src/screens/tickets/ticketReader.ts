@@ -69,6 +69,8 @@ export interface ReplyReadGate {
   /** The ticket came in front of the person. Returns false when it needs a new read first. */
   show(begun: number): boolean;
   hide(): void;
+  /** The person asked for a refresh: report again, in case the last report failed. */
+  again(): void;
   /** In view, but what is on the screen was read before the person came back. */
   owesRead(shownRead: number): boolean;
   /** Call after the commit that drew `shownRead`. True at most once per newest reply. */
@@ -97,6 +99,9 @@ export function createReplyReadGate(): ReplyReadGate {
     hide() {
       visible = false;
       first = false;
+    },
+    again() {
+      marked = null;
     },
     owesRead: (shownRead) => visible && shownRead <= needed,
     shouldMark(shownRead, lastCommentId) {

@@ -45,6 +45,8 @@ let state: DraftState | null = null;
 let chain: Promise<void> = Promise.resolve();
 /** Bumped by a clear, so a save that was asked for before it cannot land after it. */
 let epoch = 0;
+/** From a sign-out until drafts are read again: a form that is still open must not write its text back. */
+let closed = false;
 let dirty = false;
 let persistQueued = false;
 let failureReported = false;
@@ -154,6 +156,7 @@ function persist(): Promise<void> {
 }
 
 async function change(owner: string, apply: (drafts: DraftState) => void): Promise<void> {
+  if (closed) return;
   const at = epoch;
   try {
     await locked(async () => {
@@ -169,6 +172,7 @@ async function change(owner: string, apply: (drafts: DraftState) => void): Promi
 }
 
 function read<T>(owner: string, pick: (drafts: DraftState) => T): Promise<T | null> {
+  closed = false;
   const at = epoch;
   return locked(async () => (at === epoch ? pick(await open(owner, at)) : null)).catch(
     (error: unknown) => {
@@ -260,6 +264,7 @@ export function markTicketDraftMaybeSaved(owner: string): Promise<void> {
 /** For a deliberate sign-out. Rejects when the text is still on the phone. */
 export function clearTicketDrafts(): Promise<void> {
   epoch += 1;
+  closed = true;
   state = null;
   dirty = false;
   return locked(() => AsyncStorage.removeItem(TICKET_DRAFTS_KEY));

@@ -33,7 +33,8 @@ export function useTicketRecord(ticketId: string, connected: boolean) {
   const [gate] = useState(createReplyReadGate);
 
   /**
-   * Returns true when the screen shows a read that began after the call.
+   * Returns false when the screen was left with data from before the call. A
+   * newer load that took over reports its own result.
    * Callers that just wrote something use it to decide whether they can
    * honestly report success: a POST that succeeded followed by a GET that
    * failed leaves old data on the screen, and saying "done" hides that.
@@ -43,7 +44,7 @@ export function useTicketRecord(ticketId: string, connected: boolean) {
     setLoading(true);
     setLoadError(null);
     const outcome = await reader.current.load();
-    if (outcome.kind === 'superseded' && !outcome.shown) return false; // A newer load took over.
+    if (outcome.kind === 'superseded' && !outcome.shown) return true;
     setLoading(false);
     if (outcome.kind !== 'failed') return true;
     const { message } = (outcome.error ?? {}) as { message?: string };
@@ -61,9 +62,10 @@ export function useTicketRecord(ticketId: string, connected: boolean) {
 
   const pull = useCallback(async () => {
     setRefreshing(true);
+    gate.again();
     await reread();
     setRefreshing(false);
-  }, [reread]);
+  }, [gate, reread]);
 
   useEffect(() => {
     const current = createTicketReader<TicketDetail>({

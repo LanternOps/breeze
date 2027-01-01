@@ -243,6 +243,15 @@ describe('switchOutcomeEffects', () => {
     expect(fx).toMatchObject({ clearRunning: false, refreshQueueDepth: false, toast: { kind: 'success' } });
   });
 
+  it('keeps the server entry that was found when the new start is refused', () => {
+    const fx = switchOutcomeEffects({
+      stop: null,
+      start: { ok: false, reason: 'approval-required', message: 'x' },
+      matched: { id: 'B', localId: null, ticketId: 'k2', startedAt: 's', description: null },
+    });
+    expect(fx).toMatchObject({ startRunning: { id: 'B' }, offerNonBillable: true });
+  });
+
   it('counts the stored stop and still adopts the new timer', () => {
     const fx = switchOutcomeEffects({ stop: { ok: 'queued' }, start: started });
     expect(fx).toMatchObject({ clearRunning: true, refreshQueueDepth: true, notice: null, toast: { kind: 'success' } });

@@ -174,7 +174,7 @@ export function switchOutcomeEffects(outcome: SwitchOutcome): TimerEffects {
   const notices = [stop?.notice, start?.notice].filter((text): text is string => Boolean(text));
   return {
     clearRunning: stop?.clearRunning ?? false,
-    startRunning: start?.startRunning ?? null,
+    startRunning: start?.startRunning ?? outcome.matched ?? null,
     accountDenial: start?.accountDenial ?? stop?.accountDenial ?? null,
     refreshQueueDepth: Boolean(stop?.refreshQueueDepth || start?.refreshQueueDepth),
     refreshNeedsAttention: Boolean(stop?.refreshNeedsAttention || start?.refreshNeedsAttention),

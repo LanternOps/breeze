@@ -1,5 +1,6 @@
 import type { RunningTimer, TimeEntry } from '../../services/timeEntries';
 import type { LocalTimer } from '../../services/localTimer';
+import { NO_ANSWER_STATUSES } from './saveFailure';
 import { matchesServerTimer } from '../../services/timerReconcile';
 import type { NeedsAttentionRow } from '../../services/timeEntryQueue';
 import { closeLocalSpan, type SpanStop } from '../../services/timeSpan';
@@ -263,8 +264,9 @@ async function startWith(
       await deps.invalidateLocationSites?.().catch(() => undefined);
       return { ok: false, reason: 'forbidden', message: SITE_REFUSED };
     }
-    if (status === undefined) {
-      // The request may or may not have reached the server. The timer keeps
+    if (status === undefined || NO_ANSWER_STATUSES.has(status)) {
+      // The request may or may not have reached the server, and a proxy that
+      // gave up waiting does not know either. The timer keeps
       // ticking locally with `startConfirmed: false`, and the reconciler
       // (services/timerReconcile.ts) resolves the ambiguity against
       // GET /time-entries/running rather than guessing.
@@ -491,6 +493,13 @@ export interface SwitchOutcome {
   stop: StopOutcome | null;
   /** Null when nothing was started, because the other timer could not be kept. */
   start: StartOutcome | null;
+  /**
+   * The server's entry for a timer this phone had no answer about. The start
+   * below replaces the local record that could tell, so the store has to learn
+   * it here: otherwise a refused start leaves a timer whose next stop would
+   * record the same work a second time.
+   */
+  matched?: RunningTimer;
 }
 
 /**
@@ -508,6 +517,7 @@ export async function switchTimerToTicket(
   options: { workTypeId?: string | null; isBillable?: false } = {}
 ): Promise<SwitchOutcome> {
   let serverEntryId = running.id;
+  let found: { matched?: RunningTimer } = {};
 
   if (serverEntryId === null && deps.isConnected()) {
     const local = await deps.readLocalTimer().catch(() => null);
@@ -528,14 +538,17 @@ export async function switchTimerToTicket(
         };
       }
       const candidate = { ticketId: local.ticketId, startedAtMs: Date.parse(local.startedAtWall) };
-      if (server !== null && matchesServerTimer(candidate, server)) serverEntryId = server.id;
+      if (server !== null && matchesServerTimer(candidate, server)) {
+        serverEntryId = server.id;
+        found = { matched: server };
+      }
     }
   }
 
   if (serverEntryId !== null && deps.isConnected()) {
     const tapped = deps.stamp();
     const start = await startForTicket(ticketId, deps, options);
-    if (start.ok !== 'local') return { stop: null, start };
+    if (start.ok !== 'local') return { stop: null, start, ...found };
     // No answer, so nobody knows whether the old timer was stopped. Record its
     // end; the same end twice changes nothing. Not through `stopRunningTimer`:
     // that clears the local record, which is the new timer's by now.

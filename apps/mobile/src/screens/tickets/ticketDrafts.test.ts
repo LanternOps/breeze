@@ -44,6 +44,18 @@ beforeEach(() => {
   h.gate = null;
 });
 
+describe('after a sign-out', () => {
+  it('a form that is still open cannot put its text back', async () => {
+    const { clearTicketDrafts, loadTicketDraft, saveTicketDraft } = await launch();
+    await loadTicketDraft('u1', 'k1');
+    await clearTicketDrafts();
+    await saveTicketDraft('u1', 'k1', { text: 'late', mode: 'internal', resolutionNote: '' });
+    expect(await loadTicketDraft('u1', 'k1')).toBeNull();
+    await saveTicketDraft('u1', 'k1', { text: 'signed in again', mode: 'internal', resolutionNote: '' });
+    expect(await loadTicketDraft('u1', 'k1')).toMatchObject({ text: 'signed in again' });
+  });
+});
+
 describe('ticket drafts', () => {
   it('keeps one draft per ticket, with its mode, across a launch', async () => {
     const d = await launch();

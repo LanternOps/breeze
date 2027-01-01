@@ -173,6 +173,18 @@ describe('replies count as read only once they are on the screen', () => {
   });
 });
 
+describe('a failed report', () => {
+  it('is sent again with a pull to refresh', async () => {
+    h.tickets.markTicketRepliesRead.mockRejectedValueOnce({ statusCode: 503 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await open();
+    all().find((n) => n.type === 'ScrollView')!.props.refreshControl.props.onRefresh();
+    await settle();
+    expect(h.tickets.markTicketRepliesRead).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+});
+
 describe('resolving', () => {
   it('opens the box with one tap, without an error, and resolves with its own button', async () => {
     h.tickets.changeTicketStatus.mockResolvedValue({ status: 'resolved' });
@@ -191,6 +203,19 @@ describe('resolving', () => {
     expect(byLabel(NOTE)).toBeUndefined();
   });
 
+  it('says that it failed also when the person has left the page', async () => {
+    const post = later();
+    h.tickets.changeTicketStatus.mockReturnValue(post.promise);
+    await open();
+    await tap('Resolved');
+    type(NOTE, 'New toner.');
+    await tap('Resolve ticket');
+    unmount();
+    post.reject({ statusCode: 409, message: 'Checklist is not done.' });
+    await settle();
+    expect(h.toast).toHaveBeenCalledWith({ kind: 'error', text: 'Status not confirmed. Checklist is not done.' });
+  });
+
   it('keeps the note when the server refuses, and shows its sentence', async () => {
     h.tickets.changeTicketStatus.mockRejectedValue({ statusCode: 409, message: 'Checklist is not done.' });
     await open();
@@ -203,6 +228,37 @@ describe('resolving', () => {
 });
 
 describe('drafts', () => {
+  it('does not let an internal note become a reply while it is being sent', async () => {
+    const post = later();
+    h.tickets.addTicketComment.mockReturnValue(post.promise);
+    await open();
+    type(COMPOSER, 'door code');
+    await tap('Add internal note');
+    await tap('Reply');
+    post.reject(timeout());
+    await settle();
+    expect(button('Add internal note')).toBeDefined();
+    expect(button('Send reply')).toBeUndefined();
+  });
+
+  it('does not call a comment unrefreshed when a newer read took over', async () => {
+    h.tickets.addTicketComment.mockResolvedValue(reply('c9'));
+    h.tickets.changeTicketStatus.mockResolvedValue({ status: 'pending' });
+    await open();
+    type(COMPOSER, 'first');
+    const slow = later();
+    h.tickets.getTicket.mockReturnValueOnce(slow.promise);
+    await tap('Add internal note');
+    const newer = later();
+    h.tickets.getTicket.mockReturnValueOnce(newer.promise);
+    await tap('Pending');
+    slow.resolve(ticket('c1'));
+    await settle();
+    newer.resolve(ticket('c1', 'c9'));
+    await settle();
+    expect(h.toast).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'error' }));
+  });
+
   it('brings back the text, its visibility and the resolution note, without the keyboard', async () => {
     await open();
     type(COMPOSER, 'door code is wrong');

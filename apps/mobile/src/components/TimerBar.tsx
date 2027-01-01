@@ -419,24 +419,25 @@ export function TimerBar({ onOpenTimesheet }: { onOpenTimesheet?: () => void } =
       // A device-only timer survives a relaunch, and nothing on the server can
       // reveal it — without this the bar would be blank until the next tap.
       const localTimer = await readLocalTimer().catch(() => null);
+      let before = runningRef.current;
       if (localTimer !== null && localTimer.serverEntryId === null && !cancelled && mounted.current) {
         setStartUnconfirmed(!localTimer.startConfirmed);
-        dispatch(
-          runningTimerAdopted({
-            id: null,
-            localId: localTimer.localId,
-            ticketId: localTimer.ticketId,
-            startedAt: localTimer.startedAtWall,
-            description: localTimer.description,
-            ...localProvenance(localTimer),
-          })
-        );
+        before = {
+          id: null,
+          localId: localTimer.localId,
+          ticketId: localTimer.ticketId,
+          startedAt: localTimer.startedAtWall,
+          description: localTimer.description,
+          ...localProvenance(localTimer),
+        };
+        dispatch(runningTimerAdopted(before));
       }
       try {
         const timer = await getRunningTimer();
         // A null answer must not clear a device-only timer: the server is not
-        // supposed to know about one yet.
-        if (!cancelled && mounted.current) {
+        // supposed to know about one yet. And no answer may replace a timer
+        // that was started or stopped while it was on its way.
+        if (!cancelled && mounted.current && runningRef.current === before) {
           if (timer !== null) await adoptServerTimer(timer);
           else if (localTimer === null) dispatch(runningTimerAdopted(null));
         }

@@ -573,6 +573,12 @@ describe('switchTimerToTicket', () => {
     expect(d.clearLocalTimer).not.toHaveBeenCalled();
   });
 
+  it('treats a proxy that gave up waiting as no answer, not as a refusal', async () => {
+    const d = deps({ startTimer: vi.fn().mockRejectedValue(new TimeEntryError('gateway', undefined as never, 504)) });
+    const out = await switchTimerToTicket('k1', other, d);
+    expect(out).toMatchObject({ stop: { ok: 'queued' }, start: { ok: 'local' } });
+  });
+
   it('offline: stores the stop of the other timer, then starts on the phone', async () => {
     const order: string[] = [];
     const d = deps({
@@ -614,6 +620,16 @@ describe('switchTimerToTicket', () => {
       const out = await switchTimerToTicket('k1', local, d);
       expect(out).toMatchObject({ stop: null, start: { ok: true } });
       expect(d.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('hands over the server entry it found, also when the new start is refused', async () => {
+      const d = deps({
+        readLocalTimer: unconfirmed(),
+        getRunningTimer: vi.fn().mockResolvedValue(other),
+        startTimer: vi.fn().mockRejectedValue(new TimeEntryError('no', 'APPROVAL_REQUIRED', 409)),
+      });
+      const out = await switchTimerToTicket('k1', local, d);
+      expect(out).toMatchObject({ start: { ok: false }, matched: { id: 'B' } });
     });
 
     it('stores the time when the server does not have it', async () => {

@@ -36,7 +36,7 @@ vi.mock('../screens/tickets/ticketDrafts', () => ({ clearTicketDrafts: h.clearDr
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore } from '@reduxjs/toolkit';
-import timeReducer, { pendingWritesChanged } from '../store/timeSlice';
+import timeReducer, { pendingWritesChanged, runningTimerAdopted } from '../store/timeSlice';
 import ticketsReducer from '../store/ticketsSlice';
 import { enqueue, readQueue } from '../services/timeEntryQueue';
 import { button, draw, mount, settle, tap, texts, unmount } from '../screens/tickets/miniReact.testkit';
@@ -123,6 +123,18 @@ describe('TimerBar and what waits on the phone', () => {
     await later(1);
     expect(h.api.updateTimeEntry).toHaveBeenCalledTimes(1);
     expect(h.store.getState().time.running).toBeNull();
+  });
+
+  it('does not let the answer of the cold start replace a timer started since', async () => {
+    let answer: (timer: unknown) => void = () => undefined;
+    h.api.getRunningTimer.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    mount(TimerBar);
+    await later(1);
+    h.store.dispatch(runningTimerAdopted({ ...server, id: 'N' } as never));
+    draw();
+    answer(null);
+    await later(1);
+    expect(h.store.getState().time.running).toMatchObject({ id: 'N' });
   });
 
   it('shows a timer that was started somewhere else', async () => {

@@ -14,7 +14,7 @@ export interface SaveFailure {
 /** What services/api.ts says when a refusal carries no sentence of its own. */
 const NO_SENTENCE = 'An error occurred';
 /** A proxy gave up waiting; what it was waiting for may still have happened. */
-const NO_ANSWER_STATUSES = new Set([408, 502, 504, 520, 522, 523, 524]);
+export const NO_ANSWER_STATUSES: ReadonlySet<number> = new Set([408, 502, 504, 520, 522, 523, 524]);
 
 export function saveFailure(
   error: unknown,

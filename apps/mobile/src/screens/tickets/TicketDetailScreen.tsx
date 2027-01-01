@@ -682,6 +682,7 @@ function TicketDetail({
         reportInternalError(err, 'ticket-status');
         const failure = saveFailure(err, statusFailureCopy, connectedWhenSent);
         setStatusNotice(failure.text);
+        if (!mounted.current) showToast({ kind: 'error', text: `Status not confirmed. ${failure.text}` });
         if (failure.maybeSaved) void reread();
       } finally {
         inFlight.current = false;
@@ -1164,9 +1165,12 @@ function TicketDetail({
                 <Pressable
                   key={mode}
                   onPress={() => setCommentMode(mode)}
+                  // The text may come back when the send fails. It must not
+                  // find itself under the other visibility then.
+                  disabled={sending}
                   accessibilityRole="tab"
                   accessibilityLabel={modeTabLabel(mode)}
-                  accessibilityState={{ selected: active }}
+                  accessibilityState={{ selected: active, disabled: sending }}
                   style={[
                     styles.modeTab,
                     active && (mode === 'internal' ? styles.modeTabInternal : styles.modeTabReply),
