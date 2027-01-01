@@ -275,7 +275,13 @@ describe('PatchAdvisoriesAdmin', () => {
       const activate = within(await rowOf('a1')).getByTestId('patch-advisories-inline-activate-a1');
       await waitFor(() => expect(activate.getAttribute('aria-disabled')).toBe('true'));
       expect(activate.getAttribute('title')).toBe('Wait until the running change is done.');
+      // The change went through, but the rows still show the state before it.
+      let read!: (rows: unknown) => void;
+      api.list.mockReturnValueOnce(new Promise((resolve) => { read = resolve; }));
       done(ok());
+      await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+      expect(activate.getAttribute('aria-disabled')).toBe('true');
+      read(page([adv({ id: 'p1', state: 'active' }), adv()]));
       await waitFor(() => expect(activate.getAttribute('aria-disabled')).toBeNull());
     });
   });

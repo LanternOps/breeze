@@ -207,7 +207,13 @@ describe('patchAdvisoryAdminRoutes', () => {
       expect(render((db.execute as any).mock.calls[0][0]).params).toContain('%100\\%\\_%');
     });
 
-    it.each(['package', 'version', 'severity', 'state', 'expires'])('sorts all of them by %s, with the usual order and the id after it', async (sort) => {
+    it.each([
+      ['package', /^lower\(a\.package_id\) DESC/],
+      ['version', /^string_to_array\(.*a\.version.*\)::numeric\[\] DESC/],
+      ['severity', /^CASE a\.severity WHEN 'removes_app' THEN 1 ELSE 0 END DESC/],
+      ['state', /^CASE a\.state WHEN 'candidate' THEN 0 .* END DESC/],
+      ['expires', /^a\.expires_at DESC/],
+    ])('sorts all of them by %s, with the usual order and the id after it', async (sort, by) => {
       (db.execute as any).mockResolvedValueOnce([{ total: 0 }]).mockResolvedValueOnce([]);
       const res = await mountApp().request(`/admin/patch-advisories?limit=50&sort=${sort}&order=desc`);
       expect(res.status).toBe(200);
@@ -216,6 +222,7 @@ describe('patchAdvisoryAdminRoutes', () => {
       expect(orders).toHaveLength(2);
       for (const order of orders) expect(order).toMatch(/^.+ DESC NULLS LAST, CASE a\.state .+ a\.first_flagged_at DESC, a\.id$/);
       expect(orders[1]).toBe(orders[0]);
+      expect(orders[0]).toMatch(by);
     });
 
     it.each(['sort=devices', 'order=up', 'limit=0', 'limit=501', 'offset=-1', 'search=', 'page=2'])('refuses %s with 400 and no db call', async (query) => {

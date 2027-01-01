@@ -329,6 +329,32 @@ describe('/admin/patch-advisories (#14135)', () => {
     expect((await read('?search=%25')).pagination!.total).toBe(0);
     expect((await read(`?search=${shared.packageId}&limit=1`)).pagination!.total).toBe(5);
 
+    // Each column has an order of its own here, so that one cannot stand in for another.
+    const mark = `Sorted${randomUUID().slice(0, 6)}.`;
+    const day = (n: number) => new Date(Date.now() + n * DAY);
+    await getTestDb().insert(patchAdvisories).values(([
+      ['b', '1.0', 'fails_to_install', 'active', 30],
+      ['A', '2.0', 'removes_app', 'candidate', 20],
+      ['c', '3.0', 'fails_to_install', 'expired', 10],
+    ] as const).map(([name, version, severity, state, expires], i) => ({
+      origin: 'instance' as const, source: 'winget' as const, packageId: `${mark}${name}`, version, severity, state,
+      firstFlaggedAt: day(-1 - i), expiresAt: day(expires),
+    })));
+    const sorted = async (query: string) =>
+      (await read(`?search=${mark}&${query}`)).data.map((row) => row.packageId.slice(mark.length)).join('');
+    expect({
+      package: await sorted('sort=package&order=asc'), packageDown: await sorted('sort=package&order=desc'),
+      severity: await sorted('sort=severity&order=asc'), severityDown: await sorted('sort=severity&order=desc'),
+      state: await sorted('sort=state&order=asc'), stateDown: await sorted('sort=state&order=desc'),
+      expires: await sorted('sort=expires&order=asc'), expiresDown: await sorted('sort=expires&order=desc'),
+    }).toEqual({
+      package: 'Abc', packageDown: 'cbA',
+      // Of the same severity: the usual order, active before expired.
+      severity: 'bcA', severityDown: 'Abc',
+      state: 'Abc', stateDown: 'cbA',
+      expires: 'cAb', expiresDown: 'bAc',
+    });
+
     const page = '/admin/patch-advisories?limit=3&offset=0&sort=package&search=a';
     for (const c of [
       await caller({ partnerId: partnerA.id }),

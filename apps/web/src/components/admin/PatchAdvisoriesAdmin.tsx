@@ -62,6 +62,8 @@ export default function PatchAdvisoriesAdmin() {
   // Another number reads the page on screen again, in place.
   const [refreshToken, setRefreshToken] = useState(0);
   const inFlight = useRef(false);
+  // After a change the actions wait until the rows were read again: the ones on screen show the state before it.
+  const rowsAreOld = useRef(false);
   const mounted = useRef(true);
   // The rows on screen, for an action that gets an id.
   const shown = useRef(new Map<string, AdminPatchAdvisory>());
@@ -71,6 +73,8 @@ export default function PatchAdvisoriesAdmin() {
   const [reason, setReason] = useState('');
 
   const load = useCallback(async (query: AdvisoryQuery, signal: AbortSignal) => {
+    // A read that began before the change says nothing about it.
+    const afterChange = rowsAreOld.current;
     try {
       const page = await listPatchAdvisories(query, signal);
       if (!signal.aborted) shown.current = new Map(page.rows.map((row) => [row.id, row]));
@@ -82,6 +86,11 @@ export default function PatchAdvisoriesAdmin() {
       }
       const failure = loadErrorFromThrown(err);
       throw failure && { ...failure, message: t('patchAdvisories.loadFailed') };
+    } finally {
+      if (afterChange && !signal.aborted) {
+        rowsAreOld.current = false;
+        setBusy(false);
+      }
     }
   }, [t]);
 
@@ -92,17 +101,22 @@ export default function PatchAdvisoriesAdmin() {
     };
   }, []);
 
+  const readAgain = () => {
+    rowsAreOld.current = true;
+    setRefreshToken((n) => n + 1);
+  };
+
   const friendly = (code: string): string | undefined =>
     code === 'MFA_REQUIRED' ? t('patchAdvisories.errors.mfaRequired') : undefined;
 
   // One mutation at a time. Returns true when it went through.
   const run = async (request: () => Promise<Response>, successMessage: string, errorFallback: string): Promise<boolean> => {
-    if (inFlight.current) return false;
+    if (inFlight.current || rowsAreOld.current) return false;
     inFlight.current = true;
     setBusy(true);
     try {
       await runAction({ request, errorFallback, successMessage, friendly });
-      setRefreshToken((n) => n + 1);
+      readAgain();
       return true;
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return false; // auth redirect handles it
@@ -114,12 +128,12 @@ export default function PatchAdvisoriesAdmin() {
       // 409: another admin changed the row first. Show what it is now, and drop the dialog on it.
       if (err instanceof ActionError && err.status === 409) {
         if (mounted.current) setWithdrawing(null);
-        setRefreshToken((n) => n + 1);
+        readAgain();
       }
       return false;
     } finally {
       inFlight.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current && !rowsAreOld.current) setBusy(false);
     }
   };
 
