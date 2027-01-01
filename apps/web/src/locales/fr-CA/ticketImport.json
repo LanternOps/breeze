@@ -61,7 +61,7 @@
     "connected": "{{label}} connectée.",
     "failed": "Impossible de connecter la source.",
     "reportTitle": "Le test de connexion a signalé :",
-    "reportDismiss": "Masquer"
+    "reportDismiss": "Fermer"
   },
   "source": {
     "title": "Source : {{label}}",

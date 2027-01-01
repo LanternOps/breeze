@@ -1,7 +1,7 @@
 {
   "assetDetailModal": {
     "assetInfoTitle": "Informations sur les actifs",
-    "confirmUnlink": "Déconnecter cet appareil ?",
+    "confirmUnlink": "Dissocier cet appareil ?",
     "detailsUnavailableDescription": "Nous n’avons pas pu charger cet actif réseau. Il a peut-être été supprimé ou vous n’y avez pas accès.",
     "detailsUnavailableTitle": "Détails indisponibles",
     "deviceDetailsTitle": "Détails de l’actif réseau",
@@ -247,7 +247,7 @@
       "scheduleCadence": "Fréquence de planification",
       "snmpVersion": "Version SNMP",
       "subnets": "Sous-réseaux à scanner",
-      "time": "Temps",
+      "time": "Heure",
       "timeout": "Temps mort (ms)",
       "timezone": "Fuseau horaire",
       "username": "Nom d’utilisateur",
@@ -270,7 +270,7 @@
     },
     "schedule": {
       "description": "Définissez quand les travaux de découverte doivent s’exécuter.",
-      "title": "Calendrier",
+      "title": "Planification",
       "manualHelp": "Ce profil n'a pas de planification. Il n'analyse que lorsque quelqu'un le lance.",
       "storedHelp": "La planification enregistrée est {{schedule}}. Ce formulaire n'a pas de champs pour elle. Elle reste telle quelle tant que vous ne choisissez pas une autre fréquence."
     },
@@ -357,7 +357,7 @@
     "columns": {
       "methods": "Méthodes",
       "profile": "Profil",
-      "schedule": "Calendrier",
+      "schedule": "Planification",
       "subnets": "Sous-réseaux"
     },
     "configuredCount": "{{count}} profils configurés",
@@ -406,7 +406,7 @@
     "columns": {
       "knownDevices": "Actifs connus",
       "lastScan": "Dernière analyse",
-      "schedule": "Calendrier",
+      "schedule": "Planification",
       "subnet": "Sous-réseau"
     },
     "deleteDialog": {
@@ -421,14 +421,14 @@
       "load": "Impossible de charger les lignes de base réseau",
       "loadMore": "Les bases suivantes n’ont pas pu être chargées",
       "run": "Impossible de déclencher le scan de base",
-      "save": "Impossible d’enregistrer la ligne de base",
+      "save": "Impossible d’enregistrer la référence",
       "update": "Impossible de mettre à jour la base"
     },
     "everyHoursShort": "Chaque {{count}}h",
     "filterNotHere": "Les bases réseau ne peuvent pas être filtrées par ceci",
     "fields": {
       "alertSettings": "Paramètres d’alerte",
-      "enableScheduledScans": "Activez les scans programmés",
+      "enableScheduledScans": "Activer les analyses planifiées",
       "scanInterval": "Intervalle de balayage (heures)",
       "subnetCidr": "Sous-réseau (CIDR)"
     },
@@ -436,7 +436,7 @@
       "createDescription": "Créez une base de référence du sous-réseau pour les comparaisons de découverte programmées.",
       "createTitle": "Créer une base de référence",
       "editDescription": "Mettez à jour la cadence de scan et le comportement d’alerte.",
-      "editTitle": "Modifier la base",
+      "editTitle": "Modifier la référence",
       "immutableHint": "Le site et le sous-réseau sont immuables après la création."
     },
     "messages": {

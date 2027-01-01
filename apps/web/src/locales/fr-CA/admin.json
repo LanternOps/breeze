@@ -4,7 +4,7 @@
       "back": "Retour aux demandes de suppression",
       "object": "demande de suppression de compte",
       "toast": {
-        "actionFailed": "Action échouée",
+        "actionFailed": "Échec de l’action",
         "approved": "Demande approuvée et mise en file d’attente pour traitement.",
         "rejected": "Demande rejetée. L’utilisateur a été informé.",
         "notWaiting": "Votre décision n'a pas été enregistrée : cette demande n'attend plus de décision. Statut : {{status}}.",
@@ -186,7 +186,7 @@
       },
       "table": {
         "agentId": "ID de l'agent",
-        "quarantinedAt": "Mise en quarantaine à",
+        "quarantinedAt": "Date de mise en quarantaine",
         "reason": "Raison"
       },
       "actions": {
@@ -1533,7 +1533,7 @@
         "action": "Action",
         "resource": "Ressource",
         "details": "Détails",
-        "ipAddress": "IP Adresse"
+        "ipAddress": "Adresse IP"
       },
       "errors": {
         "status": "{{status}} {{statusText}}",
@@ -1618,7 +1618,7 @@
       "loadFailed": "Impossible de charger l’autre entrée."
     },
     "auditLogViewer": {
-      "title": "Trace d’audit",
+      "title": "Piste d’audit",
       "description": "Suivez les actions des utilisateurs, les opérations sensibles et les changements de système.",
       "filters": "Filtres",
       "clear": "Effacer",

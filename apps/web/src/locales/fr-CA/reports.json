@@ -74,7 +74,7 @@
         },
         "uptime": {
           "label": "En ligne maintenant",
-          "title": "Disponibilité"
+          "title": "Temps de fonctionnement"
         }
       },
       "dateRangeSelectLabel": "Plage de dates",
@@ -103,7 +103,7 @@
       "online": "En ligne",
       "operationalHealth": "Santé opérationnelle",
       "totalDevices": "Nombre total d’appareils",
-      "uptime": "Disponibilité",
+      "uptime": "Temps de fonctionnement",
       "weeklyTrend": "Tendance hebdomadaire"
     },
     "gaugeWidget": {
@@ -246,7 +246,7 @@
       "loadError": "Impossible de charger l’autonomie de stockage."
     },
     "tableWidget": {
-      "filterPlaceholder": "Filtre",
+      "filterPlaceholder": "Filtrer",
       "noMatchingRecords": "Aucun record correspondant"
     },
     "widgetRenderer": {
@@ -642,7 +642,7 @@
         "format": "Format",
         "lastGenerated": "Dernier généré",
         "name": "Nom",
-        "schedule": "Calendrier",
+        "schedule": "Planification",
         "type": "Type",
         "covers": "Couvre"
       },
@@ -759,7 +759,7 @@
           "cpu": "CPU Utilisation",
           "disk_usage": "Utilisation du disque",
           "hostname": "Nom d’hôte",
-          "last_seen": "Dernière apparition",
+          "last_seen": "Dernière activité",
           "memory": "Utilisation de la mémoire",
           "os": "OS",
           "owner": "Propriétaire",
@@ -847,7 +847,7 @@
         "partner": "L’heure est celle du fuseau horaire de votre entreprise. Si elle n’en a pas, UTC s’applique."
       },
       "storedTime": "La valeur enregistrée est « {{value}} ». Le rapport s’exécute à 09:00 jusqu’à ce que vous définissiez une heure.",
-      "schedule": "Calendrier",
+      "schedule": "Planification",
       "scheduleDetail": {
         "day": "Jour {{date}}",
         "everyDay": "Tous les jours"

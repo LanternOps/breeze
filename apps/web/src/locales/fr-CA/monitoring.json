@@ -123,7 +123,7 @@
     "readOnlyOrg": "Vous n’avez pas l’autorisation de modifier ces valeurs par défaut."
   },
   "editor": {
-    "attachedToPolicy": "Moniteur créé et attaché à la politique",
+    "attachedToPolicy": "Moniteur créé et joint à la politique",
     "titleNew": "Nouveau moniteur",
     "titleEdit": "Modifier le moniteur",
     "breadcrumb": {
@@ -163,7 +163,7 @@
       "cooldownMinutes": "Temps de recharge (minutes)",
       "autoResolve": "Résoudre automatiquement lorsque la condition se rétablit",
       "deliveryMode": "Livraison",
-      "channels": "Chaînes",
+      "channels": "Canaux",
       "escalationPolicy": "Politique d’escalade",
       "recurrenceThreshold": "Escalader après",
       "recurrenceWindowDays": "épisodes en (jours)",
@@ -307,7 +307,7 @@
     "service": "Service arrêté",
     "process": "Processus arrêté",
     "process_resource": "Ressource du processus",
-    "cert_expiry": "Expiration du certificat",
+    "cert_expiry": "Expiration du certificat mTLS de l'agent",
     "bandwidth": "Bande passante",
     "disk_io": "E/S disque",
     "network_errors": "Erreurs réseau",
@@ -341,7 +341,7 @@
     "withinDays": "Expire dans (jours)",
     "direction": "Direction",
     "errorType": "Direction de l’erreur",
-    "interfaceName": "Interface (facultatif)",
+    "interfaceName": "Interface (facultative)",
     "check": "Vérification",
     "staleAfterDays": "Périmé après (jours)",
     "minThreatCount": "Nombre minimal de menaces",
@@ -507,7 +507,7 @@
   },
   "policyTab": {
     "title": "Moniteurs",
-    "description": "Moniteurs joints à cette politique. Les lignes désactivées désactivent un moniteur pour la portée de cette politique; les outremises en modifient les seuils.",
+    "description": "Moniteurs joints à cette politique. Les lignes désactivées désactivent un moniteur pour la portée de cette politique; les dérogations en modifient les seuils.",
     "attachExisting": "Joindre un moniteur existant",
     "createNew": "Créer un moniteur",
     "empty": "Aucun moniteur joint.",
@@ -515,13 +515,13 @@
       "monitor": "Moniteur",
       "kind": "Type",
       "enabled": "Activé",
-      "overrides": "Outremises",
+      "overrides": "Dérogations",
       "source": "Source"
     },
     "inherited": "Hérité du niveau supérieur",
     "overrideEditor": {
-      "title": "Outremise pour cette politique",
-      "clear": "Effacer les outremises"
+      "title": "Dérogation pour cette politique",
+      "clear": "Effacer les dérogations"
     },
     "save": "Enregistrer",
     "errors": {
@@ -598,7 +598,7 @@
     "orgUnknown": "organisation inconnue",
     "columns": {
       "enabled": "Activé",
-      "overrides": "Outremises",
+      "overrides": "Dérogations",
       "source": "Politique source"
     },
     "empty": "Aucun appareil n’est encore couvert par ce moniteur.",
@@ -653,7 +653,7 @@
         "monitorDetached": "Moniteur détaché"
       },
       "outcome": {
-        "queued": "En attente",
+        "queued": "En file d’attente",
         "completed": "Terminé",
         "failed": "Échoué",
         "skippedPaused": "Ignoré (réponses en pause)",
@@ -947,7 +947,7 @@
     },
     "empty": {
       "noPrinters": "Aucune imprimante trouvée pour le moment",
-      "noPrintersHint": "Lancez une détection réseau pour trouver des imprimantes",
+      "noPrintersHint": "Lancez une découverte du réseau pour trouver des imprimantes",
       "noMatch": "Aucune imprimante ne correspond à ces filtres",
       "runsOutUnknown": "On ne sait pas quelles imprimantes seront à court dans les 14 jours"
     },
@@ -958,7 +958,7 @@
     },
     "error": "Impossible de charger les imprimantes",
     "errors": {
-      "forbidden": "Vous n'avez pas accès aux imprimantes dans ce périmètre."
+      "forbidden": "Vous n'avez pas accès aux imprimantes dans cette portée."
     },
     "export": {
       "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou le site pour exporter le reste.",

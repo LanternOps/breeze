@@ -41,7 +41,7 @@
     "approvals": "Approbations d'actions",
     "auditBaselinesDetail": "Référence de conformité",
     "auditBaselines": "Références de conformité",
-    "audit": "Trace d'audit",
+    "audit": "Piste d'audit",
     "auth": "Se connecter ou créer un compte",
     "authConnectSso": "Connecter votre accès",
     "authMfaSetup": "Configurer la MFA",
@@ -71,7 +71,7 @@
     "devicesNetworkDetail": "Détails de l'actif réseau",
     "devicesPosture": "Posture du parc",
     "discovery": "Découverte du réseau",
-    "dnsSecurity": "DNS Sécurité",
+    "dnsSecurity": "Sécurité DNS",
     "dr": "Reprise après sinistre",
     "extensionsNamePath": "Extension",
     "fleet": "Constats",
@@ -174,7 +174,7 @@
     "agreementTemplateNew": "Nouveau modèle d'entente",
     "signedAgreements": "Ententes signées",
     "settingsTicketing": "Paramètres de billetterie",
-    "securityScans": "Balayages IOC",
+    "securityScans": "Analyses IOC",
     "devicesTime": "Synchronisation de l’heure",
     "adminAiModels": "Modèles d'IA",
     "adminWisp": "Wisp",
@@ -194,7 +194,7 @@
     "adminPatchAdvisories": "Avis de correctifs"
   },
   "layout": {
-    "metaDescription": "Breeze RMM - Supervision et gestion à distance",
+    "metaDescription": "Breeze RMM - Surveillance et gestion à distance",
     "metaDescriptionSetup": "Breeze RMM - Configuration initiale"
   },
   "authShell": {
@@ -248,7 +248,7 @@
       },
       "catalog": {
         "title": "Catalogue de produits",
-        "description": "Gérez le matériel, les logiciels et les articles de service, les prix et les forfaits."
+        "description": "Gérez le matériel, les logiciels et les articles de service, les prix et les lots."
       },
       "billing": {
         "title": "Facturation",
@@ -353,7 +353,7 @@
     },
     "groups": {
       "account": "Compte et accès",
-      "billing": "Facturation et service desk",
+      "billing": "Facturation et centre de services",
       "devices": "Appareils et inscription",
       "data": "Automatisation et données",
       "ai": "IA",
@@ -405,7 +405,7 @@
     "loadingDeviceName": "Chargement de l'appareil..."
   },
   "authLayout": {
-    "tagline": "Supervision et gestion à distance"
+    "tagline": "Surveillance et gestion à distance"
   },
   "authPage": {
     "description": "Breeze RMM - Connectez-vous ou créez votre compte",

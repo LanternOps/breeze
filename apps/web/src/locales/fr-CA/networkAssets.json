@@ -16,7 +16,7 @@
     "reachability": "Joignabilité",
     "snmp": "SNMP",
     "checks": "Contrôles réseau",
-    "lastSeen": "Dernière apparition",
+    "lastSeen": "Dernière activité",
     "linkedDevice": "Appareil associé",
     "profile": "Profil",
     "tags": "Étiquettes",

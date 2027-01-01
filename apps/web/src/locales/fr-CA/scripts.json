@@ -40,7 +40,7 @@
       "everyThirtyMinutes": "Toutes les 30 minutes",
       "everyDayAtMidnight": "Tous les jours à minuit",
       "everyDayAtNine": "Tous les jours à 9:00",
-      "weekdaysAtNine": "Jours ouvrés à 9:00",
+      "weekdaysAtNine": "En semaine à 9:00",
       "everySundayAtMidnight": "Tous les dimanches à minuit",
       "firstDayEveryMonth": "Le premier jour de chaque mois à minuit",
       "everyMinute": "Toutes les minutes",
@@ -58,7 +58,7 @@
         "everyFifteenMin": "Toutes les 15 min",
         "everyHour": "Toutes les heures",
         "dailyNine": "Tous les jours 9:00",
-        "weekdaysNine": "Jours ouvrés 9:00",
+        "weekdaysNine": "En semaine 9:00",
         "weeklySunday": "Chaque dimanche"
       }
     },
@@ -105,7 +105,7 @@
       "huntressAgentOffline": "Agent Huntress hors ligne",
       "sentinelOneThreatDetected": "Menace SentinelOne détectée",
       "sentinelOneDeviceIsolated": "Appareil SentinelOne isolé",
-      "sentinelOneThreatActionCompleted": "Action de menace SentinelOne terminée"
+      "sentinelOneThreatActionCompleted": "Action contre une menace SentinelOne terminée"
     },
     "conditionTypes": {
       "group": "Groupe",
@@ -340,7 +340,7 @@
       "loadMore": "Charger plus"
     },
     "timestamps": {
-      "started": "Démarré le {{date}}",
+      "started": "Démarrée le {{date}}",
       "completed": "Terminé : {{date}}"
     },
     "title": "Historique d’exécution",
@@ -382,11 +382,11 @@
     },
     "commandOutput": {
       "show_one": "Afficher la sortie de la commande",
-      "show_other": "Afficher la sortie de la commande ({{count}})",
+      "show_other": "Afficher la sortie des commandes ({{count}})",
       "hide_one": "Masquer la sortie de la commande",
-      "hide_other": "Masquer la sortie de la commande ({{count}})",
+      "hide_other": "Masquer la sortie des commandes ({{count}})",
       "label": "Commande (action {{index}})",
-      "truncated": "Sortie tronquée : le texte complet n’est pas affiché dans cette vue."
+      "truncated": "Sortie tronquée : le texte complet n’est pas conservé dans cette vue."
     },
     "errors": {
       "cancelRun": "Impossible d'annuler l'exécution.",
@@ -474,8 +474,8 @@
       "enabled": "« {{name}} » activée",
       "disabled": "« {{name}} » désactivée",
       "deleted": "« {{name}} » supprimée",
-      "deletedWithFlow_one": "« {{name}} » supprimée. Le flux d’où la tâche avait été remise est désactivé.",
-      "deletedWithFlow_other": "« {{name}} » supprimée. Les {{count}} flux d’où la tâche avait été remise sont désactivés."
+      "deletedWithFlow_one": "« {{name}} » supprimée. Le flux depuis lequel elle avait été ramenée est désactivé.",
+      "deletedWithFlow_other": "« {{name}} » supprimée. Les {{count}} flux depuis lesquels elle avait été ramenée sont désactivés."
     }
   },
   "executionDetails": {
@@ -496,8 +496,8 @@
       "rejected": "Rejetées",
       "none": "Aucune",
       "reasons": {
-        "unknown_field": "Aucune définition de champ correspondante",
-        "not_script_writable": "Le champ n'est pas modifiable par script",
+        "unknown_field": "Aucun champ personnalisé n'a cette clé — comparez l'orthographe avec la clé du champ dans Paramètres → Champs personnalisés",
+        "not_script_writable": "Le champ n'est pas modifiable par script — activez « Autoriser les scripts à écrire dans ce champ » dans Paramètres → Champs personnalisés",
         "not_applicable_to_device": "Le champ ne s'applique pas à ce type d'appareil",
         "device_not_found": "Appareil introuvable",
         "invalid_type": "La valeur est du mauvais type",
@@ -529,7 +529,7 @@
       "failed": "Échec de l’exécution du script",
       "timeout": "Délai d’exécution du script dépassé",
       "pending": "Le script attend son exécution",
-      "queued": "Le script est en attente d'envoi à l'appareil",
+      "queued": "Le script est en file d'attente pour l'envoi à l'appareil",
       "queuedAwaitingPickup": "Aucune session d'agent active ne l'a encore récupéré. Le script sera livré lors du prochain contact de l'agent de l'appareil.",
       "deviceOffline": "L'appareil est hors ligne. Le script sera livré lorsqu'il se reconnectera.",
       "notPickedUp": "L'appareil n'a pas récupéré cette exécution à temps.",
@@ -553,7 +553,7 @@
       "completed": "Terminée",
       "failed": "Échec",
       "timeout": "Délai dépassé",
-      "queued": "En attente d'envoi",
+      "queued": "En file d'attente",
       "cancelling": "Arrêt en cours…",
       "cancelled": "Annulée",
       "completedCancelTooLate": "Terminée — votre demande d'arrêt est arrivée trop tard",
@@ -585,7 +585,7 @@
       "completed": "Terminée",
       "failed": "Échec",
       "timeout": "Délai dépassé",
-      "queued": "En attente d'envoi",
+      "queued": "En file d'attente",
       "cancelling": "Arrêt en cours…",
       "cancelled": "Annulée",
       "completedCancelTooLate": "Terminée — votre demande d'arrêt est arrivée trop tard",
@@ -708,7 +708,7 @@
       "categories": "Aucune catégorie trouvée. Créez-en une pour commencer.",
       "scripts": "Aucun script trouvé."
     },
-    "highlightDescription": "Scripts tagués sous {{category}} et ses sous-catégories",
+    "highlightDescription": "Scripts étiquetés sous {{category}} et ses sous-catégories",
     "selectDescription": "Sélectionnez une catégorie pour mettre ses scripts en évidence.",
     "idLabel": "ID : {{id}}",
     "renameDialog": {
@@ -825,8 +825,8 @@
     "matchCount": "{{count}} correspondance",
     "empty": {
       "noCompatibleDevices": "Aucun appareil compatible trouvé. Ce script nécessite {{os}}.",
-      "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — afficher tous les appareils pour l'inclure.",
-      "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — afficher tous les appareils pour les inclure.",
+      "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — affichez tous les appareils pour l'inclure.",
+      "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — affichez tous les appareils pour les inclure.",
       "showAllDevices": "Afficher tous les appareils"
     },
     "leftOut": {
@@ -871,11 +871,11 @@
         "unresolved_parameters": "Ce script comporte des paramètres qui n'ont pas pu être renseignés ; script non exécuté",
         "unknown": "Le serveur a refusé d'exécuter ce script sur cet appareil",
         "device_offline": "L'appareil est hors ligne ; script non mis en file d'attente",
-        "device_pending_assignment": "L'appareil attend d'être affecté à une organisation ; script non mis en file d'attente",
+        "device_pending_assignment": "L'appareil attend d'être attribué à une organisation ; script non mis en file d'attente",
         "maintenance_check_failed": "Le serveur n'a pas pu vérifier les fenêtres de maintenance de cet appareil ; script non mis en file d'attente",
         "insert_failed": "Le serveur n'a pas pu enregistrer cette exécution du script ; script non mis en file d'attente",
-        "delivery_cancelled_recorded": "L'appareil n'est plus éligible pour recevoir ce script ; exécution annulée",
-        "requester_no_authority": "Votre compte n’a aucune adhésion à un partenaire ou à une organisation qui lui permette d’exécuter des scripts sur cet appareil"
+        "delivery_cancelled_recorded": "L'appareil n'est plus admissible à recevoir ce script ; exécution annulée",
+        "requester_no_authority": "Votre compte n’est rattaché à aucun partenaire ni à aucune organisation qui lui permette d’exécuter des scripts sur cet appareil"
       }
     },
     "confirm": {
@@ -954,7 +954,7 @@
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
       "openRun": "L’exécution de ce lien n’a pas pu être ouverte.",
-      "execute": "Impossible d’exécuter un script"
+      "execute": "Impossible d’exécuter le script"
     },
     "actions": {
       "backToScripts": "Retour aux scripts",
@@ -1050,7 +1050,7 @@
       "content": "Contenu du script",
       "parameters": "Paramètres",
       "executionSettings": "Paramètres d’exécution",
-      "exitCodeSeverity": "Sévérité des codes de sortie"
+      "exitCodeSeverity": "Gravité des codes de sortie"
     },
     "ai": {
       "toggleTitle": "Activer/désactiver Breeze AI (⌘⇧I)",
@@ -1064,13 +1064,13 @@
     },
     "execution": {
       "timeoutHint": "Le script est arrêté après cette durée. La valeur par défaut 300s (5 min) convient à la plupart des tâches. Maximum 3600s (1 heure).",
-      "elevatedHint": "Utilisez sudo sur macOS/Linux, runas sur Windows."
+      "elevatedHint": "Utilise sudo sur macOS/Linux, runas sur Windows."
     },
     "exitCodeSeverity": {
-      "emptyPrefix": "Associez des codes de sortie spécifiques à des sévérités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, politique ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la sévérité configurée; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
-      "suppressAlert": "Masquer l’alerte",
-      "emptySuffix": "pour marquer un code comme informatif (aucune alerte). Un code non nul non listé utilise la sévérité du code inférieur listé le plus proche, ou moyenne.",
-      "suppressHint": "Masquer l’alerte : le code de sortie est considéré comme informatif et aucun incident n’est créé."
+      "emptyPrefix": "Associez des codes de sortie spécifiques à des gravités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, politique ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la gravité configurée; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
+      "suppressAlert": "Suspendre l’alerte",
+      "emptySuffix": "pour marquer un code comme informatif (aucune alerte). Un code non nul non listé utilise la gravité du code inférieur listé le plus proche, ou moyenne.",
+      "suppressHint": "Suspendre l’alerte : le code de sortie est considéré comme informatif et aucun incident n’est créé."
     },
     "keyboardSave": "{{shortcut}} pour enregistrer",
     "savedWithMore": "Enregistré. Ce que vous avez modifié pendant l’enregistrement n’est pas encore enregistré.",
@@ -1090,7 +1090,7 @@
         "description": "Exécuter avec l’utilisateur connecté"
       },
       "elevated": {
-        "label": "Élevé",
+        "label": "Privilèges élevés",
         "description": "Exécuter avec des privilèges administrateur"
       }
     },
@@ -1106,7 +1106,7 @@
       "medium": "Moyenne",
       "low": "Faible",
       "info": "Information",
-      "__suppress__": "Masquer l’alerte"
+      "__suppress__": "Suspendre l’alerte"
     },
     "os": {
       "windows": "Windows",
@@ -1156,7 +1156,7 @@
     "customFieldHelp": {
       "title": "Lire et écrire les champs personnalisés",
       "readLabel": "Lecture :",
-      "read": "liez un paramètre à un champ personnalisé (source « Depuis un champ personnalisé de l’appareil »). La valeur arrive sous forme de variable d’environnement",
+      "read": "liez un paramètre à un champ personnalisé (source « À partir d’un champ personnalisé de l’appareil »). La valeur arrive sous forme de variable d’environnement",
       "readPlaceholders": "et d’espace réservé",
       "writeLabel": "Écriture :",
       "write": "affichez une ligne sur stdout sous la forme",
@@ -1248,41 +1248,41 @@
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
       "generic": "Une erreur est survenue",
-      "add": "Impossible d’ajouter un tag",
-      "delete": "Impossible de supprimer le tag",
-      "assign": "Impossible d’attribuer des tags"
+      "add": "Impossible d’ajouter l’étiquette",
+      "delete": "Impossible de supprimer l'étiquette",
+      "assign": "Impossible d’attribuer les étiquettes"
     },
-    "loading": "Chargement des tags...",
-    "title": "Tags de scripts",
-    "summary": "{{tagCount}} tags sur {{scriptCount}} scripts",
+    "loading": "Chargement des étiquettes...",
+    "title": "Étiquettes de scripts",
+    "summary": "{{tagCount}} étiquettes sur {{scriptCount}} scripts",
     "description": "Gérer les libellés réutilisables",
     "sections": {
-      "allTags": "Tous les tags",
-      "addNew": "Ajouter un tag",
-      "bulkAssign": "Attribution groupée de tags"
+      "allTags": "Toutes les étiquettes",
+      "addNew": "Ajouter une étiquette",
+      "bulkAssign": "Attribution groupée d'étiquettes"
     },
     "empty": {
-      "tags": "Aucun tag trouvé. Créez-en un ci-dessous.",
+      "tags": "Aucune étiquette trouvée. Créez-en une ci-dessous.",
       "scripts": "Aucun script trouvé."
     },
     "usedOn": "Utilisé sur {{count}} scripts",
     "actions": {
-      "deleteTag": "Supprimer le tag",
-      "applyTags": "Appliquer les tags aux scripts sélectionnés"
+      "deleteTag": "Supprimer l'étiquette",
+      "applyTags": "Appliquer les étiquettes aux scripts sélectionnés"
     },
     "placeholders": {
-      "tagName": "Nom du tag"
+      "tagName": "Nom de l'étiquette"
     },
-    "bulkDescription": "Sélectionnez des scripts, puis choisissez les tags à appliquer.",
+    "bulkDescription": "Sélectionnez des scripts, puis choisissez les étiquettes à appliquer.",
     "deleteDialog": {
-      "title": "Supprimer le tag",
-      "message": "Supprimer le tag « {{name}} »? Il sera retiré de tous les scripts."
+      "title": "Supprimer l'étiquette",
+      "message": "Supprimer l'étiquette « {{name}} »? Elle sera retirée de tous les scripts."
     }
   },
   "scriptTemplateGallery": {
     "errors": {
-      "fetch": "Impossible de récupérer des modèles",
-      "load": "Impossible de charger des modèles"
+      "fetch": "Impossible de récupérer les modèles",
+      "load": "Impossible de charger les modèles"
     },
     "title": "Galerie de modèles",
     "description": "Parcourez les modèles de scripts réutilisables.",
@@ -1301,7 +1301,7 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Impossible de récupérer les versions des scripts"
+      "fetch": "Impossible de récupérer les versions du script"
     },
     "loading": "Chargement de l’historique des versions...",
     "version": "Version {{number}}",
@@ -1324,11 +1324,11 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
-      "execute": "Impossible d’exécuter un script",
-      "delete": "Impossible de supprimer un script",
+      "execute": "Impossible d’exécuter le script",
+      "delete": "Impossible de supprimer le script",
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",
       "alreadyInLibrary": "\"{{name}}\" est déjà dans votre bibliothèque",
-      "import": "Impossible d’importer un script",
+      "import": "Impossible d’importer le script",
       "duplicate": "Impossible de dupliquer le script",
       "runLink": "Le script de ce lien n’est pas dans la liste ; il ne peut pas être exécuté d’ici.",
       "linkForbidden": "Vous n'avez pas l'autorisation que ce lien exige."
@@ -1376,41 +1376,41 @@
   },
   "bundle": {
     "exportButton": "Exporter",
-    "importButton": "Importer un bundle",
-    "exportTitle": "Exporter un bundle de scripts",
-    "exportDescription": "Sélectionnez les scripts à télécharger sous forme de bundle JSON portable.",
+    "importButton": "Importer un lot",
+    "exportTitle": "Exporter un lot de scripts",
+    "exportDescription": "Sélectionnez les scripts à télécharger sous forme de lot JSON portable.",
     "exportSelected": "Exporter {{count}} sélectionnés",
     "exportEmpty": "Aucun script disponible à exporter.",
     "incomplete": "Cette liste n’est pas complète : elle affiche {{shown}} scripts et il y en a d’autres. « Tout sélectionner » ne prend que les scripts affichés.",
     "loadFailed": "Les scripts n’ont pas pu être chargés",
     "exportFailed": "Échec de l'exportation des scripts",
-    "importTitle": "Importer un bundle de scripts",
-    "importDescription": "Téléversez un bundle (.json) ou des fichiers de script isolés (.ps1, .sh, .py, .bat).",
-    "systemWarning": "Les scripts importés peuvent s'exécuter en tant que SYSTEM sur les appareils gérés. N'importez des bundles que d'une source de confiance.",
+    "importTitle": "Importer un lot de scripts",
+    "importDescription": "Téléversez un lot (.json) ou des fichiers de script isolés (.ps1, .sh, .py, .bat).",
+    "systemWarning": "Les scripts importés peuvent s'exécuter en tant que SYSTEM sur les appareils gérés. N'importez des lots que d'une source de confiance.",
     "chooseFiles": "Choisir des fichiers",
     "chooseFolder": "Choisir un dossier",
     "parseErrors": "Certains fichiers n'ont pas pu être lus",
-    "previewFailed": "Échec de l'aperçu du bundle",
-    "importFailed": "Échec de l'importation du bundle",
+    "previewFailed": "Échec de l'aperçu du lot",
+    "importFailed": "Échec de l'importation du lot",
     "nameColumn": "Nom",
     "previewTitle": "Statut",
     "statusNew": "Nouveau",
     "statusConflict": "Conflit de nom",
-    "statusConflictPartnerWide": "Existe au niveau du partenaire",
-    "partnerWideConflictHint": "Un script partagé au niveau du partenaire porte déjà ce nom. Il est en lecture seule ici — ignorez-le ou renommez-le.",
+    "statusConflictPartnerWide": "Existe à l'échelle du partenaire",
+    "partnerWideConflictHint": "Un script partagé à l'échelle du partenaire porte déjà ce nom. Il est en lecture seule ici — ignorez-le ou renommez-le.",
     "modeLabel": "Quand un script portant le même nom existe déjà",
     "modeSkip": "L'ignorer",
     "modeRename": "Importer sous un nouveau nom",
     "modeNewVersion": "Ajouter comme nouvelle version du script existant",
     "tagLegacy": "Étiqueter comme importation héritée",
-    "tagLegacyHint": "Ajoute l'étiquette legacy-import pour qu'un Fleet Design puisse répertorier à quoi servaient ces scripts.",
+    "tagLegacyHint": "Ajoute l'étiquette legacy-import pour qu'une conception de parc puisse répertorier à quoi servaient ces scripts.",
     "partnerWide": "Rendre disponible pour toutes les organisations (à l'échelle du partenaire)",
     "importCommit_one": "Importer {{count}} script",
     "importCommit_other": "Importer {{count}} scripts",
     "resultSummary": "{{imported}} importés, {{renamed}} renommés, {{versioned}} versionnés, {{skipped}} ignorés, {{failed}} en échec",
-    "scriptCount": "{{count}} scripts dans le bundle",
+    "scriptCount": "{{count}} scripts dans le lot",
     "statusInvalid": "Invalide",
-    "exportLimit": "Vous pouvez exporter jusqu’à {{max}} scripts par bundle.",
+    "exportLimit": "Vous pouvez exporter jusqu’à {{max}} scripts par lot.",
     "importDoneTitle": "Importation terminée",
     "importDoneNothing": "Rien n’a été importé",
     "importDonePartly": "Seule une partie des scripts a été importée. Les raisons sont ci-dessous.",
@@ -1442,12 +1442,12 @@
     "runAgain": "Exécuter à nouveau",
     "viewOnDevice": "Voir sur l'appareil",
     "status": {
-      "pending": "En attente",
+      "pending": "En file d’attente",
       "running": "En cours",
       "completed": "Terminée",
       "failed": "Échouée",
       "timeout": "Délai expiré",
-      "queued": "En file",
+      "queued": "En file d’attente",
       "cancelled": "Annulée",
       "cancelling": "Arrêt en cours…"
     },

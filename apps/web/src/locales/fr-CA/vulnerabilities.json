@@ -47,9 +47,9 @@
       "selectAllAria": "Sélectionner tous les constats encore ouverts",
       "deselectAllAria": "Désélectionner tous les constats ouverts",
       "selectFindingAria": "Sélectionner le constat sur {{deviceName}}",
-      "selected": "{{count}} sélectionné",
-      "selected_one": "{{count}} sélectionné",
-      "selected_other": "{{count}} sélectionné"
+      "selected": "Sélection : {{count}}",
+      "selected_one": "Sélection : {{count}}",
+      "selected_other": "Sélection : {{count}}"
     },
     "empty": {
       "noFindings": "Aucun appareil de votre parc n’est actuellement touché par cette CVE — aucune intervention n’est requise."
@@ -311,7 +311,7 @@
       "open": "Ouvrir",
       "accepted": "Accepté",
       "mitigated": "Atténué",
-      "patched": "Patché",
+      "patched": "Corrigé",
       "all": "Tous les statuts"
     },
     "filters": {
@@ -343,7 +343,7 @@
         "detail_one": "{{count}} CVE connue comme exploitée · {{deviceText}}",
         "detail_other": "{{count}} CVE connus et exploités · {{deviceText}}",
         "devices": "{{count}} appareils",
-        "devices_one": "appareil {{count}}",
+        "devices_one": "{{count}} appareil",
         "devices_other": "{{count}} appareils"
       },
       "patchReady": {

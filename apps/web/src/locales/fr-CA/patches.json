@@ -9,11 +9,11 @@
     "actions": {
       "approve": {
         "label": "Approuver",
-        "description": "Autorisez ce patch à être déployé automatiquement ou lors de la prochaine fenêtre de maintenance."
+        "description": "Autoriser le déploiement de ce correctif automatiquement ou lors de la prochaine fenêtre de maintenance."
       },
       "decline": {
         "label": "Refuser",
-        "description": "Bloquez ce correctif jusqu’à sa prochaine révision."
+        "description": "Bloquer le déploiement de ce correctif jusqu’à ce qu’il soit examiné de nouveau."
       },
       "defer": {
         "label": "Reporter",
@@ -22,12 +22,12 @@
     },
     "notes": {
       "label": "Notes",
-      "placeholder": "Ajouter du contexte ou une raison à la décision..."
+      "placeholder": "Ajoutez du contexte ou la raison de la décision..."
     },
     "errors": {
       "partnerLevel": "Les approbations des correctifs sont gérées au niveau du partenaire",
       "chooseDeferUntil": "Choisissez la date jusqu’à laquelle reporter le correctif",
-      "updateFailed": "Impossible de mettre à jour l’approbation des correctifs",
+      "updateFailed": "Impossible de mettre à jour l’approbation du correctif",
       "updateFailedFor": "Impossible de mettre à jour l’approbation de « {{patch}} ».",
       "deferUntilPast": "Choisissez un moment à venir. D'ici là, le correctif n'est pas installé."
     },
@@ -72,22 +72,22 @@
       "generateFailed": "Impossible de générer un rapport",
       "queued": "Rapport de conformité {{reportId}} en file d’attente. Préparation du téléchargement...",
       "ready": "Le rapport de conformité {{reportId}} est prêt. Téléchargement en cours...",
-      "failed": "Rapport de conformité {{reportId}} échoué",
+      "failed": "Échec du rapport de conformité {{reportId}}",
       "expired": "Le rapport de conformité {{reportId}} a expiré. Générez un nouveau rapport pour le télécharger.",
       "checkFailed": "Impossible de vérifier le statut du rapport",
       "downloadFailed": "Échec du téléchargement du rapport de conformité {{reportId}}",
-      "noReportId": "Le rapport était mis en file d’attente mais aucun rapport ID n’a été retourné"
+      "noReportId": "Le rapport a été mis en file d’attente, mais aucun ID de rapport n’a été retourné"
     },
     "summary": {
       "compliantPercent": "{{percent}} % conforme",
       "devices": "{{compliant}} appareils analysés sur {{total}}",
       "pendingDevices": "{{count}} ont des correctifs en attente",
-      "approved": "{{count}} approuvé",
+      "approved": "Approbations : {{count}}",
       "pendingApproval": "{{count}} en attente d’approbation",
       "failedInstalls_one": "{{count}} installation échouée",
       "failedInstalls_other": "{{count}} installations échouées",
       "critical": "{{count}} critique",
-      "reboot": "{{count}} redémarrage",
+      "reboot": "{{count}} à redémarrer",
       "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
       "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées",
       "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
@@ -100,7 +100,7 @@
       "pendingApproval": "En attente d’approbation",
       "failed": "Échecs",
       "osPatches": "Correctifs OS",
-      "thirdParty": "Troisième Parti",
+      "thirdParty": "Tiers",
       "critical": "Critique",
       "lastActivity": "Dernière activité",
       "lastInstalled": "Dernière installation de correctifs",
@@ -114,9 +114,9 @@
       "notScanned": "Non analysé"
     },
     "reboot": {
-      "offlineTitle": "L’appareil est hors ligne — cela reflète l’état du système d’exploitation lors de son dernier check-in et peut être obsolète.",
+      "offlineTitle": "L’appareil est hors ligne — cela reflète l’état du système d’exploitation lors de sa dernière communication et peut être périmé.",
       "yes": "Oui",
-      "yesAsOf": "Oui · à {{time}}"
+      "yesAsOf": "Oui · état : {{time}}"
     },
     "relative": {
       "justNow": "À l’instant",
@@ -128,16 +128,16 @@
       "never": "Jamais",
       "neverHint": "Aucune installation de correctif datée enregistrée",
       "noActivity": "Aucune activité enregistrée",
-      "installed": "Installé {{time}}",
-      "scanned": "Numérisé {{time}}",
-      "lastScanned": "Dernier scin {{time}}",
-      "lastInstalled": "Dernière installation {{time}}",
-      "noScan": "Aucun scan enregistré",
+      "installed": "Installé : {{time}}",
+      "scanned": "Analysé : {{time}}",
+      "lastScanned": "Dernière analyse : {{time}}",
+      "lastInstalled": "Dernière installation : {{time}}",
+      "noScan": "Aucune analyse enregistrée",
       "noInstall": "Aucune installation enregistrée"
     },
     "confirm": {
-      "title": "Confirmez l’action du parc",
-      "scanAction": "Scanner pour des patchs",
+      "title": "Confirmer l’action sur le parc",
+      "scanAction": "Rechercher des correctifs",
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
       "messageMany": "{{action}} sur {{count}} appareils dans {{org}} ?",
@@ -151,7 +151,7 @@
       "critical": "Critique",
       "failed": "Installations échouées",
       "reboot": "Redémarrage en attente",
-      "thirdParty": "En attente de tiers",
+      "thirdParty": "Correctifs tiers en attente",
       "compliant": "Conforme",
       "notScanned": "Non analysé"
     },
@@ -187,20 +187,20 @@
       "busy": "Une analyse ou une installation de correctifs est encore en cours d’envoi. Attendez qu’elle se termine."
     },
     "held": {
-      "heading": "Les versions suspendues ne sont pas installées:",
+      "heading": "Les versions mises en attente ne sont pas installées:",
       "deferredHeading": "Les correctifs reportés ne sont pas installés:",
       "item_one": "{{title}} (sur {{count}} appareil)",
       "item_other": "{{title}} (sur {{count}} appareils)",
       "more_one": "et {{count}} autre",
       "more_other": "et {{count}} autres",
-      "checking": "Recherche des versions suspendues et des correctifs reportés...",
-      "failed": "Les versions suspendues et les correctifs reportés n'ont pas pu être vérifiés. La tâche les laisse de côté et les indique.",
-      "matching": "Les versions suspendues et les correctifs reportés ne sont pas installés. La tâche indique chacun de ceux qu'elle laisse de côté."
+      "checking": "Recherche des versions mises en attente et des correctifs reportés...",
+      "failed": "Les versions mises en attente et les correctifs reportés n'ont pas pu être vérifiés. La tâche les laisse de côté et les indique.",
+      "matching": "Les versions mises en attente et les correctifs reportés ne sont pas installés. La tâche indique chacun de ceux qu'elle laisse de côté."
     }
   },
   "patchInstallHistory": {
-    "title": "Historique des opérations Patch",
-    "empty": "Aucune opération de patch trouvée.",
+    "title": "Historique des opérations de correctifs",
+    "empty": "Aucune opération de correctif trouvée.",
     "object": "opérations de correctifs",
     "sortNotHere": "Les opérations les plus récentes sont en premier. Cette liste ne peut pas encore être triée autrement.",
     "filterNotHere": "Cette liste accepte une opération et un statut à la fois.",
@@ -237,11 +237,11 @@
       "already_current": "La version la plus récente était déjà installée.",
       "already_installed": "La mise à jour était déjà installée.",
       "not_offered": "La mise à jour n’était plus proposée à l’appareil. Elle a été remplacée ou retirée.",
-      "version_held": "La version proposée à l’appareil est retenue, elle n’a donc pas été installée.",
-      "version_unreadable": "Ce paquet a des versions retenues et l’appareil n’a pas pu lire quelle version lui était proposée; il n’a donc rien installé."
+      "version_held": "La version proposée à l’appareil est mise en attente, elle n’a donc pas été installée.",
+      "version_unreadable": "Ce paquet a des versions mises en attente et l’appareil n’a pas pu lire quelle version lui était proposée; il n’a donc rien installé."
     },
     "table": {
-      "operation": "Fonctionnement",
+      "operation": "Opération",
       "status": "Statut",
       "patches": "Correctifs",
       "duration": "Durée",
@@ -266,14 +266,14 @@
       "rolledBack": "Désinstallées",
       "failed": "Échec",
       "pending": "En attente",
-      "scanned": "Numérisé",
+      "scanned": "Analysé",
       "rebootRequired": "Redémarrage requis",
       "yes": "Oui",
       "started": "Démarré",
       "completed": "Terminée le",
       "error": "Erreur",
       "reboot": "Redémarrage",
-      "empty": "Aucun résultat détaillé des patchs n’est disponible.",
+      "empty": "Aucun résultat détaillé des correctifs n’est disponible.",
       "table": {
         "patch": "Correctif",
         "kb": "KB",
@@ -284,7 +284,7 @@
   },
   "patchList": {
     "title": "Correctifs",
-    "summary": "{{shown}} de {{total}} patchs",
+    "summary": "{{shown}} correctifs sur {{total}}",
     "loading": "Chargement des correctifs...",
     "emptyTitle": "Aucun correctif pour le moment",
     "emptyDescription": "Les correctifs apparaissent ici dès qu’un appareil a été analysé à la recherche de mises à jour.",
@@ -332,17 +332,17 @@
     },
     "actions": {
       "chooseDevices": "Choisir les appareils à corriger",
-      "review": "Critique",
+      "review": "Examiner",
       "unapprove": "Annuler l’approbation",
       "details": "Détails",
-      "approveCount": "Approuvez {{count}}",
-      "declineCount": "Déclin {{count}}",
+      "approveCount": "Approuver {{count}}",
+      "declineCount": "Refuser {{count}}",
       "clearSelection": "Effacer la sélection",
       "tryAgain": "Réessayer",
       "change": "Modifier"
     },
     "selection": {
-      "selected": "{{count}} sélectionné",
+      "selected": "Sélection : {{count}}",
       "selectAll": "Tout sélectionner",
       "deselectAll": "Désélectionner tout",
       "selectAllPatches": "Sélectionner tous les correctifs",
@@ -356,7 +356,7 @@
       "severity": "Gravité",
       "source": "Source",
       "os": "OS",
-      "release": "Sortie",
+      "release": "Publication",
       "approval": "Approbation",
       "devices": "Appareils",
       "actions": "Actions"
@@ -458,11 +458,11 @@
       "jobs": "Tâches",
       "updateRings": "Anneaux de mise à jour",
       "missingApps": "Applications manquantes",
-      "heldVersions": "Versions suspendues"
+      "heldVersions": "Versions mises en attente"
     },
     "actions": {
-      "runScan": "Lancer Scan",
-      "scanning": "En train de scanner...",
+      "runScan": "Lancer l'analyse",
+      "scanning": "Analyse en cours...",
       "newRing": "Nouvel anneau",
       "scan": "Analyser",
       "saving": "Enregistrement...",
@@ -477,8 +477,8 @@
       "approvePatches": "Impossible d’approuver les correctifs",
       "approveCountOne": "Impossible d’approuver {{count}} correctif",
       "approveCountMany": "Impossible d’approuver {{count}} correctifs",
-      "loadDevicesForScan": "Impossible de charger les appareils pour le scan",
-      "noDevicesForScan": "Aucun appareil disponible pour la balayage",
+      "loadDevicesForScan": "Impossible de charger les appareils pour l'analyse",
+      "noDevicesForScan": "Aucun appareil disponible pour l'analyse",
       "updateRing": "Impossible de mettre à jour l’anneau",
       "createRing": "Impossible de créer un anneau de mise à jour",
       "deleteRing": "Impossible de supprimer l’anneau",
@@ -500,27 +500,27 @@
       "bulkDeclined_other": "{{count}} correctifs refusés"
     },
     "scan": {
-      "confirmTitle": "Confirmez le scan du patch",
-      "selectedOrganization": "L’organisation sélectionnée",
-      "confirmMessageOne": "Scanner les patchs sur un appareil {{count}} dans {{org}} ?",
-      "confirmMessageMany": "Scanner les correctifs sur {{count}} appareils dans {{org}} ?",
-      "confirmMessageMultiOrg": "Scanner les correctifs sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
-      "failedFallback": "Échec du scan des correctifs",
+      "confirmTitle": "Confirmer l'analyse des correctifs",
+      "selectedOrganization": "l’organisation sélectionnée",
+      "confirmMessageOne": "Rechercher des correctifs sur {{count}} appareil dans {{org}} ?",
+      "confirmMessageMany": "Rechercher des correctifs sur {{count}} appareils dans {{org}} ?",
+      "confirmMessageMultiOrg": "Rechercher des correctifs sur {{count}} appareils dans {{orgCount}} organisations ({{orgNames}}) ?",
+      "failedFallback": "Échec de l'analyse des correctifs",
       "deviceOne": "Appareil",
-      "deviceMany": "Appareils",
-      "failedToQueue": "{{count}} n’a pas réussi à faire la queue",
-      "skipped": "{{count}} sauté (pas d’accès / non trouvé)",
-      "failedZero": "Échec du scan de la mise en boucle : 0 de {{requested}} {{noun}} en file d’attente.",
-      "failedZeroWithShortfall": "Échec du balayage de patch : 0 de {{requested}} {{noun}} en file d’attente ({{shortfall}}).",
-      "queuedPartial": "Scan de patch en file d’attente pour {{queued}} de {{requested}} {{noun}} — {{shortfall}}.",
-      "dispatchedSuffix": ", {{count}} envoyé immédiatement",
-      "queuedSuccess": "Scan de patch en file d’attente pour {{queued}} {{noun}}{{dispatchSuffix}}."
+      "deviceMany": "appareils",
+      "failedToQueue": "{{count}} non mis en file d’attente",
+      "skipped": "{{count}} ignoré(s) (sans accès / introuvables)",
+      "failedZero": "Échec de l’analyse des correctifs : 0 {{noun}} sur {{requested}} en file d’attente.",
+      "failedZeroWithShortfall": "Échec de l’analyse des correctifs : 0 {{noun}} sur {{requested}} en file d’attente ({{shortfall}}).",
+      "queuedPartial": "Analyse des correctifs en file d’attente : {{queued}} {{noun}} sur {{requested}} — {{shortfall}}.",
+      "dispatchedSuffix": ", {{count}} envoi(s) immédiat(s)",
+      "queuedSuccess": "Analyse des correctifs en file d’attente : {{queued}} {{noun}}{{dispatchSuffix}}."
     },
     "ringModal": {
       "editTitle": "Modifier l’anneau de mise à jour",
       "createTitle": "Créer un anneau de mise à jour"
     },
-    "emptyRingSeverityNotice": "Aucun appareil dans cet anneau pour l’instant. La gravité signalée par les appareils apparaît une fois des appareils assignés; d’ici là, la plupart des correctifs sont Non évalués.",
+    "emptyRingSeverityNotice": "Aucun appareil dans cet anneau pour l’instant. La gravité signalée par les appareils apparaît une fois des appareils attribués; d’ici là, la plupart des correctifs sont « Non évalué ».",
     "ringDelete": {
       "messageNone": "Aucune politique n’utilise cet anneau. Ses règles d’approbation et ses paramètres de planification seront supprimés et ne pourront pas être restaurés.",
       "title": "Supprimer {{name}}?",
@@ -620,10 +620,10 @@
       "requested_patches_not_eligible": "Aucune des mises à jour sélectionnées pour cette tâche n’a pu être installée : elles étaient déjà installées, remplacées par de plus récentes ou non autorisées par les approbations et règles actuelles.",
       "invalid_patch_ids": "La liste des mises à jour enregistrée avec cette tâche était illisible, donc rien n’a été installé. Créez une nouvelle tâche.",
       "requested_patches_no_longer_eligible": "Non envoyé à l’appareil : au moins une mise à jour de cette installation était déjà installée, remplacée ou n’était plus autorisée. Relancez l’installation pour les mises à jour encore nécessaires.",
-      "held_version": "La version proposée à cet appareil est retenue, elle n’a donc pas été installée. Une exécution ultérieure pourra installer la mise à jour quand la retenue prendra fin ou qu’une version plus récente sera proposée.",
-      "agent_too_old_for_held_package": "Ce paquet a une version retenue et l’agent de l’appareil ne peut pas vérifier quelle version serait installée : il est trop ancien ou sa version est inconnue. Mettez l’agent à jour ou levez la retenue.",
-      "all_patches_held": "Toutes les mises à jour que cette tâche aurait installées sur cet appareil sont retenues ou exigent un agent plus récent pour vérifier les versions retenues. Levez la retenue ou mettez l’agent à jour.",
-      "held_versions_changed": "Non envoyé à l’appareil : cette installation ne correspondait pas aux versions retenues actuellement. Vérifiez les versions retenues, puis relancez l’installation.",
+      "held_version": "La version proposée à cet appareil est mise en attente, elle n’a donc pas été installée. Une exécution ultérieure pourra installer la mise à jour quand la mise en attente prendra fin ou qu’une version plus récente sera proposée.",
+      "agent_too_old_for_held_package": "Ce paquet a une version mise en attente et l’agent de l’appareil ne peut pas vérifier quelle version serait installée : il est trop ancien ou sa version est inconnue. Mettez l’agent à jour ou levez la mise en attente.",
+      "all_patches_held": "Toutes les mises à jour que cette tâche aurait installées sur cet appareil sont mises en attente ou exigent un agent plus récent pour vérifier les versions mises en attente. Levez la mise en attente ou mettez l’agent à jour.",
+      "held_versions_changed": "Non envoyé à l’appareil : cette installation ne correspondait pas aux versions actuellement mises en attente. Vérifiez les versions mises en attente, puis relancez l’installation.",
       "deferred_by_decision": "Cette mise à jour a été reportée. Elle attend la fin du report ou une nouvelle décision.",
       "declined": "Cette mise à jour a été refusée. Elle ne sera installée que si quelqu’un l’approuve.",
       "all_patches_left_out_by_decision": "Toutes les mises à jour qui auraient été installées ont été refusées ou reportées, donc rien n’a été installé.",
@@ -673,7 +673,7 @@
   "ringSelector": {
     "label": "Anneau de mise à jour :",
     "allRings": "Tous les anneaux",
-    "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)",
+    "ringOption": "{{name}} (Ordre {{order}}, +{{days}} j)",
     "unknownRing": "Anneau sélectionné (nom non chargé)"
   },
   "ringWithoutPolicy": {
@@ -688,8 +688,8 @@
     },
     "validation": {
       "selectCategory": "Sélectionnez une catégorie",
-      "selectSeverity": "Sélectionnez au moins une sévérité pour l’approbation automatique.",
-      "selectSeverityOrThirdParty": "Sélectionnez au moins une sévérité ou activez l'approbation automatique des applications tierces.",
+      "selectSeverity": "Sélectionnez au moins une gravité pour l’approbation automatique.",
+      "selectSeverityOrThirdParty": "Sélectionnez au moins une gravité ou activez l'approbation automatique des applications tierces.",
       "nameRequired": "Un nom d’anneau est requis"
     },
     "categories": {
@@ -706,25 +706,25 @@
       "low": "Faible"
     },
     "approveToggle": {
-      "ariaLabel": "Correctifs d’approbation automatique",
+      "ariaLabel": "Approuver automatiquement les correctifs",
       "autoApprove": "Approbation automatique",
       "manual": "Manuel"
     },
-    "holdAfterRelease": "Arrêter après la libération",
-    "days": "Jours",
+    "holdAfterRelease": "Délai d'attente après la publication",
+    "days": "jours",
     "fields": {
       "name": "Nom",
       "rolloutOrder": "Ordre de déploiement",
       "description": "Description",
-      "deadlineDays": "Date limite (jours)",
+      "deadlineDays": "Échéance (jours)",
       "rebootGraceHours": "Délai avant redémarrage (heures)",
-      "autoApproveSeverities": "Sévérités à approbation automatique",
+      "autoApproveSeverities": "Gravités à approbation automatique",
       "category": "Catégorie"
     },
     "placeholders": {
-      "name": "par exemple Pilot, Broad",
+      "name": "p. ex. Pilote, Général",
       "description": "Facultatif — indiquez l’objectif de cet anneau",
-      "noDeadline": "Pas de date limite"
+      "noDeadline": "Aucune échéance"
     },
     "help": {
       "rolloutOrder": "Les chiffres les plus bas sont déployés en premier."
@@ -735,7 +735,7 @@
     },
     "featureUpdates": {
       "title": "Mises à jour de fonctionnalités Windows",
-      "description": "Si les appareils de cet anneau reçoivent les versions de fonctionnalités Windows (par exemple 25H2). Breeze ne les installe que par les règles d'approbation ci-dessous; ajoutez une exception Mises à jour des fonctionnalités pour les approuver automatiquement.",
+      "description": "Détermine si les appareils de cet anneau reçoivent les versions de fonctionnalités Windows (par exemple 25H2). Breeze ne les installe que par les règles d'approbation ci-dessous; ajoutez une dérogation Mises à jour des fonctionnalités pour les approuver automatiquement.",
       "windowsOnly": "Ces réglages s'appliquent à Windows. Les mises à niveau majeures de macOS exigent toujours une approbation manuelle.",
       "modeBlock": "Bloquer",
       "modeAllow": "Autoriser la version la plus récente",
@@ -752,15 +752,15 @@
     },
     "approvalPolicy": {
       "title": "Politique d’approbation",
-      "description": "Ce qui est approuvé automatiquement dans cet anneau, et combien de temps il faut conserver un patch après sa sortie chez le fabricant. Le principe par défaut s’applique à toutes les catégories ; Ajoutez une dérogation pour traiter un autre type différemment.",
+      "description": "Ce qui est approuvé automatiquement dans cet anneau, et combien de temps retenir un correctif après sa publication par le fournisseur. La valeur par défaut s’applique à toutes les catégories ; ajoutez une dérogation pour en traiter une différemment.",
       "allCategories": "Toutes les catégories",
       "default": "Par défaut",
-      "severityNote": "Les sévérités ne s'appliquent qu'aux mises à jour du système d'exploitation. Les mises à jour d'applications tierces sont contrôlées par l'interrupteur ci-dessous — elles ne sont pas contrôlées par sévérité.",
+      "severityNote": "Les gravités ne s'appliquent qu'aux mises à jour du système d'exploitation. Les mises à jour d'applications tierces sont contrôlées par l'interrupteur ci-dessous — elles ne sont pas contrôlées par gravité.",
       "unratedSeverityNote": "Les correctifs non évalués (sans niveau de gravité) sont exclus de cette sélection de gravité et ne seront pas approuvés automatiquement, même si toutes les gravités sont cochées, sauf si vous activez l'interrupteur ci-dessous.",
       "autoApproveUnratedLabel": "Approuver aussi automatiquement les correctifs non évalués",
       "manualDefault": "Chaque correctif de cet anneau nécessite une approbation manuelle.",
       "manualCategory": "Les correctifs de cette catégorie nécessitent une approbation manuelle.",
-      "noOverrides": "Toutes les catégories suivent la norme par défaut. Ajoutez une dérogation pour traiter un autre type différemment."
+      "noOverrides": "Toutes les catégories suivent la valeur par défaut. Ajoutez une dérogation pour en traiter une différemment."
     },
     "thirdParty": {
       "title": "Applications tierces",
@@ -769,19 +769,19 @@
       "holdNote": "Prérempli avec le délai d'approbation automatique de l'anneau. Après l'enregistrement, ce délai est indépendant et ne le suit plus."
     },
     "usage": {
-      "messageOne": "Cet anneau s’applique à {{count}} appareil. Les modifications prendront effet lors de son prochain check-in.",
-      "messageMany": "Cet anneau s’applique à {{count}} appareils. Les modifications prendront effet lors de leur prochain check-in."
+      "messageOne": "Cet anneau s’applique à {{count}} appareil. Les modifications prendront effet lors de sa prochaine communication.",
+      "messageMany": "Cet anneau s’applique à {{count}} appareils. Les modifications prendront effet lors de leur prochaine communication."
     },
     "actions": {
       "addOverride": "Ajouter une dérogation",
-      "removeOverride": "Supprimer la dérogation",
+      "removeOverride": "Retirer la dérogation",
       "cancel": "Annuler",
       "saving": "Enregistrement...",
       "saveRing": "Enregistrer l’anneau"
     },
     "outcomeSwitches": {
       "holdFailing": {
-        "label": "Suspendre les versions défaillantes",
+        "label": "Mettre en attente les versions défaillantes",
         "description": "Lorsqu'une version supprime une application ou échoue à s'installer sur plusieurs appareils, Breeze cesse de l'installer dans cette organisation, puis dans toutes les organisations dès qu'une deuxième le signale."
       },
       "restorePrevious": {
@@ -831,16 +831,16 @@
     "blockSpecificApplicationsFromAutomatedPatchingOr": "Bloquez certaines applications pour les exclure de l’application automatique des correctifs, ou limitez-les à une version maximale.",
     "blocked": "Bloqué",
     "pinned": "Épinglé",
-    "maxVersion": "Version Max",
+    "maxVersion": "Version max.",
     "pinnedApplicationsNeedAVersion": "Les applications épinglées ont besoin d’une version.",
     "addApplication": "Ajouter une application",
     "searchCatalogAndDetectedApplications": "Rechercher dans le catalogue et les applications détectées...",
-    "searching": "Cherche...",
+    "searching": "Recherche en cours...",
     "catalog": "Catalogue",
-    "couldnTLoadApplicationsYouCanStill": "Impossible de charger les applications — vous pouvez toujours ajouter par paquet ID ci-dessous.",
+    "couldnTLoadApplicationsYouCanStill": "Impossible de charger les applications — vous pouvez toujours en ajouter par ID de paquet ci-dessous.",
     "noMatches": "Aucun résultat.",
-    "orEnterAPackageIDManually": "Ou entrer un colis ID manuellement",
-    "removeRuleFor": "Supprimer la règle pour {{application}}",
+    "orEnterAPackageIDManually": "Ou saisissez un ID de paquet manuellement",
+    "removeRuleFor": "Retirer la règle pour {{application}}",
     "scopeNote": "Ces règles s'appliquent à chaque appareil dont la politique de configuration est liée à cet anneau.",
     "linuxPackage": "Paquet Linux",
     "appPackage": "Paquet d’application",
@@ -861,10 +861,10 @@
     "firstSeen": "Première apparition dans le catalogue",
     "rings": {
       "title": "Anneaux de mise à jour",
-      "note": "Quand chaque anneau approuve automatiquement ce correctif (règle au niveau de l’anneau; les exceptions par catégorie ne sont pas affichées).",
+      "note": "Quand chaque anneau approuve automatiquement ce correctif (règle au niveau de l’anneau; les dérogations par catégorie ne sont pas affichées).",
       "none": "Aucun anneau de mise à jour configuré.",
       "manual": "Pas d’approbation automatique — approbation manuelle requise",
-      "immediate": "Approuvé automatiquement immédiatement",
+      "immediate": "Approbation automatique immédiate",
       "needsDate": "Retenu — aucune date de publication pour démarrer la fenêtre de {{count}} jours",
       "autoApproves": "Approuvé automatiquement le {{date}}",
       "hold_one": "Report de {{count}} jour",
@@ -952,7 +952,7 @@
     }
   },
   "brokenInstall": {
-    "title": "{{name}} est manquante après une mise à jour vers {{failedVersion}} (c'était {{fromVersion}}).",
+    "title": "{{name}} est manquante après une mise à jour vers {{failedVersion}} (version précédente : {{fromVersion}}).",
     "titleNoPrevious": "{{name}} est manquante après une mise à jour vers {{failedVersion}}.",
     "restoreFailed": "Breeze a essayé de rétablir {{fromVersion}} sans y parvenir.",
     "loadFailed": "Impossible de vérifier les applications manquantes sur cet appareil.",
@@ -985,16 +985,16 @@
     "refreshFailed": "Impossible d'actualiser cette liste. L'affichage peut être obsolète."
   },
   "heldVersions": {
-    "loading": "Chargement des versions suspendues",
-    "loadFailed": "Impossible de charger les versions suspendues.",
-    "description": "Versions que Breeze n'installera pas. Une version concerne tous les appareils de votre compte partenaire, sauf s'il est indiqué qu'elle est suspendue pour une seule organisation.",
-    "search": "Rechercher des versions suspendues...",
-    "object": "versions suspendues",
-    "onlyFor": "Uniquement pour {{organization}}. Suspendue pour toutes si une deuxième organisation la signale.",
+    "loading": "Chargement des versions mises en attente",
+    "loadFailed": "Impossible de charger les versions mises en attente.",
+    "description": "Versions que Breeze n'installera pas. Une version concerne tous les appareils de votre compte partenaire, sauf s'il est indiqué qu'elle est mise en attente pour une seule organisation.",
+    "search": "Rechercher des versions mises en attente...",
+    "object": "versions mises en attente",
+    "onlyFor": "Uniquement pour {{organization}}. Mise en attente pour toutes si une deuxième organisation la signale.",
     "oneOrganization": "une seule organisation",
-    "holdForAll": "Suspendre pour toutes",
-    "holdButton": "Suspendre une version",
-    "empty": "Aucune version suspendue.",
+    "holdForAll": "Mettre en attente pour toutes",
+    "holdButton": "Mettre une version en attente",
+    "empty": "Aucune version mise en attente.",
     "release": "Lever",
     "untilReleased": "Jusqu'à la levée",
     "fixesCves": "Corrige {{cves}}",
@@ -1012,39 +1012,39 @@
       "failsToInstall_other": "Échec de l'installation sur {{count}} de vos appareils",
       "removesAppNoCount": "A supprimé l'application après une mise à jour",
       "failsToInstallNoCount": "Échec de l'installation",
-      "heldBy": "Suspendue par {{name}}",
-      "heldManually": "Suspendue manuellement",
+      "heldBy": "Mise en attente par {{name}}",
+      "heldManually": "Mise en attente manuellement",
       "advisoryRemovesApp": "Avis Breeze : supprime l'application",
       "advisoryFailsToInstall": "Avis Breeze : échec de l'installation"
     },
     "releaseConfirm": {
-      "title": "Lever la suspension de cette version ?",
+      "title": "Lever la mise en attente de cette version ?",
       "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous vos appareils, dans toutes les organisations."
     },
     "toasts": {
-      "heldForAll": "{{packageId}} {{version}} est désormais suspendue pour toutes les organisations jusqu'à ce que vous la libériez.",
-      "released": "Suspension levée pour {{packageId}} {{version}}",
-      "held": "Suspension de {{packageId}} {{version}}"
+      "heldForAll": "{{packageId}} {{version}} est désormais mise en attente pour toutes les organisations jusqu'à ce que vous leviez la mise en attente.",
+      "released": "Mise en attente levée pour {{packageId}} {{version}}",
+      "held": "Mise en attente de {{packageId}} {{version}}"
     },
     "errors": {
-      "mfaRequired": "Suspendre ou lever la suspension d'une version nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
-      "releaseFailed": "Impossible de lever la suspension de la version",
-      "holdFailed": "Impossible de suspendre la version"
+      "mfaRequired": "Mettre une version en attente ou lever sa mise en attente nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "releaseFailed": "Impossible de lever la mise en attente de la version",
+      "holdFailed": "Impossible de mettre la version en attente"
     },
     "dialog": {
-      "title": "Suspendre une version",
-      "explain": "Cette suspension s'applique à toutes les organisations de votre compte partenaire. Breeze n'installera pas la version tant que vous ne l'aurez pas levée.",
+      "title": "Mettre une version en attente",
+      "explain": "Cette mise en attente s'applique à toutes les organisations de votre compte partenaire. Breeze n'installera pas la version tant que vous ne l'aurez pas levée.",
       "packageLabel": "ID du paquet",
       "packagePlaceholder": "p. ex. Zoom.Zoom",
       "packageInvalid": "Saisissez un ID de paquet winget tel que Zoom.Zoom.",
       "versionLabel": "Version",
       "versionPlaceholder": "p. ex. 6.4.1.1234",
       "versionInvalid": "Saisissez une seule version, sans espace.",
-      "noteLabel": "Note (facultatif)",
-      "notePlaceholder": "Pourquoi cette version est suspendue",
-      "submit": "Suspendre la version"
+      "noteLabel": "Note (facultative)",
+      "notePlaceholder": "Pourquoi cette version est mise en attente",
+      "submit": "Mettre la version en attente"
     },
-    "releaseRow": "Lever la suspension de {{packageId}} {{version}}",
+    "releaseRow": "Lever la mise en attente de {{packageId}} {{version}}",
     "type": {
       "auto": "Automatique",
       "manual": "Manuelle",

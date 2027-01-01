@@ -322,8 +322,8 @@
     "title": "Gestionnaire de fichiers",
     "transfers": "Transferts",
     "trash": "Corbeille",
-    "selectedCount_one": "{{count}} sélectionné",
-    "selectedCount_other": "{{count}} sélectionné",
+    "selectedCount_one": "Sélection : {{count}}",
+    "selectedCount_other": "Sélection : {{count}}",
     "outcome": {
       "copyFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être copiés.",
       "moveFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être déplacés.",
@@ -715,7 +715,7 @@
     },
     "tabs": {
       "actions": "Actions",
-      "general": "Généralités",
+      "general": "Général",
       "history": "Historique",
       "triggers": "Déclencheurs"
     },

@@ -353,7 +353,7 @@
     "title": "Politique de l’organisation",
     "description": "Tout ce que Breeze AI for Office de cette organisation cliente est autorisé à faire.",
     "sections": {
-      "general": "Généralités",
+      "general": "Général",
       "userAccess": "Accès utilisateur",
       "budgets": "Budgets et limites tarifaires",
       "branding": "Image de marque",
@@ -539,7 +539,7 @@
     "toMonth": "Au mois",
     "utcMonths": "Les mois sont comptés en UTC : l’utilisation au début ou à la fin d’un mois peut donc être comptée dans le mois voisin.",
     "allOrganizations": "Toutes les organisations",
-    "exporting": "Exporter...",
+    "exporting": "Exportation en cours...",
     "exportCsv": "Exporter en CSV",
     "rangeError": "Du mois doit être ≤ par mois",
     "columns": {

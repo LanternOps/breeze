@@ -175,7 +175,7 @@
     },
     "unavailable": {
       "title": "Non disponible dans cet espace de travail",
-      "description": "Les dossiers d'organisation sont une vue au niveau du partenaire. Votre connexion est limitée à une seule organisation, donc il n'y a rien à changer ici.",
+      "description": "Les dossiers d'organisation sont une vue au niveau du partenaire. Votre connexion est limitée à une seule organisation, il n'y a donc pas d'autre organisation à sélectionner ici.",
       "action": "Aller au tableau de bord"
     },
     "error": {
@@ -312,12 +312,12 @@
         "unpublishedBanner": "Les demandes s'ouvrent une fois la page publiée.",
         "noGatedHint": "Aucun document n'est proposé sur demande pour l'instant. Réglez un document lié sur « Disponible sur demande » pour accepter des demandes.",
         "ndaLabel": "Conditions de confidentialité (facultatif)",
-        "ndaHelp": "Les demandeurs doivent accepter ces conditions avant d'envoyer une demande. Elles sont affichées en texte brut et sauvegardées avec chaque demande. Les modifications atteignent la page publique lors de la publication.",
+        "ndaHelp": "Les demandeurs doivent accepter ces conditions avant d'envoyer une demande. Elles sont affichées en texte brut et consignées avec chaque demande. Les modifications atteignent la page publique lors de la publication.",
         "ndaCount": "{{count}} / {{max}} caractères",
         "ticketLabel": "Créer un billet pour chaque demande confirmée",
-        "save": "Sauvegarder les paramètres d'accès",
-        "saved": "Paramètres d'accès sauvegardés.",
-        "saveFailed": "Impossible d'sauvegarder les paramètres d'accès.",
+        "save": "Enregistrer les paramètres d'accès",
+        "saved": "Paramètres d'accès enregistrés.",
+        "saveFailed": "Impossible d'enregistrer les paramètres d'accès.",
         "requestsHeading": "Demandes",
         "object": "demandes d'accès",
         "search": "Rechercher par nom, adresse courriel, entreprise ou objet",
@@ -329,7 +329,7 @@
         "downloads": "Téléchargements : {{count}}",
         "expired": "Expiré",
         "status": {
-          "pending_verification": "En attente de confirmation de le courriel",
+          "pending_verification": "En attente de confirmation du courriel",
           "pending_approval": "En attente de votre décision",
           "approved": "Approuvée",
           "denied": "Refusée",
@@ -541,7 +541,7 @@
         "visibilityPublic": "Accès public",
         "visibilityGated": "Disponible sur demande",
         "reconfirm": "Confirmer",
-        "reconfirmNeeded": "Confirmez la divulgation pour la nouvelle visibilité avant d'sauvegarder.",
+        "reconfirmNeeded": "Confirmez la divulgation pour la nouvelle visibilité avant d'enregistrer.",
         "disclosureTitleGated": "Proposer ce document sur demande ?",
         "disclosureMessageGated": "« {{title}} » sera listé sur la page publique. Seuls les demandeurs que vous approuvez pourront le télécharger.",
         "disclosureCheckboxGated": "Je confirme que ce document est approuvé pour être transmis aux demandeurs approuvés",
@@ -608,9 +608,9 @@
     },
     "documents": {
       "title": "Bibliothèque de documents",
-      "subtitle": "Guides opérationnels, lignes de base, politiques et preuves de livraison pour cette organisation.",
-      "empty": "Aucun document pour le moment. Téléversez un guide opérationnel, une ligne de base ou une politique signée pour démarrer la bibliothèque.",
-      "emptyPortalHint": "Votre client voit les documents marqués Visible dans le portail. Une proposition ou une entente signée et une ligne de base de sécurité sont de bons premiers documents.",
+      "subtitle": "Guides opérationnels, bases de référence, politiques et preuves de livraison pour cette organisation.",
+      "empty": "Aucun document pour le moment. Téléversez un guide opérationnel, une base de référence ou une politique signée pour démarrer la bibliothèque.",
+      "emptyPortalHint": "Votre client voit les documents marqués Visible dans le portail. Une proposition ou une entente signée et une base de référence de sécurité sont de bons premiers documents.",
       "upload": "Téléverser un document",
       "uploading": "Téléversement…",
       "replace": "Remplacer",
@@ -666,7 +666,7 @@
         "all": "Toutes les catégories"
       },
       "category": {
-        "baseline": "Ligne de base",
+        "baseline": "Référence",
         "runbook": "Guide opérationnel",
         "policy": "Politique",
         "evidence": "Preuve",
@@ -715,7 +715,7 @@
     "title": "Organisations",
     "description": "Chaque client, ce qu'il lui manque encore et ce qui est en cours.",
     "actions": {
-      "addOrganization": "Ajouter l’organisation",
+      "addOrganization": "Ajouter une organisation",
       "tryAgain": "Réessayer",
       "openRecord": "Ouvrir la fiche",
       "contact": "Contacter {{name}}",
@@ -865,15 +865,15 @@
       }
     },
     "add": {
-      "title": "Ajouter l’organisation",
+      "title": "Ajouter une organisation",
       "description": "Créez une nouvelle organisation avec les détails ci-dessous.",
       "submit": "Créer une organisation",
       "created": "{{name}} ajoutée. Sa ligne indique ce qu'il reste à configurer."
     },
     "errors": {
-      "fetchOrganizations": "Impossible de récupérer des organisations",
+      "fetchOrganizations": "Impossible de récupérer les organisations",
       "generic": "Une erreur s’est produite",
-      "saveOrder": "Impossible d’enregistrer l’ordre organisationnel",
+      "saveOrder": "Impossible d’enregistrer l’ordre des organisations",
       "saveOrganization": "Impossible d’enregistrer l’organisation"
     },
     "unchecked": {
