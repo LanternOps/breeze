@@ -1,3 +1,5 @@
 {
-  "openThreats": "Menaces ouvertes"
+  "description": "Incidents suivis dans vos organisations.",
+  "openThreats": "Menaces ouvertes",
+  "emptyDescription": "Aucun incident suivi n’a encore été enregistré."
 }

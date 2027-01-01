@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -19,30 +19,27 @@ beforeEach(() => {
 
 const FEED = '/incidents/feed';
 const feed = (...titles: string[]): Handler => () => answer({
-  data: titles.map((title) => ({ kind: 'finding', source: 'huntress', sourceId: title, title, severity: 'p1', edrStatus: 'open', status: null, deviceId: null, detectedAt: '2026-06-01T00:00:00Z', trackedIncidentId: null, linkOut: null })),
+  data: titles.map((title) => ({ kind: 'tracked', source: 'breeze', sourceId: title, title, severity: 'p1', edrStatus: null, status: 'analyzing', deviceId: null, detectedAt: '2026-06-01T00:00:00Z', trackedIncidentId: title, linkOut: null })),
   pagination: { page: 1, limit: 25, total: titles.length ? 40 : 0 },
 });
-const kind = () => screen.getByLabelText('Kind');
 
 describeFailedReads(fetchWithAuth, [
   { name: 'Incidents', el: () => <IncidentsPage />, url: FEED, id: 'incidents', full: feed('Beacon'), shown: 'Beacon', empty: /No incidents found/ },
 ]);
 
-describe('Incidents: filter and pages', () => {
-  it('keeps the heading, the filter and the rows while another filter is read, and focus on it', async () => {
-    const next = deferred<Response>();
-    serve(fetchWithAuth, { [`${FEED}?page=1&limit=25&kind`]: () => next.promise, [FEED]: feed('Beacon') });
+describe('Incidents: pages', () => {
+  const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+  it('keeps the heading and the rows while another page is read', async () => {
+    const second = deferred<Response>();
+    serve(fetchWithAuth, { [`${FEED}?page=2`]: () => second.promise, [FEED]: feed('Beacon') });
     render(<IncidentsPage />);
     await screen.findByText('Beacon');
-    const filter = kind();
-    filter.focus();
-    fireEvent.change(filter, { target: { value: 'finding' } });
+    next();
     await settle();
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(kind()).toBe(filter);
-    expect(filter).toHaveFocus();
     expect(screen.getByText('Beacon').closest('[aria-busy="true"]')).not.toBeNull();
-    next.resolve(await feed('Miner')(''));
+    second.resolve(await feed('Miner')(''));
     expect(await screen.findByText('Miner')).toBeInTheDocument();
     expect(screen.queryByText('Beacon')).toBeNull();
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
@@ -61,63 +58,46 @@ describe('Incidents: filter and pages', () => {
     expect(await screen.findByText('Miner')).toBeInTheDocument();
   });
 
-  it('never lets the answer of an earlier filter replace the present one', async () => {
+  it('never lets the answer of an earlier page replace the present one', async () => {
     const slow = deferred<Response>();
-    serve(fetchWithAuth, { [`${FEED}?page=1&limit=25&kind=finding`]: () => slow.promise, [`${FEED}?page=1&limit=25&kind=tracked`]: feed('Miner'), [FEED]: feed('Beacon') });
+    serve(fetchWithAuth, { [`${FEED}?page=2`]: () => slow.promise, [FEED]: feed('Beacon') });
     render(<IncidentsPage />);
     await screen.findByText('Beacon');
-    fireEvent.change(kind(), { target: { value: 'finding' } });
+    next();
     await settle();
-    fireEvent.change(kind(), { target: { value: 'tracked' } });
-    await screen.findByText('Miner');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await settle();
     slow.resolve(await feed('Late')(''));
     await settle();
     expect(screen.queryByText('Late')).toBeNull();
-    expect(screen.getByText('Miner')).toBeInTheDocument();
-  });
-
-  it('tells no incidents and none that match apart', async () => {
-    serve(fetchWithAuth, { [FEED]: feed() });
-    render(<IncidentsPage />);
-    expect(await screen.findByTestId('incidents-none')).toBeInTheDocument();
-    fireEvent.change(kind(), { target: { value: 'finding' } });
-    fireEvent.click(await screen.findByTestId('incidents-no-match-clear-filters'));
-    await waitFor(() => expect(kind()).toHaveValue(''));
-    expect(await screen.findByTestId('incidents-none')).toBeInTheDocument();
+    expect(screen.getByText('Beacon')).toBeInTheDocument();
   });
 });
 
-describe('Incidents: filter and page live in the hash', () => {
-  const pages: Record<string, Handler> = {
-    [`${FEED}?page=2&limit=25&kind=finding`]: feed('Second'),
-    [`${FEED}?page=1&limit=25&kind=finding`]: feed('First'),
-    [FEED]: feed('Beacon'),
-  };
+describe('Incidents: the page lives in the hash', () => {
+  const pages: Record<string, Handler> = { [`${FEED}?page=2`]: feed('Second'), [FEED]: feed('Beacon') };
 
-  it('a reload shows the same filter and page', async () => {
-    window.history.replaceState(null, '', '/incidents#kind=finding&page=2');
+  it('a reload shows the same page', async () => {
+    window.history.replaceState(null, '', '/incidents#page=2');
     serve(fetchWithAuth, pages);
     render(<IncidentsPage />);
     expect(await screen.findByText('Second')).toBeInTheDocument();
-    expect(kind()).toHaveValue('finding');
   });
 
-  it('a filter and a page are written, and Back shows the view before', async () => {
+  it('a page is written, and Back shows the one before, on an entry the router knows', async () => {
+    window.history.replaceState({ index: 3, scrollX: 0, scrollY: 0 }, '', '/incidents');
     serve(fetchWithAuth, pages);
     render(<IncidentsPage />);
     await screen.findByText('Beacon');
-    fireEvent.change(kind(), { target: { value: 'finding' } });
-    await screen.findByText('First');
-    expect(window.location.hash).toBe('#kind=finding');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('Second');
-    expect(window.location.hash).toBe('#kind=finding&page=2');
+    expect(window.location.hash).toBe('#page=2');
+    await settle();
+    expect(window.history.state).toMatchObject({ index: expect.any(Number) });
 
-    window.history.back();
-    expect(await screen.findByText('First')).toBeInTheDocument();
-    window.history.back();
+    act(() => window.history.back());
     expect(await screen.findByText('Beacon')).toBeInTheDocument();
-    expect(kind()).toHaveValue('');
+    expect(window.location.hash).toBe('');
   });
 
   it('ignores a kind and a page that do not exist', async () => {
@@ -125,6 +105,5 @@ describe('Incidents: filter and page live in the hash', () => {
     serve(fetchWithAuth, pages);
     render(<IncidentsPage />);
     expect(await screen.findByText('Beacon')).toBeInTheDocument();
-    expect(kind()).toHaveValue('');
   });
 });

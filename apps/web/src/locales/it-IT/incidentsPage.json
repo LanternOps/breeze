@@ -1,3 +1,5 @@
 {
-  "openThreats": "Minacce aperte"
+  "description": "Incidenti monitorati nelle tue organizzazioni.",
+  "openThreats": "Minacce aperte",
+  "emptyDescription": "Non è stato ancora registrato alcun incidente monitorato."
 }

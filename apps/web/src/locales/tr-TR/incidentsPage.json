@@ -1,3 +1,5 @@
 {
-  "openThreats": "Açık tehditler"
+  "description": "Kuruluşlarınız genelinde takip edilen olaylar.",
+  "openThreats": "Açık tehditler",
+  "emptyDescription": "Henüz takip edilen bir olay kaydedilmedi."
 }

@@ -5,17 +5,21 @@ import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { edrProviderLabel } from '@/lib/edrProviders';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { usePermissions } from '@/lib/permissions';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { EmptyState } from '../shared/EmptyState';
-import { NoMatchState, ReadRegion } from '../shared/states';
+import { LoadingState, ReadRegion } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
+import { THREATS_PATH } from '../security/threats/findingLinks';
 import { useListPaging } from '../security/useListPaging';
 import { useListRead } from '../security/useListRead';
+import { useMoveToThreats } from '../security/useMoveToThreats';
 import { MissingValue } from '../shared/states/MissingValue';
 import { IncidentDeviceLink } from './IncidentDeviceLink';
 import { useDeviceNames } from './useDeviceNames';
@@ -27,7 +31,6 @@ type IncidentKind = 'tracked' | 'finding';
 // the maps below directly: use sourceLabel()/sourceBadgeClass() so an unknown key
 // cannot render blank.
 type IncidentSource = 'breeze' | 'huntress' | 's1' | (string & {});
-type FeedFilter = '' | IncidentKind;
 
 interface IncidentFeedRow {
   kind: IncidentKind;
@@ -93,58 +96,60 @@ const fallbackStatusBadge = 'bg-gray-100 text-gray-800 dark:bg-gray-700/40 dark:
 
 const NO_ROWS: IncidentFeedRow[] = [];
 
-interface FeedView { kind: FeedFilter; page: number }
+interface FeedView { page: number }
 
-const FIRST_VIEW: FeedView = { kind: '', page: 1 };
+const FIRST_VIEW: FeedView = { page: 1 };
 
 function parseFeedHash(hash: string): FeedView {
   const { params } = parseHashGrammar(hash, []);
-  const kind = params.kind?.[0];
   const page = Number(params.page?.[0]);
   return {
-    kind: kind === 'tracked' || kind === 'finding' ? kind : '',
     page: Number.isSafeInteger(page) && page > 1 ? page : 1,
   };
 }
 
-const feedHash = ({ kind, page }: FeedView): string =>
-  writeHashKeys(window.location.hash, { kind: kind ? [kind] : null, page: page > 1 ? [String(page)] : null }, []);
+const feedHash = ({ page }: FeedView): string =>
+  writeHashKeys(window.location.hash, { page: page > 1 ? [String(page)] : null }, []);
 
 interface IncidentsAnswer { rows: IncidentFeedRow[]; pagination: Pagination }
 
 export default function IncidentsPage() {
-  const { t } = useTranslation('common');
+  usePageHistory();
+  const place = useMoveToThreats('/incidents');
+  const { t } = useTranslation(['common', 'incidentsPage']);
+  // What GET /security/findings asks for.
+  const canSeeThreats = usePermissions().can('devices', 'read');
   // Known built-in, else the EDR framework's provider label, else a translated generic.
   const sourceLabel = (source: IncidentSource): string =>
     (hasOwn(sourceLabels, source) ? sourceLabels[source] : null) ??
     edrProviderLabel(source) ??
     t('longTail.incidents.IncidentsPage.genericEdrProvider');
-  const [{ kind: kindFilter, page }, setView] = useHashState<FeedView>(FIRST_VIEW, parseFeedHash);
+  const [{ page }, setView] = useHashState<FeedView>(FIRST_VIEW, parseFeedHash);
   const showView = (view: FeedView) => {
     window.location.hash = feedHash(view);
     setView(view);
   };
-  const chooseKind = (kind: FeedFilter) => showView({ kind, page: 1 });
 
-  const params = new URLSearchParams({ page: String(page), limit: '25' });
-  if (kindFilter) params.set('kind', kindFilter);
-  const answer = useListRead(`/incidents/feed?${params.toString()}`, async (url, signal) => {
+  const params = new URLSearchParams({ page: String(page), limit: '25', kind: 'tracked' });
+  const answer = useListRead(place === 'here' ? `/incidents/feed?${params.toString()}` : null, async (url, signal) => {
     const body = await readListBody<{ data?: IncidentFeedRow[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
     return { rows: rowsIn(body.data), pagination: body.pagination ?? { page: 1, limit: 25, total: 0 } };
   });
   const { read, totalPages, known } = useListPaging(answer, {
-    listKey: kindFilter,
-    page,
+    listKey: 'tracked',
+    // An old address can name a page of the threat list.
+    page: place === 'here' ? page : 1,
     // Back must not lead to the page that does not exist.
     goToPage: (lastPage) => {
-      const view = { kind: kindFilter, page: lastPage };
+      const view = { page: lastPage };
       replaceUrl(`${window.location.pathname}${window.location.search}${feedHash(view)}`);
       setView(view);
     },
     rowsOf: (data: IncidentsAnswer) => data.rows.length,
     pagesOf: ({ pagination }: IncidentsAnswer) => Math.ceil(pagination.total / pagination.limit),
   });
-  const rows = read.data?.rows ?? NO_ROWS;
+  // While the page moves on, the answer of the page before is still there.
+  const rows = (place === 'here' && read.data?.rows) || NO_ROWS;
 
   // The feed does not say which organization a row belongs to, so the names are
   // asked for across every organization the caller can see.
@@ -158,34 +163,25 @@ export default function IncidentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">
             {t('longTail.incidents.IncidentsPage.title')} <MaturityBadge feature="security_incidents" />
           </h1>
           <p className="text-muted-foreground">
-            {t('longTail.incidents.IncidentsPage.description')}
+            {t('incidentsPage:description')}
           </p>
         </div>
+        {canSeeThreats && (
+          <a href={THREATS_PATH} data-testid="incidents-open-threats" className="shrink-0 text-sm font-medium text-primary hover:underline">
+            {t('incidentsPage:openThreats')}
+          </a>
+        )}
       </div>
 
-      {/* Filters */}
-      <div className="flex gap-3">
-        <label htmlFor="incidents-kind-filter" className="sr-only">
-          {t('longTail.incidents.IncidentsPage.filters.kindLabel')}
-        </label>
-        <select
-          id="incidents-kind-filter"
-          value={kindFilter}
-          onChange={(e) => chooseKind(e.target.value as FeedFilter)}
-          className="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
-        >
-          <option value="">{t('common:labels.all')}</option>
-          <option value="tracked">{t('longTail.incidents.IncidentsPage.filters.tracked')}</option>
-          <option value="finding">{t('longTail.incidents.IncidentsPage.filters.findings')}</option>
-        </select>
-      </div>
-
+      {place !== 'here' ? (
+        <LoadingState layout="rows" label={t('longTail.incidents.IncidentsPage.title')} testId="incidents-loading" />
+      ) : (
       <ReadRegion
         read={read}
         label={t('longTail.incidents.IncidentsPage.title')}
@@ -195,12 +191,10 @@ export default function IncidentsPage() {
       >
         {() => {
           if (rows.length === 0) {
-            return kindFilter ? (
-              <NoMatchState object={t('common:stateParts.objects.incidents')} onClearFilters={() => chooseKind('')} testId="incidents-no-match" />
-            ) : (
+            return (
               <EmptyState
                 title={t('longTail.incidents.IncidentsPage.emptyTitle')}
-                description={t('longTail.incidents.IncidentsPage.emptyDescription')}
+                description={t('incidentsPage:emptyDescription')}
                 testId="incidents-none"
               />
             );
@@ -311,9 +305,10 @@ export default function IncidentsPage() {
           );
         }}
       </ReadRegion>
+      )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
+      {place === 'here' && totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t('longTail.incidents.IncidentsPage.pagination', {
@@ -325,7 +320,7 @@ export default function IncidentsPage() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => showView({ kind: kindFilter, page: page - 1 })}
+              onClick={() => showView({ page: page - 1 })}
               disabled={page <= 1}
               className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
             >
@@ -333,7 +328,7 @@ export default function IncidentsPage() {
             </button>
             <button
               type="button"
-              onClick={() => showView({ kind: kindFilter, page: page + 1 })}
+              onClick={() => showView({ page: page + 1 })}
               disabled={page >= totalPages}
               className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
             >

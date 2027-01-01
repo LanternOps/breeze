@@ -1,3 +1,5 @@
 {
-  "openThreats": "Open threats"
+  "description": "Tracked incidents across your organizations.",
+  "openThreats": "Open threats",
+  "emptyDescription": "No tracked incidents have been recorded yet."
 }

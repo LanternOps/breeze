@@ -1,3 +1,5 @@
 {
-  "openThreats": "Offene Bedrohungen"
+  "description": "Verfolgte Vorfälle in all Ihren Organisationen.",
+  "openThreats": "Offene Bedrohungen",
+  "emptyDescription": "Es wurden noch keine verfolgten Vorfälle erfasst."
 }

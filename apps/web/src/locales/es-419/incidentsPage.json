@@ -1,3 +1,5 @@
 {
-  "openThreats": "Amenazas abiertas"
+  "description": "Incidentes rastreados en todas sus organizaciones.",
+  "openThreats": "Amenazas abiertas",
+  "emptyDescription": "Aún no se han registrado incidentes rastreados."
 }

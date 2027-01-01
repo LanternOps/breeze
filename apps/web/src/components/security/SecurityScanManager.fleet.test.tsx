@@ -10,9 +10,12 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import { useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import SecurityScansPage from './SecurityScansPage';
 import { parseScansHash } from './scansHash';
 import { answer, FAULTS, reads, refuse, serve, type Handler } from './readStatesTestKit';
+import { ThreatsPage } from './threats/ThreatsPage';
+import { EXAMPLE_DEVICE, EXAMPLE_ORG, exampleAnswer, exampleRow } from './threats/threatsTestKit';
 
 const ACTIVE = '/security/scans?state=active';
 const ENDED = '/security/scans?state=ended';
@@ -316,4 +319,58 @@ describe('Scans while the page stays open', () => {
   });
 
   const settleFake = () => act(async () => { await vi.advanceTimersByTimeAsync(50); });
+});
+
+describe('The threats of a scan', () => {
+  const name = 'Threats on this device';
+  const hits = (status: string, extra: Record<string, unknown> = {}) =>
+    scan(1, status, { deviceId: EXAMPLE_DEVICE.id, deviceName: EXAMPLE_DEVICE.hostname, threatsFound: 2, ...extra });
+  const show = async (...rows: unknown[]) => {
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => rows), '/devices/options': options });
+    const view = render(<SecurityScansPage />);
+    await inHistory(EXAMPLE_DEVICE.hostname);
+    return view;
+  };
+  /** In the table and in the card of a narrow screen. */
+  const links = () => screen.queryAllByRole('link', { name });
+  const signIn = () => act(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }] } as never, preferencesUnread: false });
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [EXAMPLE_ORG] } as never);
+  });
+  afterEach(() => act(() => {
+    useAuthStore.setState({ user: null });
+    useOrgStore.setState({ currentOrgId: null, organizations: [], organizationsLoaded: false } as never);
+    window.history.replaceState(null, '', '/');
+  }));
+
+  it.each(['completed', 'timed_out'])('a scan that ended as %s with hits links to the list, which reads every threat of its device', async (status) => {
+    signIn();
+    const view = await show(hits(status));
+    expect(links()).toHaveLength(2);
+    const href = links()[0]!.getAttribute('href')!;
+    expect(links()[1]).toHaveAttribute('href', href);
+    view.unmount();
+
+    const row = exampleRow('breeze', { state: 'contained' });
+    serve(fetchWithAuth, { '/security/findings?': () => answer(exampleAnswer([row])), '/devices/options': options });
+    window.history.replaceState(null, '', href);
+    render(<ThreatsPage />);
+    expect((await screen.findAllByText(row.title)).length).toBeGreaterThan(0);
+    const query = new URL(lastRead('/security/findings?'), 'http://x').searchParams;
+    expect(query.get('deviceId')).toBe(EXAMPLE_DEVICE.id);
+    // A hit that is in quarantine or removed by now is one of the scan's hits as well.
+    expect(query.get('state')).toBe('open,in_progress,contained,closed');
+    expect(['source', 'status', 'severity', 'search'].filter((key) => query.has(key))).toEqual([]);
+    expect(window.location.pathname).toBe('/security/threats');
+  });
+
+  it.each([
+    ['without hits', 'completed', { threatsFound: 0 }],
+    ['that failed', 'failed', {}],
+    ['that was cancelled', 'cancelled', {}],
+    ['that expired', 'expired', {}],
+  ])('a scan %s has no link', async (_name, status, extra) => {
+    await show(hits(status, extra));
+    expect(links()).toEqual([]);
+  });
 });

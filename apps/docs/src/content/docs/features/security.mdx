@@ -108,15 +108,14 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 ## The IOC Scans Page
 
-**Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and working detected threats without leaving the browser. It has three tabs:
+**Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and sweeps without leaving the browser. It has two tabs:
 
 - **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open, and **Refresh** reads them at once. **Cancel scan** withdraws a scan that the device has not started yet, after a question; it needs `devices:execute`. A scan that is part of a sweep is cancelled with its sweep; **Part of a sweep** opens the group of that sweep. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
-- **Threats** — a list of detected threats across the fleet. Filter it by severity, status, category, device and the day of detection, or search it; the filters and the page are in the address, so you can share it. The **Threats** page (`/security/vulnerabilities`) has the same filters. While a filter is on, the numbers at the top of that page count only the threats that match it, and say so. Each of its rows shows where the file is and has a menu for the threat and one for the device. The menu offers what the state of the threat allows: quarantine and remove while it is active, restore while it is quarantined. Quarantine, remove, restore and the tick boxes need `devices:execute`, and the question before an action shows the whole path of the file. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
-<Aside type="note">
-  Before v0.116.0, quarantine and restore were reachable only through the API (see [Threat Actions](#threat-actions) below) — a quarantined threat had no UI path to restore it. The Threats tab closes that gap.
-</Aside>
+Threats that the scans find are on the **Threats** page (`/security/threats`), together with those of your connected security products. In **Scan History**, a scan that found threats has the link **Threats on this device**: it opens that list for the device of the scan, with the threats that are already contained or closed. Links to the former Threats tab of this page open the same threats there.
+
+On the Threats page you can **Quarantine**, **Remove** and **Restore** the threats that Breeze scans found, which needs `devices:execute`. See also [Threat Actions](#threat-actions) below.
 
 Quarantine, Remove and Restore send a command to the device; they do not change the threat on their own. Since v0.117.0 the threat keeps its current status until the agent reports the result, and only then shows **Quarantined**, **Removed** or **Restored**. If the device is offline, the threat keeps its previous status until the device comes back and runs the command. Earlier versions changed the status as soon as the action was queued, so a threat on an offline device could show as quarantined when nothing had happened on the device.
 
@@ -174,11 +173,11 @@ A detection rule set lives under **Security → Detection Rules**; each time you
 
 ### What a sweep is
 
-A sweep is one request that fans out into one ordinary IOC scan per eligible device, so every result shows up in the usual **Scan History** and **Threats** views. Start one from a rule set (**Sweep now** in the rule-set editor), from the API, or from the AI assistant. Follow it on the **Sweeps** tab of **Security → IOC Scans**: the list shows the rule sets and their versions, progress, how many scans ran with degraded coverage, threats found, who started it and when, and its state (**Active**, **Completed**, **Cancelled** or **Expired**). It shows 50 sweeps to a page, newest first, with the total. Each rule set is a link to its editor. A sweep that spans several organizations is stored as one row per organization; they share a group, and `#sweeps&group=<groupId>` in the page address opens that group.
+A sweep is one request that fans out into one ordinary IOC scan per eligible device, so every result shows up in the usual **Scan History** and on the **Threats** page. Start one from a rule set (**Sweep now** in the rule-set editor), from the API, or from the AI assistant. Follow it on the **Sweeps** tab of **Security → IOC Scans**: the list shows the rule sets and their versions, progress, how many scans ran with degraded coverage, threats found, who started it and when, and its state (**Active**, **Completed**, **Cancelled** or **Expired**). It shows 50 sweeps to a page, newest first, with the total. Each rule set is a link to its editor. A sweep that spans several organizations is stored as one row per organization; they share a group, and `#sweeps&group=<groupId>` in the page address opens that group.
 
 ### Sweeps only detect
 
-A sweep never quarantines or removes anything, whatever the rule set's auto-quarantine setting says. On Windows it also does not start a Microsoft Defender scan, unlike a single-device scan started from the Scans tab. A match is reported as a threat, and you decide what to do with it from the Threats tab.
+A sweep never quarantines or removes anything, whatever the rule set's auto-quarantine setting says. On Windows it also does not start a Microsoft Defender scan, unlike a single-device scan started from the Scans tab. A match is reported as a threat, and you decide what to do with it on the Threats page.
 
 ### Scope and eligibility
 

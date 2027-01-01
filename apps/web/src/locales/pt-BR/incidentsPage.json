@@ -1,3 +1,5 @@
 {
-  "openThreats": "Ameaças abertas"
+  "description": "Incidentes acompanhados em todas as suas organizações.",
+  "openThreats": "Ameaças abertas",
+  "emptyDescription": "Nenhum incidente acompanhado foi registrado ainda."
 }
