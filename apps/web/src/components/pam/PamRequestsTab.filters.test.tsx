@@ -13,6 +13,7 @@ import PamPage from './PamPage';
 import PamRequestsTab from './PamRequestsTab';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { giveTabsRoom } from '../../testUtils/tabWidths';
 import { answer, deferred, serve, settle, type Handler } from '../security/readStatesTestKit';
 
 vi.mock('../../hooks/useEventStream', () => ({
@@ -53,6 +54,8 @@ beforeEach(() => {
   useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } } as never);
   useOrgStore.setState({ organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Globex' }], currentOrgId: null, allOrgs: true, organizationsLoaded: true } as never);
 });
+
+giveTabsRoom();
 
 describe('Requests: search', () => {
   it.each([

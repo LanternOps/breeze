@@ -1,7 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import '@/lib/i18n';
+import { openMenu } from '@/components/settings/settingsListTestKit';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import OrgUsersTab from './OrgUsersTab';
 
@@ -9,6 +11,11 @@ vi.mock('@/stores/auth', async (orig) => ({
   ...(await orig<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
+}));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('@/components/shared/ResponsiveTable', async (orig) => ({
+  ...(await orig<typeof import('@/components/shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: ReactNode }) => table,
 }));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/shared/Toast', () => ({ showToast }));
@@ -66,6 +73,13 @@ let answer: (path: string, init: RequestInit) => Response | Promise<Response>;
 const writes = () => orgFetch.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
 const listReads = () => orgFetch.mock.calls.filter(([path, init]) => path === USERS && !init?.method).length;
 const bodyOf = (call: [string, RequestInit?]) => JSON.parse(String(call[1]?.body));
+/** A press on an item of a member's menu. */
+const pressItem = async (testId: string) => {
+  const member = testId.endsWith('u-dana') ? 'u-dana' : 'u-ivo';
+  await screen.findByTestId(`user-menu-${member}`);
+  openMenu(`user-menu-${member}`);
+  await userEvent.click(screen.getByTestId(testId));
+};
 const toasts = () => showToast.mock.calls.map(([toast]) => toast as { type: string; message: string; copyValue?: string });
 const show = () => render(<OrgUsersTab orgId={ORG} orgName="Acme Dental" orgFetch={orgFetch as never} keepFocus={keepFocus} />);
 
@@ -131,7 +145,10 @@ describe('OrgUsersTab — each action needs its own grant', () => {
     granted.add('users:read').add(grant);
     show();
     await screen.findByText('Dana Reed');
-    for (const id of Object.values(ACTIONS).flat()) expect(screen.queryByTestId(id) !== null, id).toBe(shown.includes(id));
+    for (const id of Object.values(ACTIONS).flat()) {
+      openMenu(`user-menu-${id.endsWith('u-ivo') ? 'u-ivo' : 'u-dana'}`);
+      expect(screen.queryByTestId(id) !== null, id).toBe(shown.includes(id));
+    }
   });
 
   it('a reader without users:invite gets no invite button in the first-use state', async () => {
@@ -306,7 +323,7 @@ describe.each([
 ])('OrgUsersTab — $what', ({ opener, confirm, dialog, method, path }) => {
   const run = async () => {
     show();
-    await userEvent.click(await screen.findByTestId(opener));
+    await pressItem(opener);
     expect(screen.getByTestId(dialog)).toHaveTextContent('Dana Reed (dana@acme.test)');
     expect(writes()).toHaveLength(0);
     await userEvent.click(screen.getByTestId(confirm));
@@ -348,7 +365,7 @@ describe('OrgUsersTab — refusals of one action only', () => {
   ])('MFA reset: %s', async (error, status, text) => {
     answer = () => json({ error }, status);
     show();
-    await userEvent.click(await screen.findByTestId('user-reset-mfa-u-dana'));
+    await pressItem('user-reset-mfa-u-dana');
     await userEvent.click(screen.getByTestId('org-member-reset-mfa-confirm'));
     await waitFor(() => expect(toasts()).toEqual([expect.objectContaining({ type: 'error', message: expect.stringMatching(text) })]));
   });
@@ -359,9 +376,8 @@ describe('OrgUsersTab — resend invite', () => {
     let release!: (res: Response) => void;
     answer = () => new Promise<Response>((resolve) => (release = resolve));
     show();
-    const button = await screen.findByTestId('user-resend-invite-u-ivo');
-    await userEvent.click(button);
-    await userEvent.click(button);
+    await pressItem('user-resend-invite-u-ivo');
+    await pressItem('user-resend-invite-u-ivo');
     expect(writes().map(([url]) => url)).toEqual([`${USERS}/u-ivo/resend-invite`]);
     release(json({ success: true, inviteEmailSent: true }));
     await waitFor(() => expect(toasts()).toEqual([expect.objectContaining({ type: 'success' })]));
@@ -376,7 +392,7 @@ describe('OrgUsersTab — resend invite', () => {
   ])('explains: %s', async (error, status, text) => {
     answer = () => json({ error }, status);
     show();
-    await userEvent.click(await screen.findByTestId('user-resend-invite-u-ivo'));
+    await pressItem('user-resend-invite-u-ivo');
     await waitFor(() => expect(toasts()).toEqual([expect.objectContaining({ type: 'error', message: expect.stringMatching(text) })]));
     await waitFor(() => expect(listReads()).toBe(2));
   });

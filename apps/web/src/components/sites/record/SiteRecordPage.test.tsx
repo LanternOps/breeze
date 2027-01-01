@@ -96,7 +96,7 @@ describe('SiteRecordPage', () => {
     fetchMock.mockResolvedValue(res(403, { error: 'Access to this site denied' }));
     render(<SiteRecordPage siteId={SITE_ID} />);
     expect(await screen.findByTestId('site-record-forbidden')).toHaveTextContent('You do not have access to this site');
-    expect(screen.getByTestId('site-record-forbidden-action')).toHaveAttribute('href', '/settings/sites');
+    expect(screen.getByTestId('site-record-forbidden-action')).toHaveAttribute('href', '/sites');
     expect(screen.queryByTestId('site-record-not-found')).toBeNull();
     fetchMock.mockResolvedValue(res(200, SITE));
     fireEvent.click(screen.getByTestId('site-record-forbidden-retry'));
@@ -169,7 +169,7 @@ describe('SiteRecordPage', () => {
       expect(deletes()).toHaveLength(0);
 
       fireEvent.click(screen.getByTestId('site-record-confirm'));
-      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/settings/sites'));
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/sites'));
       expect(deletes()).toEqual([[`/orgs/sites/${SITE_ID}`, expect.objectContaining({ method: 'DELETE', orgIdOverride: ORG_ID })]]);
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Main Office') }));
     });
@@ -180,7 +180,7 @@ describe('SiteRecordPage', () => {
       fetchMock.mockImplementation(async (_url, init) => res(200, init?.method === 'DELETE' ? { success: true } : { ...SITE, deviceCount: 0 }));
       const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
       navigateTo.mockImplementationOnce(async () => {
-        const link = document.body.appendChild(Object.assign(document.createElement('a'), { href: '/settings/sites' }));
+        const link = document.body.appendChild(Object.assign(document.createElement('a'), { href: '/sites' }));
         link.addEventListener('click', (event) => event.preventDefault());
         link.click();
         link.remove();

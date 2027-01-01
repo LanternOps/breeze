@@ -354,6 +354,28 @@ describe('OrgSignInRegistrationCard — W4', () => {
     await waitFor(() => expect(tenantReads()).toBe(2));
   });
 
+  it('the keyboard stays in the card after the tenant is removed, though the panel is built anew', async () => {
+    const proven = { tenantId: '33333333-3333-4333-8333-333333333333', state: 'proven', provenAt: '2026-11-01T00:00:00.000Z', provenVia: 'proof_run', connectionTenantId: null, consentUrl: null };
+    let removed = false;
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'DELETE') { removed = true; return json({ success: true }); }
+      if (input === TENANT_URL) return json({ data: removed ? { ...proven, tenantId: null, state: 'none', provenAt: null, provenVia: null } : proven });
+      if (input === POLICY) {
+        // As over a network: the page has drawn the closed question before this arrives.
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        return json({ data: makePolicyView({ capabilities: { entra: true }, entraTenantProven: !removed }) });
+      }
+      return json({ data: [] });
+    });
+    renderCard();
+    fireEvent.click(await screen.findByTestId('entra-tenant-remove'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /remove/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.filter(([u, i]) => u === TENANT_URL && !i?.method).length).toBeGreaterThanOrEqual(3));
+    await screen.findByTestId('entra-tenant-status');
+    expect(within(screen.getByTestId('org-sign-in-card')).getAllByRole('heading')[0]).toHaveFocus();
+  });
+
   it('an invalid session length blocks Save until it is fixed', async () => {
     mockFlow({ view: makePolicyView({ capabilities: { entra: true } }) });
     renderCard();

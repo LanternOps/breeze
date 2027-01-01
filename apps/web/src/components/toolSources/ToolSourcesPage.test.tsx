@@ -213,7 +213,7 @@ describe('ToolSourcesPage', () => {
       expect(showToast.mock.calls.map(([toast]) => toast.message)).toEqual(['This tool source had already been deleted.']);
     });
 
-    it('a deletion that answers late leaves the question about another source open', async () => {
+    it('the question stays open until the deletion has answered, and the next one is about the other source', async () => {
       api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs' })]);
       let release = () => {};
       api.deleteToolSource.mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
@@ -223,13 +223,13 @@ describe('ToolSourcesPage', () => {
       await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
       await user.click(await screen.findByTestId('tool-source-delete-confirm'));
       await user.keyboard('{Escape}');
+      expect(screen.getByTestId('tool-source-delete-dialog')).toBeInTheDocument();
+      await act(async () => { release(); });
       await waitFor(() => expect(screen.queryByTestId('tool-source-delete-dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
       await openMenu(user, 's-2');
       await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
       expect(await screen.findByTestId('tool-source-delete-confirm')).not.toHaveAttribute('aria-disabled', 'true');
-      await act(async () => { release(); });
-      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
-      expect(screen.getByTestId('tool-source-delete-dialog')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: /Docs/ })).toBeInTheDocument();
     });
 

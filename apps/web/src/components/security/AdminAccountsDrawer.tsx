@@ -92,14 +92,14 @@ export default function AdminAccountsDrawer({ issue, system, search, pages, onCh
     <Drawer open onClose={onClose} width="max-w-4xl" title={t("securityAdminAuditPage.administrators")} dataTestId="admin-accounts">
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="flex h-10 w-full rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-64">
-            <SearchBox
-              value={search}
-              onChange={(next) => onChoose({ search: next })}
-              scope={t("securityAdminAuditPage.searchDevicesOrUsers")}
-              testId="admin-accounts-search"
-            />
-          </div>
+          <SearchBox
+            value={search}
+            onChange={(next) => onChoose({ search: next })}
+            scope={t("securityAdminAuditPage.searchDevicesOrUsers")}
+            testId="admin-accounts-search"
+            framed
+            className="sm:w-64"
+          />
           <FilterSelect
             label={t("securityAdminAuditPage.issueFilterLabel")}
             value={issue}

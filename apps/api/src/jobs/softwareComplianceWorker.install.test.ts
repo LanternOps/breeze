@@ -72,6 +72,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
@@ -91,6 +92,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
     evaluateSoftwarePolicyArming: armingMock,
     matchArmedUninstallViolations: uninstallArmingMock,
     upsertSoftwareComplianceStatuses: upsertMock,
+    settlePolicyForce: vi.fn(async () => undefined),
     getSoftwareInventoryByDeviceIds: inventoryMock,
     recordSoftwarePolicyAudit: auditMock,
   };

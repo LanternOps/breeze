@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { TimeSyncEnforcementState } from '@breeze/shared';
 import '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 export default function TimeSyncEnforcement({
   report,
 }: {
@@ -66,7 +67,7 @@ export default function TimeSyncEnforcement({
                 data-testid={`time-sync-enforcement-at-${kind}`}
                 dateTime={result.at}
               >
-                {new Date(result.at).toLocaleString()}
+                {formatDateTime(result.at)}
               </time>
             </p>
             <div className="grid gap-3 sm:grid-cols-2">

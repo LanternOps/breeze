@@ -2,20 +2,19 @@
 // The NDA text and the ticket switch are page settings saved with this section's Save (settings rule 7) through
 // PUT /trust-page; the NDA reaches the public page only when the page is next published (frozen config).
 // Mutations go through runAction (listed in no-silent-mutations TARGET_GLOBS).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TRUST_NDA_MAX_CHARS, type TrustAccessRequestStatus } from '@breeze/shared';
+import { TRUST_NDA_MAX_CHARS } from '@breeze/shared';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { updateTrustPage, type TrustSectionProps } from '@/lib/api/trustPage';
 import {
-  approveTrustAccessRequest, denyTrustAccessRequest, listTrustAccessRequests, resendTrustAccessGrant, revokeTrustAccessGrant,
+  approveTrustAccessRequest, denyTrustAccessRequest, resendTrustAccessGrant, revokeTrustAccessGrant,
   type TrustAccessRequestItem,
 } from '@/lib/api/trustPageAccess';
-import { formatDate } from '@/lib/dateTimeFormat';
-import { handleActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { useEmailConfigured } from '@/lib/useEmailConfigured';
+import TrustAccessRequestList, { type TrustAccessVerb } from './TrustAccessRequestList';
 
-const STATUSES: TrustAccessRequestStatus[] = ['pending_approval', 'pending_verification', 'approved', 'denied', 'revoked'];
 const ERROR_KEYS: Record<string, string> = {
   MFA_REQUIRED: 'access.errors.mfaRequired',
   INVALID_STATE: 'access.errors.invalidState',
@@ -25,7 +24,6 @@ const ERROR_KEYS: Record<string, string> = {
   REVISION_MISMATCH: 'errors.revisionMismatch',
 };
 
-type Load = { requests: TrustAccessRequestItem[] } | { failed: true } | null;
 type Confirming = { kind: 'deny' | 'revoke'; request: TrustAccessRequestItem } | null;
 
 export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, onReload }: TrustSectionProps) {
@@ -42,23 +40,14 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   const [nda, setNda] = useState(page.ndaText ?? '');
   const [ticket, setTicket] = useState(page.accessRequestCreatesTicket);
   const [saving, setSaving] = useState(false);
-  const [filter, setFilter] = useState<TrustAccessRequestStatus | 'all'>('all');
-  const [load, setLoad] = useState<Load>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
   const [acting, setActing] = useState<string | null>(null);
+  const sending = useRef(new Set<string>());
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [note, setNote] = useState('');
+  const noteFor = useRef<string | null>(null);
 
   const hasGated = state.documents.some((d) => d.visibility === 'gated');
-
-  const loadRequests = useCallback(async () => {
-    try {
-      setLoad({ requests: await listTrustAccessRequests(orgFetch, orgId, filter === 'all' ? undefined : filter) });
-    } catch (err) {
-      console.error('[TrustAccessSection] failed to load access requests', err);
-      setLoad({ failed: true });
-    }
-  }, [orgFetch, orgId, filter]);
-  useEffect(() => { void loadRequests(); }, [loadRequests]);
 
   const saveSettings = async () => {
     if (!canWrite) return;
@@ -83,21 +72,35 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   };
 
   const act = async (id: string, request: () => Promise<Response>, successKey: string, failKey: string) => {
+    if (sending.current.has(id)) return;
+    sending.current.add(id);
     setActing(id);
     try {
       await runAction({ request, successMessage: tr(successKey), errorFallback: tr(failKey), friendly });
-      await loadRequests();
+      setRefreshToken((n) => n + 1);
     } catch (err) {
       handleActionError(err, tr(failKey));
+      // Somebody else decided it meanwhile, or it is gone: the row on screen is old.
+      if (err instanceof ActionError && (err.status === 409 || err.status === 404)) setRefreshToken((n) => n + 1);
     } finally {
-      setActing(null);
+      sending.current.delete(id);
+      setActing((current) => (current === id ? null : current));
     }
   };
   const approve = (r: TrustAccessRequestItem) =>
     act(r.id, () => approveTrustAccessRequest(orgFetch, orgId, r.id), emailConfigured === false ? 'access.approvedNoEmail' : 'access.approved', 'access.approveFailed');
   const resend = (r: TrustAccessRequestItem) =>
     act(r.id, () => resendTrustAccessGrant(orgFetch, orgId, r.id), emailConfigured === false ? 'access.resentNoEmail' : 'access.resent', 'access.resendFailed');
-  const openConfirm = (kind: 'deny' | 'revoke', request: TrustAccessRequestItem) => { setNote(''); setConfirming({ kind, request }); };
+  const openConfirm = (kind: 'deny' | 'revoke', request: TrustAccessRequestItem) => {
+    // A refused answer, or a dialog closed by mistake, keeps the note for the same request.
+    if (noteFor.current !== request.id) { setNote(''); noteFor.current = request.id; }
+    setConfirming({ kind, request });
+  };
+  const onAct = (verb: TrustAccessVerb, request: TrustAccessRequestItem) => {
+    if (verb === 'approve') void approve(request);
+    else if (verb === 'resend') void resend(request);
+    else openConfirm(verb, request);
+  };
   const confirm = () => {
     if (!confirming) return;
     const { kind, request } = confirming;
@@ -159,102 +162,8 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
       </div>
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-semibold">{tr('access.requestsHeading')}</h4>
-          <label className="flex items-center gap-2 text-sm">
-            <span>{tr('access.filterLabel')}</span>
-            <select
-              value={filter}
-              onChange={(e) => setFilter(e.target.value as TrustAccessRequestStatus | 'all')}
-              className="rounded-md border bg-background px-2 py-1 text-sm"
-              data-testid="trust-access-filter"
-            >
-              <option value="all">{tr('access.filterAll')}</option>
-              {STATUSES.map((s) => <option key={s} value={s}>{tr(`access.status.${s}`)}</option>)}
-            </select>
-          </label>
-        </div>
-        {load === null ? (
-          <p className="text-sm text-muted-foreground">{tr('loading')}</p>
-        ) : 'failed' in load ? (
-          <div className="text-sm" role="alert" data-testid="trust-access-load-error">
-            <p>{tr('access.loadFailed')}</p>
-            <button type="button" onClick={() => void loadRequests()} className="mt-2 rounded-md border px-3 py-1.5 hover:bg-muted" data-testid="trust-access-retry">
-              {tr('retry')}
-            </button>
-          </div>
-        ) : load.requests.length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-testid="trust-access-empty">{tr('access.empty')}</p>
-        ) : (
-          <div className="overflow-x-auto rounded-md border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/50 text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2">{tr('access.columns.status')}</th>
-                  <th className="px-3 py-2">{tr('access.columns.requester')}</th>
-                  <th className="px-3 py-2">{tr('access.columns.company')}</th>
-                  <th className="px-3 py-2">{tr('access.columns.purpose')}</th>
-                  <th className="px-3 py-2">{tr('access.columns.requested')}</th>
-                  <th className="px-3 py-2">{tr('access.columns.expires')}</th>
-                  {canWrite && <th className="px-3 py-2">{tr('access.columns.actions')}</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {load.requests.map((r) => {
-                  const busy = acting === r.id;
-                  return (
-                    <tr key={r.id} className="align-top" data-testid={`trust-access-row-${r.id}`}>
-                      <td className="px-3 py-2">
-                        <div>{tr(`access.status.${r.status}`)}</div>
-                        {r.expired && <div className="text-xs text-warning" data-testid={`trust-access-expired-${r.id}`}>{tr('access.expired')}</div>}
-                        {r.status === 'approved' && <div className="text-xs text-muted-foreground">{tr('access.downloads', { count: r.downloadCount })}</div>}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="font-medium">{r.requesterName}</div>
-                        <div className="text-xs text-muted-foreground">{r.requesterEmail}</div>
-                        {r.ndaAccepted && <div className="text-xs text-muted-foreground">{tr('access.ndaAccepted')}</div>}
-                      </td>
-                      <td className="px-3 py-2">{r.requesterCompany}</td>
-                      <td className="max-w-xs px-3 py-2"><p className="line-clamp-3 break-words" title={r.purpose}>{r.purpose}</p></td>
-                      <td className="whitespace-nowrap px-3 py-2">{formatDate(r.createdAt)}</td>
-                      <td className="whitespace-nowrap px-3 py-2">{r.expiresAt ? formatDate(r.expiresAt) : ''}</td>
-                      {canWrite && (
-                        <td className="px-3 py-2">
-                          <div className="flex flex-wrap gap-1">
-                            {r.status === 'pending_approval' && (
-                              <button type="button" disabled={busy} onClick={() => void approve(r)}
-                                className="rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-50" data-testid={`trust-access-approve-${r.id}`}>
-                                {tr('access.approve')}
-                              </button>
-                            )}
-                            {(r.status === 'pending_approval' || r.status === 'pending_verification') && (
-                              <button type="button" disabled={busy} onClick={() => openConfirm('deny', r)}
-                                className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50" data-testid={`trust-access-deny-${r.id}`}>
-                                {tr('access.deny')}
-                              </button>
-                            )}
-                            {r.status === 'approved' && !r.expired && (
-                              <>
-                                <button type="button" disabled={busy} onClick={() => void resend(r)}
-                                  className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50" data-testid={`trust-access-resend-${r.id}`}>
-                                  {tr('access.resend')}
-                                </button>
-                                <button type="button" disabled={busy} onClick={() => openConfirm('revoke', r)}
-                                  className="rounded-md border border-destructive/50 px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50" data-testid={`trust-access-revoke-${r.id}`}>
-                                  {tr('access.revoke')}
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <h4 className="text-sm font-semibold">{tr('access.requestsHeading')}</h4>
+        <TrustAccessRequestList orgId={orgId} orgFetch={orgFetch} canWrite={canWrite} acting={acting} onAct={onAct} refreshToken={refreshToken} />
       </div>
 
       <ConfirmDialog

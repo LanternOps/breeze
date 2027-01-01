@@ -2,25 +2,16 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Torna alle richieste di eliminazione",
-      "retry": "Riprova",
-      "errors": {
-        "network": "Errore di rete",
-        "requestFailed": "Richiesta non riuscita ({{status}})"
-      },
+      "object": "richiesta di eliminazione account",
       "toast": {
-        "emailMismatch": "L'email inserita non corrisponde.",
-        "rejectNoteRequired": "Per rifiutare è richiesta una nota.",
-        "actionFailed": "Azione non riuscita ({{status}})",
+        "actionFailed": "Azione non riuscita",
         "approved": "Richiesta approvata e accodata per l'elaborazione.",
-        "rejected": "Richiesta rifiutata. L'utente è stato avvisato."
+        "rejected": "Richiesta rifiutata. L'utente è stato avvisato.",
+        "notWaiting": "La tua decisione non è stata salvata: questa richiesta non è più in attesa di una decisione. Stato: {{status}}.",
+        "gone": "La tua decisione non è stata salvata: questa richiesta non esiste più."
       },
       "unauthorized": {
-        "title": "Non consentito",
         "description": "Non hai l'autorizzazione per esaminare questa richiesta."
-      },
-      "notFound": {
-        "title": "Richiesta non trovata",
-        "description": "Potrebbe essere stata rimossa o non esistere nel tuo tenant."
       },
       "header": {
         "title": "Richiesta di eliminazione account",
@@ -35,7 +26,6 @@
       },
       "request": {
         "title": "Dettagli richiesta",
-        "status": "Stato",
         "requested": "Richiesta",
         "processBy": "Da elaborare entro",
         "processed": "Elaborata",
@@ -51,7 +41,8 @@
       },
       "actions": {
         "reject": "Rifiuta",
-        "approveAndQueue": "Approva e accoda per l'elaborazione"
+        "approveAndQueue": "Approva e accoda per l'elaborazione",
+        "noUser": "L'utente di questa richiesta non esiste più."
       },
       "processedNotice": {
         "processing": "Approvata e accodata per l'elaborazione.",
@@ -62,7 +53,6 @@
       "confirm": {
         "approveTitle": "Approvare l'eliminazione?",
         "rejectTitle": "Rifiutare l'eliminazione?",
-        "close": "Chiudi",
         "approveDescription": "L'approvazione accoda questo account per l'eliminazione. L'eliminazione effettiva avviene fuori banda; non potrai annullarla dall'interfaccia una volta che la richiesta viene presa in carico.",
         "rejectDescription": "Il rifiuto annulla la richiesta. L'utente riceverà via email la tua nota con il motivo del rifiuto.",
         "emailLabel": "Digita l'email dell'utente per confermare",
@@ -70,9 +60,6 @@
         "optionalSuffix": "(facoltativa)",
         "approvePlaceholder": "Contesto interno facoltativo per il registro di controllo…",
         "rejectPlaceholder": "Perché stai rifiutando? Questo testo verrà inviato via email all'utente.",
-        "cancel": "Annulla",
-        "approving": "Approvazione…",
-        "rejecting": "Rifiuto…",
         "approve": "Approva",
         "reject": "Rifiuta"
       }
@@ -134,10 +121,9 @@
         "requestFailed": "Richiesta non riuscita ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Il motivo è obbligatorio.",
-        "blockFailed": "Blocco non riuscito ({{status}})",
+        "blockFailed": "Blocco non riuscito",
         "blocked": "{{name}} bloccata per l'organizzazione. Gli utenti verranno disconnessi entro il TTL dei loro token (≤15 min).",
-        "unblockFailed": "Sblocco non riuscito ({{status}})",
+        "unblockFailed": "Sblocco non riuscito",
         "unblocked": "{{name}} sbloccata. Gli utenti devono autorizzare di nuovo prima che vengano emessi altri token."
       },
       "unauthorized": {
@@ -169,7 +155,6 @@
       },
       "blockDialog": {
         "title": "Bloccare {{name}}?",
-        "close": "Chiudi",
         "descriptionPrefix": "Questa azione blocca",
         "descriptionMiddle": "per ogni utente in",
         "descriptionSuffix": "Tutte le concessioni attive e i refresh token vengono revocati immediatamente. Gli utenti vedranno una disconnessione entro il TTL dell'access-token (~15 min). Non potranno autorizzare di nuovo finché non la sblocchi.",
@@ -178,26 +163,19 @@
         "authorizedUsers_other": "utenti attualmente autorizzati: perderanno l'accesso in questa app.",
         "reason": "Motivo",
         "reasonPlaceholder": "Revisione rischio fornitore, sospetta compromissione, modifica delle policy…",
-        "cancel": "Annulla",
-        "blocking": "Blocco…",
         "blockOrgWide": "Blocca a livello organizzazione"
       },
       "unblockDialog": {
         "title": "Sbloccare {{name}}?",
-        "close": "Chiudi",
         "descriptionPrefix": "Gli utenti di questa organizzazione potranno autorizzare",
         "descriptionSuffix": "di nuovo. Le concessioni esistenti restano revocate: ogni utente deve accedere nuovamente tramite il flusso OAuth.",
-        "cancel": "Annulla",
-        "unblocking": "Sblocco…",
         "unblock": "Sblocca"
       }
     },
     "quarantinedDevices": {
       "title": "Dispositivi in quarantena",
       "description": "Dispositivi messi in quarantena per certificati mTLS scaduti o non validi. Approva per riemettere i certificati oppure nega per dismettere il dispositivo.",
-      "loading": "Caricamento dispositivi in quarantena...",
       "refresh": "Aggiorna",
-      "retry": "Riprova",
       "success": {
         "approve": "{{hostname}} approvato.",
         "approveNoName": "Dispositivo approvato.",
@@ -205,8 +183,6 @@
         "denyNoName": "Dispositivo rifiutato."
       },
       "errors": {
-        "fetch": "Impossibile recuperare i dispositivi in quarantena",
-        "generic": "Si è verificato un errore",
         "approve": "Impossibile approvare il dispositivo",
         "deny": "Impossibile negare il dispositivo"
       },
@@ -215,20 +191,14 @@
         "description": "Tutti i dispositivi hanno certificati mTLS validi. I dispositivi con certificati scaduti o revocati appariranno qui per la revisione."
       },
       "table": {
-        "hostname": "Hostname",
         "agentId": "ID agente",
-        "os": "OS",
         "quarantinedAt": "Messo in quarantena il",
-        "reason": "Motivo",
-        "actions": "Azioni"
+        "reason": "Motivo"
       },
       "actions": {
         "approve": "Approva",
         "deny": "Nega"
       },
-      "count": "{{count}} dispositivo in quarantena",
-      "count_one": "{{count}} dispositivo in quarantena",
-      "count_other": "{{count}} dispositivi in quarantena",
       "denyDialog": {
         "title": "Nega dispositivo",
         "descriptionPrefix": "Vuoi davvero negare",
@@ -247,23 +217,29 @@
       "searchPlaceholder": "Cerca per nome, fornitore o winget ID…",
       "breezeTestedOnly": "Solo testati da Breeze",
       "breezeTested": "Testato da Breeze",
+      "filterUnsupported": "Questo elenco può essere filtrato solo per Testato da Breeze.",
       "dismiss": "Ignora",
-      "loading": "Caricamento catalogo…",
-      "empty": "Nessuna voce del catalogo corrisponde ai filtri correnti.",
-      "confirmDelete": "Eliminare \"{{name}}\" dal catalogo?",
+      "object": "voci del catalogo",
+      "empty": "Il catalogo non contiene ancora voci.",
+      "sortNotHere": "Il catalogo è sempre ordinato per fornitore e poi per pacchetto.",
+      "deleteDialog": {
+        "title": "Eliminare {{name}} dal catalogo?",
+        "message": "{{name}} ({{packageId}}) viene rimosso per tutti i clienti di questo server. Le sue patch perdono il nome e la gravità forniti da questa voce."
+      },
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "queueTestStatus": "Impossibile accodare il test ({{status}})",
         "queueTest": "Impossibile accodare il test",
-        "deleteEntry": "Impossibile eliminare la voce",
-        "delete": "Eliminazione non riuscita"
+        "deleteEntry": "Impossibile eliminare la voce"
       },
       "notice": {
         "testComplete": "Test completato: {{summary}}",
-        "testQueued": "Test accodato per {{name}}. Polling del risultato…"
+        "testQueued": "Test accodato per {{name}}. Polling del risultato…",
+        "deleted": "{{name}} eliminato dal catalogo."
       },
-      "prompt": {
-        "runSmokeTest": "Per quale versione vuoi eseguire lo smoke test di {{name}}?"
+      "testDialog": {
+        "title": "Eseguire lo smoke test di {{name}}?",
+        "message": "Breeze installa questa versione di {{packageId}} sul computer di test e mostra il risultato nella colonna dell’ultimo test.",
+        "version": "Versione da testare"
       },
       "platformAdmin": {
         "title": "Accesso amministratore piattaforma richiesto",
@@ -277,8 +253,7 @@
         "wingetId": "Winget ID",
         "severity": "Severità",
         "status": "Stato",
-        "lastTest": "Ultimo test",
-        "actions": "Azioni"
+        "lastTest": "Ultimo test"
       },
       "severity": {
         "critical": "critica",
@@ -299,6 +274,7 @@
         "retest": "Ripeti test",
         "runSmokeTest": "Esegui smoke test",
         "edit": "Modifica",
+        "editRow": "Modifica {{name}}",
         "delete": "Elimina"
       }
     },
@@ -308,9 +284,9 @@
         "add": "Aggiungi voce catalogo"
       },
       "errors": {
-        "saveStatus": "Salvataggio non riuscito ({{status}})",
         "save": "Impossibile salvare"
       },
+      "saved": "{{name}} salvato.",
       "fields": {
         "packageId": "Winget package ID",
         "vendor": "Fornitore",
@@ -354,8 +330,7 @@
         "network": "Errore di rete"
       },
       "toast": {
-        "reasonRequired": "Il motivo è obbligatorio.",
-        "blockFailed": "Blocco non riuscito ({{status}})",
+        "blockFailed": "Blocco non riuscito",
         "blocked": "Dispositivo bloccato. {{name}} non può più approvare da questo dispositivo finché non lo associa di nuovo."
       },
       "unauthorized": {
@@ -386,15 +361,12 @@
       },
       "blockDialog": {
         "title": "Blocca dispositivo",
-        "close": "Chiudi",
         "descriptionPrefix": "Questa azione bloccherà",
         "descriptionMiddle": "per",
         "descriptionSuffix": "I push token vengono cancellati immediatamente e l'utente dovrà associare di nuovo il dispositivo prima di approvare qualsiasi cosa dal telefono.",
         "reason": "Motivo",
         "reasonPlaceholder": "Telefono smarrito, dipendente uscito, sospetta compromissione…",
         "reasonRequired": "Per il registro di controllo è richiesto un motivo.",
-        "cancel": "Annulla",
-        "blocking": "Blocco…",
         "blockDevice": "Blocca dispositivo"
       }
     },
@@ -451,7 +423,10 @@
         "delist": "Rimuovi",
         "verify": "Esegui verifica"
       },
-      "confirmDelist": "Rimuovere \"{{name}}\" dall'elenco? I partner che lo usano già continuano a funzionare, ma scompare dalla selezione per le nuove configurazioni.",
+      "delistDialog": {
+        "title": "Rimuovere {{name}} dall'elenco?",
+        "message": "{{name}} scompare dalla selezione per tutti i partner. Per i partner che lo usano già, l'IA si ferma finché non scelgono un altro endpoint."
+      },
       "revision": {
         "baseUrl": "URL di base",
         "authMode": "Modalità di autenticazione",
@@ -518,7 +493,8 @@
         "cancel": "Annulla",
         "running": "In esecuzione…",
         "passed": "Superata",
-        "failed": "Non superata"
+        "failed": "Non superata",
+        "revision": "Revisione"
       }
     },
     "aiKillSwitch": {
@@ -553,7 +529,6 @@
         "restoreDescription": "Questo riattiva l'attività non supervisionata degli agenti IA per tutti i partner su Breeze.",
         "reasonLabel": "Motivo (obbligatorio, per il registro di controllo)",
         "reasonPlaceholder": "Descrivi l'incidente o il motivo di questa modifica…",
-        "cancel": "Annulla",
         "killSubmit": "Interrompi azioni IA",
         "restoreSubmit": "Ripristina azioni IA"
       },
@@ -1511,6 +1486,7 @@
         "ipAddress": "IP",
         "result": "Esito"
       },
+      "newestFirst": "Prima i più recenti",
       "expanded": {
         "fullDetails": "Dettagli completi",
         "session": "Sessione",
@@ -1634,13 +1610,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversione avvisi legacy",
+    "description": "Visualizza l’anteprima di ogni partner e annota i risultati nella checklist della versione.",
+    "object": "partner",
+    "search": "Cerca partner per nome",
+    "preview": "Anteprima",
+    "previewRow": "Anteprima di {{name}}",
+    "busy": "Attendi il termine della richiesta in corso.",
+    "empty": "Nessun partner per ora.",
+    "unauthorized": "È richiesto un amministratore della piattaforma",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Righe in sospeso",
+      "pendingPolicies": "Criteri in sospeso",
+      "lastResult": "Ultimo risultato"
+    },
+    "result": "{{converted}} convertite · {{unconvertible}} non convertibili",
+    "question": "Convertire gli avvisi legacy di {{name}}?",
+    "scope": "Righe: {{rows}}, criteri: {{policies}}; convertibili: {{convertible}}.",
+    "standalone": "Autonomo",
+    "leftovers": "Le origini non convertibili restano ora da esaminare o ritirare manualmente. Una versione futura elabora quelle rimanenti.",
+    "convert": "Converti l’ambito esaminato",
+    "converted": "Conversione completata",
+    "errors": {
+      "preview": "Anteprima non riuscita",
+      "convert": "Conversione non riuscita",
+      "request": "Richiesta di conversione non riuscita"
+    }
+  },
   "patchAdvisories": {
     "title": "Avvisi sulle patch",
     "description": "Versioni che falliscono sui dispositivi di più partner. I candidati compaiono qui per la revisione.",
     "note": "I candidati sono calcolati per la revisione e non vengono applicati finché non sono attivati. Un avviso attivo viene mostrato a ogni partner che ha il pacchetto nel proprio parco fino alla scadenza o al ritiro.",
-    "loading": "Caricamento degli avvisi sulle patch",
+    "object": "avvisi",
+    "search": "Cerca avvisi per pacchetto o versione",
     "loadFailed": "Impossibile caricare gli avvisi sulle patch.",
-    "refreshFailed": "Impossibile aggiornare l'elenco. Viene mostrato l'ultimo risultato.",
+    "sortNotHere": "I conteggi sono calcolati per le righe di questa pagina, quindi l’elenco non può essere ordinato in base a essi.",
+    "filterNotHere": "Questo elenco può essere limitato a un solo stato alla volta.",
+    "busy": "Attendi il termine della modifica in corso.",
     "unauthorized": "Gli avvisi sulle patch sono disponibili solo agli amministratori della piattaforma.",
     "empty": "Nessun avviso per ora.",
     "columns": {
@@ -1650,8 +1658,7 @@
       "state": "Stato",
       "partners": "Partner",
       "devices": "Dispositivi",
-      "expires": "Scade",
-      "actions": "Azioni"
+      "expires": "Scade"
     },
     "severity": {
       "removes_app": "Rimuove l'app",
