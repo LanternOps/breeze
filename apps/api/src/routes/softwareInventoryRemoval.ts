@@ -16,7 +16,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { keepRemovingSchema, type KeepRemovingInput, type KeepRemovingResult } from '@breeze/shared';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
-import { keepRemovingTitles, stopRemovingTitles, type KeepRemovingOutcome, type KeepRemovingParams } from '../services/softwareKeepRemoving';
+import { keepRemovingTitles, stopRemovingTitles, undoneWhenHeld, type KeepRemovingOutcome, type KeepRemovingParams } from '../services/softwareKeepRemoving';
 import { resolveOrgId } from '../services/softwareInventoryPolicy';
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { hasPermission } from '../services/permissions';
@@ -136,6 +136,7 @@ softwareInventoryRemovalRoutes.post(
           titles: [{ name: input.name, vendor: input.vendor ?? null }],
           actorUserId: auth.user.id,
           audit: (event) => writeRouteAudit(c, event),
+          confirm: input.confirm,
           deferFinish: true,
         });
         if (!outcome.ok) return outcome;
@@ -155,13 +156,14 @@ softwareInventoryRemovalRoutes.post(
     }
 
     const title = { name: input.name, ...(input.vendor ? { vendor: input.vendor } : {}) };
-    const result = await createRemovalRuns({
+    const remove = () => createRemovalRuns({
       scope,
       title,
       deviceIds: input.deviceIds,
       userId: auth.user.id,
       ...(keepRemoving ? { keepRemoving } : {}),
     });
+    const result = keepRemoving ? await undoneWhenHeld(remove) : await remove();
     if (!result.ok) {
       if (result.reason === 'keep_removing_refused') return c.json(result.refusal.body, result.refusal.status);
       return result.reason === 'outside_sites'
@@ -287,6 +289,7 @@ async function runKeepRemovingWrite(
     titles: input.titles,
     actorUserId: auth.user.id,
     audit: (event) => writeRouteAudit(c, event),
+    confirm: input.confirm,
   });
   if (!outcome.ok) return c.json(outcome.body, outcome.status);
   return c.json({ ...outcome.result, ...outcome.extras });

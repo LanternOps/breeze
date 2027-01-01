@@ -1,18 +1,26 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 
 import UsersPage from './UsersPage';
+import { openMenu } from './settingsListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 // #7034: a partner user's organization access must be editable after the
 // invite, from the same Edit modal that changes the role.
 
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({
+  ...(await orig<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: ReactNode }) => table,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: (sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }), { getState: () => ({ user: { id: 'me' } }) }),
 }));
 const ORG_A = { id: 'org-a-uuid', name: 'Acme Dental' };
 const ORG_B = { id: 'org-b-uuid', name: 'Brightside Law' };

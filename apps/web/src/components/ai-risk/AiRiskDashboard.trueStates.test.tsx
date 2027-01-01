@@ -272,7 +272,7 @@ describe('AiRiskDashboard says what was read', () => {
       expect(screen.getByTestId('ai-risk-titles-failed')).toHaveTextContent('Some conversation titles could not be loaded');
 
       // A title that was not read may be the one searched for.
-      fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'disk' } });
+      fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: 'disk' } });
       expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
       expect(screen.getByTestId('ai-risk-denials-no-match')).toHaveTextContent('Not every conversation title is known');
 
@@ -280,7 +280,7 @@ describe('AiRiskDashboard says what was read', () => {
       fireEvent.click(screen.getByTestId('ai-risk-titles-retry'));
       expect(await screen.findByText('Disk full')).toBeInTheDocument();
       expect(screen.queryByTestId('ai-risk-titles-failed')).not.toBeInTheDocument();
-      fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'nothing like it' } });
+      fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: 'nothing like it' } });
       expect(screen.getByTestId('ai-risk-denials-no-match')).not.toHaveTextContent('Not every conversation title');
     });
 

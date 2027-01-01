@@ -151,8 +151,12 @@
     "bulletList": "Elenco puntato",
     "orderedList": "Elenco numerato",
     "link": "Collegamento",
-    "linkPrompt": "Inserisci un URL (http:// o https://)",
+    "linkAdd": "Aggiungi un collegamento",
+    "linkChange": "Modifica il collegamento",
+    "linkAddress": "Indirizzo",
+    "linkRemove": "Rimuovi collegamento",
     "linkInvalid": "Sono consentiti solo i collegamenti http:// e https://",
+    "linkTooLong": "Con questo indirizzo il testo è troppo lungo. Usane uno più breve.",
     "insertTable": "Tabella",
     "addRow": "Aggiungi riga",
     "deleteRow": "Elimina riga",
@@ -619,6 +623,8 @@
       "isNotEmpty": "non è vuoto",
       "isNull": "è nullo",
       "isNotNull": "non è nullo",
+      "isUnknown": "è sconosciuto",
+      "isKnown": "è noto",
       "before": "prima di",
       "after": "dopo",
       "between": "tra",
@@ -1178,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Esegui il controllo adesso",
+          "runCheckNowNamed": "Esegui il controllo adesso: {{name}}",
           "viewDetails": "Visualizza i dettagli",
           "newCheck": "Nuovo controllo"
         },
         "assetFilter": "Filtraggio dei monitor in base alla risorsa selezionata.",
+        "searchPlaceholder": "Cerca per nome, obiettivo o risorsa",
+        "filterNotHere": "Questo elenco può essere filtrato solo per un tipo e uno stato alla volta.",
         "empty": {
           "action": "Crea un monitor.",
           "prefix": "Nessun controllo di rete."
@@ -1194,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
           "triggerCheck": "Impossibile attivare il controllo"
-        },
-        "filters": {
-          "allStatus": "Tutti gli stati",
-          "allTypes": "Tutti i tipi"
         },
         "headers": {
           "interval": "Intervallo",
@@ -1420,29 +1425,23 @@
         "actions": {
           "pause": "Pausa",
           "resume": "Riprendi",
-          "syncNow": "Sincronizza ora",
           "importCompanies": "Importa aziende"
         },
-        "connectionCount": "{{filtered}} di {{total}} connessioni",
         "empty": {
           "noConnections": "Collega un provider PSA per testarlo e importarne le aziende.",
-          "noMatches": "Nessuna connessione corrisponde alla tua ricerca o ai tuoi filtri.",
           "title": "Nessuna connessione PSA configurata"
-        },
-        "filters": {
-          "allStatuses": "Tutti gli stati",
-          "statusFilterLabel": "Stato della connessione"
         },
         "headers": {
           "connection": "Connessione",
-          "lastSync": "Ultima sincronizzazione",
           "provider": "Fornitore"
         },
-        "never": "Mai",
+        "object": "connessioni PSA",
+        "cut": "Sono mostrate le prime {{shown}} di {{total}} connessioni. La ricerca e i filtri considerano solo queste.",
+        "sortCut": "L’elenco non contiene tutte le connessioni, quindi non può essere ordinato.",
+        "filterNotHere": "Questo elenco può essere filtrato solo per uno stato alla volta.",
         "searchPlaceholder": "Cerca connessioni",
         "status": {
-          "paused": "In pausa",
-          "syncing": "Sincronizzazione"
+          "paused": "In pausa"
         },
         "title": "Connessioni PSA",
         "allOrgs": "Tutte le org",
@@ -1504,26 +1503,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Nessun ticket corrisponde alla tua ricerca o ai tuoi filtri.",
           "noMatchesOnPage": "Nessun ticket di questa pagina corrisponde alla ricerca. I ticket delle altre pagine non vengono cercati.",
           "noTickets": "Nessun ticket di avviso. Abilita i ticket degli avvisi nella connessione ConnectWise Manage associata.",
           "title": "Nessun ticket PSA"
-        },
-        "filters": {
-          "allStatuses": "Tutti gli stati",
-          "statusFilterLabel": "Stato del ticket"
         },
         "headers": {
           "linkedAlert": "Avviso collegato",
           "ticket": "Ticket",
           "updated": "Aggiornato"
         },
+        "sortNotHere": "I ticket con le modifiche più recenti sono i primi. Questo elenco non può ancora essere ordinato in altro modo.",
+        "filterNotHere": "Questo elenco può essere filtrato solo per uno stato alla volta.",
         "searchPlaceholder": "Cerca ticket",
         "searchPagePlaceholder": "Cerca in questa pagina",
         "ticketCount": "{{filtered}} di {{total}} ticket",
         "ticketCountOnPage": "{{filtered}} di {{shown}} ticket in questa pagina",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} ticket",
         "title": "Ticket degli avvisi",
         "unlinked": "Scollegato",
         "notCreated": "Non creato",
@@ -2216,7 +2210,6 @@
         "noEntries": "Nessuna voce",
         "billable": "Fatturabile",
         "rate": "Tariffa",
-        "selectEntry": "Seleziona la voce {{entry}}",
         "selectDay": "Seleziona tutto di {{day}}",
         "selectWeek": "Seleziona tutte le voci della settimana che si possono approvare",
         "selectRunning": "Questo timer è ancora in corso. Fermalo per approvare la voce.",
@@ -2336,7 +2329,12 @@
           "templateDeleted": "Modello \"{{name}}\" eliminato"
         },
         "builtIn": "Integrato",
-        "loading": "Caricamento dei modelli SNMP in corso...",
+        "custom": "Personalizzato",
+        "source": "Origine",
+        "builtInNote": "I modelli integrati non possono essere modificati né eliminati. Aprirne uno per vedere che cosa legge.",
+        "object": "modelli SNMP",
+        "searchPlaceholder": "Cerca per nome, venditore o tipo di dispositivo",
+        "filterNotHere": "Questo elenco può essere filtrato solo per un’origine alla volta.",
         "title": "Modelli SNMP",
         "templatesAvailable": "{{count}} modelli disponibili",
         "addTemplate": "Aggiungi modello",
@@ -2554,8 +2552,6 @@
         "serviceNamePlaceholder": "es. Spooler",
         "rebootWarning": "I dispositivi selezionati si riavviano subito non appena questa esecuzione viene inviata. Le sessioni attive terminano e il lavoro non salvato va perso.",
         "targetsHeading": "Dispositivi da correggere",
-        "selectAll": "Seleziona tutti",
-        "selectNone": "Azzera la selezione",
         "selectedCount": "{{selected}} di {{total}} dispositivi selezionati",
         "noTargets": "Seleziona almeno un dispositivo per continuare.",
         "osIncompatibleNotice": "{{count}} dispositivi non possono eseguire questo script e sono stati esclusi. Supporta solo {{os}}.",
@@ -3186,8 +3182,7 @@
           "upstreamInvalidResponse": "Il servizio di assistenza ha restituito una risposta imprevista. Riprova.",
           "rateLimited": "Troppe richieste. Attendi qualche minuto e riprova.",
           "invalidBody": "Inserisci oggetto e messaggio.",
-          "sendFailed": "Impossibile inviare la richiesta di assistenza. Riprova.",
-          "requestFailed": "Richiesta di assistenza non riuscita"
+          "sendFailed": "Impossibile inviare la richiesta di assistenza. Riprova."
         },
         "title": "Contatta l'assistenza",
         "sendingAs": "Invio come",
@@ -3415,6 +3410,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Seleziona tutto",
       "selectPage": "Seleziona tutto in questa pagina",
       "selectRow": "Seleziona {{name}}",
       "selectAllMatching": "Seleziona tutti i {{formatted}} risultati corrispondenti",

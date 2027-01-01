@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { RestorePointStatus } from '@breeze/shared';
+import { formatTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
 
 /**
@@ -54,11 +55,9 @@ function formatMinutes(minutes: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
+/** Null for no time and for one that cannot be read: the badge then names none. */
 function formatClock(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  return formatTime(iso, { hour: '2-digit', minute: '2-digit', fallback: '' }) || null;
 }
 
 interface StatusEntry {

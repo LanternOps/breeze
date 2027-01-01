@@ -9,7 +9,7 @@ export { default as ScriptExecutionModal } from './ScriptExecutionModal';
 export type { Device, Site } from './ScriptExecutionModal';
 
 export { default as ExecutionHistory } from './ExecutionHistory';
-export type { ScriptExecution, ExecutionStatus } from './ExecutionHistory';
+export type { ScriptExecution, ExecutionStatus } from './scriptRun';
 
 export { default as ExecutionDetails } from './ExecutionDetails';
 

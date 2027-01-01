@@ -136,7 +136,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
     'update_install_method', 'update_version',
   ],
   manage_software_deployments: ['create', 'retry'],
-  manage_software_inventory: ['approve', 'clear', 'deny'],
+  manage_software_inventory: ['approve', 'clear'],
   manage_software_policies: ['create', 'update'],
   manage_software_policy: ['create', 'delete', 'update'],
   manage_startup_items: ['disable', 'enable'],

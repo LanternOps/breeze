@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DiscoveryPage from './DiscoveryPage';
 import { assetRow, assetSummary } from './discoveryAssetFixtures';
 import { useAuthStore } from '@/stores/auth';
+import { actionIn, rowAction, tableRows } from './rowActionsTestKit';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -60,14 +61,21 @@ const signIn = (permissions: readonly string[] | undefined) => useAuthStore.setS
   user: { id: 'u-1', permissions: permissions?.map((key) => ({ resource: key.split(':')[0], action: key.split(':')[1] })) } as never,
 });
 const table = () => within(screen.getByTestId('responsive-table-desktop'));
+/** The tick box of the first row, once the row is there; null when it has none. */
+const ticks = async (text: string) => {
+  await table().findAllByText(text);
+  return within(tableRows()[0]!).queryByRole('checkbox');
+};
 const open = async (tab: string) => {
   window.history.replaceState(null, '', `/discovery#${tab}`);
   render(<DiscoveryPage />);
   await screen.findByTestId('responsive-table-desktop');
   // The buttons for several assets come with the first tick.
-  const box = screen.queryByTestId('network-assets-table-select-a1');
+  const box = screen.queryByTestId('network-assets-table-select-a1') ?? (tab === 'changes' ? await ticks('10.9.0.7') : null);
   if (box) fireEvent.click(box);
 };
+
+const inRow = (name: string) => actionIn(tableRows()[0]!, name);
 
 /** What stands in the row for everyone, and each action with its permission. */
 const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, permission: string, find: () => HTMLElement | null]> }> = [
@@ -75,14 +83,14 @@ const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, perm
     tab: 'profiles', row: 'HQ sweep',
     actions: [
       ['New profile', 'devices:write', () => screen.queryByRole('button', { name: 'New Profile' })],
-      ['Edit', 'devices:write', () => table().queryByTitle('Edit profile')],
-      ['Delete', 'devices:write', () => table().queryByTitle('Delete profile')],
+      ['Edit', 'devices:write', () => inRow('Edit profile')],
+      ['Delete', 'devices:write', () => inRow('Delete profile')],
       ['Run', 'devices:execute', () => table().queryByRole('button', { name: 'Run HQ sweep' })],
     ],
   },
   {
     tab: 'jobs', row: 'HQ sweep',
-    actions: [['Cancel scan', 'devices:execute', () => table().queryByRole('button', { name: 'Cancel the scan of HQ sweep' })]],
+    actions: [['Cancel scan', 'devices:execute', () => inRow('Cancel job')]],
   },
   {
     tab: 'assets', row: 'printer-9',
@@ -97,18 +105,18 @@ const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, perm
     tab: 'baselines', row: '10.9.0.0/24',
     actions: [
       ['Create baseline', 'devices:write', () => screen.queryByRole('button', { name: 'Create Baseline' })],
-      ['Run', 'devices:write', () => table().queryByTitle('Run now')],
-      ['Edit', 'devices:write', () => table().queryByTitle('Edit')],
-      ['Delete', 'devices:write', () => table().queryByTitle('Delete')],
+      ['Run', 'devices:write', () => inRow('Run now')],
+      ['Edit', 'devices:write', () => inRow('Edit')],
+      ['Delete', 'devices:write', () => inRow('Delete')],
     ],
   },
   {
     tab: 'changes', row: '10.9.0.7',
     actions: [
-      ['Acknowledge', 'alerts:acknowledge', () => table().queryByRole('button', { name: 'Ack' })],
-      ['Acknowledge selected', 'alerts:acknowledge', () => screen.queryByRole('button', { name: 'Acknowledge Selected' })],
+      ['Acknowledge', 'alerts:acknowledge', () => inRow('Ack')],
+      ['Acknowledge selected', 'alerts:acknowledge', () => screen.queryByTestId('network-changes-bulk-action-acknowledge')],
       ['the tick boxes', 'alerts:acknowledge', () => table().queryAllByRole('checkbox')[0] ?? null],
-      ['Link', 'devices:write', () => table().queryByRole('button', { name: 'Link' })],
+      ['Link', 'devices:write', () => inRow('Link')],
     ],
   },
 ];
@@ -151,9 +159,11 @@ describe('a network change', () => {
     const row = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await row.findByRole('button', { name: 'Details' }));
     const part = () => within(screen.getByRole('dialog')).getByTestId('network-change-link');
+    await screen.findByRole('dialog');
     expect(part()).not.toContainElement(document.activeElement as HTMLElement);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
-    fireEvent.click(row.getByRole('button', { name: 'Link' }));
+    fireEvent.click(rowAction('Link'));
+    await screen.findByRole('dialog');
     expect(part()).toContainElement(document.activeElement as HTMLElement);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(part()).toContainElement(document.activeElement as HTMLElement);
