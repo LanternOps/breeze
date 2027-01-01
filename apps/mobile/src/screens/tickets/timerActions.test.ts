@@ -523,6 +523,22 @@ describe('stopRunningTimer — a timer the server owns', () => {
   });
 });
 
+describe('stopRunningTimer behind a proxy that gave up waiting', () => {
+  it.each([408, 502, 504, 524])('stores the stop after a %i', async (status) => {
+    const d = {
+      ...stopDeps(),
+      stamp: stampAt(STOP_MS),
+      stopTimer: vi.fn().mockRejectedValue(new TimeEntryError('gateway', undefined as never, status)),
+    };
+    const out = await stopRunningTimer({ running: { ...serverRunning, id: 'B' } }, d);
+    expect(out).toEqual({ ok: 'queued' });
+    expect(d.enqueue).toHaveBeenCalledExactlyOnceWith({
+      kind: 'closeEntry',
+      payload: { id: 'B', endedAt: '2026-08-30T09:40:00.000Z' },
+    });
+  });
+});
+
 describe('timerButton', () => {
   const on = (ticketId: string | null) => ({ ticketId });
   it('starts, stops this ticket, and on another ticket says that it starts here', () => {
