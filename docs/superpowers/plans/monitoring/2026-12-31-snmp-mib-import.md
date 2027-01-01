@@ -1,6 +1,6 @@
 # Import MIB files to build SNMP templates (#16109)
 
-Status: plan, with a prototype of the parser for review (`apps/api/src/services/snmpMib/`). Nothing calls it yet. The rest of the code waits until after 1.0.
+Status: plan only. Code waits until after 1.0. A prototype of the parser is kept on a branch for the first code PR.
 
 ## Goal
 
@@ -58,7 +58,7 @@ The worker follows `services/scriptProposals/regexMatchTimeout.ts`. Uploads are 
 
 ### Trial against vendor MIBs
 
-The prototype parser was run over the public MIB collections of LibreNMS and Netdisco (10,258 files, some of them not MIBs). 9,813 parsed and resolved; the other failures were not all examined.
+A prototype of the parser was run over the public MIB collections of LibreNMS and Netdisco (10,258 files, some of them not MIBs). 9,813 parsed and resolved; the other failures were not all examined.
 
 - Aruba, HP/HPE, Juniper, Lenovo, Supermicro, Ubiquiti and Dell: every module parsed.
 - Cisco and IBM: four files need `RFC1315-MIB`, which neither collection has.
@@ -125,8 +125,15 @@ Bundled modules ship as files in the repository, read by the same parser, with n
 - Real Postgres: cross-organization and cross-partner reads and forged writes are refused; exactly one owner; cascade, merge and export contracts.
 - Routes: a failed upload saves nothing; replace; delete leaves templates alone.
 
-## Open questions for review
+## Decisions from review
 
-1. Is an own parser acceptable, or should we first try a Go library?
-2. Is not keeping the file right, given that a parser fix needs a new upload?
-3. Should partner-wide upload be in the first version? This plan assumes yes.
+1. The parser is our own, not a Go library.
+2. Only the parsed objects are kept, not the file. Uploading again after a parser fix is acceptable.
+3. Partner-wide upload is in the first version.
+
+## To fix in the first code PR
+
+Found in review of the prototype:
+
+- `WELL_KNOWN[first.name]` also finds built-in names such as `constructor`, so a file with that parent name ends in a `TypeError` instead of a `MibError`. Use a `Map`.
+- The parts of an OID are not checked. A negative number or a hex value (`'FF'H`) gets through and gives an invalid OID.
