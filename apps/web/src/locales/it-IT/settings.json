@@ -1958,7 +1958,12 @@
     "localPart": "Parte locale dell'indirizzo in ingresso",
     "domainNotConfigured": "Il dominio in ingresso della piattaforma non è ancora configurato. Contatta l'amministratore.",
     "domainNotConfiguredSelfHosted": "Non è configurato alcun dominio in ingresso della piattaforma, quindi non è possibile generare un indirizzo in ingresso. Imposta <var>TICKETS_INBOUND_DOMAIN</var> sul tuo server Breeze e riavvia l'API — vedi <docs>Configurazione da e-mail a ticket</docs>. In alternativa, collega una cassetta postale condivisa Microsoft 365 — questo percorso non richiede alcun dominio in ingresso.",
-    "addressViaMailbox": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta Microsoft 365 collegata qui sotto: quel percorso non richiede un dominio in ingresso.",
+    "addressViaMailbox": {
+      "any": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta collegata qui sotto. Quel percorso non richiede un dominio in ingresso.",
+      "m365": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta Microsoft 365 collegata qui sotto. Quel percorso non richiede un dominio in ingresso.",
+      "gmail": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta Google Workspace collegata qui sotto. Quel percorso non richiede un dominio in ingresso.",
+      "both": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite le caselle di posta Microsoft 365 e Google Workspace collegate qui sotto. Quel percorso non richiede un dominio in ingresso."
+    },
     "triageOrganization": "Organizzazione di triage predefinita",
     "unknownSenders": "Mittenti sconosciuti",
     "unknownDescription": "Cosa fare con email il cui mittente non è un utente del portale, un dominio cliente mappato, un contatto di una sola organizzazione o una risposta a un ticket esistente.",
@@ -2002,7 +2007,16 @@
     },
     "changeAddressTitle": "Cambiare l’indirizzo di ricezione?",
     "changeAddress": "Cambia indirizzo",
-    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}."
+    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}.",
+    "off": {
+      "address": "Email-to-ticket è disattivato. Le email inviate a questo indirizzo non diventano ticket e non vengono conservate.",
+      "mailboxes": "Email-to-ticket è disattivato. Le email delle caselle di posta collegate non diventano ticket e Breeze non le conserva.",
+      "m365": "Email-to-ticket è disattivato. Le nuove email in questa casella vengono segnate come lette, ma non diventano ticket e Breeze non le conserva.",
+      "gmail": "Email-to-ticket è disattivato. Le nuove email in questa casella non diventano ticket e Breeze non le conserva.",
+      "turnOn": "Attiva email-to-ticket",
+      "turnedOn": "Email-to-ticket è attivo",
+      "askSomebody": "Chieda a chi può modificare queste impostazioni di attivarlo."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consenso non completato",

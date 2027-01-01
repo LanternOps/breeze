@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "No open tickets",
-      "description": "Resolved and closed tickets are under Closed. New ones arrive from the customer portal, from alert rules, and from technicians.",
-      "viewClosed": "View closed tickets"
+      "description": "Resolved and closed tickets are under Closed. New ones arrive by email, from the customer portal, from alert rules, and from technicians.",
+      "viewClosed": "View closed tickets",
+      "setUpEmail": "Set up email-to-ticket"
     },
     "bulk": {
       "fieldAria": "Field to change",

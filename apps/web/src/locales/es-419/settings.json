@@ -1958,7 +1958,12 @@
     "localPart": "Parte local de dirección entrante",
     "domainNotConfigured": "El dominio entrante de la plataforma aún no está configurado. Póngase en contacto con su administrador.",
     "domainNotConfiguredSelfHosted": "No hay ningún dominio entrante de la plataforma configurado, por lo que no se puede generar una dirección entrante. Configure <var>TICKETS_INBOUND_DOMAIN</var> en su servidor Breeze y reinicie la API — consulte <docs>Configuración de correo electrónico a ticket</docs>. Como alternativa, conecte un buzón compartido de Microsoft 365 — esa vía no necesita dominio entrante.",
-    "addressViaMailbox": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través del buzón de Microsoft 365 conectado que aparece abajo: esa vía no necesita un dominio entrante.",
+    "addressViaMailbox": {
+      "any": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través de el buzón conectado que aparece abajo. Esa vía no necesita un dominio entrante.",
+      "m365": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través de el buzón de Microsoft 365 conectado que aparece abajo. Esa vía no necesita un dominio entrante.",
+      "gmail": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través de el buzón de Google Workspace conectado que aparece abajo. Esa vía no necesita un dominio entrante.",
+      "both": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través de los buzones de Microsoft 365 y Google Workspace conectados que aparecen abajo. Esa vía no necesita un dominio entrante."
+    },
     "triageOrganization": "Organización de clasificación predeterminada",
     "unknownSenders": "Remitentes desconocidos",
     "unknownDescription": "Qué hacer con el correo cuyo remitente no es un usuario del portal, un dominio de cliente asignado, un contacto de una sola organización o una respuesta a un ticket existente.",
@@ -2002,7 +2007,16 @@
     },
     "changeAddressTitle": "¿Cambiar la dirección de entrada?",
     "changeAddress": "Cambiar dirección",
-    "changeAddressStops": "El correo enviado a {{current}} deja de llegarle en cuanto cambie la dirección. Avise antes a los clientes que la usan. {{permanent}} siempre sigue funcionando. Las nuevas respuestas se enviarán desde {{next}}."
+    "changeAddressStops": "El correo enviado a {{current}} deja de llegarle en cuanto cambie la dirección. Avise antes a los clientes que la usan. {{permanent}} siempre sigue funcionando. Las nuevas respuestas se enviarán desde {{next}}.",
+    "off": {
+      "address": "La conversión de correos en tickets está desactivada. El correo enviado a esta dirección no se convierte en ticket y no se conserva.",
+      "mailboxes": "La conversión de correos en tickets está desactivada. El correo de sus buzones conectados no se convierte en ticket y Breeze no lo conserva.",
+      "m365": "La conversión de correos en tickets está desactivada. El correo nuevo de este buzón se marca como leído, pero no se convierte en ticket y Breeze no lo conserva.",
+      "gmail": "La conversión de correos en tickets está desactivada. El correo nuevo de este buzón no se convierte en ticket y Breeze no lo conserva.",
+      "turnOn": "Activar la conversión de correos en tickets",
+      "turnedOn": "La conversión de correos en tickets está activada",
+      "askSomebody": "Pida a alguien que pueda cambiar esta configuración que la active."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentimiento no completado",

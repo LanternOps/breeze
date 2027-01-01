@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "Aucun ticket ouvert",
-      "description": "Les tickets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent depuis le portail client, les règles d’alerte et les techniciens.",
-      "viewClosed": "Afficher les tickets fermés"
+      "description": "Les tickets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent par e-mail, depuis le portail client, les règles d’alerte et les techniciens.",
+      "viewClosed": "Afficher les tickets fermés",
+      "setUpEmail": "Configurer l’e-mail-to-ticket"
     },
     "bulk": {
       "fieldAria": "Champ à modifier",

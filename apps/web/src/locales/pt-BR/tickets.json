@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "Nenhum chamado aberto",
-      "description": "Os chamados resolvidos e fechados estão em Fechados. Os novos chegam pelo portal do cliente, por regras de alerta e por técnicos.",
-      "viewClosed": "Ver chamados fechados"
+      "description": "Os chamados resolvidos e fechados estão em Fechados. Os novos chegam por e-mail, pelo portal do cliente, por regras de alerta e por técnicos.",
+      "viewClosed": "Ver chamados fechados",
+      "setUpEmail": "Configurar e-mail para chamado"
     },
     "bulk": {
       "fieldAria": "Campo a alterar",

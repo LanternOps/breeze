@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "Keine offenen Tickets",
-      "description": "Gelöste und geschlossene Tickets stehen unter „Geschlossen“. Neue kommen vom Kundenportal, von Alarmregeln und von Technikern.",
-      "viewClosed": "Geschlossene Tickets anzeigen"
+      "description": "Gelöste und geschlossene Tickets stehen unter „Geschlossen“. Neue kommen per E-Mail, vom Kundenportal, von Alarmregeln und von Technikern.",
+      "viewClosed": "Geschlossene Tickets anzeigen",
+      "setUpEmail": "E-Mail-zu-Ticket einrichten"
     },
     "bulk": {
       "fieldAria": "Zu änderndes Feld",

@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "Nessun ticket aperto",
-      "description": "I ticket risolti e chiusi si trovano in Chiusi. I nuovi arrivano dal portale clienti, dalle regole di avviso e dai tecnici.",
-      "viewClosed": "Visualizza i ticket chiusi"
+      "description": "I ticket risolti e chiusi si trovano in Chiusi. I nuovi arrivano via email, dal portale clienti, dalle regole di avviso e dai tecnici.",
+      "viewClosed": "Visualizza i ticket chiusi",
+      "setUpEmail": "Configura email-to-ticket"
     },
     "bulk": {
       "fieldAria": "Campo da modificare",

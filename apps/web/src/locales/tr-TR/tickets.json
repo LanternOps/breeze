@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "Açık bilet yok",
-      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
-      "viewClosed": "Kapalı biletleri görüntüle"
+      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri e-postayla, müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
+      "viewClosed": "Kapalı biletleri görüntüle",
+      "setUpEmail": "E-postaların bilete dönüştürülmesini ayarla"
     },
     "bulk": {
       "fieldAria": "Değiştirilecek alan",

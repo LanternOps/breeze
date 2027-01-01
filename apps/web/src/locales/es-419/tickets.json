@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "No hay tickets abiertos",
-      "description": "Los tickets resueltos y cerrados están en Cerrado. Los nuevos llegan desde el portal del cliente, desde reglas de alerta y desde técnicos.",
-      "viewClosed": "Ver tickets cerrados"
+      "description": "Los tickets resueltos y cerrados están en Cerrado. Los nuevos llegan por correo electrónico, desde el portal del cliente, desde reglas de alerta y desde técnicos.",
+      "viewClosed": "Ver tickets cerrados",
+      "setUpEmail": "Configurar la conversión de correos en tickets"
     },
     "bulk": {
       "fieldAria": "Campo que se va a cambiar",

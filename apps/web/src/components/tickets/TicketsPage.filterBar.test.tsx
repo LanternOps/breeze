@@ -910,6 +910,20 @@ describe('what an empty or failed queue says (F16, F17)', () => {
     expect(hash()).toContain('queue=closed');
   });
 
+  it.each([
+    ['partner', true],
+    ['organization', false],
+  ])('an empty queue names email as a way in; %s scope gets the link to its settings: %s', async (scope, offered) => {
+    auth.scope = scope as typeof auth.scope;
+    list = () => json({ data: [] });
+    open('/tickets');
+    const empty = await screen.findByTestId('tickets-empty');
+    expect(empty).toHaveTextContent('New ones arrive by email, from the customer portal');
+    const link = screen.queryByRole('link', { name: 'Set up email-to-ticket' });
+    expect(link?.getAttribute('href') ?? null).toBe(offered ? '/settings/ticketing#email' : null);
+    expect(screen.getByTestId('tickets-empty-settings')).toHaveAttribute('href', '/settings/ticketing');
+  });
+
   it('a filter over the archive without a match is not an empty archive, and Clear shows the rows', async () => {
     list = (url) => json({ data: url.includes('search=vpn') ? [] : [ticket(1)] });
     open('/tickets#queue=archived&q=vpn');

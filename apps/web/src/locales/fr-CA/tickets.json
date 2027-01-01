@@ -524,8 +524,9 @@
     },
     "empty": {
       "title": "Aucun billet ouvert",
-      "description": "Les billets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent depuis le portail client, les règles d’alerte et les techniciens.",
-      "viewClosed": "Afficher les billets fermés"
+      "description": "Les billets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent par courriel, depuis le portail client, les règles d’alerte et les techniciens.",
+      "viewClosed": "Afficher les billets fermés",
+      "setUpEmail": "Configurer la conversion des courriels en billets"
     },
     "bulk": {
       "fieldAria": "Champ à modifier",
