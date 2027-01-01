@@ -1167,6 +1167,11 @@
         "label": "Eventi di rischio recenti",
         "description": "Eventi di rischio registrati per questo utente negli ultimi giorni."
       }
+    },
+    "riskStart": {
+      "own": "Questa organizzazione considera un rischio un punteggio di {{score}} o superiore.",
+      "standard": "Sono mostrate tutte le organizzazioni. Qui conta come rischio un punteggio di {{score}} o superiore, la soglia standard. Un’organizzazione può avere la propria.",
+      "unread": "Impossibile leggere la soglia di rischio di questa organizzazione. Al suo posto si usa quella standard, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2085,7 +2090,9 @@
       "httpBasicUsername": "Username HTTP Basic",
       "httpBasicPassword": "Password HTTP Basic",
       "piholeVersion": "Versione di Pi-hole",
-      "appPassword": "Password per app"
+      "appPassword": "Password per app",
+      "syncIntervalOptional": "Intervallo di sincronizzazione in minuti (facoltativo)",
+      "syncIntervalHint": "Da {{min}} a {{max}}. Vuoto: {{standard}}. Breeze controlla ogni {{check}} minuti quali integrazioni sono da sincronizzare, quindi una sincronizzazione può iniziare fino a {{check}} minuti dopo quanto indicato dall’intervallo. L’intervallo non può essere modificato dopo aver aggiunto l’integrazione."
     },
     "placeholders": {
       "displayName": "es. Acme HQ Gateway",

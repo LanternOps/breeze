@@ -166,7 +166,6 @@ A recovered alert closes only when the monitor's auto-resolve is on. A forecast 
 - **The daily value is the first report of the UTC day**, so a spike that recovers the same day is not seen.
 - **A stored forecast can be older than last night.** If the nightly computation fails for a drive, that drive keeps its previous forecast and the Storage runway list shows "as of _date_". The device's Storage card always computes its forecast when you open it.
 - **An open alert's message is updated each night.** The title is written once. While the drive is still projected to fill inside the alert window, the message is updated each night with the latest forecast, with no new alert and no notification. An alert left open after its drive recovered (auto-resolve off) keeps its last message. A Partner API client that polls alerts sees each alert that is still updating as changed once a day.
-- **The policy Monitors tab cannot change the number of days.** It shows no **Override value** field for this kind of monitor. Create a second monitor with a different number of days instead.
 - **Detaching the monitor leaves an open alert open.** Resolve it by hand. It is still retired if the drive's forecast goes away.
 - **The API and the AI assistant do not turn auto-resolve on.** A monitor they create without a value inherits auto-resolve from the organization, partner or built-in default (off).
 

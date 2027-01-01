@@ -1167,6 +1167,11 @@
         "label": "Aktuelle Risikoereignisse",
         "description": "Für diesen Benutzer in den letzten Tagen erfasste Risikoereignisse."
       }
+    },
+    "riskStart": {
+      "own": "Diese Organisation wertet einen Wert ab {{score}} als Risiko.",
+      "standard": "Alle Organisationen werden gezeigt. Als Risiko zählt hier ein Wert ab {{score}}, die Standardschwelle. Eine Organisation kann eine eigene haben.",
+      "unread": "Die Risikoschwelle dieser Organisation konnte nicht gelesen werden. Stattdessen gilt hier die Standardschwelle, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2085,7 +2090,9 @@
       "httpBasicUsername": "HTTP Einfacher Benutzername",
       "httpBasicPassword": "HTTP Basispasswort",
       "piholeVersion": "Pi-hole-Version",
-      "appPassword": "App-Passwort"
+      "appPassword": "App-Passwort",
+      "syncIntervalOptional": "Synchronisierungsintervall in Minuten (optional)",
+      "syncIntervalHint": "{{min}} bis {{max}}. Leer: {{standard}}. Breeze prüft alle {{check}} Minuten, welche Integrationen fällig sind; eine Synchronisierung kann daher bis zu {{check}} Minuten später beginnen, als das Intervall angibt. Nach dem Hinzufügen der Integration lässt sich das Intervall nicht mehr ändern."
     },
     "placeholders": {
       "displayName": "z.B. Acme-Hauptquartier-Gateway",

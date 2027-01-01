@@ -1167,6 +1167,11 @@
         "label": "Recent risk events",
         "description": "Risk events recorded for this user in the last few days."
       }
+    },
+    "riskStart": {
+      "own": "This organization counts a score of {{score}} or more as a risk.",
+      "standard": "All organizations are shown. A score of {{score}} or more counts as a risk here, the standard threshold. An organization can have its own.",
+      "unread": "This organization’s risk threshold could not be read. The standard one, {{score}}, is used instead."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2085,7 +2090,9 @@
       "httpBasicUsername": "HTTP Basic username",
       "httpBasicPassword": "HTTP Basic password",
       "piholeVersion": "Pi-hole version",
-      "appPassword": "App password"
+      "appPassword": "App password",
+      "syncIntervalOptional": "Sync interval in minutes (optional)",
+      "syncIntervalHint": "{{min}} to {{max}}. Empty: {{standard}}. Breeze looks for due integrations every {{check}} minutes, so a sync can start up to {{check}} minutes later than the interval says. The interval cannot be changed after the integration is added."
     },
     "placeholders": {
       "displayName": "e.g. Acme HQ Gateway",

@@ -53,7 +53,7 @@ So keep the host and port your existing backups were written to:
 
 Then edit the destination in the **Backup** settings of a configuration policy and change only the scheme of the endpoint to `https://`.
 
-Run **Test** on the updated destination before relying on it.
+Run **Test connection** on the updated destination before relying on it.
 
 <Aside title="Certificates">
 The device checks the storage and API certificates against its operating system's trust store. Use a certificate from a public CA, or an internal CA certificate that you have deployed to every device's trust store. A self-signed certificate that the devices do not trust fails the same way it would in a browser.

@@ -2182,7 +2182,7 @@
     },
     "storage": {
       "label": "Problème de stockage",
-      "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Testez la configuration du stockage et vérifiez ses identifiants et l’espace libre."
+      "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Lancez « Tester la connexion » sur la destination et vérifiez ses identifiants et l’espace libre."
     },
     "device_disk_low": {
       "label": "Espace disque insuffisant sur l’appareil",
@@ -2259,7 +2259,7 @@
     },
     "destination": {
       "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
-      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le bucket ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le bucket existe toujours, ainsi que sa stratégie et ses règles de cycle de vie. Testez ensuite la connexion.",
+      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le bucket ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le bucket existe toujours, ainsi que sa stratégie et ses règles de cycle de vie. Lancez ensuite « Tester la connexion ».",
       "link": "Ouvrir les profils de sauvegarde pour tester la connexion"
     }
   },

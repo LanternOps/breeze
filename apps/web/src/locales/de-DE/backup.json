@@ -2182,7 +2182,7 @@
     },
     "storage": {
       "label": "Speicherproblem",
-      "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Testen Sie die Speicherkonfiguration und prüfen Sie deren Anmeldedaten und freien Speicherplatz."
+      "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Führen Sie „Verbindung testen“ für das Ziel aus und prüfen Sie dessen Anmeldedaten und freien Speicherplatz."
     },
     "device_disk_low": {
       "label": "Zu wenig Speicherplatz auf dem Gerät",
@@ -2259,7 +2259,7 @@
     },
     "destination": {
       "title": "{{name}}: Die letzte Sicherung ist auf {{failing}} von {{total}} Geräten fehlgeschlagen",
-      "refusing": "Das Sicherungsziel verweigert Anfragen oder meldet, dass der Bucket oder seine Objekte fehlen. Prüfen Sie, ob der Zugriffsschlüssel gültig ist und schreiben darf, ob der Bucket noch existiert, sowie seine Richtlinie und Lebenszyklusregeln. Führen Sie dann den Verbindungstest aus.",
+      "refusing": "Das Sicherungsziel verweigert Anfragen oder meldet, dass der Bucket oder seine Objekte fehlen. Prüfen Sie, ob der Zugriffsschlüssel gültig ist und schreiben darf, ob der Bucket noch existiert, sowie seine Richtlinie und Lebenszyklusregeln. Führen Sie dann „Verbindung testen“ aus.",
       "link": "Sicherungsprofile öffnen, um die Verbindung zu testen"
     }
   },
