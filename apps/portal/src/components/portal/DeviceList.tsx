@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Download, Monitor } from 'lucide-react';
-import { publicApiPath, type Device } from '@/lib/api';
+import { portalApi, publicApiPath, type Device } from '@/lib/api';
 import { cn, formatDate, formatRelativeTime } from '@/lib/utils';
 import { deviceStatusMark } from '@/lib/deviceStatus';
 import {
@@ -11,12 +11,13 @@ import {
   PageHeader,
   StatusMark,
   EmptyState,
-  ErrorNotice,
+  LoadFailed,
+  Pager,
 } from './ui';
+import { PAGE_SIZE, PAST_CACHE, useMounted, usePagedList, type FirstPage } from './usePagedList';
 
-interface DeviceListProps {
+interface DeviceListProps extends FirstPage {
   devices: Device[];
-  error?: string | null;
   /** Rendered as a tab panel under DevicesPage's own header: no H1 and no
    *  Export action of its own — DevicesPage puts Export on the tab row. */
   embedded?: boolean;
@@ -141,7 +142,19 @@ function moreFacts(
  *  highlighted after landing, in milliseconds. */
 const HIGHLIGHT_DURATION_MS = 3000;
 
-export function DeviceList({ devices, error, embedded = false }: DeviceListProps) {
+/** The address names a device: worth looking for it on the later pages. */
+const DEVICE_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+export function DeviceList({
+  devices: firstRows,
+  total,
+  error,
+  embedded = false,
+}: DeviceListProps) {
+  const list = usePagedList('Devices', { rows: firstRows, total, error }, (page) =>
+    portalApi.getDevices({ page, limit: PAGE_SIZE }, PAST_CACHE),
+  );
+  const { rows: devices } = list;
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
@@ -152,39 +165,43 @@ export function DeviceList({ devices, error, embedded = false }: DeviceListProps
   // the relative-time cells ("5 minutes ago", "Yesterday") take over. A
   // separate effect (rather than folding into the one below) so the
   // scroll-and-highlight effect's own scheduling is untouched.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useMounted();
 
   // Runs once on mount: a link from the lifecycle plan table lands here as
   // `/devices#<deviceId>` (hash-based UI state per CLAUDE.md, not a query
   // param). Scroll the matching row into view and ring-highlight it briefly.
+  // The plan covers every device, this list starts with one page of them, so a
+  // device that is not on it is looked up on the pages behind.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     const id = window.location.hash.slice(1);
-    if (!id || !devices.some((d) => d.id === id)) return;
-
-    setHighlightedId(id);
-    rowRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const timer = setTimeout(() => setHighlightedId(null), HIGHLIGHT_DURATION_MS);
-    return () => clearTimeout(timer);
+    if (!id) return;
+    if (devices.some((d) => d.id === id)) {
+      setHighlightedId(id);
+    } else if (DEVICE_ID.test(id)) {
+      void list.find((d) => d.id === id).then((found) => {
+        if (found) setHighlightedId(id);
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the address is read once, on arrival
   }, []);
 
-  if (error) {
-    // The transport error is ours to read, not the customer's: they can act on
-    // "ask your IT team", never on a connection string.
-    return (
-      <ErrorNotice>
-        We couldn&apos;t load your devices just now. Your IT team can help.
-      </ErrorNotice>
-    );
-  }
+  useEffect(() => {
+    if (!highlightedId) return;
+    rowRefs.current[highlightedId]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const timer = setTimeout(() => setHighlightedId(null), HIGHLIGHT_DURATION_MS);
+    return () => clearTimeout(timer);
+  }, [highlightedId]);
 
   // The register's foot: what a glancing reader wants is one health sentence.
   const online = devices.filter((d) => d.status === 'online').length;
-  const footLine =
-    devices.length === 0
+  // Over one page of a longer list it is a sentence about that page.
+  const footLine = !list.complete
+    ? online === devices.length
+      ? devices.length === 1
+        ? 'The device on this page is online'
+        : `All ${devices.length} devices on this page online`
+      : `${online} of ${devices.length} on this page online`
+    : devices.length === 0
       ? null
       : online === devices.length
         ? devices.length === 1
@@ -213,14 +230,17 @@ export function DeviceList({ devices, error, embedded = false }: DeviceListProps
         />
       )}
 
-      {devices.length === 0 ? (
+      <div {...list.regionProps}>
+      {list.failed ? (
+        <LoadFailed what="your devices" data-testid="portal-devices-error" {...list.retryProps} />
+      ) : devices.length === 0 ? (
         <EmptyState icon={<Monitor className="h-10 w-10" strokeWidth={1.5} />} title="No devices">
           <p className="mt-1 text-sm text-muted-foreground">
             Your IT team hasn't linked any devices to your account yet.
           </p>
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto">
+        <div className={cn('overflow-x-auto', list.busy && 'opacity-60')}>
           {/* One inventory, one treatment: the same hairline-ruled ledger the
               rest of the portal keeps (Equipment reads these machines the same
               way) — not a card grid holding a second belief about this data.
@@ -338,6 +358,8 @@ export function DeviceList({ devices, error, embedded = false }: DeviceListProps
           )}
         </div>
       )}
+      <Pager {...list.pagerProps} />
+      </div>
     </div>
   );
 }

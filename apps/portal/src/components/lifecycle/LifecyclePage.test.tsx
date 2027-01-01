@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { HardwareLifecycleDeviceRow, HardwareLifecycleSummary } from '@breeze/shared';
 import { buildAtAGlanceFacts, buildReplacementSchedule } from '@breeze/shared';
 import { LifecyclePage } from './LifecyclePage';
@@ -58,6 +58,8 @@ function summaryWith(rows: HardwareLifecycleDeviceRow[]): HardwareLifecycleSumma
     serverReplaceAgeYears: 5,
   };
 }
+
+const FAILED = "We couldn't load your hardware lifecycle plan just now. Your IT team can help.";
 
 describe('LifecyclePage', () => {
   beforeEach(() => {
@@ -190,7 +192,9 @@ describe('LifecyclePage', () => {
     fireEvent.click(screen.getByTestId('lifecycle-refresh'));
 
     await waitFor(() => {
-      expect(screen.getByText('Could not generate the report.')).toBeInTheDocument();
+      expect(screen.getByText(
+        "We couldn't update your hardware lifecycle plan just now. Try again in a moment. If it keeps happening, your IT team can help.",
+      )).toBeInTheDocument();
     });
     expect(screen.queryByText(/Try again in about/)).toBeNull();
   });
@@ -209,14 +213,94 @@ describe('LifecyclePage', () => {
     fireEvent.click(screen.getByTestId('lifecycle-refresh'));
 
     await waitFor(() => {
-      expect(screen.getByText('Could not load your hardware lifecycle plan.')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(FAILED);
     });
-    // The page must not stay in the empty state showing stale nothing, nor
-    // get stuck mid-refresh: the button is clickable again.
-    expect(screen.getByTestId('lifecycle-refresh')).not.toBeDisabled();
-    // No plan data ever arrived, so the empty state (not a half-built report)
-    // is still what's on screen.
+    // The plan was just made: "not generated yet" would be untrue, and the
+    // reader gets a way on.
+    expect(screen.queryByText(/have not generated/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.queryByTestId('lifecycle-status-bar')).toBeNull();
+  });
+
+  it('keeps the old plan on screen when the new one cannot be read', async () => {
+    vi.mocked(portalApi.generateReport).mockResolvedValue({ data: { id: 'run-2', status: 'completed' } as never });
+    vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue({ statusCode: 500, error: 'Internal Server Error' });
+    render(<LifecyclePage initialRun={RUN} initialSummary={summaryWith([SAM4])} />);
+    fireEvent.click(screen.getByTestId('lifecycle-refresh'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(FAILED));
+    expect(screen.getByTestId('lifecycle-status-bar')).toBeInTheDocument();
+  });
+
+  // The API answers 201 with status 'failed' when making the report went wrong.
+  it.each([
+    ['no plan yet', null, null],
+    ['an older plan', RUN, summaryWith([SAM4])],
+  ])('says so when the plan could not be made (%s)', async (_name, run, summary) => {
+    vi.mocked(portalApi.generateReport).mockResolvedValue({ data: { id: 'run-2', status: 'failed' } as never });
+    vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue(
+      run && summary
+        ? { data: { run, summary, contact: null, enableSelfService: true } }
+        : { statusCode: 404, code: 'PORTAL_REPORT_NOT_GENERATED', error: 'x' },
+    );
+    render(<LifecyclePage initialRun={run} initialSummary={summary} />);
+    fireEvent.click(screen.getByTestId('lifecycle-refresh'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent("We couldn't update your hardware lifecycle plan just now."));
+    expect(screen.getByTestId('lifecycle-refresh')).not.toBeDisabled();
+  });
+
+  describe('a plan that could not load', () => {
+    it('Try again after the session ended shows no failure of its own', async () => {
+      vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue({ statusCode: 401, error: 'Session expired' });
+      render(<LifecyclePage initialRun={null} initialSummary={null} initialFailed />);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('button', { name: 'Trying again…' })).toBeInTheDocument();
+    });
+
+    it.each([false, true])('is not shown as never made (embedded: %s)', (embedded) => {
+      render(<LifecyclePage initialRun={null} initialSummary={null} initialFailed embedded={embedded} />);
+      expect(screen.getByRole('heading', { name: 'Hardware lifecycle' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(FAILED);
+      expect(screen.queryByText(/have not generated/)).toBeNull();
+      expect(screen.queryByTestId('lifecycle-refresh')).toBeNull();
+    });
+
+    it('Try again shows the plan, its contact and the links the server allows, asking once', async () => {
+      vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue({
+        data: {
+          run: RUN, summary: summaryWith([SAM4]), enableSelfService: true,
+          contact: { name: null, email: 'support@example.com' },
+        },
+      });
+      render(<LifecyclePage initialRun={null} initialSummary={null} initialFailed enableSelfService={false} />);
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      await screen.findByTestId('lifecycle-status-bar');
+      expect(portalApi.getHardwareLifecycleLatest).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('lifecycle-closing')).toHaveTextContent('support@example.com');
+      expect(screen.getByTestId('lifecycle-plan-row-link-SAM4')).toBeInTheDocument();
+    });
+
+    it('Try again that learns there is no plan offers to make one', async () => {
+      vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue({
+        statusCode: 404, code: 'PORTAL_REPORT_NOT_GENERATED', error: 'x',
+      });
+      render(<LifecyclePage initialRun={null} initialSummary={null} initialFailed />);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findByText('We have not generated your hardware lifecycle plan yet.');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('Try again that fails stays a failure', async () => {
+      vi.mocked(portalApi.getHardwareLifecycleLatest).mockResolvedValue({ error: 'Network error' });
+      render(<LifecyclePage initialRun={null} initialSummary={null} initialFailed />);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toHaveAttribute('aria-disabled', 'false'));
+      expect(screen.getByRole('alert')).toHaveTextContent(FAILED);
+      expect(document.body).not.toHaveTextContent('Network error');
+    });
   });
 
   it('renders only the "Purchase date unknown" schedule group and the confirming-dates sentence for an all-undated fleet', () => {

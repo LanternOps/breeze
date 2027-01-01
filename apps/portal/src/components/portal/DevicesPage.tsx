@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { publicApiPath, type Device } from '@/lib/api';
+import { publicApiPath, type Device, type HardwareLifecyclePortalLatestDto } from '@/lib/api';
 import { Download } from 'lucide-react';
-import type { HardwareLifecycleSummary } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { DeviceList } from './DeviceList';
 import { BTN_SECONDARY, PageHeader } from './ui';
@@ -10,8 +9,12 @@ import { LifecyclePage } from '../lifecycle/LifecyclePage';
 type Tab = 'devices' | 'lifecycle';
 
 export interface DevicesPageLifecycle {
-  run: { id: string; generatedAt: string } | null;
-  summary: HardwareLifecycleSummary | null;
+  run: HardwareLifecyclePortalLatestDto['run'] | null;
+  summary: HardwareLifecyclePortalLatestDto['summary'];
+  /** Whom to ask about the plan. */
+  contact: HardwareLifecyclePortalLatestDto['contact'];
+  /** Loading it failed: a plan may well exist. */
+  failed: boolean;
 }
 
 /**
@@ -32,10 +35,13 @@ export interface DevicesPageLifecycle {
  */
 export function DevicesPage({
   devices,
+  total,
   error,
   lifecycle,
 }: {
   devices: Device[];
+  /** The server's count of all devices, of which `devices` is the first page. */
+  total?: number;
   error?: string | null;
   lifecycle: DevicesPageLifecycle | null;
 }) {
@@ -53,7 +59,7 @@ export function DevicesPage({
   }, [lifecycle === null]);
 
   if (lifecycle === null) {
-    return <DeviceList devices={devices} error={error} />;
+    return <DeviceList devices={devices} total={total} error={error} />;
   }
 
   const tabs: { key: Tab; label: string }[] = [
@@ -119,12 +125,14 @@ export function DevicesPage({
       {tab === 'devices' ? (
         // Keyed so a tab switch remounts the register and its hash-driven
         // scroll-and-highlight effect runs for a `#<deviceId>` arrival.
-        <DeviceList key="devices" devices={devices} error={error} embedded />
+        <DeviceList key="devices" devices={devices} total={total} error={error} embedded />
       ) : (
         <LifecyclePage
           key="lifecycle"
           initialRun={lifecycle.run}
           initialSummary={lifecycle.summary}
+          initialContact={lifecycle.contact}
+          initialFailed={lifecycle.failed}
           enableSelfService
           embedded
         />

@@ -4,11 +4,12 @@ import { withBase } from '../../lib/basePath';
 import { redirectToLoginAfter401 } from '../../lib/session';
 import { isPortalPageDisabled, redirectToPortalHomeAfterDisabled } from '../../lib/visibilityGate';
 import AssetList from '../../components/portal/AssetList';
+import { PAGE_SIZE } from '../../components/portal/usePagedList';
 import { portalApi } from '../../lib/api';
 import { buildServerApiConfig } from '../../lib/server';
 
 const response = await portalApi.getAssets(
-  { page: 1, limit: 100 },
+  { page: 1, limit: PAGE_SIZE },
   buildServerApiConfig(Astro.request)
 );
 
@@ -18,14 +19,18 @@ if (response.statusCode === 401) {
 }
 
 // Equipment is gated on asset checkout, which 403s with
-// PORTAL_ASSET_CHECKOUT_DISABLED — and AssetList prints `error` verbatim, so the
-// customer used to be shown our own internal wording ("Asset checkout is not
-// enabled for this portal") for a switch the MSP threw deliberately (#4932).
+// PORTAL_ASSET_CHECKOUT_DISABLED. AssetList would call that a failed load, for a
+// switch the MSP threw deliberately (#4932).
 if (isPortalPageDisabled(response)) {
   return redirectToPortalHomeAfterDisabled(Astro);
 }
 ---
 
 <PortalLayout title="Equipment">
-  <AssetList assets={response.data ?? []} error={response.error} />
+  <AssetList
+    client:load
+    assets={response.data ?? []}
+    total={response.pagination?.total}
+    error={response.error}
+  />
 </PortalLayout>

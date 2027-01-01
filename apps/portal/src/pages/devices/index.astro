@@ -3,11 +3,12 @@ import PortalLayout from '../../layouts/PortalLayout.astro';
 import { redirectToLoginAfter401 } from '../../lib/session';
 import { isPortalPageDisabled, redirectToPortalHomeAfterDisabled } from '../../lib/visibilityGate';
 import DevicesPage, { type DevicesPageLifecycle } from '../../components/portal/DevicesPage';
+import { PAGE_SIZE } from '../../components/portal/usePagedList';
 import { portalApi } from '../../lib/api';
 import { buildServerApiConfig, loadPortalBranding } from '../../lib/server';
 
 const response = await portalApi.getDevices(
-  { page: 1, limit: 100 },
+  { page: 1, limit: PAGE_SIZE },
   buildServerApiConfig(Astro.request)
 );
 
@@ -29,7 +30,8 @@ if (isPortalPageDisabled(response)) {
 // own gate (PORTAL_REPORTS_DISABLED / PORTAL_LIFECYCLE_DISABLED) has the final
 // say and hides the tab rather than bouncing the whole page. A plan that has
 // not been generated yet (PORTAL_REPORT_NOT_GENERATED) is data: the tab shows
-// its own empty state with a Refresh button.
+// its own empty state with a button to make one. Any other failure is shown as
+// one: the plan may well exist.
 const branding = await loadPortalBranding(Astro.request);
 let lifecycle: DevicesPageLifecycle | null = null;
 if (branding.enableLifecycle) {
@@ -43,6 +45,8 @@ if (branding.enableLifecycle) {
     lifecycle = {
       run: lifecycleResponse.data?.run ?? null,
       summary: lifecycleResponse.data?.summary ?? null,
+      contact: lifecycleResponse.data?.contact ?? null,
+      failed: !lifecycleResponse.data && lifecycleResponse.code !== 'PORTAL_REPORT_NOT_GENERATED',
     };
   }
 }
@@ -54,6 +58,7 @@ if (branding.enableLifecycle) {
       the lifecycle plan table) actually run. */}
   <DevicesPage
     devices={response.data ?? []}
+    total={response.pagination?.total}
     error={response.error}
     lifecycle={lifecycle}
     client:load

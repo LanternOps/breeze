@@ -1,26 +1,28 @@
 import { withBase } from '@/lib/basePath';
 import { Receipt } from 'lucide-react';
-import { type InvoiceSummary } from '@/lib/api';
+import { portalApi, type InvoiceSummary } from '@/lib/api';
 import { money, shortDate } from '@/lib/format';
 import { STATUS_LABELS, amountOwed, hasNoBalance, statusTone } from '@/lib/invoiceStatus';
 import { depositBadgeState } from '@/lib/invoiceDeposit';
 import { cn } from '@/lib/utils';
-import { ROW, CELL, TH, PageHeader, StatusMark, EmptyState, ErrorNotice } from './ui';
+import { ROW, CELL, TH, PageHeader, StatusMark, EmptyState, LoadFailed, Pager } from './ui';
 import { BilledByMonth } from './BilledByMonth';
+import { PAGE_SIZE, PAST_CACHE, usePagedList, type FirstPage } from './usePagedList';
 
-interface InvoiceListProps {
+interface InvoiceListProps extends FirstPage {
   invoices: InvoiceSummary[];
-  error?: string | null;
 }
 
-export function InvoiceList({ invoices, error }: InvoiceListProps) {
-  if (error) {
-    return <ErrorNotice>{error}</ErrorNotice>;
-  }
+export function InvoiceList({ invoices: firstRows, total, error }: InvoiceListProps) {
+  const list = usePagedList('Invoices', { rows: firstRows, total, error }, (page) =>
+    portalApi.getInvoices({ page, limit: PAGE_SIZE }, PAST_CACHE),
+  );
+  const { rows: invoices, complete } = list;
 
   // The ledger totals itself, like a real register. Only when every invoice
   // shares one currency — a mixed-currency sum would be a made-up number.
   // Invoices on which nothing is owed (void, refunded) are not part of it.
+  // Over one page of a longer list it is a sum of that page, and says so.
   const owing = invoices.filter((i) => amountOwed(i) > 0);
   const counted = owing.length > 0 ? owing : invoices;
   const currencies = new Set(counted.map((i) => i.currencyCode));
@@ -31,7 +33,10 @@ export function InvoiceList({ invoices, error }: InvoiceListProps) {
     <div>
       <PageHeader title="Invoices" lede="Your account with us, always current." />
 
-      {invoices.length === 0 ? (
+      <div {...list.regionProps}>
+      {list.failed ? (
+        <LoadFailed what="your invoices" data-testid="portal-invoices-error" {...list.retryProps} />
+      ) : invoices.length === 0 ? (
         <EmptyState icon={<Receipt className="h-10 w-10" strokeWidth={1.5} />} title="No invoices">
           <p className="mt-1 text-sm text-muted-foreground">
             Nothing on file yet — your first invoice will land here.
@@ -39,8 +44,8 @@ export function InvoiceList({ invoices, error }: InvoiceListProps) {
         </EmptyState>
       ) : (
         <>
-        <BilledByMonth invoices={invoices} />
-        <div className="overflow-x-auto">
+        {complete && <BilledByMonth invoices={invoices} />}
+        <div className={cn('overflow-x-auto', list.busy && 'opacity-60')}>
           <table className="block w-full sm:table sm:min-w-[44rem]">
             <thead className="hidden border-b border-border sm:table-header-group">
               <tr>
@@ -149,11 +154,13 @@ export function InvoiceList({ invoices, error }: InvoiceListProps) {
           </table>
           {outstanding !== null && (
             <div
-              className="flex items-baseline justify-between border-t border-border px-4 pt-3.5"
+              className="flex items-baseline justify-between gap-x-4 border-t border-border px-4 pt-3.5"
               data-testid="invoice-ledger-foot"
             >
               <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                {outstanding > 0 ? 'Total outstanding' : 'All settled'}
+                {complete
+                  ? outstanding > 0 ? 'Total outstanding' : 'All settled'
+                  : outstanding > 0 ? 'Outstanding on this page' : 'Nothing outstanding on this page'}
               </span>
               <span className="text-figures font-display text-lg font-semibold text-foreground">
                 {money(outstanding, counted[0].currencyCode)}
@@ -163,6 +170,8 @@ export function InvoiceList({ invoices, error }: InvoiceListProps) {
         </div>
         </>
       )}
+      <Pager {...list.pagerProps} />
+      </div>
     </div>
   );
 }

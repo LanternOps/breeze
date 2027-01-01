@@ -21,7 +21,8 @@ if (pending.statusCode === 401 || signed.statusCode === 401) {
   <AgreementList
     pending={pending.data?.data ?? []}
     signed={signed.data?.data ?? []}
-    error={pending.error ?? signed.error}
+    pendingError={pending.error}
+    signedError={signed.error}
     timezone={pending.data?.timezone ?? signed.data?.timezone ?? 'UTC'}
   />
 </PortalLayout>

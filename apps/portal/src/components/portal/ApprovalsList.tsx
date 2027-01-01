@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck } from 'lucide-react';
 import { portalApi, type PortalApproval } from '@/lib/api';
 import { approvalAskSentence } from '@/lib/approvalText';
 import { cn } from '@/lib/utils';
 import { ApprovalDecisionPanel } from './ApprovalDecisionPanel';
-import { EmptyState, ErrorNotice, PageHeader, StatusMark, type MarkTone } from './ui';
+import { readerLeaves } from './readerLeaves';
+import { EmptyState, LoadFailed, PageHeader, StatusMark, type MarkTone } from './ui';
 
 interface ApprovalsListProps {
   approvals: PortalApproval[];
@@ -53,6 +54,9 @@ function readHashId(): string | null {
  */
 export function ApprovalsList({ approvals: initial, error }: ApprovalsListProps) {
   const [approvals, setApprovals] = useState(initial);
+  const [failed, setFailed] = useState(Boolean(error));
+  const [retrying, setRetrying] = useState(false);
+  const region = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -67,16 +71,24 @@ export function ApprovalsList({ approvals: initial, error }: ApprovalsListProps)
     // A failed refetch keeps what is on screen; the panel already told the
     // customer why their action did not go through.
     if (response.data?.data) setApprovals(response.data.data);
+    return response;
   }, []);
+
+  const retry = async () => {
+    setRetrying(true);
+    const response = await reload();
+    if (readerLeaves(response)) return;
+    setRetrying(false);
+    if (!response.data?.data) return;
+    setFailed(false);
+    // The button that had the focus is gone; stay where the list now stands.
+    region.current?.focus({ preventScroll: true });
+  };
 
   const select = (id: string) => {
     window.location.hash = id;
     setSelectedId(id);
   };
-
-  if (error) {
-    return <ErrorNotice>{error}</ErrorNotice>;
-  }
 
   const sorted = sortApprovals(approvals);
 
@@ -87,7 +99,15 @@ export function ApprovalsList({ approvals: initial, error }: ApprovalsListProps)
         lede="Work your IT team needs your go-ahead on before it is billed."
       />
 
-      {sorted.length === 0 ? (
+      <div ref={region} role="group" tabIndex={-1} aria-label="Approvals" className="outline-none">
+      {failed ? (
+        <LoadFailed
+          what="your approval requests"
+          data-testid="portal-approvals-error"
+          busy={retrying}
+          onRetry={() => void retry()}
+        />
+      ) : sorted.length === 0 ? (
         <EmptyState
           data-testid="portal-approvals-empty"
           icon={<ClipboardCheck className="h-10 w-10" strokeWidth={1.5} />}
@@ -126,7 +146,7 @@ export function ApprovalsList({ approvals: initial, error }: ApprovalsListProps)
                 </button>
                 {selected && (
                   <div className="px-3 pb-3 pt-2">
-                    <ApprovalDecisionPanel approval={a} onChanged={reload} />
+                    <ApprovalDecisionPanel approval={a} onChanged={async () => void (await reload())} />
                   </div>
                 )}
               </li>
@@ -134,6 +154,7 @@ export function ApprovalsList({ approvals: initial, error }: ApprovalsListProps)
           })}
         </ul>
       )}
+      </div>
     </div>
   );
 }

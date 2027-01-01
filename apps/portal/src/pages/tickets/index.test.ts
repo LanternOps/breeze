@@ -30,8 +30,6 @@ describe('support page states', () => {
     // concierge copy; the raw string must never reach a rendered slot.
     expect(pageSource).toMatch(/<TicketList[\s\S]*error=\{response\.error\}/);
     expect(listSource).not.toContain('<ErrorNotice>{error}</ErrorNotice>');
-    expect(listSource).toContain(
-      "We couldn&apos;t load your requests just now. Your IT team can help.",
-    );
+    expect(listSource).toContain('<LoadFailed what="your requests"');
   });
 });
