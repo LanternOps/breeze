@@ -151,7 +151,7 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
         </span>
       )}
       {onFeedback && (
-        <span className="flex shrink-0 items-center gap-0.5">
+        <span className="-ml-1 flex shrink-0 items-center">
           <button
             type="button"
             data-testid="alert-verdict-feedback-up"

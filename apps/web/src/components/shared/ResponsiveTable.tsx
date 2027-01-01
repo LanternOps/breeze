@@ -78,8 +78,9 @@ export function DataCard({
       onClick={onClick}
       data-focus-row={rowId}
       className={cn(
-        // A word longer than the card breaks; it does not widen the page.
-        'rounded-md border bg-card p-4 text-sm [overflow-wrap:anywhere]',
+        // A word longer than the card breaks; it does not widen the page. A name of its own
+        // `break-words` breaks too late for that: inside a flex row it keeps its full width.
+        'rounded-md border bg-card p-4 text-sm [overflow-wrap:anywhere] [&_.break-words]:[overflow-wrap:anywhere]',
         onClick && 'cursor-pointer transition active:bg-muted/60',
         className,
       )}
