@@ -18,7 +18,7 @@ vi.mock('./fetchWithTimeout', () => ({
   fetchWithTimeout: (...a: unknown[]) => fetchWithTimeout(...a),
 }));
 
-import { getDevices, getDevicesPaged, getAlertsPaged } from './api';
+import { getDevicesPaged, getAlertsPaged } from './api';
 import { resetTruncationTracking } from './truncationReporting';
 
 const row = (id: string) => ({ id, hostname: id, status: 'online', orgId: 'o1' });
@@ -66,7 +66,7 @@ describe('device list paging', () => {
     // `Math.min(100, ...)`: it CLAMPS silently, so asking for 200 returned 100
     // while the code read as 200.
     fetchWithTimeout.mockImplementationOnce(page([], 0));
-    await getDevices();
+    await getDevicesPaged();
     expect(String(fetchWithTimeout.mock.calls[0][0])).toContain('limit=100');
   });
 
@@ -81,7 +81,7 @@ describe('device list paging', () => {
 
   it('scopes to an org server-side rather than filtering a partial page', async () => {
     fetchWithTimeout.mockImplementationOnce(page([row('a')], 1));
-    await getDevices('org-9');
+    await getDevicesPaged('org-9');
     expect(String(fetchWithTimeout.mock.calls[0][0])).toContain('orgId=org-9');
   });
 

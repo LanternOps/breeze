@@ -9,6 +9,8 @@
  * lib/osLabel.ts's rationale.
  */
 
+import type { Device } from '../../services/api';
+
 const EM_DASH = '—';
 
 function isBlank(value: string | null | undefined): value is null | undefined {
@@ -44,10 +46,41 @@ export function formatOsVersionValue(osLabel: string, osVersion: string | null |
 
 /**
  * "Open alerts · N" / "Open tickets · N". A real zero renders as `· 0` (the
- * device genuinely has none open); only a missing count (undefined/null —
- * the field hasn't been backfilled yet, or this is a stale cached record)
- * em-dashes.
+ * device genuinely has none open). Null where the count is not known: the page
+ * then leaves the row out, because a dash there reads as "none".
  */
-export function formatCountLabel(label: string, count: number | null | undefined): string {
-  return `${label} · ${count == null ? EM_DASH : count}`;
+export function formatCountLabel(label: string, count: number | null | undefined): string | null {
+  return count == null ? null : `${label} · ${count}`;
+}
+
+/** How far the page's own read of the device has come. */
+export type ReadPhase = 'reading' | 'read' | 'failed';
+
+/**
+ * A value that the row the page was opened from may not carry. Only once the
+ * device itself was read does a missing value mean that there is none.
+ */
+export function formatReadValue(formatted: string, known: boolean, phase: ReadPhase): string {
+  if (known || phase === 'read') return formatted;
+  return phase === 'failed' ? 'Unavailable' : 'Loading…';
+}
+
+/** What to say when the read failed. `gone`: no action makes sense any more. */
+export function deviceReadFailure(failure: unknown): { text: string; gone: boolean } | null {
+  if (!failure) return null;
+  const status = (failure as { statusCode?: unknown }).statusCode;
+  if (status === 404) return { text: 'This device is no longer available. What you see is the last known state.', gone: true };
+  if (status === 403) return { text: 'You do not have access to this device. What you see is the last known state.', gone: true };
+  return { text: 'Could not refresh this device. What you see may be out of date.', gone: false };
+}
+
+/**
+ * The device to show: what was known, with everything the newer answer carries
+ * on top. The single read has fewer fields than the list, so a field it leaves
+ * out keeps the list's value instead of turning into a dash.
+ */
+export function mergeDevice(known: Device, answer: Partial<Device> | null): Device {
+  if (!answer) return known;
+  const carried = Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== undefined));
+  return { ...known, ...carried };
 }

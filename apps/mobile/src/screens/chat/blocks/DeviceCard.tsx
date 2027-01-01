@@ -5,7 +5,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useApprovalTheme, palette, radii, spacing, type } from '../../../theme';
 import { relativeTime } from '../../../lib/relativeTime';
 import { haptic } from '../../../lib/motion';
-import type { Device } from '../../../services/api';
+import { mapStatus, type Device } from '../../../services/api';
 import type { MainTabParamList } from '../../../navigation/MainNavigator';
 
 export interface DeviceLike {
@@ -37,13 +37,9 @@ interface Props {
 // shape the SystemsDeviceDetail screen expects. Missing fields get
 // neutral defaults so the detail view renders without runtime errors.
 export function toDevice(d: DeviceLike): Device {
-  const status: Device['status'] =
-    d.status === 'online' || d.status === 'offline' || d.status === 'warning'
-      ? d.status
-      : 'offline';
   const os =
     d.os ?? (d.osType ? (d.osVersion ? `${d.osType} ${d.osVersion}` : d.osType) : undefined);
-  const name = d.displayName ?? d.name ?? d.hostname ?? d.id ?? 'Unknown device';
+  const name = d.displayName?.trim() || d.name || d.hostname || d.id || 'Unknown device';
   return {
     id: d.id ?? '',
     name,
@@ -51,7 +47,8 @@ export function toDevice(d: DeviceLike): Device {
     ipAddress: d.ipAddress ?? undefined,
     os,
     agentVersion: d.agentVersion ?? undefined,
-    status,
+    // The page reads the device itself; until then an unknown word stays unknown.
+    status: mapStatus(d.status),
     lastSeen: d.lastSeen ?? d.lastSeenAt ?? undefined,
     organizationId: d.organizationId ?? undefined,
     organizationName: d.organizationName ?? undefined,

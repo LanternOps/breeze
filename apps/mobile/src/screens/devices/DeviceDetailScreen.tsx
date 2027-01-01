@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import {
+  getDevice,
   getDeviceMetrics,
+  getDeviceOpenCounts,
   sendDeviceAction,
   sendWakeAction,
   type Device,
-  type DeviceAction,
   type WakeFailureCode,
 } from '../../services/api';
 import {
@@ -20,8 +21,21 @@ import { Spinner } from '../../components/Spinner';
 import { reportInternalError } from '../../lib/errorReporting';
 import { osLabel } from '../../lib/osLabel';
 import { relativeTime } from '../../lib/relativeTime';
+import { RefreshNotice } from '../systems/components/RefreshNotice';
+import { useFreshRecord } from '../systems/useFreshRecord';
 import { StartChatSheet } from './StartChatSheet';
-import { formatCountLabel, formatDetailValue, formatIpValue, formatOsVersionValue } from './deviceDetailFields';
+import { deviceActionQuestion, deviceActionSent } from './deviceActionCopy';
+import {
+  deviceReadFailure,
+  formatCountLabel,
+  formatDetailValue,
+  formatIpValue,
+  formatOsVersionValue,
+  formatReadValue,
+  mergeDevice,
+  type ReadPhase,
+} from './deviceDetailFields';
+import { deviceActionsFor, deviceStatusTone, deviceStatusWord, type DeviceStatusTone } from './deviceStatus';
 
 interface Props {
   route: { params: { device: Device } };
@@ -38,31 +52,12 @@ function formatTimestamp(iso: string): string {
   return rel ? `${rel} · ${abs}` : abs;
 }
 
-function statusDotColor(status: Device['status']): string {
-  switch (status) {
-    case 'online':
-      return palette.approve.base;
-    case 'warning':
-      return palette.warning.base;
-    case 'offline':
-      return palette.deny.base;
-    default:
-      return palette.dark.textLo;
-  }
-}
-
-function statusLabel(status: Device['status']): string {
-  switch (status) {
-    case 'online':
-      return 'ONLINE';
-    case 'warning':
-      return 'WARNING';
-    case 'offline':
-      return 'OFFLINE';
-    default:
-      return 'UNKNOWN';
-  }
-}
+const TONE_COLOR: Record<DeviceStatusTone, string> = {
+  good: palette.approve.base,
+  attention: palette.warning.base,
+  down: palette.deny.base,
+  none: palette.dark.textLo,
+};
 
 function DetailRow({
   label,
@@ -97,12 +92,9 @@ function DetailRow({
 }
 
 /**
- * A single-line row for the Open alerts / Open tickets counts (#5140):
- * the label lives inside the text itself ("Open alerts · 3"), unlike
- * DetailRow's caps-label-then-value shape, since neither count links to a
- * filtered list yet (no such screen exists on mobile — see
- * formatCountLabel's caller) and a bare label/value split would read oddly
- * for a value that's already a full sentence fragment.
+ * A single-line row for the Open alerts / Open tickets counts (#5140): the
+ * label lives inside the text itself ("Open alerts · 3"). It is text, not a
+ * button: the app has no list of one device's alerts that it could open.
  */
 function SummaryRow({
   text,
@@ -181,6 +173,8 @@ function ActionButton({
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={({ pressed }) => ({
         flex: 1,
         minWidth: 120,
@@ -202,58 +196,134 @@ function ActionButton({
   );
 }
 
+type PageAction = 'reboot' | 'shutdown' | 'wake';
+
 export function DeviceDetailScreen({ route }: Props) {
   const theme = useApprovalTheme('dark');
-  const { device } = route.params;
-  const [metrics, setMetrics] = useState<Device['metrics']>(device.metrics);
-  const [loadingMetrics, setLoadingMetrics] = useState(false);
+  // The row this page was opened from: shown at once, and only until the
+  // server's own copy lands. Its id is what the page is about.
+  const { device: row } = route.params;
+  const { record, reading, failure, refresh } = useFreshRecord(row.id, getDevice, 'device-detail');
+  // Both are keyed to the device, so that a reused screen never shows the
+  // numbers of the device before.
+  const [counts, setCounts] = useState<Pick<Device, 'id' | 'openAlertCount' | 'openTicketCount'> | null>(null);
+  const [metricsRead, setMetricsRead] = useState<{ id: string; metrics: Device['metrics'] } | null>(null);
+  const [loadingMetrics, setLoadingMetrics] = useState(true);
   const [metricsError, setMetricsError] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState<DeviceAction | null>(null);
+  const [actionLoading, setActionLoading] = useState<PageAction | null>(null);
+  // From the question to the answer of the server. A ref, because a second tap
+  // can land before the state above is drawn.
+  const actionOpen = useRef(false);
+
+  const device = mergeDevice(mergeDevice(row, record), counts?.id === row.id ? counts : null);
+  const metrics = metricsRead?.id === row.id ? metricsRead.metrics : device.metrics;
+  const phase: ReadPhase = record ? 'read' : failure ? 'failed' : 'reading';
+  const problem = deviceReadFailure(failure);
+  const actions = problem?.gone
+    ? { reboot: false, shutdown: false, wake: false }
+    : deviceActionsFor(device);
+  const statusText =
+    device.status === 'unknown' && phase === 'reading' ? 'Checking' : deviceStatusWord(device.status);
+
+  // The open counts are in no answer about a single device, so they are asked
+  // for once the device itself was read, and again after each later read.
+  useEffect(() => {
+    if (!record) return;
+    let current = true;
+    getDeviceOpenCounts(record)
+      .then((read) => {
+        if (current) setCounts({ id: record.id, ...read });
+      })
+      // What was known stays on the page.
+      .catch((err: unknown) => reportInternalError(err, 'device-open-counts'));
+    return () => {
+      current = false;
+    };
+  }, [record]);
 
   useEffect(() => {
-    let mounted = true;
+    // After each read of the device, whether it succeeded or not.
+    if (!record && !failure) return;
+    let current = true;
     setLoadingMetrics(true);
     setMetricsError(null);
-    getDeviceMetrics(device.id)
+    getDeviceMetrics(row.id)
       .then((data) => {
-        if (mounted) setMetrics(data);
+        if (current) setMetricsRead({ id: row.id, metrics: data });
       })
       .catch((err: unknown) => {
         // The raw message is internal (function name + HTTP status) — report it
         // to Sentry and keep only a static string in UI state (issue #3141).
         reportInternalError(err, 'device-metrics');
-        if (mounted) setMetricsError('Could not load metrics.');
+        if (current) setMetricsError('Could not load metrics.');
       })
       .finally(() => {
-        if (mounted) setLoadingMetrics(false);
+        if (current) setLoadingMetrics(false);
       });
     return () => {
-      mounted = false;
+      current = false;
     };
-  }, [device.id]);
+  }, [row.id, record, failure]);
 
-  async function handleAction(action: DeviceAction) {
+  /** `target` is the device as it was when the question was asked. */
+  async function send(action: PageAction, target: Device) {
+    setActionLoading(action);
     try {
-      setActionLoading(action);
       if (action === 'wake') {
-        const wake = await sendWakeAction(device.id);
+        const wake = await sendWakeAction(target.id);
         Alert.alert(
           'Wake sent',
-          `Magic packet sent to ${wake.broadcast} via ${wake.relay.hostname}. Wait up to 5 min for the device to come online.`,
+          `Magic packet for ${target.name} sent to ${wake.broadcast} via ${wake.relay.hostname}. Wait up to 5 min for the device to come online.`,
         );
       } else {
-        await sendDeviceAction(device.id, action);
-        Alert.alert('Sent', `${action} command sent.`);
+        await sendDeviceAction(target.id, action);
+        const sent = deviceActionSent(action, target);
+        Alert.alert(sent.title, sent.message);
       }
     } catch (err) {
       const apiErr = err as { message?: string; code?: WakeFailureCode | string };
       const msg = (action === 'wake' ? wakeFriendlyMessage(apiErr.code) : null)
         || apiErr?.message
         || 'Could not send command.';
-      Alert.alert('Failed', msg);
+      Alert.alert('Failed', `${target.name}: ${msg}`);
     } finally {
+      actionOpen.current = false;
       setActionLoading(null);
     }
+  }
+
+  function handleAction(action: PageAction) {
+    if (actionOpen.current) return;
+    actionOpen.current = true;
+    if (action === 'wake') {
+      void send(action, device);
+      return;
+    }
+    const question = deviceActionQuestion(action, device);
+    const target = device;
+    let answered = false;
+    const close = () => {
+      if (!answered) actionOpen.current = false;
+      answered = true;
+    };
+    Alert.alert(
+      question.title,
+      question.message,
+      [
+        { text: 'Cancel', style: 'cancel', onPress: close },
+        {
+          text: question.confirm,
+          style: 'destructive',
+          onPress: () => {
+            if (answered) return;
+            answered = true;
+            void send(action, target);
+          },
+        },
+      ],
+      // Android closes the question on Back or a tap outside it.
+      { cancelable: true, onDismiss: close },
+    );
   }
 
   function wakeFriendlyMessage(code: WakeFailureCode | string | undefined): string | null {
@@ -277,8 +347,6 @@ export function DeviceDetailScreen({ route }: Props) {
     }
   }
 
-  const offline = device.status === 'offline';
-
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg0 }}
@@ -287,17 +355,28 @@ export function DeviceDetailScreen({ route }: Props) {
         paddingBottom: spacing[10],
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
+      {problem ? (
+        <RefreshNotice
+          text={problem.text}
+          onRetry={problem.gone ? undefined : () => void refresh()}
+          busy={reading}
+        />
+      ) : null}
+      <View
+        accessible
+        accessibilityLabel={`Status: ${statusText}`}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}
+      >
         <View
           style={{
             width: 8,
             height: 8,
             borderRadius: 4,
-            backgroundColor: statusDotColor(device.status),
+            backgroundColor: TONE_COLOR[deviceStatusTone(device.status)],
           }}
         />
         <Text style={[type.metaCaps, { color: theme.textLo }]}>
-          {statusLabel(device.status)}
+          {statusText.toUpperCase()}
         </Text>
       </View>
 
@@ -316,19 +395,19 @@ export function DeviceDetailScreen({ route }: Props) {
           />
         ) : null}
         {/* Device Details v1 fields (#5140, decision #5117-2): IP,
-            logged-in user, OS version and the open alert/ticket counts
-            always render — "—" for absent values — unlike the rows above,
-            which hide entirely when the underlying field is unset. */}
+            logged-in user and OS version always render, with "—" for a
+            value the device does not have. A count that is not known is
+            left out instead: a dash there reads as "none". */}
         <DetailRow
           label="IP ADDRESS"
-          value={formatIpValue(device.lanIp, device.publicIp)}
+          value={formatReadValue(formatIpValue(device.lanIp, device.publicIp), Boolean(device.lanIp || device.publicIp), phase)}
           textHi={theme.textHi}
           textLo={theme.textLo}
           border={theme.border}
         />
         <DetailRow
           label="LOGGED-IN USER"
-          value={formatDetailValue(device.lastUser)}
+          value={formatReadValue(formatDetailValue(device.lastUser), Boolean(device.lastUser), phase)}
           textHi={theme.textHi}
           textLo={theme.textLo}
           border={theme.border}
@@ -342,16 +421,12 @@ export function DeviceDetailScreen({ route }: Props) {
             border={theme.border}
           />
         ) : null}
-        <SummaryRow
-          text={formatCountLabel('Open alerts', device.openAlertCount)}
-          textHi={theme.textHi}
-          border={theme.border}
-        />
-        <SummaryRow
-          text={formatCountLabel('Open tickets', device.openTicketCount)}
-          textHi={theme.textHi}
-          border={theme.border}
-        />
+        {[
+          formatCountLabel('Open alerts', device.openAlertCount),
+          formatCountLabel('Open tickets', device.openTicketCount),
+        ].map((text) =>
+          text ? <SummaryRow key={text} text={text} textHi={theme.textHi} border={theme.border} /> : null
+        )}
         {device.agentVersion ? (
           <DetailRow
             label="AGENT VERSION"
@@ -406,7 +481,7 @@ export function DeviceDetailScreen({ route }: Props) {
         ) : null}
       </View>
 
-      {loadingMetrics ? (
+      {loadingMetrics && !metrics ? (
         <View style={{ paddingVertical: spacing[4] }}>
           <ActivityIndicator color={theme.brand} />
         </View>
@@ -463,23 +538,23 @@ export function DeviceDetailScreen({ route }: Props) {
           label="Reboot"
           onPress={() => handleAction('reboot')}
           loading={actionLoading === 'reboot'}
-          disabled={offline || actionLoading !== null}
+          disabled={!actions.reboot || actionLoading !== null}
           textHi={theme.textHi}
           bg={theme.bg2}
           border={theme.border}
           brand={theme.brand}
         />
         <ActionButton
-          label="Shutdown"
+          label="Shut down"
           onPress={() => handleAction('shutdown')}
           loading={actionLoading === 'shutdown'}
-          disabled={offline || actionLoading !== null}
+          disabled={!actions.shutdown || actionLoading !== null}
           textHi={theme.textHi}
           bg={theme.bg2}
           border={theme.border}
           brand={theme.brand}
         />
-        {device.status !== 'online' && device.wakeAvailability?.show !== false && (
+        {actions.wake && (
           <ActionButton
             label="Wake"
             onPress={() => handleAction('wake')}
@@ -492,7 +567,7 @@ export function DeviceDetailScreen({ route }: Props) {
           />
         )}
       </View>
-      <StartChatSheet key={device.id} deviceId={device.id} hostname={device.hostname || device.name} offline={offline} />
+      <StartChatSheet key={device.id} deviceId={device.id} hostname={device.hostname || device.name} offline={device.status === 'offline'} />
     </ScrollView>
   );
 }

@@ -99,7 +99,7 @@ describe('organization mapping', () => {
       })
     );
 
-    const [device] = await getDevices();
+    const [device] = (await getDevices()).items;
 
     expect(device!.organizationName).toBe('Acme Corp');
   });
@@ -129,7 +129,7 @@ describe('Device Details v1 fields (#5140)', () => {
       })
     );
 
-    const [device] = await getDevices();
+    const [device] = (await getDevices()).items;
 
     expect(device!.osVersion).toBe('22.04');
     expect(device!.lastUser).toBe('jdoe');
@@ -156,7 +156,7 @@ describe('Device Details v1 fields (#5140)', () => {
       })
     );
 
-    const [device] = await getDevices();
+    const [device] = (await getDevices()).items;
 
     // formatCountLabel (deviceDetailFields.ts) treats undefined the same as
     // null — an em dash, not a false "0" — so mapDevice normalizing an
@@ -181,7 +181,7 @@ describe('Device Details v1 fields (#5140)', () => {
       })
     );
 
-    const [device] = await getDevices();
+    const [device] = (await getDevices()).items;
 
     expect(device!.osVersion).toBeUndefined();
     expect(device!.lastUser).toBeUndefined();
