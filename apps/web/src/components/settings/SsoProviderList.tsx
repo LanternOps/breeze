@@ -3,6 +3,9 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
 import { FilterSelect } from '../shared/FilterSelect';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from './useSortedPages';
 
 export type SsoProvider = {
   id: string;
@@ -84,6 +87,18 @@ export default function SsoProviderList({
     });
   }, [providers, query, statusFilter]);
 
+  const list = useSortedPages({
+    rows: filteredProviders,
+    testId: 'sso-providers',
+    valueOf: {
+      name: (provider) => provider.name,
+      type: (provider) => typeLabels[provider.type],
+      status: (provider) => t(/* i18n-dynamic */ statusConfig[provider.status].labelKey),
+      enforced: (provider) => (provider.enforceSSO ? t('ssoProviderList.enforced') : t('ssoProviderList.optional')),
+      created: (provider) => Date.parse(provider.createdAt),
+    },
+  });
+
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -97,13 +112,19 @@ export default function SsoProviderList({
             type="search"
             placeholder={t('ssoProviderList.searchProviders')}
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => {
+              setQuery(event.target.value);
+              list.resetPage();
+            }}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
           />
           <FilterSelect
             label={t('ssoProviderList.statusFilterLabel')}
             value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value)}
+            onChange={event => {
+              setStatusFilter(event.target.value);
+              list.resetPage();
+            }}
             className="w-full sm:w-40"
           >
             {statusOptions.map(status => (
@@ -119,11 +140,11 @@ export default function SsoProviderList({
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('ssoProviderList.name')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.type')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.status')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.enforceSSO')}</th>
-              <th className="px-4 py-3">{t('ssoProviderList.created')}</th>
+              <SortableTh {...list.column('name', t('ssoProviderList.name'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('type', t('ssoProviderList.type'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('status', t('ssoProviderList.status'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('enforced', t('ssoProviderList.enforceSSO'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('created', t('ssoProviderList.created'))} className="px-4 py-3 font-semibold" />
               <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
             </tr>
           </thead>
@@ -162,7 +183,7 @@ export default function SsoProviderList({
                 </td>
               </tr>
             ) : (
-              filteredProviders.map(provider => {
+              list.pageRows.map(provider => {
                 const statusStyle = statusConfig[provider.status];
                 return (
                   <tr
@@ -253,6 +274,7 @@ export default function SsoProviderList({
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
     </div>
   );
 }

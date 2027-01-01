@@ -16,6 +16,9 @@ import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { ListFetchError } from "../../lib/fetchAllSites";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
+import { useSortedPages } from "../settings/useSortedPages";
 import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
 import { useJwtClaims, loginPathWithNext } from "../../lib/authScope";
@@ -186,6 +189,18 @@ export default function SecurityIntegration() {
     () => sites.filter((row) => !row.mappedOrgId).length,
     [sites],
   );
+
+  const siteList = useSortedPages({
+    rows: sites,
+    testId: "s1-sites",
+    // The address holds the tab of the page and the provider.
+    inAddress: false,
+    valueOf: {
+      site: (site) => site.s1SiteName || site.s1SiteId,
+      agents: (site) => site.agentsCount,
+      org: (site) => site.mappedOrgName,
+    },
+  });
   const canSave =
     name.trim().length > 0 &&
     managementUrl.trim().length > 0 &&
@@ -844,20 +859,14 @@ export default function SecurityIntegration() {
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr className="border-b text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="pb-2 pr-4">
-                    {t("securityIntegration.s1Site")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("securityIntegration.agents")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("securityIntegration.breezeOrganization")}
-                  </th>
+                  <SortableTh {...siteList.column("site", t("securityIntegration.s1Site"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                  <SortableTh {...siteList.column("agents", t("securityIntegration.agents"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                  <SortableTh {...siteList.column("org", t("securityIntegration.breezeOrganization"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
                   <th className="pb-2">{t("common:labels.status")}</th>
                 </tr>
               </thead>
               <tbody>
-                {sites.map((site) => (
+                {siteList.pageRows.map((site) => (
                   <tr
                     key={site.s1SiteId}
                     className="border-b last:border-0"
@@ -927,6 +936,7 @@ export default function SecurityIntegration() {
               </tbody>
             </table>
           </div>
+          {siteList.pager && <ListPager {...siteList.pager} />}
         </div>
       )}
 

@@ -466,8 +466,6 @@
     "unmap": "Unmap ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "No Huntress organizations discovered yet. Save credentials and run Sync Now. ",
     "noOrganizationsMatchTheCurrentFilter": "No organizations match the current filter. ",
-    "previous": "Previous ",
-    "next": "Next ",
     "recentIncidents": "Recent incidents",
     "liveStatusError": "Live Huntress status could not be fully loaded. Coverage and incident data below may be incomplete or out of date.",
     "severity": {
@@ -514,9 +512,7 @@
     "update": "Update",
     "saveAndConnect": "Save & Connect",
     "unknownTime": "Unknown time",
-    "askAdminToConnect": "Huntress is configured once at the partner level and shared across every organization. Ask your MSP administrator to connect it.",
-    "showingRange": "Showing {{start}}–{{end}} of {{total}}",
-    "pageOf": "Page {{current}} of {{total}}"
+    "askAdminToConnect": "Huntress is configured once at the partner level and shared across every organization. Ask your MSP administrator to connect it."
   },
   "integrationsPage": {
     "scope": {

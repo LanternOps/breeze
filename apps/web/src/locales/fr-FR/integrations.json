@@ -487,8 +487,6 @@
     "unmap": "Dissocier ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Aucune organisation Huntress découverte pour le moment. Enregistrez les identifiants, puis lancez Synchroniser maintenant. ",
     "noOrganizationsMatchTheCurrentFilter": "Aucune organisation ne correspond au filtre actuel. ",
-    "previous": "Précédent ",
-    "next": "Suivant ",
     "recentIncidents": "Incidents récents",
     "liveStatusError": "Le statut Live Huntress n’a pas pu être entièrement chargé. Les données de couverture et d’incidents ci-dessous peuvent être incomplètes ou obsolètes.",
     "severity": {
@@ -535,9 +533,7 @@
     "update": "Mettre à jour",
     "saveAndConnect": "Enregistrer & connecter",
     "unknownTime": "Heure inconnue",
-    "askAdminToConnect": "Huntress se configure une seule fois au niveau du partenaire et est partagé entre toutes les organisations. Demandez à votre administrateur MSP de le connecter.",
-    "showingRange": "Affichage {{start}}–{{end}} de {{total}}",
-    "pageOf": "Page {{current}} de {{total}}"
+    "askAdminToConnect": "Huntress se configure une seule fois au niveau du partenaire et est partagé entre toutes les organisations. Demandez à votre administrateur MSP de le connecter."
   },
   "integrationsPage": {
     "scope": {
