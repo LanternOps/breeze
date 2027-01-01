@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useAppDispatch, useAppSelector } from '../../store';
+import { store, useAppDispatch, useAppSelector } from '../../store';
 import {
   clearMfaChallenge,
   isMfaSessionExpired,
@@ -57,7 +57,11 @@ export function MfaChallengeScreen() {
         setSms(next);
       },
       isExpired: isMfaSessionExpired,
-      onExpired: (tempToken) => dispatch(mfaSessionExpired({ tempToken })),
+      // While a code is being checked, that answer decides: a check that
+      // succeeds also uses up the challenge.
+      onExpired: (tempToken) => {
+        if (!store.getState().auth.isLoading) dispatch(mfaSessionExpired({ tempToken }));
+      },
     }),
   );
   const supportedMethods = useMemo(

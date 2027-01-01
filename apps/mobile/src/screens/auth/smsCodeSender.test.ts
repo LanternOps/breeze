@@ -93,6 +93,17 @@ describe('Resend', () => {
     expect(t.send).toHaveBeenCalledTimes(2);
   });
 
+  it('waits after a timeout: that message may still be on its way', async () => {
+    const t = setup();
+    t.sender.sendFirst('a');
+    t.answers[0].reject(Object.assign(new Error('Request timed out after 15000ms'), { name: 'FetchTimeoutError' }));
+    await flush();
+    t.sender.resend('a');
+    expect(t.send).toHaveBeenCalledTimes(1);
+    expect(t.last().error).toBe('The server did not answer in time. The code may still arrive.');
+    expect(smsSubtitle(t.last(), null)).toBe("We don't know yet whether a code was sent to your phone.");
+  });
+
   it('counts real time, so a stay in the background is not added', async () => {
     const t = setup();
     t.sender.sendFirst('a');
@@ -110,7 +121,8 @@ it('an expired sign-in is handed on, not shown as a failed message', async () =>
   t.answers[0].reject({ expired: true, message: 'Invalid or expired MFA session' });
   await flush();
   expect(t.onExpired).toHaveBeenCalledExactlyOnceWith('a');
-  expect(t.last().error).toBeNull();
+  // Not left in `sending`, which would close Resend for good.
+  expect(t.last()).toMatchObject({ phase: 'failed', error: null });
 });
 
 describe('smsSubtitle', () => {

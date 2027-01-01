@@ -21,6 +21,18 @@ it('the fields of the sign-in page have spoken names and its error is announced'
   expect(source).toMatch(/if \(error\) AccessibilityInfo\.announceForAccessibility\(error\)/);
 });
 
+it('RootNavigator listens to both signals, and the code page sends through the sender', () => {
+  const root = read('../../navigation/RootNavigator.tsx');
+  expect(root).toMatch(/return wireSessionSignals\(\{\s*subscribeEnded: onSessionEnded,\s*subscribeBlocked: onDeviceBlocked,/);
+  expect(root).toMatch(/if \(deviceBlock\) \{/);
+  const mfa = read('./MfaChallengeScreen.tsx');
+  expect(mfa).toMatch(/smsSender\.sendFirst\(mfaChallenge\.tempToken\)/);
+  // The one call to the API is the sender's.
+  expect(mfa.match(/sendMfaSms\b/g)).toHaveLength(2);
+  // A code that is being checked decides itself whether the sign-in is over.
+  expect(mfa).toMatch(/if \(!store\.getState\(\)\.auth\.isLoading\) dispatch\(mfaSessionExpired/);
+});
+
 it('the status bar is light whatever the phone is set to', () => {
   expect(read('../../../App.tsx')).toMatch(/<StatusBar style="light" \/>/);
 });

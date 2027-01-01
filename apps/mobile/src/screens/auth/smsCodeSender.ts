@@ -8,7 +8,8 @@ export const RESEND_WAIT_SECONDS = 30;
 export interface SmsCodeState {
   /** The challenge this state belongs to. */
   tempToken: string | null;
-  phase: 'idle' | 'sending' | 'sent' | 'failed';
+  /** `unknown`: no answer in time, so the message may still arrive. */
+  phase: 'idle' | 'sending' | 'sent' | 'failed' | 'unknown';
   /** A message of this challenge went out, whatever a later Resend did. */
   delivered: boolean;
   /** When Resend opens, as a clock time: a count stands still in the background. */
@@ -51,10 +52,19 @@ export function createSmsCodeSender(deps: SmsCodeSenderDeps) {
     } catch (err) {
       if (state.tempToken !== tempToken) return;
       if (deps.isExpired(err)) {
+        set({ ...state, phase: 'failed' });
         deps.onExpired(tempToken);
         return;
       }
-      const e = err as { message?: string; statusCode?: number } | null;
+      const e = err as { name?: string; message?: string; statusCode?: number } | null;
+      if (e?.name === 'FetchTimeoutError') {
+        set({
+          ...state,
+          phase: 'unknown',
+          error: 'The server did not answer in time. The code may still arrive.',
+        });
+        return;
+      }
       set({
         ...state,
         phase: 'failed',
@@ -93,5 +103,6 @@ export function smsSubtitle(state: SmsCodeState, phoneLast4: string | null): str
   const phone = phoneLast4 ? `the phone ending in ${phoneLast4}` : 'your phone';
   if (state.delivered) return `We sent a 6-digit code to ${phone}.`;
   if (state.phase === 'failed') return `We couldn't send a code to ${phone}.`;
+  if (state.phase === 'unknown') return `We don't know yet whether a code was sent to ${phone}.`;
   return `Sending a 6-digit code to ${phone}…`;
 }
