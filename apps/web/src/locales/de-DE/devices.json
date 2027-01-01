@@ -180,6 +180,10 @@
         "label": "Zeitkorrektur wurde abgelehnt",
         "hint": "Die Uhr weicht zu stark ab, als dass Windows sie selbst korrigieren könnte; synchronisieren Sie erneut oder korrigieren Sie sie manuell."
       },
+      "clock_offset": {
+        "label": "Die Geräteuhr geht falsch",
+        "hint": "Die Uhr weicht um {offset} vom Breeze-Server ab (+ geht vor, - geht nach). Prüfen Sie Datum und Uhrzeit auf {device} und synchronisieren Sie erneut."
+      },
       "timezone_mismatch": {
         "label": "Zeitzone weicht von der erwarteten Zeitzone ab",
         "hint": "Die Zeitzone ist {actual}, erwartet wird {expected} (aus {site or policy})."

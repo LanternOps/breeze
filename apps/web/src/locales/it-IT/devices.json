@@ -180,6 +180,10 @@
         "label": "La correzione dell’ora è stata rifiutata",
         "hint": "Lo scostamento dell’orologio è eccessivo perché Windows lo corregga automaticamente; risincronizza o correggi manualmente."
       },
+      "clock_offset": {
+        "label": "L’orologio del dispositivo è errato",
+        "hint": "L’orologio differisce dal server Breeze di {offset} (+ è avanti, - è indietro). Controlla data e ora su {device}, poi risincronizza."
+      },
       "timezone_mismatch": {
         "label": "Il fuso orario è diverso da quello previsto",
         "hint": "Il fuso orario è {actual}, ma è previsto {expected} (da {site or policy})."

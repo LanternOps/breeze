@@ -180,6 +180,10 @@
         "label": "Se rechazó la corrección de hora",
         "hint": "El desfase del reloj es demasiado grande para que Windows lo corrija; vuelve a sincronizarlo o corrígelo manualmente."
       },
+      "clock_offset": {
+        "label": "El reloj del dispositivo está mal",
+        "hint": "El reloj difiere del servidor de Breeze en {offset} (+ está adelantado, - está atrasado). Revisa la fecha y la hora en {device} y vuelve a sincronizar."
+      },
       "timezone_mismatch": {
         "label": "La zona horaria difiere de la esperada",
         "hint": "La zona horaria es {actual}; se esperaba {expected} (según {site or policy})."
