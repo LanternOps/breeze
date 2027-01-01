@@ -75,7 +75,8 @@ export function dueRows(after: { nextCheck: string; id: string } | null, limit: 
   so they stay right. The create must set `window_next_check_at` (now), `window_wait_until` and the
   `dependency_fingerprint`; the start ends the devices as "changed" without a matching fingerprint.
   Ask `serverFeatureReady('policy_window')` before anything is written.
-- **3c, 4a**: a retry keeps the two columns of the last check until the next one, within a minute.
+- **3c, 4a**: a retry empties the two columns (round 2): `windowReason` is `null`, "not looked up yet", until the next
+  check, within a minute.
 - **5**: nothing new to call; the step and the texts are the same for every caller.
 - **Clocks**: due, end of the wait, 15 minutes left, next check, `dispatched_at`, and "may an earlier install still
   run" all use the clock of the database (`clock_timestamp()`). The 40 seconds of a step use the clock of the process,
@@ -136,6 +137,8 @@ None, as the plan says.
   refuses it.
 - A start pushes to its online devices one after the other after its commit. The limit of 40 seconds is checked
   between starts, not inside one.
+- When the package changed and somebody holds a row at that moment, the rest may end only at the next opening of a
+  device of the deployment.
 
 ## Review
 
@@ -276,4 +279,99 @@ Review run: in-session reviewer subagent. Nothing that must be fixed; four point
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 https://claude.ai/code/session_01PmtbuudgQcgodav9u3nQgD
+````
+
+## Round 2
+
+Four points of an independent review, one commit each, on the same branch. `windowReasonOf` itself did not change, only
+the comment above it. No signature and no text changed.
+
+### What changed
+
+1. **The package changed, and an earlier install of a device succeeded** (`f279bc84ab`). `endWaitingDevices` leaves such
+   a row out, with the same test of the command as `chooseStartable` (one function, `succeededBefore`). Its next check is
+   in 5 minutes, it counts as waiting in the report of the start, and the sweep completes it.
+2. **The start does not wait for the person who made the deployment** (`302c5b3b38`). The command does carry that
+   person: the start passes the `created_by` of the deployment on, and `queueCommand` writes it. The start now takes the
+   row once, after the organization and before the devices, with `FOR KEY SHARE SKIP LOCKED`. When it is held, the due
+   devices are checked again in 5 minutes. A deployment without a person takes no such lock. The column of the deployment
+   is a foreign key too, so a row that is not found is always one that is held. The comment at the top of the file
+   names the person now.
+3. **A retry forgets the last check** (`f296e5eb22`). `retryPolicyWindowDeployment` sets `window_opens_at` and
+   `window_closes_at` to null. Two comments in `policyWindowStart.ts` say so now: the one of `windowReasonOf` and the one
+   of `setNextChecks`, which called itself the only writer of the two columns.
+4. **Two tests** (`e65ce48d27`). (a) The person loses only the permission and stays an active member: the later device
+   ends as cancelled with `cancelledMessage('scope_changed')`. (b) A push that finds no connection after the commit: the
+   command is queued again, the next heartbeat gets it, and the one after that gets nothing.
+
+### Seen red
+
+- Point 1, on the code before: the step ended 2 devices instead of 1.
+- Point 2, on the code before: "the path waits for a lock: insert into device_commands".
+- Point 3, on the code before: both cases, "no window" and "opens too late", kept their mark.
+- Point 4 tests what the code already did, so both passed at once. Each was then seen red with its behaviour taken out
+  for one run: the check of the permission at the claim, and the return of a command whose push failed.
+
+### Checks
+
+- `softwareDeploymentPolicyWindowStart` with both `softwareInstallLockOrder*` files, ten times: 3 files, 152 tests passed each time, no deadlock in any log
+- every `softwareDeployment*` integration file, `orgMerge` and `agentCommandRelayPermit`: 15 files, 662 tests passed. In it: `softwareDeploymentPolicyWindowStart` 74, `softwareDeploymentCancelRetry` 87, `softwareDeploymentSweep` 68
+- all contract tests, `src/jobs/software*`, `src/jobs/policyWindow*`, `src/services/softwareDeployment*`, `src/services/policyWindow*`: 319 files, 10,357 tests passed, 3 skipped
+- eslint on the changed files: no finding
+- API typecheck with the tests (`tsc --build tsconfig.tests.json`): no error
+
+Not run: the whole API unit suite, the web suite, the other integration suites and `pnpm pre-pr` as a whole. They are
+left to CI.
+
+### Corrected paragraphs of the pull request text
+
+Under "How a device cannot start twice, and cannot wait for ever", the first bullet, and one new bullet after the last:
+
+````text
+- The start waits only for the deployment, while it holds nothing. The organization, the person who made the deployment, the devices and the result rows are locked with `SKIP LOCKED`; what somebody else holds is looked at again in a later minute, or in 5 minutes when it is the organization or the person.
+- When the package changed, every waiting device ends, but not one whose earlier install succeeded: the sweep completes that one.
+````
+
+Under "Summary", a new last bullet:
+
+````text
+- A retry of a `policy_window` deployment empties what the last check of the windows found, so the device counts as not looked up yet until its next check, within a minute.
+````
+
+"Files outside the wave's list", with this added at the end:
+
+````text
+Also two lines in the retry of `policy_window` deployments (`softwareDeploymentLifecycle.ts`), with their test in `softwareDeploymentCancelRetry.integration.test.ts`.
+````
+
+Under "Testing", above the list of results, which is from before the second review:
+
+````text
+After the second review:
+
+- `softwareDeploymentPolicyWindowStart` with both `softwareInstallLockOrder*` files, ten times: 3 files, 152 tests passed each time, no deadlock in any log
+- every `softwareDeployment*` integration file, `orgMerge` and `agentCommandRelayPermit`: 15 files, 662 tests passed. In it: `softwareDeploymentPolicyWindowStart` 74, `softwareDeploymentCancelRetry` 87, `softwareDeploymentSweep` 68
+- all contract tests, `src/jobs/software*`, `src/jobs/policyWindow*`, `src/services/softwareDeployment*`, `src/services/policyWindow*`: 319 files, 10,357 tests passed, 3 skipped
+- eslint on the changed files: no finding
+- API typecheck with the tests (`tsc --build tsconfig.tests.json`): no error
+````
+
+The last sentences of "Seen red first", added:
+
+````text
+Added after a second review, each seen red before its fix: a device whose earlier install succeeded when the package changed, a held row of the person who made the deployment, a retry after "no window" and after "opens too late". Two more tests cover what the code already did, and failed with that behaviour taken out: a person who loses only the permission, and a push that fails after the commit.
+````
+
+"Review run", in place of the paragraph:
+
+````text
+Review run: in-session reviewer subagent. Nothing that must be fixed; four points were fixed (a read error of one deployment, tests for the push and for package managers, the feature name). An independent review then found three small points and two missing tests; all are done.
+````
+
+A new section before "Checklist":
+
+````text
+## Known and accepted
+
+When the package changed and somebody holds a row at that moment, the rest may end only at the next opening of a device of the deployment.
 ````
