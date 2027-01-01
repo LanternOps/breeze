@@ -111,7 +111,7 @@ async function mountList(device: Device) {
   vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
     url === '/devices/query'
       ? Response.json({
-          data: [{ ...device, rowId: 'agent:' + device.id, class: 'agent' }],
+          data: [{ ...device, rowId: 'agent:' + device.id, class: 'agent', lastSeenAt: device.lastSeen }],
           pagination: { page: 1, pageSize: 25, total: 1 },
           appliedSort: null,
           evaluatedAt: new Date().toISOString(),

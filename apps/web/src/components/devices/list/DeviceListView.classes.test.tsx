@@ -143,6 +143,50 @@ describe('DeviceListView: device classes', () => {
     expect(screen.queryByTestId('device-class-segment')).toBeNull();
   });
 
+  describe('the actions of a network asset', () => {
+    const ROWS = (over: Record<string, unknown> = {}) => () => ({
+      rows: [
+        summary(1, { hostname: 'agent-box' }),
+        summary(2, { class: 'network', hostname: 'printer-2', agentId: null, lanIp: '192.0.2.7', ...over }),
+      ],
+      total: 2,
+      classCounts: COUNTS,
+    });
+    const mount = async (over: Record<string, unknown> = {}, props: Partial<DeviceListViewProps> = {}) => {
+      serveDeviceList(fetchMock, ROWS(over));
+      window.history.replaceState(null, '', '/devices#class=all');
+      renderView({ handlers: { reboot: vi.fn() }, networkAssetActions: true, ...props });
+      await findRow('printer-2');
+    };
+    const inTable = () => within(table());
+
+    it('a network row has the menu Discovery has: its page, its web page, its monitoring settings', async () => {
+      await mount();
+      fireEvent.click(inTable().getByTestId(`network-row-menu-${uuid(2)}`));
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+        'Open network asset', 'Open Web UI', 'Edit monitoring settings',
+      ]);
+      expect(screen.getByTestId(`network-row-settings-${uuid(2)}`)).toHaveAttribute('href', `/devices/network/${uuid(2)}#overview/settings/monitoring`);
+    });
+
+    it('offers the web page where the row names none: the press finds out', async () => {
+      await mount({ webPages: [] });
+      expect(inTable().getByTestId(`network-row-open-web-ui-${uuid(2)}`)).toBeInTheDocument();
+    });
+
+    it('an agent row beside it keeps its own menu', async () => {
+      await mount();
+      expect(inTable().getByTestId(`${LIST}-menu-agent:${uuid(1)}`)).toBeInTheDocument();
+      expect(inTable().queryByTestId(`network-row-menu-${uuid(1)}`)).toBeNull();
+      expect(inTable().queryByTestId(`${LIST}-menu-network:${uuid(2)}`)).toBeNull();
+    });
+
+    it('a list that does not ask for them draws none', async () => {
+      await mount({}, { networkAssetActions: undefined });
+      expect(inTable().queryByTestId(`network-row-menu-${uuid(2)}`)).toBeNull();
+    });
+  });
+
   describe('opening network and manual rows (#14531)', () => {
     const MIXED = () => ({
       rows: [

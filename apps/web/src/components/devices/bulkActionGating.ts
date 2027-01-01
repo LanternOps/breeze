@@ -344,6 +344,9 @@ export function notQueueableTitle(
  * The first four queue for offline devices, so their confirm splits the count
  * into "online now" and "queued for next check-in". wake and maintenance-off
  * have no queue semantics, so they get the count + scope only.
+ *
+ * This is the question for several devices. One device is asked about by its
+ * name, and Wake of one runs at once, as on the device's own page.
  */
 export const CONFIRM_REQUIRED_BULK_COMMANDS: ReadonlySet<string> = new Set([
   'reboot',

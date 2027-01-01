@@ -398,6 +398,9 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
 // (#4014, #4622), so those rows get their own View or Edit and Delete instead.
 const isAgent = (row: DeviceMenuFacts) => row.class === 'agent';
 const isRemoved = (row: DeviceMenuFacts) => row.status === 'decommissioned';
+/** Whether the device is connected, in place of `maintenance`: a card's facts say it, a table row when it was last heard from. */
+const connectionOf = (row: DeviceMenuFacts & { lastSeenAt?: string | null }): string =>
+  row.connection ?? connectionStatus({ status: row.status as DeviceStatus, lastSeen: row.lastSeenAt ?? '' });
 const isActiveAgent = (row: DeviceMenuFacts) => isAgent(row) && !isRemoved(row);
 
 function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spec> {
@@ -422,7 +425,7 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
     shutdown: {
       label: t('devices:deviceListV2.actions.shutdown'),
       surfaces: rowAndBulk,
-      visibleFor: (row) => isAgent(row) && row.status === 'online',
+      visibleFor: (row) => isAgent(row) && connectionOf(row) === 'online',
       // The record page keeps it in its Power menu, with the reason that disables it.
       recordVisibleFor: isAgent,
     },
@@ -431,6 +434,7 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
     'run-script': {
       label: t('devices:deviceListV2.actions.runScript'),
       recordLabel: ({ status }) => waitsForCheckIn(status) ? t('devices:deviceActions.runScriptQueuedLabel') : undefined,
+      recordLabelInRow: true,
       recordHint: ({ status }) => waitsForCheckIn(status)
         ? t('devices:deviceActions.runScriptQueuedHint', { reason: deviceLiveSessionReason(status, t) }) : undefined,
       surfaces: rowAndBulk,
@@ -464,7 +468,7 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
     wake: {
       label: t('devices:deviceListV2.actions.wake'),
       surfaces: rowAndBulk,
-      visibleFor: row => isAgent(row) && row.status === 'offline'
+      visibleFor: row => isAgent(row) && connectionOf(row) === 'offline'
         && row.wakeAvailability?.show !== false,
     },
     'link-multiboot': { label: t('devices:deviceListV2.actions.linkMultiboot'), surfaces: bulk },
