@@ -55,6 +55,8 @@ The media is a Debian live system with the `breeze-backup` binary and nothing el
 
 <Aside type="note">
   One recovery at a time per device. While a recovery is anywhere between `created` and `rebooted`, creating another for the same device is refused with `recovery_in_progress`; it clears once the recovery reaches a terminal state (`checked_in`, `completed`, `failed` or `refused`).
+
+  A code that nobody used keeps its recovery in `created`, also after the 15 minutes are over. The **Bare-metal recovery** panel then says that the code ran out and offers **Cancel recovery**. Breeze asks first: the recovery ends for good and its code never works again, while the backup and the device stay as they are. After that you can create a new code. Cancelling needs permission to write backups. When another recovery stands in the way of a new code, the panel shows that one, so you can see what it waits for.
 </Aside>
 
 <Aside type="note">

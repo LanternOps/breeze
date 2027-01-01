@@ -1964,7 +1964,26 @@
       "completed": "Completado"
     },
     "fileIndexFailed": "No se pudo crear el índice de archivos de esta instantánea. Sin él no se pueden restaurar los archivos guardados en copias anteriores.",
-    "fileIndexNotMade": "Todavía no se ha creado un índice de archivos verificado para esta instantánea. Breeze lo solicita cuando el equipo arranca desde el medio de recuperación."
+    "fileIndexNotMade": "Todavía no se ha creado un índice de archivos verificado para esta instantánea. Breeze lo solicita cuando el equipo arranca desde el medio de recuperación.",
+    "unused": {
+      "validUntil": "Nadie ha usado el código todavía. Es válido hasta {{time}} y, mientras lo sea, no puede empezar otra recuperación de este dispositivo. Después podrá cancelarla aquí.",
+      "ranOut": "El código caducó ({{time}}) y nadie lo usó. Hasta que se cancele la recuperación, no puede empezar otra de este dispositivo.",
+      "cancel": "Cancelar recuperación",
+      "cancelTitle": "¿Cancelar esta recuperación?",
+      "cancelEnds": "La recuperación termina definitivamente y su código no volverá a funcionar. Después se puede crear un código nuevo para este dispositivo.",
+      "cancelKeeps": "La copia de seguridad y el dispositivo quedan como están.",
+      "keep": "Mantener la recuperación",
+      "cancelNotAllowed": "Su rol no permite cancelar recuperaciones.",
+      "cancelled": "Recuperación cancelada",
+      "cancelledToast": "La recuperación de {{name}} se canceló. Ya se puede crear un código nuevo.",
+      "cancelFailed": "No se pudo cancelar la recuperación. Inténtelo de nuevo.",
+      "cancelNotKnown": "No se sabe si la recuperación se canceló. Vuelva a cargar la página para verlo.",
+      "changed": "No se canceló nada: la recuperación cambió mientras tanto.",
+      "notRead": "No se canceló nada: no se pudo leer la recuperación. Inténtelo de nuevo.",
+      "blocked": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva.",
+      "blockedBelow": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. Se muestra más abajo.",
+      "blockedNotRead": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. No se pudo leer. Vuelva a cargar la página para verla."
+    }
   },
   "backupHealth": {
     "title": "Estado de las copias de seguridad",

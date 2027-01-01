@@ -1964,7 +1964,26 @@
       "completed": "Terminé"
     },
     "fileIndexFailed": "L’index des fichiers de cet instantané n’a pas pu être créé. Sans lui, les fichiers conservés dans des sauvegardes antérieures ne peuvent pas être restaurés.",
-    "fileIndexNotMade": "Aucun index de fichiers vérifié n’a encore été créé pour cet instantané. Breeze le demande lorsque la machine démarre depuis le support de récupération."
+    "fileIndexNotMade": "Aucun index de fichiers vérifié n’a encore été créé pour cet instantané. Breeze le demande lorsque la machine démarre depuis le support de récupération.",
+    "unused": {
+      "validUntil": "Personne n’a encore utilisé le code. Il est valide jusqu’au {{time}} et, d’ici là, aucune nouvelle récupération de cet appareil ne peut commencer. Ensuite, vous pourrez l’annuler ici.",
+      "ranOut": "Le code a expiré ({{time}}) et personne ne l’a utilisé. Tant que la récupération n’est pas annulée, aucune autre ne peut commencer pour cet appareil.",
+      "cancel": "Annuler la récupération",
+      "cancelTitle": "Annuler cette récupération?",
+      "cancelEnds": "La récupération se termine définitivement et son code ne fonctionnera plus jamais. Ensuite, un nouveau code peut être créé pour cet appareil.",
+      "cancelKeeps": "La sauvegarde et l’appareil restent tels quels.",
+      "keep": "Conserver la récupération",
+      "cancelNotAllowed": "Votre rôle ne permet pas d’annuler des récupérations.",
+      "cancelled": "Récupération annulée",
+      "cancelledToast": "La récupération de {{name}} a été annulée. Un nouveau code peut maintenant être créé.",
+      "cancelFailed": "Impossible d’annuler la récupération. Veuillez réessayer.",
+      "cancelNotKnown": "On ne sait pas si la récupération a été annulée. Rechargez la page pour le voir.",
+      "changed": "Rien n’a été annulé : la récupération a changé entre-temps.",
+      "notRead": "Rien n’a été annulé : la récupération n’a pas pu être lue. Veuillez réessayer.",
+      "blocked": "Une autre récupération de cet appareil n’est pas terminée; aucune nouvelle ne peut donc commencer.",
+      "blockedBelow": "Une autre récupération de cet appareil n’est pas terminée; aucune nouvelle ne peut donc commencer. Elle est affichée ci-dessous.",
+      "blockedNotRead": "Une autre récupération de cet appareil n’est pas terminée; aucune nouvelle ne peut donc commencer. Elle n’a pas pu être lue. Rechargez la page pour la voir."
+    }
   },
   "backupHealth": {
     "title": "État des sauvegardes",

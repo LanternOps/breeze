@@ -1964,7 +1964,26 @@
       "completed": "Completato"
     },
     "fileIndexFailed": "Impossibile creare l'indice dei file di questo snapshot. Senza di esso non è possibile ripristinare i file conservati nei backup precedenti.",
-    "fileIndexNotMade": "Per questo snapshot non è ancora stato creato un indice dei file verificato. Breeze lo richiede quando il computer si avvia dal supporto di ripristino."
+    "fileIndexNotMade": "Per questo snapshot non è ancora stato creato un indice dei file verificato. Breeze lo richiede quando il computer si avvia dal supporto di ripristino.",
+    "unused": {
+      "validUntil": "Nessuno ha ancora usato il codice. È valido fino a {{time}} e nel frattempo non può iniziare un nuovo ripristino di questo dispositivo. Dopo potrai annullarlo qui.",
+      "ranOut": "Il codice è scaduto ({{time}}) e nessuno lo ha usato. Finché il ripristino non viene annullato, non può iniziarne uno nuovo per questo dispositivo.",
+      "cancel": "Annulla ripristino",
+      "cancelTitle": "Annullare questo ripristino?",
+      "cancelEnds": "Il ripristino termina definitivamente e il suo codice non funzionerà più. Dopo si può creare un nuovo codice per questo dispositivo.",
+      "cancelKeeps": "Il backup e il dispositivo restano come sono.",
+      "keep": "Mantieni il ripristino",
+      "cancelNotAllowed": "Il tuo ruolo non consente di annullare ripristini.",
+      "cancelled": "Ripristino annullato",
+      "cancelledToast": "Il ripristino di {{name}} è stato annullato. Ora si può creare un nuovo codice.",
+      "cancelFailed": "Impossibile annullare il ripristino. Riprova.",
+      "cancelNotKnown": "Non si sa se il ripristino sia stato annullato. Ricarica la pagina per vederlo.",
+      "changed": "Non è stato annullato nulla: nel frattempo il ripristino è cambiato.",
+      "notRead": "Non è stato annullato nulla: impossibile leggere il ripristino. Riprova.",
+      "blocked": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo.",
+      "blockedBelow": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo. È mostrato qui sotto.",
+      "blockedNotRead": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo. Non è stato possibile leggerlo. Ricarica la pagina per vederlo."
+    }
   },
   "backupHealth": {
     "title": "Stato dei backup",
