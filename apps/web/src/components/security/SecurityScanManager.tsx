@@ -17,7 +17,7 @@ import ProgressBar, {
 } from "../shared/ProgressBar";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import FleetScans from "./FleetScans";
-import type { ScansView } from "./scansHash";
+import { parseScansHash, type ScansView } from "./scansHash";
 import { allScansHash, parseFailedOf, useFleetScans, type ChangeScansView } from "./useFleetScans";
 const NO_FILTERS: ScansView = {};
 interface SecurityScanManagerProps {
@@ -40,8 +40,8 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     "quick",
   );
   const [customPath, setCustomPath] = useState("");
-  const [folderMissing, setFolderMissing] = useState(false);
-  const folderRef = useRef<HTMLInputElement>(null);
+  const [pathMissing, setPathMissing] = useState(false);
+  const pathRef = useRef<HTMLInputElement>(null);
   const formId = useId();
   const [ownView, setOwnView] = useState<ScansView>(NO_FILTERS);
   const view = keptView ?? (onViewChange ? NO_FILTERS : ownView);
@@ -72,10 +72,11 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const startScan = async () => {
     if (!optionsKnown || chosenIds.length === 0) return;
     if (scanType === "custom" && customPath.trim() === "") {
-      setFolderMissing(true);
-      folderRef.current?.focus();
+      setPathMissing(true);
+      pathRef.current?.focus();
       return;
     }
+    const startedIn = failedOf;
     const deviceIds = chosenIds;
     const names = new Map(
       deviceOptions.options.map((device) => [device.id, deviceDisplayLabel(device.displayName, device.hostname)]),
@@ -141,8 +142,9 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
           }),
           type: "success",
         });
-        // The new scans are not among the failed ones of a sweep.
-        if (parseFailedOf(window.location.hash)) showAllScans();
+        // The new scans are not among the failed ones of a sweep. Whoever has gone elsewhere meanwhile stays there.
+        const { hash } = window.location;
+        if (startedIn && parseFailedOf(hash) === startedIn && parseScansHash(hash).tab === "scans") showAllScans();
       }
       if (failedCount > 0 && completedCount === 0) {
         setError(
@@ -291,7 +293,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                       setScanType(
                         event.target.value as "quick" | "full" | "custom",
                       );
-                      setFolderMissing(false);
+                      setPathMissing(false);
                     }}
                     className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
@@ -312,22 +314,22 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                       {t("securitySecurityScanManager.customPath")}
                     </label>
                     <input
-                      ref={folderRef}
+                      ref={pathRef}
                       id={`${formId}-path`}
                       type="text"
                       value={customPath}
-                      aria-invalid={folderMissing || undefined}
-                      aria-describedby={folderMissing ? `${formId}-path-error` : undefined}
+                      aria-invalid={pathMissing || undefined}
+                      aria-describedby={pathMissing ? `${formId}-path-error` : undefined}
                       onChange={(event) => {
                         setCustomPath(event.target.value);
-                        setFolderMissing(false);
+                        setPathMissing(false);
                       }}
                       placeholder={t("securitySecurityScanManager.cData")}
                       className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring aria-invalid:border-destructive"
                     />
-                    {folderMissing && (
+                    {pathMissing && (
                       <p id={`${formId}-path-error`} role="alert" className="mt-1 text-sm text-destructive-ink">
-                        {t("securitySecurityScanManager.folderNeeded")}
+                        {t("securitySecurityScanManager.pathNeeded")}
                       </p>
                     )}
                   </div>

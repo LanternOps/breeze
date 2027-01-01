@@ -158,10 +158,7 @@ describe('Admin audit on the shared device list', () => {
     expect(within(drawer).getByTestId('admin-accounts-search')).toHaveValue('alice');
     expect(within(drawer).getByTestId('admin-accounts-os')).toHaveValue('windows');
     // The list behind it is not searched for a device named after an account.
-    // The drawer also asks by hostname whose the devices of its rows are.
-    const listed = server.queries.filter((q) => !JSON.stringify(q.filter).includes('"hostname"'));
-    expect(listed.length).toBeGreaterThan(0);
-    expect(listed.every((q) => q.search === undefined && JSON.stringify(q.filter?.conditions) === JSON.stringify([WINDOWS]))).toBe(true);
+    expect(server.queries.every((q) => q.search === undefined && JSON.stringify(q.filter?.conditions) === JSON.stringify([WINDOWS]))).toBe(true);
     expect(window.location.hash).not.toMatch(/issue=|[&#](os|q|page)=/);
     // All of the link is applied, so nothing is said.
     expect(screen.queryByTestId('admin-audit-old-link')).toBeNull();
@@ -313,7 +310,7 @@ describe('Admin audit: the accounts with an issue', () => {
     const drawer = await screen.findByTestId('admin-accounts');
     await within(drawer).findByText('root');
     // Only the accounts with the issue; a device that sent a number without names says so.
-    expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^roothost-1/), 'Name not senthost-3Alpha Org']);
+    expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^roothost-1/), 'Name not senthost-3']);
     expect(window.location.hash).toMatch(/^#q=host&.*accounts=default_account$/);
     fireEvent.change(within(drawer).getByTestId('admin-accounts-issue'), { target: { value: 'stale_account' } });
     expect(await within(drawer).findByText('old')).toBeInTheDocument();
@@ -336,7 +333,7 @@ describe('Admin audit: the accounts with an issue', () => {
     const drawer = await screen.findByTestId('admin-accounts');
     await within(drawer).findByText('root');
     // The accounts with an issue, whichever it is; a device that did not name them is there too.
-    expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^roothost-1/), expect.stringMatching(/^oldhost-2/), 'Name not senthost-3Alpha Org']);
+    expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^roothost-1/), expect.stringMatching(/^oldhost-2/), 'Name not senthost-3']);
     expect(auditCalls().map(([url]) => String(url))).toEqual([`${AUDIT}?page=1&limit=100&issue=any_issue`]);
     expect(within(drawer).getByTestId('admin-accounts-issue')).toHaveDisplayValue('Any issue');
     // The list is of accounts and the number of devices: the drawer says how many those are.
@@ -353,73 +350,47 @@ describe('Admin audit: the accounts with an issue', () => {
   });
 
   describe('of several organizations', () => {
-    /** The device list answers for the hostnames it is asked for. */
-    const serveOwners = (owners: Record<string, string>, devices = 2) => {
-      serve(auditOf(Array.from({ length: devices }, (_, i) => audited(i + 1, [account(`admin-${i + 1}`)]))));
-      const base = fetchMock.getMockImplementation()!;
-      const asked: string[][] = [];
-      fetchMock.mockImplementation(async (url, init) => {
-        const query = url === '/devices/query' ? JSON.parse(String(init?.body)) : null;
-        const condition = query?.filter?.conditions?.[0];
-        if (condition?.field !== 'hostname') return base(url, init);
-        asked.push(condition.value);
-        const rows = condition.value.flatMap((host: string) => (owners[host] ? [summary(Number(host.split('-')[1]), { orgName: owners[host] })] : []));
-        return json({ data: rows, pagination: { page: 1, pageSize: 100, total: rows.length }, appliedSort: null, evaluatedAt: new Date(0).toISOString() });
-      });
-      return asked;
+    const open = (devices: unknown[]) => {
+      window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
+      const server = serve(auditOf(devices));
+      render(<AdminAuditPage />);
+      return server;
     };
     const organizations = () => screen.getAllByTestId('admin-account-organization').map((cell) => cell.textContent);
 
-    it('each name their customer, and say so where it is not known', async () => {
-      window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
-      serveOwners({ 'host-1': 'Alpha Org' });
-      render(<AdminAuditPage />);
+    it('each name their customer, and lead to it', async () => {
+      const server = open([
+        audited(1, [account('admin-1')], { orgId: ORG_A, orgName: 'Alpha Org' }),
+        // The same hostname at another customer.
+        audited(2, [account('admin-2')], { deviceName: 'host-1', orgId: 'org-b', orgName: 'Beta Org' }),
+        audited(3, [account('admin-3')], { orgId: 'org-c', orgName: null }),
+      ]);
       const drawer = await screen.findByTestId('admin-accounts');
-      await waitFor(() => expect(organizations()).toEqual(['Alpha Org', 'Unknown']));
+      await within(drawer).findByText('admin-1');
+      // At once, with the accounts.
+      expect(organizations()).toEqual(['Alpha Org', 'Beta Org', 'Unknown']);
+      expect(within(drawer).getByRole('link', { name: 'Beta Org' })).toHaveAttribute('href', expect.stringContaining('org-b'));
       expect(within(drawer).getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+      // Nothing is looked up by hostname.
+      expect(JSON.stringify(server.queries)).not.toContain('"hostname"');
     });
 
-    it('name it also past the first hundred devices', async () => {
-      window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
-      const asked = serveOwners(Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`host-${i + 1}`, `Org ${i + 1}`])), 120);
-      render(<AdminAuditPage />);
-      await waitFor(() => expect(organizations()).toEqual(Array.from({ length: 120 }, (_, i) => `Org ${i + 1}`)));
-      // One answer holds at most a hundred devices.
-      expect(Math.max(...asked.map((hosts) => hosts.length))).toBeLessThanOrEqual(100);
-    });
-
-    it('keep the names already read while more devices are read', async () => {
-      window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
-      const ONE = audited(1, [account('admin-1')]);
-      serveOwners({ 'host-1': 'Alpha Org', 'host-2': 'Beta Org' });
-      const base = fetchMock.getMockImplementation()!;
-      let lookups = 0;
-      fetchMock.mockImplementation(async (url, init) => {
-        if (String(url).startsWith(`${AUDIT}?`)) {
-          const page = new URL(String(url), 'http://x').searchParams.get('page');
-          return json({ data: page === '1' ? [ONE] : [audited(2, [account('admin-2')])], pagination: { totalPages: 2, total: 2 } });
-        }
-        // The names of the second step never come.
-        if (url === '/devices/query' && String(init?.body).includes('"hostname"') && ++lookups > 1) return new Promise<Response>(() => {});
-        return base(url, init);
-      });
-      render(<AdminAuditPage />);
-      await waitFor(() => expect(organizations()).toEqual(['Alpha Org']));
-      fireEvent.click(screen.getByRole('button', { name: 'Read more' }));
-      await screen.findByText('admin-2');
-      expect(organizations()).toEqual(['Alpha Org', '']);
-    });
-
-    it('name none with one organization in view: the header says it', async () => {
-      useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
-      window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
-      const asked = serveOwners({ 'host-1': 'Alpha Org' });
-      render(<AdminAuditPage />);
+    it('name none when the server does not say whose the devices are: no column of "Unknown"', async () => {
+      const server = open([audited(1, [account('admin-1')])]);
       const drawer = await screen.findByTestId('admin-accounts');
       await within(drawer).findByText('admin-1');
       expect(screen.queryByTestId('admin-account-organization')).toBeNull();
       expect(within(drawer).queryByRole('columnheader', { name: 'Organization' })).toBeNull();
-      expect(asked).toEqual([]);
+      expect(JSON.stringify(server.queries)).not.toContain('"hostname"');
+    });
+
+    it('name none with one organization in view: the header says it', async () => {
+      useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+      open([audited(1, [account('admin-1')], { orgId: ORG_A, orgName: 'Alpha Org' })]);
+      const drawer = await screen.findByTestId('admin-accounts');
+      await within(drawer).findByText('admin-1');
+      expect(screen.queryByTestId('admin-account-organization')).toBeNull();
+      expect(within(drawer).queryByRole('columnheader', { name: 'Organization' })).toBeNull();
     });
   });
 

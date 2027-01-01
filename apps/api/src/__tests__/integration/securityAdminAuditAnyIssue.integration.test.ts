@@ -2,6 +2,7 @@
  * GET /security/admin-audit?issue=any_issue against real Postgres as `breeze_app`:
  * the number "With issues" (`summary.devicesWithIssues`) and the list it opens hold
  * the same devices, for a caller of two organizations and for one of a single one.
+ * Each device names its organization.
  *
  * Run:
  *   pnpm test-stack up
@@ -36,7 +37,7 @@ const app = new Hono();
 app.use(authMiddleware);
 app.route('/security', securityRoutes);
 
-type Body = { data: Array<{ deviceName: string; hasIssues: boolean }>; pagination: { total: number }; summary: { devicesWithIssues: number; totalDevices: number } };
+type Body = { data: Array<{ deviceName: string; hasIssues: boolean; orgId: string; orgName: string | null }>; pagination: { total: number }; summary: { devicesWithIssues: number; totalDevices: number } };
 async function audit(token: string, query = '') {
   const res = await app.request(`/security/admin-audit?limit=100${query}`, { headers: { Authorization: `Bearer ${token}` } });
   return { status: res.status, body: (await res.json()) as Body };
@@ -75,5 +76,23 @@ describe('GET /security/admin-audit?issue=any_issue', () => {
       expect(body.pagination.total).toBe(number);
       expect(body.summary).toMatchObject({ devicesWithIssues: number, totalDevices: number });
     }
+  });
+
+  runDb('names the organization of each device, also of equal hostnames, and only of devices the caller may see', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const two = await createOrganization({ partnerId: env.partner.id, name: 'Two' });
+    const foreign = await setupTestEnvironment({ scope: 'organization' });
+    await addFleet(env.organization.id, env.site.id, 'pc');
+    await addFleet(two.id, (await createSite({ orgId: two.id })).id, 'pc');
+    await addFleet(foreign.organization.id, foreign.site.id, 'pc');
+    const owners = (body: Body) => [...new Set(body.data.map((row) => `${row.orgId} ${row.orgName}`))].sort();
+    const [first, second, third] = [`${env.organization.id} ${env.organization.name}`, `${two.id} Two`, `${foreign.organization.id} ${foreign.organization.name}`];
+
+    const all = (await audit(env.token)).body;
+    expect(all.data).toHaveLength(2 * Object.keys(SUMMARIES).length);
+    expect(owners(all)).toEqual([first, second].sort());
+    expect(all.data.filter((row) => row.deviceName === 'pc-stale').map((row) => row.orgName).sort()).toEqual([env.organization.name, 'Two'].sort());
+    expect(owners((await audit(env.token, `&orgId=${two.id}`)).body)).toEqual([second]);
+    expect(owners((await audit(foreign.token)).body)).toEqual([third]);
   });
 });

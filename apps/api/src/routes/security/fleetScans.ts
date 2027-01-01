@@ -17,10 +17,12 @@ const ACTIVE_STATUSES = ['queued', 'running'];
  * The scans the list held at `asOf`, so that a scan that starts or ends while
  * someone goes through the pages moves no row to another page. An ended scan
  * joins the list when it ends; its place in it, by its start, no longer changes.
+ * So does one in a list of a status that ends a scan, whether or not `state` says so.
  * Active scans leave the list as they end, whatever the moment.
  */
-function heldAt(asOf: Date, state: 'active' | 'ended' | undefined): SQL | undefined {
-  const since = state === 'ended' ? securityScans.completedAt : securityScans.startedAt;
+function heldAt(asOf: Date, state: 'active' | 'ended' | undefined, status: string | undefined): SQL | undefined {
+  const ended = state === 'ended' || (status !== undefined && !ACTIVE_STATUSES.includes(status));
+  const since = ended ? securityScans.completedAt : securityScans.startedAt;
   return or(isNull(since), lte(since, asOf));
 }
 
@@ -57,7 +59,7 @@ fleetScansRoutes.get(
       query.status ? eq(securityScans.status, query.status) : undefined,
       query.state === 'active' ? inArray(securityScans.status, ACTIVE_STATUSES) : undefined,
       query.state === 'ended' ? notInArray(securityScans.status, ACTIVE_STATUSES) : undefined,
-      heldAt(asOf, query.state),
+      heldAt(asOf, query.state, query.status),
     );
 
     const [counted] = await db

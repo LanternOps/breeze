@@ -30,17 +30,17 @@ function accountRows(devices: AdminDevice[], issue: AccountsChoice, search: stri
   // A device can stand on two pages when the audit changes between their reads: the later answer counts.
   return [...new Map(devices.map((d) => [d.deviceId, d])).values()].flatMap((d) => {
     const device = <EntityLink kind="device" id={d.deviceId} name={deviceDisplayLabel(d.deviceDisplayName, d.deviceName, d.deviceId)} />;
-    const owner = { id: d.deviceId, hostname: d.deviceName };
+    const organization = d.orgId ? { id: d.orgId, name: d.orgName } : undefined;
     const deviceMatches = [d.deviceName, d.deviceDisplayName].some((name) => name?.toLowerCase().includes(term));
     const accounts = d.adminAccounts.filter((account) =>
       fits(account, issue) && (deviceMatches || account.username.toLowerCase().includes(term)));
-    const rows: AccountRow[] = accounts.map((account, i) => ({ key: `${d.deviceId}-${i}`, account, device, owner }));
+    const rows: AccountRow[] = accounts.map((account, i) => ({ key: `${d.deviceId}-${i}`, account, device, organization }));
     // A device can send how many administrators it has, or that one has an issue, and not which.
     if (issue === "all") {
       const unnamed = d.totalAdmins - d.adminAccounts.length;
-      return unnamed > 0 && deviceMatches ? [...rows, { key: d.deviceId, account: null, unnamed, device, owner }] : rows;
+      return unnamed > 0 && deviceMatches ? [...rows, { key: d.deviceId, account: null, unnamed, device, organization }] : rows;
     }
-    return d.adminAccounts.some((account) => fits(account, issue)) ? rows : [{ key: d.deviceId, account: null, device, owner }];
+    return d.adminAccounts.some((account) => fits(account, issue)) ? rows : [{ key: d.deviceId, account: null, device, organization }];
   });
 }
 

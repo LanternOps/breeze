@@ -845,7 +845,7 @@
     "noFailedOfSweepOnDevice": "Für dieses Gerät gibt es keinen fehlgeschlagenen Scan dieses Sweeps anzuzeigen.",
     "customPath": "Benutzerdefinierter Pfad",
     "customScan": "Benutzerdefinierter Scan",
-    "folderNeeded": "Ein benutzerdefinierter Scan braucht einen Ordner. Geben Sie den Ordner an, der gescannt werden soll.",
+    "pathNeeded": "Ein benutzerdefinierter Scan braucht eine Datei oder einen Ordner. Geben Sie die Datei oder den Ordner an, die oder der gescannt werden soll.",
     "device": "Gerät",
     "devices": "Geräte",
     "devicesSelected": "{{count}} Geräte ausgewählt",

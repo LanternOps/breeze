@@ -53,6 +53,8 @@ const HISTORY_EVERY = 6;
 interface ScansAnswer {
   /** The question it answers. */
   url: string;
+  /** The sweep in that question; null for all scans. */
+  sweepId: string | null;
   rows: ScanRecord[];
   total: number;
   totalPages: number;
@@ -76,14 +78,16 @@ async function readScans(url: string, signal: AbortSignal): Promise<ScansAnswer>
     asOf?: string;
   }>(await fetchWithAuth(url, { signal }));
   const rows = rowsIn(data);
-  return { url, rows, total: pagination?.total ?? rows.length, totalPages: pagination?.totalPages ?? 1, asOf: asOf ?? null };
+  return { url, sweepId: new URLSearchParams(url.split('?')[1]).get('sweepId'), rows, total: pagination?.total ?? rows.length, totalPages: pagination?.totalPages ?? 1, asOf: asOf ?? null };
 }
 
 type TurnPage = (page: number, asOf: string | null, replace: boolean) => void;
 
-function useScansPage(listKey: string, page: number, asOf: string | undefined, goToPage: TurnPage, shown = true) {
+function useScansPage(listKey: string, sweepId: string | null, page: number, asOf: string | undefined, goToPage: TurnPage, shown = true) {
   const url = `${listKey}${page > 1 ? `&page=${page}` : ''}${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ''}`;
-  const answer = useListRead(shown ? url : null, readScans, { keepOnFailure: (data) => data.rows.length > 0 });
+  const latest = useListRead(shown ? url : null, readScans, { keepOnFailure: (data) => data.rows.length > 0 });
+  // Rows of another page or filter stay until the answer. Those of another sweep do not: the page says whose they are.
+  const answer = latest.data !== null && latest.data.sweepId !== sweepId ? { ...latest, data: null, busy: false } : latest;
   // The moment of the list that is shown: a later page is of the same list. A page
   // past the last one leaves no entry in the history: Back would lead here again.
   const turnTo = (next: number) =>
@@ -132,9 +136,9 @@ export function useFleetScans(view: ScansView, onViewChange: ChangeScansView, fa
     latestView.current = { ...latestView.current, ...pages };
     onViewChange(latestView.current, { replace });
   };
-  const active = useScansPage(list('active'), activePage, undefined, (next, _moment, replace) =>
+  const active = useScansPage(list('active'), failedOf ?? null, activePage, undefined, (next, _moment, replace) =>
     change({ active: next > 1 ? next : undefined }, replace), failedOf !== undefined);
-  const history = useScansPage(list('ended'), page, page > 1 ? asOf : undefined, (next, moment, replace) =>
+  const history = useScansPage(list('ended'), failedOf ?? null, page, page > 1 ? asOf : undefined, (next, moment, replace) =>
     change({ page: next > 1 ? next : undefined, asOf: next > 1 && moment ? moment : undefined }, replace), failedOf !== undefined && (Boolean(failedOf) || view.state !== 'active'));
 
   // A running scan that leaves the list has ended: then the history has a new row.

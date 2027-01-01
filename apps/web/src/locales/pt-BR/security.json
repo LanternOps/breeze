@@ -845,7 +845,7 @@
     "noFailedOfSweepOnDevice": "Este dispositivo não tem verificações com falha desta varredura para mostrar.",
     "customPath": "Caminho personalizado",
     "customScan": "Varredura personalizada",
-    "folderNeeded": "Uma varredura personalizada precisa de uma pasta. Informe a pasta a ser verificada.",
+    "pathNeeded": "Uma varredura personalizada precisa de um arquivo ou de uma pasta. Informe o arquivo ou a pasta a ser verificada.",
     "device": "Dispositivo",
     "devices": "Dispositivos",
     "devicesSelected": "{{count}} dispositivos selecionados",

@@ -503,7 +503,7 @@ describe('POST /scan/:deviceId and POST /scans/:scanId/cancel (#10057 gap 2)', (
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe('A custom scan needs a folder. Enter the folder to scan.');
+    expect((await res.json()).error).toBe('A custom scan needs a file or folder. Enter the file or folder to scan.');
     expect(svc.start).not.toHaveBeenCalled();
   });
 

@@ -337,6 +337,39 @@ describe('GET /security/scans', () => {
     expect((await call(fleet.tokens.partner, `/scans?orgId=${fleet.two.id}&sweepId=${mine}`)).body.data).toEqual([]);
   });
 
+  runDb('pages the scans of one ended status as they were, while one of them ends', async () => {
+    const { firstSite } = fleet.groups;
+    for (const filters of ['&status=failed', '&state=ended&status=failed']) {
+      const sweep = await addSweep(fleet.one.id);
+      const failed = await addScans(firstSite.slice(0, 5).map((device, i) => ({ device, status: 'failed', startedAt: minutesAgo(10 + i), sweepId: sweep })));
+      // It began after them: when it fails, it stands at the top of the first page.
+      const [running] = await addScans([{ device: firstSite[5]!, status: 'running', startedAt: minutesAgo(5), sweepId: sweep }]);
+      const path = `/scans?limit=3&sweepId=${sweep}${filters}`;
+      const first = (await call(fleet.tokens.partner, path)).body;
+      const now = new Date(Date.parse(first.asOf) + 1000);
+      await getTestDb().update(securityScans).set({ status: 'failed', completedAt: now }).where(eq(securityScans.id, running!.id));
+      const second = (await call(fleet.tokens.partner, `${path}&page=2&asOf=${encodeURIComponent(first.asOf)}`)).body;
+      expect([...first.data, ...second.data].map((item) => item.id), filters).toEqual(failed.map((scan) => scan.id));
+      expect(second.pagination.total, filters).toBe(5);
+    }
+  });
+
+  runDb('joins state and status: a status of the other state has nothing, and one without a state is found', async () => {
+    const [a, b] = fleet.groups.two as [Device, Device];
+    const sweep = await addSweep(fleet.two.id);
+    const [failed, running] = await addScans([
+      { device: a, status: 'failed', startedAt: minutesAgo(2), sweepId: sweep },
+      { device: b, status: 'running', startedAt: minutesAgo(1), sweepId: sweep },
+    ]);
+    for (const [filters, expected] of [
+      ['state=ended&status=failed', [failed!.id]], ['state=active&status=failed', []], ['status=failed', [failed!.id]],
+      ['state=active&status=running', [running!.id]], ['state=ended&status=running', []], ['status=running', [running!.id]],
+    ] as const) {
+      const { body } = await call(fleet.tokens.partner, `/scans?sweepId=${sweep}&${filters}`);
+      expect(body.data.map((item) => item.id), filters).toEqual(expected);
+    }
+  });
+
   runDb('says why a scan failed where its device said so', async () => {
     const [a, b, c, d] = fleet.groups.two as [Device, Device, Device, Device];
     const command = (device: Device, result: unknown, submittedOrgId: string | null = fleet.two.id) =>

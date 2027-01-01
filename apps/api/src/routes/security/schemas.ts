@@ -179,18 +179,18 @@ export const listThreatsQuerySchema = z.object({
   search: z.string().optional()
 });
 
-/** Said alike by the form (`securitySecurityScanManager.folderNeeded`), this schema and `startDeviceScan`. */
-export const CUSTOM_SCAN_FOLDER_MESSAGE = 'A custom scan needs a folder. Enter the folder to scan.';
+/** Said alike by the form (`securitySecurityScanManager.pathNeeded`), this schema and `startDeviceScan`. */
+export const CUSTOM_SCAN_PATH_MESSAGE = 'A custom scan needs a file or folder. Enter the file or folder to scan.';
 
-/** Whether a custom scan names no folder: the agent would only refuse it later. */
-export const lacksScanFolder = (scan: { scanType: string; paths?: readonly string[] }): boolean =>
+/** Whether a custom scan names neither a file nor a folder: the agent would only refuse it later. */
+export const lacksScanPath = (scan: { scanType: string; paths?: readonly string[] }): boolean =>
   scan.scanType === 'custom' && !scan.paths?.some((path) => path.trim() !== '');
 
 export const scanRequestSchema = z.object({
   scanType: z.enum(['quick', 'full', 'custom']),
   // One path element definition, shared with IOC sweeps (#6263 W05): non-empty, ≤ 1024 chars.
   paths: z.array(securityScanPathSchema).optional()
-}).refine((scan) => !lacksScanFolder(scan), { message: CUSTOM_SCAN_FOLDER_MESSAGE });
+}).refine((scan) => !lacksScanPath(scan), { message: CUSTOM_SCAN_PATH_MESSAGE });
 
 const scanStatusSchema = z.enum(['queued', 'running', 'completed', 'failed', 'timed_out', 'cancelled', 'expired']);
 

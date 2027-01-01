@@ -845,7 +845,7 @@
     "noFailedOfSweepOnDevice": "Bu cihazın bu toplu taramada gösterilecek başarısız taraması yok.",
     "customPath": "Özel yol",
     "customScan": "Özel tarama",
-    "folderNeeded": "Özel tarama için bir klasör gerekir. Taranacak klasörü girin.",
+    "pathNeeded": "Özel tarama için bir dosya veya klasör gerekir. Taranacak dosyayı veya klasörü girin.",
     "device": "Cihaz",
     "devices": "Cihazlar",
     "devicesSelected": "{{count}} cihaz seçildi",

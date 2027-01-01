@@ -845,7 +845,7 @@
     "noFailedOfSweepOnDevice": "This device has no failed scan of this sweep to show.",
     "customPath": "Custom path",
     "customScan": "Custom scan",
-    "folderNeeded": "A custom scan needs a folder. Enter the folder to scan.",
+    "pathNeeded": "A custom scan needs a file or folder. Enter the file or folder to scan.",
     "device": "Device",
     "devices": "Devices",
     "devicesSelected": "{{count}} devices selected",

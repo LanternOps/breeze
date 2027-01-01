@@ -3,10 +3,10 @@ import { Hono } from 'hono';
 
 // Spread the actual db module so unrelated helpers pulled in transitively
 // (e.g. commandQueue's use of runOutsideDbContext) keep working; only the
-// `db` client itself is replaced with a selectDistinct-only stub.
+// `db` client itself is replaced with a stub of the two reads used here.
 vi.mock('../../db', async () => {
   const actual = await vi.importActual<any>('../../db');
-  return { ...actual, db: { selectDistinct: vi.fn() } };
+  return { ...actual, db: { selectDistinct: vi.fn(), select: vi.fn() } };
 });
 
 // Spread the actual schema so unrelated modules pulled in transitively (e.g.
@@ -374,7 +374,18 @@ describe('GET /admin-audit device name (#14760)', () => {
     });
     listStatusRowsMock.mockResolvedValue([
       statusRow({ deviceId: DEV_ESCROWED, deviceName: 'pc-01', deviceDisplayName: 'Front Desk' }),
-      statusRow({ deviceId: DEV_BARE, deviceName: 'pc-02', deviceDisplayName: null }),
+      statusRow({ deviceId: DEV_BARE, deviceName: 'pc-02', deviceDisplayName: null, orgId: '44444444-4444-4444-8444-444444444444' }),
+    ]);
+    (db.select as ReturnType<typeof vi.fn>).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ id: '33333333-3333-4333-8333-333333333333', name: 'Acme' }]) }),
+    });
+  });
+
+  it('gives the organization of each device; one whose name cannot be read has only its id', async () => {
+    const body = await (await buildApp().request('/admin-audit')).json() as { data: unknown[] };
+    expect(body.data).toEqual([
+      expect.objectContaining({ orgId: '33333333-3333-4333-8333-333333333333', orgName: 'Acme' }),
+      expect.objectContaining({ orgId: '44444444-4444-4444-8444-444444444444', orgName: null }),
     ]);
   });
 

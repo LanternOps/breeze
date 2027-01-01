@@ -103,7 +103,7 @@ describe('Scans: a chosen device that has left the list', () => {
     for (const name of names) fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(name) }));
   };
 
-  it('a custom scan without a folder says so at the field and starts nothing; with one it starts', async () => {
+  it('a custom scan without a file or folder says so at the field and starts nothing; with one it starts', async () => {
     serve(fetchWithAuth, { '/devices/options': listWithout({ gone: false }) });
     render(<SecurityScanManager />);
     await choose('pc-003');
@@ -113,14 +113,14 @@ describe('Scans: a chosen device that has left the list', () => {
     fireEvent.change(field, { target: { value: '  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
     // The sentence of the server.
-    expect(await screen.findByText('A custom scan needs a folder. Enter the folder to scan.')).toBeInTheDocument();
+    expect(await screen.findByText('A custom scan needs a file or folder. Enter the file or folder to scan.')).toBeInTheDocument();
     expect(field).toBeInvalid();
-    expect(field).toHaveAccessibleDescription('A custom scan needs a folder. Enter the folder to scan.');
+    expect(field).toHaveAccessibleDescription('A custom scan needs a file or folder. Enter the file or folder to scan.');
     expect(field).toHaveFocus();
     expect(posts()).toEqual([]);
 
     fireEvent.change(field, { target: { value: '/srv' } });
-    expect(screen.queryByText('A custom scan needs a folder. Enter the folder to scan.')).toBeNull();
+    expect(screen.queryByText('A custom scan needs a file or folder. Enter the file or folder to scan.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
     await waitFor(() => expect(posts()).toEqual(['/security/scan/pc-003']));
     const sent = fetchWithAuth.mock.calls.find(([url]) => url === '/security/scan/pc-003')![1] as RequestInit;

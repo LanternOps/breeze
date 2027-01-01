@@ -1,13 +1,12 @@
 // The administrators of a device as `GET /security/admin-audit` gives them, and the table both drawers of the page draw them in.
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useMemo, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn, formatNumber } from "@/lib/utils";
 import { formatDate } from "../../lib/dateTimeFormat";
 import { MissingValue } from "../shared/states/MissingValue";
-import { useShowRowOrganization } from "./RowOrganization";
+import { RowOrganization, useShowRowOrganization } from "./RowOrganization";
 import { adminIssueLabel } from "./securityLabels";
-import { useDeviceOrganizations } from "./useDeviceOrganizations";
 
 export type AdminAccount = {
   username: string;
@@ -21,6 +20,9 @@ export type AdminDevice = {
   deviceId: string;
   deviceName: string;
   deviceDisplayName?: string | null;
+  /** Whose device it is; an older server does not say. */
+  orgId?: string;
+  orgName?: string | null;
   /** `false`: the device never sent its administrators. */
   reported?: boolean;
   adminAccounts: AdminAccount[];
@@ -47,32 +49,14 @@ export interface AccountRow {
   /** How many such accounts the row stands for, when that is known. */
   unnamed?: number;
   device?: ReactNode;
-  /** The device, for the name of its organization. */
-  owner?: { id: string; hostname: string };
-}
-
-/** Devices whose organization is asked for at once: an answer holds 100, and a hostname can be that of several devices. */
-const OWNERS_AT_ONCE = 50;
-
-/** The rows in groups of at most so many devices; the rows of one device follow each other. */
-function rowGroups(rows: AccountRow[]): AccountRow[][] {
-  const groups: AccountRow[][] = [[]];
-  let devices = new Set<string>();
-  for (const row of rows) {
-    if (row.owner && !devices.has(row.owner.id) && devices.size === OWNERS_AT_ONCE) {
-      groups.push([]);
-      devices = new Set();
-    }
-    if (row.owner) devices.add(row.owner.id);
-    groups.at(-1)!.push(row);
-  }
-  return groups;
+  /** Whose device it is; absent when the server did not say. */
+  organization?: { id: string; name?: string | null };
 }
 
 export function AdminAccountsTable({ rows, showDevice = false }: { rows: AccountRow[]; showDevice?: boolean }) {
   const { t } = useTranslation("security");
-  const showOrganization = useShowRowOrganization() && showDevice;
-  const groups = useMemo(() => rowGroups(rows), [rows]);
+  const severalInView = useShowRowOrganization();
+  const showOrganization = severalInView && showDevice && rows.some((row) => row.organization);
   const th = (label: string) => <th className="py-2 pr-4 font-semibold">{label}</th>;
   return (
     <div className="overflow-x-auto">
@@ -89,83 +73,66 @@ export function AdminAccountsTable({ rows, showDevice = false }: { rows: Account
             {th(t("securityAdminAuditPage.issues"))}
           </tr>
         </thead>
-        {groups.map((group, i) => <AccountRows key={i} rows={group} showDevice={showDevice} showOrganization={showOrganization} />)}
+        <tbody className="divide-y">
+          {rows.map(({ key, account, unnamed, device, organization }) => (
+            <tr key={key} data-testid="admin-account">
+              <td className="py-2 pr-4 font-medium">
+                {account ? account.username : (
+                  <span className="text-muted-foreground">
+                    {unnamed
+                      ? t("securityAdminAuditPage.unnamed", { count: unnamed, countLabel: formatNumber(unnamed) })
+                      : t("securityAdminAuditPage.namesNotSent")}
+                  </span>
+                )}
+              </td>
+              {showDevice && <td className="py-2 pr-4">{device}</td>}
+              {showOrganization && (
+                <td className="py-2 pr-4 text-muted-foreground" data-testid="admin-account-organization">
+                  <RowOrganization orgId={organization?.id} orgName={organization?.name} />
+                </td>
+              )}
+              {account ? (
+                <>
+                  <td className="py-2 pr-4 text-muted-foreground">
+                    {account.isBuiltIn ? t("securityAdminAuditPage.builtIn") : t("securityAdminAuditPage.custom")}
+                  </td>
+                  <td className="py-2 pr-4">
+                    {account.enabled ? (
+                      <span className="text-success-ink">{t("securityAdminAuditPage.yes")}</span>
+                    ) : (
+                      <span className="text-muted-foreground">{t("securityAdminAuditPage.no")}</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
+                    {formatDate(account.lastLogin, { fallback: "" }) || <MissingValue reason="notReported" filterable />}
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
+                    {/* No agent sends the age yet, and the server fills in 0: that is not a password set today. */}
+                    {account.passwordAgeDays > 0
+                      ? t("securityAdminAuditPage.days", { count: account.passwordAgeDays, countLabel: formatNumber(account.passwordAgeDays) })
+                      : <MissingValue reason="notReported" filterable />}
+                  </td>
+                  <td className="py-2">
+                    {account.issues.length === 0 ? (
+                      <span className="text-muted-foreground">{t("securityAdminAuditPage.none")}</span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {account.issues.map((issue) => (
+                          <span key={issue} className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold", issueBadge[issue])}>
+                            {adminIssueLabel(issue, t)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                </>
+              ) : (
+                <td colSpan={5} />
+              )}
+            </tr>
+          ))}
+        </tbody>
       </table>
     </div>
-  );
-}
-
-function AccountRows({ rows, showDevice, showOrganization }: { rows: AccountRow[]; showDevice: boolean; showOrganization: boolean }) {
-  const { t } = useTranslation("security");
-  const organizationOf = useDeviceOrganizations(showOrganization ? rows.flatMap(({ owner }) => owner ?? []) : []);
-  // A group that gets more devices is asked for anew: the names it had stay.
-  const known = useRef(new Map<string, string>());
-  const organization = (id: string) => {
-    const read = organizationOf(id);
-    if (read) known.current.set(id, read);
-    const name = read ?? known.current.get(id) ?? read;
-    // Empty while it is being read.
-    return name === undefined ? null : (name ?? <MissingValue reason="unknown" />);
-  };
-  return (
-    <tbody className="divide-y border-b last:border-b-0">
-      {rows.map(({ key, account, unnamed, device, owner }) => (
-        <tr key={key} data-testid="admin-account">
-          <td className="py-2 pr-4 font-medium">
-            {account ? account.username : (
-              <span className="text-muted-foreground">
-                {unnamed
-                  ? t("securityAdminAuditPage.unnamed", { count: unnamed, countLabel: formatNumber(unnamed) })
-                  : t("securityAdminAuditPage.namesNotSent")}
-              </span>
-            )}
-          </td>
-          {showDevice && <td className="py-2 pr-4">{device}</td>}
-          {showOrganization && (
-            <td className="py-2 pr-4 text-muted-foreground" data-testid="admin-account-organization">
-              {owner && organization(owner.id)}
-            </td>
-          )}
-          {account ? (
-            <>
-              <td className="py-2 pr-4 text-muted-foreground">
-                {account.isBuiltIn ? t("securityAdminAuditPage.builtIn") : t("securityAdminAuditPage.custom")}
-              </td>
-              <td className="py-2 pr-4">
-                {account.enabled ? (
-                  <span className="text-success-ink">{t("securityAdminAuditPage.yes")}</span>
-                ) : (
-                  <span className="text-muted-foreground">{t("securityAdminAuditPage.no")}</span>
-                )}
-              </td>
-              <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
-                {formatDate(account.lastLogin, { fallback: "" }) || <MissingValue reason="notReported" filterable />}
-              </td>
-              <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
-                {/* No agent sends the age yet, and the server fills in 0: that is not a password set today. */}
-                {account.passwordAgeDays > 0
-                  ? t("securityAdminAuditPage.days", { count: account.passwordAgeDays, countLabel: formatNumber(account.passwordAgeDays) })
-                  : <MissingValue reason="notReported" filterable />}
-              </td>
-              <td className="py-2">
-                {account.issues.length === 0 ? (
-                  <span className="text-muted-foreground">{t("securityAdminAuditPage.none")}</span>
-                ) : (
-                  <div className="flex flex-wrap gap-1">
-                    {account.issues.map((issue) => (
-                      <span key={issue} className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold", issueBadge[issue])}>
-                        {adminIssueLabel(issue, t)}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </td>
-            </>
-          ) : (
-            <td colSpan={5} />
-          )}
-        </tr>
-      ))}
-    </tbody>
   );
 }

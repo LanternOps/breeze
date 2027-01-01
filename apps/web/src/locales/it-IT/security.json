@@ -845,7 +845,7 @@
     "noFailedOfSweepOnDevice": "Questo dispositivo non ha scansioni non riuscite di questa scansione di massa da mostrare.",
     "customPath": "Percorso personalizzato",
     "customScan": "Scansione personalizzata",
-    "folderNeeded": "Una scansione personalizzata richiede una cartella. Inserisci la cartella da scansionare.",
+    "pathNeeded": "Una scansione personalizzata richiede un file o una cartella. Inserisci il file o la cartella da scansionare.",
     "device": "Dispositivo",
     "devices": "Dispositivi",
     "devicesSelected": "{{count}} dispositivi selezionati",
