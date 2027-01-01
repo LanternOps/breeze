@@ -4379,11 +4379,12 @@
     "notAttempted": "{{count}} linha não foi tentada porque uma parte anterior falhou — corrija o erro abaixo e execute novamente a importação para as linhas restantes",
     "notAttempted_other": "{{count}} linhas não foram tentadas porque uma parte anterior falhou — corrija o erro abaixo e execute novamente a importação para as linhas restantes",
     "errorRow": "Linha {{index}}",
-    "previewStale": "O mapeamento mudou desde esta pré-visualização — execute a pré-visualização novamente antes de importar"
+    "previewStale": "O mapeamento ou uma opção mudou desde esta pré-visualização — execute a pré-visualização novamente antes de importar"
   },
   "customFieldImportPreview": {
     "selectAll": "Selecionar tudo",
     "unresolved": "Não resolvido",
+    "alreadySent": "Já enviada. Execute a pré-visualização novamente para importar esta linha outra vez.",
     "columns": {
       "device": "Dispositivo",
       "status": "Status",

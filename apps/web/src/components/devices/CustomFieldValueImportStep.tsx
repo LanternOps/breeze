@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { MAX_IMPORT_ROWS, MAX_IMPORT_VALUES, type CustomFieldType } from '@breeze/shared';
@@ -164,9 +164,13 @@ interface Props {
   onBusyChange?: (busy: boolean) => void;
 }
 
+/** `sent`: the server has ruled on the row since the preview, and it is not sent twice. */
+type PreviewRow = AnnotatedValueRow & { sent?: boolean };
+
 export default function CustomFieldValueImportStep({ organizationId, source, onCommitted, onUnauthorized, onBusyChange }: Props) {
   const { t } = useTranslation('devices');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const staleId = useId();
   const [fileName, setFileName] = useState<string | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
   const [csvRows, setCsvRows] = useState<string[][]>([]);
@@ -221,14 +225,22 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
     };
   }, []);
 
-  const [previewRows, setPreviewRows] = useState<AnnotatedValueRow[] | null>(null);
-  const [previewStale, setPreviewStale] = useState(false);
+  const [previewRows, setPreviewRows] = useState<PreviewRow[] | null>(null);
+  /** What the preview on screen was made with. */
+  const [previewedWith, setPreviewedWith] = useState<string | null>(null);
+  const inputs = JSON.stringify([
+    source, organizationId, mode, overrideProviderWarranty, dateFormat,
+    headers.map((h) => [h, roles[h] ?? 'ignore', roles[h] === 'customField' ? [fieldKeys[h], fieldTypeByKey[fieldKeys[h] ?? ''], conflictingFieldKeys.has(fieldKeys[h] ?? '')] : null]),
+  ]);
+  const previewStale = previewRows !== null && previewedWith !== inputs;
   const [builtRows, setBuiltRows] = useState<DeviceCustomFieldImportRow[]>([]);
   const [picks, setPicks] = useState<Map<number, string>>(new Map());
-  const selection = useListSelection<AnnotatedValueRow>({
+  const selection = useListSelection<PreviewRow>({
     getRowId: valueRowId,
-    isSelectable: (row) =>
-      isValueRowSelectable(row, picks) || { reason: t('customFieldImportPreview.unresolved') },
+    isSelectable: (row) => {
+      if (row.sent) return { reason: t('customFieldImportPreview.alreadySent') };
+      return isValueRowSelectable(row, picks) || { reason: t('customFieldImportPreview.unresolved') };
+    },
     resetKey: '',
   });
   const [previewing, setPreviewing] = useState(false);
@@ -253,7 +265,6 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       setRoles(guessed.roles);
       setFieldKeys(guessed.fieldKeys);
       setPreviewRows(null);
-      setPreviewStale(false);
       setBuiltRows([]);
       selection.clear();
       setPicks(new Map());
@@ -283,9 +294,6 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
 
   function setRole(header: string, role: ColumnRole) {
     setRoles((prev) => ({ ...prev, [header]: role }));
-    // The mapping changed; whatever is on screen no longer reflects it until
-    // a fresh preview replaces it.
-    if (previewRows) setPreviewStale(true);
   }
 
   /** Every mapped-column row, coerced against its target's declared type. Rows
@@ -367,7 +375,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
   };
   /** What the button counts and the request carries. */
   const chosenIndexes = (previewRows ?? [])
-    .filter((r) => selection.isSelected(valueRowId(r)) && isValueRowSelectable(r, picks))
+    .filter((r) => selection.isSelected(valueRowId(r)) && selection.selectableReason(r) === null)
     .map((r) => r.index);
 
   // A loaded file and its mapping are lost when the step goes away.
@@ -407,7 +415,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
         setPreviewProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
       }
       setPreviewRows(merged);
-      setPreviewStale(false);
+      setPreviewedWith(inputs);
       setBuiltRows(importRows);
       // Only rows whose device was found without help start ticked.
       selection.clear();
@@ -420,7 +428,6 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       // reflects the current mapping/CSV, and a user could commit data built
       // from state they believe they just discarded.
       setPreviewRows(null);
-      setPreviewStale(false);
       setBuiltRows([]);
       selection.clear();
       setPicks(new Map());
@@ -433,7 +440,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
   }
 
   async function commit() {
-    if (!previewRows) return;
+    if (!previewRows || previewStale) return;
     if (chosenIndexes.length === 0) return;
     const chosenRows = chosenIndexes.map((i) => {
       const row = previewRows.find((r) => r.index === i)!;
@@ -485,7 +492,9 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
         // This chunk is done (succeeded or reported its own row-level errors,
         // either way the server has ruled on it) — never resend it if the
         // operator retries after a LATER chunk fails.
-        selection.settle({ rowIds: chunk.map((ir) => String(ir.originalIndex)) });
+        selection.settle({ rowIds: originalIndexes.map(String) });
+        const sent = new Set(originalIndexes);
+        setPreviewRows((prev) => prev && prev.map((r) => (sent.has(r.index) ? { ...r, sent: true } : r)));
         setCommitProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
       }
       setSummary(aggregate);
@@ -648,7 +657,7 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
       {previewRows && (
         <div className="space-y-2">
           {previewStale && (
-            <p data-testid="cf-val-preview-stale" className="text-xs text-amber-700 dark:text-amber-400">
+            <p id={staleId} data-testid="cf-val-preview-stale" className="text-xs text-amber-700 dark:text-amber-400">
               {t('customFieldValueImport.previewStale')}
             </p>
           )}
@@ -665,7 +674,8 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
               type="button"
               data-testid="cf-val-commit"
               onClick={commit}
-              disabled={committing || previewing || chosenIndexes.length === 0}
+              disabled={committing || previewing || previewStale || chosenIndexes.length === 0}
+              aria-describedby={previewStale ? staleId : undefined}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {committing

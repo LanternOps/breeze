@@ -237,7 +237,7 @@ export default function CustomFieldDefinitionImportStep({
         errorFallback: t('customFieldDefinitionImport.errors.previewFailed'),
         onUnauthorized,
       });
-      // Another file was chosen meanwhile.
+      // Another file, owner or name was chosen meanwhile.
       if (seq !== previewSeq.current) return;
       setPreviewRows(res.rows);
       // Everything that can be imported starts ticked.
@@ -249,6 +249,17 @@ export default function CustomFieldDefinitionImportStep({
       if (seq === previewSeq.current) setPreviewing(false);
     }
   }
+
+  // A preview holds only for the owner, source and names it was made with.
+  const previewInputs = JSON.stringify([source, ownerScope, ownerScope === 'organization' ? organizationId : null, rows]);
+  const { clear: clearTicks } = selection;
+  useEffect(() => {
+    previewSeq.current += 1;
+    setPreviewing(false);
+    setPreviewRows(null);
+    setSummary(null);
+    clearTicks();
+  }, [previewInputs, clearTicks]);
 
   const allAlreadyExist =
     previewRows !== null && previewRows.length > 0 && previewRows.every((r) => r.annotation === 'already-exists');
@@ -323,7 +334,7 @@ export default function CustomFieldDefinitionImportStep({
       </div>
 
       {showOwnerScope && (
-        <fieldset className="space-y-2 rounded-md border p-3" data-testid="cf-def-owner">
+        <fieldset disabled={committing} className="space-y-2 rounded-md border p-3" data-testid="cf-def-owner">
           <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
             {t('customFieldDefinitionImport.ownerScope.legend')}
           </legend>

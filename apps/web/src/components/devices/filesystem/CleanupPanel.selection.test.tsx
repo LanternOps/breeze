@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
@@ -152,4 +152,57 @@ it('the box for all still shows the mixed state when a press on it ticked only a
   fireEvent.click(all);
   expect(tickedPaths()).toHaveLength(MAX_CLEANUP_EXECUTE_PATHS);
   expect(all.indeterminate).toBe(true);
+});
+
+describe('once the files were sent', () => {
+  const reply = (body: object, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const expectNothingToTick = () => {
+    expect(tickedPaths()).toEqual([]);
+    expect(box(1)).toBeDisabled();
+    expect(all()).toBeDisabled();
+    expect(category('temp_files')).toBeDisabled();
+    fireEvent.click(box(1));
+    expect(screen.getByTestId('cleanup-execute')).toBeDisabled();
+    expect(screen.getByTestId('cleanup-needs-preview')).toHaveTextContent('Run Cleanup Preview to choose what to delete.');
+  };
+
+  it('the question stays until the answer is there, and then nothing can be ticked until the next preview', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((done) => { answer = done; }));
+    const view = render(show(preview(6)));
+    fireEvent.click(box(3));
+    await deleteTicked();
+    fireEvent.keyDown(screen.getByTestId('cleanup-confirm-dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('cleanup-confirm-dialog')).toBeInTheDocument();
+    await act(async () => answer(reply({ success: true, data: {
+      cleanupRunId: 'run-1', status: 'executed', bytesReclaimed: 1, actions: [{ path: '/f3', status: 'completed' }],
+    } })));
+    await waitFor(() => expect(screen.queryByTestId('cleanup-confirm-dialog')).toBeNull());
+    expectNothingToTick();
+    view.rerender(show(preview(6, 'run-2')));
+    expect(box(1)).toBeEnabled();
+    expect(screen.queryByTestId('cleanup-needs-preview')).toBeNull();
+  });
+
+  it.each([
+    ['run_not_previewed', 409], ['preview_expired', 409], ['Cleanup run not found', 404], ['cleanup_run_required', 400],
+  ])('a preview the server takes no more (%s) cannot be ticked either', async (error, status) => {
+    fetchMock.mockImplementation(async () => reply({ success: false, error }, status));
+    render(show(preview(6)));
+    fireEvent.click(box(3));
+    await deleteTicked();
+    await waitFor(() => expect(screen.queryByTestId('cleanup-confirm-dialog')).toBeNull());
+    expectNothingToTick();
+  });
+
+  it.each([['agent_update_required', 409], ['offline', 500]])('a refusal that leaves the preview as it was (%s) keeps the ticks for another try', async (error, status) => {
+    fetchMock.mockImplementation(async () => reply({ success: false, error }, status));
+    render(show(preview(6)));
+    fireEvent.click(box(3));
+    await deleteTicked();
+    await waitFor(() => expect(screen.queryByTestId('cleanup-confirm-dialog')).toBeNull());
+    expect(tickedPaths()).toEqual(['/f3']);
+    expect(screen.getByTestId('cleanup-execute')).toBeEnabled();
+  });
 });

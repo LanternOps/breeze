@@ -205,3 +205,71 @@ describe('work that is not finished', () => {
     expect(screen.getByTestId('cf-val-preview')).toBeEnabled();
   });
 });
+
+describe('a preview that no longer fits', () => {
+  const change = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+  const changes: Array<[string, () => void]> = [
+    ['the mapping', () => change('cf-val-map-Owner', 'ignore')],
+    ['a field key', () => change('cf-val-fieldkey-Owner', 'other_key')],
+    ['the date format', () => change('cf-val-date-format', 'DD/MM/YYYY')],
+    ['whether set values are replaced', () => change('cf-val-mode', 'update')],
+    ['whether warranty data is replaced', () => fireEvent.click(screen.getByTestId('cf-val-override-warranty'))],
+  ];
+
+  it.each(changes)('after a change of %s, Import is off and says why until a new preview', async (_what, edit) => {
+    await openPreview();
+    edit();
+    expect(commit()).toBeDisabled();
+    expect(commit()).toHaveAccessibleDescription(/re-run preview before importing/);
+    fireEvent.click(commit());
+    expect(importedHosts()).toEqual([]);
+    fireEvent.click(screen.getByTestId('cf-val-preview'));
+    await waitFor(() => expect(commit()).toBeEnabled());
+    expect(screen.queryByTestId('cf-val-preview-stale')).toBeNull();
+    expect(await pressImport()).toEqual([['H0', 'H2', 'H4']]);
+  });
+
+  it.each(changes)('a change of %s while the preview is under way counts too', async (_what, edit) => {
+    await openPreview();
+    const former = fetchWithAuthMock.getMockImplementation()!;
+    let answer!: () => void;
+    const held = new Promise<void>((done) => { answer = done; });
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: { body: string }) => {
+      if (url === '/devices/custom-fields/import/preview') await held;
+      return former(url, init) as Promise<Response>;
+    });
+    fireEvent.click(screen.getByTestId('cf-val-preview'));
+    edit();
+    await act(async () => { answer(); await held; await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByTestId('cf-val-preview')).toBeEnabled();
+    expect(screen.getByTestId('cf-val-preview-stale')).toBeInTheDocument();
+    expect(commit()).toBeDisabled();
+  });
+});
+
+it('a row that has its result cannot be ticked again until the next preview', async () => {
+  limits.rows = 2;
+  await openPreview();
+  importAnswers = [() => json(EMPTY_RESULT), () => json({ error: 'down' }, 500)];
+  await pressImport(2);
+  await waitFor(() => expect(commit()).toBeEnabled());
+  for (const index of [0, 2]) {
+    expect(box(index)).toBeDisabled();
+    expect(box(index)).toHaveAttribute('title', 'Already sent. Run the preview again to import this row once more.');
+  }
+  fireEvent.click(all());
+  expect(all()).not.toBeChecked();
+  fireEvent.click(all());
+  fireEvent.click(box(4));
+  fireEvent.click(box(0));
+  fireEvent.click(box(4), { shiftKey: true });
+  expect(commit()).toHaveTextContent('1');
+  expect(await pressImport()).toEqual([['H4']]);
+  await waitFor(() => expect(box(4)).toBeDisabled());
+  expect(all()).toBeDisabled();
+  limits.rows = 100;
+  fireEvent.click(screen.getByTestId('cf-val-preview'));
+  await waitFor(() => expect(box(0)).toBeEnabled());
+  await waitFor(() => expect(commit()).toBeEnabled());
+  expect(await pressImport()).toEqual([['H0', 'H2', 'H4']]);
+});

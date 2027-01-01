@@ -4379,11 +4379,12 @@
     "notAttempted": "{{count}} fila no se intentó porque una parte anterior falló — corrija el error a continuación y vuelva a ejecutar la importación para las filas restantes",
     "notAttempted_other": "{{count}} filas no se intentaron porque una parte anterior falló — corrija el error a continuación y vuelva a ejecutar la importación para las filas restantes",
     "errorRow": "Fila {{index}}",
-    "previewStale": "La asignación cambió desde esta vista previa — vuelva a generar la vista previa antes de importar"
+    "previewStale": "La asignación o una opción cambió desde esta vista previa — vuelva a generar la vista previa antes de importar"
   },
   "customFieldImportPreview": {
     "selectAll": "Seleccionar todo",
     "unresolved": "Sin resolver",
+    "alreadySent": "Ya se envió. Vuelva a generar la vista previa para importar esta fila otra vez.",
     "columns": {
       "device": "Dispositivo",
       "status": "Estado",

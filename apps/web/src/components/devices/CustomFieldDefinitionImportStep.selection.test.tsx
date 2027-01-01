@@ -7,8 +7,9 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   useAuthStore: (selector: (s: { user: object }) => unknown) => selector({ user: {} }),
 }));
+const owner = vi.hoisted(() => ({ isPartnerScope: false }));
 vi.mock('../../hooks/useDefaultOwnerScope', () => ({
-  useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
+  useDefaultOwnerScope: () => ({ isPartnerScope: owner.isPartnerScope, defaultOwnerScope: 'organization' }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -48,6 +49,7 @@ const onBusyChange = vi.fn();
 let view: ReturnType<typeof render>;
 
 beforeEach(() => {
+  owner.isPartnerScope = false;
   onBusyChange.mockClear();
   fetchWithAuthMock.mockReset();
   fetchWithAuthMock.mockImplementation((url: string, init: { body: string }) => {
@@ -156,4 +158,53 @@ it('drops the preview of a file that was replaced meanwhile', async () => {
   await act(async () => { answer(); await held; await new Promise((r) => setTimeout(r, 20)); });
   expect(screen.queryByTestId('cf-def-row-0')).toBeNull();
   expect(screen.getByTestId('cf-def-preview')).toBeEnabled();
+});
+
+describe('a change of what is imported, or for whom', () => {
+  const step = (source: 'csv' | 'ninjaone', organizationId: string) =>
+    <CustomFieldDefinitionImportStep source={source} organizationId={organizationId} onBusyChange={onBusyChange} />;
+  const changes: Array<[string, () => void]> = [
+    ['the owner', () => fireEvent.click(screen.getByTestId('cf-def-owner-partner'))],
+    ['the organization', () => view.rerender(step('csv', 'org-2'))],
+    ['the source', () => view.rerender(step('ninjaone', 'org-1'))],
+  ];
+  const startAsPartner = () => {
+    view.unmount();
+    owner.isPartnerScope = true;
+    view = render(step('csv', 'org-1'));
+  };
+
+  it.each(changes)('%s: the preview and its ticks are gone', async (_what, change) => {
+    startAsPartner();
+    await openPreview();
+    fireEvent.click(box(0));
+    change();
+    expect(screen.queryByTestId('cf-def-commit')).toBeNull();
+    expect(screen.queryByTestId('cf-def-row-0')).toBeNull();
+    fireEvent.click(screen.getByTestId('cf-def-preview'));
+    await screen.findByTestId('cf-def-row-0');
+    expect(box(0)).toBeChecked();
+  });
+
+  it.each([...changes, [
+    'a name', () => fireEvent.change(screen.getByTestId('cf-def-name-udf0'), { target: { value: 'Renamed' } }),
+  ] as [string, () => void]])('%s, while the preview is under way: its answer is dropped', async (_what, change) => {
+    startAsPartner();
+    const former = formerAnswers();
+    let answer!: () => void;
+    const held = new Promise<void>((done) => { answer = done; });
+    fetchWithAuthMock.mockImplementation(async (url: string, init: { body: string }) => {
+      if (url === '/custom-fields/import/preview') await held;
+      return former(url, init) as Promise<Response>;
+    });
+    const csv = 'UDF Slot\nudf0\n';
+    const file = new File([csv], 'a.csv', { type: 'text/csv' });
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) });
+    fireEvent.change(screen.getByTestId('cf-def-file-input'), { target: { files: [file] } });
+    fireEvent.click(await screen.findByTestId('cf-def-preview'));
+    change();
+    await act(async () => { answer(); await held; await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('cf-def-row-0')).toBeNull();
+    expect(screen.getByTestId('cf-def-preview')).toBeEnabled();
+  });
 });

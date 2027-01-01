@@ -261,7 +261,7 @@ export default function CustomFieldImportPreviewTable({
                 testId="cf-import-select-all"
                 label={t('customFieldImportPreview.selectAll')}
                 hideLabel
-                disabled={bulkSelectableValueRows(rows).length === 0}
+                disabled={bulkSelectableValueRows(rows).every((row) => selection.selectableReason(row) !== null)}
               />
             </th>
             <th className="px-2 py-1.5">{t('customFieldImportPreview.columns.device')}</th>

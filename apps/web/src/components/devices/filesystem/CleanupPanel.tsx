@@ -54,6 +54,9 @@ const RESULT_LABEL_KEYS: Record<(typeof CLEANUP_ACTION_STATUSES)[number], string
   skipped_budget: 'deviceFilesystemTab.resultSkippedBudget',
 };
 
+/** Refusals of the preview itself: it ran already, is too old or is gone. Only a new one helps. */
+const PREVIEW_OVER: ReadonlySet<number> = new Set([400, 404, 409]);
+
 const candidatePath = (candidate: CleanupCandidate) => candidate.path;
 
 type Props = {
@@ -69,6 +72,9 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [result, setResult] = useState<CleanupExecuteResult | null>(null);
+  /** The server takes this preview no more, without having run it here. */
+  const [refused, setRefused] = useState(false);
+  const spent = result !== null || refused;
 
   const pinnedRunId = preview?.cleanupRunId ?? null;
 
@@ -83,6 +89,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
 
   useEffect(() => {
     setResult(null);
+    setRefused(false);
     setConfirmOpen(false);
   }, [pinnedRunId]);
 
@@ -108,6 +115,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
   // confirm dialog listing them as if they were about to be deleted.
   const selection = useListSelection<CleanupCandidate>({
     getRowId: candidatePath,
+    isSelectable: () => !spent || { reason: t('deviceFilesystemTab.cleanupPreviewRequired') },
     resetKey: pinnedRunId ?? '',
     presentIds: presentPaths,
   });
@@ -176,6 +184,9 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
           setResult({ ...body.data, status: 'failed' });
           clearSelection();
           onExecuted(executedScanPath);
+        } else if (PREVIEW_OVER.has(err.status) && body?.error !== 'agent_update_required') {
+          setRefused(true);
+          clearSelection();
         }
       }
       // A nonterminal request failure can still be retried.
@@ -222,7 +233,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
             type="button"
             data-testid="cleanup-execute"
             onClick={() => setConfirmOpen(true)}
-            disabled={selectedPaths.length === 0 || executing || !pinnedRunId}
+            disabled={selectedPaths.length === 0 || executing || spent || !pinnedRunId}
             className="inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
           >
             {executing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
@@ -230,6 +241,12 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
           </button>
         </div>
       </div>
+
+      {spent && (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="cleanup-needs-preview">
+          {t('deviceFilesystemTab.cleanupPreviewRequired')}
+        </p>
+      )}
 
       {(atSelectionLimit || sortedCandidates.length > MAX_CLEANUP_EXECUTE_PATHS) && (
         <p className="mt-3 text-xs text-muted-foreground" data-testid="cleanup-selection-limit">
@@ -263,7 +280,8 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
                 type="button"
                 data-testid={`cleanup-category-select-all-${category.category}`}
                 onClick={categoryTicks.onTogglePage}
-                className="mt-2 text-xs font-medium text-primary hover:underline"
+                disabled={spent}
+                className="mt-2 text-xs font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:no-underline"
               >
                 {allOn
                   ? t('deviceFilesystemTab.clearCategory')
@@ -281,7 +299,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
             testId="cleanup-select-all"
             label={t('common:list.selection.selectAll')}
             hideLabel
-            disabled={sortedCandidates.length === 0}
+            disabled={spent || sortedCandidates.length === 0}
           />
           <span>{t('deviceFilesystemTab.columnPath')}</span>
           <span className="text-right">{t('deviceFilesystemTab.columnSize')}</span>
@@ -359,7 +377,8 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
 
       <ConfirmDialog
         open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        // The files are being deleted: the question stays until the answer is there.
+        onClose={() => { if (!executing) setConfirmOpen(false); }}
         onConfirm={() => { void execute(); }}
         variant="destructive"
         isLoading={executing}
