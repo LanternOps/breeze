@@ -70,7 +70,7 @@ export default function RecentActivity({
   // The rows of a former choice of organization are not shown under this one.
   const shown = activity.staleScope ? null : activity.data;
 
-  if (activity.isLoading || (activity.staleScope && !activity.error)) {
+  if (activity.isLoading || (activity.staleScope && (activity.isFetching || !activity.error))) {
     return (
       <div className="mt-2 border-t pt-6">
         {header}

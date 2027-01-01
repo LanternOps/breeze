@@ -42,6 +42,7 @@ function answer(path: string, record: unknown) {
 }
 function visit(path: string) {
   window.history.replaceState(null, '', path);
+  document.dispatchEvent(new Event('astro:after-swap'));
   useRecentsStore.getState().recordPage({ path, title: 'Record' });
 }
 
@@ -93,6 +94,22 @@ describe('usePageItem', () => {
     expect(useRecentsStore.getState().pendingPage).toBeNull();
   });
 
+  it('holds for a part of the page that is drawn only once the item is read, as the page of a device does', () => {
+    leaveWhileLoading();
+    back(former);
+    renderHook(() => usePageItemName('FRONT-DESK-01'));
+    expect(entries()).toEqual([expect.objectContaining(remembered)]);
+  });
+
+  it('takes the name again when Forward returns to the page before it was replaced', () => {
+    leaveWhileLoading();
+    const { rerender } = renderHook((item) => usePageItem(item.name, item.orgId), { initialProps: nothing });
+    back(former);
+    back(`/alerts/${ID}`);
+    rerender({ name: 'CPU high', orgId: ORG });
+    expect(entries()[0]).toMatchObject({ href: `/alerts/${ID}`, label: 'CPU high', orgId: ORG });
+  });
+
   it('holds on the page of an alert, whose frame reports the name', async () => {
     leaveWhileLoading();
     let give = (_: Response) => {};
@@ -106,11 +123,13 @@ describe('usePageItem', () => {
     expect(entries()).toEqual([expect.objectContaining(remembered)]);
   });
 
-  it('still names a page that gave itself another address, as a new script does when it is saved', () => {
+  it('keeps the name of a page that gave itself another address, as a new script does when it is saved, for its visit', () => {
     visit('/scripts/new');
     const { rerender } = renderHook(({ name }) => usePageItemName(name), { initialProps: { name: undefined as string | undefined } });
-    visit('/scripts/s1');
+    window.history.replaceState(null, '', '/scripts/s1');
     rerender({ name: 'Disk cleanup' });
+    expect(useRecentsStore.getState().pendingPage).toEqual({ path: '/scripts/s1', name: 'Disk cleanup' });
+    visit('/scripts/s1');
     expect(entries()).toEqual([expect.objectContaining({ href: '/scripts/s1', label: 'Disk cleanup' })]);
   });
 });

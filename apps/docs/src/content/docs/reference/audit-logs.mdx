@@ -520,7 +520,7 @@ Returns entries in a detailed format used by the dashboard's recent activity tab
 }
 ```
 
-In both formats, in the search results, in a single entry, in the entries of a report and in a JSON export without chosen columns, `orgId` is the organization the entry belongs to, or `null` for an entry without one. Beside that `null` stands `scope`: `partner` for an entry of the whole partner, `platform` for an entry of the platform itself. An entry of an organization has no `scope`.
+In both formats, in the search results, in a single entry, in the entries of a report and in a JSON export without chosen columns, `orgId` is the organization the entry belongs to, or `null` for an entry without one. Beside that `null` stands `scope`: `partner` for an entry of the whole partner, `platform` for an entry of the platform itself, and for an older one of a partner that was written before entries recorded their partner. An entry of an organization has no `scope`.
 
 In both formats, in the search results, in a single entry and in a JSON export without chosen columns, two fields link an entry and its [correction](#correcting-entries). Both are `null` on every other entry.
 

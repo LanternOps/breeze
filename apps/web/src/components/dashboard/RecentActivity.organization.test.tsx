@@ -66,6 +66,19 @@ describe('RecentActivity: another organization is chosen', () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it('shows that it is loading also when the read before the change had failed', async () => {
+    const { container, rerender } = render(<Card />);
+    await answers[0]!({ data: [entry('Of the former choice', GONE)] });
+    rerender(<Card tick={1} />);
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await answers[1]!({ error: 'no' }, 500);
+    await choose();
+    expect(container.querySelector('.skeleton')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    await answers[2]!({ data: [entry('Of this choice', ACME)] });
+    expect(screen.getByText('Of this choice')).toBeInTheDocument();
+  });
+
   it('keeps the rows of this choice when reading them again fails', async () => {
     const { rerender } = render(<Card />);
     await answers[0]!({ data: [entry('Of this choice', ACME)] });
