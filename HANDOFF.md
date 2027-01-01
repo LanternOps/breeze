@@ -169,3 +169,36 @@ The new tests against the old components: 23 failed, 10 passed.
 
 https://claude.ai/code/session_01JTrnXEjrtJzyWwqN9i9pg9
 ```
+
+## Round 2
+
+Branch `fix/sensitive-data-lists`, one commit more. `main` was not merged, and there is no pull request.
+
+| Point | What changed | Seen red |
+|---|---|---|
+| New policy without partner-wide rights | Asks the same question as `usePolicyAccess`. "All organizations" is not offered. The form has the shared organization field, set to the organization in the switcher; with none there, Save waits, says why and moves to the field. The request names the organization. Someone with the right sees the form as before. | 3 tests failed on the old code: "All organizations" was offered, and there was no organization field |
+| The Active switch | One change for a double click. The switch stays off limits until the list was read again or the change failed, because until then the row shows the old state. Other rows stay usable. | 1 test failed: two requests in place of one. With the wait for the new list taken out, it fails again |
+| Only spaces in the search | The trimmed text decides. An empty list then says why there are no findings; with a filter set it still says that nothing matches. | 1 test failed: the real reason was not shown |
+| Empty Policies and Scans | Without the permission the text is only "No policies yet." or "No scans yet." No such text existed, so there are two new ones in 8 locales. | 2 tests failed: the text asked to create one |
+| Tests put back | Findings: a page that fails with a 500 or a network error takes the rows away, stays page 2, never says "none", and keeps "First page". Scans and Policies read everything at once, so there the tests are: a second page stays, with its rows and a notice, when reading again fails with a 500 or a network error. | These passed at once, since the behaviour was there. With it taken out of the code, all 6 failed, and the older "First page" test too |
+
+Covered before, so not added again: the first read that fails, for all three lists (`readStates.test.tsx`), and a page that is gone, for Findings (`FindingsTab.test.tsx`).
+
+New files: `PolicyOrganization.tsx`, `policyForm.test.tsx`. One more new text, in 8 locales: "Choose the organization this policy is for."
+
+### Checks of round 2
+
+| Check | Result |
+|---|---|
+| `src/components/sensitiveData` (19 files), `src/components/security` (85 files), every web test that reads the source from disk (200 of 200 files), `src/lib/i18n`, `src/locales` | 312 of 312 files, 6668 tests passed, 1 todo |
+| `astro check` (the web type check) | 6637 files, 0 errors, 0 warnings |
+| ESLint on `src/components/sensitiveData` | no findings |
+
+`keyUsage.test.ts` failed once on the way, on how a new text was chosen in the code. That is corrected.
+
+Not run in this round: `pnpm pre-pr`, a browser, a real server, the whole web suite. No second reviewer was started. The text under "Pull request text" describes round 1; its numbers are of round 1 too.
+
+### Seen on the way, not changed
+
+- Someone who **may** manage partner-wide policies, with all organizations in view, can choose "This organization only". No organization is named then, so the server refuses when there are several. The new organization field would fit there too.
+- The empty text of Findings still says "Start a scan" to a person who may not start one.
