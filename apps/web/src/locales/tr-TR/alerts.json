@@ -534,7 +534,8 @@
     "deviceStatusUnavailable": "Cihaz durumunuz yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
     "subtitle": "Cihazlarınız genelinde uyarıları izleyin. Eşikler <monitors>İzleyiciler</monitors> bölümünde tanımlanır; bunları müşterilere <policies>Yapılandırma Politikaları</policies> ile dağıtın.",
     "failedToFetchSummary": "Uyarı sayısı okunamadı.",
-    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir."
+    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir.",
+    "noDevicesAskAdministrator": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin."
   },
   "alertsSummary": {
     "vsYesterday": "ve dün:",
@@ -987,8 +988,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Bildirim kanalı bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
-    "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook’a uyarı göndermek için bir tane oluşturun.",
-    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal — her kuruluştan uyarı alır",
+    "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook için bir tane oluşturun, ardından onu bir yönlendirme kuralında seçin.",
+    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal: her kuruluş onu kullanabilir. Bir yönlendirme kuralında veya “Diğer tümü” satırında seçildiğinde uyarı iletir.",
     "testing": "Test ediliyor...",
     "test": "Testi",
     "editChannel": "Kanalı düzenle",
@@ -1024,7 +1025,9 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Tür"
+    "typeLabel": "Tür",
+    "noAlertsYet": "Henüz uyarı almıyor: hiçbir etkin yönlendirme satırı onu seçmiyor. Breeze içindeki bildirimler yine de ulaşır.",
+    "goToRouting": "Yönlendirmeye git"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Bildirim kanalları yükleniyor...",
@@ -1159,5 +1162,14 @@
       "source_retired": "Monitör artık bu cihaz için geçerli değil.",
       "expired": "Uyarının süresi doldu."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Henüz hiçbir monitör bu cihazları izlemiyor",
+    "noneDescription": "Bir uyarı yalnızca bir monitör sorun bulduğunda görünür. İzlemeye başlamak için bir monitör ekleyin.",
+    "noneAskAdministrator": "Bir uyarı yalnızca bir monitör sorun bulduğunda görünür. Bir yöneticiden monitörleri ayarlamasını isteyin.",
+    "someTitle_one": "{{total}} kuruluştan {{without}} tanesinde monitör yok",
+    "someTitle_other": "{{total}} kuruluştan {{without}} tanesinde monitör yok",
+    "someDescription": "Etkin uyarı yok. Hiçbir monitörün izlemediği cihazlar uyarı oluşturmaz.",
+    "unknown": "Bu cihazların tümünü bir monitörün izleyip izlemediği bilinmiyor."
   }
 }

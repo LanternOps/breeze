@@ -72,6 +72,7 @@ function mockApi(handler: Handler, summary: unknown = { openBySeverity: { critic
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
+    if (url.startsWith('/monitor-definitions/coverage')) return json({ data: [{ orgId: 'org-a', watched: 'yes' }] });
     if (method === 'GET' && url.startsWith('/alerts?')) {
       const params = new URLSearchParams(url.slice('/alerts?'.length));
       const result = handler(params);

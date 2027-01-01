@@ -534,7 +534,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
     "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>.",
     "failedToFetchSummary": "Não foi possível ler o número de alertas.",
-    "dismissedAlertsAreHiddenWarranty": "Os alertas dispensados saem da lista e não podem ser reativados. Para vê-los, filtre por Status. O vencimento da garantia não gera outro alerta para a mesma data final; outros alertas podem voltar como novos se a condição ocorrer novamente."
+    "dismissedAlertsAreHiddenWarranty": "Os alertas dispensados saem da lista e não podem ser reativados. Para vê-los, filtre por Status. O vencimento da garantia não gera outro alerta para a mesma data final; outros alertas podem voltar como novos se a condição ocorrer novamente.",
+    "noDevicesAskAdministrator": "Ainda não há dispositivos que você possa ver. Peça a um administrador para adicionar um."
   },
   "alertsSummary": {
     "vsYesterday": "em relação a ontem:",
@@ -987,8 +988,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Nenhum canal de notificação encontrado. Tente ajustar a pesquisa ou os filtros.",
-    "noChannelsYet": "Ainda não há canais de notificação. Crie um para enviar alertas por e-mail, Slack, Teams ou webhook.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro — recebe alertas de todas as organizações",
+    "noChannelsYet": "Ainda não há canais de notificação. Crie um para e-mail, Slack, Teams ou webhook e depois selecione-o em uma regra de roteamento.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro: todas as organizações podem usá-lo. Ele entrega alertas quando é selecionado em uma regra de roteamento ou na linha “Todo o restante”.",
     "testing": "Testando...",
     "test": "Testar",
     "editChannel": "Editar canal",
@@ -1024,7 +1025,9 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Tipo"
+    "typeLabel": "Tipo",
+    "noAlertsYet": "Ainda não recebe alertas: nenhuma linha de roteamento ativa o seleciona. As notificações dentro do Breeze chegam mesmo assim.",
+    "goToRouting": "Ir para o roteamento"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Carregando canais de notificação...",
@@ -1159,5 +1162,14 @@
       "source_retired": "O monitor não se aplica mais a este dispositivo.",
       "expired": "O alerta expirou."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Nenhum monitor acompanha estes dispositivos ainda",
+    "noneDescription": "Um alerta só aparece quando um monitor encontra um problema. Anexe um monitor para começar o acompanhamento.",
+    "noneAskAdministrator": "Um alerta só aparece quando um monitor encontra um problema. Peça a um administrador para configurar os monitores.",
+    "someTitle_one": "{{without}} de {{total}} organizações não tem nenhum monitor",
+    "someTitle_other": "{{without}} de {{total}} organizações não têm nenhum monitor",
+    "someDescription": "Nenhum alerta ativo. Dispositivos que nenhum monitor acompanha não geram alertas.",
+    "unknown": "Não sabemos se um monitor acompanha todos estes dispositivos."
   }
 }

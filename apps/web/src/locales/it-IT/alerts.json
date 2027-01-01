@@ -534,7 +534,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} avvisi?",
     "subtitle": "Monitora gli avvisi su tutti i dispositivi. Le soglie si definiscono in <monitors>Monitor</monitors>; distribuiscile ai clienti con <policies>Criteri di configurazione</policies>.",
     "failedToFetchSummary": "Impossibile leggere il numero di avvisi.",
-    "dismissedAlertsAreHiddenWarranty": "Gli avvisi ignorati escono dall’elenco e non possono essere riattivati. Per vederli, filtra per Stato. La scadenza della garanzia non genera un altro avviso per la stessa data di fine; altri avvisi possono ripresentarsi come nuovi se la loro condizione si ripete."
+    "dismissedAlertsAreHiddenWarranty": "Gli avvisi ignorati escono dall’elenco e non possono essere riattivati. Per vederli, filtra per Stato. La scadenza della garanzia non genera un altro avviso per la stessa data di fine; altri avvisi possono ripresentarsi come nuovi se la loro condizione si ripete.",
+    "noDevicesAskAdministrator": "Nessun dispositivo che puoi vedere al momento. Chiedi a un amministratore di aggiungerne uno."
   },
   "alertsSummary": {
     "vsYesterday": "rispetto a ieri:",
@@ -987,8 +988,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Nessun canale di notifica trovato. Prova a modificare ricerca o filtri.",
-    "noChannelsYet": "Nessun canale di notifica. Creane uno per inviare avvisi a email, Slack, Teams o un webhook.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Canale a livello di partner - riceve avvisi da ogni organizzazione",
+    "noChannelsYet": "Nessun canale di notifica. Creane uno per email, Slack, Teams o un webhook, poi selezionalo in una regola di instradamento.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Canale a livello di partner: ogni organizzazione può usarlo. Invia avvisi una volta selezionato in una regola di instradamento o nella riga «Tutto il resto».",
     "testing": "Test in corso...",
     "test": "Test",
     "editChannel": "Modifica canale",
@@ -1024,7 +1025,9 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Tipo"
+    "typeLabel": "Tipo",
+    "noAlertsYet": "Non riceve ancora avvisi: nessuna riga di instradamento attiva lo seleziona. Le notifiche dentro Breeze arrivano comunque.",
+    "goToRouting": "Vai all’instradamento"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Caricamento canali di notifica...",
@@ -1159,5 +1162,14 @@
       "source_retired": "Il monitor non si applica più a questo dispositivo.",
       "expired": "L'avviso è scaduto."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Nessun monitor controlla ancora questi dispositivi",
+    "noneDescription": "Un avviso compare solo quando un monitor rileva un problema. Collega un monitor per iniziare il controllo.",
+    "noneAskAdministrator": "Un avviso compare solo quando un monitor rileva un problema. Chiedi a un amministratore di configurare i monitor.",
+    "someTitle_one": "{{without}} organizzazione su {{total}} non ha alcun monitor",
+    "someTitle_other": "{{without}} organizzazioni su {{total}} non hanno alcun monitor",
+    "someDescription": "Nessun avviso attivo. I dispositivi che nessun monitor controlla non ne generano.",
+    "unknown": "Non sappiamo se un monitor controlla tutti questi dispositivi."
   }
 }
