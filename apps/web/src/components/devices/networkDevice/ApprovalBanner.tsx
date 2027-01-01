@@ -7,7 +7,7 @@
 
 import { AlertTriangle, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { DiscoveredAssetApprovalStatus } from '../../discovery/DiscoveredAssetList';
+import type { DiscoveredAssetApprovalStatus } from '../../networkAssets/assetTypes';
 
 export type ApprovalBannerProps = {
   approvalStatus: DiscoveredAssetApprovalStatus;

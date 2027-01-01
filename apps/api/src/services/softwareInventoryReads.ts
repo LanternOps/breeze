@@ -9,7 +9,8 @@
 import { and, eq, inArray, sql, desc, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
-import { devices, sites, softwareInventory, softwarePolicies } from '../db/schema';
+import { deviceSoftwareInventoryState, devices, sites, softwareInventory, softwarePolicies } from '../db/schema';
+import { inventoryStateJoin, softwareLastSeen } from './softwareInventoryFreshness';
 import type { SoftwarePolicyStatusFilter } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
 import { canAccessSite, type UserPermissions } from './permissions';
@@ -263,6 +264,7 @@ export function withTitles(filter: InventoryTitleFilter, aggregates: SQL): SQL {
         ${aggregates}
       FROM ${softwareInventory}
       INNER JOIN ${devices} ON ${softwareInventory.deviceId} = ${devices.id}
+      LEFT JOIN ${deviceSoftwareInventoryState} ON ${inventoryStateJoin()}
       WHERE ${filter.inventoryWhere}
       GROUP BY name_key, vendor_key
     )`;
@@ -347,8 +349,8 @@ export async function listInventory(params: InventoryTitleFilterParams & {
       MIN(${softwareInventory.vendor}) AS vendor,
       COUNT(DISTINCT ${softwareInventory.deviceId}) AS device_count,
       COUNT(DISTINCT ${softwareInventory.deviceId}) FILTER (WHERE ${softwareInventory.scope} = 'user') AS per_user_device_count,
-      MIN(${softwareInventory.lastSeen}) AS first_seen,
-      MAX(${softwareInventory.lastSeen}) AS last_seen,
+      MIN(${softwareLastSeen()}) AS first_seen,
+      MAX(${softwareLastSeen()}) AS last_seen,
       jsonb_agg(DISTINCT jsonb_build_object('version', ${softwareInventory.version}, 'device_id', ${softwareInventory.deviceId}))
         FILTER (WHERE ${softwareInventory.version} IS NOT NULL) AS version_data`)}
     SELECT
@@ -515,12 +517,13 @@ export async function listInventoryDevices(params: {
       osType: devices.osType,
       osVersion: devices.osVersion,
       version: softwareInventory.version,
-      lastSeen: softwareInventory.lastSeen,
+      lastSeen: softwareLastSeen(),
     })
     .from(softwareInventory)
     .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
+    .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
     .where(whereClause)
-    .orderBy(desc(softwareInventory.lastSeen), desc(softwareInventory.id))
+    .orderBy(desc(softwareLastSeen()), desc(softwareInventory.id))
     .limit(limit)
     .offset(offset);
 

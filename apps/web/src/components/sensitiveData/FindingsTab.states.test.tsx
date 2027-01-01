@@ -1,14 +1,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./RemediationModal', () => ({ default: () => null }));
 
+afterEach(() => { window.location.hash = ''; });
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const makeFinding = (id: string, filePath: string) => ({
@@ -35,6 +40,7 @@ const page = (rows: unknown[]) => ({
 
 describe('FindingsTab access state + stale rows (#9697)', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });
@@ -92,6 +98,7 @@ describe('FindingsTab quick actions (#9683)', () => {
   const OPEN = page([makeFinding('f1', '/home/u/quick.txt')]);
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });

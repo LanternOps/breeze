@@ -9,7 +9,7 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 // countRows does: db.select().from().where() and destructures [row]
-// queryRows does: db.select().from().leftJoin(users).leftJoin(devices).where().orderBy().limit().offset()
+// queryRows does: db.select().from().leftJoin(users).where().orderBy().limit().offset(), then the device names in a second select
 // GET /logs/:id does: db.select().from().leftJoin(users).leftJoin(devices).where() and destructures [row]
 // So .where() must be both iterable (as array) AND have .orderBy()
 // Returning empty array by default; countRows returns row?.count ?? 0 = 0 when empty
@@ -256,6 +256,67 @@ describe('audit log routes', () => {
     });
   });
 
+  describe('unfiltered pages across organizations', () => {
+    const entry = (n: number) => ({
+      log: {
+        id: `a-${n}`, timestamp: new Date('2026-05-02T12:00:00Z'), actorId: 'x', actorType: 'agent',
+        action: 'agent.command.claim', resourceType: 'device', result: 'success', details: { rawActorId: 'agent-1' },
+      },
+      userName: null,
+    });
+    const requestWith = async (path: string, accessibleOrgIds: string[], pages: unknown[][], partnerId?: string) => {
+      vi.mocked(authMiddleware).mockImplementationOnce(((c: any, next: any) => {
+        c.set('auth', { user: { id: 'u' }, scope: partnerId ? 'partner' : 'organization', partnerId, partnerOrgAccess: 'all', orgId: null, accessibleOrgIds, orgCondition: () => undefined });
+        return next();
+      }) as never);
+      const joins: unknown[] = [];
+      const offsets: number[] = [];
+      vi.mocked(db.select).mockImplementation(((fields: Record<string, unknown>) => ({
+        from: () => ({
+          leftJoin: (table: unknown) => {
+            joins.push(table);
+            return {
+              where: () => ({ orderBy: () => ({ limit: () => ({ offset: async (n: number) => { offsets.push(n); return pages.shift() ?? []; } }) }) }),
+            };
+          },
+          where: async () => ('agentId' in fields ? [{ agentId: 'agent-1', hostname: 'host-1', displayName: null }] : []),
+        }),
+      })) as any);
+      const body = await (await app.request(path)).json();
+      vi.mocked(db.select).mockImplementation((() => createDbChain()) as any);
+      return { body, joins, offsets };
+    };
+
+    it('stops at the first time window that fills the page, and names devices without joining them', async () => {
+      const { body, joins, offsets } = await requestWith(
+        '/audit-logs?page=2&limit=2&skipCount=true', ['o1', 'o2'], [[entry(1)], [entry(1), entry(2)], [entry(9)]],
+      );
+      expect(body.entries.map((e: any) => [e.id, e.user.name])).toEqual([['a-1', 'Agent (host-1)'], ['a-2', 'Agent (host-1)']]);
+      expect(offsets).toEqual([2, 2]);
+      expect(joins).toEqual([{ id: 'id', name: 'name' }, { id: 'id', name: 'name' }]);
+    });
+
+    it('answers from the plain query when no window fills the page', async () => {
+      const { body, offsets } = await requestWith('/audit-logs?page=2&limit=2&skipCount=true', ['o1', 'o2'], [[], [], [], [entry(3)]]);
+      expect(body.entries.map((e: any) => e.id)).toEqual(['a-3']);
+      expect(offsets).toHaveLength(4);
+    });
+
+    it('uses the windows for a partner with one organization, whose own rows are a second source', async () => {
+      const { offsets } = await requestWith('/audit-logs?page=2&limit=2&skipCount=true', ['o1'], [[], [], [], [entry(3)]], 'p1');
+      expect(offsets).toHaveLength(4);
+    });
+
+    it.each([
+      ['a filter', '/audit-logs?page=2&limit=2&skipCount=true&action=login', ['o1', 'o2']],
+      ['excluded actions', '/audit-logs?page=2&limit=2&skipCount=true&excludeActions=login', ['o1', 'o2']],
+      ['one organization', '/audit-logs?page=2&limit=2&skipCount=true', ['o1']],
+      ['a deep page', '/audit-logs?page=501&limit=2&skipCount=true', ['o1', 'o2']],
+    ])('reads once with %s', async (_label, path, orgs) => {
+      expect((await requestWith(path, orgs, [[]])).offsets).toHaveLength(1);
+    });
+  });
+
   describe('secret redaction of persisted details (#6577)', () => {
     // Historical rows (pre write-side sanitiser) and direct createAuditLog
     // writers can hold raw credentials in details; every read path must
@@ -294,12 +355,10 @@ describe('audit log routes', () => {
     const listChain = (row: ReturnType<typeof secretRow> = secretRow()) => ({
       from: vi.fn().mockReturnValue({
         leftJoin: vi.fn().mockReturnValue({
-          leftJoin: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockReturnValue({
-                limit: vi.fn().mockReturnValue({
-                  offset: vi.fn().mockResolvedValue([row]),
-                }),
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockResolvedValue([row]),
               }),
             }),
           }),
@@ -497,12 +556,10 @@ describe('audit log routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           leftJoin: vi.fn().mockReturnValue({
-            leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockReturnValue({
-                    offset: vi.fn().mockResolvedValue([formulaRow])
-                  })
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue([formulaRow])
                 })
               })
             })
@@ -549,12 +606,10 @@ describe('audit log routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           leftJoin: vi.fn().mockReturnValue({
-            leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockReturnValue({
-                    offset: vi.fn().mockResolvedValue([row])
-                  })
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue([row])
                 })
               })
             })
@@ -576,12 +631,10 @@ describe('audit log routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           leftJoin: vi.fn().mockReturnValue({
-            leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockReturnValue({
-                    offset: vi.fn().mockResolvedValue([row])
-                  })
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue([row])
                 })
               })
             })
@@ -626,12 +679,10 @@ describe('audit log routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           leftJoin: vi.fn().mockReturnValue({
-            leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockReturnValue({
-                    offset: vi.fn().mockResolvedValue([row])
-                  })
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue([row])
                 })
               })
             })
@@ -688,12 +739,10 @@ describe('audit log routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           leftJoin: vi.fn().mockReturnValue({
-            leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockReturnValue({
-                    offset: vi.fn().mockResolvedValue([row])
-                  })
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue([row])
                 })
               })
             })
@@ -743,12 +792,10 @@ describe('audit log routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           leftJoin: vi.fn().mockReturnValue({
-            leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockReturnValue({
-                    offset: vi.fn().mockResolvedValue([row])
-                  })
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue([row])
                 })
               })
             })

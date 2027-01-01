@@ -87,6 +87,8 @@ type DRPlanGroupCardProps = {
   index: number;
   total: number;
   dependencyOptions: DRGroupForm[];
+  /** The group it depends on although that one runs after it, as an older plan may have it. */
+  laterDependency?: DRGroupForm;
   onChange: (updater: (group: DRGroupForm) => DRGroupForm) => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
@@ -98,6 +100,7 @@ export default function DRPlanGroupCard({
   index,
   total,
   dependencyOptions,
+  laterDependency,
   onChange,
   onMove,
   onRemove,
@@ -265,9 +268,17 @@ export default function DRPlanGroupCard({
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.dependency')}</label>
+          <label
+            htmlFor={`dr-group-dependency-${group.localId}`}
+            className="mb-1 block text-xs font-medium text-muted-foreground"
+          >
+            {t('dRPlanGroupCard.dependency')}
+          </label>
           <select
+            id={`dr-group-dependency-${group.localId}`}
             value={group.dependsOnGroupKey ?? ''}
+            aria-invalid={laterDependency ? true : undefined}
+            aria-describedby={laterDependency ? `dr-group-dependency-later-${group.localId}` : undefined}
             onChange={(event) => {
               const dependsOnGroupKey = event.target.value || null;
               onChange((current) => ({ ...current, dependsOnGroupKey }));
@@ -280,7 +291,13 @@ export default function DRPlanGroupCard({
                 {optionIndex + 1}. {option.name || `Recovery group ${optionIndex + 1}`}
               </option>
             ))}
+            {laterDependency && <option value={laterDependency.localId}>{laterDependency.name}</option>}
           </select>
+          {laterDependency && (
+            <p id={`dr-group-dependency-later-${group.localId}`} className="mt-1 text-xs text-destructive">
+              {t('dRPlanEditor.dependencyRunsLater', { group: group.name, dependency: laterDependency.name })}
+            </p>
+          )}
         </div>
 
         <div className="rounded-lg border bg-muted/20 p-3">

@@ -61,6 +61,15 @@ describe("EdrTenantMapping", () => {
     route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "__unmapped__" } });
+    // Without an organization nothing is synced again, so the question does not promise it.
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Removing the mapping for Acme North removes this tenant's synced endpoints from Acme.");
+    expect(dialog).toHaveTextContent("detections stay there as detached history");
+    expect(dialog).toHaveTextContent(/installer data.*deleted/);
+    expect(dialog).toHaveTextContent("Nothing is assigned to a customer until the tenant is mapped again");
+    expect(dialog).toHaveTextContent(/new sync.*only what this provider offers/);
+    expect(dialog).not.toHaveTextContent("synced again under");
+    expect(puts()).toHaveLength(0);
     await accept();
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: null });
@@ -316,6 +325,11 @@ describe("EdrTenantMapping", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Change the organization of Acme North?");
     expect(dialog).toHaveTextContent("from Acme to Globex");
+    expect(dialog).toHaveTextContent("removes this tenant's synced endpoints from Acme");
+    expect(dialog).toHaveTextContent("detections stay there as detached history");
+    expect(dialog).toHaveTextContent("Endpoints and recent detections are synced again under Globex");
+    // Moving keeps the installer data.
+    expect(dialog).not.toHaveTextContent("installer data");
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(puts()).toHaveLength(0);

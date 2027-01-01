@@ -91,6 +91,7 @@ import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/sha
 import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
+import { pollWhileVisible } from '../../lib/pollWhileVisible';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
@@ -744,10 +745,10 @@ function usePendingApprovalsBadge(): { count: number | undefined; failed: boolea
       }
     };
     void load();
-    const interval = window.setInterval(() => void load(), 30_000);
+    const stopPolling = pollWhileVisible(() => void load(), 30_000);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      stopPolling();
     };
   }, []);
   return { count, failed: lastReadFailed && !count };

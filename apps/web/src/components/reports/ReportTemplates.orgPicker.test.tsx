@@ -7,7 +7,8 @@ const fetchWithAuth = vi.fn();
 // this suite is about the General templates.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => 
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -47,6 +48,7 @@ async function clickUseTemplate(name: string) {
 
 describe('ReportTemplates org picker under All organizations (multi-org series W01)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     currentOrgId = null;
     mockApi();

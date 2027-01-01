@@ -180,6 +180,10 @@
         "label": "A correção de hora foi recusada",
         "hint": "O desvio do relógio é grande demais para o Windows corrigir automaticamente; sincronize novamente ou corrija manualmente."
       },
+      "clock_offset": {
+        "label": "O relógio do dispositivo está errado",
+        "hint": "O relógio difere do servidor Breeze em {offset} (+ está adiantado, - está atrasado). Verifique a data e a hora em {device} e sincronize novamente."
+      },
       "timezone_mismatch": {
         "label": "O fuso horário é diferente do esperado",
         "hint": "O fuso horário é {actual}; o esperado é {expected} (de {site or policy})."
@@ -964,7 +968,7 @@
     "scriptExecutionHistory": "Histórico de execução de scripts",
     "management": "Gerenciamento",
     "agentSettingsAndDeviceManagement": "Configurações do agente e gerenciamento do dispositivo",
-    "config": "Configuração",
+    "config": "Políticas aplicadas",
     "resolvedConfigurationFromAllAssignedPolicies": "Configuração resultante de todas as políticas atribuídas",
     "security": "Segurança",
     "playbooks": "Playbooks",
@@ -1022,6 +1026,15 @@
     "scopeCue": {
       "viewing": "Você está vendo um dispositivo de {{org}}",
       "switch": "Mudar para {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Cancelar reinicialização",
+      "keep": "Manter",
+      "title": "Cancelar a reinicialização agendada?",
+      "message": "A reinicialização de {{device}} às {{time}} não vai acontecer. As atualizações que precisam de uma reinicialização continuam esperando por ela, e o Breeze pode agendar outra depois, por exemplo após a próxima execução de patches.",
+      "sent": "{{device}} recebeu a ordem de cancelar a reinicialização. O aviso some com o próximo relatório do dispositivo.",
+      "offline": "O dispositivo não está online, então a reinicialização não pode ser cancelada agora.",
+      "error": "Não foi possível cancelar a reinicialização"
     }
   },
   "deviceEdrPanel": {
@@ -1111,6 +1124,7 @@
         "enableProxy": "Proxy de rede",
         "clipboardHostToViewer": "Área de transferência do dispositivo",
         "clipboardViewerToHost": "Área de transferência para o dispositivo",
+        "blankWallpaper": "Escurecer o papel de parede",
         "sessionPromptMode": "Aviso de sessão",
         "consentUnavailableBehavior": "Quando ninguém responde",
         "requireSignedReleaseToken": "Token de liberação assinado obrigatório",
@@ -1535,6 +1549,12 @@
     "reportUsageMore": "e mais {{count}}",
     "reportUsageNextRun": "Você ainda pode excluí-lo. Cada um falhará na próxima execução até que outro grupo seja escolhido.",
     "reportUsageUnavailable": "Não foi possível verificar quais relatórios usam este grupo.",
+    "policiesUsingGroup": "Políticas atribuídas a este grupo ({{count}}):",
+    "automationsUsingGroup": "Automações que usam este grupo ({{count}}):",
+    "groupRulesUsingGroup": "Outros grupos com uma regra que usa este grupo ({{count}}):",
+    "usagePolicyRemoved": "Excluir o grupo o remove destas políticas.",
+    "usageKeepsGroup": "As automações e as regras de grupo continuam apontando para o grupo excluído até que você as altere.",
+    "usageUnavailable": "Não foi possível verificar quais políticas, automações e grupos usam este grupo.",
     "failedToRunScriptOnGroups": "Falha ao executar o script nos grupos",
     "bulkScriptNoDevices": "Os grupos selecionados não têm dispositivos nos quais você possa executar um script.",
     "bulkScriptTooManyDevices": "Os grupos selecionados contêm {{count}} dispositivos; um script pode ser executado em no máximo {{max}} de uma vez. Selecione menos grupos.",
@@ -2296,6 +2316,10 @@
   "devicePatchStatusTab": {
     "released": "Lançado em {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluído",
+      "excluded_other": "{{count}} excluídos",
+      "excludedHidden_one": "{{count}} excluído (oculto)",
+      "excludedHidden_other": "{{count}} excluídos (ocultos)",
       "compliant": "{{percent}}% em conformidade",
       "description": "Atualizações pendentes vs. instaladas",
       "installed": "{{count}} instaladas",
@@ -2316,6 +2340,7 @@
       "message_other": "Colocar na fila a instalação de {{count}} patches neste dispositivo? Pode ser necessário reiniciar."
     },
     "controls": {
+      "hideExcluded": "Ocultar excluídos",
       "description": "Coloque na fila as verificações e instalações deste dispositivo",
       "installOsPatches": "Instalar patches pendentes do OS ({{count}})",
       "installThirdPartyPatches": "Instalar patches de terceiros ({{count}})",
@@ -2448,7 +2473,17 @@
       "decisionDeferredUntil": "Adiado até {{date}}",
       "decisionDeferredUntilTitle": "Alguém adiou este patch. Nenhuma execução agendada o instala antes de {{date}}; depois disso, as regras do anel de atualização voltam a valer.",
       "decisionDeferredNoDate": "Adiado até alguém decidir",
-      "decisionDeferredNoDateTitle": "Alguém adiou este patch sem data, então as execuções agendadas o ignoram até ele ser aprovado ou recusado."
+      "decisionDeferredNoDateTitle": "Alguém adiou este patch sem data, então as execuções agendadas o ignoram até ele ser aprovado ou recusado.",
+      "advisory": "Aviso da Breeze",
+      "advisoryUntil": "Aviso da Breeze até {{date}}",
+      "excludedAdvisoryTitle": "A Breeze desaconselha esta versão, então as instalações agendadas a ignoram até que o aviso expire ou a versão seja liberada.",
+      "heldWhy": {
+        "removesApp": "Removeu o aplicativo em dispositivos",
+        "failsToInstall": "Falhou ao instalar em dispositivos",
+        "manual": "Retida manualmente",
+        "advisoryRemovesApp": "Há relato de que remove o aplicativo",
+        "advisoryFailsToInstall": "Há relato de que falha ao instalar"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} é gerenciado pelo anel de atualização {{ring}} e é instalado na próxima execução agendada de patches. Instalá-lo agora exige uma aprovação manual.",
     "heldInstall": {
@@ -2461,8 +2496,11 @@
       "why": {
         "removesApp": "removeu o aplicativo em dispositivos",
         "failsToInstall": "falhou ao instalar em dispositivos",
-        "manual": "foi retida manualmente"
-      }
+        "manual": "foi retida manualmente",
+        "advisoryRemovesApp": "um aviso da Breeze informa que ela remove o aplicativo",
+        "advisoryFailsToInstall": "um aviso da Breeze informa que ela falha ao instalar"
+      },
+      "leftOut": "Estes itens ficam de fora, porque o agente deste dispositivo é antigo demais para verificar as versões retidas deles. Atualize o agente para instalá-los:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2886,6 +2924,11 @@
       "noReason": "O dispositivo não informou um motivo.",
       "running": "Desinstalando…",
       "succeeded": "Desinstalado"
+    },
+    "heldUpdate": {
+      "title": "Atualizar um pacote com uma versão retida?",
+      "confirm": "Atualizar mesmo assim",
+      "question": "A atualização instala a versão oferecida pelo gerenciador de pacotes, que pode ser uma versão retida. Atualizar mesmo assim neste dispositivo?"
     }
   },
   "deviceUserIdleStat": {
@@ -3196,6 +3239,7 @@
       "bulkWakeAllBlockedByPolicy": "Nenhum wake enviado: {{count}} bloqueados pela política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} não puderam ser verificados, tente novamente",
       "bulkWakeAllLookupFailed": "Nenhum wake enviado: {{count}} não puderam ser verificados, tente novamente",
+      "scriptDeliveryUnknownOne": "A conexão foi interrompida enquanto o script era enviado para {{hostname}}. Não se sabe se ele é executado lá, e ele não é enviado de novo",
       "scriptQueuedOneOffline": "Script \"{{script}}\" na fila para {{hostname}} — será executado se o dispositivo se reconectar antes que a execução expire",
       "matchingOrgUnknown": "Não foi possível determinar a organização dos dispositivos correspondentes. Marque os dispositivos da página.",
       "matchingBusy": "Outra ação ainda está em andamento. Tente novamente quando ela terminar."
@@ -4407,6 +4451,8 @@
     "addTitle": "Adicionar ativo manual",
     "editTitle": "Editar ativo manual",
     "cancel": "Cancelar",
+    "viewTitle": "Ativo manual",
+    "close": "Fechar",
     "create": "Criar",
     "save": "Salvar",
     "unlink": "Desvincular",
@@ -5925,9 +5971,9 @@
     "listShowsGroup": "A lista mostra um grupo. Para criar um novo grupo a partir dele, edite primeiro a regra do grupo.",
     "waitForList": "Aguarde até que a lista mostre este filtro e então salve-o em um grupo.",
     "notSaved": {
-      "search": "Texto de busca",
+      "maintenance": "Manutenção: o grupo também pode conter dispositivos que esta lista mostra em manutenção",
+      "acknowledgedAlerts": "Alertas críticos reconhecidos: o grupo conta apenas os ativos",
       "vpn": "Filtro de VPN",
-      "deviceClass": "Classe de dispositivo",
       "sort": "Ordem de classificação",
       "columns": "Seleção de colunas",
       "pageSize": "Tamanho da página"
@@ -5951,7 +5997,11 @@
     "updateConfirm": "Atualizar grupo",
     "updated": "A regra de “{{name}}” foi atualizada",
     "updateFailed": "Não foi possível atualizar o grupo",
-    "saveAsGroupPageFields": "Este filtro usa campos que só esta lista pode ler, então não pode ser um grupo de dispositivos"
+    "saveAsGroupPageFields": "Este filtro usa campos que só esta lista pode ler, então não pode ser um grupo de dispositivos",
+    "saveAsGroupPageFilter": "O filtro próprio desta página “{{name}}” não pode ser salvo em um grupo.",
+    "saveAsGroupSearch": "Remova o texto de busca para salvar este filtro como grupo.",
+    "saveAsGroupClass": "Um grupo contém apenas dispositivos com agente. Mude a classe de dispositivo de “{{name}}” para Agente ou Todos para salvar este filtro como grupo.",
+    "updateGroupPageFilter": "Esta página também filtra por “{{name}}”. Salve um novo grupo ou atualize a regra do grupo na página Dispositivos."
   },
   "deviceListV2": {
     "label": "Dispositivos",

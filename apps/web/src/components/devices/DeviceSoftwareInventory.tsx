@@ -22,6 +22,8 @@ import { formatDate as formatUserDate } from '../../lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { showToast } from '../shared/Toast';
+import { parseHeldUpdateRefusal } from '@/lib/api/heldVersions';
+import HeldVersionDialog from './HeldVersionDialog';
 import { useTabFilters } from './useTabFilters';
 import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX_MS, type UninstallOutcome } from './softwareUninstallOutcome';
 
@@ -143,6 +145,22 @@ type ConfirmState = {
   version: string;
 };
 
+type SoftwareActionOptions = {
+  packageId?: string | null;
+  availableVersion?: string | null;
+  /** Held versions the technician confirmed for this one update. */
+  confirmHeld?: Array<{ version: string }>;
+};
+
+/** An update the server refused because a version of the package is held (#14627). */
+type HeldUpdatePrompt = {
+  held: NonNullable<ReturnType<typeof parseHeldUpdateRefusal>>;
+  rowId: string;
+  name: string;
+  version: string;
+  opts?: SoftwareActionOptions;
+};
+
 export default function DeviceSoftwareInventory({ deviceId, timezone, osType, offline = false }: DeviceSoftwareInventoryProps) {
   const { t } = useTranslation('devices');
   const [software, setSoftware] = useState<SoftwareItem[]>([]);
@@ -172,6 +190,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
   // queues directly, since the worst case is a silent no-op when the package
   // is already current.
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [heldPrompt, setHeldPrompt] = useState<HeldUpdatePrompt | null>(null);
   // Real outcome of device-page uninstalls, keyed by name+version. Seeded from
   // the stored command queue on mount so it survives a reload.
   const [uninstalls, setUninstalls] = useState<Record<string, UninstallOutcome>>({});
@@ -287,7 +306,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       action: SoftwareAction,
       name: string,
       version: string,
-      opts?: { packageId?: string | null; availableVersion?: string | null }
+      opts?: SoftwareActionOptions
     ) => {
       setPendingActions((prev) => ({ ...prev, [rowId]: action }));
       const verb = action === 'update'
@@ -299,7 +318,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       // stripped first. Only a winget-shaped id is forwarded: the third_party patch bucket also
       // carries Homebrew ids like "homebrew:cask:foo" whose colons the API
       // rejects — those fall back to a name-based upgrade (which brew uses anyway).
-      const body: Record<string, string> = { name };
+      const body: { name: string; packageId?: string; version?: string; confirmHeld?: Array<{ version: string }> } = { name };
       if (action === 'update') {
         const packageId = opts?.packageId?.startsWith(WINGET_ID_PREFIX)
           ? opts.packageId.slice(WINGET_ID_PREFIX.length)
@@ -307,6 +326,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
         if (packageId && WINGET_PACKAGE_ID_RE.test(packageId)) {
           body.packageId = packageId;
         }
+        if (opts?.confirmHeld?.length) body.confirmHeld = opts.confirmHeld;
       } else if (version) {
         body.version = version;
       }
@@ -323,6 +343,8 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
             }),
           errorFallback: t('deviceSoftwareInventory.toasts.couldNotQueue', { action: verb }),
           successMessage,
+          // The dialog below answers a held version, not a toast.
+          suppressErrorToast: (status, _code, refusal) => status === 409 && parseHeldUpdateRefusal(refusal) !== null,
         });
         if (action === 'uninstall' && typeof queued?.commandId === 'string') {
           setUninstalls((prev) => ({
@@ -332,6 +354,11 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
         }
       } catch (err) {
         if (err instanceof ActionError && err.status === 401) {
+          return;
+        }
+        const held = err instanceof ActionError && err.status === 409 ? parseHeldUpdateRefusal(err.body) : null;
+        if (held) {
+          setHeldPrompt({ held, rowId, name, version, opts });
           return;
         }
         if (!(err instanceof ActionError)) {
@@ -759,6 +786,26 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
           </div>
         </div>
       )}
+
+      {/* Confirming repeats the update with exactly the held versions the server named. */}
+      <HeldVersionDialog
+        open={heldPrompt !== null}
+        onClose={() => setHeldPrompt(null)}
+        onConfirm={() => {
+          const prompt = heldPrompt;
+          setHeldPrompt(null);
+          if (prompt) {
+            void queueSoftwareAction(prompt.rowId, 'update', prompt.name, prompt.version, {
+              ...prompt.opts,
+              confirmHeld: prompt.held.map((h) => ({ version: h.version })),
+            });
+          }
+        }}
+        title={t('deviceSoftwareInventory.heldUpdate.title')}
+        confirmLabel={t('deviceSoftwareInventory.heldUpdate.confirm')}
+        question={t('deviceSoftwareInventory.heldUpdate.question')}
+        held={(heldPrompt?.held ?? []).map((h) => ({ ...h, name: heldPrompt!.name }))}
+      />
 
       {confirmState && (
         <ConfirmDialog
