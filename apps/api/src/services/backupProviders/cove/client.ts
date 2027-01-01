@@ -207,12 +207,15 @@ export class CoveJsonRpcClient {
 
   /** Every customer under `rootId`, flattened, excluding the root itself. */
   async enumeratePartners(rootId: string): Promise<VendorCustomer[]> {
-    // `fields` is deliberately omitted: the API takes numeric field ids we have
-    // not verified, and the default record already carries
-    // Id/Name/Level/ParentId/ExternalCode.
+    // N-able Cove's `fields` selects what EnumeratePartners returns:
+    // 0 = Name, 1 = Level, 18 = ExternalCode + MailFrom
+    // (developer.n-able.com/n-able-cove/docs/enumerating-customers-in-json-rpc-api).
+    // Without it the default record carries no Name, and every customer shows
+    // by its numeric ID on the mapping screen (#15062).
     const payload = await this.call<unknown>('EnumeratePartners', {
       parentPartnerId: Number(rootId),
       fetchRecursively: true,
+      fields: [0, 1, 18],
     });
     if (!Array.isArray(payload)) {
       throw new ProviderRequestError('Cove EnumeratePartners did not return a list', {
@@ -221,18 +224,26 @@ export class CoveJsonRpcClient {
       });
     }
     const out: VendorCustomer[] = [];
+    let missingNames = 0;
     for (const raw of payload) {
       if (!raw || typeof raw !== 'object') continue;
       const record = raw as Record<string, unknown>;
       const vendorCustomerId = asText(record.Id);
       if (!vendorCustomerId || vendorCustomerId === String(rootId)) continue;
+      const name = asText(record.Name);
+      if (!name) missingNames += 1;
       out.push({
         vendorCustomerId,
-        name: asText(record.Name) ?? vendorCustomerId,
+        name: name ?? vendorCustomerId,
         parentId: asText(record.ParentId),
         level: asText(record.Level),
         externalCode: asText(record.ExternalCode),
       });
+    }
+    if (missingNames > 0) {
+      console.warn(
+        `[cove] EnumeratePartners: ${missingNames} of ${out.length} customer(s) came back without a Name even with fields=[0,1,18] — showing IDs until the next sync (#15062)`,
+      );
     }
     return out;
   }
