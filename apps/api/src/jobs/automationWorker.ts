@@ -8,7 +8,8 @@
  */
 
 import { captureException } from '../services/sentry';
-import { recordAlertDeviceConsumerSkipped } from '../services/alertDeviceConsumerMetrics';
+import { recordAlertDeviceConsumerSkipped, recordEventDeviceConsumerSkipped } from '../services/alertDeviceConsumerMetrics';
+import { isDeviceSubjectEvent } from '../services/deviceSubjectEvents';
 import { Job, Queue, Worker } from 'bullmq';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { groupOwnerMatchesDeviceOrg } from '../services/deviceGroupOwnership';
@@ -1048,6 +1049,16 @@ async function admitTriggerEvent(
     });
     recordAlertDeviceConsumerSkipped('automation');
     return { skipped: 'alert_has_no_device' };
+  }
+
+  // Nor may a vendor event about a computer that is not a Breeze device.
+  if (isDeviceSubjectEvent(data.eventType) && typeof payload.deviceId !== 'string') {
+    console.warn(`[AutomationWorker] Skipping automation ${automation.id}: event_has_no_device`, {
+      reason: 'event_has_no_device', automationId: automation.id, eventType: data.eventType,
+      eventId: data.eventId ?? null, orgId: data.eventOrgId ?? payload.orgId ?? automation.orgId,
+    });
+    recordEventDeviceConsumerSkipped(data.eventType);
+    return { skipped: 'event_has_no_device' };
   }
 
   // `typeof === 'string'` rather than `!== null`: an absent property (a

@@ -548,6 +548,8 @@ Both integrations emit platform events that can trigger [automations](/features/
 | `s1.device_isolated` | A device isolation initiated from Breeze completes in SentinelOne |
 | `s1.threat_action_completed` | A threat action initiated from Breeze (kill, quarantine, rollback) completes |
 
+An automation runs on the device that the event is about. When that computer is not linked to a Breeze device, the automation does not run; webhooks still receive the event. See [Event triggers and device targeting](/features/automations/#event-triggers-and-device-targeting).
+
 ---
 
 ## Security

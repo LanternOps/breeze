@@ -468,6 +468,70 @@ describe('processTriggerEvent device binding', () => {
     expect(createRunMock).not.toHaveBeenCalled();
   });
 
+  // One case per event type of DEVICE_SUBJECT_EVENT_TYPES, written out so that a
+  // type that leaves the list fails here.
+  describe.each([
+    's1.threat_detected',
+    's1.device_isolated',
+    's1.threat_action_completed',
+    'huntress.incident_created',
+    'huntress.incident_updated',
+    'huntress.agent_offline',
+    'edr.detection_detected',
+    'edr.detection_escalated',
+    'edr.endpoint_unhealthy',
+    'edr.endpoint_recovered',
+    'backup.provider_device_unhealthy',
+    'backup.provider_device_recovered',
+    'dns.threat.blocked',
+  ])('%s', (eventType) => {
+    const trigger = { type: 'event', eventType };
+
+    it.each([
+      ['an organization automation without a target', { ...automation, trigger, conditions: null }],
+      ['a partner-wide automation', { ...automation, trigger, orgId: null, partnerId, conditions: null }],
+      ['an automation with a device target', { ...automation, trigger, conditions: { type: 'devices', deviceIds: [deviceId] } }],
+    ])('starts no run of %s when it names no device', async (_label, row) => {
+      selectRows([row]);
+      const skips = async () => (await metricsRegistry.getSingleMetric('event_device_consumer_skipped_total')?.get())?.values
+        .find((v) => v.labels.event_type === eventType)?.value ?? 0;
+      const before = await skips();
+
+      expect(await __testOnly.processTriggerEvent({ ...event({ deviceId: null, title: 'vendor text' }), eventType }))
+        .toEqual({ skipped: 'event_has_no_device' });
+
+      expect(createRunMock).not.toHaveBeenCalled();
+      expect(addMock).not.toHaveBeenCalled();
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('event_has_no_device'), {
+        reason: 'event_has_no_device', automationId: automation.id, eventType, eventId: 'event-1', orgId,
+      });
+      expect(await skips()).toBe(before + 1);
+    });
+
+    it('runs on the device it names', async () => {
+      selectRows([{ ...automation, trigger }]);
+      selectRows([{ id: deviceId, orgId, partnerId }]);
+      expect(await __testOnly.processTriggerEvent({ ...event({ deviceId }), eventType })).toEqual({ runId: 'run-1' });
+      expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({ boundDeviceIds: [deviceId] }));
+    });
+  });
+
+  it.each([undefined, 123, {}])('skips a vendor event whose deviceId is not a string (%s)', async (value) => {
+    selectRows([{ ...automation, trigger: { type: 'event', eventType: 's1.threat_detected' } }]);
+    expect(await __testOnly.processTriggerEvent({
+      ...event(value === undefined ? {} : { deviceId: value }), eventType: 's1.threat_detected',
+    })).toEqual({ skipped: 'event_has_no_device' });
+    expect(createRunMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the whole target for an event about a vendor tenant, which has no device', async () => {
+    const row = { ...automation, trigger: { type: 'event', eventType: 'edr.tenant_stale' } };
+    selectRows([row]);
+    await __testOnly.processTriggerEvent({ ...event({}), eventType: 'edr.tenant_stale' });
+    expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({ automation: row }));
+    expect(createRunMock.mock.calls[0]?.[0]).not.toHaveProperty('boundDeviceIds');
+  });
+
   it('keeps static-condition fallback for non-alert events', async () => {
     const row = { ...automation, trigger: { type: 'event', eventType: 'backup.completed' } };
     selectRows([row]);
