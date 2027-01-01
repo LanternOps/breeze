@@ -258,3 +258,63 @@ Refs #15447
 
 https://claude.ai/code/session_013fj5MjAz81ewrx66jkkUfH
 ````
+
+## Round 2
+
+Work branch tip: `790588e5b2`. This section corrects what is above it. It is a second commit on this handoff branch, whose other files are still those of round 1: take the code from the work branch.
+
+### What changed
+
+1. **One request id, one request, also when the request lock in Redis is lost** (`fleetDeploymentRequests.ts`). The transaction of each organization starts with an advisory lock on the request id alone.
+   Then the check of the request id runs again, over the rows of all organizations: package, type, schedule type and sender. After that comes the lock on (request id, organization), as it was.
+   - Nothing was made by this call: `409 DEPLOYMENT_REQUEST_ID_REUSED` for the whole request, with the same texts as the first check.
+   - An organization was made (`created` or `failed`): this one and all remaining ones are `not_created` with that text, and each has its audit entry. An organization that is `existing` was not made by this call.
+   - Two calls with the same body can take turns. Each organization is made once, and both answers name the same deployments: `created` in one and `existing` in the other.
+   - The first check and the second one are now one function.
+2. **The texts.** `policy_window` in the OpenAPI document and in `reference/api.mdx` now says: "An install is handed over while the window of the device is open. Once handed over, it runs to its end, also after the window has closed."
+   The single create had no such words, and made the same promise. Its text has them now too.
+3. **Two deployments.** `deploymentIds` and `reference/api.mdx` say that with `catalogId` an organization with both Windows and macOS devices gets two deployments, and two ids.
+4. Not asked for, one half sentence: the text of `not_created` adds "or a new request when `message` says so", because of item 1.
+
+**For the web half:** a `not_created` with the text of a used request id is not solved by sending the same request again. The page needs a new `requestId` there. The `message` says "Start a new request."; there is no code per organization.
+
+**Numbers above that changed:** the create has two more statements per organization, in every schedule: 17 instead of 15, and 14 instead of 12 for `scheduled`. For 1, 50 and 500 organizations that gives 32, 865 and 8,515
+(`scheduled`: 29, 715 and 7,015). This is counted from the code, not measured again. The preview is unchanged.
+
+### Seen red
+
+- Integration, 4 of 5 new tests, on the code of round 1: `immediate` after `policy_window` and `policy_window` after `immediate`, each with the first call held before its first commit and its key deleted (the second call got `201`);
+  another schedule type that appears before the first organization; and one that appears after an organization was made.
+- The fifth, two calls with the same body, was green before the change too. It is a guard.
+- Two of the four first failed for a mistake in the test itself. They were corrected and seen red again on the code of round 1.
+- Unit: 9 new tests of the second check, and the test that holds the order of the locks. OpenAPI: 2 new tests.
+
+### Checks, on the final code
+
+- Integration: 8 files, 161 passed (deployment requests, the single create with the windows, its start and status, the window preview, the list filters, the paging).
+- Unit: `fleetDeployment*`, the route and `openapi*`: 11 files, 138 passed.
+- API type checks, source and all eight test projects: no errors.
+- `pnpm pre-pr`: 64 passed, 1 failed: `golangci-lint`, again only for the missing system header `pcap.h`. No Go file is changed.
+- Not run again: the contract tests, `policyWindowPreview` and `softwareDeploymentOps.policyWindow`. Their code did not change in this round.
+
+### Corrected sentences of the pull request text
+
+Under "Summary", these three replace the ones with the same beginning:
+
+````markdown
+- **One request id, one request.** The same id with another schedule type is refused with `DEPLOYMENT_REQUEST_ID_REUSED`. The check runs again in the transaction of each organization, under a lock on the request id, so it holds also when the
+  request lock in Redis is lost. When an organization was already made by this call, the remaining ones are `not_created` with the same text. Ids in capital letters count as the same ids.
+- **Create.** `windows` for each organization that was created. While servers of two versions run, the whole request answers `409 SERVERS_UPDATING` and writes nothing. When such a server appears in the
+  middle, the remaining organizations are `not_created` with that text, and the same request makes only those.
+- **API docs** for the four routes of deployment requests. The text of `policy_window`, also for a single deployment, says that an install is handed over while the window is open and then runs to its end, also after the window has closed.
+````
+
+Under "Testing", instead of the list:
+
+````markdown
+- Integration tests for deployment requests, the single create with the windows, its start and status, the preview and the lists: 161 passed. Two calls with one request id side by side, without the request lock, are among them.
+- Unit tests of the request service, the route and the OpenAPI document: 138 passed.
+- Contract tests, before the last commit: 9,704 passed, 3 skipped.
+- API typecheck, source and tests: no errors.
+- `pnpm pre-pr`: 64 passed, 1 failed. `golangci-lint` could not compile one package because `pcap.h` is not installed where it ran. No Go file is changed.
+````
