@@ -435,7 +435,8 @@ export function safelyExportDefinition<T>(
 export const PARTNER_EXPORT_MASK = '[masked by Breeze]';
 
 const LINK_ORIGIN_PATTERN = /https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?=[/?#])/iu;
-const HOST_WITH_DOT_PATTERN = /^https?:\/\/[^/?#]*[a-z0-9]\.[a-z0-9]/iu;
+const HTTP_PATTERN = /https?:\/\//iu;
+const HOST_PATTERN = /^https?:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d{1,5})?$/iu;
 // A key that ends in base64 text, and a piece of such text with the punctuation after it.
 const BASE64_END_PATTERN = /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_=-]{32,}$/u;
 const BASE64_PIECE_PATTERN = /^([A-Za-z0-9+/_=-]+)[.,;:!?)\]}']*$/u;
@@ -443,42 +444,95 @@ const PLAIN_WORD_PATTERN = /^(?:[A-Z]?[a-z]+|[A-Z]+)$/u;
 /** The line lengths of PEM and MIME, which also give a block away whose line breaks became spaces. */
 const BASE64_LINE_LENGTHS = new Set([64, 76]);
 
+// What stands around a line without being part of it: `-`, `1.`, `|`, `a)`, and a short remark such as `(continued)`.
+const LINE_MARKER_PATTERN = /^(?:[^\p{L}\p{N}]{1,3}|\(?(?:\d{1,3}|[a-z])[.)]:?)$/iu;
+const REMARK_PATTERN = /^\([^()]+\)[.,:;]?$/u;
+const SIMPLE_PART_PATTERN = /^(?:(?:[A-Z]?[a-z]+|[A-Z]+)\d{0,8}|\d+)$/u;
+
 interface TextRun { text: string; start: number; end: number; masked: boolean }
 
+/** Words, numbers and names such as `Server01` or `PC-0042`; a random piece of a key mixes letters and digits or cases. */
+function readsLikeWords(text: string): boolean {
+  return text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((part) => SIMPLE_PART_PATTERN.test(part) || !/^[A-Za-z0-9]+$/u.test(part));
+}
+
+const isLineMarker = (text: string) => LINE_MARKER_PATTERN.test(text) || (REMARK_PATTERN.test(text) && readsLikeWords(text));
+
 /**
- * Masks the lines next to a masked one, up and down, up to the first line that
- * is not a single run without spaces. Length and look of a line do not count:
- * the pieces of a wrapped secret can be short or read like a word. The first
- * line of a block may have a label in front of its run.
+ * The scheme and host of a link, when they may stay: what was flagged stands
+ * behind them, and every part of the host reads like a word. Random text in a
+ * host can be the start of the secret.
+ */
+function linkOriginToKeep(text: string): string | null {
+  const match = LINK_ORIGIN_PATTERN.exec(text);
+  const host = match && HOST_PATTERN.exec(match[0])?.[1];
+  return match && host && readsLikeWords(host) && !windowContainsHighEntropyToken(match[0])
+    && windowContainsHighEntropyToken(text.slice(match.index + match[0].length)) ? match[0] : null;
+}
+
+/**
+ * Masks the rest of a wrapped secret in the lines next to a masked one, up and
+ * down, up to the first line where nothing is masked. List markers and remarks
+ * around a line do not count as part of it.
+ *
+ * - A line of one run is masked, whatever it looks like: the pieces of a
+ *   secret can be short or read like a word. The first line of a block may have
+ *   a label in front of its run.
+ * - In a line of several runs, and across a blank line, the runs are masked
+ *   that do not read like words. A masked link alone does not do that.
  */
 function maskNeighbouringLines(value: string, runs: TextRun[]): void {
   // Lines hold words (split at spaces), words hold runs (split at quotes and angle brackets too).
-  const lines: TextRun[][][] = [];
-  const blankLineBefore: boolean[] = [];
+  const all: TextRun[][][] = [];
+  const blankBefore: boolean[] = [];
   let position = 0;
   for (const run of runs) {
     const gap = value.slice(position, run.start);
     position = run.end;
     const breaks = gap.match(/\r\n|\r|\n/gu)?.length ?? 0;
-    if (lines.length === 0 || breaks > 0) {
-      lines.push([[run]]);
-      blankLineBefore.push(breaks > 1);
-    } else if (/\s/u.test(gap)) lines.at(-1)!.push([run]);
-    else lines.at(-1)!.at(-1)!.push(run);
+    if (all.length === 0 || breaks > 0) {
+      all.push([[run]]);
+      blankBefore.push(breaks > 1);
+    } else if (/\s/u.test(gap)) all.at(-1)!.push([run]);
+    else all.at(-1)!.at(-1)!.push(run);
   }
+  // A line of markers only, such as `---`, ends a block like a blank line.
+  const lines: TextRun[][][] = [];
+  const blankLineBefore: boolean[] = [];
+  let blank = false;
+  for (const [index, words] of all.entries()) {
+    blank ||= blankBefore[index]!;
+    const content = words.filter((word) => word.some((run) => !isLineMarker(run.text)));
+    if (content.length > 0) {
+      lines.push(content);
+      blankLineBefore.push(blank);
+    }
+    blank = content.length === 0;
+  }
+
   const isMasked = (word: TextRun[]) => word.some((run) => run.masked);
   const mask = (word: TextRun[]) => { for (const run of word) run.masked = true; };
+  const maskPieces = (line: TextRun[][], neighbour: TextRun[][]) => {
+    if (!neighbour.some((word) => word.some((run) => run.masked && !HTTP_PATTERN.test(run.text)))) return;
+    for (const word of line) {
+      if (word.some((run) => !HTTP_PATTERN.test(run.text) && !readsLikeWords(run.text))) mask(word);
+    }
+  };
 
   for (let index = 1; index < lines.length; index += 1) {
-    if (blankLineBefore[index] || !isMasked(lines[index - 1]!.at(-1)!)) continue;
-    if (lines[index]!.length === 1) mask(lines[index]![0]!);
+    const above = lines[index - 1]!;
+    if (!blankLineBefore[index] && lines[index]!.length === 1 && isMasked(above.at(-1)!)) mask(lines[index]![0]!);
+    maskPieces(lines[index]!, above);
   }
   for (let index = lines.length - 2; index >= 0; index -= 1) {
-    if (blankLineBefore[index + 1] || !isMasked(lines[index + 1]![0]!)) continue;
     const words = lines[index]!;
-    const last = words.at(-1)!;
-    const labelled = /[:=]$/u.test(words.at(-2)?.at(-1)?.text ?? '') || BASE64_END_PATTERN.test(last.at(-1)!.text);
-    if (words.length === 1 || labelled) mask(last);
+    const below = lines[index + 1]!;
+    if (!blankLineBefore[index + 1] && isMasked(below[0]!)) {
+      const last = words.at(-1)!;
+      const labelled = /[:=]$/u.test(words.at(-2)?.at(-1)?.text ?? '') || BASE64_END_PATTERN.test(last.at(-1)!.text);
+      if (words.length === 1 || labelled) mask(last);
+    }
+    maskPieces(words, below);
   }
 }
 
@@ -487,10 +541,11 @@ function maskNeighbouringLines(value: string, runs: TextRun[]): void {
  * blank lines. Ordinary words can follow there too, so here the length and the
  * look of a piece decide.
  */
-function maskSpacedBlocks(value: string, runs: TextRun[]): void {
+function maskSpacedBlocks(value: string, allRuns: TextRun[]): void {
+  const runs = allRuns.filter((run) => !isLineMarker(run.text));
   const gap = (index: number) => value.slice(runs[index]!.end, runs[index + 1]?.start ?? value.length);
   const endsLine = (index: number) => index === runs.length - 1 || /[\r\n]/u.test(gap(index));
-  const joined = (index: number, ...lengths: number[]) => /^[\s>]*$/u.test(gap(index))
+  const joined = (index: number, ...lengths: number[]) => !/[<"`]/u.test(gap(index))
     && (/[\r\n]/u.test(gap(index)) || lengths.some((length) => BASE64_LINE_LENGTHS.has(length)));
 
   // Down: full lines, then one shorter line, which ends the block.
@@ -514,8 +569,7 @@ function maskSpacedBlocks(value: string, runs: TextRun[]): void {
  * Replace every run of text that the structural check flags (#15102). The
  * whole run up to the next space, quote or angle bracket goes, not only the
  * flagged characters, so no piece of a secret with other characters in it
- * stays behind. Of a link, the scheme and host stay: they say where it led. A
- * host without a dot goes too, because it can be the start of the secret.
+ * stays behind. Of a link, a readable host stays: it says where the link led.
  */
 export function maskSecretLikeText(value: string): string {
   if (value.length > PARTNER_EXPORT_MAX_INSPECTABLE_STRING_LENGTH) return value;
@@ -525,6 +579,15 @@ export function maskSecretLikeText(value: string): string {
   if (!runs.some((run) => run.masked)) return value;
   maskSpacedBlocks(value, runs);
   maskNeighbouringLines(value, runs);
+  // The list markers between two masked pieces go with them, so that one mask stands for the block.
+  let previous: number | null = null;
+  for (const [index, run] of runs.entries()) {
+    if (isLineMarker(run.text) && !run.masked) continue;
+    if (run.masked && previous !== null && !linkOriginToKeep(runs[previous]!.text)) {
+      for (let between = previous + 1; between < index; between += 1) runs[between]!.masked = true;
+    }
+    previous = run.masked ? index : null;
+  }
 
   let result = '';
   let position = 0;
@@ -537,8 +600,8 @@ export function maskSecretLikeText(value: string): string {
       previousWasBlock = false;
       continue;
     }
-    const origin = LINK_ORIGIN_PATTERN.exec(run.text)?.[0];
-    if (origin && HOST_WITH_DOT_PATTERN.test(origin) && !windowContainsHighEntropyToken(origin)) {
+    const origin = linkOriginToKeep(run.text);
+    if (origin) {
       result += `${between}${origin}/${PARTNER_EXPORT_MASK}`;
       previousWasBlock = false;
     } else {
@@ -555,12 +618,15 @@ export function maskSecretLikeText(value: string): string {
  * text in `maskableFields` is returned with that text masked and the fields
  * named in `maskedFields`. The masked record goes through every check again:
  * a known key format, a credential assignment or a match in any other field
- * still blocks the whole record. `revision` is computed over what is returned.
+ * still blocks the whole record. So does a text that the mask made too long for
+ * `schema`: the response would fail on it. `revision` is computed over what is
+ * returned.
  */
 export function safelyExportMaskedDefinition<T extends { revision: string; maskedFields?: string[] }>(
   identity: PartnerExportBlockedIdentity,
   definition: T,
   maskableFields: ReadonlyArray<keyof T & string>,
+  schema: { safeParse(value: unknown): { success: boolean } },
 ): ReturnType<typeof safelyExportDefinition<T>> {
   const original = safelyExportDefinition(identity, definition);
   if (original.safe) return original;
@@ -580,5 +646,5 @@ export function safelyExportMaskedDefinition<T extends { revision: string; maske
 
   masked.maskedFields = maskedFields;
   const result = safelyExportDefinition(identity, { ...masked, revision: computePartnerExportRevision(masked) } as unknown as T);
-  return result.safe ? result : original;
+  return result.safe && schema.safeParse(result.definition).success ? result : original;
 }

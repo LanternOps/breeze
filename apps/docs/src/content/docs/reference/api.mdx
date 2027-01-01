@@ -310,8 +310,10 @@ Each route requires the listed scope on the principal.
 
 Text in a ticket or comment that looks like a secret is not returned. A long
 random string, for example in a link that an email security product rewrote, is
-replaced by `[masked by Breeze]`. Of a link, the host stays. `maskedFields` then
-lists the fields concerned, for example `["description"]`. A write that contains
+replaced by `[masked by Breeze]`. Of a link, a readable host stays. Text in the
+lines next to it can be masked too, because a secret is often wrapped over several
+lines. `maskedFields` then lists the fields concerned, for example
+`["description"]`. A write that contains
 this mask in the subject, description, resolution note or pending reason returns
 `422 partner_tickets_masked_text`, because it would replace the original text:
 leave the field out. A record with a known key format, a password or a match in

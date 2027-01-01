@@ -18,7 +18,9 @@ import { normalizePartnerExportLimit, PartnerExportPaginationError } from './pag
 import {
   partnerExportCursorTokenSchema,
   partnerExportTimestampSchema,
+  partnerTicketCommentExportRecordSchema,
   partnerTicketCommentListSchema,
+  partnerTicketExportRecordSchema,
   partnerTicketFeedEnvelopeSchema,
   partnerTicketIdListSchema,
   partnerTicketRecordResponseSchema,
@@ -323,14 +325,14 @@ function toPartnerTicketCommentTombstone(row: CommentRow, orgId: string): Partne
 /** The secret check of a ticket: a match in its free text is masked, any other withholds the record. */
 export function exportTicketRecord(record: PartnerTicketExportRecord) {
   return safelyExportMaskedDefinition(
-    { resource: 'tickets', id: record.id, orgId: record.orgId }, record, PARTNER_TICKET_MASKABLE_FIELDS,
+    { resource: 'tickets', id: record.id, orgId: record.orgId }, record, PARTNER_TICKET_MASKABLE_FIELDS, partnerTicketExportRecordSchema,
   );
 }
 
 /** The same for a comment, checked under the parent resource: a blocked entry names the comment id. */
 export function exportTicketCommentRecord(record: PartnerTicketCommentExportRecord) {
   return safelyExportMaskedDefinition(
-    { resource: 'tickets', id: record.id, orgId: record.orgId }, record, PARTNER_TICKET_COMMENT_MASKABLE_FIELDS,
+    { resource: 'tickets', id: record.id, orgId: record.orgId }, record, PARTNER_TICKET_COMMENT_MASKABLE_FIELDS, partnerTicketCommentExportRecordSchema,
   );
 }
 

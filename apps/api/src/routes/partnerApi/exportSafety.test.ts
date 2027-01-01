@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import {
   buildSafeBlockedRecord,
@@ -538,6 +539,7 @@ describe('masked export (#15102)', () => {
       identity,
       { ...content, revision: computePartnerExportRevision(content) } as { revision: string; maskedFields?: string[]; description?: string; content?: string },
       ['description', 'content'],
+      z.object({ description: z.string().max(12_000).optional(), content: z.string().max(12_000).optional() }),
     );
   };
 
@@ -637,6 +639,69 @@ describe('masked export (#15102)', () => {
     for (const field of ['description', 'content']) {
       const result = run({ [field]: `See https://Rk9mWv3xQpLz7NcB/${SECRET} please` });
       expect(result.safe && result.definition).toMatchObject({ [field]: `See ${PARTNER_EXPORT_MASK} please` });
+    }
+  });
+
+  it('keeps a host only when every part of it reads like a word', () => {
+    for (const host of ['Rk9mWv3xQpLz7NcB.Rk9m', 'rk9mwv3xqplz7ncb.example.com', 'q9Zk.com', 'mail.Rk9mWv3x-example.com']) {
+      expect(maskSecretLikeText(`https://${host}/${SECRET}`), host).toBe(PARTNER_EXPORT_MASK);
+    }
+    for (const host of ['tickets.example.com', 'nam02.safelinks.protection.outlook.com', 'u1234567.ct.sendgrid.net', 's3.eu-west-1.amazonaws.com']) {
+      expect(maskSecretLikeText(`https://${host}/${SECRET}`), host).toBe(`https://${host}/${PARTNER_EXPORT_MASK}`);
+    }
+  });
+
+  const PIECES = ['Rk9mWv3xQpLz7NcB', '4dF8hJ2kS6gY1uE5', 'vDyZmEiVRVhoAeFw'];
+  it.each([
+    ['dashes', (piece: string) => `- ${piece}`],
+    ['stars', (piece: string) => `* ${piece}`],
+    ['numbers', (piece: string, index: number) => `${index + 2}. ${piece}`],
+    ['table bars', (piece: string) => `| ${piece} |`],
+    ['quoted dashes', (piece: string) => `> - ${piece}`],
+    ['a remark behind', (piece: string) => `${piece} (continued)`],
+    ['words around it', (piece: string) => `- and then ${piece} on this line`],
+    ['a label', (piece: string, index: number) => `part ${index + 2}: ${piece}`],
+  ])('masks the pieces of a wrapped key in marked lines: %s', (_name, mark) => {
+    const marked = PIECES.map(mark);
+    for (const text of [
+      `Key:\n${[mark(FULL, -1), ...marked].join('\n')}\nThe server is down`,
+      `Key:\n${[...marked, mark(FULL, 3)].join('\r\n')}\r\nThe server is down`,
+      `Key:\n${[marked[0], mark(FULL, 3), ...marked.slice(1)].join('\n')}\nThe server is down`,
+    ]) {
+      const masked = maskSecretLikeText(text);
+      for (const piece of [FULL, ...PIECES]) expect(masked).not.toContain(piece);
+      expect(masked).toMatch(/The server is down$/u);
+    }
+  });
+
+  it('masks short pieces in a list below a masked link', () => {
+    const masked = maskSecretLikeText(`${REWRITTEN}\n${PIECES.map((piece) => `- ${piece}`).join('\n')}\nThanks, Jane`);
+    for (const piece of PIECES) expect(masked).not.toContain(piece);
+    expect(masked).toMatch(/Thanks, Jane$/u);
+  });
+
+  it('puts one mask for a list of pieces', () => {
+    expect(maskSecretLikeText(`Key:\n- ${FULL}\n- ${PIECES[0]}\n\n- ${PIECES[1]}\n\nThanks, Jane`))
+      .toBe(`${PARTNER_EXPORT_MASK}\n\nThanks, Jane`);
+  });
+
+  it('keeps the text around a link', () => {
+    const link = `https://nam02.safelinks.protection.outlook.com/${PARTNER_EXPORT_MASK}`;
+    expect(maskSecretLikeText(`Serial 5CG1234XYZ is offline\nSee ${REWRITTEN}\nCall Jane (room 4B12) today`))
+      .toBe(`Serial 5CG1234XYZ is offline\nSee ${link}\nCall Jane (room 4B12) today`);
+    expect(maskSecretLikeText(`${SECRET}\n---\nJane`)).toBe(`${PARTNER_EXPORT_MASK}\n---\nJane`);
+  });
+
+  it('withholds a record whose masked text is too long for the response', () => {
+    // Every short quoted line grows to the length of the mask.
+    const grows = `${SECRET}\n${'"x"\n'.repeat(900)}`;
+    const text = grows + 'word '.repeat(Math.floor((12_000 - grows.length) / 5));
+    expect(text.length).toBeLessThanOrEqual(12_000);
+    expect(maskSecretLikeText(text).length).toBeGreaterThan(12_000);
+    for (const field of ['description', 'content']) {
+      const result = run({ [field]: text });
+      expect(result.safe).toBe(false);
+      if (!result.safe) expect(result.blocked.fieldPaths).toEqual([field]);
     }
   });
 
