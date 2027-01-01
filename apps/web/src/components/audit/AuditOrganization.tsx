@@ -18,7 +18,7 @@ export function AuditOrganization({ orgId, scope }: { orgId: string | null | und
   const listRead = useOrgStore((s) => s.organizationsLoaded || s.organizationsFailure !== null);
 
   if (orgId === undefined) return <MissingValue reason="notReported" />;
-  if (orgId === null) return <span className="text-muted-foreground">{t(scope === 'platform' ? 'shared.scope.platform' : 'shared.scope.partnerWide')}</span>;
+  if (orgId === null) return <span className="text-muted-foreground">{scope === 'platform' ? t('shared.scope.platform') : t('shared.scope.partnerWide')}</span>;
   // The title gives the whole name where the cell cuts it off.
   if (name) return <span title={name}><EntityLink kind="org" id={opens.org ? orgId : ''} name={name} tone="muted" /></span>;
   // While the list is still being read nothing is said.
