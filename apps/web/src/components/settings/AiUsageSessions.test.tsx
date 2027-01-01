@@ -38,7 +38,8 @@ describe('AiUsageSessions', () => {
   it("offers no opening of another person's conversation, which the server refuses", () => {
     render(<AiUsageSessions first={[row({ userId: 'someone' }), row({ id: 'b', userId: null, title: 'Nobody' })]} flaggedOnly={false} sort={null} onSorted={() => {}} />);
     expect(screen.getByText('Printer offline')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    // The headers sort; no title opens anything.
+    for (const name of ['Printer offline', 'Nobody']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 
   it('offers none without the permission to use Breeze AI', () => {
