@@ -23,7 +23,7 @@ const { svc, TicketServiceErrorMock, TicketMergedErrorMock } = vi.hoisted(() => 
   };
 });
 
-// The savepoint itself is proven on real Postgres (aiToolsTicketBulk.integration.test.ts).
+// The savepoint itself is proven on real Postgres (ticketBulkAssistant.integration.test.ts).
 const { savepoint, depth } = vi.hoisted(() => {
   const depth = { now: 0 };
   return {
