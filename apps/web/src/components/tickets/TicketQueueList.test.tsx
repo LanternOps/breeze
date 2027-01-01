@@ -313,6 +313,18 @@ describe('TicketQueueList listbox semantics', () => {
     expect(fireEvent.keyDown(r1, { key: 'ArrowDown' })).toBe(true);
     expect(r1).toHaveFocus();
   });
+
+  it('Home and End go to the first and last row also where the host moves with the arrows', () => {
+    const onRowFocus = vi.fn();
+    render(<TicketQueueList tickets={three} selectedId="tk-2" onSelect={vi.fn()} onRowFocus={onRowFocus} loading={false} hostHandlesArrowKeys />);
+    const r2 = screen.getByTestId('ticket-row-tk-2');
+    r2.focus();
+    fireEvent.keyDown(r2, { key: 'End' });
+    expect(screen.getByTestId('ticket-row-tk-3')).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId('ticket-row-tk-3'), { key: 'Home' });
+    expect(screen.getByTestId('ticket-row-tk-1')).toHaveFocus();
+    expect(onRowFocus.mock.calls.map(([tk]) => tk.id)).toEqual(['tk-2', 'tk-3', 'tk-1']);
+  });
 });
 
 describe('TicketQueueList merged chip (#8972)', () => {

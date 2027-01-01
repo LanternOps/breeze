@@ -636,6 +636,7 @@
     "unassignPerson": "Remover atribuição a {{assignee}}",
     "source": "Origem",
     "dueDate": "Data de vencimento",
+    "dueDateRefused": "Insira uma data completa com um ano entre 2000 e 9999.",
     "waitingOn": "Aguardando",
     "resolution": "Resolução",
     "linkedAlerts": "Alertas vinculados",
