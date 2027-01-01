@@ -13,7 +13,8 @@
     "expired": "Abgelaufen"
   },
   "operatorTaskDetail": {
-    "loading": "Aufgabe wird geladen...",
+    "object": "KI-Aufgabe",
+    "back": "Zurück zu den KI-Aufgaben",
     "agent": "Bearbeitet von {{name}}",
     "requestedBy": "Angefordert von",
     "wispFor": "Wisp für {{name}}",
@@ -35,6 +36,7 @@
       "label": "Status"
     },
     "phase": {
+      "label": "Phase",
       "investigate": "Untersuchen",
       "plan": "Planen",
       "execute": "Ausführen",
@@ -107,7 +109,6 @@
       "numbered": "Lauf {{number}}"
     },
     "notFound": {
-      "title": "Aufgabe nicht gefunden",
       "description": "Diese Aufgabe existiert nicht oder Sie haben keinen Zugriff darauf."
     },
     "errors": {
@@ -410,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Aufgabenansichten",
     "tabs": {
       "steps": "Schritte",
       "plan": "Ablaufplan",

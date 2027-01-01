@@ -35,6 +35,6 @@ describe('SiteDetailPage (wrapper)', () => {
   it('the not-found state returns to the Sites page (#9794)', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status: 404, json: async () => ({}) } as Response);
     render(<SiteDetailPage siteId={SITE_ID} />);
-    expect(await screen.findByRole('link', { name: 'Back to sites' })).toHaveAttribute('href', '/settings/sites');
+    expect(await screen.findByRole('link', { name: 'Back to sites' })).toHaveAttribute('href', '/sites');
   });
 });

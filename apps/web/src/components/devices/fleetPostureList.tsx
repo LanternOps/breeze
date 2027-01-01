@@ -18,6 +18,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { STATUS_BADGE, type CategoryKey } from '../../lib/postureCategories';
 import type { DeviceRow } from '../../lib/deviceList/types';
+import { MissingValue } from '../shared/states/MissingValue';
 import type { ListColumn } from '../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '../shared/list/useListHashState';
 
@@ -144,10 +145,18 @@ export const FLEET_POSTURE_DEFAULT_COLUMNS: readonly string[] = [
   'postureScannedAt',
 ];
 
-const DASH = '—';
-
 /** The report's date and time style for the scan (the API sends ISO 8601 UTC or null). */
 const SCANNED_AT_FORMAT = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } as const;
+
+/**
+ * Why the scan gives no product or no version: no scan runs on this class of
+ * row, the device was never scanned, or its scan did not find the product.
+ */
+function notDetected(row: DeviceRow) {
+  const posture = postureProjection(row);
+  if (!posture) return <MissingValue reason="notApplicable" />;
+  return <MissingValue reason={posture.scannedAt && !posture.status ? 'none' : 'notReported'} />;
+}
 
 function badgeClass(status: string): string {
   return STATUS_BADGE[status as DeviceListManagementPostureStatus] ?? STATUS_BADGE.unknown;
@@ -166,7 +175,7 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
       exportValue: (row) => postureProjection(row)?.status ?? null,
       cell: (row) => {
         const status = postureProjection(row)?.status;
-        if (!status) return <span className="text-muted-foreground" data-testid={`posture-${row.id}-status`}>{DASH}</span>;
+        if (!status) return <span data-testid={`posture-${row.id}-status`}>{notDetected(row)}</span>;
         return (
           <span className={`rounded border px-1.5 py-0.5 text-xs ${badgeClass(status)}`} data-testid={`posture-${row.id}-status`}>
             {postureStatusLabel(t, status)}
@@ -182,7 +191,7 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
       testId: 'device-col-postureVersion',
       exportProjection: { projection: 'managementPosture', field: 'version' },
       exportValue: (row) => postureProjection(row)?.version ?? null,
-      cell: (row) => <span data-testid={`posture-${row.id}-version`}>{postureProjection(row)?.version ?? DASH}</span>,
+      cell: (row) => <span data-testid={`posture-${row.id}-version`}>{postureProjection(row)?.version || notDetected(row)}</span>,
     },
     {
       id: 'postureScannedAt',
@@ -193,10 +202,13 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
       exportProjection: { projection: 'managementPosture', field: 'scannedAt' },
       exportValue: (row) => postureProjection(row)?.scannedAt ?? null,
       cell: (row) => {
-        const at = postureProjection(row)?.scannedAt;
+        const posture = postureProjection(row);
+        const at = posture?.scannedAt;
         return (
           <span className="whitespace-nowrap" data-testid={`posture-${row.id}-scanned`}>
-            {at ? formatDateTime(at, SCANNED_AT_FORMAT) : DASH}
+            {at
+              ? formatDateTime(at, { ...SCANNED_AT_FORMAT, fallback: '' }) || <MissingValue reason="unknown" />
+              : <MissingValue reason={posture ? 'notReported' : 'notApplicable'} />}
           </span>
         );
       },
