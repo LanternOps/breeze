@@ -199,7 +199,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
   // until an entered address resolves to an org that MANDATES SSO; the server
   // answers null for every other case, so this is only ever set when the
   // password form would be refused anyway.
-  const [orgSso, setOrgSso] = useState<SsoDiscoveryProvider | null>(null);
+  const [orgSso, setOrgSso] = useState<(SsoDiscoveryProvider & { email: string }) | null>(null);
   const [orgSsoDismissed, setOrgSsoDismissed] = useState(false);
   // The address the in-flight/last discovery was for, so retyping the same
   // address (tab out, tab back) does not re-spend the rate-limit budget.
@@ -404,7 +404,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     const seq = ++discoverySeq.current;
     void discoverOrgSso(email).then((provider) => {
       if (seq !== discoverySeq.current) return;
-      setOrgSso(provider);
+      setOrgSso(provider && { ...provider, email });
       // A newly discovered tenant re-collapses the password controls: the
       // previous "show me the password form anyway" was about the previous
       // address, not this one.
@@ -570,6 +570,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
             ssoPrompt={
               orgSso && !orgSsoDismissed
                 ? {
+                    email: orgSso.email,
                     providerName: orgSso.providerName,
                     onSelect: () => { void handleOrgSso(); },
                     onUsePassword: () => setOrgSsoDismissed(true),

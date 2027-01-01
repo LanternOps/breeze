@@ -65,7 +65,7 @@ describe('LoginForm when the address turns out to sign in elsewhere', () => {
       <>
         <LoginForm
           onSubmit={onSubmit}
-          ssoPrompt={prompt ? { providerName: 'Example ID', onSelect, onUsePassword: () => setPrompt(false) } : null}
+          ssoPrompt={prompt ? { email: 'tech@example.com', providerName: 'Example ID', onSelect, onUsePassword: () => setPrompt(false) } : null}
         />
         <button type="button" data-testid="answer" tabIndex={-1} onClick={() => setPrompt(true)}>answer</button>
       </>
@@ -116,7 +116,7 @@ describe('LoginForm when the address turns out to sign in elsewhere', () => {
 
   it('changes the form at once while the person is elsewhere, and goes back into the password on request', async () => {
     const { user, arrive } = setup();
-    await user.click(screen.getByLabelText('Email'));
+    await user.type(screen.getByLabelText('Email'), 'Tech@Example.com');
     await arrive();
     expect(screen.queryByLabelText('Password')).toBeNull();
     expect(screen.getByLabelText('Email')).toHaveFocus();
@@ -135,7 +135,7 @@ describe('LoginForm when the address turns out to sign in elsewhere', () => {
       <LoginForm
         loading={loading}
         onSubmit={onSubmit}
-        ssoPrompt={sso === 'none' ? null : { providerName: 'Example ID', onSelect, onUsePassword: () => {}, busy: sso === 'leaving' }}
+        ssoPrompt={sso === 'none' ? null : { email: 'tech@example.com', providerName: 'Example ID', onSelect, onUsePassword: () => {}, busy: sso === 'leaving' }}
       />
     );
     const { rerender } = render(form(false, 'none'));

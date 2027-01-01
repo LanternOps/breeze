@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRegistrationGate } from '../../stores/featuresStore';
@@ -20,6 +20,8 @@ type LoginFormValues = {
 // The answer can come while the user is already typing the password. Then
 // nothing is taken away: see `collapsed`.
 type LoginFormSsoPrompt = {
+  /** The address that was answered. */
+  email: string;
   providerName: string;
   onSelect: () => void;
   onUsePassword: () => void;
@@ -57,6 +59,7 @@ export default function LoginForm({
     [t],
   );
   const {
+    control,
     register,
     handleSubmit,
     setFocus,
@@ -77,6 +80,10 @@ export default function LoginForm({
   // Hidden until /config confirms it's enabled, so we never flash a link that
   // the server would reject.
   const { enabled: registrationEnabled } = useRegistrationGate();
+
+  /** The line speaks of "this address": it goes while another one is in the field. */
+  const email = useWatch({ control, name: 'email' });
+  const isAnsweredAddress = email.trim().toLowerCase() === ssoPrompt?.email.trim().toLowerCase();
 
   const emailErrorId = useId();
   const passwordErrorId = useId();
@@ -182,7 +189,7 @@ export default function LoginForm({
       )}
 
       <p role="status" className="text-sm text-muted-foreground empty:sr-only">
-        {ssoPrompt ? t('login.ssoForAddress', { providerName: ssoPrompt.providerName }) : null}
+        {ssoPrompt && isAnsweredAddress ? t('login.ssoForAddress', { providerName: ssoPrompt.providerName }) : null}
       </p>
 
       <FormError testId="login-error">{errorMessage}</FormError>
