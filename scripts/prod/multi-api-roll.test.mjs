@@ -786,7 +786,7 @@ withLab('a stopped slot gets its own container back, not one that never ran', [{
   assert.equal(l.state().slots['api-2'].state, 'serving', run.out);
 });
 
-// A booting API process does not hear SIGTERM: replacing it again takes the whole stop grace, 7 minutes.
+// Replacing a booting process again starts its boot over; a release from before #15349 also takes the whole stop grace.
 withLab('an interrupt after the new container started leaves that container alone', [{ upSurvives: true }], async (l) => {
   const run = l.start('roll');
   await until('the new process', () => l.state().slots['api-2'].state === 'booting');

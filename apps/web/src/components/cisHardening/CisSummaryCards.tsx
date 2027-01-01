@@ -3,12 +3,24 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { CisSummary } from './types';
+import { formatNumber } from '@/lib/i18n/format';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import HashLink from '../shared/HashLink';
 import HelpTooltip from '../shared/HelpTooltip';
 
 interface CisSummaryCardsProps {
   summary: CisSummary;
   baselinesCount: number;
   pendingRemediations: number;
+}
+
+/** A number that opens the list of what it counts. */
+function CountLink({ hash, label, count }: { hash: string; label: string; count: number }) {
+  return (
+    <HashLink hash={hash} aria-label={`${label}: ${formatNumber(count)}`} className={ENTITY_LINK_CLASS}>
+      {formatNumber(count)}
+    </HashLink>
+  );
 }
 
 export default function CisSummaryCards({ summary, baselinesCount, pendingRemediations }: CisSummaryCardsProps) {
@@ -73,7 +85,9 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
           </div>
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{t('cisHardeningCisSummaryCards.activeBaselines')}</p>
-            <p data-testid="cis-summary-active-baselines" className="text-xl font-semibold">{baselinesCount}</p>
+            <p data-testid="cis-summary-active-baselines" className="text-xl font-semibold">
+              <CountLink hash="baselines&active=true" label={t('cisHardeningCisSummaryCards.activeBaselines')} count={baselinesCount} />
+            </p>
           </div>
         </div>
       </div>
@@ -89,7 +103,11 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
               <HelpTooltip text={t('cisHardeningCisSummaryCards.pendingRemediationsTooltip')} />
             </p>
             <p data-testid="cis-summary-pending-remediations" className={cn('text-xl font-semibold', pendingRemediations > 0 ? 'text-amber-600' : 'text-foreground')}>
-              {pendingRemediations}
+              <CountLink
+                hash="remediations&status=pending_approval"
+                label={t('cisHardeningCisSummaryCards.pendingRemediations')}
+                count={pendingRemediations}
+              />
             </p>
           </div>
         </div>

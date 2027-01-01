@@ -275,6 +275,14 @@ function noPendingErasureRequest(): SQL {
  * row stands (it is an engine-owned key a client cannot write, but a stray
  * copy on a live org must not satisfy anything).
  *
+ * An org that is still there counts as well once its erasure was closed and no
+ * other one has begun: a run whose request is closed deletes nothing more
+ * (orgJobRequests.ts, holdErasureClaim), so what is left of its outcomes stays
+ * and is counted. A later erasure marks the partner again. Not so for a shell
+ * under an evidence hold: the erasure of its survivor also deletes its outcomes,
+ * under the survivor's request and without a mark for the shell (tenantCascade.ts,
+ * listHoldsBySurvivor). Its request stays until the shell is erased.
+ *
  * Requests live on partner rows only (org rows are deleted by the org
  * cascade), so this needs no partnerScope subquery.
  * Table-qualified, unaliased: the Drizzle column references render as "fix_memory"."…".
@@ -288,14 +296,17 @@ async function erasedPendingOrgIds(identity: IdentityKey): Promise<string[]> {
       AND ${fixMemory.signatureKey} = ${identity.signatureKey}
       AND ${fixMemory.osType} = ${identity.osType}
       AND ${fixMemory.fixIdentity} = ${identity.fixIdentity}
-      AND NOT EXISTS (
+      AND (NOT EXISTS (
         SELECT 1 FROM organizations o
          WHERE o.id = pending.org_id
            AND NOT (
              COALESCE(o.settings, '{}'::jsonb) ? ${EVIDENCE_HOLD_SCOPED_ERASURE_KEY}::text
              AND EXISTS (SELECT 1 FROM org_evidence_holds h WHERE h.loser_org_id = o.id)
            )
-      )`);
+      ) OR (
+        SELECT bool_and(r.closed_at IS NOT NULL) FROM org_job_requests r
+         WHERE r.kind = 'tenant_erasure' AND r.subject_org_id = pending.org_id AND r.claimed_at IS NOT NULL
+      ) AND NOT EXISTS (SELECT 1 FROM org_evidence_holds h WHERE h.loser_org_id = pending.org_id))`);
   return [...rows].map((r) => r.org_id).filter((id): id is string => typeof id === 'string');
 }
 
@@ -428,7 +439,9 @@ export async function rebuildFixMemory(scope: { partnerId: string }, now: Date =
  * ever re-trigger it. The request survives both. Only a rebuild that saw the
  * org's organizations row already gone before reading contributions removes it
  * (recomputeIdentity). Rows that are already stale (e.g. owner drift) still get
- * the request, and a re-run never appends the same org twice.
+ * the request, and a re-run never appends the same org twice. Whether the org is
+ * on a row already is decided under the lock: a rebuild may be about to remove
+ * the request of an earlier erasure that was closed.
  *
  * Locking: this touches every identity the org contributed to under one
  * partner in a single pass, so it must take EVERY one of those identities'
@@ -448,7 +461,6 @@ export async function markFixMemoryStaleForOrgErasure(orgId: string, now: Date =
   const predicate = and(
     isNull(fixMemory.orgId),
     eq(fixMemory.partnerId, org.partnerId),
-    sql`NOT (${orgId}::uuid = ANY(fix_memory.rebuild_pending_org_ids))`,
     // Outer columns are written table-qualified on purpose: an unqualified
     // column inside this subquery would bind to fix_outcomes o and always match.
     sql`EXISTS (SELECT 1 FROM fix_outcomes o WHERE o.org_id = ${orgId} AND o.counted_at IS NOT NULL
@@ -469,7 +481,7 @@ export async function markFixMemoryStaleForOrgErasure(orgId: string, now: Date =
   })));
   await db.update(fixMemory).set({
     staleSince: sql`COALESCE(${fixMemory.staleSince}, ${now.toISOString()}::timestamptz)`,
-    rebuildPendingOrgIds: sql`array_append(${fixMemory.rebuildPendingOrgIds}, ${orgId}::uuid)`,
+    rebuildPendingOrgIds: sql`array_append(array_remove(${fixMemory.rebuildPendingOrgIds}, ${orgId}::uuid), ${orgId}::uuid)`,
     updatedAt: now,
   }).where(inArray(fixMemory.id, targets.map((t) => t.id)));
   return org.partnerId;

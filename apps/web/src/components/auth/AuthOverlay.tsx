@@ -130,14 +130,14 @@ type MaskSignOutResult = { kind: 'complete' } | { kind: 'navigating' } | { kind:
 async function signOutFromMask(): Promise<MaskSignOutResult> {
   const bearer = await mintBearerForSignOut();
   if (useFeaturesStore.getState().cfAccessLogin?.enabled) {
-    const outcome = await apiPrepareCfTerminalLogout(bearer);
+    const outcome = await apiPrepareCfTerminalLogout('user_request', bearer);
     if (outcome.kind === 'ready') {
       window.location.assign(outcome.navigationUrl);
       return { kind: 'navigating' };
     }
     return { kind: 'partial', message: outcome.message };
   }
-  const outcome = await apiLogout(bearer);
+  const outcome = await apiLogout('user_request', bearer);
   return outcome.kind === 'complete' ? { kind: 'complete' } : { kind: 'partial', message: outcome.message };
 }
 

@@ -3,6 +3,7 @@
   "description": "Revisa las acciones de IA y otras solicitudes de alto impacto que esperan tu decisión.",
   "loading": "Cargando aprobaciones…",
   "loadError": "No se pudieron cargar las aprobaciones. Inténtalo de nuevo.",
+  "refreshFailed": "No se pudo actualizar la lista. Última lectura: {{when}}.",
   "retry": "Reintentar",
   "empty": {
     "title": "No hay aprobaciones pendientes",
@@ -51,17 +52,23 @@
   "filters": {
     "orgLabel": "Organización",
     "allOrganizations": "Todas las organizaciones ({{count}})",
+    "allOrganizationsLoaded": "Todas las organizaciones ({{formatted}} cargadas)",
     "orgOption": "{{name}} ({{count}} pendientes)",
+    "orgOptionLoaded": "{{name}} ({{formatted}} cargadas)",
+    "everyOrganization": "Se muestran las solicitudes de todas las organizaciones, no solo las de {{name}}.",
+    "onlyOrganization": "Mostrar solo {{name}}",
     "searchLabel": "Buscar",
     "searchPlaceholder": "Buscar por acción, equipo o agente…",
     "sortLabel": "Ordenar por",
     "sortExpiringSoonest": "Vence pronto",
     "sortNewest": "Más recientes",
     "showingLoaded": "Mostrando {{shown}} de {{loaded}} cargadas",
+    "loadedOnly": "Solo se busca en las {{loaded}} solicitudes cargadas. Hay más en espera.",
     "clearFilters": "Borrar filtros",
     "noMatches": {
       "title": "Ninguna aprobación coincide con tus filtros",
-      "description": "Prueba con otra organización o término de búsqueda, o borra tus filtros."
+      "description": "Prueba con otra organización o término de búsqueda, o borra tus filtros.",
+      "descriptionLoaded": "Ninguna de las {{loaded}} solicitudes cargadas coincide. Hay más en espera: carga más para revisarlas también."
     }
   },
   "risk": {
@@ -164,6 +171,7 @@
     "retry": "Reintentar",
     "decisionReasonLabel": "Motivo del aprobador",
     "empty": "No ha finalizado nada recientemente.",
+    "newestOnly": "Solo se muestran las {{formatted}} más recientes.",
     "status": {
       "failed": "Falló",
       "rejected": "Denegada",

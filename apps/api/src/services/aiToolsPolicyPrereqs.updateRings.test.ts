@@ -43,6 +43,7 @@ vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: vi.fn(async () => []),
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
+vi.mock('./patchCompliance/marks', () => ({ schedulePatchComplianceMarks: vi.fn() }));
 vi.mock('./aiToolsSoftwarePolicyAudit', () => ({
   auditSoftwarePolicyToolEvent: vi.fn(),
   summarizeEnforcementChange: vi.fn(() => ({})),
@@ -51,6 +52,7 @@ vi.mock('./aiToolsSoftwarePolicyAudit', () => ({
 }));
 
 import { registerPolicyPrereqTools } from './aiToolsPolicyPrereqs';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 
 const PARTNER_ID = '00000000-0000-0000-0000-000000000001';
 const RING_ID = '22222222-2222-2222-2222-222222222222';
@@ -144,6 +146,7 @@ describe('manage_update_rings partner-wide capability gate', () => {
 
     expect(JSON.parse(output).success).toBe(true);
     expect(updateMock).toHaveBeenCalledOnce();
+    expect(schedulePatchComplianceMarks).toHaveBeenCalledWith({ kind: 'ring', ringId: RING_ID });
   });
 });
 

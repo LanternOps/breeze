@@ -26,7 +26,7 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./DiscoveryJobList', () => ({ default: () => null }));
-vi.mock('./DiscoveredAssetList', () => ({ default: () => null, mapAsset: vi.fn(), toDetail: vi.fn() }));
+vi.mock('./DiscoveryAssetsTab', () => ({ default: () => null }));
 vi.mock('./NetworkTopologyMap', () => ({ default: () => null }));
 vi.mock('../topology/TopologyEntry', () => ({ default: () => null }));
 vi.mock('./NetworkChangesPanel', () => ({ default: () => null }));
@@ -132,7 +132,9 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
   it('a manual profile gets a schedule only when one is chosen', async () => {
     await openEditor();
     fireEvent.change(screen.getByLabelText('Schedule cadence'), { target: { value: 'daily' } });
-    expect(await save()).toEqual({ schedule: { type: 'cron', cron: '00 02 * * *', timezone: 'UTC' } });
+    // Nothing says another zone, so a new schedule starts in the browser's own.
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    expect(await save()).toEqual({ schedule: { type: 'cron', cron: '00 02 * * *', timezone: timeZone } });
   });
 
   it('a scheduled profile can be made manual', async () => {

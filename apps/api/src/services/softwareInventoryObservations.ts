@@ -15,6 +15,12 @@ import { pgErrorCode, retryOnTransientLockError } from '../utils/pgErrors';
 import { chunkRows } from '../utils/chunkRows';
 import { captureMessage } from './sentry';
 import { throttledReporter } from './sentryThrottle';
+import {
+  softwareReportContentDigest,
+  softwareReportIdentityDigest,
+  softwareVisibleDigest,
+  storedRowsFingerprint,
+} from './softwareInventoryFreshness';
 import { SOFTWARE_GROUP_FILTER_FIELDS, type SoftwareGroupFilterField } from './softwareGroupFilterFields';
 import { settleRemovalTargetsAfterInventoryReport } from './softwareRemoval/outcomes';
 
@@ -229,6 +235,13 @@ function digestReport(report: LegacySoftwareInventoryReport | SoftwareInventoryO
   return createHash('sha256').update(JSON.stringify(canonicalReport(report))).digest('hex');
 }
 
+/**
+ * An unchanged report is still written in full this long after the last full
+ * write. It bounds how old the stored rows, their `last_seen` and the linked
+ * findings' `updated_at` can get for anything that reads them directly.
+ */
+export const SOFTWARE_INVENTORY_FULL_WRITE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 function rows<T>(result: unknown): T[] {
   return result as T[];
 }
@@ -419,7 +432,6 @@ async function ingestSoftwareInventoryReportInner(input: {
       if (lockedDevice.org_id !== input.device.orgId) throw new Error('Software inventory device organization mismatch');
 
       const observationId = isV2(input.report) ? input.report.observationId : randomUUID();
-      const reportDigest = digestReport(input.report);
       if (isV2(input.report)) {
         // Serialize globally on producer-supplied identity before touching the
         // per-device state row. Two devices can otherwise race the same UUID,
@@ -438,7 +450,7 @@ async function ingestSoftwareInventoryReportInner(input: {
           if (
             existing.org_id !== input.device.orgId
             || existing.device_id !== input.device.id
-            || existing.report_digest !== reportDigest
+            || existing.report_digest !== digestReport(input.report)
           ) throw new SoftwareInventoryObservationConflictError();
           return {
             observationId: existing.id,
@@ -455,39 +467,98 @@ async function ingestSoftwareInventoryReportInner(input: {
         VALUES (${input.device.id}::uuid, ${input.device.orgId}::uuid)
         ON CONFLICT (device_id) DO NOTHING
       `);
+      // Lock first, then read. In one statement, a report that waited for this
+      // lock would join the observations as they were before it waited, lose the
+      // latest receipt time and let an older report replace a newer one.
+      await tx.execute(sql`
+        SELECT 1 FROM device_software_inventory_state WHERE device_id = ${input.device.id}::uuid FOR UPDATE
+      `);
       const state = rows<{
         latest_observation_id: string | null;
         latest_received_at: Date | string | null;
         has_accepted_v2: boolean;
         visible_item_count: number;
         latest_accepted_expected_sources: string[] | null;
+        visible_observation_id: string | null;
+        visible_digest: string | null;
+        confirmed_at: Date | string | null;
+        confirmed_report_digest: string | null;
       }>(await tx.execute(sql`
         SELECT state.latest_observation_id, latest.received_at AS latest_received_at,
                state.has_accepted_v2, state.visible_item_count,
-               accepted.expected_sources AS latest_accepted_expected_sources
+               accepted.expected_sources AS latest_accepted_expected_sources,
+               state.visible_observation_id, state.visible_digest,
+               state.confirmed_at, state.confirmed_report_digest
         FROM device_software_inventory_state state
         LEFT JOIN software_inventory_observations latest ON latest.id = state.latest_observation_id
         LEFT JOIN software_inventory_observations accepted ON accepted.id = state.latest_accepted_observation_id
         WHERE state.device_id = ${input.device.id}::uuid
-        FOR UPDATE OF state
       `))[0];
       if (!state) throw new Error('Software inventory state lock failed');
 
+      const items = isV2(input.report) ? input.report.items : input.report.software;
+      const observedAt = isV2(input.report) ? new Date(input.report.observedAt) : input.receivedAt;
+      const contentDigest = softwareReportContentDigest(input.device, input.report);
+      const identityDigest = softwareReportIdentityDigest(observationId, observedAt, contentDigest);
+      const confirmed = {
+        observationId,
+        acceptedForInventory: true,
+        absenceResolutionEligible: isV2(input.report),
+        reasonCode: isV2(input.report) ? 'accepted_complete' as const : 'accepted_legacy' as const,
+        visibleItemCount: items.length,
+      };
+      // A resend of a report that was confirmed below left no observation row to
+      // find above. A newer report may have been stored since, so do not write it.
+      if (state.confirmed_report_digest === identityDigest) return confirmed;
+
+      const latestWriteAt = state.latest_received_at ? new Date(state.latest_received_at) : null;
+      const confirmedAt = state.confirmed_at ? new Date(state.confirmed_at) : null;
+      const confirmedIsLatest = confirmedAt !== null && (latestWriteAt === null || confirmedAt > latestWriteAt);
       const decision = decideSoftwareInventoryAcceptance({
         report: input.report,
         receivedAt: input.receivedAt,
         observationId,
         state: {
-          latestReceivedAt: state.latest_received_at ? new Date(state.latest_received_at) : null,
-          latestObservationId: state.latest_observation_id,
+          latestReceivedAt: confirmedIsLatest ? confirmedAt : latestWriteAt,
+          latestObservationId: confirmedIsLatest ? null : state.latest_observation_id,
           hasAcceptedV2: state.has_accepted_v2,
           visibleItemCount: state.visible_item_count,
           latestAcceptedExpectedSources: state.latest_accepted_expected_sources,
         },
       });
-      const items = isV2(input.report) ? input.report.items : input.report.software;
+
+      // Same content as the visible report, and the stored rows are still exactly
+      // what that report wrote: confirm it on the state row and write nothing else.
+      // Anything unknown (a deleted observation, a rejected report in between, an
+      // edited row, a removal still waiting for a report) takes the full write.
+      if (
+        decision.acceptedForInventory
+        && state.visible_digest !== null
+        && latestWriteAt !== null
+        && state.latest_observation_id === state.visible_observation_id
+        && input.receivedAt.getTime() - latestWriteAt.getTime() < SOFTWARE_INVENTORY_FULL_WRITE_INTERVAL_MS
+      ) {
+        const [stored] = rows<{ fingerprint: string; removal_waiting: boolean }>(await tx.execute(sql`
+          SELECT ${storedRowsFingerprint(input.device.id)} AS fingerprint,
+                 EXISTS (
+                   SELECT 1 FROM software_removal_run_targets
+                   WHERE target_device_uuid = ${input.device.id}::uuid
+                     AND org_id = ${input.device.orgId}::uuid
+                     AND status IN ('queued', 'running', 'uninstalled')
+                 ) AS removal_waiting
+        `));
+        if (stored && !stored.removal_waiting && softwareVisibleDigest(contentDigest, stored.fingerprint) === state.visible_digest) {
+          await tx.execute(sql`
+            UPDATE device_software_inventory_state SET
+              confirmed_at = ${input.receivedAt.toISOString()}::timestamptz,
+              confirmed_report_digest = ${identityDigest}, updated_at = now()
+            WHERE device_id = ${input.device.id}::uuid
+          `);
+          return confirmed;
+        }
+      }
+
       const visibleItemCount = decision.acceptedForInventory ? items.length : state.visible_item_count;
-      const observedAt = isV2(input.report) ? new Date(input.report.observedAt) : input.receivedAt;
       const expectedSources = isV2(input.report) ? normalizedSources(input.report.expectedSources) : ['legacy'];
       const succeededSources = isV2(input.report) ? normalizedSources(input.report.succeededSources) : ['legacy'];
       const failedSources = isV2(input.report)
@@ -511,12 +582,13 @@ async function ingestSoftwareInventoryReportInner(input: {
           ${isV2(input.report) ? input.report.itemCount : items.length}, ${items.length},
           ${JSON.stringify(expectedSources)}::jsonb, ${JSON.stringify(succeededSources)}::jsonb,
           ${JSON.stringify(failedSources)}::jsonb, ${JSON.stringify(items)}::jsonb,
-          ${reportDigest}, ${decision.acceptedForInventory}, ${decision.absenceResolutionEligible},
+          ${digestReport(input.report)}, ${decision.acceptedForInventory}, ${decision.absenceResolutionEligible},
           ${decision.reasonCode}, ${visibleItemCount}
         )
       `);
 
       let changedFields: SoftwareGroupFilterField[] = [];
+      let visibleDigest: string | null = null;
       if (decision.acceptedForInventory) {
         const projection = await replaceSoftwareInventoryProjection(tx, {
           device: input.device,
@@ -525,6 +597,10 @@ async function ingestSoftwareInventoryReportInner(input: {
           receivedAt: input.receivedAt,
         });
         changedFields = projection.changedFields;
+        const [stored] = rows<{ fingerprint: string }>(await tx.execute(sql`
+          SELECT ${storedRowsFingerprint(input.device.id)} AS fingerprint
+        `));
+        visibleDigest = stored ? softwareVisibleDigest(contentDigest, stored.fingerprint) : null;
       }
 
       if (decision.reasonCode !== 'rejected_out_of_order') {
@@ -535,7 +611,7 @@ async function ingestSoftwareInventoryReportInner(input: {
               latest_accepted_observation_id = ${observationId}::uuid,
               visible_observation_id = ${observationId}::uuid,
               has_accepted_v2 = true,
-              visible_item_count = ${visibleItemCount}, updated_at = now()
+              visible_item_count = ${visibleItemCount}, visible_digest = ${visibleDigest}, updated_at = now()
             WHERE device_id = ${input.device.id}::uuid
           `);
         } else if (decision.reasonCode === 'accepted_legacy') {
@@ -543,7 +619,7 @@ async function ingestSoftwareInventoryReportInner(input: {
             UPDATE device_software_inventory_state SET
               latest_observation_id = ${observationId}::uuid,
               visible_observation_id = ${observationId}::uuid,
-              visible_item_count = ${visibleItemCount}, updated_at = now()
+              visible_item_count = ${visibleItemCount}, visible_digest = ${visibleDigest}, updated_at = now()
             WHERE device_id = ${input.device.id}::uuid
           `);
         } else {

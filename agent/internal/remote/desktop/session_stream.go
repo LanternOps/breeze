@@ -25,7 +25,7 @@ func (s *Session) startStreaming() {
 			return
 		}
 
-		if err := GetWallpaperManager().Suppress(); err != nil {
+		if err := s.wallpaper.acquire(s.keepWallpaper, sessionWallpaperManager); err != nil {
 			slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
 		}
 

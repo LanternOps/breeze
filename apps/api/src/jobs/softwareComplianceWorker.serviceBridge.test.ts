@@ -53,6 +53,7 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: scheduleUninstallMock,
   scheduleSoftwareInstallRemediation: scheduleInstallMock,
 }));
@@ -349,6 +350,42 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     const row = upserted();
     expect((row.violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(['service_unverified']);
     expect(row).toMatchObject({ installRemediationAttempts: 0, installRemediationStatus: 'completed' });
+  });
+
+  it('the count of install attempts is not reset by a permitted rule of the same name', async () => {
+    const required = { name: 'Control D', catalogId: CATALOG, minVersion: '2.0' };
+    const attempts = async (software: unknown[]) => {
+      primePass({
+        policy: { ...POLICY, rules: { software, allowUnknown: true } },
+        existing: [{ deviceId: 'device-1', status: 'violation', violations: [], installRemediationStatus: 'failed', installRemediationAttempts: 2 }],
+        inventory: [{ name: 'Control D', version: '1.5.8', vendor: null, catalogId: null }],
+      });
+      primeObservations([]);
+      upsertMock.mockClear();
+      await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
+      const row = upserted();
+      expect((row.violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(['service_unverified']);
+      return [row.installRemediationAttempts, row.installRemediationStatus];
+    };
+    expect(await attempts([required])).toEqual([undefined, undefined]);
+    expect(await attempts([required, { name: 'Control D', permittedOnly: true }])).toEqual([undefined, undefined]);
+  });
+
+  it.each([['first', 0], ['last', 1]])('a running service and a looser rule (%s) do not settle a version that is not installed', async (_label, at) => {
+    const software: unknown[] = [{ name: 'Control D', catalogId: CATALOG, minVersion: '2.0' }];
+    software.splice(at, 0, { name: 'Control D', catalogId: CATALOG });
+    primePass({
+      policy: { ...POLICY, rules: { software, allowUnknown: true } },
+      existing: [{ deviceId: 'device-1', status: 'violation', violations: [], installRemediationStatus: 'failed', installRemediationAttempts: 2 }],
+      inventory: [{ name: 'Control D', version: '1.5.8', vendor: null, catalogId: null }],
+    });
+    primeObservations([{ deviceId: 'device-1', name: 'ctrld', status: 'running', timestamp: fresh() }]);
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
+    const row = upserted();
+    expect(row.status).toBe('violation');
+    expect(row.violations).toEqual([expect.objectContaining({ type: 'missing', rule: expect.objectContaining({ minVersion: '2.0' }) })]);
+    // Neither reset nor settled.
+    expect([row.installRemediationAttempts, row.installRemediationStatus]).toEqual([undefined, undefined]);
   });
 
   it('a held install axis does not rewrite a previous `completed` to `none`', async () => {

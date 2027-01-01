@@ -16,6 +16,7 @@ import {
   TOOL_ACTION_INPUT_KEYS,
   checkGuardrails, resolveApprovalScope, isInputAwareTier3, AGENT_HUMAN_ONLY_TOOLS,
 } from './aiGuardrails';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { toolActionEnum } from './aiToolActions';
 import { isMfaGatedToolAction } from './aiToolMfaGate';
 import { AGENT_DENIED_READ_TOOLS, AGENT_HUMAN_ONLY_ACTIONS } from './aiToolExposure';
@@ -116,6 +117,11 @@ describe('tier-3 approval scope classification', () => {
     for (const { tool, action, scope } of scopeTablePairs()) {
       const actionKey = TOOL_ACTION_INPUT_KEYS[tool] ?? 'action';
       const check = checkGuardrails(tool, { [actionKey]: action });
+      // Refused for every caller: its entries only count again when that ends.
+      if (refusedToolAction(tool, action)) {
+        expect(check, `${tool}:${action}`).toMatchObject({ tier: 4, allowed: false, requiresApproval: false });
+        continue;
+      }
       expect(check.tier, `${tool}:${action}`).toBe(3);
       expect(check.approvalScope, `${tool}:${action}`).toBe(scope);
     }
@@ -1598,7 +1604,7 @@ const W11_EXPECTED: Record<string, Record<string, W02Class>> = {
   manage_security_recommendations: { list: 't1', complete: 't2', dismiss: 't2' },
   // create has no delete or cancel (QW6); decide_item only records, completion (human-only) revokes.
   manage_access_reviews: { list: 't1', get: 't1', create: 'supervised', decide_item: 't2' },
-  // create arms the daily collect_audit_policy sweep (QW3); request_apply writes one pending row a second person approves.
+  // create arms the daily collect_audit_policy sweep (QW3); request_apply writes one pending row a person approves.
   manage_audit_baselines: { list: 't1', compliance: 't1', device_results: 't1', create: 'supervised', request_apply: 't2' },
   manage_compliance_policies: { deactivate: 'supervised' },
   manage_security_policies: { list: 't1', create: 'supervised', update: 'supervised' },

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -8,9 +8,14 @@ import HypervDashboard from './HypervDashboard';
 import MssqlDashboard from './MssqlDashboard';
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
 import RestoreWizard from './RestoreWizard';
+import SLAConfigDialog from './SLAConfigDialog';
 import SLADashboard from './SLADashboard';
 import SnapshotBrowser from './SnapshotBrowser';
 import VMRestoreWizard from './VMRestoreWizard';
+
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -48,11 +53,33 @@ beforeEach(() => {
 describe('/backup in German', () => {
   it('names every tab', () => {
     render(<BackupTabStrip activeTab="overview" visibleTabs={ALL_TABS} selectTab={vi.fn()} />);
-    const names = screen.getAllByRole('button').map((tab) => tab.textContent?.replace('Beta', '').trim());
+    const names = screen.getAllByRole('tab').map((tab) => tab.textContent?.replace('Beta', '').trim());
     expect(names).toEqual([
-      'Übersicht', 'Überprüfung', 'Profile', 'Snapshots', 'Wiederherstellen', 'SQL Server', 'Hyper-V',
-      'Tresor', 'SLA', 'Verschlüsselung', 'Wiederherstellungs-Bootstrap',
+      'Übersicht', 'Überprüfung', 'Profile', 'Snapshots', 'Wiederherstellen', 'SQL Server (Beta)', 'Hyper-V (Beta)',
+      'Tresor (Beta)', 'SLA (Beta)', 'Verschlüsselung', 'Wiederherstellungs-Bootstrap (Beta)',
     ]);
+  });
+
+  it('says the states of SQL Server and what could not be loaded', async () => {
+    const { unmount } = render(<MssqlDashboard orgId="o1" />);
+    expect((await screen.findAllByRole('button', { name: 'Datenbanken von MSSQLSERVER anzeigen' })).length).toBeGreaterThan(0);
+    unmount();
+    const serve = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string) => (String(url).includes('/mssql/instances') ? new Response('{}', { status: 500 }) : serve(url)));
+    const failed = render(<MssqlDashboard orgId="o1" />);
+    expect(await screen.findByText('Nicht geladen: SQL-Server-Instanzen (500)')).toBeTruthy();
+    failed.unmount();
+    fetchWithAuth.mockImplementation(async () => answer([]));
+    render(<MssqlDashboard orgId="o1" />);
+    expect(await screen.findByText('Keine Geräte für die SQL-Erkennung verfügbar')).toBeTruthy();
+  });
+
+  it('names the SLA form, its button and what is missing', async () => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'SLA-Konfiguration hinzufügen' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Erstellen' })).toBeTruthy();
+    fireEvent.submit(screen.getByTestId('sla-config-form'));
+    expect(await screen.findByText('Geben Sie einen Namen ein.')).toBeTruthy();
   });
 
   it('names the steps of the restore wizard and its early access note', async () => {
@@ -113,24 +140,19 @@ describe('changed block tracking', () => {
 });
 
 describe('the tab strip on a narrow screen', () => {
-  it('scrolls sideways to the tab a link opens, and not up or down', async () => {
-    const rect = (left: number, right: number) => ({ left, right, top: 0, bottom: 40, width: right - left, height: 40, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
-    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.tagName !== 'BUTTON') return rect(0, 360);
-      return this.textContent?.startsWith('SLA') ? rect(900, 1000) : rect(0, 100);
-    });
-    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360);
-    const content = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1250);
+  it('keeps every tab in the strip and brings the one a link opens into view', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    const scrolled: string[] = [];
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this.dataset.testid ?? ''); };
     try {
       const { rerender } = render(<BackupTabStrip activeTab="overview" visibleTabs={ALL_TABS} selectTab={vi.fn()} />);
-      const strip = screen.getByTestId('backup-tabs');
-      strip.style.overflowX = 'auto';
-      expect(strip.scrollLeft).toBe(0);
+      expect(screen.getAllByRole('tab')).toHaveLength(ALL_TABS.length);
       rerender(<BackupTabStrip activeTab="sla" visibleTabs={ALL_TABS} selectTab={vi.fn()} />);
-      await waitFor(() => expect(strip.scrollLeft).toBe(640));
-      expect(document.documentElement.scrollTop).toBe(0);
+      expect(scrolled.at(-1)).toBe('backup-tab-sla');
     } finally {
-      bounds.mockRestore(); width.mockRestore(); content.mockRestore();
+      HTMLElement.prototype.scrollIntoView = before;
+      vi.unstubAllGlobals();
     }
   });
 });
