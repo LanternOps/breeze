@@ -52,7 +52,7 @@ import {
   selectRingScopedApprovalRows,
 } from '../services/patchManualDecisions';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
-import { schedulePatchComplianceMarks } from '../services/patchCompliance/marks';
+import { ringEditMovesDevices, schedulePatchComplianceMarks } from '../services/patchCompliance/marks';
 import { loadRingApprovedPatchIds } from '../services/ringApprovedPatches';
 import { loadRingHeldIndefinitely, type RingHeldDraft, type RingHeldIndefinitely } from '../services/ringHeldIndefinitely';
 import {
@@ -592,11 +592,7 @@ updateRingRoutes.patch(
     const data = c.req.valid('json');
 
     const [existing] = await db
-      .select({
-        id: patchPolicies.id,
-        partnerId: patchPolicies.partnerId,
-        autoApprove: patchPolicies.autoApprove,
-      })
+      .select()
       .from(patchPolicies)
       .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
       .limit(1);
@@ -649,7 +645,7 @@ updateRingRoutes.patch(
     const cancelled = data.enabled === false
       ? await cancelQueuedRingPatchWork(id, 'ring_disabled')
       : null;
-    schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
+    if (ringEditMovesDevices(existing, updateFields)) schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
 
     writeRouteAudit(c, {
       orgId: null,

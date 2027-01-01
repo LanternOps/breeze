@@ -95,6 +95,7 @@ import { invalidateStatusGroupPresence } from './statusGroupPresence';
 import { lockFlowSlugsForPartner } from './flows/slugLock';
 import { takeDefaultListsLock } from './softwareInventoryDefaultLists';
 import { erasureHasBegun } from './orgJobRequests';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -1209,6 +1210,9 @@ export async function runPostPassFixups(
        SET target_id = ${uuid(survivorOrgId)}
      WHERE level = 'organization'
        AND target_id = ${uuid(loserOrgId)}`);
+  // The survivor's own devices can get another patch policy from these. The ones that
+  // move are marked by a trigger when their organization changes.
+  if (assignmentsMoved > 0) schedulePatchComplianceMarks({ kind: 'policy-owner', owner: { orgId: survivorOrgId } });
 
   // accounting_entity_mappings (QuickBooks Phase B) is polymorphic the same way
   // config_policy_assignments is — (breeze_entity_type, breeze_entity_id), no
