@@ -10,7 +10,11 @@
     "nextDue": "Prochaine échéance",
     "lastDelivered": "Dernière livraison",
     "status": "État",
-    "portal": "Portail"
+    "portal": "Portail",
+    "object": "livrables de service",
+    "search": "Rechercher par nom ou description",
+    "searchWithContract": "Rechercher par nom, description ou contrat",
+    "oneStatus": "Cette liste accepte un seul état à la fois."
   },
   "cadence": {
     "monthly": "Mensuelle",

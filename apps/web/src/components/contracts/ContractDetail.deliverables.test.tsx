@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>

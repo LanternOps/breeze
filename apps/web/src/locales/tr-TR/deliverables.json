@@ -10,7 +10,11 @@
     "nextDue": "Sonraki son tarih",
     "lastDelivered": "Son teslim",
     "status": "Durum",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "hizmet çıktıları",
+    "search": "Ada veya açıklamaya göre ara",
+    "searchWithContract": "Ada, açıklamaya veya sözleşmeye göre ara",
+    "oneStatus": "Bu liste aynı anda tek bir durum alır."
   },
   "cadence": {
     "monthly": "Aylık",

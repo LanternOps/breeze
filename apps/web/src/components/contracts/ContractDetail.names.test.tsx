@@ -9,6 +9,8 @@ import type { ContractBillingPeriod, ContractDetail as ContractDetailData, Contr
 // invoice of a period, the site and group of a line, the rows that block a
 // change of currency.
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: 'contracts', action: 'manage' }] } }),
