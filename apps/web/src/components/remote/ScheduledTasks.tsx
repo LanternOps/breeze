@@ -25,7 +25,7 @@ import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { taskTriggerText, type TaskTriggerInfo } from './taskTriggers';
 import { ErrorState, LoadingState, MissingValue, StateRegion } from '@/components/shared/states';
 import { UnverifiedOperationError } from './fileOperations';
-import { useDeviceQuestion } from './useDeviceQuestion';
+import { keepFocus, useBusyRows, useDeviceQuestion } from './useDeviceQuestion';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -609,7 +609,7 @@ export default function ScheduledTasks({
   const [loading, setLoading] = useState(propLoading ?? false);
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [busy, markBusy] = useBusyRows();
 
   // Update tasks when props change
   useEffect(() => {
@@ -738,7 +738,8 @@ export default function ScheduledTasks({
   );
 
   type TaskRef = { name: string; path: string };
-  const { ask, dialog: question } = useDeviceQuestion();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { ask, dialog: question } = useDeviceQuestion(rootRef);
   const device = deviceName ?? t('scheduledTasks.question.thisDevice');
 
   const askRun = ({ name, path }: TaskRef) => ask({
@@ -746,6 +747,7 @@ export default function ScheduledTasks({
     message: t('scheduledTasks.question.runBody', { task: name, device }),
     confirmLabel: t('scheduledTasks.runNow'),
     variant: 'warning',
+    row: path,
     run: () => runAndReread(path, () => onRunTask?.(path, name)),
   });
 
@@ -754,18 +756,21 @@ export default function ScheduledTasks({
     message: t('scheduledTasks.question.disableBody', { task: name, device }),
     confirmLabel: t('common:actions.disable'),
     variant: 'warning',
+    row: path,
     run: () => runAndReread(path, () => onDisableTask?.(path, name)),
   });
 
   // Enabling only gives the schedule back, so it does not ask. The page tells what came of it.
   const handleEnableTask = async ({ name, path }: TaskRef) => {
-    setActionLoading(path);
+    markBusy(path, true);
     try {
       await runAndReread(path, () => onEnableTask?.(path, name));
     } catch (error) {
       console.error('Failed to enable task:', error);
     } finally {
-      setActionLoading(null);
+      markBusy(path, false);
+      // After the panel, read again, took its buttons away.
+      setTimeout(() => keepFocus(rootRef.current, path), 0);
     }
   };
 
@@ -801,7 +806,7 @@ export default function ScheduledTasks({
   };
 
   return (
-    <div className={cn('flex h-auto shrink-0 flex-col bg-muted/40 md:h-full md:shrink', className)}>
+    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col bg-muted/40 md:h-full md:shrink', className)}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-card border-b">
         <div>
@@ -908,6 +913,7 @@ export default function ScheduledTasks({
                         <div>
                           <button
                             type="button"
+                            data-row={task.path}
                             aria-current={selectedTaskPath === task.path ? 'true' : undefined}
                             onClick={e => {
                               e.stopPropagation();
@@ -949,11 +955,11 @@ export default function ScheduledTasks({
                               e.stopPropagation();
                               askRun(task);
                             }}
-                            disabled={actionLoading === task.path || task.status === 'running'}
+                            disabled={busy.has(task.path) || task.status === 'running'}
                             className="p-1.5 text-muted-foreground hover:text-success hover:bg-success/10 rounded transition-colors disabled:opacity-50"
                             title={t('scheduledTasks.runNow')}
                           >
-                            {actionLoading === task.path ? (
+                            {busy.has(task.path) ? (
                               <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
                               <Play className="h-4 w-4" />
@@ -965,7 +971,7 @@ export default function ScheduledTasks({
                                 e.stopPropagation();
                                 void handleEnableTask(task);
                               }}
-                              disabled={actionLoading === task.path}
+                              disabled={busy.has(task.path)}
                               className="p-1.5 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded transition-colors disabled:opacity-50"
                               title={t('common:actions.enable')}
                             >
@@ -977,7 +983,7 @@ export default function ScheduledTasks({
                                 e.stopPropagation();
                                 askDisable(task);
                               }}
-                              disabled={actionLoading === task.path}
+                              disabled={busy.has(task.path)}
                               className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded transition-colors disabled:opacity-50"
                               title={t('common:actions.disable')}
                             >
@@ -1006,7 +1012,7 @@ export default function ScheduledTasks({
               history={taskHistory}
               historyLoading={historyLoading}
               historyError={historyError}
-              actionsBusy={actionLoading === selectedTaskPath}
+              actionsBusy={busy.has(selectedTaskPath)}
               onRetry={() => void handleSelectTask(selectedTaskPath)}
               onRetryHistory={() => void loadHistory(selectedTaskPath, loadSeq.current)}
               onClose={handleCloseDetail}

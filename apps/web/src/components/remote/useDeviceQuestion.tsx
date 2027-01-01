@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ActionError } from '@/lib/runAction';
 import { UnverifiedOperationError } from './fileOperations';
@@ -9,9 +9,35 @@ export type DeviceQuestion = {
   message: ReactNode;
   confirmLabel: string;
   variant: 'destructive' | 'warning';
+  /** The `data-row` of the list entry it is about. */
+  row: string;
   /** The action. It ends once the list shows what came of it. */
   run: () => Promise<void>;
 };
+
+/**
+ * An action can take the button it was started with: the row is gone, or the
+ * button is off now. Then the keyboard goes on from the row's name, or from the
+ * search when there is no row. A focus that is somewhere stays there.
+ */
+export function keepFocus(list: HTMLElement | null, row: string) {
+  const at = document.activeElement;
+  if (at && at !== document.body && !(at instanceof HTMLButtonElement && at.disabled)) return;
+  const names = Array.from(list?.querySelectorAll<HTMLElement>('[data-row]') ?? []);
+  (names.find((name) => name.dataset.row === row) ?? list?.querySelector<HTMLElement>('input'))?.focus();
+}
+
+/** Names of the entries an action runs on now; each ends on its own. */
+export function useBusyRows() {
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const mark = useCallback((row: string, on: boolean) => setBusy((before) => {
+    const next = new Set(before);
+    if (on) next.add(row);
+    else next.delete(row);
+    return next;
+  }), []);
+  return [busy, mark] as const;
+}
 
 /**
  * The question before a risky action on a device. It keeps what it was opened
@@ -19,7 +45,7 @@ export type DeviceQuestion = {
  * the list. A refusal stays in it with the reason; an outcome that nobody knows
  * closes it, because one more press could do it twice.
  */
-export function useDeviceQuestion() {
+export function useDeviceQuestion(list: RefObject<HTMLElement | null>) {
   const [question, setQuestion] = useState<DeviceQuestion | null>(null);
   const [running, setRunning] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -28,6 +54,17 @@ export function useDeviceQuestion() {
     setRefusal(null);
     setQuestion(next);
   }, []);
+
+  // After the dialog gave the focus back to the button that opened it, if it could.
+  const askedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (question) {
+      askedFor.current = question.row;
+    } else if (askedFor.current !== null) {
+      keepFocus(list.current, askedFor.current);
+      askedFor.current = null;
+    }
+  }, [question, list]);
 
   const answer = async () => {
     if (!question) return;

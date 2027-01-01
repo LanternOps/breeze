@@ -269,3 +269,60 @@ it('an older answer for a list never replaces a newer one', async () => {
   expect(screen.queryByText('older.exe')).toBeNull();
   expect(screen.getByText('newer.exe')).toBeInTheDocument();
 });
+
+describe('the keyboard keeps its place after an action', () => {
+  const press = (button: HTMLElement) => { button.focus(); fireEvent.click(button); };
+
+  it('on the service whose stop button is now off', async () => {
+    const row = await open('services', 'Print Spooler');
+    onPost = () => { device.services = [{ ...spooler, status: 'stopped' }]; return answer({ success: true }); };
+    press(within(row).getByTitle('Stop Service'));
+    confirm(await screen.findByRole('dialog'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Print Spooler' })).toHaveFocus());
+  });
+
+  it('on the service that was started', async () => {
+    device.services = [{ ...spooler, status: 'stopped' }];
+    const row = await open('services', 'Print Spooler');
+    onPost = () => { device.services = [spooler]; return answer({ success: true }); };
+    press(within(row).getByTitle('Start Service'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Print Spooler' })).toHaveFocus());
+  });
+
+  it('on the search when the process is gone', async () => {
+    const row = await open('processes', 'calc.exe');
+    onPost = () => { device.processes = []; return answer({ success: true }); };
+    press(within(row).getByTitle('Kill Process'));
+    confirm(await screen.findByRole('dialog'));
+    await waitFor(() => expect(screen.getByRole('searchbox')).toHaveFocus());
+  });
+
+  it('on the task that was run or enabled from its panel', async () => {
+    // The panel has no buttons while it is read again.
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (!init?.method && pathOf(url).endsWith('/tasks/\\Backup')) await new Promise((resolve) => setTimeout(resolve, 30));
+      return serve(url, init);
+    });
+    await open('tasks', 'Backup');
+    onPost = () => { device.tasks = [{ ...backup, state: 'disabled' }]; return answer({ success: true }); };
+    fireEvent.click(screen.getByRole('button', { name: 'Backup' }));
+    press(await within(await screen.findByTestId('task-detail')).findByRole('button', { name: 'Run' }));
+    confirm(await screen.findByRole('dialog'));
+    const name = within(screen.getByRole('table')).getByRole('button', { name: 'Backup' });
+    await waitFor(() => expect(name).toHaveFocus());
+    press(await within(screen.getByTestId('task-detail')).findByRole('button', { name: 'Enable' }));
+    await waitFor(() => expect(name).toHaveFocus());
+  });
+});
+
+it('a second start does not free the first service while it is still being started', async () => {
+  const other = { ...spooler, name: 'Other', displayName: 'Other Service', status: 'stopped' };
+  device.services = [{ ...spooler, status: 'stopped' }, other];
+  const row = await open('services', 'Print Spooler');
+  onPost = () => new Promise<Response>(() => {});
+  fireEvent.click(within(row).getByTitle('Start Service'));
+  fireEvent.click(within(screen.getByText('Other Service').closest('tr')!).getByTitle('Start Service'));
+  await waitFor(() => expect(posts()).toHaveLength(2));
+  expect(screen.queryByTitle('Start Service')).toBeNull();
+});

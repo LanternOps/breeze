@@ -94,7 +94,8 @@ export default function ProcessManager({
   const [processDetails, setProcessDetails] = useState<Record<number, Process>>({});
   const [detailLoading, setDetailLoading] = useState<number | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
-  const { ask, running: killing, dialog: question } = useDeviceQuestion();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { ask, running: killing, dialog: question } = useDeviceQuestion(rootRef);
 
   // Use external data if provided, otherwise use internal state
   const processes = externalProcesses ?? internalProcesses;
@@ -179,6 +180,7 @@ export default function ProcessManager({
       message: t('processManager.question.body', { name: proc.name, pid: proc.pid, device: deviceName }),
       confirmLabel: t('processManager.killProcess'),
       variant: 'destructive',
+      row: String(proc.pid),
       run: async () => {
         if (!onKillProcess) throw new Error(t('processManager.errors.handlerNotConfigured'));
         // A device gives the number of a process that ended to a new one.
@@ -228,7 +230,7 @@ export default function ProcessManager({
   const sortHead = { activeSort: sortField, direction: sortOrder, onSort: handleSort, namespace: 'common', className: 'px-4' };
 
   return (
-    <div className="rounded-lg border bg-card shadow-xs">
+    <div ref={rootRef} className="rounded-lg border bg-card shadow-xs">
       {/* Header */}
       <div className="border-b bg-muted/40 px-4 py-3">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -396,6 +398,7 @@ export default function ProcessManager({
                       <td className="px-4 py-3 text-sm font-medium">
                         <button
                           type="button"
+                          data-row={proc.pid}
                           aria-expanded={expandedPid === proc.pid}
                           onClick={e => {
                             e.stopPropagation();

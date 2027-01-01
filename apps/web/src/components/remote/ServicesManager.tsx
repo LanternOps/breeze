@@ -1,4 +1,4 @@
-import { Fragment, useState, useMemo, useCallback } from 'react';
+import { Fragment, useState, useMemo, useCallback, useRef } from 'react';
 import {
   Search,
   RefreshCw,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SortableTh } from '../shared/SortableTh';
-import { useDeviceQuestion } from './useDeviceQuestion';
+import { keepFocus, useBusyRows, useDeviceQuestion } from './useDeviceQuestion';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -153,8 +153,9 @@ export default function ServicesManager({
   const [sortField, setSortField] = useState<SortField>('displayName');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [expandedService, setExpandedService] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const { ask, dialog: question } = useDeviceQuestion();
+  const [busy, markBusy] = useBusyRows();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { ask, dialog: question } = useDeviceQuestion(rootRef);
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
@@ -206,13 +207,15 @@ export default function ServicesManager({
 
   // Starting does no harm, so it does not ask. The page tells what came of it.
   const handleStart = async (service: WindowsService) => {
-    setActionLoading(service.name);
+    markBusy(service.name, true);
     try {
       await onStartService?.(service.name, service.displayName);
     } catch (error) {
       console.error('Failed to start service:', error);
     } finally {
-      setActionLoading(null);
+      markBusy(service.name, false);
+      // The spinner took the place of the button that was pressed.
+      keepFocus(rootRef.current, service.name);
     }
   };
 
@@ -221,6 +224,7 @@ export default function ServicesManager({
     message: t('servicesManager.question.stopBody', { service: service.displayName, device: deviceName }),
     confirmLabel: t('servicesManager.stopService'),
     variant: 'destructive',
+    row: service.name,
     run: async () => { await onStopService?.(service.name, service.displayName); },
   });
 
@@ -231,6 +235,7 @@ export default function ServicesManager({
       : t('servicesManager.question.restartBody', { service: service.displayName, device: deviceName }),
     confirmLabel: t('servicesManager.restartService'),
     variant: 'warning',
+    row: service.name,
     run: async () => { await onRestartService?.(service.name, service.displayName); },
   });
 
@@ -238,13 +243,13 @@ export default function ServicesManager({
     async (serviceName: string, newStartupType: string) => {
       if (!onChangeStartupType) return;
 
-      setActionLoading(serviceName);
+      markBusy(serviceName, true);
       try {
         await onChangeStartupType(serviceName, newStartupType);
       } catch (error) {
         console.error('Failed to change startup type:', error);
       } finally {
-        setActionLoading(null);
+        markBusy(serviceName, false);
       }
     },
     [onChangeStartupType]
@@ -257,7 +262,7 @@ export default function ServicesManager({
   const sortHead = { activeSort: sortField, direction: sortDirection, onSort: handleSort, namespace: 'common', className: 'px-4' };
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div ref={rootRef} className="rounded-lg border bg-card p-6 shadow-xs">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
@@ -406,6 +411,7 @@ export default function ServicesManager({
                     <td className="px-4 py-3 text-sm font-medium">
                       <button
                         type="button"
+                        data-row={service.name}
                         aria-expanded={expandedService === service.name}
                         onClick={e => {
                           e.stopPropagation();
@@ -439,7 +445,7 @@ export default function ServicesManager({
                     <td className="px-4 py-3 text-sm text-muted-foreground">{service.account}</td>
                     <td className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-card" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1">
-                        {actionLoading === service.name ? (
+                        {busy.has(service.name) ? (
                           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                         ) : (
                           <>
@@ -555,7 +561,7 @@ export default function ServicesManager({
                                 <select
                                   value={service.startupType}
                                   onChange={e => handleStartupTypeChange(service.name, e.target.value)}
-                                  disabled={actionLoading === service.name}
+                                  disabled={busy.has(service.name)}
                                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {(startupTypeOptions.includes(service.startupType)
@@ -567,7 +573,7 @@ export default function ServicesManager({
                                     </option>
                                   ))}
                                 </select>
-                                {actionLoading === service.name && (
+                                {busy.has(service.name) && (
                                   <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                                 )}
                               </div>

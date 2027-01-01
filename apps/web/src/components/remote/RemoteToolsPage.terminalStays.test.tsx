@@ -155,10 +155,37 @@ describe('Remote Tools keeps an open terminal', () => {
     expect(term.disposed).toBe(1);
   });
 
+  it.each(['/remote/sessions', '/remote/sessions/session-1/ws-ticket'])('leaving while %s is under way opens nothing and ends the session', async (slow) => {
+    let release: () => void = () => {};
+    const serve = vi.mocked(fetchWithAuth).getMockImplementation()!;
+    vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => {
+      if (String(url) === slow) await new Promise<void>((resolve) => { release = resolve; });
+      return serve(url, init);
+    });
+    const sent = (path: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url) === path);
+    window.location.hash = '#terminal';
+    const { unmount } = render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="windows" />);
+    await waitFor(() => expect(sent(slow)).toHaveLength(1), { timeout: 3000 });
+    unmount();
+    await act(async () => { release(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(MockSocket.all).toHaveLength(0);
+    expect(sent('/remote/sessions/session-1/end')).toHaveLength(1);
+  });
+
   it('another device never gets the terminal of the former one', async () => {
     const { socket, rerender } = await openTerminal();
     connect(socket);
     rerender(<RemoteToolsPage deviceId="device-2" deviceName="host-2" deviceOs="windows" />);
     expect(socket.closed).toBe(1);
+  });
+
+  it('another device gets no terminal before its tab is opened', async () => {
+    const { rerender } = await openTerminal();
+    fireEvent.click(tab(/^Processes/));
+    const before = term.built;
+    rerender(<RemoteToolsPage deviceId="device-2" deviceName="host-2" deviceOs="windows" />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByTestId('remote-terminal-pane')).toBeNull();
+    expect(term.built).toBe(before);
   });
 });

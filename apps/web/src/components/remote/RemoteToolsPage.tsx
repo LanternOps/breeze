@@ -454,11 +454,13 @@ export default function RemoteToolsPage({
   const [tasksCut, setTasksCut] = useState(false);
 
   // Once opened the terminal stays, hidden behind the other tabs, so its session goes on.
-  const [terminalOpened, setTerminalOpened] = useState(false);
+  // Another device starts without one.
+  const [terminalOpenedFor, setTerminalOpenedFor] = useState<string | null>(null);
+  const terminalOpened = terminalOpenedFor === deviceId;
   const [terminalRunning, setTerminalRunning] = useState(false);
   useEffect(() => {
-    if (activeTab === 'terminal') setTerminalOpened(true);
-  }, [activeTab]);
+    if (activeTab === 'terminal') setTerminalOpenedFor(deviceId);
+  }, [activeTab, deviceId]);
 
   const isWindows = resolvedDeviceOs === 'windows';
   const desktopMaturity = maturityForOs(resolvedDeviceOs);

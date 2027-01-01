@@ -338,6 +338,12 @@ export default function RemoteTerminal({
 
     const attempt = ++connectAttemptRef.current;
     const isStale = () => connectAttemptRef.current !== attempt;
+    // Left while it connects: a session made for this attempt is ended, not
+    // leaked. A restart does that for its own.
+    let created: string | null = null;
+    const endCreated = () => {
+      if (created) endUnusedSession(created);
+    };
 
     // A restart keeps the 'reconnecting' status until its socket is connected.
     if (!restart) {
@@ -372,6 +378,12 @@ export default function RemoteTerminal({
             return;
           }
           restartSessionIdRef.current = currentSessionId ?? null;
+        } else {
+          created = currentSessionId ?? null;
+          if (isStale()) {
+            endCreated();
+            return;
+          }
         }
         setSessionId(currentSessionId);
         if (currentSessionId) onSessionCreated?.(currentSessionId);
@@ -405,7 +417,10 @@ export default function RemoteTerminal({
       const apiHostname = apiHost.replace(/^https?:\/\//, '');
       const wsUrl = `${wsProtocol}//${apiHostname}${parseSlotUrl(slotUrl)}/api/v1/remote/sessions/${currentSessionId}/ws?ticket=${encodeURIComponent(ticket)}`;
 
-      if (isStale()) return;
+      if (isStale()) {
+        endCreated();
+        return;
+      }
 
       const ws = new WebSocket(wsUrl);
       webSocketRef.current = ws;
@@ -715,7 +730,10 @@ export default function RemoteTerminal({
         disposeAttempt();
       }
     } catch (error) {
-      if (isStale()) return;
+      if (isStale()) {
+        endCreated();
+        return;
+      }
       if (restart) {
         restart.settle(error instanceof Error ? error : statusError(String(error)));
         return;
@@ -882,11 +900,11 @@ export default function RemoteTerminal({
     initTerminal();
 
     return () => {
+      // Retire the try in flight; a row it created is ended, not leaked.
+      connectAttemptRef.current += 1;
       if (restartRunRef.current) {
         restartRunRef.current.cancel();
         restartRunRef.current = null;
-        // Retire the try in flight; a row it created is ended, not leaked.
-        connectAttemptRef.current += 1;
         if (restartSessionIdRef.current) endUnusedSession(restartSessionIdRef.current);
         restartSessionIdRef.current = null;
       }
