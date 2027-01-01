@@ -48,15 +48,18 @@ export function GroupPolicies({ groupId, listed, change }: {
     : null;
   const read = useRead(url, readActivePolicies, { keepOnFailure: () => true });
 
-  // A change is read at once; the first read of a group is the hook's own.
+  // A change is read at once, also one from elsewhere that the list tells by
+  // naming another policy; the first read of a group is the hook's own.
   const version = change?.version ?? 0;
-  const seen = useRef({ version, url });
+  const listedId = listed?.id;
+  const seen = useRef({ version, url, listedId });
   const { reload } = read;
   useEffect(() => {
     const before = seen.current;
-    seen.current = { version, url };
-    if (before.version !== version && before.url !== null && before.url === url) reload();
-  }, [version, url, reload]);
+    seen.current = { version, url, listedId };
+    const changed = before.version !== version || (before.listedId !== undefined && before.listedId !== listedId);
+    if (changed && before.url !== null && before.url === url) reload();
+  }, [version, url, listedId, reload]);
 
   const answered = read.data !== null && !read.loading && !read.error
     && (!change || (read.loadedAt?.getTime() ?? 0) >= change.at);

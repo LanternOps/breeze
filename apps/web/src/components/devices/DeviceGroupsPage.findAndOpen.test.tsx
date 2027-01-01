@@ -227,6 +227,88 @@ describe('a link to one group, while the page is open', () => {
   });
 });
 
+describe('a link to one group, and what else is going on', () => {
+  const nameField = () => screen.findByPlaceholderText('e.g. Production Linux');
+
+  it('does not take the text typed into a new group', async () => {
+    const user = userEvent.setup();
+    render(<DeviceGroupsPage />);
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Create Group' }));
+    const field = await nameField();
+    await user.type(field, 'Lobby screens');
+    follow('#edit=g-laptops');
+    expect(field).toHaveValue('Lobby screens');
+    expect(window.location.hash).toBe('#create');
+  });
+
+  it('waits for the groups after a failed first read, and opens once Try again has them', async () => {
+    const answers = mockFetch.getMockImplementation()!;
+    let broken = true;
+    mockFetch.mockImplementation(async (url, init) => broken && String(url).startsWith('/device-groups?')
+      ? json({ error: 'boom' }, 500) : answers(url, init));
+    window.history.replaceState(null, '', '/devices/groups#edit=g-laptops');
+    const user = userEvent.setup();
+    render(<DeviceGroupsPage />);
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(window.location.hash).toBe('#edit=g-laptops');
+    broken = false;
+    await user.click(again);
+    expect(await nameField()).toHaveValue('Laptops');
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('is no link while the deletion runs, and is one again beside the reason of a refusal', async () => {
+    usage = { groups: { count: 1, items: [{ id: 'g-laptops', name: 'Laptops' }] } };
+    const answers = mockFetch.getMockImplementation()!;
+    let answer: (response: Response) => void = () => {};
+    mockFetch.mockImplementation(async (url, init) => init?.method === 'DELETE'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : answers(url, init));
+    const user = userEvent.setup();
+    render(<DeviceGroupsPage />);
+    const heading = await loaded();
+    await user.click(within(heading.closest('[data-testid^="device-group-"]') as HTMLElement).getByRole('button', { name: 'Delete' }));
+    const used = await screen.findByTestId('delete-group-usage');
+    await user.click(screen.getByTestId('delete-group-confirm'));
+    expect(within(used).queryByRole('link', { name: 'Laptops' })).toBeNull();
+    expect(used).toHaveTextContent('Laptops');
+    await act(async () => answer(json({ error: 'Still in use' }, 409)));
+    expect(await within(screen.getByTestId('delete-group-dialog')).findByRole('alert')).toHaveTextContent('Still in use');
+    expect(within(used).getByRole('link', { name: 'Laptops' })).toBeInTheDocument();
+  });
+});
+
+describe('a person who may see groups and not change them', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }] } as never });
+  });
+
+  it('is offered no change, and still "View devices"', async () => {
+    render(<DeviceGroupsPage />);
+    await loaded();
+    for (const name of ['Create Group', 'Edit', 'Delete']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByTestId('group-actions-g-kiosks')).toBeNull();
+    expect(screen.queryByText('Drag devices between groups')).toBeNull();
+    expect(screen.getByTestId('group-view-devices-g-kiosks')).toBeInTheDocument();
+  });
+
+  it('finds the group of a link in the list, in place of a form that cannot be saved', async () => {
+    render(<DeviceGroupsPage />);
+    await loaded();
+    follow('#edit=g-laptops');
+    await waitFor(() => expect(names()).toEqual(['Laptops']));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.hash).toBe('#q=Laptops');
+  });
+
+  it('gets no form from the address of a new group', async () => {
+    window.history.replaceState(null, '', '/devices/groups#create');
+    render(<DeviceGroupsPage />);
+    await loaded();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('a group for all organizations', () => {
   const everywhere = group({ id: 'g-all', name: 'Servers everywhere', ownerScope: 'partner', orgId: null, deviceCount: 7 });
 

@@ -22,7 +22,11 @@ function openGroup(event: MouseEvent, id: string) {
   setHashParams({ edit: id });
 }
 
-export function DeviceGroupUsage({ groupId }: { groupId: string }) {
+export function DeviceGroupUsage({ groupId, deleting = false }: {
+  groupId: string;
+  /** The deletion runs: its outcome comes to this dialog, so no link leads out of it. */
+  deleting?: boolean;
+}) {
   const { t } = useTranslation("devices");
   const [usage, setUsage] = useState<GroupUsage | "unavailable" | null>(null);
 
@@ -79,13 +83,13 @@ export function DeviceGroupUsage({ groupId }: { groupId: string }) {
           {groups.items.map((group, index) => (
             <Fragment key={group.id}>
               {index > 0 && ", "}
-              <a
+              {deleting ? group.name : <a
                 href={`/devices/groups#edit=${encodeURIComponent(group.id)}`}
                 onClick={(event) => openGroup(event, group.id)}
                 className="font-medium text-primary hover:underline"
               >
                 {group.name}
-              </a>
+              </a>}
             </Fragment>
           ))}
           {groups.count > groups.items.length && (

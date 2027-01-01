@@ -340,8 +340,16 @@ export default function DeviceGroupsPage() {
   }, [devices]);
 
 
-  // An older answer never replaces a newer one.
+  // An older answer never replaces a newer one. A newer read that failed has no
+  // answer, so the good one before it still counts.
   const groupsRead = useRef(0);
+  const groupsShown = useRef(0);
+  const showGroups = useCallback((read: number, next: DeviceGroup[]) => {
+    if (read < groupsShown.current) return;
+    groupsShown.current = read;
+    setGroups(next);
+    setError(undefined);
+  }, []);
   const fetchGroups = useCallback(async () => {
     const read = ++groupsRead.current;
     try {
@@ -358,10 +366,10 @@ export default function DeviceGroupsPage() {
       }
       const data = await response.json();
       const nextGroups = asList<DeviceGroup>(data, "groups").map(normalizeGroup);
-      if (read === groupsRead.current) setGroups(nextGroups);
+      showGroups(read, nextGroups);
       return nextGroups;
     } catch (err) {
-      if (read === groupsRead.current) setError(
+      if (read > groupsShown.current) setError(
         err instanceof Error
           ? err.message
           : t("deviceGroupsPage.failedToFetchDeviceGroups"),
@@ -377,15 +385,19 @@ export default function DeviceGroupsPage() {
     const read = ++groupsRead.current;
     try {
       const response = await fetchWithAuth("/device-groups?includeMemberships=true&ownerScope=all");
-      if (!response.ok) return read !== groupsRead.current;
+      if (!response.ok) return read < groupsShown.current;
       const nextGroups = asList<DeviceGroup>(await response.json(), "groups").map(normalizeGroup);
-      if (read === groupsRead.current) setGroups(nextGroups);
+      showGroups(read, nextGroups);
       return true;
     } catch {
       // The list on screen stays; the next full load shows any error.
-      return read !== groupsRead.current;
+      return read < groupsShown.current;
     }
   }, []);
+  /** The same after a change: the groups on screen may be wrong now, so a failed read has to show. */
+  const reloadGroupsOrSay = async () => {
+    if (!(await reloadGroupsQuietly())) setError(t("deviceGroupsPage.failedToFetchDeviceGroups"));
+  };
   const { refresh: refreshGroup, watch: watchGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
 
   const fetchDevices = useCallback(async () => {
@@ -432,6 +444,12 @@ export default function DeviceGroupsPage() {
   }, [visibleGroups]);
 
 
+  // Every change of a group needs it. While the person's permissions are not
+  // known the server decides, as on the page of a configuration policy.
+  const { can, permissions } = usePermissions();
+  const mayWrite = !permissions || can("devices", "write");
+  const canEdit = (group: DeviceGroup) => mayWrite && (group.ownerScope !== "partner" || canWritePartnerGroups);
+
   const handleOpenCreate = () => {
     setDialogHash(CREATE_HASH);
     setSelectedGroup(null);
@@ -455,11 +473,11 @@ export default function DeviceGroupsPage() {
   // shortcut lands here so groups have one create path. Adopted post-mount so
   // the first client render still matches the SSR markup (#2421).
   useEffect(() => {
-    if (window.location.hash.slice(1).split("&")[0] === CREATE_HASH) handleOpenCreate();
+    if (window.location.hash.slice(1).split("&")[0] !== CREATE_HASH) return;
+    if (mayWrite) handleOpenCreate();
+    else setDialogHash(null);
     // Mount-only: the hash is an entry point, not live state.
   }, []);
-
-  const canEdit = (group: DeviceGroup) => group.ownerScope !== "partner" || canWritePartnerGroups;
 
   // `#edit=<group id>` opens that group, on load and while the page is open (the
   // question about a deletion links to other groups). After a failed read the
@@ -498,7 +516,6 @@ export default function DeviceGroupsPage() {
     setSelectedGroupIds(new Set());
   });
 
-  const { can } = usePermissions();
   const scriptRun = useGroupScriptRun({
     selectedGroupIds,
     organizationName: (orgId) => fleet.organizations.find((org) => org.id === orgId)?.name,
@@ -587,10 +604,7 @@ export default function DeviceGroupsPage() {
       // The question and the group go at once; the list is read behind them.
       if (stillAsked()) handleCloseModal();
       setGroups((shown) => shown.filter((group) => group.id !== selectedGroup.id));
-      const unread = t("deviceGroupsPage.failedToFetchDeviceGroups");
-      void reloadGroupsQuietly().then((read) => {
-        setError((shown) => (!read ? unread : shown === unread ? undefined : shown));
-      });
+      void reloadGroupsOrSay();
     } catch (err) {
       if (unknown) {
         showToast({ type: "warning", message: t("deviceGroupsPage.deleteNotKnown", { name: selectedGroup.name }) });
@@ -625,7 +639,7 @@ export default function DeviceGroupsPage() {
       }
       return next;
     });
-    void reloadGroupsQuietly();
+    void reloadGroupsOrSay();
   };
 
   const handleDropDevice = async (
@@ -742,7 +756,7 @@ export default function DeviceGroupsPage() {
       <PageHeader
         title={t("deviceGroupsPage.deviceGroups2")}
         description={t("deviceGroupsPage.organizeDevicesIntoStaticAndDynamic")}
-        actions={<button
+        actions={mayWrite && <button
           type="button"
           onClick={handleOpenCreate}
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
@@ -834,7 +848,7 @@ export default function DeviceGroupsPage() {
                 {t("deviceGroupsPage.runScript")}
               </button>
             )}
-            {can("devices", "write") && (
+            {groups.every((group) => !selectedGroupIds.has(group.id) || canEdit(group)) && (
               <button
                 type="button"
                 onClick={() => setModalMode("bulk-policy")}
@@ -866,13 +880,13 @@ export default function DeviceGroupsPage() {
           <p className="text-sm text-muted-foreground">
             {t("deviceGroupsPage.noDeviceGroupsYetCreateOne")}{" "}
           </p>
-          <button
+          {mayWrite && <button
             type="button"
             onClick={handleOpenCreate}
             className="mt-4 inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
           >
             {t("deviceGroupsPage.createYourFirstGroup")}{" "}
-          </button>
+          </button>}
         </div>
       ) : (
         <div className="rounded-lg border bg-card p-6 shadow-xs space-y-4">
@@ -911,8 +925,7 @@ export default function DeviceGroupsPage() {
                   );
               // Refresh needs a rule to evaluate (the API answers 400 without
               // one) and, for a partner group, partner-wide write.
-              const canRefresh = group.type === "dynamic" && Boolean(group.filterConditions) &&
-                (!isPartner || canWritePartnerGroups);
+              const canRefresh = group.type === "dynamic" && Boolean(group.filterConditions) && canEdit(group);
               const isSelected = selectedGroupIds.has(group.id);
               const isDragOver = dragOverGroupId === group.id;
 
@@ -923,7 +936,7 @@ export default function DeviceGroupsPage() {
                   className="rounded-lg border bg-background p-4"
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="flex gap-3">
+                    <div className="flex min-w-0 gap-3">
                       <input
                         type="checkbox"
                         aria-label={t("deviceGroupsPage.selectGroup", {
@@ -935,7 +948,7 @@ export default function DeviceGroupsPage() {
                         }
                         className="mt-1 h-4 w-4 rounded border-muted text-primary focus:ring-primary"
                       />
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">
                             {!listShowsAll ? group.name : (
@@ -1025,7 +1038,7 @@ export default function DeviceGroupsPage() {
                       </>}
                       {/* Deploying a monitor to a partner-wide group creates a
                           partner-wide policy, which takes partner-wide write. */}
-                      {!isRedacted && (!isPartner || canWritePartnerGroups) && (
+                      {!isRedacted && canEdit(group) && (
                         <ActionMenu
                           label={t("deviceGroupsPage.moreActionsFor", { name: group.name })}
                           testId={`group-actions-${group.id}`}
@@ -1095,9 +1108,9 @@ export default function DeviceGroupsPage() {
                     >
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span>{t("deviceGroupsPage.devices")}</span>
-                        <span>
+                        {mayWrite && <span>
                           {t("deviceGroupsPage.dragDevicesBetweenGroups")}
-                        </span>
+                        </span>}
                       </div>
                       <StaticGroupMembers
                         groupId={group.id}
@@ -1106,7 +1119,7 @@ export default function DeviceGroupsPage() {
                         nameOrganization={groups.some((other) => other.orgId !== group.orgId)}
                         known={deviceById as ReadonlyMap<string, GroupMember>}
                         knownSettled={devicesSettled}
-                        draggable={!moving}
+                        draggable={mayWrite && !moving}
                         onDragStart={(event, member) => {
                           const payload: DragPayload = {
                             deviceId: member.id,
@@ -1209,7 +1222,7 @@ export default function DeviceGroupsPage() {
               ))}
             </select>
           </div>}
-          <DeviceGroupUsage groupId={selectedGroup.id} />
+          <DeviceGroupUsage groupId={selectedGroup.id} deleting={submitting} />
           <DeviceGroupReportUsage groupId={selectedGroup.id} />
           {formError && (
             <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

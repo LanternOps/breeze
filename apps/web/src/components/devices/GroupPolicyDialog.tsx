@@ -23,15 +23,21 @@ type DialogProps = {
   onApplied(policy: NamedPolicy, groupIds: string[]): void;
 };
 
-/** Every active policy: the route answers at most 100 at once. */
+type ListedPolicy = NamedPolicy & { access?: { reason?: string | null } | null };
+
+/**
+ * Every active policy this person may assign: the route answers at most 100 at
+ * once. Not those of the MSP that only the MSP assigns; a person for some sites
+ * may not edit a policy, but may assign it to a group of their site.
+ */
 async function readActivePolicies(url: string): Promise<NamedPolicy[]> {
-  const policies = await fetchAllPages<NamedPolicy>(async (page, limit) => {
+  const policies = await fetchAllPages<ListedPolicy>(async (page, limit) => {
     const response = await fetchWithAuth(`${url}&limit=${limit}&page=${page}`);
     if (!response.ok) throw new ListFetchError(response.status, `Policies read failed (status ${response.status})`);
     return response.json();
   }, { strictShape: true });
   if (policies === null) throw new Error("Policies response was empty");
-  return policies;
+  return policies.filter((policy) => !policy.access?.reason?.startsWith("msp_managed_"));
 }
 
 /** Applies one configuration policy to the ticked device groups. */

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -101,6 +101,95 @@ describe('the configuration policies on the card of a group', () => {
 });
 
 describe('applying a configuration policy to groups', () => {
+  const pick = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => {
+    await within(dialog).findByRole('option', { name: 'Patching' });
+    await user.selectOptions(within(dialog).getByRole('combobox'), 'Patching');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply configuration policy' }));
+    await waitFor(() => expect(screen.queryByTestId('bulk-policy-dialog')).toBeNull());
+  };
+  /** The reads of the groups after the first wait, and are answered by hand. */
+  const holdGroupReads = () => {
+    const answers = mockFetch.getMockImplementation()!;
+    const held: Array<(response: Response) => void> = [];
+    mockFetch.mockImplementation(async (url, init) => String(url).startsWith('/device-groups?')
+      ? new Promise<Response>((resolve) => { held.push(resolve); }) : answers(url, init));
+    return held;
+  };
+  const list = (name: string, policy = BASELINE) =>
+    json({ data: [{ id: 'g1', name, type: 'static', deviceCount: 0, deviceIds: [], orgId: 'org-1', policy }], total: 1 });
+  const applyTwice = async () => {
+    const { user, dialog } = await openPicker();
+    const held = holdGroupReads();
+    await pick(user, dialog);
+    await user.click(screen.getByRole('checkbox', { name: 'Select group Servers' }));
+    await user.click(screen.getByRole('button', { name: 'Apply configuration policy' }));
+    await pick(user, await screen.findByTestId('bulk-policy-dialog'));
+    expect(held).toHaveLength(2);
+    return held;
+  };
+
+  it('does not offer a policy of the MSP that this person may not assign, and offers the one of a site-restricted person', async () => {
+    policyPage = () => json({
+      data: [
+        { ...BASELINE, access: { canEdit: false, reason: 'msp_managed_org_user' } },
+        { id: 'p-two', name: 'Limited', access: { canEdit: false, reason: 'msp_managed_limited_access' } },
+        { ...PATCHING, access: { canEdit: false, reason: 'site_restricted' } },
+      ],
+      pagination: { page: 1, limit: 100, total: 3 },
+    });
+    const { dialog } = await openPicker();
+    await within(dialog).findByRole('option', { name: 'Patching' });
+    expect(within(dialog).getAllByRole('option').map((option) => option.textContent)).toEqual(['Select a configuration policy', 'Patching']);
+  });
+
+  it('an older list of the groups never replaces a newer one', async () => {
+    const held = await applyTwice();
+    await act(async () => held[1]!(list('Newer name')));
+    await act(async () => held[0]!(list('Older name')));
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Newer name');
+  });
+
+  it('a newer read that fails does not throw away the good answer of the one before it', async () => {
+    const held = await applyTwice();
+    await act(async () => held[1]!(json({ error: 'boom' }, 500)));
+    await act(async () => held[0]!(list('Good name')));
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Good name');
+    expect(screen.queryByText('Failed to fetch device groups')).toBeNull();
+  });
+
+  it('says so when the groups cannot be read again afterwards', async () => {
+    const { user, dialog } = await openPicker();
+    assignments = () => json({ data: [assigned(BASELINE), assigned(PATCHING)] });
+    const held = holdGroupReads();
+    await pick(user, dialog);
+    await act(async () => held[0]!(json({ error: 'boom' }, 500)));
+    expect(await screen.findByText('Failed to fetch device groups')).toBeInTheDocument();
+    expect(await card()).toHaveTextContent('Patching');
+  });
+
+  it('an answer about the policies from before the change does not take the new one off the card', async () => {
+    let before: (response: Response) => void = () => {};
+    assignments = () => new Promise<Response>((resolve) => { before = resolve; });
+    const { user, dialog } = await openPicker();
+    await within(dialog).findByRole('option', { name: 'Patching' });
+    const late = before;
+    assignments = () => json({ data: [assigned(BASELINE), assigned(PATCHING)] });
+    await pick(user, dialog);
+    await act(async () => late(json({ data: [assigned(BASELINE)] })));
+    expect(await card()).toHaveTextContent('Configuration policies: Baseline, Patching');
+  });
+
+  it('reads the policies again when the list names another one than before', async () => {
+    const { user, dialog } = await openPicker();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // Elsewhere Baseline was replaced by Patching; a save here reads the list again.
+    listed = PATCHING;
+    assignments = () => json({ data: [assigned(PATCHING)] });
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Save changes' }));
+    await waitFor(async () => expect((await card()).textContent).toBe('Configuration policy: Patching'));
+  });
+
   it('the card names the new one at once, beside the one it had', async () => {
     const { user, dialog } = await openPicker();
     await within(dialog).findByRole('option', { name: 'Patching' });
