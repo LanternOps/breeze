@@ -2216,7 +2216,6 @@
         "noEntries": "Keine Einträge",
         "billable": "Abrechnungsfähig",
         "rate": "Bewerten",
-        "selectEntry": "Eintrag {{entry}} auswählen",
         "selectDay": "Alle vom {{day}} auswählen",
         "selectWeek": "Alle Einträge der Woche auswählen, die genehmigt werden können",
         "selectRunning": "Dieser Timer läuft noch. Stoppen Sie ihn, um den Eintrag zu genehmigen.",

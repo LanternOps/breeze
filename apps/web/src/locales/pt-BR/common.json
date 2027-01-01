@@ -2216,7 +2216,6 @@
         "noEntries": "Nenhuma entrada",
         "billable": "Faturável",
         "rate": "Taxa",
-        "selectEntry": "Selecionar entrada {{entry}}",
         "selectDay": "Selecionar tudo de {{day}}",
         "selectWeek": "Selecionar todas as entradas da semana que podem ser aprovadas",
         "selectRunning": "Este cronômetro ainda está em andamento. Pare-o para aprovar a entrada.",

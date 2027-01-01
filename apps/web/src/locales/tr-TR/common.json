@@ -2216,7 +2216,6 @@
         "noEntries": "Giriş yok",
         "billable": "Faturalandırılabilir",
         "rate": "Oranı",
-        "selectEntry": "Girişi seçin: {{entry}}",
         "selectDay": "{{day}} gününün tümünü seç",
         "selectWeek": "Haftanın onaylanabilecek tüm girişlerini seç",
         "selectRunning": "Bu zamanlayıcı hâlâ çalışıyor. Girişi onaylamak için durdurun.",

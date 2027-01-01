@@ -2216,7 +2216,6 @@
         "noEntries": "Aucune participation",
         "billable": "Facturable",
         "rate": "Taux",
-        "selectEntry": "Sélectionner l’entrée {{entry}}",
         "selectDay": "Tout sélectionner du {{day}}",
         "selectWeek": "Sélectionner toutes les entrées de la semaine qui peuvent être approuvées",
         "selectRunning": "Ce minuteur est encore en cours. Arrêtez-le pour approuver l’entrée.",

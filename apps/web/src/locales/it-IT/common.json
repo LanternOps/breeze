@@ -2216,7 +2216,6 @@
         "noEntries": "Nessuna voce",
         "billable": "Fatturabile",
         "rate": "Tariffa",
-        "selectEntry": "Seleziona la voce {{entry}}",
         "selectDay": "Seleziona tutto di {{day}}",
         "selectWeek": "Seleziona tutte le voci della settimana che si possono approvare",
         "selectRunning": "Questo timer è ancora in corso. Fermalo per approvare la voce.",

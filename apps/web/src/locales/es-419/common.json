@@ -2216,7 +2216,6 @@
         "noEntries": "No hay entradas",
         "billable": "facturable",
         "rate": "Tasa",
-        "selectEntry": "Seleccionar la entrada {{entry}}",
         "selectDay": "Seleccionar todo del {{day}}",
         "selectWeek": "Seleccionar todas las entradas de la semana que se pueden aprobar",
         "selectRunning": "Este temporizador sigue en marcha. Detenlo para aprobar la entrada.",

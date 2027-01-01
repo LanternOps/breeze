@@ -22,6 +22,7 @@ import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { localDayOf, timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
 import EntryTimesFields, { openTimesEdit, planOf, type TimesEdit } from './EntryTimesFields';
 import { refusedField } from './entryTimes';
+import { formatNumber } from '../../lib/i18n/format';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
@@ -462,24 +463,25 @@ function WeekTimesheet({ active }: { active: boolean }) {
     : [];
   const weekApprovable = sheet?.days.flatMap(approvable) ?? [];
   const entries = sheet?.days.flatMap((d) => d.entries) ?? [];
-  // The count, the limit and the request speak of these entries.
-  const chosen = entries.filter((e) => selection.isSelected(e.id));
+  // The number on a button, its limit and its request speak of the same entries.
+  const chosen = canApprove ? entries.filter((e) => e.endedAt && selection.isSelected(e.id)) : [];
+  const bulkActions = [true, false].map((approve) => {
+    const targets = chosen.filter((e) => e.isApproved !== approve);
+    return { approve, targets, tooMany: targets.length > MAX_APPROVE ? t('longTail.time.TimesheetPage.tooManySelected', { max: MAX_APPROVE }) : undefined };
+  }).filter(({ targets }) => targets.length > 0);
   const ticksOf = (rows: TsEntry[]) => listRowSelection(selection, { rows, getRowId: entryId, rowLabel: (e) => entryName(t, e) });
   // A range passes over entries the other action is for: what is approved
   // already is not approved again with its neighbours.
   const [openTicks, approvedTicks] = [false, true].map((approved) =>
     ticksOf(entries.filter((e) => e.isApproved === approved && e.id !== editingId))) as [RowTicks, RowTicks];
-  const tooManySelected = chosen.length > MAX_APPROVE
-    ? t('longTail.time.TimesheetPage.tooManySelected', { max: MAX_APPROVE })
-    : undefined;
 
   const approveEntries = useApproveEntries();
-  const bulkApprove = async (approve: boolean) => {
-    const ids = chosen.map(entryId);
-    const outcome = await approveEntries(chosen, approve);
+  const bulkApprove = async (targets: TsEntry[], approve: boolean) => {
+    const ids = targets.map(entryId);
+    const outcome = await approveEntries(targets, approve);
     // Only the submitted ids: by now the ticks may belong to another view.
     if (outcome === 'done') selectionRef.current.settle({ rowIds: ids });
-    if (outcome === 'done' || outcome === 'notKnown') void loadSheet(week, tech);
+    if (outcome === 'done' || outcome === 'notKnown') void loadSheet(week, tech, true);
   };
 
   // Inline edit
@@ -772,29 +774,22 @@ function WeekTimesheet({ active }: { active: boolean }) {
       {chosen.length > 0 && (
         <div
           data-testid="timesheet-bulk-bar"
-          className="flex items-center gap-3 rounded-md border bg-background px-3 py-2 shadow-xs"
+          className="flex flex-wrap items-center gap-3 rounded-md border bg-background px-3 py-2 shadow-xs"
         >
           <span className="text-sm font-medium tabular-nums">{t('longTail.time.TimesheetPage.selectedCount', { count: chosen.length })}</span>
-          <button
-            type="button"
-            onClick={() => void bulkApprove(true)}
-            disabled={!!tooManySelected}
-            title={tooManySelected}
-            data-testid="timesheet-approve-selected"
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            {t('longTail.time.TimesheetPage.approveSelected')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void bulkApprove(false)}
-            disabled={!!tooManySelected}
-            title={tooManySelected}
-            data-testid="timesheet-unapprove-selected"
-            className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
-          >
-            {t('longTail.time.TimesheetPage.unapprove')}
-          </button>
+          {bulkActions.map(({ approve, targets, tooMany }) => (
+            <button
+              key={String(approve)}
+              type="button"
+              onClick={() => void bulkApprove(targets, approve)}
+              disabled={!!tooMany}
+              title={tooMany}
+              data-testid={approve ? 'timesheet-approve-selected' : 'timesheet-unapprove-selected'}
+              className={`rounded-md px-3 py-1.5 text-sm disabled:opacity-50 ${approve ? 'bg-primary font-medium text-primary-foreground hover:bg-primary/90' : 'border hover:bg-muted'}`}
+            >
+              {approve ? t('longTail.time.TimesheetPage.approveSelected') : t('longTail.time.TimesheetPage.unapprove')} ({formatNumber(targets.length)})
+            </button>
+          ))}
         </div>
       )}
 
@@ -964,7 +959,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           <span className="w-32 shrink-0 break-words text-sm text-muted-foreground" data-testid={`timesheet-work-type-${entry.id}`}>
                             {entry.workType ? t('tickets:timesheet.workTypeOf', { name: entry.workType.name }) : t('tickets:workType.none')}
                           </span>
-                          <SelectRowBox row={entry} id={entry.id} selection={entry.isApproved ? approvedTicks : openTicks} testId={`timesheet-select-${entry.id}`} />
+                          {canApprove && <SelectRowBox row={entry} id={entry.id} selection={entry.isApproved ? approvedTicks : openTicks} testId={`timesheet-select-${entry.id}`} />}
                           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <div className="flex flex-wrap items-center gap-2">
                               {entry.ticketId && (
