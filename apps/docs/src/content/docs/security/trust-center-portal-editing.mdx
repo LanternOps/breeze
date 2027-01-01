@@ -31,7 +31,7 @@ Assign the admin responsibility in the organization's **Contacts**. Granting it 
 
 Breeze checks these conditions on every request, so removing the role or turning the setting off takes effect at once, even for a customer who is signed in.
 
-For a qualifying user, the portal shows **Trust page** in its navigation. The page is at `/security/trust-page` in the customer portal.
+For a qualifying user, the portal shows **Trust page** in its navigation. The page is at `/security/trust-page` in the customer portal. Somebody else who opens that address is taken to their proposals, with one line that explains it.
 
 ## What a customer admin can change
 
@@ -50,7 +50,7 @@ They can also open a **preview** of the draft. The preview link expires after 15
 - Settings the draft inherits from your partner template. A customer edit sets an explicit value on the page for the field it changed. Fields the customer did not touch keep inheriting.
 
 <Aside type="note">
-Each customer save increases the page's revision number. If you loaded the editor before the customer saved, your publish is refused with "This page changed since you loaded it". Reload, review the customer's change, then publish. A customer whose save collides with yours sees the same kind of message and reloads.
+Each customer save increases the page's revision number. If you loaded the editor before the customer saved, your publish is refused with "This page changed since you loaded it". Reload, review the customer's change, then publish. A customer whose save collides with yours keeps their changes: the page marks what you changed, and where you both changed the same field the customer chooses which version to keep before saving again.
 </Aside>
 
 ## Withdrawal

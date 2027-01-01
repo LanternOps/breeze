@@ -189,7 +189,8 @@ Soft 12px surfaces on a base radius of `0.75rem`: cards and document paper at 12
 - **Structure:** `<table>` with small-caps `TH` headers under a hairline, `tbody` with `divide-y divide-border/70`, rows hover-washed in Plaster Shade at 55% (`.ledger-row`). Figures right-aligned in `.text-figures`.
 - **Responsive:** the `ROW`/`CELL` contract reflows each row into a stacked card below `sm` (see Layout).
 - **Empty state (`EmptyState`):** a ruled band (`border-y`) with a 40px 1.5-stroke Lucide icon, serif title, quiet copy — never a dashed drop-zone box.
-- **Errors (`ErrorNotice`):** a `bg-destructive/10` rounded banner with `text-destructive-on-tint`, `role="alert"`.
+- **Errors (`ErrorNotice`):** a `bg-destructive/10` rounded banner with `text-destructive-on-tint`, `role="alert"`. What could not be loaded uses `LoadFailed`, in its own place under the page's title: "We couldn't load … just now. Your IT team can help." with a Try again. It never prints the server's words.
+- **Pages (`Pager`, `usePagedList`):** a list that can hold more than 100 rows shows 100 at a time, with "1 to 100 of 340", Previous and Next under the ledger and the page in the address (`#page=2`).
 
 ### Inputs / Fields
 - **Style (`INPUT`, ui.tsx):** linen surface, hairline-input border, 10px radius, `8px 12px` padding, quiet-ink placeholder.
@@ -203,7 +204,7 @@ Soft 12px surfaces on a base radius of `0.75rem`: cards and document paper at 12
 - **The paper world (`documentShell.tsx`):** proposals and invoices render on a 12px-radius bordered card pinned to white via `[data-doc-theme]` — the chrome follows the OS scheme, but a document carries partner brand color chosen against white and is what the customer prints or forwards, **so it stays light by design**. The ground is true white, but the paper's ink, rules, and washes are authored warm neutrals from the same 30–40° family as the chrome (never the scaffold's cool slate). Inside: a 6px partner-accent top rule, logo/seller header, eyebrow + document number (a Literata `<h1>`) + stamped status chip, hairline-ruled totals/terms rhythm, small-caps section labels; the hero balance figure speaks Literata — the serif speaks where the firm speaks, on paper too.
 - **Auth surfaces are in the world too.** Forgot/reset/invite outcomes render as a ruled band (`border-y`, serif title, one line of copy, ≤38ch measure) — never a centered icon-chip-in-a-circle. Password rules are one helper line under the field, not a grey requirements box.
 - **One inventory, one treatment.** Devices and Equipment are both hairline ledgers (Device / Type / Status / Last online) with a foot line — a card grid holding a second belief about the same machines is a lapse.
-- **The ledger foot-rule:** a list that represents money or open work totals itself like a real register — a hairline foot row in small-caps ("Total outstanding" with a serif figure on Invoices, "2 open requests" on Support, "1 proposal awaiting your review" on Proposals). Single-currency sums only; a mixed-currency sum is a made-up number and is omitted.
+- **The ledger foot-rule:** a list that represents money or open work totals itself like a real register — a hairline foot row in small-caps ("Total outstanding" with a serif figure on Invoices, "2 open requests" on Support, "1 proposal awaiting your review" on Proposals). Over one page of a longer list it speaks of that page only and says so ("Outstanding on this page"). Single-currency sums only; a mixed-currency sum is a made-up number and is omitted.
 - **Partner accent:** production CSP sets `style-src-attr 'none'`, so the accent must never ride a `style` attribute. It is delivered as ONE nonced `<style>` element from the layout (`src/lib/docAccent.ts`, sanitized against CSS injection) and consumed only through `.doc-accent-bg` / `.doc-accent-text` / `.doc-accent-border`, whose `var(--doc-accent, hsl(var(--primary)))` fallback keeps unbranded documents sensible.
 - **Status on paper:** the tinted chip (`statusColor()`), with `-on-tint` foregrounds — a printed register wants a stamp, not the ledger's dot.
 - **Optional condensed theme:** `[data-doc-theme='condensed']` swaps document type to Barlow Condensed headings + DM Sans body; faces load only when used.
@@ -213,7 +214,7 @@ Soft 12px surfaces on a base radius of `0.75rem`: cards and document paper at 12
 
 ### Do:
 - **Do** open every page with `PageHeader`: the serif title plus one line of warm service copy ("Your account with us, always current."). Copy speaks concierge, not system.
-- **Do** compose lists from the shared vocabulary in `src/components/portal/ui.tsx` (`ROW`, `CELL`, `TH`, `StatusMark`, `EmptyState`, `ErrorNotice`) so the register reads as one hand.
+- **Do** compose lists from the shared vocabulary in `src/components/portal/ui.tsx` (`ROW`, `CELL`, `TH`, `StatusMark`, `EmptyState`, `LoadFailed`, `Pager`) so the register reads as one hand.
 - **Do** put every column of money or dates in `.text-figures`, right-aligned, and let the balance owed lead the phone card.
 - **Do** pair status dots with `-on-tint` text foregrounds — the pairing is contract-tested (`tokenContrast.test.ts`), and theme changes must keep the `.dark`/media blocks identical (`themeParity.test.ts`).
 - **Do** deliver any runtime per-partner color through the nonced-`<style>` + `.doc-accent-*` path; the production CSP bans style attributes and dev won't show the breakage.

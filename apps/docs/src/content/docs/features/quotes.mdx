@@ -182,6 +182,10 @@ If the send does not finish, the quote page says so within about half an hour. *
 <Aside type="caution" title="Who can accept a quote from the customer portal">
   Accepting or declining a quote from the authenticated [customer portal](/features/portal/) is limited to the **email addresses the quote was sent to**. A portal user whose email was not a recipient of the send can view the quote but cannot act on it.
 
+  The portal does not offer the signing form to them. It says that only the person the quote was sent to can accept or decline it, and shows your support email. An expired quote also shows your support email instead of the form. The open proposals counted on the customer's dashboard are the ones that were sent to the person who is signed in; the **Proposals** list shows all of the organization's quotes except drafts.
+
+  When a customer accepts a quote that has only recurring lines, the portal says that the service starts as agreed and the first invoice follows. No invoice is issued at that point, so there is no link to one.
+
   This gate applies retroactively: quotes sent **before upgrading to v0.99.0** have no recorded recipients, so nobody can accept or decline them from the portal until you **re-send** them. If a customer reports they can't accept an older outstanding quote, re-send it to record the recipients.
 </Aside>
 
