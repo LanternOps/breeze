@@ -1,5 +1,6 @@
 import { i18n, loadLocale } from '@/lib/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const navigateTo = vi.hoisted(() => vi.fn());
@@ -118,7 +119,7 @@ describe('the name of an organization on the dashboard', () => {
     orgId: ORG, orgName: 'First Org', createdAt: now,
   };
   const offline: OfflineDevice[] = [{ id: DEVICE, hostname: 'ws-1', displayName: null, lastSeenAt: now, orgId: ORG }];
-  const cards: Array<[string, () => JSX.Element]> = [
+  const cards: Array<[string, () => ReactElement]> = [
     ['an alert', () => (
       <AlertsFeed alerts={loaded<AlertsFeedData>({ rows: [alert], total: 1 })} summary={loaded(summary)} devices={loaded(stats)} showOrg onRetry={() => {}} />
     )],
