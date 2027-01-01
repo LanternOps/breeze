@@ -42,7 +42,8 @@ import {
   type DefaultListTitleResult,
 } from './softwareInventoryDefaultLists';
 import {
-  assertWrittenAsJudged, DenialStateChangedError, DenialStoppedError, judgeDenial, lockJudgedConfiguration, startWaits,
+  assertWrittenAsJudged, denialCanInstall, DenialManagedByWriteError, DenialStateChangedError, DenialStoppedError, judgeDenial,
+  lockJudgedConfiguration, startWaits,
   type DenialAction, type JudgedDenial,
 } from './softwareInventoryDenial';
 import { managedTitlesInOrg } from './softwareManagedTitles';
@@ -514,18 +515,21 @@ export type DefaultListWriteOutcome =
  * it creates are stored together or not at all. It runs in a transaction of its
  * own inside the request's, and whatever ends it is thrown there and turned into
  * the answer out here. When someone changed what it judged, it is judged once
- * more from the start, which brings the new question or the new refusal.
+ * more from the start, which brings the new question or the new refusal. When
+ * the write itself would have Breeze install a title of the request, it is
+ * judged again with that title as managed: refused, or in bulk skipped.
  *
  * An Approve records its answer and does nothing else: no list, link or
  * assignment is created, so no placement and no removal permission is asked.
  */
 export async function writeInventoryDefaultLists(params: DefaultListWriteParams): Promise<DefaultListWriteOutcome> {
   if (params.action !== 'deny') return attemptDefaultListWrite(params);
-  for (let attempt = 1; ; attempt += 1) {
+  let managedByWrite: ManagedTitles = new Map();
+  for (let attempt = 1; ;) {
     const events: RouteAuditInput[] = [];
     try {
       const outcome = await withDbTransaction(async () => {
-        const written = await attemptDefaultListWrite({ ...params, audit: (event) => { events.push(event); } });
+        const written = await attemptDefaultListWrite({ ...params, audit: (event) => { events.push(event); } }, managedByWrite);
         if ('refusal' in written) throw new DenyRefusedError(written.refusal);
         return written;
       });
@@ -533,8 +537,15 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
       return outcome;
     } catch (err) {
       if (err instanceof DenyRefusedError || err instanceof DenialStoppedError) return { refusal: err.refusal };
+      // Each time at least one more title of the request, so this ends.
+      if (err instanceof DenialManagedByWriteError) {
+        managedByWrite = new Map([...managedByWrite, ...err.managed]);
+        continue;
+      }
       if (err instanceof DenialStateChangedError) {
-        if (attempt < DENY_ATTEMPTS) continue;
+        attempt += 1;
+        managedByWrite = new Map();
+        if (attempt <= DENY_ATTEMPTS) continue;
         return { refusal: { status: 409, body: { error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE } } };
       }
       const refusal = linkRefusal(err);
@@ -550,6 +561,7 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
 }
 
 const DENY_ATTEMPTS = 2;
+type ManagedTitles = Awaited<ReturnType<typeof managedTitlesInOrg>>;
 
 /** A refusal found after the first lock of a Deny. */
 class DenyRefusedError extends Error {
@@ -559,7 +571,7 @@ class DenyRefusedError extends Error {
   }
 }
 
-async function attemptDefaultListWrite(params: DefaultListWriteParams): Promise<DefaultListWriteOutcome> {
+async function attemptDefaultListWrite(params: DefaultListWriteParams, managedByWrite: ManagedTitles = new Map()): Promise<DefaultListWriteOutcome> {
   const { orgId, action, actorUserId, audit } = params;
   const actor = params.actor ?? 'user';
   const linked = action === 'deny' ? DENY_LIST : null;
@@ -567,6 +579,8 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams): Promise<
   const caller: DefaultListCaller = { auth: params.auth, viaAssistant: actor === 'ai' };
   let comesIntoForce = false;
   let judged: JudgedDenial | null = null;
+  /** The question, held back until the write has shown which titles it brings under the management of Breeze. */
+  let question = null as DenialStoppedError | null;
 
   // Asked of every Deny before anything is read under a lock.
   if (linked) {
@@ -574,7 +588,7 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams): Promise<
     if (relinkRefusal) return { refusal: relinkRefusal };
   }
 
-  const managed = linked ? await managedTitlesInOrg(orgId, params.titles) : undefined;
+  const managed = linked ? new Map([...managedByWrite, ...await managedTitlesInOrg(orgId, params.titles)]) : undefined;
 
   // Before the write locks a row: what decides a device is not what an Approve writes.
   const reachBefore = action === 'approve' ? await readReachBeforeApprove(params.auth, orgId) : null;
@@ -622,7 +636,14 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams): Promise<
       ? async (list, titles) => {
         // The last permission, then the questions.
         if (comesIntoForce) await assertLinkWillBeAllowed(orgId, linked.configName, caller);
-        judged = await judgeDenial({ orgId, action: denial, list, titles, comesIntoForce, confirm: params.confirm });
+        try {
+          judged = await judgeDenial({ orgId, action: denial, list, titles, comesIntoForce, confirm: params.confirm });
+        } catch (err) {
+          // Nobody is asked about a title that is refused or skipped after the yes.
+          if (!(err instanceof DenialStoppedError) || !comesIntoForce || !(await denialCanInstall(orgId))) throw err;
+          question = err;
+          judged = { gainedDeviceIds: [], decidedBefore: null };
+        }
       }
       : undefined,
   }));
@@ -680,6 +701,10 @@ async function attemptDefaultListWrite(params: DefaultListWriteParams): Promise<
         throw linkRefusal(err) ? err : new DefaultLinkFailedError(err);
       }
       const denied = results.filter((result) => result.outcome !== 'skipped').map((result) => result.title);
+      // The assignment also brought the other settings of the configuration policy into force.
+      const installed = await managedTitlesInOrg(orgId, denied);
+      if (installed.size > 0) throw new DenialManagedByWriteError(installed);
+      if (question) throw question;
       await assertWrittenAsJudged(orgId, denial, denied, answer);
     }
     if (denial === 'deny') await startWaits(target.id, answer.gainedDeviceIds);

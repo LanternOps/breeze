@@ -498,7 +498,7 @@ describe('AI deny: the facts, the code and the approval (#15430, real Postgres, 
     expect(pending.impactSummary).toContain('decides 3 devices that it does not decide now: 3 from another policy.');
     expect(pending.impactSummary).toContain('1 rule removes software from these devices: "Old Tool" (vendor "Old Corp")');
     expect(pending.impactSummary).not.toContain('Partner Secret Baseline');
-    expect(pending.impactSummary).not.toContain('Nothing is saved with this approval');
+    expect(pending.impactSummary).not.toContain('nothing is saved');
     expect((await approve(f, f.full, snapshot.requesterApprovalRequestId!)).status).toBe(200);
     await releaseApprovedIntent(snapshot.id);
     expect(await readIntent(snapshot.id)).toMatchObject({ errorCode: null, status: 'completed' });

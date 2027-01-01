@@ -230,6 +230,7 @@ describe('the question', () => {
           gainedDeviceCount: 2, futureDevices: true, storedRuleCount: 1,
           removing: { count: 1, rules: [{ ...OTHER_RULE, waitHours: 24 }] },
         },
+        titleCount: 1,
       });
     }
 
@@ -284,7 +285,7 @@ describe('the question', () => {
       expect(first, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_DENY_OTHER_VENDORS', titles: vendorRows, titleCount: 1 } });
       const otherVendors = first.body.confirmCode as string;
       const second = await storesNothing(() => route({ otherVendors }));
-      expect(second, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', takeover: facts } });
+      expect(second, `route ${n}`).toEqual({ status: 409, body: { ...question, code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', takeover: facts, titleCount: 1 } });
     }
   });
 
@@ -546,6 +547,64 @@ describe('refusals', () => {
     });
     // Nothing left to write: no question, and nothing stored.
     expect(await storesNothing(() => bulk())).toMatchObject({ status: 200, body: { succeeded: 0, skipped: 1 } });
+  });
+
+  describe('the write itself brings a title under the management of Breeze', () => {
+    const FREE = { name: 'Free Tool', vendor: 'Free Corp' };
+    /** The default configuration policy holds a security agents setting for `title`, and is assigned nowhere. */
+    async function unassignedSetting(title = APP) {
+      const id = await device();
+      await installed(id, APP);
+      await installed(id, FREE);
+      const configId = await config({ name: 'Default Blocklist Config' });
+      const [link] = await getTestDb().insert(configPolicyFeatureLinks)
+        .values({ configPolicyId: configId, featureType: 'security_agents', inlineSettings: {} }).returning({ id: configPolicyFeatureLinks.id });
+      await getTestDb().insert(softwarePolicies).values({
+        orgId, name: 'Managed', mode: 'allowlist', rules: rules([title]), isActive: true, enforceMode: true, managedByLinkId: link!.id,
+      });
+      return id;
+    }
+    const refused = { status: 409, body: { code: 'SOFTWARE_MANAGED_BY_POLICY', configPolicyName: 'Default Blocklist Config', titles: [APP] } };
+
+    it('one title is refused, and nothing is stored', async () => {
+      const id = await unassignedSetting();
+      const remove = () => post('/remove', { ...APP, deviceIds: [id], keepRemoving: true });
+      for (const act of [() => deny(), () => keepRemoving(), remove]) expect(await storesNothing(act)).toMatchObject(refused);
+      // Another title is denied, and only then the setting is in force.
+      expect((await post('/deny', { softwareName: FREE.name, vendor: FREE.vendor })).status).toBe(201);
+      expect(await storesNothing(() => deny())).toMatchObject(refused);
+    });
+
+    it('in bulk it is skipped, and the others are written', async () => {
+      await unassignedSetting();
+      expect(await storesNothing(() => bulk())).toMatchObject({ status: 200, body: { succeeded: 0, skipped: 1, skippedReasons: { SOFTWARE_MANAGED_BY_POLICY: 1 } } });
+      expect(await bulk([APP, FREE])).toMatchObject({ status: 200, body: { succeeded: 1, skipped: 1, skippedReasons: { SOFTWARE_MANAGED_BY_POLICY: 1 } } });
+      expect(softwareOf(await stored())).toEqual([{ ...FREE, since: expect.any(String) }]);
+      const audited = await getTestDb().select({ action: softwarePolicyAudit.action, details: softwarePolicyAudit.details }).from(softwarePolicyAudit);
+      expect(audited.map((row) => (row.details as Body).softwareName)).toEqual([FREE.name]);
+    });
+
+    it('a title that is refused is not asked about, and the question of the others takes one yes', async () => {
+      await unassignedSetting();
+      await other();
+      expect(await storesNothing(() => deny())).toMatchObject(refused);
+      const question = await storesNothing(() => bulk([APP, FREE]));
+      expect(question).toMatchObject({ status: 409, body: { code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', titleCount: 1 } });
+      expect(await bulk([APP, FREE], { confirm: { takeover: question.body.confirmCode } }))
+        .toMatchObject({ status: 200, body: { succeeded: 1, skipped: 1, skippedReasons: { SOFTWARE_MANAGED_BY_POLICY: 1 } } });
+      expect(softwareOf(await stored()).map((rule) => rule.name)).toEqual([FREE.name]);
+    });
+  });
+
+  it('the takeover question counts the titles that will be written, not the ones it skips', async () => {
+    const id = await device();
+    const required = { name: 'Zoom Rooms', vendor: 'Zoom' };
+    const second = { name: 'Second Tool', vendor: 'Second Corp' };
+    for (const title of [APP, required, second]) await installed(id, title);
+    await other();
+    await list({ rules: rules([{ name: 'Zoom*', vendor: null }]) }, undefined, 'Allowlist');
+    const { status, body } = await storesNothing(() => bulk([APP, required, second]));
+    expect({ status, body }).toMatchObject({ status: 409, body: { code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED', titleCount: 2 } });
   });
 });
 

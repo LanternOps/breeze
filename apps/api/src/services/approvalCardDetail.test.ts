@@ -93,8 +93,13 @@ describe('the approval card names the policies, the devices and the rules that w
     expect(card({ ...remove, keepRemoving: false })).not.toContain('Front office');
   });
 
-  it('a call that does not carry the codes says that nothing is saved yet', () => {
-    for (const given of [undefined, { takeover: 'a' }, { otherVendors: 'b' }]) expect(card({ ...deny, confirm: given })).toContain('Nothing is saved with this approval');
+  it('a call that does not carry the codes says what is saved while the changes stand, and what when they are gone', () => {
+    for (const given of [undefined, { takeover: 'a' }, { otherVendors: 'b' }]) {
+      expect(card({ ...deny, confirm: given })).toBe(`${DENY}${FACTS} As long as these changes stand, nothing is saved and the assistant has to ask for them in an approval of its own.`
+        + ' If they are gone by then, the application is denied as described.');
+    }
+    expect(card({ ...deny, confirm })).not.toContain('As long as');
+    expect(card(remove)).toMatch(/If they are gone by then, the application is removed and denied as described\.$/);
   });
 
   it('says so when it could not be read', () => {

@@ -60,6 +60,14 @@ export class DenialStateChangedError extends Error {
   }
 }
 
+/** Titles that Breeze installs as soon as the write is in force, which nobody could see before it. The write is undone and judged again without them. */
+export class DenialManagedByWriteError extends Error {
+  constructor(readonly managed: ReadonlyMap<string, { configPolicyName: string | null }>) {
+    super('The write would bring titles of the request under the management of Breeze');
+    this.name = 'DenialManagedByWriteError';
+  }
+}
+
 /** How often, and how long apart, "keep removing" tries for a row that another writer holds. */
 const HELD_TRIES = 5;
 const HELD_WAIT_MS = 100;
@@ -74,6 +82,16 @@ const rootConfig = (orgId: string) => and(
 export async function denialPutsListInForce(orgId: string, listId: string | null): Promise<boolean> {
   if (listId === null) return true;
   return defaultListRelinkBrings(orgId, 'blocklist', DEFAULT_BLOCKLIST_NAME, DEFAULT_BLOCKLIST_CONFIG_NAME, async (id) => id === listId);
+}
+
+/** True when the list's configuration policy carries a security agents setting, its own or its parent's: an assignment of it can install titles. */
+export async function denialCanInstall(orgId: string): Promise<boolean> {
+  const rows = await db.select({ id: configPolicyEffectiveFeatureLinks.id })
+    .from(configPolicyEffectiveFeatureLinks)
+    .innerJoin(configurationPolicies, eq(configurationPolicies.id, configPolicyEffectiveFeatureLinks.configPolicyId))
+    .where(and(rootConfig(orgId), eq(configPolicyEffectiveFeatureLinks.featureType, 'security_agents')))
+    .limit(1);
+  return rows.length > 0;
 }
 
 /**
@@ -299,6 +317,8 @@ export async function judgeDenial(input: {
         error: takeoverMessage(takeover.facts),
         code: SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED,
         takeover: takeover.facts,
+        // What the request writes: a title that it skips is not among them.
+        titleCount: titles.length,
         confirmCode: takeover.confirmCode,
       },
     });

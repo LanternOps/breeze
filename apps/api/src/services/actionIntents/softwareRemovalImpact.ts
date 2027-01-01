@@ -64,7 +64,9 @@ function denialSentences(input: Record<string, unknown>, denial: DenialForApprov
   }
   const confirm = (input.confirm ?? {}) as SoftwareListConfirm;
   if ((takeover && !confirm.takeover) || (otherVendors && !confirm.otherVendors)) {
-    out.push('Nothing is saved with this approval: the assistant first has to ask for a confirmation of these changes, in an approval of its own.');
+    const done = input.action === 'remove' ? 'removed and denied' : 'denied';
+    out.push('As long as these changes stand, nothing is saved and the assistant has to ask for them in an approval of its own.'
+      + ` If they are gone by then, the application is ${done} as described.`);
   }
   return out.length > 0 ? ` ${out.join(' ')}` : '';
 }

@@ -85,7 +85,9 @@ vi.mock('./softwareInventoryDenial', () => ({
   assertWrittenAsJudged: denial.again,
   startWaits: denial.startWaits,
   DenialStoppedError: class extends Error { constructor(readonly refusal: unknown) { super('stopped'); } },
+  denialCanInstall: vi.fn(async () => false),
   DenialStateChangedError: class extends Error {},
+  DenialManagedByWriteError: class extends Error {},
 }));
 vi.mock('./softwareManagedTitles', () => ({ managedTitlesInOrg: vi.fn(async () => new Map()) }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
