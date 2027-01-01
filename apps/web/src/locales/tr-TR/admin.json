@@ -288,6 +288,7 @@
         "defaultSeverity": "Varsayılan önem derecesi",
         "breezeTested": "Breeze-test edildi",
         "homepageUrl": "Ana Sayfa URL'si",
+        "osvEcosystem": "OSV ekosistemi",
         "notes": "Notlar"
       },
       "placeholders": {
@@ -303,6 +304,8 @@
         "low": "düşük",
         "unknown": "bilinmiyor"
       },
+      "osvEcosystemNone": "Yok",
+      "osvEcosystemHint": "Breeze’in bilinen güvenlik açıklarını aradığı yer (OSV.dev). Paketin orada bu paket kimliğine sahip olması ve bir sürüm testinin bir sürüm kaydetmiş olması gerekir. Ekosistem yoksa hiçbir şey aranmaz.",
       "packageIdLocked": "Paket Kimliği kaydedildikten sonra değiştirilemez.",
       "cancel": "İptal",
       "saveChanges": "Değişiklikleri kaydet",

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   PlayCircle,
   RefreshCw,
@@ -11,14 +11,19 @@ import {
   ChevronUp,
   Undo2,
   Ban,
+  MessageSquare,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { fetchForOrg } from '@/lib/orgFetch';
+import { usePermissions } from '@/lib/permissions';
+import { openAiSession } from '@/stores/aiSessionOpen';
+import { useAuthStore } from '@/stores/auth';
 import { ReadRegion } from '../shared/states/ReadRegion';
 import { readBody, useRead } from '../shared/states/useRead';
+import { parseSessionHash } from '../workspace/sessionHash';
 
 type PlaybookStepResult = {
   stepIndex: number;
@@ -38,12 +43,14 @@ type PlaybookExecution = {
     status: string;
     currentStepIndex: number;
     steps: PlaybookStepResult[];
-    errorMessage?: string;
+    errorMessage?: string | null;
     rollbackExecuted: boolean;
     triggeredBy: string;
-    startedAt?: string;
-    completedAt?: string;
+    triggeredByUserId?: string | null;
+    startedAt?: string | null;
+    completedAt?: string | null;
     createdAt: string;
+    context?: { conversationId?: unknown } | null;
   };
   playbook: {
     id: string;
@@ -105,11 +112,59 @@ function formatDurationMs(ms?: number) {
   return `${minutes}m ${remaining}s`;
 }
 
-function computeDuration(startedAt?: string, completedAt?: string): string {
+function computeDuration(startedAt?: string | null, completedAt?: string | null): string {
   if (!startedAt || !completedAt) return '—';
   const ms = new Date(completedAt).getTime() - new Date(startedAt).getTime();
   if (Number.isNaN(ms) || ms < 0) return '—';
   return formatDurationMs(ms);
+}
+
+/** What the clean-up (`playbookRetention.ts`) stores with a run that nobody cancelled, before and since #14905. */
+const CLEANED_UP = /^(?:Automatically cancelled: no update for \d+\+ hours|Started in a chat; its end is not recorded\.)$/;
+
+/**
+ * A run that Breeze AI started in a chat: the assistant does the steps itself,
+ * so the run has no start, no steps and no end. The runs that the program
+ * carries out store their start, and an agent's own run has neither a person
+ * nor a conversation. `playbookRetention.ts` uses the same facts.
+ */
+function startedInChat(execution: PlaybookExecution['execution']): boolean {
+  return execution.triggeredBy === 'ai'
+    && !execution.startedAt
+    && execution.steps.length === 0
+    && Boolean(execution.triggeredByUserId || execution.context?.conversationId)
+    && (execution.status === 'pending'
+      || (execution.status === 'cancelled' && CLEANED_UP.test(execution.errorMessage ?? '')));
+}
+
+/**
+ * The link to the conversation of a run. A conversation opens only for the
+ * person who held it, and only while it is active: the link is there once the
+ * server has said so.
+ */
+function ConversationLink({ execution }: { execution: PlaybookExecution['execution'] }) {
+  const { t } = useTranslation('devices');
+  const { can } = usePermissions();
+  const userId = useAuthStore((s) => s.user?.id);
+  const sessionId = parseSessionHash(`session=${String(execution.context?.conversationId)}`);
+  const asked = sessionId && userId && execution.triggeredByUserId === userId && can('ai_sessions', 'use') ? sessionId : null;
+  const [openable, setOpenable] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!asked) return undefined;
+    let left = false;
+    void openAiSession(asked).then((result) => {
+      if (!left && result.kind === 'ok' && result.view.type === 'general') setOpenable(asked);
+    });
+    return () => { left = true; };
+  }, [asked]);
+
+  if (!asked || openable !== asked) return null;
+  return (
+    <a href={`/ai/chat#session=${asked}`} className="text-sm font-medium text-primary hover:underline">
+      {t('devicePlaybookHistory.chat.openConversation')}
+    </a>
+  );
 }
 
 function ExecutionRow({
@@ -123,7 +178,9 @@ function ExecutionRow({
   const [expanded, setExpanded] = useState(false);
   const { execution, playbook } = exec;
   const config = statusConfig[execution.status] ?? statusConfig.pending;
-  const StatusIcon = config.icon;
+  const inChat = startedInChat(execution);
+  const StatusIcon = inChat ? MessageSquare : config.icon;
+  const statusColor = inChat ? 'text-muted-foreground' : config.color;
   const catStyle = categoryStyles[playbook?.category ?? ''] ?? 'bg-gray-100 text-gray-600 border-gray-300';
 
   return (
@@ -131,10 +188,11 @@ function ExecutionRow({
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
         className="flex w-full items-center gap-3 p-4 text-left hover:bg-muted/50 transition"
       >
         <StatusIcon
-          className={`h-5 w-5 shrink-0 ${config.color} ${execution.status === 'running' ? 'animate-spin' : ''}`}
+          className={`h-5 w-5 shrink-0 ${statusColor} ${execution.status === 'running' ? 'animate-spin' : ''}`}
         />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -145,11 +203,16 @@ function ExecutionRow({
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
             <span>{formatDateTime(execution.createdAt, timezone)}</span>
-            <span>{t('devicePlaybookHistory.duration', { duration: computeDuration(execution.startedAt, execution.completedAt) })}</span>
+            {!inChat && (
+              <span>{t('devicePlaybookHistory.duration', { duration: computeDuration(execution.startedAt, execution.completedAt) })}</span>
+            )}
             <span>{t('devicePlaybookHistory.triggeredBy', { user: execution.triggeredBy })}</span>
           </div>
+          {inChat && <p className="mt-0.5 text-xs text-muted-foreground">{t('devicePlaybookHistory.chat.endNotRecorded')}</p>}
         </div>
-        <span className={`text-xs font-medium ${config.color}`}>{t(/* i18n-dynamic */ config.label)}</span>
+        <span className={`text-xs font-medium ${statusColor}`}>
+          {inChat ? t('devicePlaybookHistory.chat.started') : t(/* i18n-dynamic */ config.label)}
+        </span>
         {expanded ? (
           <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
         ) : (
@@ -159,7 +222,8 @@ function ExecutionRow({
 
       {expanded && (
         <div className="border-t px-4 pb-4 pt-3 space-y-3">
-          {execution.errorMessage && (
+          {inChat && <ConversationLink execution={execution} />}
+          {execution.errorMessage && !inChat && (
             <div className="flex items-start gap-2 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{execution.errorMessage}</span>

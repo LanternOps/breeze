@@ -2622,6 +2622,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "In einem Chat gestartet",
+      "endNotRecorded": "Breeze zeichnet nicht auf, wann eine Ausführung in einem Chat beendet ist.",
+      "openConversation": "Unterhaltung öffnen"
+    },
     "duration": "Dauer: {{duration}}",
     "empty": "Für dieses Gerät wurden keine Playbook-Ausführungen gefunden.",
     "newestShown": "Die neuesten {{count}} Playbook-Ausführungen werden angezeigt. Es gibt weitere.",

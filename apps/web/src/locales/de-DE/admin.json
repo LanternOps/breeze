@@ -288,6 +288,7 @@
         "defaultSeverity": "Standardschweregrad",
         "breezeTested": "Von Breeze getestet",
         "homepageUrl": "Homepage-URL",
+        "osvEcosystem": "OSV-Ökosystem",
         "notes": "Anmerkungen"
       },
       "placeholders": {
@@ -303,6 +304,8 @@
         "low": "niedrig",
         "unknown": "unbekannt"
       },
+      "osvEcosystemNone": "Keines",
+      "osvEcosystemHint": "Wo Breeze nach bekannten Schwachstellen sucht (OSV.dev). Das Paket muss dort diese Paket-ID haben, und ein Release-Test muss eine Version aufgezeichnet haben. Ohne Ökosystem wird nichts gesucht.",
       "packageIdLocked": "Die Paket-ID kann nach dem Speichern nicht mehr geändert werden.",
       "cancel": "Abbrechen",
       "saveChanges": "Änderungen speichern",

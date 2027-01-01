@@ -2622,6 +2622,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Iniciado en un chat",
+      "endNotRecorded": "Breeze no registra cuándo termina una ejecución en un chat.",
+      "openConversation": "Abrir la conversación"
+    },
     "duration": "Duración: {{duration}}",
     "empty": "No se encontraron ejecuciones del libro de jugadas para este dispositivo.",
     "newestShown": "Se muestran las {{count}} ejecuciones de libros de jugadas más recientes. Hay más.",
