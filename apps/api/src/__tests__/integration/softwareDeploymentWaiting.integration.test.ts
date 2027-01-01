@@ -73,7 +73,7 @@ import { lockInstallRowOfCommand } from '../../services/softwareInstallRowLock';
 import {
   AGENT_INSTALLED_AGAIN, NOT_STARTED_IN_ITS_WINDOWS, policyWindowRowOf, returnRowToWaiting,
 } from '../../services/softwareDeploymentWaiting';
-import { deviceAgentId } from './db-utils';
+import { createUser, deviceAgentId } from './db-utils';
 import {
   backendPid, commandOf, endOpenPaths, endsWithoutWaiting, holdOpen, isHeld, onlyWaiterFor, rowOf, started, startUntilItWaits,
 } from './helpers/heldLocks';
@@ -523,6 +523,22 @@ for (const transport of TRANSPORTS) {
       });
     }
 
+    runDb('an id in upper case is the same command: a success of an earlier attempt', async () => {
+      const install = await installOf('handed_over');
+      await givenUp(install.commandId);
+      const next = (await toSecondAttempt(install, 'queued'))!;
+      await answer(transport, { ...install, commandId: install.commandId.toUpperCase() }, SUCCESS);
+      await expectCompleted(install, 1);
+      expect(await command(next)).toMatchObject({ status: 'cancelled', result: { reason: 'earlier_attempt_succeeded' } });
+      expect(stops.settled).toEqual([]);
+    });
+    runDb('an id in upper case is the same command: window_passed', async () => {
+      const install = await installOf('handed_over');
+      await answer(transport, { ...install, commandId: install.commandId.toUpperCase() }, WINDOW_PASSED);
+      await expectWaitsAgain(install);
+      expect(stops.settled).toEqual([]);
+    });
+
     runDb('a second success changes nothing', async () => {
       const install = await installOf('completed');
       await givenUp(install.commandId);
@@ -621,7 +637,9 @@ describe('a cancel of an install that was sent once', () => {
       expect(await command(install.commandId)).toMatchObject({
         status: 'failed', result: { status: 'timeout', timedOutBy: 'server', reason: name === 'cancelDeviceCommands' ? CANCEL.reason : 'device_moved_org' },
       });
-      expect(await result(install.resultId)).toMatchObject({ status: 'cancelled', errorMessage: expect.stringContaining('Cancelled') });
+      expect(await result(install.resultId)).toMatchObject({
+        status: 'cancelled', errorMessage: 'Cancelled after it was sent to the device once. The device may have it all the same.',
+      });
       await answer('websocket', install, SUCCESS);
       expect(await result(install.resultId)).toMatchObject({ status: 'completed', output: 'installed', errorMessage: null });
     });
@@ -630,9 +648,31 @@ describe('a cancel of an install that was sent once', () => {
       const install = await installOf('queued');
       await path(install);
       expect(await command(install.commandId)).toMatchObject({ status: 'cancelled', result: { status: 'cancelled' } });
-      expect((await result(install.resultId)).status).toBe('cancelled');
+      expect(await result(install.resultId)).toMatchObject({ status: 'cancelled', errorMessage: 'Cancelled before the device received it' });
     });
   }
+
+  for (const [state, text] of [
+    ['queued', /^Cancelled before the device received it: the person who requested it .+ \(authorization_revoked\)$/],
+    ['sent_once', /^Cancelled after it was sent to the device once: the person who requested it .+ \(authorization_revoked\)\. The device may have it all the same\.$/],
+  ] as const) {
+    runDb(`a refusal at the claim names its reason (${state})`, async () => {
+      const install = await installOf(state);
+      const stranger = await createUser({ partnerId, email: 'no-role@example.com' });
+      await setCommand(install.commandId, {
+        authorizationSubject: { v: 1, kind: 'user', userId: stranger.id, permission: { resource: 'devices', action: 'execute' } },
+      });
+      expect(await push(install.commandId)).toMatchObject({ status: 'cancelled' });
+      expect(await result(install.resultId)).toMatchObject({ status: 'cancelled', errorMessage: expect.stringMatching(text) });
+    });
+  }
+
+  runDb('another schedule keeps the text of today, also after a send', async () => {
+    const install = await installOf('sent_once', 'scheduled');
+    await cancel(install.commandId);
+    expect(await command(install.commandId)).toMatchObject({ status: 'cancelled' });
+    expect(await result(install.resultId)).toMatchObject({ status: 'cancelled', errorMessage: 'Cancelled before the device received it' });
+  });
 
   runDb('a cancel of both kinds and of another type ends each in its way', async () => {
     const [queued, sentOnce] = await installs(['queued', 'sent_once']) as [Install, Install];
@@ -704,6 +744,14 @@ describe('a new install of the agent', () => {
       expect((await command(install.commandId)).status).toBe('cancelled');
     });
   }
+  for (const state of ['queued', 'handed_over', 'sent_once'] as const) {
+    runDb(`a row at another attempt than the command it names stays (${state})`, async () => {
+      const install = await installOf(state);
+      await setRow(install.resultId, { retryCount: 1 });
+      await leavesRowAlone(install, () => newAgent(install.deviceId));
+      expect((await command(install.commandId)).status).toBe('cancelled');
+    });
+  }
   runDb('with a cancel request the queued one is cancelled', async () => {
     const install = await installOf('queued');
     await setRow(install.resultId, { cancelRequestedAt: new Date() });
@@ -715,6 +763,33 @@ describe('a new install of the agent', () => {
     await expectRowLockedBeforeCommand({ resultId: install.resultId, commandIds: [install.commandId] }, () => newAgent(install.deviceId));
     await expectWaitsAgain(install);
   });
+});
+
+// ── When the 35 days are over ───────────────────────────────────────────────
+
+describe('the end of the wait is decided after the row lock was waited for', () => {
+  const PATHS: Record<string, [PolicyWindowRowState, (install: Install) => Promise<unknown>]> = {
+    'a new install of the agent': ['queued', (install) => newAgent(install.deviceId)],
+    'an end that the caller timed before': ['queued', (install) => timedOut(install, 'never_handed_over')],
+    'window_passed (websocket)': ['handed_over', (install) => answer('websocket', install, WINDOW_PASSED)],
+    'window_passed (rest)': ['handed_over', (install) => answer('rest', install, WINDOW_PASSED)],
+  };
+  for (const [name, [state, path]] of Object.entries(PATHS)) {
+    runDb(name, async () => {
+      const install = await installOf(state);
+      const running = await getTestDb().transaction(async (tx) => {
+        await tx.execute(sql`${rowOf(install.resultId)} FOR UPDATE`);
+        const [waits] = await startUntilItWaits(() => path(install));
+        // Later than the start of the path, and over when it gets the row.
+        await tx.update(deploymentResults).set({ windowWaitUntil: new Date() }).where(eq(deploymentResults.id, install.resultId));
+        return { waits };
+      });
+      await running.waits;
+      expect(await result(install.resultId)).toMatchObject({
+        status: 'failed', retryCount: 0, windowNextCheckAt: null, errorMessage: NOT_STARTED_IN_ITS_WINDOWS,
+      });
+    });
+  }
 });
 
 // ── Two paths on one row ────────────────────────────────────────────────────

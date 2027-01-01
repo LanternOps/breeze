@@ -58,7 +58,11 @@ export async function lockInstallRowOfCommand(
   return (await lockInstallRowsOfCommands(tx, [commandId], opts)).get(commandId) ?? NONE;
 }
 
-/** The same for many commands: one statement, `ORDER BY deployment_results.id`. Every given id is in the answer. */
+/**
+ * The same for many commands: one statement, `ORDER BY deployment_results.id`.
+ * Every given id is in the answer, spelled as it was given: an agent may send its
+ * id in upper case, and the database answers in lower case.
+ */
 export async function lockInstallRowsOfCommands(
   tx: DbExecutor,
   commandIds: readonly string[],
@@ -95,9 +99,10 @@ export async function lockInstallRowsOfCommands(
     for (const { deploymentId, deviceId } of there) locked.set(pairKey(deploymentId, deviceId), BUSY);
   }
 
-  for (const { id, deploymentId, deviceId } of installs) {
-    const lock = locked.get(pairKey(deploymentId, deviceId));
-    if (lock) locks.set(id, lock);
+  const pairOf = new Map(installs.map(({ id, deploymentId, deviceId }) => [id, pairKey(deploymentId, deviceId)]));
+  for (const given of locks.keys()) {
+    const lock = locked.get(pairOf.get(given.toLowerCase()) ?? '');
+    if (lock) locks.set(given, lock);
   }
   return locks;
 }

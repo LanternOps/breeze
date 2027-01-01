@@ -39,6 +39,7 @@ import { confirmRebindIntent } from '../../services/deviceReattach/confirm';
 import { requestDeviceReattach } from '../../services/deviceReattach/requestIntent';
 import { stageRebindIntent } from '../../services/deviceReattach/stage';
 import { cancelSoftwareDeployment } from '../../services/softwareDeploymentLifecycle';
+import { AGENT_INSTALLED_AGAIN } from '../../services/softwareDeploymentWaiting';
 import { softwareDeploymentStatusSql } from '../../services/softwareDeploymentQueries';
 import { pgErrorCode } from '../../utils/pgErrors';
 import { createUser, deviceAgentId } from './db-utils';
@@ -120,8 +121,12 @@ const REASON: Record<Exclude<Path, 'deletion'>, string> = {
 };
 const BEFORE_DELIVERY = 'Cancelled before the device received it';
 
-/** What the path leaves of an install that was queued when it ran. */
-async function expectEndedBy(path: Path, install: Install): Promise<void> {
+/**
+ * What the path leaves of an install. After a new install of the agent the
+ * device waits for its next window again when nobody had taken the command; when
+ * the old agent had it, nobody knows what became of it.
+ */
+async function expectEndedBy(path: Path, install: Install, was: 'queued' | 'handed_over' = 'queued'): Promise<void> {
   if (path === 'deletion') {
     expect(await device(install.deviceId)).toBeUndefined();
     expect(await command(install.commandId)).toBeUndefined();
@@ -129,7 +134,17 @@ async function expectEndedBy(path: Path, install: Install): Promise<void> {
     return;
   }
   expect(await command(install.commandId)).toMatchObject({ status: 'cancelled', result: { reason: REASON[path] } });
-  expect(await result(install.resultId)).toMatchObject({ status: 'cancelled', errorMessage: BEFORE_DELIVERY });
+  expect(await result(install.resultId)).toMatchObject(path !== 'new agent'
+    ? { status: 'cancelled', errorMessage: BEFORE_DELIVERY }
+    : was === 'queued'
+      ? { status: 'pending', retryCount: 1, windowNextCheckAt: expect.any(Date), errorMessage: null, completedAt: null }
+      : { status: 'failed', retryCount: 0, windowNextCheckAt: null, errorMessage: AGENT_INSTALLED_AGAIN });
+}
+
+/** A new install of the agent sent the device back to waiting, then the deployment was cancelled. */
+async function expectWaitCancelled(install: Install): Promise<void> {
+  expect(await command(install.commandId)).toMatchObject({ status: 'cancelled', result: { reason: REASON['new agent'] } });
+  expect(await result(install.resultId)).toMatchObject({ status: 'cancelled', retryCount: 1, errorMessage: null });
 }
 
 // ── The other side of a pair ────────────────────────────────────────────────
@@ -272,13 +287,13 @@ describe('the rows of a device that leaves', () => {
     expect(await status()).toBe('cancelled');
   });
 
-  runDb('a new agent leaves a waiting row as it is and ends a queued and a sent install as today', async () => {
+  runDb('a new agent leaves a waiting row as it is, a queued install waits again, and one that the old agent had fails', async () => {
     const [waiting, queued, sent] = await deviceWith('waiting', 'queued', 'handed_over');
     const before = await result(waiting!.resultId);
     await PATHS['new agent'](waiting!.deviceId);
     expect(await result(waiting!.resultId)).toEqual(before);
     await expectEndedBy('new agent', queued as Install);
-    await expectEndedBy('new agent', sent as Install);
+    await expectEndedBy('new agent', sent as Install, 'handed_over');
   });
 });
 
@@ -367,6 +382,8 @@ describe('a path of the device beside another path on the same install', () => {
       const install = await oneInstall();
       const [, cancelled] = await oneBeforeTheOther(install, () => PATHS[path](install.deviceId), cancelDeployment(install));
       expect(cancelled.status).toBe(200);
+      // The device waits again by then, and the cancel ends that wait.
+      if (path === 'new agent') return expectWaitCancelled(install);
       await expectEndedBy(path, install);
     });
 
@@ -395,7 +412,7 @@ describe('a path of the device beside another path on the same install', () => {
       expect(await isHeld(rowOf(install.resultId))).toBe(true);
       await claimed.release();
       await exit;
-      if (path === 'deletion' || path === 'new agent') return expectEndedBy(path, install);
+      if (path === 'deletion' || path === 'new agent') return expectEndedBy(path, install, 'handed_over');
       // The agent has the command: neither path takes it back, and its row stays open.
       expect((await command(install.commandId))!.status).toBe('sent');
       expect(await result(install.resultId)).toMatchObject({ status: 'pending', errorMessage: null, completedAt: null });
@@ -428,6 +445,71 @@ describe('a path of the device beside another path on the same install', () => {
       await expectEndedBy('deletion', install);
     }
   });
+});
+
+// ── A late success of an earlier attempt ────────────────────────────────────
+
+describe('a path of the device beside a late success of attempt 1, which closes command 2', () => {
+  /** The server gave up on command 1, and command 2 is queued. `install` is command 1, `next` command 2. */
+  async function secondAttemptQueued(): Promise<{ install: Install; next: Install }> {
+    const install = await oneInstall('handed_over');
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'failed', completedAt: new Date(), result: { status: 'timeout', timedOutBy: 'server' } })
+      .where(eq(deviceCommands.id, install.commandId));
+    const [queued] = await getTestDb().insert(deviceCommands).values({
+      deviceId: install.deviceId, type: 'software_install', status: 'pending', submittedOrgId: first.orgId,
+      payload: { deploymentId: install.deploymentId, retryCount: 1, softwareName: 'window fixture' },
+      deliverBy: new Date(Date.now() + 60 * 60_000),
+    }).returning({ id: deviceCommands.id });
+    await getTestDb().update(deploymentResults).set({ retryCount: 1, deviceCommandId: queued!.id })
+      .where(eq(deploymentResults.id, install.resultId));
+    return { install, next: { ...install, commandId: queued!.id } };
+  }
+
+  for (const path of NAMES) {
+    for (const transport of TRANSPORTS) {
+      // Both stop at command 2, with the row in their hands.
+      runDb(`${path} (${transport}), the success first`, async () => {
+        const { install, next } = await secondAttemptQueued();
+        await oneBeforeTheOther(next, await ANSWERS[transport](install), () => PATHS[path](install.deviceId));
+        if (path === 'deletion') {
+          expect(await command(install.commandId)).toBeUndefined();
+          return expectEndedBy(path, next);
+        }
+        expect(await command(install.commandId)).toMatchObject({ status: 'completed', result: { stdout: 'done' } });
+        expect(await command(next.commandId)).toMatchObject({ status: 'cancelled', result: { reason: 'earlier_attempt_succeeded' } });
+        expect(await result(install.resultId)).toMatchObject({
+          status: 'completed', output: 'done', retryCount: 1, windowNextCheckAt: null, errorMessage: null,
+        });
+      });
+
+      runDb(`${path} (${transport}), the ${path} first`, async () => {
+        const { install, next } = await secondAttemptQueued();
+        await oneBeforeTheOther(next, () => PATHS[path](install.deviceId), await ANSWERS[transport](install));
+        if (path === 'deletion') {
+          expect(await command(install.commandId)).toBeUndefined();
+          return expectEndedBy(path, next);
+        }
+        expect(await command(next.commandId)).toMatchObject({ status: 'cancelled', result: { reason: REASON[path] } });
+        const row = await result(install.resultId);
+        if (path === 'new agent') {
+          // No answer of the old agent is accepted any more.
+          expect((await command(install.commandId))!.status).toBe('failed');
+          expect(row).toMatchObject({ status: 'pending', retryCount: 2, windowNextCheckAt: expect.any(Date) });
+        } else {
+          if (path === 'move') {
+            // An answer that the move overtook is not taken. One that the device sends after the move is.
+            expect((await command(install.commandId))!.status).toBe('failed');
+            expect(row).toMatchObject({ status: 'cancelled', errorMessage: BEFORE_DELIVERY, retryCount: 1 });
+            expect(await (await ANSWERS.rest(install))()).toBe(200);
+          }
+          // The software is on the device.
+          expect((await command(install.commandId))!.status).toBe('completed');
+          expect(await result(install.resultId)).toMatchObject({ status: 'completed', output: 'done', retryCount: 1, windowNextCheckAt: null, errorMessage: null });
+        }
+      });
+    }
+  }
 });
 
 // ── An install that the agent has just taken ────────────────────────────────
@@ -571,7 +653,8 @@ describe('a poll that renews an expired restore point', () => {
       // The sibling is with the agent and waits for its answer, or the whole claim
       // was undone (Postgres can end the poll, which needs the device to give a
       // command back) and the path ended it too.
-      if (path === 'deletion' || path === 'new agent' || !delivered.includes(sibling.commandId)) return expectEndedBy(path, sibling);
+      if (!delivered.includes(sibling.commandId)) return expectEndedBy(path, sibling);
+      if (path === 'deletion' || path === 'new agent') return expectEndedBy(path, sibling, 'handed_over');
       expect((await command(sibling.commandId))!.status).toBe('sent');
       expect(await result(sibling.resultId)).toMatchObject({ status: 'pending', errorMessage: null });
     });
@@ -625,7 +708,7 @@ describe('a re-attach beside a cancel of a deployment that holds both devices', 
       const [confirmed, cancelled] = await oneBeforeTheOther(targetRow, confirm, cancel);
       expect(confirmed).toMatchObject({ ok: true, replay: false });
       expect(cancelled.status).toBe(200);
-      await expectEndedBy('new agent', targetRow);
+      await expectWaitCancelled(targetRow);
       if (sourceState === 'queued') return expectEndedBy('decommission', sourceRow);
       expect(await result(sourceRow.resultId)).toMatchObject({ status: 'cancelled', errorMessage: DECOMMISSIONED });
     });

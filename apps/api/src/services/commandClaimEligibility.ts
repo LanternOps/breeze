@@ -1408,6 +1408,7 @@ export async function partitionClaimable(
         ...(c.recordReasonOnOwner ? { patchCancelReason: c.reason } : {}),
         ...(audited ? { claimCancelReason: c.reason } : {}),
         ...(c.error ? { sentence: c.error } : {}),
+        ...(sentOnce.has(c.id) ? { sentOnce: true } : {}),
       });
       if (audited) {
         auditSubjects.push({
