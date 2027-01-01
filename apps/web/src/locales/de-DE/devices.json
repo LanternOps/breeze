@@ -5107,12 +5107,18 @@
       "sending": "Wird gesendet...",
       "cancel": "Abbrechen",
       "back": "Zurück",
+      "openHistory": "Nachrichtenverlauf öffnen",
       "close": "Schließen"
     },
     "errors": {
       "send_failed": "Die Nachricht konnte nicht gesendet werden. Versuchen Sie es erneut.",
       "agent_unsupported": "Der Agent auf diesem Gerät unterstützt noch keine Nachrichten.",
+      "no_helper": "Keine Benutzersitzung auf dem Gerät konnte die Nachricht anzeigen.",
+      "undelivered": "Das Gerät konnte die Nachricht nicht anzeigen.",
+      "retracted": "Die Nachricht wurde zurückgezogen, bevor sie dieses Gerät erreicht hat.",
       "no_permission": "Sie haben keine Berechtigung, diesem Gerät Nachrichten zu senden.",
+      "site_restricted": "Diese Nachricht ging an Geräte an Standorten, auf die Sie keinen Zugriff haben, daher können Sie sie nicht zurückziehen.",
+      "not_found": "Diese Nachricht wurde nicht gefunden.",
       "offline_rejected": "Das Gerät ist offline und die Nachricht wurde nicht eingereiht.",
       "rate_limited": "Zu viele Nachrichten in letzter Zeit. Versuchen Sie es später erneut.",
       "cap_exceeded": "Dieser Versand überschreitet das zulässige Limit.",

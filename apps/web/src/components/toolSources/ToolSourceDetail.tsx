@@ -8,7 +8,6 @@ import { runClientAction } from '../../lib/runClientAction';
 import { navigateTo } from '../../lib/navigation';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
-import { Dialog } from '../shared/Dialog';
 import { RecordPage, type RecordHeaderSpec, type RecordStatus } from '../shared/record';
 import { loadErrorFromThrown } from '../shared/states';
 import {
@@ -21,7 +20,7 @@ import {
 } from './api';
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
 import { discoveryEnded } from './discoveryEnded';
-import { ToolSourceForm } from './ToolSourceForm';
+import { ToolSourceDialog, ToolSourceForm } from './ToolSourceForm';
 import { ToolTestDrawer } from './ToolTestDrawer';
 import { useMayChangeToolSource } from './useToolSourceActions';
 
@@ -281,11 +280,10 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       />
 
       {editing && (
-        // A press beside the form does not throw away what was typed.
-        <Dialog open onClose={() => setEditing(null)} dismissOnBackdrop={false} title={t('form.edit')}>
-          <ToolSourceForm
+        <ToolSourceDialog onClose={() => setEditing(null)} title={t('form.edit')}>
+          {(form) => <ToolSourceForm
+            {...form}
             source={editing}
-            onCancel={() => setEditing(null)}
             onSaved={(saved) => {
               if (refused.current) return;
               sourceFrom.current = reads.current;
@@ -293,8 +291,8 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
               setStatus('ready');
               setEditing(null);
             }}
-          />
-        </Dialog>
+          />}
+        </ToolSourceDialog>
       )}
 
       {testing && <ToolTestDrawer sourceId={sourceId} tool={testing} onClose={() => setTesting(null)} />}

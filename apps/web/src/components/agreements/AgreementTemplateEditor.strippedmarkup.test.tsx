@@ -26,6 +26,7 @@ vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
   return { ...orig, ...api };
 });
 
+import { useAuthStore } from '../../stores/auth';
 import AgreementTemplateEditor from './AgreementTemplateEditor';
 
 const resp = (payload: unknown, status = 200) =>
@@ -81,6 +82,7 @@ function activeTemplate(overrides: Record<string, unknown> = {}) {
 describe('AgreementTemplateEditor — stripped-markup warning toast (#3520)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'agreements', action: 'write' }] } as never });
     api.getContractTemplate.mockResolvedValue(okRes(activeTemplate()));
   });
 

@@ -115,6 +115,54 @@ describe('RecordSignedAgreementDialog', () => {
     expect(requestsApi.recordSignedAgreement).toHaveBeenCalledTimes(1);
   });
 
+  describe.each([
+    ['Cancel', () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); }],
+    ['Escape', () => { fireEvent.keyDown(document.querySelector('[role="dialog"]')!, { key: 'Escape' }); }],
+    ['a click beside the window', () => { fireEvent.click(document.querySelector('.dialog-backdrop')!); }],
+  ] as [string, () => void][])('closing with %s', (_way, close) => {
+    it('asks before the typed reference goes, and closes after "yes"', async () => {
+      const onClose = vi.fn();
+      renderDialog({ onClose });
+      fireEvent.change(await screen.findByTestId('agreements-record-reference'), { target: { value: 'PO 4471' } });
+      close();
+      const yes = await screen.findByTestId('settings-discard-confirm');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByTestId('agreements-record-reference')).toHaveValue('PO 4471');
+      fireEvent.click(yes);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nothing when nothing was filled in, also with a fixed contract', async () => {
+      contractsApi.getContract.mockResolvedValue(resp({ data: { contract: { id: 'c-1', orgId: 'org-1', name: 'Managed' } } }));
+      const onClose = vi.fn();
+      renderDialog({ onClose, lockedContractId: 'c-1' });
+      await screen.findByRole('option', { name: 'Managed' });
+      close();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    });
+  });
+
+  it.each([
+    ['the signer', 'agreements-record-signer-name', 'Dana Buyer'],
+    ['the date', 'agreements-record-signed-at', '2026-01-02'],
+    ['the method', 'agreements-record-method', 'email'],
+  ])('asks before a change of %s goes', async (_field, testId, value) => {
+    const onClose = vi.fn();
+    renderDialog({ onClose });
+    fireEvent.change(await screen.findByTestId(testId), { target: { value } });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks before an attached signed copy goes', async () => {
+    renderDialog();
+    fireEvent.change(await screen.findByTestId('agreements-record-file'), { target: { files: [new File(['%PDF'], 'msa.pdf', { type: 'application/pdf' })] } });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+  });
+
   it('offers every contract of the organization, not only the first page (F1)', async () => {
     const page = (from: number, n: number) => resp({ data: Array.from({ length: n }, (_, i) => ({ id: `ct-${from + i}`, name: `Contract ${from + i}` })) });
     contractsApi.listContracts.mockImplementation(async (q: { cursor?: string }) => (q.cursor === 'ct-99' ? page(100, 2) : page(0, 100)));

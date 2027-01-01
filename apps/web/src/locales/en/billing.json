@@ -604,6 +604,11 @@
         "new": "This is a new text. Saving makes a new version from it.",
         "empty": "The editor holds an empty text. Write here and save to make a new version."
       },
+      "reading": {
+        "source": "This is the text of version {{number}}.",
+        "empty": "This template has no written text.",
+        "showText": "Show text"
+      },
       "previewExamples": "The names, dates and amounts in this preview are examples. A quote fills in its own.",
       "preview": "Preview",
       "edit": "Edit",

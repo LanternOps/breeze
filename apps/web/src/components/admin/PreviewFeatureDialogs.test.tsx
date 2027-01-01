@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { PREVIEW_REASON_MAX_LENGTH } from '@breeze/shared';
 import '../../lib/i18n';
@@ -85,5 +85,35 @@ describe('SwitchOffPreviewDialog', () => {
     fireEvent.change(screen.getByTestId('preview-dialog-reason'), { target: { value: 'Lab finished early' } });
     fireEvent.click(confirmButton());
     expect(onConfirm).toHaveBeenCalledWith('Lab finished early');
+  });
+});
+
+describe('Preview feature window, with something typed', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('preview-dialog-reason'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    const onClose = vi.fn();
+    render(<SwitchOffPreviewDialog open feature={feature} partnerName="Acme MSP" onClose={onClose} onConfirm={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('preview-dialog-reason'), { target: { value: 'Lab finished' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('preview-dialog-reason')).toHaveValue('Lab finished');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    const onClose = vi.fn();
+    render(<SwitchOffPreviewDialog open feature={feature} partnerName="Acme MSP" onClose={onClose} onConfirm={vi.fn()} />);
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
   });
 });

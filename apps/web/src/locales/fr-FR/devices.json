@@ -5107,12 +5107,18 @@
       "sending": "Envoi...",
       "cancel": "Annuler",
       "back": "Retour",
+      "openHistory": "Ouvrir l'historique des messages",
       "close": "Fermer"
     },
     "errors": {
       "send_failed": "Le message n'a pas pu être envoyé. Réessayez.",
       "agent_unsupported": "L'agent de cet appareil ne prend pas encore en charge les messages.",
+      "no_helper": "Aucune session utilisateur de l'appareil n'a pu afficher le message.",
+      "undelivered": "L'appareil n'a pas pu afficher le message.",
+      "retracted": "Le message a été retiré avant d'atteindre cet appareil.",
       "no_permission": "Vous n'avez pas la permission d'envoyer des messages à cet appareil.",
+      "site_restricted": "Ce message a été envoyé à des appareils de sites auxquels vous n'avez pas accès ; vous ne pouvez donc pas le retirer.",
+      "not_found": "Ce message est introuvable.",
       "offline_rejected": "L'appareil est hors ligne et le message n'a pas été mis en file.",
       "rate_limited": "Trop de messages envoyés récemment. Réessayez plus tard.",
       "cap_exceeded": "Cet envoi dépasse la limite autorisée.",

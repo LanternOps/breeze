@@ -5107,12 +5107,18 @@
       "sending": "Enviando...",
       "cancel": "Cancelar",
       "back": "Voltar",
+      "openHistory": "Abrir histórico de mensagens",
       "close": "Fechar"
     },
     "errors": {
       "send_failed": "Não foi possível enviar a mensagem. Tente novamente.",
       "agent_unsupported": "O agente deste dispositivo ainda não oferece suporte a mensagens.",
+      "no_helper": "Nenhuma sessão de usuário no dispositivo conseguiu exibir a mensagem.",
+      "undelivered": "O dispositivo não conseguiu exibir a mensagem.",
+      "retracted": "A mensagem foi retirada antes de chegar a este dispositivo.",
       "no_permission": "Você não tem permissão para enviar mensagens a este dispositivo.",
+      "site_restricted": "Esta mensagem foi enviada a dispositivos de sites aos quais você não tem acesso, por isso não pode retirá-la.",
+      "not_found": "Esta mensagem não foi encontrada.",
       "offline_rejected": "O dispositivo está offline e a mensagem não foi colocada na fila.",
       "rate_limited": "Muitas mensagens enviadas recentemente. Tente novamente mais tarde.",
       "cap_exceeded": "Este envio excede o limite permitido.",

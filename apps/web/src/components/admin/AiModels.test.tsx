@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -290,5 +290,51 @@ describe('AiModels admin page', () => {
     fireEvent.click(await screen.findByTestId('ai-models-row-id-opus-edit'));
     expect((await screen.findByTestId('ai-models-offered') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByTestId('ai-models-default') as HTMLInputElement).disabled).toBe(true);
+  });
+});
+
+describe('AiModels price window, with something typed', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByTestId('ai-models-cancel'))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('ai-models-rate-inputCentsPerM'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    mockApi();
+    render(<AiModels />);
+    fireEvent.click(await screen.findByTestId('ai-models-row-id-opus-edit'));
+    await screen.findByTestId('ai-models-rate-inputCentsPerM');
+    fireEvent.change(screen.getByTestId('ai-models-rate-inputCentsPerM'), { target: { value: '5' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('ai-models-rate-inputCentsPerM')).toHaveValue(5);
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('ai-models-rate-inputCentsPerM')).toBeNull());
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    mockApi();
+    render(<AiModels />);
+    fireEvent.click(await screen.findByTestId('ai-models-row-id-opus-edit'));
+    await screen.findByTestId('ai-models-rate-inputCentsPerM');
+    close();
+    await waitFor(() => expect(screen.queryByTestId('ai-models-rate-inputCentsPerM')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('does not ask when a choice was taken back', async () => {
+    mockApi();
+    render(<AiModels />);
+    fireEvent.click(await screen.findByTestId('ai-models-row-id-opus-edit'));
+    const low = await screen.findByRole('checkbox', { name: 'low' });
+    fireEvent.click(low);
+    fireEvent.click(low);
+    fireEvent.click(screen.getByTestId('ai-models-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('ai-models-rate-inputCentsPerM')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
   });
 });

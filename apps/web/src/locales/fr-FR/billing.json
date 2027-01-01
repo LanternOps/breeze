@@ -604,6 +604,11 @@
         "new": "Ceci est un nouveau texte. L'enregistrement en fait une nouvelle version.",
         "empty": "L'éditeur contient un texte vide. Écrivez ici et enregistrez pour créer une nouvelle version."
       },
+      "reading": {
+        "source": "Ceci est le texte de la version {{number}}.",
+        "empty": "Ce modèle n'a pas de texte rédigé.",
+        "showText": "Afficher le texte"
+      },
       "previewExamples": "Les noms, dates et montants de cet aperçu sont des exemples. Un devis y met les siens.",
       "preview": "Aperçu",
       "edit": "Modifier",

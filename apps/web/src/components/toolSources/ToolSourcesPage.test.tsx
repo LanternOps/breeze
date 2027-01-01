@@ -9,7 +9,7 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
@@ -458,6 +458,8 @@ describe('ToolSourcesPage', () => {
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {
     const user = userEvent.setup();
     const assign = vi.fn();
+    const real = Object.getOwnPropertyDescriptor(window, 'location')!;
+    onTestFinished(() => { Object.defineProperty(window, 'location', real); });
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: { get href() { return ''; }, set href(v: string) { assign(v); } },
@@ -473,4 +475,84 @@ describe('ToolSourcesPage', () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/settings/tool-sources/s-new'));
   });
+});
+
+describe('New tool source, with something typed', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('tool-source-name'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    await screen.findByTestId('tool-source-row-s-1');
+    fireEvent.click(screen.getByTestId('tool-sources-add'));
+    fireEvent.change(screen.getByTestId('tool-source-name'), { target: { value: 'Docs' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('tool-source-name')).toHaveValue('Docs');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    await screen.findByTestId('tool-source-row-s-1');
+    fireEvent.click(screen.getByTestId('tool-sources-add'));
+    close();
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+});
+
+describe('Edit tool source from the list, with something typed', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('tool-source-name'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    fireEvent.click(within(await screen.findByTestId('tool-source-row-s-1')).getByRole('button'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    await screen.findByTestId('tool-source-name');
+    fireEvent.change(screen.getByTestId('tool-source-name'), { target: { value: 'Hudu EU' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('tool-source-name')).toHaveValue('Hudu EU');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    fireEvent.click(within(await screen.findByTestId('tool-source-row-s-1')).getByRole('button'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    await screen.findByTestId('tool-source-name');
+    close();
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+});
+
+it('a tool source that is being created keeps its window, and Cancel waits', async () => {
+  api.createToolSource.mockReturnValue(new Promise(() => {}));
+  render(<ToolSourcesPage />);
+  await screen.findByTestId('tool-source-row-s-1');
+  fireEvent.click(screen.getByTestId('tool-sources-add'));
+  fireEvent.change(screen.getByTestId('tool-source-name'), { target: { value: 'Docs' } });
+  fireEvent.change(screen.getByTestId('tool-source-endpoint'), { target: { value: 'https://docs.example.test/mcp' } });
+  fireEvent.submit(screen.getByTestId('tool-source-form'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
+  fireEvent.keyDown(screen.getByTestId('tool-source-name'), { key: 'Escape' });
+  expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  expect(screen.getByTestId('tool-source-name')).toHaveValue('Docs');
 });

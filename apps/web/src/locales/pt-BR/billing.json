@@ -604,6 +604,11 @@
         "new": "Este é um texto novo. Salvar cria uma nova versão a partir dele.",
         "empty": "O editor contém um texto vazio. Escreva aqui e salve para criar uma nova versão."
       },
+      "reading": {
+        "source": "Este é o texto da versão {{number}}.",
+        "empty": "Este modelo não tem texto escrito.",
+        "showText": "Mostrar texto"
+      },
       "previewExamples": "Os nomes, datas e valores nesta visualização são exemplos. Um orçamento preenche os próprios.",
       "preview": "Pré-visualização",
       "edit": "Editar",
