@@ -2521,7 +2521,7 @@
         },
         "enableAssetCheckout": {
           "label": "Vérification des actifs",
-          "description": "Les clients peuvent emprunter et réinstaller les appareils."
+          "description": "Ajoute une page « Equipment » en lecture seule qui énumère les appareils prêtés à la personne connectée. Il n'est pas encore possible d'emprunter ou de retourner des appareils dans le portail."
         },
         "enableSelfService": {
           "label": "Libre-service",
@@ -2537,6 +2537,13 @@
       "title": "Visibilité",
       "description": "Choisissez les renseignements de service que ce client peut voir dans le portail.",
       "enableAll": "Activer toute la visibilité",
+      "notes": {
+        "needsOff": "Nécessite « {{parent}} », qui est désactivé. Activez-le d'abord.",
+        "needs": "Nécessite « {{parent}} ».",
+        "noEffect": "Activé, mais sans effet tant que « {{parent}} » est désactivé.",
+        "alsoOff": "Également désactivés, car ils en ont besoin : {{names}}.",
+        "noPage": "Aucun effet visible pour l'instant : le portail client n'a pas de page pour cela. Tant que l'option est activée, les connexions au portail peuvent déjà lire ces données par l'interface (API) du portail."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Appareils",
@@ -2576,19 +2583,19 @@
         },
         "enableHardwareHealth": {
           "label": "État du matériel",
-          "description": "Affiche l'état des composants, les événements, les disques et la batterie des appareils de votre client."
+          "description": "État des composants, événements, disques et batterie des appareils de votre client."
         },
         "enableHardwareInventory": {
           "label": "Inventaire matériel",
-          "description": "Affiche le fabricant, le modèle, le processeur, la mémoire, les cartes réseau et le nombre de connexions des machines de votre client."
+          "description": "Fabricant, modèle, processeur, mémoire, cartes réseau et nombre de connexions des appareils de votre client."
         },
         "enablePerformanceMetrics": {
           "label": "Mesures de performance",
-          "description": "Affiche en lecture seule les tendances de performance du processeur, de la mémoire, des disques et du réseau des machines de votre client."
+          "description": "Tendances en lecture seule de la performance du processeur, de la mémoire, des disques et du réseau des appareils de votre client."
         },
         "enableSoftwareInventory": {
           "label": "Inventaire logiciel",
-          "description": "Affiche le nom, la version, le fournisseur, la date d'installation et la dernière observation des logiciels sur les appareils du client."
+          "description": "Nom, version, fournisseur, date d'installation et dernière observation des logiciels sur les appareils du client."
         },
         "enableNetworkVisibility": {
           "label": "Visibilité réseau",
@@ -2600,15 +2607,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Alertes réseau",
-          "description": "Affiche dans le portail client le nombre d'alertes actives et les tickets ouverts liés aux actifs réseau."
+          "description": "Nombre d'alertes actives et billets ouverts liés aux actifs réseau."
         },
         "enablePatchDetail": {
           "label": "Détail des correctifs",
-          "description": "Affiche à toutes les connexions au portail de cette organisation les correctifs en attente, installés et en échec de chaque appareil (titre, gravité, version, lien KB). Cela révèle quels postes n'ont pas leurs correctifs. Non activé lorsque vous activez toute la visibilité."
+          "description": "Correctifs en attente, installés et en échec de chaque appareil (titre, gravité, version, lien KB), pour toutes les connexions au portail de cette organisation. Cela révèle quels postes n'ont pas leurs correctifs. Non activé lorsque vous activez toute la visibilité."
         },
         "enableVulnerabilityDetail": {
           "label": "Détail des vulnérabilités",
-          "description": "Affiche à chaque connexion au portail de cette organisation les constats CVE de chaque appareil et leur gravité (ID CVE, description, gravité, score CVSS, disponibilité d’un correctif, statut). Cela révèle quelles machines sont vulnérables. N’est pas activé par Activer toute la visibilité."
+          "description": "Constats CVE de chaque appareil et leur gravité (ID CVE, description, gravité, score CVSS, disponibilité d'un correctif, statut), pour toutes les connexions au portail de cette organisation. Cela révèle quels postes sont vulnérables. Non activé lorsque vous activez toute la visibilité."
         },
         "enablePhysicalPlacement": {
           "label": "Emplacement physique",
@@ -2616,7 +2623,7 @@
         },
         "enableHourBlock": {
           "label": "Heures de soutien",
-          "description": "Affiche les heures prépayées du forfait utilisées et restantes dans la section Utilisation du soutien du client. Nécessite Utilisation du soutien. Non activé lorsque vous activez toute la visibilité."
+          "description": "Affiche les heures prépayées du forfait utilisées et restantes dans la section Utilisation du soutien du client. Non activé lorsque vous activez toute la visibilité."
         }
       }
     },

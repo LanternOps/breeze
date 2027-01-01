@@ -2521,7 +2521,7 @@
         },
         "enableAssetCheckout": {
           "label": "Asset checkout",
-          "description": "Customers can check devices out and back in."
+          "description": "Adds a read-only Equipment page that lists the devices checked out to the signed-in person. Checking devices out or in is not possible in the portal yet."
         },
         "enableSelfService": {
           "label": "Self-service",
@@ -2537,6 +2537,13 @@
       "title": "Visibility",
       "description": "Choose which service insights this customer can see in the portal.",
       "enableAll": "Enable all visibility",
+      "notes": {
+        "needsOff": "Needs {{parent}}, which is off. Turn that on first.",
+        "needs": "Needs {{parent}}.",
+        "noEffect": "On, but it has no effect while {{parent}} is off.",
+        "alsoOff": "Also turned off, because they need this: {{names}}.",
+        "noPage": "No visible effect yet: the customer portal has no page for this. While it is on, portal logins can already read this data through the portal's interface (API)."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Devices",
@@ -2576,19 +2583,19 @@
         },
         "enableHardwareHealth": {
           "label": "Hardware health",
-          "description": "Show component health, events, disks and battery for your customer's machines."
+          "description": "Component health, events, disks and battery of your customer's machines."
         },
         "enableHardwareInventory": {
           "label": "Hardware inventory",
-          "description": "Show make, model, processor, memory, network adapters and connection counts for your customer's machines."
+          "description": "Make, model, processor, memory, network adapters and connection counts of your customer's machines."
         },
         "enablePerformanceMetrics": {
           "label": "Performance metrics",
-          "description": "Show read-only CPU, memory, disk and network performance trends for your customer's machines."
+          "description": "Read-only CPU, memory, disk and network performance trends of your customer's machines."
         },
         "enableSoftwareInventory": {
           "label": "Software inventory",
-          "description": "Show software name, version, vendor, installation date and last seen for your customer's devices."
+          "description": "Software name, version, vendor, installation date and last seen on your customer's devices."
         },
         "enableNetworkVisibility": {
           "label": "Network visibility",
@@ -2600,15 +2607,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Network alerts",
-          "description": "Show active alert counts and linked open tickets on network assets in the customer portal."
+          "description": "Active alert counts and linked open tickets of network assets."
         },
         "enablePatchDetail": {
           "label": "Patch detail",
-          "description": "Show every portal login of this organization each device's pending, installed and failed patches (title, severity, version, KB link). This reveals which machines are missing patches. Not turned on by Enable all visibility."
+          "description": "Each device's pending, installed and failed patches (title, severity, version, KB link), for every portal login of this organization. This reveals which machines are missing patches. Not turned on by Enable all visibility."
         },
         "enableVulnerabilityDetail": {
           "label": "Vulnerability detail",
-          "description": "Show every portal login of this organization each device's CVE findings and their severity (CVE ID, description, severity, CVSS score, patch availability, status). This reveals which machines are vulnerable. Not turned on by Enable all visibility."
+          "description": "Each device's CVE findings and their severity (CVE ID, description, severity, CVSS score, patch availability, status), for every portal login of this organization. This reveals which machines are vulnerable. Not turned on by Enable all visibility."
         },
         "enablePhysicalPlacement": {
           "label": "Physical placement",
@@ -2616,7 +2623,7 @@
         },
         "enableHourBlock": {
           "label": "Support hours",
-          "description": "Show prepaid block hours used and remaining inside the customer's Support usage section. Requires Support usage. Not turned on by Enable all visibility."
+          "description": "Show prepaid block hours used and remaining inside the customer's Support usage section. Not turned on by Enable all visibility."
         }
       }
     },

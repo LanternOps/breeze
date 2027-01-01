@@ -2521,7 +2521,7 @@
         },
         "enableAssetCheckout": {
           "label": "Pago de activos",
-          "description": "Los clientes pueden retirar y volver a ingresar los dispositivos."
+          "description": "Agrega una página de solo lectura, “Equipment”, con los dispositivos prestados a la persona que inició sesión. Todavía no es posible retirar ni devolver dispositivos en el portal."
         },
         "enableSelfService": {
           "label": "Autoservicio",
@@ -2537,6 +2537,13 @@
       "title": "Visibilidad",
       "description": "Elija qué información de servicio puede ver este cliente en el portal.",
       "enableAll": "Habilitar toda la visibilidad",
+      "notes": {
+        "needsOff": "Requiere “{{parent}}”, que está desactivado. Actívelo primero.",
+        "needs": "Requiere “{{parent}}”.",
+        "noEffect": "Está activado, pero no tiene efecto mientras “{{parent}}” esté desactivado.",
+        "alsoOff": "También se desactivaron, porque lo requieren: {{names}}.",
+        "noPage": "Todavía sin efecto visible: el portal del cliente no tiene una página para esto. Mientras está activado, los inicios de sesión del portal ya pueden leer estos datos a través de la interfaz (API) del portal."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Dispositivos",
@@ -2576,19 +2583,19 @@
         },
         "enableHardwareHealth": {
           "label": "Salud del hardware",
-          "description": "Muestra la salud de los componentes, los eventos, los discos y la batería de los equipos de su cliente."
+          "description": "Salud de los componentes, eventos, discos y batería de los equipos de su cliente."
         },
         "enableHardwareInventory": {
           "label": "Inventario de hardware",
-          "description": "Muestra fabricante, modelo, procesador, memoria, adaptadores de red y cantidad de conexiones de las máquinas de su cliente."
+          "description": "Fabricante, modelo, procesador, memoria, adaptadores de red y cantidad de conexiones de los equipos de su cliente."
         },
         "enablePerformanceMetrics": {
           "label": "Métricas de rendimiento",
-          "description": "Muestra tendencias de rendimiento de CPU, memoria, disco y red de solo lectura para los equipos de su cliente."
+          "description": "Tendencias de solo lectura del rendimiento de CPU, memoria, disco y red de los equipos de su cliente."
         },
         "enableSoftwareInventory": {
           "label": "Inventario de software",
-          "description": "Muestra nombre, versión, proveedor, fecha de instalación y última observación del software en los dispositivos de su cliente."
+          "description": "Nombre, versión, proveedor, fecha de instalación y última observación del software en los dispositivos de su cliente."
         },
         "enableNetworkVisibility": {
           "label": "Visibilidad de red",
@@ -2600,15 +2607,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Alertas de red",
-          "description": "Muestra en el portal del cliente la cantidad de alertas activas y los tickets abiertos vinculados a los activos de red."
+          "description": "Cantidad de alertas activas y tickets abiertos vinculados de los activos de red."
         },
         "enablePatchDetail": {
           "label": "Detalle de parches",
-          "description": "Muestra a todos los inicios de sesión del portal de esta organización los parches pendientes, instalados y fallidos de cada dispositivo (título, gravedad, versión, enlace KB). Esto revela qué equipos no tienen parches. No se activa con Activar toda la visibilidad."
+          "description": "Parches pendientes, instalados y fallidos de cada dispositivo (título, gravedad, versión, enlace KB), para todos los inicios de sesión del portal de esta organización. Esto revela qué equipos no tienen parches. No se activa con Activar toda la visibilidad."
         },
         "enableVulnerabilityDetail": {
           "label": "Detalle de vulnerabilidades",
-          "description": "Muestra a cada inicio de sesión del portal de esta organización los hallazgos CVE de cada dispositivo y su gravedad (ID de CVE, descripción, gravedad, puntaje CVSS, disponibilidad de parche, estado). Esto revela qué equipos son vulnerables. No se activa con Activar toda la visibilidad."
+          "description": "Hallazgos CVE de cada dispositivo y su gravedad (ID de CVE, descripción, gravedad, puntaje CVSS, disponibilidad de parche, estado), para todos los inicios de sesión del portal de esta organización. Esto revela qué equipos son vulnerables. No se activa con Activar toda la visibilidad."
         },
         "enablePhysicalPlacement": {
           "label": "Ubicación física",
@@ -2616,7 +2623,7 @@
         },
         "enableHourBlock": {
           "label": "Horas de soporte",
-          "description": "Muestra las horas prepagadas del bloque usadas y restantes dentro de la sección de uso de soporte del cliente. Requiere Uso de soporte. No se activa al habilitar toda la visibilidad."
+          "description": "Muestra las horas prepagadas del bloque usadas y restantes dentro de la sección de uso de soporte del cliente. No se activa al habilitar toda la visibilidad."
         }
       }
     },
