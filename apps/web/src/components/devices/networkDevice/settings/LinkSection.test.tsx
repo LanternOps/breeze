@@ -2,14 +2,14 @@
 import '@/lib/i18n';
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LinkSection } from './LinkSection';
 import { showToast } from '@/components/shared/Toast';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', async (original) => ({ ...(await original<typeof import('@/stores/auth')>()), fetchWithAuth: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -159,4 +159,37 @@ it('shows a refresh error after a successful mutation when onSaved returns false
   await waitFor(() => expect(showToast).toHaveBeenCalledWith({
     type: 'error', message: 'Saved, but the page could not refresh. Reload to see the change.',
   }));
+});
+
+/** The signed-in person holds exactly these rights. */
+const signInWith = (...rights: string[]) => useAuthStore.setState({ user: {
+  id: 'u1', permissions: rights.map((right) => ({ resource: right.split(':')[0], action: right.split(':')[1] })),
+} as never });
+afterEach(() => useAuthStore.setState({ user: null }));
+
+describe('LinkSection for a person who may only read devices', () => {
+  it('shows the linked device and why nothing can be changed, without Unlink', () => {
+    signInWith('devices:read');
+    render(<LinkSection {...props} asset={{ ...asset, linkedDeviceId: 'dev-9', linkedDeviceName: 'WS-FRONTDESK', linkSource: 'manual' }} />);
+    expect(screen.getByTestId('network-settings-link-device')).toHaveTextContent('WS-FRONTDESK');
+    expect(screen.getByTestId('settings-read-only')).toBeInTheDocument();
+    expect(screen.queryByTestId('network-settings-link-unlink')).not.toBeInTheDocument();
+    expect(screen.queryByText(/unlink/i)).not.toBeInTheDocument();
+  });
+
+  it('says that the asset is not linked, without offering to link it', () => {
+    signInWith('devices:read');
+    render(<LinkSection {...props} />);
+    expect(screen.getByText('Not linked to a managed device yet.')).toBeInTheDocument();
+    expect(screen.queryByTestId('network-detail-link-manually')).not.toBeInTheDocument();
+  });
+
+  it('offers Unlink and Link to a person who may change devices', () => {
+    signInWith('devices:write');
+    const { rerender } = render(<LinkSection {...props} />);
+    expect(screen.getByTestId('network-detail-link-manually')).toBeInTheDocument();
+    rerender(<LinkSection {...props} asset={{ ...asset, linkedDeviceId: 'dev-9', linkSource: 'manual' }} />);
+    expect(screen.getByTestId('network-settings-link-unlink')).toBeInTheDocument();
+    expect(screen.queryByTestId('settings-read-only')).not.toBeInTheDocument();
+  });
 });

@@ -1,17 +1,17 @@
 import '@/lib/i18n';
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { navigateTo } from '@/lib/navigation';
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import { MonitoringSection } from './MonitoringSection';
 import { showToast } from '@/components/shared/Toast';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', async (original) => ({ ...(await original<typeof import('@/stores/auth')>()), fetchWithAuth: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -360,5 +360,64 @@ describe('MonitoringSection — recovery and credential validation', () => {
     await screen.findByTestId('network-settings-snmp-version');
     expect(screen.queryByTestId('network-settings-snmp-pause')).not.toBeInTheDocument();
     expect(screen.getByTestId('network-settings-snmp-resume')).toBeInTheDocument();
+  });
+});
+
+/** The signed-in person holds exactly these rights. */
+const signInWith = (...rights: string[]) => useAuthStore.setState({ user: {
+  id: 'u1', permissions: rights.map((right) => ({ resource: right.split(':')[0], action: right.split(':')[1] })),
+} as never });
+afterEach(() => useAuthStore.setState({ user: null }));
+
+describe('MonitoringSection for a person who may only read devices', () => {
+  const snmpDevice = { id: 's-1', isActive: true, lastStatus: 'online', lastPolled: null, snmpVersion: 'v2c', community: '********', templateId: 't-1', pollingInterval: 120, port: 1161 };
+
+  it('shows the SNMP values, locks every field and says why', async () => {
+    signInWith('devices:read');
+    wire({ snmpDevice, monitors: [{ id: 'm-1', name: 'Ping core', monitorType: 'icmp_ping', isActive: true, lastStatus: 'online', lastChecked: null }] });
+    render(<MonitoringSection {...props} />);
+
+    const version = await screen.findByTestId('network-settings-snmp-version');
+    expect(screen.getByTestId('settings-read-only')).toBeInTheDocument();
+    expect(version).toBeDisabled();
+    expect(screen.getByDisplayValue('120')).toBeDisabled();
+    expect(screen.getByDisplayValue('1161')).toBeDisabled();
+    expect(screen.getByTestId('network-settings-monitoring-status')).toBeInTheDocument();
+    expect(screen.getByTestId('network-settings-check-m-1')).toHaveTextContent('Ping core');
+  });
+
+  it('offers no save, no pause, no suggested template and no new check', async () => {
+    signInWith('devices:read');
+    wire({ snmpDevice: { ...snmpDevice, templateId: null }, suggestStatus: 200, suggestBody: { templateId: 't-1', templateName: 'Generic Printer (RFC 3805)', reason: 'sysObjectId' } });
+    render(<MonitoringSection {...props} />);
+    await screen.findByTestId('network-settings-snmp-version');
+    for (const control of ['monitoring-save', 'monitoring-cancel', 'snmp-pause', 'snmp-suggestion-apply', 'check-add']) {
+      expect(screen.queryByTestId(`network-settings-${control}`)).not.toBeInTheDocument();
+    }
+  });
+
+  it('says that SNMP is not set up instead of showing a form of defaults', async () => {
+    signInWith('devices:read');
+    wire();
+    render(<MonitoringSection {...props} />);
+    expect(await screen.findByTestId('network-settings-snmp-none')).toHaveTextContent('Not configured');
+    expect(screen.queryByTestId('network-settings-snmp-version')).not.toBeInTheDocument();
+  });
+
+  it('keeps the controls for a person who may change them', async () => {
+    signInWith('devices:write', 'alerts:write');
+    wire({ snmpDevice });
+    render(<MonitoringSection {...props} />);
+    expect(await screen.findByTestId('network-settings-snmp-version')).toBeEnabled();
+    for (const control of ['monitoring-save', 'snmp-pause', 'check-add']) expect(screen.getByTestId(`network-settings-${control}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('settings-read-only')).not.toBeInTheDocument();
+  });
+
+  it('offers no new check to a person who may change devices but not alerts', async () => {
+    signInWith('devices:write');
+    wire({ snmpDevice });
+    render(<MonitoringSection {...props} />);
+    await screen.findByTestId('network-settings-snmp-version');
+    expect(screen.queryByTestId('network-settings-check-add')).not.toBeInTheDocument();
   });
 });

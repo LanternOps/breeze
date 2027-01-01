@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { lockedFields, ReadOnlyNote, useMayChange } from '@/components/settings/PermissionFieldset';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
@@ -33,6 +34,8 @@ export function LinkSection({
 }) {
   const { t } = useTranslation('devices');
   const { unlink } = useNetworkAssetMutations();
+  // POST …/link and DELETE …/link.
+  const mayChange = useMayChange('devices', 'write');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
 
@@ -65,6 +68,7 @@ export function LinkSection({
         ? t('hardwareHealth.bmcAssociation')
         : t('networkDeviceDetailPage.settings.link.description')}
     >
+      <ReadOnlyNote allowed={mayChange} />
       {asset.linkedDeviceId ? (
         <div className="space-y-4 text-sm">
           <p className="flex flex-wrap items-center gap-2">
@@ -87,16 +91,20 @@ export function LinkSection({
                   : t('networkDeviceDetailPage.provenance.auto')}
             </span>
           </p>
-          <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.link.unlinkHint')}</p>
-          <button
-            type="button"
-            data-testid="network-settings-link-unlink"
-            onClick={() => setConfirmOpen(true)}
-            disabled={unlinking}
-            className="h-8 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {unlinking ? t('networkDeviceDetailPage.unlinking') : t('networkDeviceDetailPage.unlink')}
-          </button>
+          {mayChange && (
+            <>
+              <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.link.unlinkHint')}</p>
+              <button
+                type="button"
+                data-testid="network-settings-link-unlink"
+                onClick={() => setConfirmOpen(true)}
+                disabled={unlinking}
+                className="h-8 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {unlinking ? t('networkDeviceDetailPage.unlinking') : t('networkDeviceDetailPage.unlink')}
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <div className="space-y-3 text-sm">
@@ -108,11 +116,11 @@ export function LinkSection({
           )}
           {/* Site-scoped on purpose: the link route requires same-org AND
               same-site, so an unscoped list would offer guaranteed 403s. */}
-          <LinkManuallyControl assetId={assetId} siteId={extras.siteId ?? null} onLinked={async () => {
+          {mayChange && <LinkManuallyControl assetId={assetId} siteId={extras.siteId ?? null} onLinked={async () => {
             if (await onSaved() === false) {
               showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
             }
-          }} />
+          }} />}
         </div>
       )}
 

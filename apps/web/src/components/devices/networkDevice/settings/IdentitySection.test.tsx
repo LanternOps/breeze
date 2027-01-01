@@ -2,14 +2,14 @@
 import '@/lib/i18n';
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdentitySection } from './IdentitySection';
 import { showToast } from '@/components/shared/Toast';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', async (original) => ({ ...(await original<typeof import('@/stores/auth')>()), fetchWithAuth: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -307,4 +307,44 @@ it('shows a refresh failure without claiming the asset reloaded after a 409', as
     type: 'error', message: 'Saved, but the page could not refresh. Reload to see the change.',
   }));
   expect(screen.getByTestId('network-settings-identity-conflict')).not.toHaveTextContent(/reloaded/i);
+});
+
+/** The signed-in person holds exactly these rights. */
+const signInWith = (...rights: string[]) => useAuthStore.setState({ user: {
+  id: 'u1', permissions: rights.map((right) => ({ resource: right.split(':')[0], action: right.split(':')[1] })),
+} as never });
+afterEach(() => useAuthStore.setState({ user: null }));
+
+describe('IdentitySection for a person who may only read devices', () => {
+  const extras = { siteId: 'site-1', orgId: 'org-1', siteName: 'HQ' };
+
+  it('shows every value, locks every field and says why', () => {
+    signInWith('devices:read');
+    render(<IdentitySection {...props} asset={{ ...asset, typeSource: 'manual', detectedType: 'router' }} extras={extras} />);
+
+    expect(screen.getByTestId('settings-read-only')).toHaveTextContent('You can view these settings but not change them.');
+    expect(screen.getByTestId('network-settings-identity-name')).toHaveValue('Main Switch');
+    expect(screen.getByTestId('network-settings-identity-tags')).toHaveValue('core');
+    expect(screen.getByTestId('network-settings-identity-notes')).toHaveValue('Closet A');
+    expect(screen.getByTestId('network-settings-identity-site')).toHaveTextContent('HQ');
+    for (const field of ['name', 'type', 'tags', 'notes']) expect(screen.getByTestId(`network-settings-identity-${field}`)).toBeDisabled();
+  });
+
+  it('offers no save, no reset of the type and no change of site', () => {
+    signInWith('devices:read');
+    render(<IdentitySection {...props} asset={{ ...asset, typeSource: 'manual', detectedType: 'router' }} extras={extras} />);
+    for (const control of ['save', 'cancel', 'type-reset', 'change-site']) {
+      expect(screen.queryByTestId(`network-settings-identity-${control}`)).not.toBeInTheDocument();
+    }
+  });
+
+  it('keeps all of it for a person who may change devices', () => {
+    signInWith('devices:read', 'devices:write');
+    render(<IdentitySection {...props} asset={{ ...asset, typeSource: 'manual', detectedType: 'router' }} extras={extras} />);
+    expect(screen.queryByTestId('settings-read-only')).not.toBeInTheDocument();
+    expect(screen.getByTestId('network-settings-identity-name')).toBeEnabled();
+    for (const control of ['save', 'type-reset', 'change-site']) {
+      expect(screen.getByTestId(`network-settings-identity-${control}`)).toBeInTheDocument();
+    }
+  });
 });

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { typeConfig, type DiscoveredAsset, type DiscoveredAssetType } from '@/components/networkAssets/assetTypes';
 import ChangeSiteModal from '@/components/devices/ChangeSiteModal';
+import { lockedFields, ReadOnlyNote, useMayChange } from '@/components/settings/PermissionFieldset';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
 import type { NetworkAssetExtras } from '../types';
@@ -25,6 +26,8 @@ const fieldClass = 'w-full rounded-md border bg-background px-3 py-2 text-sm foc
 export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }: IdentitySectionProps) {
   const { t } = useTranslation('devices');
   const { patchIdentity, changeSite } = useNetworkAssetMutations();
+  // PATCH /discovery/assets/:id, for the site move too.
+  const mayChange = useMayChange('devices', 'write');
 
   // Site moves are their own dialog rather than a field in this form: the
   // server may also drop a cross-site device link and disable topology
@@ -154,10 +157,11 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
       description={t('networkDeviceDetailPage.settings.identity.description')}
       dirty={dirty}
       saving={saving}
-      onSave={() => void handleSave()}
+      onSave={mayChange ? () => void handleSave() : undefined}
       onCancel={() => { setDraft(baseline); setConflict(false); }}
     >
-      <fieldset disabled={saving} className="space-y-4">
+      <ReadOnlyNote allowed={mayChange} />
+      <fieldset disabled={saving || !mayChange} className={`space-y-4 ${lockedFields(mayChange)}`}>
         <div className="space-y-1">
           <label htmlFor="network-settings-identity-name" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.displayName')}</label>
           <input id="network-settings-identity-name" data-testid="network-settings-identity-name" maxLength={255} className={fieldClass}
@@ -178,10 +182,12 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
           {asset.typeSource === 'manual' && asset.detectedType && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span data-testid="network-settings-identity-type-detected" className="text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeDetected', { type: t(/* i18n-dynamic */ typeConfig[asset.detectedType].labelKey) })}</span>
-              <button type="button" data-testid="network-settings-identity-type-reset" onClick={() => void handleResetType()}
-                className="rounded-md border px-2 py-1 hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
-                {t('networkDeviceDetailPage.settings.identity.resetToDetected')}
-              </button>
+              {mayChange && (
+                <button type="button" data-testid="network-settings-identity-type-reset" onClick={() => void handleResetType()}
+                  className="rounded-md border px-2 py-1 hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+                  {t('networkDeviceDetailPage.settings.identity.resetToDetected')}
+                </button>
+              )}
             </div>
           )}
           {draft.type !== baseline.type && <p data-testid="network-settings-identity-type-consequence" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeConsequence')}</p>}
@@ -203,7 +209,7 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
         <span className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.site')}</span>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span data-testid="network-settings-identity-site">{extras?.siteName || '—'}</span>
-          {changeSiteSubject && (
+          {changeSiteSubject && mayChange && (
             <button type="button" data-testid="network-settings-identity-change-site" disabled={saving}
               onClick={() => setChangeSiteOpen(true)}
               className="rounded-md border px-2 py-1 text-xs hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">

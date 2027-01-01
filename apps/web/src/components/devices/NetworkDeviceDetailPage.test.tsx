@@ -20,8 +20,8 @@ vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 const { fetchWithAuthMock, monitoringFetchMock, placementFetchMock, circuitsFetchMock } = vi.hoisted(() => ({
   fetchWithAuthMock: vi.fn(), monitoringFetchMock: vi.fn(), placementFetchMock: vi.fn(), circuitsFetchMock: vi.fn(),
 }));
-vi.mock('../../stores/auth', () => ({
-  registerOrgIdProvider: vi.fn(),
+vi.mock('../../stores/auth', async (original) => ({
+  ...(await original<object>()),
   // PhysicalPlacementCard's and AssetCircuitCard's GETs are routed away so it doesn't shift the Once queues or call counts.
   fetchWithAuth: (url: string, init?: RequestInit) =>
     url.endsWith('/placement') ? placementFetchMock(url, init)
