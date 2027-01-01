@@ -24,12 +24,12 @@ You connect your Stripe account to Breeze once. After that, every issued invoice
 Connecting Stripe is a one-time setup, done once per partner. You paste a Stripe **secret key** from your Stripe dashboard, and Breeze uses it to create checkout sessions and read payment status directly against your account.
 
 <Steps>
-1. Go to **Settings → Integrations → Accounting → Payments**.
+1. Go to **Settings → Integrations** and choose **Payments** in the list, below **Accounting**.
 2. In your [Stripe dashboard](https://dashboard.stripe.com/apikeys), copy a secret key -- a standard secret key (`sk_live…` / `sk_test…`) or a restricted key (`rk_live…`).
-3. Paste it into the **Online payments** card and click **Save key**. The card then shows your masked Stripe account, the key's last 4 digits, and a **Live** / **Test mode** badge.
+3. Paste it into the **Online payments** card and click **Save key**. The card then shows your masked Stripe account, the key's last 4 digits, and a **Live** / **Test mode** badge, and the currency your account settles in.
 </Steps>
 
-The card shows your current connection status and whether the key is live or test mode. Saving a key and disconnecting are sensitive billing actions -- both require billing management permission and multi-factor authentication.
+The card shows your current connection status and whether the key is live or test mode. Saving a key and disconnecting are sensitive billing actions -- both require billing management permission for the whole partner and multi-factor authentication. **Disconnect** asks first: customers can then no longer pay online, and open payment links are cancelled. Payments already received stay.
 
 <Aside>
   One Stripe account connects per MSP partner. Until Stripe is connected, invoices show a quiet prompt to connect rather than a payment link.
@@ -53,11 +53,11 @@ When the customer completes payment in Stripe Checkout, or leaves it with Checko
 
 The browser that clicked **Pay** is recognised by a short-lived, http-only cookie (`breeze_checkout_return`, with the `__Host-` prefix when it is `Secure`) that the **Pay** response sets on the host serving the API -- the portal host when the portal and API share an origin, otherwise the API host named in `PUBLIC_API_URL`. It carries the same `SameSite` and `Secure` settings as the portal sign-in cookie (`PORTAL_COOKIE_SAME_SITE`, `PORTAL_COOKIE_FORCE_SECURE`), so it reaches the API wherever portal sign-in does. If your portal calls the API on a different site, set `PORTAL_COOKIE_SAME_SITE=None` as portal sign-in already requires; browsers that block third-party cookies still do not send it, and those customers land on the payment-received page described above after paying.
 
-A voided invoice's link keeps working but shows a plain "this invoice was voided" page with no amounts and no payment option.
+A voided invoice's link keeps working but shows a plain page that says "This invoice is no longer due.", with no amounts and no payment option.
 
 ## Paying from the Customer Portal
 
-Customers who use the [Customer Portal](/features/portal/) can view their issued invoices and pay any with an outstanding balance using a **Pay now** button, which opens the same secure Stripe Checkout. Once payment succeeds, the invoice's balance and status update on their own.
+Customers who use the [Customer Portal](/features/portal/) can view their issued invoices and pay any with an outstanding balance: the **Pay** button carries the amount, for example **Pay $250.00**, and opens the same secure Stripe Checkout. Once payment succeeds, the invoice's balance and status update on their own.
 
 ## Payment reminders
 
@@ -70,7 +70,7 @@ Payment reminders email the organization's billing contact about unpaid invoices
 4. Click **Save payment settings**.
 </Steps>
 
-An organization's **Billing** tab can override each value for that client, or turn reminders off for that client only. No reminder is sent on the due date itself; the first overdue reminder goes out one overdue interval after it.
+To override a value for one organization, or to turn its reminders off, open the organization, click **Settings**, and choose **Billing**. Then click **Save billing settings**. No reminder is sent on the due date itself; the first overdue reminder goes out one overdue interval after it.
 
 ## Refunds
 
@@ -80,12 +80,12 @@ Refunds are **reflect-only**: you issue a refund from your own Stripe dashboard,
 
 Connecting and disconnecting Stripe requires billing management permission plus multi-factor authentication. Viewing the partner **Settings → Billing → Payments** tab (fees, the fee attestation and which clients have not yet authorized a fee) needs permission to view invoices or billing management permission. Copying or resetting an invoice's customer link uses the same permission as issuing and sending invoices, and both actions are recorded in the [audit log](/reference/audit-logs/).
 
-**Charge now** on an invoice, saving the partner **Settings → Billing → Payments** tab, saving an organization's **Billing** tab when one of its own payment settings (automatic-payment limit, schedule, fees, payment methods or reminders) changes, and sending a client's automatic-payment request to an address other than its billing contact each ask for a second-factor confirmation (an authenticator-app code or a passkey) for that exact invoice, those settings or that recipient. Saving an organization's **Billing** tab without changing its payment settings, for example to edit only the tax ID or address, asks for nothing. These actions are available only from a signed-in user session, not from API keys. If your account has only text-message codes, add an authenticator app or passkey under your profile first. Self-hosted deployments running with `ENABLE_2FA=false` are not asked for this confirmation.
+**Charge now** on an invoice, saving the partner **Settings → Billing → Payments** tab, saving an organization's **Billing** settings when one of its own payment settings (automatic-payment limit, schedule, fees, payment methods or reminders) changes, and sending a client's automatic-payment request to an address other than its billing contact each ask for a second-factor confirmation (an authenticator-app code or a passkey) for that exact invoice, those settings or that recipient. Saving an organization's **Billing** settings without changing its payment settings, for example to edit only the tax ID or address, asks for nothing. These actions are available only from a signed-in user session, not from API keys. If your account has only text-message codes, add an authenticator app or passkey under your profile first. Self-hosted deployments running with `ENABLE_2FA=false` are not asked for this confirmation.
 
 Before an automatic payment is started, Breeze checks the invoice against the automatic-payment limit the client authorized and against your current limit, if lower. An invoice above either limit is not charged: nothing is created in Stripe, the planned charge is cancelled and the client is told it will not happen.
 
 <Aside type="caution">
-  Your connected Stripe account can only charge in the currencies it supports. If a document is priced in a currency your Stripe account doesn't handle, Breeze warns you on the invoice or quote rather than blocking your work -- but the customer's card payment will be declined at checkout with a plain "this invoice can't be paid online" message. Fix it by enabling that currency in Stripe, or take payment another way and record it manually.
+  Your connected Stripe account can only charge in the currencies it supports. If a document is priced in a currency your Stripe account doesn't handle, Breeze warns you on the invoice or quote rather than blocking your work -- but the customer's card payment will not start: the customer reads "Online payment is not available for this invoice — please contact the sender." Fix it by enabling that currency in Stripe, or take payment another way and record it manually.
 </Aside>
 
 ## Related
@@ -106,7 +106,7 @@ For existing invoice checkout, the key must read the Stripe account and Events a
 | PaymentMethods | Write |
 | Mandates | Read |
 
-Saving or refreshing the key checks these permissions without creating a payment or saving a customer's payment method. A missing automatic-payment permission does not disable existing card checkout. Automatic payments remain unavailable until every required permission is present and the feature is enabled for your partner account. Use **Refresh** after updating a restricted key's permissions.
+Saving or refreshing the key checks these permissions without creating a payment or saving a customer's payment method. A missing automatic-payment permission does not disable existing card checkout. Automatic payments remain unavailable until every required permission is present and the feature is enabled for your partner account. Use **Refresh** after updating a restricted key's permissions. The **Payments** card does not list what is missing: an organization's **Billing** settings do, under **Automatic payment enrollment**.
 
 Automatic payments support Stripe accounts in the United States, Canada, United Kingdom, European Economic Area, Australia and New Zealand. Bank-account debit requires a United States Stripe account and a USD invoice. Existing one-time invoice checkout remains card-only.
 
@@ -118,11 +118,21 @@ Automatic payments ship switched off for every partner and are turned on per par
 
 When the partner account is reactivated, charges that were already scheduled or waiting for a retry resume. Invoices whose charging notice was cancelled while the account was inactive are not rescheduled; collect those through the invoice's pay link.
 
+### Asking organizations for automatic payments
+
+<Steps>
+1. Open **Service & Billing → Autopay**. The page needs billing management permission. It lists each organization with its status, payment method, last charge and what needs attention.
+2. Tick the organizations to ask and click **Send request**. To ask every organization that was not yet asked, click **Send now** and confirm the list of names.
+3. The billing contact of each organization gets an email with a link to save a payment method. An organization without a billing contact email is skipped, and the page says so.
+</Steps>
+
+An organization's **Billing** settings hold the same request under **Automatic payment enrollment**, where you can also enter another recipient, and **Pause**, **Resume** or **Turn off** its automatic payments. They apply to invoices issued after the organization accepted.
+
 ## Processing fees
 
 Processing fees are optional and apply to automatic payments only. One-time card pay links stay fee-free. The fee is added to the payment, never to the invoice balance, invoice PDF or accounting invoice.
 
-In **Settings → Billing → Payments**, set a credit-card fee from 0 to 3 percent and a flat bank-payment fee from USD 0.00 to 25.00. Organization Billing settings can override either value. Blank inherits the partner default; zero exempts that organization.
+In **Settings → Billing → Payments**, set a credit-card fee from 0 to 3 percent and a flat bank-payment fee from USD 0.00 to 25.00. The **Billing** settings of an organization can override either value. Blank inherits the partner default; zero exempts that organization.
 
 A card fee remains inactive until a partner administrator affirms both statements: “I notified my acquirer (Stripe) and the card networks at least 30 days ago” and “this fee does not exceed my cost of card acceptance.” Breeze records the administrator and the time. Organization administrators cannot make this attestation for the partner.
 
@@ -134,6 +144,6 @@ Your business remains responsible for ACH returns and Stripe return fees. Return
 
 Refunds and disputes reverse principal and fee proportionally using cumulative totals. A full refund returns the full fee. A dispute reversal restores only the unrefunded share.
 
-Under **Settings → Integrations → Accounting**, choose the processing-fee income item (QuickBooks) or income account (Xero). Fees are exported separately when automatic payment push is enabled. Both providers require the configured payment/deposit account; Xero also requires the configured exempt tax code. Fee exports default to non-taxable; your business determines the appropriate tax treatment. Missing mapping or uncertain provider results remain visible for investigation and do not undo a successful customer payment.
+Under **Settings → Integrations → Accounting**, in **Processing fee income** on the connected panel, enter the ID of the processing-fee income item (QuickBooks) or the code of the income account (Xero), and click **Save fee mapping**. The section is there once automatic payments are turned on for your account. Fees are exported separately when automatic payment push is enabled. Both providers require the configured payment/deposit account; Xero also requires the configured exempt tax code. Fee exports default to non-taxable; your business determines the appropriate tax treatment. Missing mapping or uncertain provider results remain visible for investigation and do not undo a successful customer payment.
 
 Breeze is not legal advice. You are responsible for eligibility, required notices, acceptance-cost limits and tax treatment. Review your obligations before enabling fees.
