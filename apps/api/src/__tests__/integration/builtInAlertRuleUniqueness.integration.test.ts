@@ -56,7 +56,7 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 const MIGRATION = '2026-12-03-120000-builtin-alert-rule-unique-index.sql';
 // Recreates the index with the sources added after the collapse migration. The
 // tests below replay the older file, so each replay must end with this one.
-const LATEST_INDEX_MIGRATION = '2027-03-05-170430-builtin-alert-rule-backup-sla.sql';
+const LATEST_INDEX_MIGRATION = '2027-03-05-172600-builtin-alert-rule-backup-sla.sql';
 const INDEX_NAME = 'alert_rules_builtin_anchor_uidx';
 const RACERS = 8;
 
