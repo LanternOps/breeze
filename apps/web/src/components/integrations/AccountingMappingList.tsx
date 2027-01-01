@@ -127,7 +127,8 @@ export function AccountingMappingList({
           <div className="min-w-0">
             <div className="break-words font-medium">
               {p.breezeEntityType === "org"
-                ? <EntityLink kind="org" id={opens.org ? id : ""} name={p.breezeDisplayName} />
+                ? // Wraps: a long name on one line would push the record, which is what is decided here, out of view.
+                  <EntityLink kind="org" id={opens.org ? id : ""} name={p.breezeDisplayName} className="[&>span]:whitespace-normal [&>span]:break-words" />
                 : p.breezeDisplayName}
             </div>
             <div data-testid={`${provider}-mapping-status-${id}`} title={hint} className={`text-xs font-normal ${tone}`}>

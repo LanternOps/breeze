@@ -310,7 +310,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                   </td>}
                   <td className="py-1.5 pr-4 text-gray-900">
                     {c.organizationId
-                      ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} />
+                      ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} className="[&>span]:whitespace-normal [&>span]:break-words" />
                       : c.displayName}
                     {c.active === false && (
                       <span
@@ -321,7 +321,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                       </span>
                     )}
                   </td>
-                  <td className="py-1.5 pr-4 text-gray-500">{c.email ?? "—"}</td>
+                  <td className="py-1.5 pr-4 text-gray-500 [overflow-wrap:anywhere]">{c.email ?? "—"}</td>
                   <td className="py-1.5">
                     {c.alreadyImported && (
                       <span

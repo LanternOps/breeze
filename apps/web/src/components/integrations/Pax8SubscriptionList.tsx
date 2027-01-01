@@ -103,7 +103,7 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
       cell: (sub) => {
         if (sub.orgId === null) return <span className="text-muted-foreground">{t("pax8Integration.unmapped")}</span>;
         const name = orgNames.get(sub.orgId);
-        return name ? <EntityLink kind="org" id={opens.org ? sub.orgId : ""} name={name} tone="muted" /> : <MissingValue reason="unknown" />;
+        return name ? <EntityLink kind="org" id={opens.org ? sub.orgId : ""} name={name} tone="muted" className="[&>span]:whitespace-normal [&>span]:break-words" /> : <MissingValue reason="unknown" />;
       },
     },
     {
