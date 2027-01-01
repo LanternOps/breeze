@@ -2173,7 +2173,7 @@
           "adminRequired": "L'approvazione dei fogli ore richiede un ruolo di amministratore.",
           "approvedImmutable": "Le voci approvate possono essere modificate solo da un amministratore.",
           "notOwnEntry": "Puoi modificare solo le tue voci di tempo.",
-          "entryBilled": "Questa voce è già stata fatturata e non può essere eliminata. Annulla prima la fattura.",
+          "entryBilled": "Questa voce è già stata fatturata e non può essere eliminata. Storna prima la fattura.",
           "entryBilledEdit": "Questa voce è stata fatturata. Si può ancora modificare solo la descrizione.",
           "entryDrawnByBlock": "Questa voce è stata scalata da un blocco di ore prepagate. Si può ancora modificare solo la descrizione.",
           "notOwnEntryDelete": "Puoi eliminare solo le tue voci di tempo.",

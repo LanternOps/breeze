@@ -4998,7 +4998,7 @@
           "remove_line": "Rimuovere una riga di fattura",
           "update_header": "Aggiornare i dettagli della fattura",
           "update_line": "Aggiornare una riga di fattura",
-          "void": "Annullare una fattura",
+          "void": "Stornare una fattura",
           "void_payment": "Annullare un pagamento"
         },
         "manage_key_dates": {

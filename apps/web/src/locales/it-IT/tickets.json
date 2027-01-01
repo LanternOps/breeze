@@ -339,7 +339,7 @@
     "deleteRefusal": {
       "notOwnEntry": "Puoi eliminare solo le tue voci di tempo.",
       "approvedImmutable": "Le voci approvate possono essere eliminate solo da un amministratore.",
-      "entryBilled": "Questa voce è già stata fatturata e non può essere eliminata. Annulla prima la fattura.",
+      "entryBilled": "Questa voce è già stata fatturata e non può essere eliminata. Storna prima la fattura.",
       "deleteLost": "La voce è cambiata durante l’eliminazione. Ricarica e riprova.",
       "notFound": "Questa voce non esiste più."
     },
