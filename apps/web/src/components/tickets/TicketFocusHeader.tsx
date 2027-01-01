@@ -14,8 +14,8 @@ import { PRIORITY_OPTIONS, STATUS_OPTIONS, assignableUsers, translatedPriorityLa
 
 const SELECT = 'h-8 min-w-0 rounded-md border bg-background px-2 py-1 text-xs font-medium leading-tight';
 
-/** The status colour has an edge of 1.2 to 1.9:1; a field needs 3:1, as the assignee select beside it has. */
-const STATUS_EDGE = 'border-muted-foreground';
+/** The colours of a status and of Normal and Low have an edge of 1.2 to 1.9:1; a field needs 3:1, as the assignee select beside it has. */
+const FIELD_EDGE = 'border-muted-foreground';
 
 const VALUE = 'inline-flex h-8 items-center rounded-md border px-2 text-xs font-medium';
 
@@ -236,7 +236,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
             value={statusValue}
             onChange={(e) => onCustomStatusChange(e.target.value)}
             disabled={merged}
-            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, STATUS_EDGE)}
+            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, FIELD_EDGE)}
             data-testid="ticket-workbench-status"
             aria-label={t('common:labels.status')}
           >
@@ -254,7 +254,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
             value={statusValue}
             onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
             disabled={merged}
-            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, STATUS_EDGE)}
+            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, FIELD_EDGE)}
             data-testid="ticket-workbench-status"
             aria-label={t('common:labels.status')}
           >
@@ -267,7 +267,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
       {canWrite ? <select
         value={ticket.priority}
         onChange={(e) => onPriorityChange(e.target.value as TicketPriority)}
-        className={cn(SELECT, 'max-sm:[field-sizing:content]', priorityConfig[ticket.priority].color)}
+        className={cn(SELECT, 'max-sm:[field-sizing:content]', priorityConfig[ticket.priority].color, (ticket.priority === 'normal' || ticket.priority === 'low') && FIELD_EDGE)}
         disabled={merged}
         data-testid="ticket-workbench-priority"
         aria-label={t('ticketWorkbench.priorityLabel')}
