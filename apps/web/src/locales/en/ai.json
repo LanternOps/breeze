@@ -338,7 +338,7 @@
       "deploySteps": {
         "signIn": "Sign in to the client tenant's <strong>Microsoft 365 admin center</strong> → Settings → Integrated apps.",
         "upload": "Choose <strong>Upload custom apps</strong> → Office Add-in → <strong>Provide link to manifest file</strong> and paste the address of one program. For a downloaded file, choose <strong>Upload manifest file</strong> instead. Repeat this for each program.",
-        "assign": "Assign each add-in to everyone or to the user groups covered by this org's access policy.",
+        "assign": "Assign each add-in to everyone, or to the people who may use it under this org's access policy.",
         "wait": "It can take up to 24h until Breeze AI appears: on the Home tab of Excel, Word and PowerPoint, and on an open email in Outlook.",
         "signInAutomatically": "Users sign in automatically with their Microsoft work account — no extra credentials."
       },
@@ -418,7 +418,7 @@
     },
     "customRules": "Custom rules",
     "addRule": "Add rule",
-    "testSample": "Test sample (paste text like that in your clients' files — evaluated locally, never sent anywhere)",
+    "testSample": "Test sample (paste text like that in your clients' files and emails — evaluated locally, never sent anywhere)",
     "ruleName": "Rule name",
     "regexPlaceholder": "Regular expression, e.g. PRJ-\\d{4}",
     "removeRule": "Remove rule",

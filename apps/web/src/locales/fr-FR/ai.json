@@ -324,7 +324,7 @@
       "afterConsent": "Une fois le consentement accordé, Microsoft redirige vers une page de confirmation Breeze. Breeze ne demande pas le résultat à Microsoft : le consentement apparaît ici comme accordé dès que le premier utilisateur s’est connecté à l’un des compléments.",
       "consentGranted": "J’ai donné mon consentement",
       "enableDescription": "Activez Breeze AI for Office pour cette organisation. Cela inscrit <code>enabled: true</code> dans la politique de l’organisation avec des valeurs par défaut sûres (tous les utilisateurs, accès en lecture/écriture avec approbation de l’utilisateur final et masquage DLP des données financières et d’identification). Ajustez ensuite tous les paramètres dans l’éditeur de politiques.",
-      "enabling": "Facilitant...",
+      "enabling": "Activation…",
       "alreadyEnabled": "Déjà activé — continuer",
       "enableAi": "Activer l’IA pour Office",
       "deployTitle": "Déployez les compléments dans le Centre d’administration Microsoft 365",
@@ -338,11 +338,11 @@
       "deploySteps": {
         "signIn": "Connectez-vous au <strong>Centre d’administration Microsoft 365</strong> du tenant client → Paramètres → Applications intégrées.",
         "upload": "Choisissez <strong>Charger des applications personnalisées</strong> → Complément Office → <strong>Fournir un lien vers le fichier manifeste</strong> et collez l’adresse d’un programme. Pour un fichier téléchargé, choisissez plutôt <strong>Charger le fichier manifeste</strong>. Répétez l’opération pour chaque programme.",
-        "assign": "Attribuez chaque complément à tous ou aux groupes d’utilisateurs couverts par la politique d’accès de cette organisation.",
+        "assign": "Attribuez chaque complément à tous ou aux personnes autorisées à l’utiliser par la politique d’accès de cette organisation.",
         "wait": "Breeze AI peut mettre jusqu’à 24 heures à apparaître : dans l’onglet Accueil d’Excel, de Word et de PowerPoint, et dans un e-mail ouvert dans Outlook.",
         "signInAutomatically": "Les utilisateurs se connectent automatiquement avec leur compte professionnel Microsoft — sans identifiants supplémentaires."
       },
-      "openPolicyEditor": "Rédacteur en chef politique d’Open"
+      "openPolicyEditor": "Ouvrir l’éditeur de politiques"
     }
   },
   "policyEditor": {
@@ -365,7 +365,7 @@
     "sections": {
       "general": "Généralités",
       "userAccess": "Accès utilisateur",
-      "budgets": "Budgets et limites tarifaires",
+      "budgets": "Budgets et limites de débit",
       "branding": "Image de marque",
       "dlp": "Prévention de la perte de données"
     },
@@ -418,7 +418,7 @@
     },
     "customRules": "Règles personnalisées",
     "addRule": "Ajouter une règle",
-    "testSample": "Échantillon de test (collez un texte semblable à celui des fichiers de vos clients — évalué localement, jamais envoyé)",
+    "testSample": "Échantillon de test (collez un texte semblable à celui des fichiers et des e-mails de vos clients — évalué localement, jamais envoyé)",
     "ruleName": "Nom de la règle",
     "regexPlaceholder": "Expression régulière, par exemple PRJ-\\d{4}",
     "removeRule": "Supprimer la règle",

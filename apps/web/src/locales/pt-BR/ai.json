@@ -338,8 +338,8 @@
       "deploySteps": {
         "signIn": "Entre no <strong>centro de administração do Microsoft 365</strong> do locatário cliente → Configurações → Aplicativos integrados.",
         "upload": "Escolha <strong>Carregar aplicativos personalizados</strong> → Suplemento do Office → <strong>Fornecer link para o arquivo de manifesto</strong> e cole o endereço de um programa. Para um arquivo baixado, escolha <strong>Carregar arquivo de manifesto</strong>. Repita isso para cada programa.",
-        "assign": "Atribua cada suplemento a todos ou aos grupos de usuários cobertos pela política de acesso desta organização.",
-        "wait": "O Breeze AI pode levar até 24 horas para aparecer: na guia Início do Excel, do Word e do PowerPoint, e em um e-mail aberto no Outlook.",
+        "assign": "Atribua cada suplemento a todos ou às pessoas que podem usá-lo segundo a política de acesso desta organização.",
+        "wait": "O Breeze AI pode levar até 24 horas para aparecer: na guia Página Inicial do Excel, do Word e do PowerPoint, e em um e-mail aberto no Outlook.",
         "signInAutomatically": "Os usuários entram automaticamente com a conta corporativa da Microsoft — sem credenciais adicionais."
       },
       "openPolicyEditor": "Abrir editor de políticas"
@@ -418,7 +418,7 @@
     },
     "customRules": "Regras personalizadas",
     "addRule": "Adicionar regra",
-    "testSample": "Amostra de teste (cole um texto como o dos arquivos dos seus clientes — avaliado localmente, nunca enviado)",
+    "testSample": "Amostra de teste (cole um texto como o dos arquivos e e-mails dos seus clientes — avaliado localmente, nunca enviado)",
     "ruleName": "Nome da regra",
     "regexPlaceholder": "Expressão regular, ex.: PRJ-\\d{4}",
     "removeRule": "Remover regra",

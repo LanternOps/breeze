@@ -77,7 +77,7 @@ Do this once for each program that the customer's people use:
 1. Sign in to the customer's **Microsoft 365 admin center** and open **Settings → Integrated apps**.
 2. Choose **Upload custom apps** and the app type **Office Add-in**.
 3. Choose **Provide link to manifest file** and paste the address from Breeze. If you downloaded the file, choose **Upload manifest file** instead.
-4. Assign the add-in to everyone, or to the groups that the org policy allows, and finish the deployment.
+4. Assign the add-in to everyone, or to the people who may use it under the org policy, and finish the deployment.
 </Steps>
 
 It can take up to 24 hours until the add-in appears. The add-ins are in English only.
@@ -87,10 +87,17 @@ It can take up to 24 hours until the add-in appears. The add-ins are in English 
 The add-ins are websites of their own, outside the Breeze server, and the operator of the server tells Breeze where they are. On a self-hosted server that is you:
 
 <Steps>
-1. Build each add-in for the address it will have. Each needs its own host name with `https`, because it loads its files from the root of that host. From the Breeze source, for Excel:
+1. Choose a host name for each add-in, for example `excel.example.com`. Each needs its own, with `https`, because an add-in loads its files from the root of its host.
+2. In the Entra app registration whose client ID is in the server's `CLIENT_AI_ENTRA_CLIENT_ID`, add for each host:
+   - the Application ID URI `api://excel.example.com/<client-id>`
+   - the single-page application redirect URI `https://excel.example.com/taskpane.html`
+
+   And once for the registration: expose the delegated scope `access_as_user`, pre-authorize the Office client application `ea5a67f6-b6f3-4338-b240-c655ddc3cc8e` for it, and set `requestedAccessTokenVersion` to `2` in the manifest of the registration. Without the pre-authorization people see a Microsoft sign-in window.
+3. Build each add-in for its host. In the Breeze source, run `pnpm install`, then for Excel:
 
    ```bash
    cd apps/excel-addin
+   export ADDIN_NO_HTTPS=1   # no development certificate is needed for a build
    export VITE_API_BASE_URL=https://breeze.example.com
    export VITE_CLIENT_AI_ENTRA_CLIENT_ID=00000000-0000-0000-0000-000000000000
    export ADDIN_BASE_URL=https://excel.example.com
@@ -98,10 +105,10 @@ The add-ins are websites of their own, outside the Breeze server, and the operat
    pnpm run build
    ```
 
-   The Entra client ID is the one in the server's `CLIENT_AI_ENTRA_CLIENT_ID`. Do the same in `apps/word-addin`, `apps/powerpoint-addin`, and `apps/outlook-addin`, each with its own `ADDIN_BASE_URL`.
-2. Serve the contents of `dist/` at that address, and put the `manifest.xml` that the build wrote beside `dist/` there too, so that it answers at `https://excel.example.com/manifest.xml`. To have **Download** save the file rather than show it, send it with the header `Content-Disposition: attachment`.
-3. Add the address of each add-in to `CORS_ALLOWED_ORIGINS`.
-4. Set [`CLIENT_AI_ADDIN_URLS`](/deploy/environment/#breeze-ai-for-office-add-ins-optional) to the four addresses and restart the API.
+   Do the same in `apps/word-addin`, `apps/powerpoint-addin`, and `apps/outlook-addin`, each with its own `ADDIN_BASE_URL`.
+4. Serve the contents of `dist/` at that address, and put the `manifest.xml` that the build wrote beside `dist/` there too, so that it answers at `https://excel.example.com/manifest.xml`. To have **Download** save the file rather than show it, send it with the header `Content-Disposition: attachment`.
+5. Add the address of each add-in to `CORS_ALLOWED_ORIGINS`.
+6. Set [`CLIENT_AI_ADDIN_URLS`](/deploy/environment/#breeze-ai-for-office-add-ins-optional) to the four addresses and restart the API.
 </Steps>
 
 ## How End-Users Sign In

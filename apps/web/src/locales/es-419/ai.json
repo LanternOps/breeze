@@ -338,7 +338,7 @@
       "deploySteps": {
         "signIn": "Inicie sesión en el <strong>centro de administración de Microsoft 365 del inquilino del cliente</strong> → Configuración → Aplicaciones integradas.",
         "upload": "Elija <strong>Cargar aplicaciones personalizadas</strong> → Complemento de Office → <strong>Proporcionar vínculo al archivo de manifiesto</strong> y pegue la dirección de un programa. Para un archivo descargado, elija <strong>Cargar archivo de manifiesto</strong>. Repita esto para cada programa.",
-        "assign": "Asigne cada complemento a todos o a los grupos de usuarios cubiertos por la política de acceso de esta organización.",
+        "assign": "Asigne cada complemento a todos o a las personas que pueden usarlo según la política de acceso de esta organización.",
         "wait": "Breeze AI puede tardar hasta 24 horas en aparecer: en la pestaña Inicio de Excel, Word y PowerPoint, y en un correo abierto en Outlook.",
         "signInAutomatically": "Los usuarios inician sesión automáticamente con su cuenta de trabajo Microsoft, sin credenciales adicionales."
       },
@@ -365,7 +365,7 @@
     "sections": {
       "general": "General",
       "userAccess": "Acceso de usuario",
-      "budgets": "Presupuestos y límites de tarifas",
+      "budgets": "Presupuestos y límites de frecuencia",
       "branding": "Marca",
       "dlp": "Prevención de pérdida de datos"
     },
@@ -411,14 +411,14 @@
       "phone": "Números de teléfono"
     },
     "actions": {
-      "redact": "Redactar",
-      "block": "Solicitud de bloqueo",
-      "log": "Sólo iniciar sesión",
+      "redact": "Ocultar",
+      "block": "Bloquear solicitud",
+      "log": "Solo registrar",
       "off": "Apagado"
     },
     "customRules": "Reglas personalizadas",
     "addRule": "Agregar regla",
-    "testSample": "Muestra de prueba (pegue texto como el de los archivos de sus clientes: se evalúa localmente, nunca se envía a ninguna parte)",
+    "testSample": "Muestra de prueba (pegue texto como el de los archivos y correos de sus clientes: se evalúa localmente, nunca se envía a ninguna parte)",
     "ruleName": "Nombre de la regla",
     "regexPlaceholder": "Expresión regular, p.e. PRJ-\\d{4}",
     "removeRule": "Eliminar regla",

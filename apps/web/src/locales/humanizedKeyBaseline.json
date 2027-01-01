@@ -79,8 +79,6 @@
   "ai.policyEditor.ruleName",
   "ai.policyEditor.savePolicy",
   "ai.policyEditor.sections.userAccess",
-  "ai.policyEditor.workbookAccess",
-  "ai.policyEditor.workbookWrites",
   "ai.scriptProposal.expectedEffect",
   "ai.scriptProposal.requestChanges",
   "ai.scriptProposal.saveToLibrary",

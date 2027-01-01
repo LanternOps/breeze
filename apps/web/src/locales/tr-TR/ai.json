@@ -338,7 +338,7 @@
       "deploySteps": {
         "signIn": "Müşteri kiracısının <strong>Microsoft 365 yönetici merkezinde</strong> → Ayarlar → Tümleşik uygulamalarda oturum açın.",
         "upload": "<strong>Özel uygulamalar yükle</strong> → Office eklentisi → <strong>Bildirim dosyasının bağlantısını sağla</strong> seçeneğini belirleyin ve bir programın adresini yapıştırın. İndirilmiş bir dosya için bunun yerine <strong>Bildirim dosyasını yükle</strong> seçeneğini belirleyin. Bunu her program için yineleyin.",
-        "assign": "Her eklentiyi herkese veya bu kuruluşun erişim politikası kapsamındaki kullanıcı gruplarına atayın.",
+        "assign": "Her eklentiyi herkese veya bu kuruluşun erişim politikasına göre onu kullanabilecek kişilere atayın.",
         "wait": "Breeze AI'ın görünmesi 24 saati bulabilir: Excel, Word ve PowerPoint'te Giriş sekmesinde, Outlook'ta açık bir e-postada.",
         "signInAutomatically": "Kullanıcılar Microsoft iş hesaplarıyla otomatik olarak oturum açar; ekstra kimlik bilgileri gerekmez."
       },
@@ -365,7 +365,7 @@
     "sections": {
       "general": "Genel",
       "userAccess": "Kullanıcı erişimi",
-      "budgets": "Bütçeler ve ücret sınırları",
+      "budgets": "Bütçeler ve hız sınırları",
       "branding": "Markalama",
       "dlp": "Veri kaybını önleme"
     },
@@ -411,14 +411,14 @@
       "phone": "Telefon numaraları"
     },
     "actions": {
-      "redact": "Düzelt",
+      "redact": "Gizle",
       "block": "İsteği engelle",
-      "log": "Yalnızca oturum aç",
+      "log": "Yalnızca günlüğe kaydet",
       "off": "Kapalı"
     },
     "customRules": "Özel kurallar",
     "addRule": "Kural ekle",
-    "testSample": "Test örneği (müşterilerinizin dosyalarındakine benzer bir metin yapıştırın — yerel olarak değerlendirilir, hiçbir yere gönderilmez)",
+    "testSample": "Test örneği (müşterilerinizin dosyalarındakine ve e-postalarındakine benzer bir metin yapıştırın — yerel olarak değerlendirilir, hiçbir yere gönderilmez)",
     "ruleName": "Kural adı",
     "regexPlaceholder": "Normal ifade, ör. PRJ-\\d{4}",
     "removeRule": "Kuralı kaldır",

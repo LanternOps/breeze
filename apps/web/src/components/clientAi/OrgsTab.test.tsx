@@ -146,6 +146,8 @@ describe('OrgsTab', () => {
     expect(await step.findAllByRole('button', { name: /^Copy / })).toHaveLength(4);
     expect(step.getByText('https://outlook.example.com/manifest.xml')).toBeInTheDocument();
     expect(step.getByText(/Provide link to manifest file/)).toBeInTheDocument();
+    // Longer than a small screen: the window itself scrolls, so that its buttons can be reached.
+    expect(screen.getByRole('dialog')).toHaveClass('overflow-y-auto');
   });
 
   it('unmap requires confirmation and DELETEs the mapping', async () => {

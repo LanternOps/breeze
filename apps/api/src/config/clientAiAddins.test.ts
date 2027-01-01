@@ -9,8 +9,8 @@ describe('parseClientAiAddinUrls', () => {
   });
 
   it('reads the address of each add-in, without a closing slash', () => {
-    expect(parseClientAiAddinUrls(' excel = https://excel.example.com/ , word=https://addins.example.com/word/,')).toEqual({
-      urls: { excel: 'https://excel.example.com', word: 'https://addins.example.com/word' },
+    expect(parseClientAiAddinUrls(' excel = https://excel.example.com/ , word=https://word.example.com:8443,')).toEqual({
+      urls: { excel: 'https://excel.example.com', word: 'https://word.example.com:8443' },
       problems: [],
     });
   });
@@ -26,6 +26,9 @@ describe('parseClientAiAddinUrls', () => {
     ['a query', 'excel=https://excel.example.com/?a=b'],
     ['a fragment', 'excel=https://excel.example.com/#a'],
     ['the file in place of its folder', 'excel=https://excel.example.com/manifest.xml'],
+    // The add-ins load /config.json and their scripts from the root of their host.
+    ['a folder', 'word=https://addins.example.com/word'],
+    ['one address for two programs', 'excel=https://addins.example.com,word=https://addins.example.com/'],
     ['the same program twice', 'excel=https://a.example.com,excel=https://b.example.com'],
   ])('refuses %s, and does not repeat the value', (_what, raw) => {
     const { problems } = parseClientAiAddinUrls(raw);

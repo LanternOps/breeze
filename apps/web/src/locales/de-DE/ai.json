@@ -285,7 +285,7 @@
       "description": "<code>CLIENT_AI_ENTRA_CLIENT_ID</code> (die Entra-App-Registrierung für das Add-In) in der API festlegen und neu laden."
     },
     "title": "Kundenorganisationen",
-    "description": "Breeze AI for Office pro Kundenorganisation bereitstellen: Entra-Mandanten zuordnen, Administratorzustimmung erteilen, Richtlinie aktivieren, Add-ins verteilen.",
+    "description": "Breeze AI for Office pro Kundenorganisation bereitstellen: Entra-Mandanten zuordnen, Administratorzustimmung erteilen, Richtlinie aktivieren, Add-Ins verteilen.",
     "object": "Organisationen",
     "search": "Nach Organisation oder Entra-Mandanten-ID suchen",
     "columns": {
@@ -338,7 +338,7 @@
       "deploySteps": {
         "signIn": "Beim <strong>Microsoft 365 Admin Center</strong> des Kundenmandanten anmelden → Einstellungen → Integrierte Apps.",
         "upload": "<strong>Benutzerdefinierte Apps hochladen</strong> → Office-Add-In → <strong>Link zur Manifestdatei angeben</strong> auswählen und die Adresse eines Programms einfügen. Für eine heruntergeladene Datei stattdessen <strong>Manifestdatei hochladen</strong> auswählen. Für jedes Programm wiederholen.",
-        "assign": "Jedes Add-In allen Benutzern oder den Benutzergruppen zuweisen, die von der Zugriffsrichtlinie dieser Organisation erfasst werden.",
+        "assign": "Jedes Add-In allen Benutzern oder den Personen zuweisen, die es nach der Zugriffsrichtlinie dieser Organisation verwenden dürfen.",
         "wait": "Es kann bis zu 24 Stunden dauern, bis Breeze AI erscheint: in Excel, Word und PowerPoint auf der Registerkarte „Start“, in Outlook bei einer geöffneten E-Mail.",
         "signInAutomatically": "Benutzer werden automatisch mit ihrem Microsoft-Geschäftskonto angemeldet – keine zusätzlichen Anmeldedaten erforderlich."
       },
@@ -397,7 +397,7 @@
     "keepForever": "Unbegrenzt aufbewahren",
     "retentionScope": "Gilt für Client-KI-Unterhaltungen (AI for Office). Leer bewahrt sie unbegrenzt auf. Techniker-KI-Unterhaltungen haben einen eigenen Zeitraum.",
     "retentionTechnicianLink": "Aufbewahrungseinstellungen für Techniker-KI",
-    "brandingDescription": "Wird unten in jedem Add-In als „Powered by“ mit dem Namen darunter angezeigt. Ohne Namen steht dort „your IT provider“.",
+    "brandingDescription": "Wird unten in jedem Add-In als „Powered by“ mit dem unten eingetragenen Namen angezeigt. Ohne Namen steht dort „your IT provider“.",
     "displayName": "Anzeigename",
     "mspNamePlaceholder": "Name Ihres MSP",
     "logoUrl": "Logo-URL",
@@ -418,7 +418,7 @@
     },
     "customRules": "Benutzerdefinierte Regeln",
     "addRule": "Regel hinzufügen",
-    "testSample": "Testbeispiel (Text einfügen, wie er in den Dateien Ihrer Kunden steht – wird lokal ausgewertet und niemals versendet)",
+    "testSample": "Testbeispiel (Text einfügen, wie er in den Dateien und E-Mails Ihrer Kunden steht – wird lokal ausgewertet und niemals versendet)",
     "ruleName": "Regelname",
     "regexPlaceholder": "Regulärer Ausdruck, z. B. PRJ-\\d{4}",
     "removeRule": "Regel entfernen",

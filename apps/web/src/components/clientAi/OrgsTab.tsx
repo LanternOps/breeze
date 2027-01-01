@@ -445,7 +445,7 @@ function OnboardingWizard({
       onClose={requestClose}
       title={t("orgsTab.wizard.title", { orgName: row.orgName })}
       maxWidth="2xl"
-      className="p-6"
+      className="max-h-[90vh] overflow-y-auto p-6"
     >
       <h2 className="text-lg font-semibold">
         {t("orgsTab.wizard.title", { orgName: row.orgName })}

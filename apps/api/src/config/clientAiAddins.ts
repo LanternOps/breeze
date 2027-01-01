@@ -24,7 +24,10 @@ export interface ClientAiAddinManifest {
 const isAddinApp = (name: string): name is ClientAiAddinApp =>
   (CLIENT_AI_ADDIN_APPS as readonly string[]).includes(name);
 
-/** The address without a closing slash, or null when it is not one an add-in can be served from. */
+/**
+ * The address, or null when an add-in cannot be served from it. No path: the
+ * built add-ins load their scripts and `/config.json` from the root of their host.
+ */
 function parseAddinAddress(raw: string): string | null {
   let url: URL;
   try {
@@ -33,8 +36,7 @@ function parseAddinAddress(raw: string): string | null {
     return null;
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
-  if (url.pathname.toLowerCase().endsWith('.xml')) return null;
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  return url.pathname === '/' ? url.origin : null;
 }
 
 export function parseClientAiAddinUrls(raw: string | undefined): {
@@ -54,11 +56,15 @@ export function parseClientAiAddinUrls(raw: string | undefined): {
     }
     const address = parseAddinAddress(entry.slice(at + 1).trim());
     if (!address) {
-      problems.push(`${app} must be the https:// address the add-in is served from, without manifest.xml, user name, query or fragment`);
+      problems.push(`${app} must be the https://host address the add-in is served from, without path, user name, query or fragment`);
       return;
     }
     if (urls[app]) {
       problems.push(`${app} is named twice`);
+      return;
+    }
+    if (Object.values(urls).includes(address)) {
+      problems.push(`${app} has the address of another program, and each needs its own`);
       return;
     }
     urls[app] = address;
