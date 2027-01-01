@@ -261,6 +261,20 @@ describe('a link that asks for an action on the ticket (the row menus of other p
     await waitFor(() => expect(workbench!.composeRequest).toMatchObject({ mode: 'reply', token: 1 }));
   });
 
+  it('waits for a ticket that is shown again after another one', async () => {
+    open('/tickets#T-1');
+    await screen.findByTestId('ticket-workbench-mock');
+    act(() => workbench!.onReady!('tk-1'));
+    act(() => { window.location.hash = '#T-2'; });
+    await waitFor(() => expect(workbench!.ticketId).toBe('tk-2'));
+    // T-2 never loaded; T-1 is loading again.
+    act(() => { window.location.hash = '#T-1&do=resolve'; });
+    await waitFor(() => expect(window.location.hash).toBe('#T-1'));
+    expect(workbench!.resolveRequestToken).toBe(0);
+    act(() => workbench!.onReady!('tk-1'));
+    expect(workbench!.resolveRequestToken).toBe(1);
+  });
+
   it('without a ticket it asks for nothing, also not of the ticket opened next', async () => {
     open('/tickets#do=resolve');
     fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));

@@ -974,9 +974,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (!activeTicket) return;
     openFocusWith(activeTicket, kind);
   }, [activeTicket, openFocusWith]);
-  // The ticket whose detail the focus view has; null on the board.
+  // The ticket whose detail the focus view has; null on the board, and while another one loads.
   const readyTicket = useRef<string | null>(null);
-  useEffect(() => { if (!focusTicketId) readyTicket.current = null; }, [focusTicketId]);
+  useEffect(() => { if (readyTicket.current !== focusTicketId) readyTicket.current = null; }, [focusTicketId]);
   const onWorkbenchReady = useCallback((id: string) => {
     readyTicket.current = id;
     const intent = pendingIntent.current;
