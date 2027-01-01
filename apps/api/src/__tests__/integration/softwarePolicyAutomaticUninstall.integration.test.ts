@@ -202,9 +202,17 @@ describe('inventory actions on default lists that uninstall by themselves', () =
       const orgId = env.organization.id;
       // The title is on the list already: only the link and the assignment are new.
       const list = await softwarePolicy({ orgId }, { name: 'Default Blocklist' });
-      const res = await call(env, 'POST', '/software-inventory/deny', { softwareName: 'Zoom' });
-      if (ok) expect(res.status, await res.clone().text()).toBe(200);
-      else await expectRefused(res);
+      const deny = (confirm?: { takeover: string }) =>
+        call(env, 'POST', '/software-inventory/deny', { softwareName: 'Zoom', ...(confirm ? { confirm } : {}) });
+      const res = await deny();
+      if (ok) {
+        // The list applies to no device yet: that its stored rules come into force is asked, after the right is checked.
+        expect(res.status, await res.clone().text()).toBe(409);
+        const question = await res.json() as { code: string; confirmCode: string };
+        expect(question.code).toBe('SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED');
+        const confirmed = await deny({ takeover: question.confirmCode });
+        expect(confirmed.status, await confirmed.clone().text()).toBe(200);
+      } else await expectRefused(res);
       const configs = await getTestDb().select().from(configurationPolicies).where(eq(configurationPolicies.orgId, orgId));
       expect(configs).toHaveLength(ok ? 1 : 0);
       expect((await policyRow(list.id)).rules).toEqual(RULES);

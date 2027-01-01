@@ -472,9 +472,12 @@ describe('a partner-wide blocklist with autoRemove (Review Focus 1)', () => {
       { deviceId: f.deviceId, orgId: f.orgId, name: 'Denied Only', vendor: 'Example', version: '1.0', lastSeen: new Date() },
     ]);
     expect((await call(f.env, '/deny', { softwareName: 'Denied Only', vendor: 'Example' })).status).toBeLessThan(300);
-    const kept = await call(f.env, '/keep-removing', {
-      orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }, { name: 'Second Tool', vendor: null }],
-    });
+    const titles = [{ name: f.title, vendor: 'Example' }, { name: 'Second Tool', vendor: null }];
+    // An entry without a vendor covers the one the device reports, so a person confirms it.
+    const asked = await call(f.env, '/keep-removing', { orgId: f.orgId, titles });
+    const question = await asked.json();
+    expect([asked.status, question.code]).toEqual([409, 'SOFTWARE_DENY_OTHER_VENDORS']);
+    const kept = await call(f.env, '/keep-removing', { orgId: f.orgId, titles, confirm: { otherVendors: question.confirmCode } });
     expect(kept.status, await kept.clone().text()).toBe(200);
     const policyId = (await kept.json()).policyId as string;
 
