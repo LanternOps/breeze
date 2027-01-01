@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /** Where a test steps in. Each runs with the locks that the code holds there. */
 const stops = vi.hoisted(() => ({
   /** The windows were read, in a transaction of the step or of a start. */
-  windowsRead: undefined as ((deviceIds: string[]) => Promise<void>) | undefined,
+  windowsRead: undefined as ((deviceIds: readonly string[]) => Promise<void>) | undefined,
   /** The step has read the batch, and nothing is held: the next call is the start. */
   beforeStart: undefined as ((deploymentId: string, deviceIds: string[]) => Promise<void>) | undefined,
   /** The installs of a start are queued, and its transaction is open. */
@@ -865,11 +865,11 @@ describe('both arrivals', () => {
     await expectStarted(rows[1]!, 1);
   });
 
-  const LEAVE = {
+  const LEAVE: Record<string, { path: (deviceId: string) => Promise<unknown>; text: string | null }> = {
     move: { path: moveHere, text: ENDED_BECAUSE.moved_org },
     decommission: { path: decommissionHere, text: ENDED_BECAUSE.decommissioned },
     delete: { path: deleteHere, text: null },
-  } as const;
+  };
   for (const [name, { path, text }] of Object.entries(LEAVE)) {
     runDb(`start and ${name}, the start first: it waits, and ends the queued install`, async () => {
       const { rows } = await deploy('waiting', 'waiting');
