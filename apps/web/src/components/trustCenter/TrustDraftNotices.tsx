@@ -77,6 +77,7 @@ export function useSaveOutcomeToast(section: string): (outcome: SaveOutcome, sav
     if (outcome === 'settled') showToast({ type: 'success', message: savedMessage });
     if (outcome !== 'conflict' && outcome !== 'unread' && outcome !== 'stale') return;
     if (!here.current) showToast({ type: 'error', message: t('conflict.notSavedAway', { section }) });
-    else if (outcome !== 'conflict') showToast({ type: 'error', message: t(outcome === 'unread' ? 'conflict.unread' : 'conflict.changedAgain') });
+    else if (outcome === 'unread') showToast({ type: 'error', message: t('conflict.unread') });
+    else if (outcome === 'stale') showToast({ type: 'error', message: t('conflict.changedAgain') });
   }, [section, t]);
 }
