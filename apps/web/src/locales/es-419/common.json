@@ -292,6 +292,17 @@
       "sortBy": "Ordenar por {{label}}",
       "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
     },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Su acceso está limitado a algunos sitios. Las políticas de periféricos valen para toda la organización, por lo que puede verlas, pero no modificarlas. Puede modificarlas una persona cuyo acceso no esté limitado a sitios.",
+      "ruleSets": "Su acceso está limitado a algunos sitios. Los conjuntos de reglas valen para toda la organización, por lo que puede verlos y probarlos, pero no modificarlos. Puede modificarlos una persona cuyo acceso no esté limitado a sitios.",
+      "dnsSecurity": "Su acceso está limitado a algunos sitios. Las integraciones, las políticas y las reglas de dominio de DNS valen para toda la organización, por lo que puede verlas, pero no modificarlas. Puede modificarlas una persona cuyo acceso no esté limitado a sitios.",
+      "alertDelivery": "Su acceso está limitado a algunos sitios. Los canales, las políticas de escalamiento y la regla para todo lo demás valen para toda la organización, por lo que puede verlos, pero no modificarlos. Aún puede modificar las reglas de enrutamiento de sus sitios. Puede modificar el resto una persona cuyo acceso no esté limitado a sitios.",
+      "customFields": "Su acceso está limitado a algunos sitios. Los campos personalizados valen para toda la organización, por lo que puede verlos, pero no modificarlos. Puede modificarlos una persona cuyo acceso no esté limitado a sitios.",
+      "aiForOffice": "Su acceso está limitado a algunos sitios. La configuración de AI for Office vale para toda la organización, por lo que puede verla, pero no modificarla. Puede modificarla una persona cuyo acceso no esté limitado a sitios.",
+      "promptTemplates": "Su acceso está limitado a algunos sitios. Las plantillas de aviso valen para toda la organización, por lo que puede verlas, pero no modificarlas. Puede modificarlas una persona cuyo acceso no esté limitado a sitios.",
+      "signerGroups": "Su acceso está limitado a algunos sitios. Los grupos de firmantes valen para toda la organización, por lo que puede verlos, pero no modificarlos. Puede modificarlos una persona cuyo acceso no esté limitado a sitios.",
+      "defaultVerdict": "Su acceso está limitado a algunos sitios. El veredicto predeterminado vale para toda la organización, por lo que puede verlo, pero no modificarlo. Puede modificarlo una persona cuyo acceso no esté limitado a sitios."
+    },
     "siteScope": {
       "label": "Sitio: {{name}}",
       "loading": "Cargando sitio…",
