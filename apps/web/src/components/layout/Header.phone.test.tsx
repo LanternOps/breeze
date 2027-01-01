@@ -14,6 +14,8 @@ vi.mock('../../stores/auth', () => {
 const tools = vi.hoisted(() => ({ ai: { isOpen: false, toggle: vi.fn() }, help: { isOpen: false, toggle: vi.fn() } }));
 vi.mock('../../stores/aiStore', () => ({ useAiStore: Object.assign(() => tools.ai, { getState: () => tools.ai }) }));
 vi.mock('../../stores/helpStore', () => ({ useHelpStore: () => tools.help }));
+const reply = vi.hoisted(() => ({ carried: null as { ticketId: string } | null, claimed: null, pageTicketId: null, unread: 0 }));
+vi.mock('../../stores/ticketSessionStore', () => ({ useTicketSessionStore: (select: (s: typeof reply) => unknown) => select(reply) }));
 vi.mock('./OrgSwitcher', () => ({ default: () => null }));
 vi.mock('./NotificationCenter', () => ({ default: () => null }));
 vi.mock('../time/TimerWidget', () => ({ default: () => null }));
@@ -39,6 +41,7 @@ describe('Header on a phone: Breeze AI and Help', () => {
     vi.clearAllMocks();
     session.permissions = [{ resource: 'ai_sessions', action: 'use' }];
     tools.ai.isOpen = false;
+    reply.carried = null;
     tools.ai.toggle.mockImplementation(() => { tools.ai.isOpen = !tools.ai.isOpen; });
   });
   afterEach(() => { window.matchMedia = original; });
@@ -107,6 +110,36 @@ describe('Header on a phone: Breeze AI and Help', () => {
     openMenu();
     expect(screen.queryByRole('button', { name: 'Breeze AI' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Help and docs' })).toBeInTheDocument();
+  });
+
+  // The header is the only place with this choice, so it must not go with its button.
+  it('a carried reply takes the place of the theme button: the choice is in the menu then', () => {
+    windowIs(true);
+    const { rerender } = render(<Header />);
+    expect(screen.getByRole('button', { name: 'Theme' })).toBeInTheDocument();
+    openMenu();
+    expect(screen.queryByTestId('account-menu-theme')).toBeNull();
+    openMenu();
+
+    reply.carried = { ticketId: 't1' };
+    rerender(<Header />);
+    expect(screen.queryByRole('button', { name: 'Theme' })).toBeNull();
+    openMenu();
+    fireEvent.click(screen.getByTestId('account-menu-theme'));
+    expect(screen.getByTestId('account-menu-button')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Light' })).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Light' })).toBeNull();
+    expect(screen.getByTestId('account-menu-button')).toHaveFocus();
+  });
+
+  it('a carried reply leaves the theme button in a wider window', () => {
+    windowIs(false);
+    reply.carried = { ticketId: 't1' };
+    render(<Header />);
+    expect(screen.getByRole('button', { name: 'Theme' })).toBeInTheDocument();
+    openMenu();
+    expect(screen.queryByTestId('account-menu-theme')).toBeNull();
   });
 
   it('stay in the header of a wider window, and are not in the menu a second time', () => {

@@ -1,4 +1,4 @@
-import { BookOpen, Sparkles } from 'lucide-react';
+import { BookOpen, Sparkles, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAiStore } from '../../stores/aiStore';
 import { useHelpStore } from '../../stores/helpStore';
@@ -6,17 +6,19 @@ import { requestDockFocus } from './dockFocus';
 
 const ITEM = 'flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted';
 
-interface AssistMenuItemsProps {
+interface PhoneMenuItemsProps {
   canUseAi: boolean;
   /** Closes the menu and gives the focus to its button, before the tool opens: the tool gives it back there. */
   onChosen: () => void;
+  /** Opens the choice of theme and density; given while its button is not in the header. */
+  onTheme?: () => void;
 }
 
 /**
- * Breeze AI and Help in the account menu. On a phone the header has no room for
- * their buttons beside a running timer; the buttons and these are never both there.
+ * What the header of a phone has no room for beside a running timer: Breeze AI and
+ * Help, and the theme while a reply is carried. A button and its item are never both there.
  */
-export default function AssistMenuItems({ canUseAi, onChosen }: AssistMenuItemsProps) {
+export default function PhoneMenuItems({ canUseAi, onChosen, onTheme }: PhoneMenuItemsProps) {
   const { t } = useTranslation('common');
   const { isOpen: isAiOpen, toggle: toggleAi } = useAiStore();
   const { isOpen: isHelpOpen, toggle: toggleHelp } = useHelpStore();
@@ -54,6 +56,21 @@ export default function AssistMenuItems({ canUseAi, onChosen }: AssistMenuItemsP
         <BookOpen className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         <span>{t('layout.header.help')}</span>
       </button>
+      {onTheme && (
+        <button
+          type="button"
+          data-testid="account-menu-theme"
+          aria-haspopup="true"
+          className={ITEM}
+          onClick={() => {
+            onChosen();
+            onTheme();
+          }}
+        >
+          <Sun className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span>{t('layout.header.theme')}</span>
+        </button>
+      )}
     </div>
   );
 }

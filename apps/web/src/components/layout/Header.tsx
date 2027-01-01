@@ -27,7 +27,7 @@ import OrgSwitcher from './OrgSwitcher';
 import NotificationCenter from './NotificationCenter';
 import TimerWidget from '../time/TimerWidget';
 import CommandPalette from './CommandPalette';
-import AssistMenuItems from './AssistMenuItems';
+import PhoneMenuItems from './PhoneMenuItems';
 import SupportModal from '../support/SupportModal';
 import {
   useAuthStore,
@@ -129,6 +129,8 @@ export default function Header() {
   // Below Tailwind's `sm` Breeze AI and Help are in the account menu: with a
   // running timer their buttons lay over the menu button, the organization and the search.
   const isPhone = useMediaQuery('(max-width: 639.98px)');
+  // A carried reply takes the place of the theme button there.
+  const themeInMenu = isPhone && carried !== null;
 
   // Mark as mounted after hydration to avoid SSR/client mismatch
   useEffect(() => {
@@ -220,12 +222,12 @@ export default function Header() {
       if (event.key === 'Escape') {
         event.preventDefault();
         setShowThemeMenu(false);
-        themeTriggerRef.current?.focus();
+        (themeInMenu ? userTriggerRef : themeTriggerRef).current?.focus();
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [showThemeMenu]);
+  }, [showThemeMenu, themeInMenu]);
 
   // Same focus + Escape handling for the account menu.
   useEffect(() => {
@@ -518,9 +520,9 @@ export default function Header() {
         {mounted && isAuthenticated && <TimerWidget />}
         {mounted && isAuthenticated && <NotificationCenter />}
 
-        {/* Theme Picker. On a phone it makes room for a carried reply; the profile page has the same choice. */}
-        <div className={`relative ${carried ? 'max-sm:hidden' : ''}`} ref={themeRef}>
-          <button
+        {/* Theme Picker */}
+        <div className="relative max-sm:static" ref={themeRef}>
+          {!themeInMenu && <button
             type="button"
             ref={themeTriggerRef}
             onClick={() => setShowThemeMenu(!showThemeMenu)}
@@ -535,10 +537,10 @@ export default function Header() {
               theme === 'system' ? <Monitor className="h-5 w-5" /> :
               <Sun className="h-5 w-5" />
             ) : <Moon className="h-5 w-5" />}
-          </button>
+          </button>}
 
           {showThemeMenu && (
-            <div ref={themePanelRef} className="absolute right-0 top-full z-50 mt-2 w-52 rounded-lg border bg-popover py-1 shadow-lg">
+            <div ref={themePanelRef} className="absolute right-0 top-full z-50 mt-2 w-52 max-sm:right-2 rounded-lg border bg-popover py-1 shadow-lg">
               <p className="px-3 pb-1 pt-1.5 chart-legend-xs font-medium uppercase tracking-wide text-muted-foreground">{t('layout.header.theme')}</p>
               {([
                 { value: 'light' as const, labelKey: 'layout.header.themeOptions.light', Icon: Sun },
@@ -667,8 +669,9 @@ export default function Header() {
               </div>
 
               {isPhone && isAuthenticated && (
-                <AssistMenuItems
+                <PhoneMenuItems
                   canUseAi={canUseAi}
+                  onTheme={themeInMenu ? () => setShowThemeMenu(true) : undefined}
                   onChosen={() => {
                     setShowUserMenu(false);
                     userTriggerRef.current?.focus();
