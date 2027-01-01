@@ -193,7 +193,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
 
       {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm" role="alert" data-testid="trust-docs-error">{error}</p>}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <h4 className="mb-2 text-sm font-semibold">{tr('documents.library')}</h4>
           {libraryFailed ? (
@@ -243,7 +243,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
                           {tr('documents.superseded')}
                         </div>
                       )}
-                      <div className="mt-1 flex items-center gap-2">
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
                         <select
                           value={l.visibility}
                           disabled={!canWrite}
