@@ -6,7 +6,8 @@ import { formatTrustDate, pickTrustCopy } from '../trustCopy';
 import { accessCopy } from './accessCopy';
 import { useFragmentToken } from './useFragmentToken';
 
-type Load = { kind: 'loading' } | { kind: 'bad' } | { kind: 'retry' } | { kind: 'ok'; grant: AccessGrant };
+// 'none': no token in the address (a reload, or a tab the phone loaded again). That says nothing about the link.
+type Load = { kind: 'loading' } | { kind: 'none' } | { kind: 'bad' } | { kind: 'retry' } | { kind: 'ok'; grant: AccessGrant };
 
 function save(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -30,7 +31,7 @@ export default function AccessGrantView() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!ready) return;
-    if (!token) { setLoad({ kind: 'bad' }); return; }
+    if (!token) { setLoad({ kind: 'none' }); return; }
     let cancelled = false;
     setLoad({ kind: 'loading' });
     void fetchGrant(token).then((grant) => {
@@ -56,6 +57,7 @@ export default function AccessGrantView() {
     <section className="mx-auto max-w-xl rounded-lg border bg-card p-6 text-sm" data-testid="trust-access-grant">
       <h1 className="mb-3 text-lg font-semibold">{t.grantHeading}</h1>
       {load.kind === 'loading' && <p className="text-muted-foreground">{t.loading}</p>}
+      {load.kind === 'none' && <p data-testid="trust-access-open-again" role="alert">{t.openAgain}</p>}
       {load.kind === 'bad' && <p data-testid="trust-access-invalid" role="alert">{t.invalid} <span data-testid="trust-access-ask-again">{t.askAgain}</span></p>}
       {load.kind === 'retry' && (
         <div role="alert">
