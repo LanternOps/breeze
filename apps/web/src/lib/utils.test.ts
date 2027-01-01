@@ -92,4 +92,22 @@ describe('in another language', () => {
     vi.useFakeTimers({ now: new Date('2027-01-01T12:00:00.000Z') });
     expect(formatRelativeTime(new Date(at))).toBe(text);
   });
+
+  // The age is cut, not rounded: 1 h 40 min is not yet two hours.
+  it.each([
+    [59_999, 'jetzt'],
+    [59 * 60_000 + 40_000, 'vor 59 Minuten'],
+    [100 * 60_000, 'vor 1 Stunde'],
+    [23 * 3_600_000 + 40 * 60_000, 'vor 23 Stunden'],
+    [47 * 3_600_000, 'gestern'],
+    [6 * 24 * 3_600_000 + 14 * 3_600_000, 'vor 6 Tagen'],
+  ])('an age of %i ms is %s', (ageMs, text) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-20T12:00:00Z'));
+    try {
+      expect(formatRelativeTime(new Date(Date.now() - ageMs))).toBe(text);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

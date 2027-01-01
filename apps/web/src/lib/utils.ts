@@ -95,7 +95,10 @@ export function formatUptime(seconds: number | null | undefined): string {
   return `${minutes}m`;
 }
 
-const WEEK_MS = 7 * 24 * 3_600_000;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
 
 /**
  * "5 minutes ago", and the date from a week on, in the language of the person.
@@ -103,9 +106,11 @@ const WEEK_MS = 7 * 24 * 3_600_000;
  */
 export function formatRelativeTime(date: Date): string {
   const now = new Date();
-  const ageMs = now.getTime() - date.getTime();
+  const ageMs = Math.max(0, now.getTime() - date.getTime());
   if (ageMs >= WEEK_MS) return formatDate(date);
-  return formatRelative(ageMs < 0 ? now : date, { now });
+  // Whole units that have passed: the shared formatter rounds, and 1 h 40 min is not yet two hours.
+  const unit = [DAY_MS, HOUR_MS, MINUTE_MS].find((ms) => ageMs >= ms) ?? MINUTE_MS;
+  return formatRelative(now.getTime() - Math.floor(ageMs / unit) * unit, { now });
 }
 
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
