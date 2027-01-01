@@ -1991,6 +1991,7 @@
     "noIpAssignmentsMatchYourFilters": "Filtrelerinizle eşleşen IP atama yok.",
     "noIpHistoryReportedYet": "Henüz IP geçmişi bildirilmedi.",
     "noActiveIpAddress": "Etkin IP adresi yok. Öncekileri görmek için “Yalnızca etkin” seçeneğini kapatın.",
+    "interfaceListIsCut": "Bu cihazda tümü listelenemeyecek kadar çok arayüz var. Diğerlerini bulmak için aramayı kullanın.",
     "loadMore": "Daha fazla yükle",
     "loadingMore": "Yükleniyor…",
     "loadMoreFailed": "Daha fazla kayıt yüklenemedi.",

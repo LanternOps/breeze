@@ -1991,6 +1991,7 @@
     "noIpAssignmentsMatchYourFilters": "No IP assignments match your filters.",
     "noIpHistoryReportedYet": "No IP history reported yet.",
     "noActiveIpAddress": "No active IP address. Turn off \"Active only\" to see earlier ones.",
+    "interfaceListIsCut": "This device has too many interfaces to list them all. Use the search to find the others.",
     "loadMore": "Load more",
     "loadingMore": "Loading…",
     "loadMoreFailed": "More entries could not be loaded.",

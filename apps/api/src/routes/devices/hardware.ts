@@ -155,9 +155,9 @@ hardwareRoutes.get(
     if (query.ip_type) conditions.push(eq(deviceIpHistory.ipType, query.ip_type));
     if (query.from) conditions.push(gte(deviceIpHistory.lastSeen, query.from));
     if (query.to) conditions.push(lte(deviceIpHistory.firstSeen, query.to));
-    const search = query.search?.trim();
-    if (search) {
-      const pattern = `%${escapeLike(search)}%`;
+    // Each word in one of the fields: "ipv4 dhcp" finds the addresses that are both.
+    for (const word of new Set(query.search?.split(/\s+/).filter(Boolean))) {
+      const pattern = `%${escapeLike(word)}%`;
       conditions.push(or(
         ilike(deviceIpHistory.ipAddress, pattern),
         ilike(deviceIpHistory.interfaceName, pattern),
@@ -189,20 +189,24 @@ hardwareRoutes.get(
       const page = rows.slice(0, limit);
       const last = page[page.length - 1];
 
-      // For the filter: every interface of the device, not only those on this page.
+      // For the filter: the interfaces of the whole history, not only those on this page.
+      // None at all means that the device has no history.
       const interfaces = cursor || query.offset > 0 ? undefined : await db
         .selectDistinct({ name: deviceIpHistory.interfaceName })
         .from(deviceIpHistory)
         .where(eq(deviceIpHistory.deviceId, deviceId))
         .orderBy(asc(deviceIpHistory.interfaceName))
-        .limit(MAX_INTERFACE_NAMES);
+        .limit(MAX_INTERFACE_NAMES + 1);
 
       return c.json({
         deviceId,
         count: page.length,
         data: page.map(({ position: _position, ...row }) => row),
         nextCursor: rows.length > limit && last ? encodeCleanupRunCursor({ requestedAt: last.position, id: last.id }) : null,
-        ...(interfaces && { interfaces: interfaces.map((row) => row.name) }),
+        ...(interfaces && {
+          interfaces: interfaces.slice(0, MAX_INTERFACE_NAMES).map((row) => row.name),
+          interfacesTruncated: interfaces.length > MAX_INTERFACE_NAMES,
+        }),
       });
     } catch (err) {
       const errorCode = (err as Record<string, unknown>)?.code ?? 'UNKNOWN';

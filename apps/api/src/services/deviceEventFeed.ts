@@ -18,13 +18,17 @@ export function likePrefixPattern(prefix: string): string {
   return prefix.replace(/[%_\\]/g, '\\$&') + '%';
 }
 
+// What `correctsOf` takes for a correcting entry, so that a filter and the name
+// of a row agree: one that does not say which entry it corrects stands for itself.
+const IS_CORRECTION = sql`(${auditLogs.action} = ${AUDIT_CORRECTION_ACTION} AND jsonb_typeof(${auditLogs.details}->'correctsEntryId') = 'string' AND jsonb_typeof(${auditLogs.details}->'correctsAction') = 'string')`;
+
 // A correcting entry (#14783) belongs to the views of the entry it corrects, so a
 // filter on the action also tests the action it corrects. Like every action
 // filter here this is evaluated on the rows an arm has read, never as an index
 // condition (see the feed predicate comment below).
 function matchesAction(test: (action: Column | SQL) => SQL): SQL {
   const correctsAction = sql`${auditLogs.details}->>'correctsAction'`;
-  return sql`(${test(auditLogs.action)} OR (${auditLogs.action} = ${AUDIT_CORRECTION_ACTION} AND ${test(correctsAction)}))`;
+  return sql`(${test(auditLogs.action)} OR (${IS_CORRECTION} AND ${test(correctsAction)}))`;
 }
 
 // The rows that `categoryOfAction` calls by this name. A correcting entry counts
@@ -33,14 +37,11 @@ function categoryCondition(name: string): SQL {
   const category = resolveEventCategory(name);
   if (!category) return sql`false`;
   const { any, none } = startsToRead(category);
-  const oneOf = (action: Column | SQL, starts: string[]) =>
+  const oneOf = (action: SQL, starts: string[]) =>
     sql`(${sql.join(starts.map((start) => sql`${action} LIKE ${likePrefixPattern(start)}`), sql` OR `)})`;
-  if (any === null) {
-    const correctsAction = sql`COALESCE(${auditLogs.details}->>'correctsAction', '')`;
-    return sql`((${auditLogs.action} <> ${AUDIT_CORRECTION_ACTION} AND NOT ${oneOf(auditLogs.action, none)}) OR (${auditLogs.action} = ${AUDIT_CORRECTION_ACTION} AND NOT ${oneOf(correctsAction, none)}))`;
-  }
-  return matchesAction((action) =>
-    none.length > 0 ? sql`(${oneOf(action, any)} AND NOT ${oneOf(action, none)})` : oneOf(action, any));
+  const named = sql`(CASE WHEN ${IS_CORRECTION} THEN ${auditLogs.details}->>'correctsAction' ELSE ${auditLogs.action} END)`;
+  if (any === null) return sql`NOT ${oneOf(named, none)}`;
+  return none.length > 0 ? sql`(${oneOf(named, any)} AND NOT ${oneOf(named, none)})` : oneOf(named, any);
 }
 
 // Build the OR-group of action conditions for the deliberate-action filter:

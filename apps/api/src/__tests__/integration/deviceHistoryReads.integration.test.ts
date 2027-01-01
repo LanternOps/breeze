@@ -58,9 +58,9 @@ describe('GET /devices/:id/events by category', () => {
     resourceType: 'device', resourceId: owner.deviceId, result: 'success' as const, details,
   });
   const read = async (query: string) => {
-    const res = await call(mine, `/devices/${mine.deviceId}/events?withTotal=true&limit=100&${query}`);
+    const res = await call(mine, `/devices/${mine.deviceId}/events?withTotal=true&${query.includes('limit=') ? '' : 'limit=100&'}${query}`);
     expect(res.status).toBe(200);
-    return await res.json() as { data: Array<{ action: string; category: string }>; pagination: { total: number } };
+    return await res.json() as { data: Array<{ id: string; action: string; category: string }>; pagination: { total: number } };
   };
 
   beforeEach(async () => {
@@ -94,6 +94,67 @@ describe('GET /devices/:id/events by category', () => {
     expect(await under('patch')).toBe(true);
     expect(await under('device')).toBe(false);
     expect(await under('system')).toBe(false);
+  });
+
+  it.each([
+    ['no id of an entry', { correctsAction: 'device.patch.install.queue' }, 'system'],
+    ['an id that is no text', { correctsEntryId: 7, correctsAction: 'device.patch.install.queue' }, 'system'],
+    ['an action that is no text', { correctsEntryId: randomUUID(), correctsAction: 7 }, 'system'],
+    ['no details', undefined, 'system'],
+    ['both', { correctsEntryId: randomUUID(), correctsAction: 'device.patch.install.queue' }, 'patch'],
+  ])('a correcting entry with %s is found under the name that it carries', async (_case, details, name) => {
+    const [entry] = await getTestDb().insert(auditLogs).values(audit(mine, 'audit.entry.corrected', details)).returning({ id: auditLogs.id });
+    const all = await read('');
+    expect(all.data.find((row) => row.id === entry!.id)?.category).toBe(name);
+    for (const category of ['patch', 'device', 'system']) {
+      expect((await read(`category=${category}`)).data.some((row) => row.id === entry!.id), category).toBe(category === name);
+    }
+    expect((await read('actions=device.patch.')).data.some((row) => row.id === entry!.id)).toBe(name === 'patch');
+  });
+
+  it('a code with upper case letters is found under the name that it carries', async () => {
+    await getTestDb().insert(auditLogs).values([audit(mine, 'device.patch.InstallNow'), audit(mine, 'Device.Patch.install')]);
+    const names = new Map((await read('')).data.map((row) => [row.action, row.category]));
+    expect(names.get('device.patch.InstallNow')).toBe('patch');
+    expect(names.get('Device.Patch.install')).toBe('system');
+    for (const category of ['patch', 'device', 'system']) {
+      const found = (await read(`category=${category}`)).data.map((row) => row.action);
+      for (const action of ['device.patch.InstallNow', 'Device.Patch.install']) {
+        expect(found.includes(action), `${action} under ${category}`).toBe(names.get(action) === category);
+      }
+    }
+  });
+
+  it('pages a category over rows of the device and rows that only name it, once each, also at the same time', async () => {
+    const at = (second: number) => new Date(Date.UTC(2026, 10, 1, 0, 0, second));
+    const named = { deviceId: mine.deviceId };
+    const ACTION = 'device.software.install.queue';
+    const rows = Array.from({ length: 18 }, (_, n) => ({
+      ...audit(mine, ACTION),
+      // Three at each time: of the device, of something else that names it, and of the device that names it as well.
+      timestamp: at(Math.floor(n / 3)),
+      ...(n % 3 === 0 ? {} : { details: named }),
+      ...(n % 3 === 1 ? { resourceType: 'software', resourceId: randomUUID() } : {}),
+    }));
+    await getTestDb().insert(auditLogs).values([
+      ...rows,
+      // Not of the category, in between.
+      ...rows.slice(0, 6).map((row) => ({ ...row, action: 'device.update' })),
+    ]);
+    const expected = [...await getTestDb().execute(sql`
+      SELECT id FROM audit_logs WHERE org_id = ${mine.env.organization.id}::uuid AND action LIKE 'device.software.%'
+      ORDER BY timestamp DESC, id DESC
+    `) as unknown as Array<{ id: string }>].map((row) => row.id);
+    expect(expected).toHaveLength(19);
+
+    const seen: string[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const body = await read(`category=software&page=${page}&limit=4`);
+      expect(body.pagination.total).toBe(19);
+      expect(body.data.every((row) => row.category === 'software')).toBe(true);
+      seen.push(...body.data.map((row) => row.id));
+    }
+    expect(seen).toEqual(expected);
   });
 
   it('another organization gets nothing of this device', async () => {
@@ -132,9 +193,22 @@ describe('GET /devices/:id/ip-history', () => {
     expect(await addresses('?search=STATIC')).toEqual(['192.0.2.1']);
     expect(await addresses('?search=ipv6')).toEqual(['2001:db8::1']);
     expect(await addresses('?search=192%252')).toEqual([]);
+    // Each word in some field, in any order.
+    expect(await addresses('?search=ipv4%20static')).toEqual(['192.0.2.1']);
+    expect(await addresses('?search=STATIC%20198.51%20%20wi-fi')).toEqual(['192.0.2.1']);
+    expect(await addresses('?search=ipv6%20static')).toEqual([]);
+    expect(await addresses('?search=ipv4%20st_tic')).toEqual([]);
     expect(await addresses('?to=2026-11-30T23:59:59.999Z')).toEqual(['192.0.2.1', '2001:db8::1']);
     expect(await addresses('?from=2026-12-20T00:00:00Z')).toEqual(['192.0.2.2']);
     expect(await addresses('?from=2026-11-05T00:00:00Z&to=2026-11-06T00:00:00Z&interface=eth0')).toEqual(['2001:db8::1']);
+  });
+
+  it('the names of the interfaces tell a device without any history, whatever the filter', async () => {
+    expect((await read('?active_only=true')).interfaces).toEqual([]);
+    await getTestDb().insert(deviceIpHistory).values([row(mine, '192.0.2.1'), row(theirs, '192.0.2.99', { isActive: true })]);
+    const none = await read('?active_only=true');
+    expect(none.data).toEqual([]);
+    expect(none.interfaces).toEqual(['eth0']);
   });
 
   it('"load more" walks every row once in one order, also within a millisecond, while new ones arrive', async () => {

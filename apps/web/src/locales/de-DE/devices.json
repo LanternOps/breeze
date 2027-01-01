@@ -1991,6 +1991,7 @@
     "noIpAssignmentsMatchYourFilters": "Keine IP-Zuweisungen entsprechen Ihren Filtern.",
     "noIpHistoryReportedYet": "Noch kein IP-Verlauf gemeldet.",
     "noActiveIpAddress": "Keine aktive IP-Adresse. Schalten Sie „Nur aktiv“ aus, um frühere zu sehen.",
+    "interfaceListIsCut": "Dieses Gerät hat zu viele Schnittstellen, um alle aufzulisten. Die übrigen finden Sie über die Suche.",
     "loadMore": "Mehr laden",
     "loadingMore": "Wird geladen…",
     "loadMoreFailed": "Weitere Einträge konnten nicht geladen werden.",

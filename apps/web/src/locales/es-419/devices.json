@@ -1991,6 +1991,7 @@
     "noIpAssignmentsMatchYourFilters": "Ninguna tarea IP coincide con sus filtros.",
     "noIpHistoryReportedYet": "Aún no se ha reportado ningún historial de IP.",
     "noActiveIpAddress": "No hay ninguna dirección IP activa. Desactive “Sólo activo” para ver las anteriores.",
+    "interfaceListIsCut": "Este dispositivo tiene demasiadas interfaces para mostrarlas todas. Use la búsqueda para encontrar las demás.",
     "loadMore": "Cargar más",
     "loadingMore": "Cargando…",
     "loadMoreFailed": "No se pudieron cargar más entradas.",

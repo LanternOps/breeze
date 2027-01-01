@@ -1991,6 +1991,7 @@
     "noIpAssignmentsMatchYourFilters": "Aucune affectation IP ne correspond à vos filtres.",
     "noIpHistoryReportedYet": "Aucun historique IP rapporté pour l’instant.",
     "noActiveIpAddress": "Aucune adresse IP active. Désactivez « Actif uniquement » pour voir les précédentes.",
+    "interfaceListIsCut": "Cet appareil a trop d’interfaces pour toutes les afficher. Utilisez la recherche pour trouver les autres.",
     "loadMore": "Charger plus",
     "loadingMore": "Chargement…",
     "loadMoreFailed": "Impossible de charger d’autres entrées.",

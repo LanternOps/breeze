@@ -11,6 +11,7 @@ import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTa
 import { FilterSelect } from '@/components/shared/FilterSelect';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { ReadRegion } from '@/components/shared/states/ReadRegion';
+import { loadErrorFromThrown, type LoadError } from '@/components/shared/states/loadError';
 import { readBody, useRead } from '@/components/shared/states/useRead';
 
 type IPAssignmentType = "dhcp" | "static" | "vpn" | "link-local" | "unknown";
@@ -36,8 +37,10 @@ type DeviceIpHistoryPage = {
   data?: DeviceIpHistoryEntry[];
   /** Where the next page starts; null on the last one. */
   nextCursor?: string | null;
-  /** On the first page: every interface in the whole history of the device. */
+  /** On the first page: the interfaces in the whole history of the device. None: it has no history. */
   interfaces?: string[];
+  /** There are more interfaces than `interfaces` names. */
+  interfacesTruncated?: boolean;
 };
 
 /** What "Load more" added to one first page. */
@@ -46,6 +49,8 @@ type MorePages = {
   rows: DeviceIpHistoryEntry[];
   nextCursor: string | null;
   state: "idle" | "loading" | "failed";
+  /** The server refused to go on: what was read before is not shown either. */
+  refused?: LoadError;
 };
 
 type DeviceIpHistoryTabProps = {
@@ -130,7 +135,7 @@ export default function DeviceIpHistoryTab({
   const { t } = useTranslation("devices");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const change = (next: Partial<Filters>) => setFilters((prev) => ({ ...prev, ...next }));
-  /** What was typed, once the typing pauses. */
+  /** What was typed, once the typing pauses: the search that the rows are asked with. */
   const [search, setSearch] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setSearch(filters.search.trim()), SEARCH_DELAY_MS);
@@ -144,16 +149,22 @@ export default function DeviceIpHistoryTab({
     [fetchWithAuth],
   );
   const read = useRead(url, load, { keepOnFailure: (page) => (page.data ?? []).length > 0 });
-  const first = read.data;
+  // The rows stand for the former search until the typing pauses.
+  const stale = filters.search.trim() !== search;
+  const reading = stale || read.loading;
 
   // Belongs to the first page that it follows: once another one is shown, also a late answer counts for nothing.
   const [morePages, setMorePages] = useState<MorePages | null>(null);
-  const more = morePages !== null && morePages.after === first ? morePages : null;
-  const entries = [...(first?.data ?? []), ...(more?.rows ?? [])];
+  const more = morePages !== null && morePages.after === read.data ? morePages : null;
+  const shown = more?.refused
+    ? { ...read, data: null, error: read.error ?? (read.loading ? null : more.refused) }
+    : read;
+  const first = shown.data;
+  const entries = first ? [...(first.data ?? []), ...(more?.rows ?? [])] : [];
   const nextCursor = more ? more.nextCursor : (first?.nextCursor ?? null);
 
   const loadMore = async () => {
-    if (!first || !nextCursor || more?.state === "loading") return;
+    if (!first || !nextCursor || reading || more?.state === "loading") return;
     const before = { after: first, rows: more?.rows ?? [], nextCursor };
     const settle = (next: MorePages) => setMorePages((now) => (now?.after === first ? next : now));
     setMorePages({ ...before, state: "loading" });
@@ -167,16 +178,21 @@ export default function DeviceIpHistoryTab({
       });
     } catch (err) {
       console.error("[devices] more of the IP history could not be read", err);
-      settle({ ...before, state: "failed" });
+      const error = loadErrorFromThrown(err);
+      const refused = error?.kind === "forbidden" || error?.kind === "notFound" ? error : undefined;
+      settle({ ...before, state: "failed", refused });
     }
   };
 
   // Kept while a filter is read, so that the choice does not vanish under the pointer.
-  const [known, setKnown] = useState<{ deviceId: string; names: string[] }>({ deviceId, names: [] });
+  const [known, setKnown] = useState<{ deviceId: string; names: string[]; cut: boolean }>({ deviceId, names: [], cut: false });
   useEffect(() => {
-    if (first?.interfaces) setKnown({ deviceId, names: first.interfaces });
+    if (first?.interfaces) setKnown({ deviceId, names: first.interfaces, cut: first.interfacesTruncated === true });
   }, [deviceId, first]);
-  const interfaceNames = new Set(known.deviceId === deviceId ? known.names : []);
+  const ofDevice = known.deviceId === deviceId ? known : null;
+  const interfaceNames = new Set(ofDevice?.names);
+  // The list of the server can be cut: what a row shows can be chosen all the same.
+  for (const row of entries) if (row.interfaceName) interfaceNames.add(row.interfaceName);
   if (filters.interfaceName !== "all") interfaceNames.add(filters.interfaceName);
 
   const clearFilters = () => {
@@ -184,20 +200,21 @@ export default function DeviceIpHistoryTab({
     setSearch("");
   };
 
-  const hasOtherFilters = Boolean(
-    filters.search ||
+  const hasChoices = Boolean(
     filters.assignment !== "all" ||
     filters.interfaceName !== "all" ||
     filters.ipType !== "all" ||
     filters.since ||
     filters.until,
   );
-  const hasFilters = hasOtherFilters || filters.activeOnly;
-  const emptyText = hasOtherFilters
-    ? t("deviceIpHistoryTab.noIpAssignmentsMatchYourFilters")
-    : filters.activeOnly
-      ? t("deviceIpHistoryTab.noActiveIpAddress")
-      : t("deviceIpHistoryTab.noIpHistoryReportedYet");
+  const hasFilters = hasChoices || Boolean(filters.search) || filters.activeOnly;
+  // By the search of the rows, not by what is being typed.
+  const hasFiltersOfRows = hasChoices || Boolean(search) || filters.activeOnly;
+  const emptyText = !hasFiltersOfRows || first?.interfaces?.length === 0
+    ? t("deviceIpHistoryTab.noIpHistoryReportedYet")
+    : hasChoices || search
+      ? t("deviceIpHistoryTab.noIpAssignmentsMatchYourFilters")
+      : t("deviceIpHistoryTab.noActiveIpAddress");
 
   const missing = <MissingValue reason="notReported" />;
   // An entry of an older agent can come without an id.
@@ -417,16 +434,26 @@ export default function DeviceIpHistoryTab({
         )}
       </div>
 
+      {ofDevice?.cut && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {t("deviceIpHistoryTab.interfaceListIsCut")}
+        </p>
+      )}
+
       <div className="mt-4">
         <ReadRegion
-          read={read}
+          read={shown}
           label={t("deviceIpHistoryTab.ipAssignmentHistory")}
           errorTitle={t("deviceIpHistoryTab.failedToFetchIpHistory")}
           layout="rows"
           testId="ip-history"
         >
           {() => (
-            <>
+            <div
+              data-testid="ip-history-rows"
+              aria-busy={reading || undefined}
+              className={reading ? "opacity-60" : undefined}
+            >
               <HistoryTable
                 label={t("deviceIpHistoryTab.ipAssignmentHistory")}
                 columns={columns}
@@ -453,7 +480,7 @@ export default function DeviceIpHistoryTab({
                     type="button"
                     data-testid="ip-history-load-more"
                     onClick={() => void loadMore()}
-                    disabled={more?.state === "loading" || read.loading}
+                    disabled={more?.state === "loading" || reading}
                     className="rounded-md border px-4 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {more?.state === "loading"
@@ -462,7 +489,7 @@ export default function DeviceIpHistoryTab({
                   </button>
                 </div>
               )}
-            </>
+            </div>
           )}
         </ReadRegion>
       </div>

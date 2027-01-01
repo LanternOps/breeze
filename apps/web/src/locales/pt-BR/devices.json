@@ -1991,6 +1991,7 @@
     "noIpAssignmentsMatchYourFilters": "Nenhuma atribuição de IP corresponde aos seus filtros.",
     "noIpHistoryReportedYet": "Nenhum histórico de IP informado até o momento.",
     "noActiveIpAddress": "Nenhum endereço IP ativo. Desative “Somente ativos” para ver os anteriores.",
+    "interfaceListIsCut": "Este dispositivo tem interfaces demais para listar todas. Use a pesquisa para encontrar as outras.",
     "loadMore": "Carregar mais",
     "loadingMore": "Carregando…",
     "loadMoreFailed": "Não foi possível carregar mais entradas.",

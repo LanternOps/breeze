@@ -17,7 +17,7 @@ Open a device's detail page and select the **IP History** tab to browse its addr
 
 Above the table:
 
-- A **search** box matches against interface name, IP address, MAC address, gateway, or DNS servers.
+- A **search** box matches against interface name, IP address, IP type, assignment type, MAC address, gateway, subnet mask, or DNS servers. With several words, each one must match.
 - **Assignment** filters to `dhcp`, `static`, `vpn`, `link-local`, or `unknown`.
 - **Interface** filters to one of the interfaces seen on this device.
 - **IP Type** filters to IPv4 or IPv6.
@@ -169,11 +169,11 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
 | `interface` | string | -- | Only this interface name (exact) |
 | `assignment` | enum | -- | Only this assignment type: `dhcp`, `static`, `vpn`, `link-local` or `unknown` |
 | `ip_type` | enum | -- | `ipv4` or `ipv6` |
-| `search` | string | -- | Text in the IP address, interface name, IP type, assignment type, MAC address, gateway, subnet mask or DNS servers (up to 200 characters) |
+| `search` | string | -- | Words, each of which must occur in one of these fields: the IP address, interface name, IP type, assignment type, MAC address, gateway, subnet mask or DNS servers (up to 200 characters) |
 | `from` | datetime | -- | Only addresses last seen at or after this time (ISO 8601 with a time zone) |
 | `to` | datetime | -- | Only addresses first seen at or before this time (ISO 8601 with a time zone) |
 
-An invalid value for `cursor`, `assignment`, `ip_type`, `search`, `from` or `to` returns 400. `nextCursor` is `null` on the last page. The first page also lists the device's interface names in `interfaces` (up to 200).
+An invalid value for `cursor`, `assignment`, `ip_type`, `search`, `from` or `to` returns 400. `nextCursor` is `null` on the last page. The first page also lists the device's interface names in `interfaces` (up to 200); `interfacesTruncated` is `true` when there are more.
 
 **Response (200):**
 
@@ -222,7 +222,8 @@ An invalid value for `cursor`, `assignment`, `ip_type`, `search`, `from` or `to`
     }
   ],
   "nextCursor": "2026-01-10T12:00:00.000000Z|a9b8c7d6-...",
-  "interfaces": ["Ethernet", "Wi-Fi"]
+  "interfaces": ["Ethernet", "Wi-Fi"],
+  "interfacesTruncated": false
 }
 ```
 

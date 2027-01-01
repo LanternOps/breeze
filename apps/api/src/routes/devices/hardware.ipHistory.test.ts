@@ -73,6 +73,26 @@ describe('GET /devices/:id/ip-history', () => {
     expect(params).toEqual(expect.arrayContaining([DEVICE_ID, 'eth0', 'static', 'ipv4', true, '%10.0\\_5%']));
   });
 
+  it('looks for each word of a search on its own, with its wildcards taken literally', async () => {
+    await get(`?search=${encodeURIComponent('  ipv4   50%_a ipv4 ')}`);
+    const { sql, params } = sent(m.builders[0].where.mock.calls[0][0]);
+    expect(params.filter((param) => param === '%ipv4%')).toHaveLength(8);
+    expect(params.filter((param) => param === '%50\\%\\_a%')).toHaveLength(8);
+    expect(sql).toMatch(/ilike \$\d+\) and \(/i);
+  });
+
+  it('says when a device has more interfaces than the filter gets', async () => {
+    const names = (count: number) => Array.from({ length: count }, (_, n) => ({ name: `veth${n}` }));
+    m.selectDistinct.mockImplementation(() => query(names(201)));
+    const cut = await (await get()).json() as any;
+    expect(cut.interfaces).toHaveLength(200);
+    expect(cut.interfacesTruncated).toBe(true);
+    m.selectDistinct.mockImplementation(() => query(names(200)));
+    const whole = await (await get()).json() as any;
+    expect(whole.interfaces).toHaveLength(200);
+    expect(whole.interfacesTruncated).toBe(false);
+  });
+
   it('reads one row more than the page, newest first, and gives the place where the next page starts', async () => {
     m.select.mockImplementation(() => query([entry(3), entry(2), entry(1)]));
     const body = await (await get('?limit=2')).json() as any;

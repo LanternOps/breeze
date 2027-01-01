@@ -141,6 +141,80 @@ describe('the IP history of a device', () => {
     expect(screen.getByRole('checkbox', { name: 'Active only' })).toBeChecked();
   });
 
+  const box = () => screen.getByRole('textbox');
+  const rowsAreBeingRead = () => screen.queryByTestId('ip-history-rows')?.getAttribute('aria-busy') === 'true';
+
+  it('judges the rows by the search they were asked with, until those of the new one are there', async () => {
+    fetchMock.mockImplementation(async (url) => (String(url).includes('search=') ? page([]) : page([entry(1)], 'place|1')));
+    render(<DeviceIpHistoryTab deviceId="d1" />);
+    await row(1);
+    expect(rowsAreBeingRead()).toBe(false);
+    fireEvent.change(box(), { target: { value: 'nothing' } });
+    // The old rows still stand there: they are being read again, and nothing goes on behind them.
+    await row(1);
+    expect(rowsAreBeingRead()).toBe(true);
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeDisabled();
+    expect(await screen.findByText('No IP assignments match your filters.')).toBeVisible();
+    expect(rowsAreBeingRead()).toBe(false);
+
+    fireEvent.change(box(), { target: { value: '' } });
+    expect(screen.queryByText('No IP history reported yet.')).toBeNull();
+    expect(screen.getByText('No IP assignments match your filters.')).toBeInTheDocument();
+    expect(rowsAreBeingRead()).toBe(true);
+    await row(1);
+    expect(rowsAreBeingRead()).toBe(false);
+  });
+
+  it('"Active only" on a device without any history speaks of no earlier addresses', async () => {
+    fetchMock.mockImplementation(async () => answer({ data: [], nextCursor: null, interfaces: [] }));
+    render(<DeviceIpHistoryTab deviceId="d1" />);
+    await screen.findByText('No IP history reported yet.');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Active only' }));
+    await waitFor(() => expect(asked().at(-1)).toHaveProperty('active_only'));
+    expect(await screen.findByText('No IP history reported yet.')).toBeVisible();
+    expect(screen.queryByText(/to see earlier ones/)).toBeNull();
+  });
+
+  it('offers the interfaces of the rows on screen when the list is cut, and says that it is', async () => {
+    const cut = (data: unknown[], nextCursor: string | null) => answer({ data, nextCursor, interfaces: ['eth0'], interfacesTruncated: true });
+    fetchMock.mockImplementation(async (url) => (String(url).includes('cursor=')
+      ? answer({ data: [entry(2, { interfaceName: 'veth999' })], nextCursor: null })
+      : cut([entry(1, { interfaceName: 'veth500' })], 'place|1')));
+    render(<DeviceIpHistoryTab deviceId="d1" />);
+    await row(1);
+    const offered = () => [...screen.getByRole('combobox', { name: 'Interface' }).querySelectorAll('option')].map((o) => o.textContent);
+    expect(offered()).toEqual(['All Interfaces', 'eth0', 'veth500']);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await row(2);
+    expect(offered()).toEqual(['All Interfaces', 'eth0', 'veth500', 'veth999']);
+    expect(screen.getByText('This device has too many interfaces to list them all. Use the search to find the others.')).toBeVisible();
+  });
+
+  it('does not speak of a cut list when every interface is in it', async () => {
+    fetchMock.mockImplementation(async () => page([entry(1)]));
+    render(<DeviceIpHistoryTab deviceId="d1" />);
+    await row(1);
+    expect(screen.queryByText(/too many interfaces/)).toBeNull();
+  });
+
+  it.each([[403, 'ip-history-denied'], [404, 'ip-history-error']])('"Load more" that is refused (%i) looks like a first read that is refused', async (status, state) => {
+    let refuses = true;
+    fetchMock.mockImplementation(async (url) => (refuses && String(url).includes('cursor=') ? answer({ error: 'no' }, status) : page([entry(1)], 'place|1')));
+    render(<DeviceIpHistoryTab deviceId="d1" />);
+    await row(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByTestId(state)).toBeVisible();
+    noRow(1);
+    expect(screen.queryByTestId('ip-history-count')).toBeNull();
+    expect(screen.queryByText('More entries could not be loaded.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /load more|try again|retry/i })).toBeNull();
+    // Access can come back: Refresh reads from the start.
+    refuses = false;
+    await userEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    await row(1);
+    expect(screen.queryByTestId(state)).toBeNull();
+  });
+
   it('another device starts with its own history', async () => {
     fetchMock.mockImplementation(async (url) => page(String(url).startsWith('/devices/d2/') ? [entry(2)] : [entry(1)]));
     const { rerender } = render(<DeviceIpHistoryTab deviceId="d1" />);
