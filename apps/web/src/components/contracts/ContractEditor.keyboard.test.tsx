@@ -90,7 +90,7 @@ beforeEach(() => {
   vi.mocked(catalog.listCatalog).mockResolvedValue(resp({ data: [product] }));
   vi.mocked(catalog.resolveCatalogPrice).mockResolvedValue(resp({ data: { unitPrice: '25.00', taxable: false, source: 'price_book' } }));
   vi.mocked(api.addContractLine).mockImplementation(async (_id, input) => {
-    stored = [...stored, line('l9', String(input.description))];
+    stored = [...stored, line('l9', (input as { description: string }).description)];
     return resp({ data: { id: 'l9' } });
   });
   vi.mocked(api.removeContractLine).mockImplementation(async (_id, lineId) => {
