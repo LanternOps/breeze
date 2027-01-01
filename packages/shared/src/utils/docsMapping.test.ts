@@ -332,6 +332,12 @@ describe('getDocsForPath', () => {
       expect(getDocsForPath('/integrations', hash)).toEqual({ url: `${DOCS_BASE_URL}${path}`, label });
     });
 
+    it('ignores what a tab of another page keeps behind its name', () => {
+      const tab = getDocsForPath('/devices/abc', '#eventlog');
+      expect(tab).not.toEqual(getDocsForPath('/devices/abc'));
+      expect(getDocsForPath('/devices/abc', '#eventlog&from=2026-01-01')).toEqual(tab);
+    });
+
     it('/alerts/channels maps to alerts docs', () => {
       const result = getDocsForPath('/alerts/channels');
       expect(result.label).toBe('Notification Channels');
