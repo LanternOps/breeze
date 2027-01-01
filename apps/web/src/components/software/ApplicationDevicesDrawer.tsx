@@ -39,8 +39,10 @@ type Props = {
 const toScriptTarget = (row: DeviceRow): ScriptTarget => ({
   id: row.id,
   hostname: row.hostname,
+  displayName: row.displayName ?? undefined,
   os: (row.os ?? '') as ScriptTarget['os'],
   orgId: row.orgId,
+  siteId: row.siteId,
 });
 
 /** How often the drawer re-reads the removal progress while a removal or an automatic uninstall of the title is under way. */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lock } from 'lucide-react';
 import type { FilterCondition, FilterConditionGroup, ListPageSize } from '@breeze/shared';
@@ -22,6 +22,7 @@ import type { ListFilterHashState } from '../filter/useListFilterHash';
 import type { LegacySortKeys } from './legacySortKeys';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { BodyRowSelection, ListSort } from './parts';
+import type { SelectionSnapshot } from './useListSelection';
 import type {
   ArrangedRow,
   ListColumn,
@@ -76,6 +77,23 @@ export interface ListToolbarApi {
 export type ListToolbarSelection =
   | { mode: 'ids'; rowIds: string[] }
   | { mode: 'matching'; excluded: string[]; total: number };
+
+/** Where a page keeps the list's selection while the person is on another page (#15675). */
+export interface ListSelectionStore<Row, Q = unknown> {
+  /** The stored selection, or null. Asked once, when the first rows are shown. */
+  read(): unknown;
+  /** The list puts in it what gives the selection now: a `SelectionSnapshot`, or null when nothing is selected. Empty while there is no list. */
+  ref: MutableRefObject<(() => unknown) | null>;
+  /**
+   * A selection that was read can wait for its filter. Asked before it is ticked after all:
+   * false when the page is no longer the one it was read for, and then it never is.
+   */
+  stillStored?(): boolean;
+  /** The stored selection is ticked again: this is it, its rows as the page just read has them. */
+  onRestored?(snapshot: SelectionSnapshot<Row, Q>): void;
+  /** The selection is no longer the stored one, or the one last taken from `ref`: that one does not come back any more. */
+  onChanged?(): void;
+}
 
 export interface ObjectListProps<Row, Q = unknown> {
   /** Preference key. */
@@ -228,6 +246,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    * then draws only the denial; the page may drop its own actions too.
    */
   onForbiddenChange?(forbidden: boolean): void;
+  /**
+   * Ticks rows again when the person comes back to the list. They return only
+   * under the filter, search, class and organization they were ticked in.
+   */
+  selectionStore?: ListSelectionStore<Row, Q>;
   testId: string;
 }
 
@@ -311,6 +334,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     hiddenMatchingNote,
     onSortedRows,
     onForbiddenChange,
+    selectionStore,
     defaultSort,
     sortAllowed,
     sourceKey = '',
@@ -519,6 +543,54 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (leftOut.length > 0) untickRows(leftOut);
     // `leftOutKey` stands in for the rows: a new array of the same rows changes nothing.
   }, [leftOutKey, untickRows]);
+
+  // The way back (#15675).
+  // `waiting`: read, and not yet under the filter it was made in (a review list
+  // knows its group only after its first rows). `stored`: `as` is the selection
+  // that came back or was handed out; null until the render that has it.
+  const comeback = useRef<{ step: 'unread' } | { step: 'waiting'; stored: unknown } | { step: 'stored'; as: unknown } | { step: 'over' }>({ step: 'unread' });
+  const chosen = selection.selection;
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
+  const { snapshot } = selection;
+  const snapshotRef = selectionStore?.ref;
+  useIsomorphicLayoutEffect(() => {
+    if (!snapshotRef) return undefined;
+    const give = () => {
+      const now = snapshot();
+      if (now.mode === 'ids' && now.rows.length === 0) return null;
+      comeback.current = { step: 'stored', as: chosenRef.current };
+      return now;
+    };
+    snapshotRef.current = give;
+    return () => {
+      if (snapshotRef.current === give) snapshotRef.current = null;
+    };
+  }, [snapshotRef, snapshot]);
+  useIsomorphicLayoutEffect(() => {
+    const now = comeback.current;
+    const changed = now.step === 'waiting' ? selection.selectedCount > 0 : now.step === 'stored' && now.as !== null && now.as !== chosen;
+    if (now.step === 'stored' && now.as === null) now.as = chosen;
+    if (!changed) return;
+    comeback.current = { step: 'over' };
+    selectionStore?.onChanged?.();
+  }, [chosen]);
+  useIsomorphicLayoutEffect(() => {
+    if (!selectionStore || !rowSelection || !hashReady || !data.loaded || !rowsCurrent) return;
+    if (comeback.current.step === 'unread') {
+      const taken = selection.selectedCount > 0;
+      if (taken) selectionStore.onChanged?.();
+      const stored = taken ? null : selectionStore.read();
+      comeback.current = stored === null || stored === undefined ? { step: 'over' } : { step: 'waiting', stored };
+    } else if (comeback.current.step === 'waiting' && selectionStore.stillStored?.() === false) {
+      comeback.current = { step: 'over' };
+    }
+    if (comeback.current.step !== 'waiting' || !selection.restore(comeback.current.stored, { rows: pageRows, total: data.total })) return;
+    comeback.current = { step: 'stored', as: null };
+    // As for every tick: a row of this page that is not drawn is not ticked.
+    untickRows(leftOut);
+    selectionStore.onRestored?.(snapshot());
+  }, [selectionStore, rowSelection, hashReady, data.loaded, rowsCurrent, resetKey]);
 
   const bulkActions = useMemo(
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),

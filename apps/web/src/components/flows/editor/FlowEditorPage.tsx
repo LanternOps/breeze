@@ -18,6 +18,7 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { ActionError } from '@/lib/runAction';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { dropFlowPrefill, updateFlowPrefill, type FlowPrefillOwner } from '@/lib/flowPrefill';
+import { returnAddress } from '@/lib/listReturn';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { useHashState } from '@/lib/useHashState';
 import { useAuthStore } from '../../../stores/auth';
@@ -760,7 +761,7 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onPhase }: FlowEd
     <div className="space-y-6 p-4" data-testid="flow-editor">
       <a
         className="text-sm text-primary hover:underline"
-        href={savedFlowId ? `/flows/${savedFlowId}` : (entry?.prefill.from ?? '/flows')}
+        href={savedFlowId ? `/flows/${savedFlowId}` : (entry ? returnAddress(entry.prefill.from, entry.key) : '/flows')}
         onClick={(event) => claimSamePageHashClick(event)}
         data-testid="flow-editor-back"
       >
