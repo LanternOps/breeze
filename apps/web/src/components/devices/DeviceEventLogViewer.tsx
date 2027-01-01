@@ -233,14 +233,14 @@ const CATEGORY_OPTIONS = [
   { value: "script", word: "script" },
   { value: "patch", word: "patch" },
   { value: "alert", word: "alert" },
-  { value: "config_policy", word: "policy" },
+  { value: "policy", word: "policy" },
   { value: "deployment", word: "deployment" },
   { value: "software", word: "software" },
   { value: "backup", word: "backup" },
   { value: "discovery", word: "discovery" },
   { value: "automation", word: "automation" },
   { value: "maintenance", word: "maintenance" },
-  { value: "monitor", word: "monitoring" },
+  { value: "monitoring", word: "monitoring" },
   { value: "ai", word: "ai" },
 ];
 

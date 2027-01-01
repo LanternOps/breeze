@@ -39,6 +39,16 @@ describe('DeviceActivityFeed', () => {
     expect(url).not.toContain('agent.command');
   });
 
+  it('says that an action was denied, and that one failed', async () => {
+    const event = (id: string, result: string) => ({ id, action: 'device.reboot', message: `Reboot ${id}`, result, timestamp: '2026-02-09T09:00:00.000Z', actor: { type: 'user', name: 'Jane Doe' } });
+    mockFeed([event('one', 'denied'), event('two', 'failure')]);
+    render(<DeviceActivityFeed deviceId="dev-1" />);
+    const [denied, failed] = await screen.findAllByRole('listitem');
+    expect(denied).toHaveTextContent('· Denied');
+    expect(denied).not.toHaveTextContent('Failed');
+    expect(failed).toHaveTextContent('· Failed');
+  });
+
   it('requests device.reliability baseline events in the server-side action filter (#5876)', async () => {
     mockFeed([]);
     render(<DeviceActivityFeed deviceId="dev-1" />);

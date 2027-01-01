@@ -1,6 +1,6 @@
 /** What is filtered on Activities, Change history and Event log stands in the address, so a reload and a sent link show the same rows. */
 import '@/lib/i18n';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useMemo, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deviceEventLogHash, eventLogFilterFromHash } from '@/lib/deviceEventLogLink';
@@ -53,6 +53,14 @@ describe('Activities', () => {
     expect(screen.getByLabelText('Category')).toHaveValue('script');
     expect(screen.getByLabelText('Source')).toHaveValue('schedule');
     expect(screen.getByPlaceholderText('Search activities...')).toHaveValue('nightly, backup');
+  });
+
+  it.each([['Policy', 'policy'], ['Monitoring', 'monitoring']])('asks for the category %s by the name the server gives it', async (word, category) => {
+    render(<DeviceEventLogViewer deviceId="d1" />);
+    const select = screen.getByLabelText('Category');
+    fireEvent.change(select, { target: { value: within(select).getByRole<HTMLOptionElement>('option', { name: word }).value } });
+    await waitFor(() => expect(lastQuery().get('category')).toBe(category));
+    expect(window.location.hash).toBe(`#activities&actCategory=${category}`);
   });
 
   it('opens on the page of its address, and starts at the first one for another filter', async () => {

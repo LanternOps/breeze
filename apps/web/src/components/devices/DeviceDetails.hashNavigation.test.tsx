@@ -175,6 +175,18 @@ describe('DeviceDetails hash-link navigation (#4229)', () => {
     expect(router.intercepted).toHaveLength(0);
   });
 
+  it.each([
+    '#activities&actCategory=script&actPage=2',
+    '#change-history&changeType=software',
+    '#eventlog&logLevel=error&logPage=3',
+  ])('leaves the filters of %s behind when another tab is opened', async (address) => {
+    const user = userEvent.setup();
+    window.location.hash = address;
+    render(<DeviceDetails device={device} />);
+    await user.click(await screen.findByRole('tab', { name: /^overview/i }));
+    expect(window.location.hash).not.toMatch(/act[A-Z]|change[A-Z]|log[A-Z]/);
+  });
+
   it('keeps both links as real anchors carrying their fragment href', async () => {
     render(<DeviceDetails device={device} />);
 

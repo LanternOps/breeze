@@ -508,7 +508,7 @@ export default function DeviceActivityFeed({
                       </span>
                       {failed && (
                         <span className="font-medium text-destructive">
-                          {t("deviceActivityFeed.failed")}
+                          · {t(/* i18n-dynamic */ `recordWords.result.${e.result}`)}
                         </span>
                       )}
                     </p>
