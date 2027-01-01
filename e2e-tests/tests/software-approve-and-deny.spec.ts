@@ -130,6 +130,8 @@ const badge = (page: Page, title: string) => page.getByTestId(`software-title-st
 
 /** Opens the inventory with the session scoped to the test's organization (the answers are off in the all-organizations view). */
 async function openInventory(page: Page, { orgId, orgName }: Place) {
+  // The first-run tour opens 1.5 s after load in a fresh context, and its card lies over the switcher's list.
+  await page.addInitScript(() => localStorage.setItem('breeze-onboarding-complete', 'true'));
   await page.goto('/software-inventory');
   const trigger = page.getByTestId('org-switcher-trigger');
   await expect(trigger).toBeVisible({ timeout: 15_000 });
