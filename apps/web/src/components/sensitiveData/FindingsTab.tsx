@@ -15,7 +15,7 @@ import { ObjectList, type ListToolbarApi } from '../shared/list/ObjectList';
 import type { ObjectAction } from '../shared/list/types';
 import { LoadingState } from '../shared/states';
 import { DETECTION_CLASSES, FINDING_STATUSES, RISK_LEVELS } from './constants';
-import { findingColumns, type Finding } from './findingColumns';
+import { useFindingColumns, type Finding } from './findingColumns';
 import FindingsEmpty, { FindingsNoMatch } from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
@@ -129,10 +129,11 @@ export default function FindingsTab() {
     },
   ];
 
-  if (forbidden) return <SensitiveDataAccessDenied />;
   // "There are none" is said only of what was asked for now.
   const reading = <LoadingState layout="rows" columns={6} testId="sensitive-findings-searching" />;
-  const columns = findingColumns({ t, labels, showOrg, factsOf, onConnect: connect.open });
+  const columns = useFindingColumns({ labels, showOrg, factsOf, onConnect: connect.open });
+
+  if (forbidden) return <SensitiveDataAccessDenied />;
 
   return (
     <div className="space-y-4">

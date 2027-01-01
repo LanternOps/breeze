@@ -1,4 +1,4 @@
-import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatPercent } from '@/lib/i18n/format';
 import type { DeviceFacts } from '../incidents/useDeviceNames';
@@ -28,7 +28,6 @@ export type Finding = {
 const BADGE = 'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium';
 
 interface FindingColumnsProps {
-  t: TFunction;
   labels: ReturnType<typeof useSensitiveDataLabels>;
   showOrg: boolean;
   factsOf: (deviceId: string) => DeviceFacts | null | undefined;
@@ -36,7 +35,8 @@ interface FindingColumnsProps {
 }
 
 /** None can be sorted: `GET /sensitive-data/report` has one order, the last seen first. */
-export function findingColumns({ t, labels, showOrg, factsOf, onConnect }: FindingColumnsProps): ListColumn<Finding>[] {
+export function useFindingColumns({ labels, showOrg, factsOf, onConnect }: FindingColumnsProps): ListColumn<Finding>[] {
+  const { t } = useTranslation('security');
   const { riskLabel, findingStatusLabel, dataTypeLabel } = labels;
   return [
     {
