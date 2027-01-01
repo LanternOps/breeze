@@ -6,7 +6,8 @@
  *
  * Locks, in the order of every path: deployment, devices, result rows by id,
  * commands. The start waits for the deployment alone, and holds nothing then.
- * The organization, the devices and the rows are taken with skip: what somebody
+ * The organization, the person who made the deployment, the devices and the rows
+ * are taken with skip, before the insert of a command needs them: what somebody
  * else holds is left for a later check. So no circle of waits can go through it.
  *
  * The fan-out asks some things on a second connection while the start holds its
@@ -21,7 +22,7 @@ import { and, asc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
 import { db, getCurrentDbAccessContext, withSystemDbAccessContext } from '../db';
 import { tightenLockTimeout } from '../db/lockTimeout';
 import {
-  deploymentResults, deviceCommands, devices, organizations, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions,
+  deploymentResults, deviceCommands, devices, organizations, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions, users,
 } from '../db/schema';
 import { readDeviceWindows, type DeviceWindow } from './deviceWindows';
 import {
@@ -40,7 +41,7 @@ const MINUTE = 60_000;
 export const MIN_TIME_LEFT_MS = 15 * MINUTE;
 /** An install is handed over at the latest this long before the open part ends. */
 const DEADLINE_BEFORE_END_MS = 5 * MINUTE;
-/** After an error, and while the organization is being merged. */
+/** After an error, while the organization is being merged, and while somebody holds the person who made the deployment. */
 const CHECK_AFTER_ERROR_MINUTES = 5;
 const DEPLOYMENT_LOCK_WAIT_MS = 3000;
 
@@ -359,7 +360,11 @@ async function admit(deploymentId: string, due: readonly DueRow[]): Promise<Admi
   // One that is held elsewhere counts as being merged.
   const [organization] = await db.select({ status: organizations.status }).from(organizations)
     .where(eq(organizations.id, deployment.orgId)).for('share', { skipLocked: true });
-  if (!organization || organization.status === 'merging') {
+  // Each command names that person, so its insert takes a key share on them. A sign-out or a new
+  // token holds the row, and the insert would wait for it with all the locks of the start.
+  const isPersonHeld = deployment.createdBy !== null && (await db.select({ id: users.id }).from(users)
+    .where(eq(users.id, deployment.createdBy)).for('key share', { skipLocked: true })).length === 0;
+  if (!organization || organization.status === 'merging' || isPersonHeld) {
     const waiting = await lockDueRows(due);
     await checkInFiveMinutes(waiting.map(({ id }) => id));
     return { started: 0, ended: 0, waiting: waiting.length };

@@ -685,6 +685,24 @@ describe('a start', () => {
     await expectStarted(row);
   });
 
+  runDb('while another path holds the person who made the deployment, nothing waits for it and the devices are checked again in 5 minutes', async () => {
+    const { id, rows } = await deploy('waiting', 'waiting');
+    await getTestDb().update(softwareDeployments).set({ createdBy: actorId }).where(eq(softwareDeployments.id, id));
+    await getTestDb().transaction(async (tx) => {
+      // As a sign-out or a new token does.
+      await tx.execute(sql`SELECT id FROM users WHERE id = ${actorId}::uuid FOR UPDATE`);
+      expect(await endsWithoutWaiting(() => runPolicyWindowStep())).toEqual({ read: 2, started: 0, ended: 0 });
+    });
+    expect(stops.reports).toEqual([{ started: 0, ended: 0, waiting: 2 }]);
+    for (const row of rows) {
+      await expectNoCommand(row);
+      expectMinutes((await result(row.resultId)).windowNextCheckAt, 5);
+      await due(row);
+    }
+    await runPolicyWindowStep();
+    for (const row of rows) expect((await expectStarted(row)).command.createdBy).toBe(actorId);
+  });
+
   runDb('only the devices of its own organization and with an open window start; each site has its own', async () => {
     const { rows } = await deploy({ state: 'waiting', site: 0 }, { state: 'waiting', site: 1 });
     await createWindowPolicy({ owner: { orgId: first.orgId }, target: { level: 'site', id: first.siteIds[1] }, settings: daily(ahead(5 * HOUR), 1) });
