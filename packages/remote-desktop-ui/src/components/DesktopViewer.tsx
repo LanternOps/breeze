@@ -89,21 +89,21 @@ import {
   type KeyboardLockController,
 } from '../keyboardLock';
 import { createFullscreen, useFullscreen, type Fullscreen } from '../fullscreen';
+import { BRING_BACK_LIMIT_MS, BringBack, type RemoteUser } from '../bringBack';
 import { ENGLISH, formatViewerString, type PlainStringKey, type ViewerStrings } from '../strings/types';
 import { ViewerTextError, errorText, serverTextOr } from '../strings/viewerText';
 import { ViewerStringsProvider, useLiveViewerStrings } from '../strings/StringsContext';
 import ViewerToolbar from './ViewerToolbar';
 import { ImeCaptureInput } from './ImeCaptureInput';
 import CredentialsPromptModal from './CredentialsPromptModal';
+import { UserAwayCard, type AwayUser } from './UserAwayCard';
+import { ViewerWarnings, noticeTimeMs, useWarnings } from './ViewerWarnings';
 
 const VIEWER_OS = detectViewerOs(typeof navigator === 'undefined' ? '' : navigator.userAgent);
-const INPUT_NOTICE_TTL_MS = 4000;
 /** The server says once that it refuses input, and goes on refusing for a while. */
 const INPUT_REFUSED_TTL_MS = 10_000;
-/** Lines about input that is gone. One about a single click or key does not take their place. */
-const LOST_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | null>(['inputRefused', 'inputLost']);
 const HOLD_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | null>([
-  'inputWaitsForPicture', 'clickWaitsForPicture', 'keyHeldTooEarly', 'textTypedTooEarly',
+  'inputWaitsForPicture', 'inputWaitsForUser', 'clickWaitsForPicture', 'keyHeldTooEarly', 'textTypedTooEarly',
 ]);
 /** Longer than any session: this line goes when it is no longer true. */
 const UNTIL_REMOVED_MS = 2 ** 31 - 1;
@@ -150,9 +150,6 @@ const SWITCH_REQUEST_LIMIT_MS = 30_000;
 // short enough that an agent which never answers costs nothing noticeable.
 const INPUT_CAPABILITIES_WAIT_MS = 500;
 
-// How long a paste-failure notice stays in the toolbar.
-const PASTE_NOTICE_TTL_MS = 8_000;
-
 // The server rejected (re)connection because the session has ended (HTTP 401
 // 'Session ended', Finding #5). The viewer holds a single-session token and
 // cannot create a new session, so this is a terminal state — the operator must
@@ -172,6 +169,10 @@ const VNC_LOGIN_REJECTED_TEXT = {
   rejected: 'endedVncLoginRejected',
   submitted: 'endedVncLoginDropped',
 } as const;
+
+function remoteUserLabel(user: RemoteUser, strings: ViewerStrings): string {
+  return user.username || formatViewerString(strings.sessionName, { id: user.sessionId });
+}
 
 /** What the error card or the disconnected card says. */
 interface ShownError {
@@ -358,6 +359,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const getInputSenderRef = useRef<() => unknown>(() => null);
   // The line on the screen that sayLost or saySmall put there.
   const lineRef = useRef<PlainStringKey | null>(null);
+  const { warnings, warn, dismiss: dismissWarning, clear: clearWarnings } = useWarnings();
   /** Says that something did not arrive, also over a paste or clipboard line, which would hide it. */
   const sayLost = useCallback((text: PlainStringKey, ttlMs?: number) => {
     setPasteNotice(null);
@@ -367,9 +369,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   }, []);
   /** Whether the operator expects input to arrive: not in view only, and not once the session is over. */
   const expectsInput = useCallback(() => !viewOnlyRef.current && !tornDownRef.current && !userDisconnectRef.current, []);
-  /** Says why one click or key was not sent, unless that would remove a warning about lost text. */
+  /** Says why one click or key was not sent, unless a line says that no input arrives at all. */
   const saySmall = useCallback((text: PlainStringKey) => {
-    if (!expectsInput() || pasteWarningRef.current || LOST_LINES.has(lineRef.current)) return;
+    if (!expectsInput() || lineRef.current === 'inputRefused') return;
     sayLost(text);
   }, []);
   /**
@@ -380,11 +382,20 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const sayHeld = useCallback((text: PlainStringKey) => {
     if (webrtcRef.current && lineRef.current !== text) saySmall(text);
   }, []);
-  /** Why input is blocked: no picture yet, or not yet that of the monitor that was asked for. */
+  // What a new connection must bring back: the user, the screen, the limits.
+  const [bringBack] = useState(() => new BringBack());
+  /** Whether the picture may be that of another user than the one who was chosen. */
+  const waitsForUser = useCallback(() => transportRef.current === 'webrtc' && bringBack.holdsInput(), [bringBack]);
+  // The user who is not there any more; the operator decides how to go on.
+  const [awayUser, setAwayUser] = useState<AwayUser | null>(null);
+  /** The name of a user the operator could not change to, until the session before is back. */
+  const failedSwitchRef = useRef<string | null>(null);
+  /** Why input is blocked: whose picture it is, no picture yet, or not yet that of the monitor that was asked for. */
   const heldText = useCallback((): PlainStringKey => {
+    if (waitsForUser()) return 'inputWaitsForUser';
     if (mediaGate.isSwitchStalled()) return 'monitorSwitchStalled';
     return mediaGate.isSwitching() ? 'clickWaitsForPicture' : 'inputWaitsForPicture';
-  }, [mediaGate]);
+  }, [mediaGate, waitsForUser]);
   /** The same, for a toolbar action: shown each time, beside a line about a paste. */
   const showHeldLine = useCallback(() => {
     const text = heldText();
@@ -400,10 +411,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     if (lineRef.current === 'inputRefused') setInputNotice(null);
   }, []);
   const endForRef = useRef<(reason: EndedReason) => void>(() => {});
-  /** Whether input must stay local: always false on the native viewer. */
+  /** Whether input must stay local: on the native viewer only while it is not clear whose picture it is. */
   const inputBlocked = useCallback(
-    () => tornDownRef.current || (host.media !== undefined && !mediaGate.isOpen()),
-    [host, mediaGate],
+    () => tornDownRef.current || (host.media !== undefined && !mediaGate.isOpen()) || waitsForUser(),
+    [host, mediaGate, waitsForUser],
   );
   // #11931: sends End once per session from the viewer's own Disconnect.
   // Where the component owns the teardown, End must outlive the page that sends it.
@@ -483,8 +494,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const [fps, setFps] = useState(0);
   const [quality, setQuality] = useState(60);
   const [scale, setScale] = useState(1.0);
-  const [maxFps, setMaxFps] = useState(60);
-  const [bitrate, setBitrate] = useState(2500);
+  // Null until the operator chose one: the agent or the server decides.
+  const [maxFps, setMaxFps] = useState<number | null>(null);
+  const [bitrate, setBitrate] = useState<number | null>(null);
   const [hostname, setHostname] = useState('');
   const [remoteOs, setRemoteOs] = useState<string | null>(null);
   // Letter keys go by produced char or physical position depending on how the
@@ -514,20 +526,16 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     setAwaitingUserApproval(false);
   }, [status]);
   const [pasteProgress, setPasteProgress] = useState<{ current: number; total: number } | null>(null);
-  // Transient toolbar notice for a paste that did not fully land. Deliberately
-  // NOT shownError — that only renders behind the full-screen connection-error
-  // overlay, and a failed paste must not tear down a working session.
-  const [pasteNotice, setPasteNoticeText] = useState<string | null>(null);
-  /** Whether that notice is about a paste, so about text that is missing on the remote. */
-  const pasteWarningRef = useRef(false);
-  const setPasteNotice = useCallback((text: string | null) => {
-    pasteWarningRef.current = false;
-    setPasteNoticeText(text);
-  }, []);
+  // Transient toolbar notice about the clipboard or a screenshot.
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  // A paste that did not fully land: text is missing on the remote, so this
+  // stays. Deliberately NOT shownError — that only renders behind the
+  // full-screen connection-error overlay, and a failed paste must not tear
+  // down a working session.
   const warnAboutPaste = useCallback((text: string) => {
-    pasteWarningRef.current = true;
-    setPasteNoticeText(text);
-  }, []);
+    setPasteNotice(null);
+    warn('paste', text);
+  }, [warn]);
   // null = follow the viewer/remote OS default. Only a Mac on exactly one side
   // needs the swap; on Windows → Windows it turned a held Ctrl into the Win key.
   const [remapOverride, setRemapOverride] = useState<boolean | null>(null);
@@ -540,11 +548,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const [inputNotice, setInputNoticeText] = useState<string | null>(null);
   const inputNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The same text again keeps the line that is there and gives it its full time.
-  const setInputNotice = useCallback((text: string | null, ttlMs = INPUT_NOTICE_TTL_MS) => {
+  const setInputNotice = useCallback((text: string | null, ttlMs?: number) => {
     clearTimeout(inputNoticeTimerRef.current);
     lineRef.current = null;
     setInputNoticeText(text);
-    if (text) inputNoticeTimerRef.current = setTimeout(() => setInputNotice(null), ttlMs);
+    if (text) inputNoticeTimerRef.current = setTimeout(() => setInputNotice(null), ttlMs ?? noticeTimeMs(text));
   }, []);
   const [sasSent, setSasSent] = useState(false);
   const sasSentTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -679,6 +687,28 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const [pendingAudioRestore, setPendingAudioRestore] = useState(false);
   if (!keyboardLockRef.current) keyboardLockRef.current = createKeyboardLockController(getKeyboardLockApi());
 
+  /** Shows what the list of sessions said about the user who was asked for. */
+  const showUser = useCallback(() => {
+    const { user } = bringBack;
+    const away = bringBack.userIsAway() && user;
+    setActiveSessionId(away ? null : user?.sessionId ?? null);
+    setAwayUser(away ? { name: remoteUserLabel(user, stringsRef.current), silent: bringBack.userIsSilent() } : null);
+    // "Restored previous session" would not be true.
+    if (away) dismissWarning('user');
+    if (bringBack.holdsInput()) return;
+    if (lineRef.current === 'inputWaitsForUser') setInputNotice(null);
+    // Sends releases left over from the previous peer.
+    getInputSenderRef.current();
+  }, [bringBack, dismissWarning, setInputNotice]);
+
+  /** A new connection is up: says what it did not bring back. */
+  const sayWhatChanged = useCallback(() => {
+    if (bringBack.takeEndedBlock()) warn('block', stringsRef.current.blockEnded);
+    if (failedSwitchRef.current === null) return;
+    warn('user', formatViewerString(stringsRef.current.switchRestored, { name: failedSwitchRef.current }));
+    failedSwitchRef.current = null;
+  }, [bringBack, warn]);
+
   const setTransportState = useCallback((t: Transport | null) => {
     transportRef.current = t;
     setTransport(t);
@@ -757,6 +787,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
             setStatus('connected');
             setConnectedAt(new Date());
             setErrorMessage(null);
+            sayWhatChanged();
           } else if (s === 'disconnected') {
             setCredentialsPrompt(null);
             if (userDisconnectRef.current) {
@@ -884,7 +915,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // Forward-declared ref so switchTransport can call connectWebRTC before
   // connectWebRTC is defined in this scope (they are mutually recursive via
   // auto-handoff).  The ref is kept in sync below after connectWebRTC is defined.
-  const connectWebRTCRef = useRef<(auth: AuthenticatedConnectionParams, targetSessionId?: number) => Promise<boolean>>(async () => false);
+  const connectWebRTCRef = useRef<(auth: AuthenticatedConnectionParams) => Promise<boolean>>(async () => false);
 
   /** Gives up the switch in progress. A session granted to it later is ended. */
   const cancelSwitch = useCallback(() => {
@@ -1081,6 +1112,13 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     wsRef.current = null;
     wsCleanupRef.current = null;
     setTransportState(null);
+    if (target === 'vnc') {
+      bringBack.leaveWebRTC();
+      setActiveSessionId(null);
+      setAwayUser(null);
+      dismissWarning('monitor');
+      dismissWarning('user');
+    }
 
     const closers: Array<readonly [string, () => void]> = [];
     if (prevVnc) closers.push(['VNC session', () => prevVnc.close()]);
@@ -1129,9 +1167,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
   // ── WebRTC connection ──────────────────────────────────────────────
 
-  const defaultTargetSessionId = params.mode === 'desktop' ? params.targetSessionId : undefined;
-
-  const connectWebRTC = useCallback(async (auth: AuthenticatedConnectionParams, targetSessionId?: number): Promise<boolean> => {
+  const connectWebRTC = useCallback(async (auth: AuthenticatedConnectionParams): Promise<boolean> => {
     const videoEl = videoRef.current;
     if (!videoEl || tornDownRef.current) return false;
     const media = host.media;
@@ -1153,7 +1189,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       sessionWrapper = await connectWebRTCTransport(auth, {
         videoElement: videoEl,
         cursorOverlayRef,
-        targetSessionId: targetSessionId ?? defaultTargetSessionId,
+        targetSessionId: bringBack.userToAskFor(),
         showRemoteCursorRef,
         remoteCursorShapeRef,
         onAwaitingUserApproval: () => {
@@ -1169,6 +1205,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           setStatus('connected');
           setConnectedAt(new Date());
           setErrorMessage(null);
+          sayWhatChanged();
           // Ensure keyboard input is captured without an extra click.
           focusKeyboardTarget(videoRef.current);
         },
@@ -1250,6 +1287,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // or overwriting it here is what orphaned the live peer (#8947).
     if (!attempt.adopt(sessionWrapper)) return false;
 
+    bringBack.newConnection();
+    setAwayUser(null);
+    // Nothing that was meant for the old connection may go on into this one.
+    dropPendingInputRef.current();
     // Close the old transport's input-r; this one runs its own handshake.
     reliableInput.detach();
     webrtcRef.current = sessionWrapper;
@@ -1273,7 +1314,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // Hostname is already set from the exchange response before connectWebRTC is called.
     // Connection state will flip to 'connected' via onConnected callback.
     return true;
-  }, [host, defaultTargetSessionId, markWebRTCUnusable, stopReconnect]);
+  }, [host, bringBack, markWebRTCUnusable, stopReconnect, sayWhatChanged]);
 
   // Keep the forward ref in sync so switchTransport can call the latest version.
   connectWebRTCRef.current = connectWebRTC;
@@ -1291,6 +1332,12 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // so a disposed attempt goes inert.
     const attempt = ++wsAttemptRef.current;
     const isStale = () => wsAttemptRef.current !== attempt;
+    // The server takes the chosen limits only once it has accepted the stream.
+    let accepted = false;
+    const sendLimits = () => {
+      const config = accepted && bringBack.webSocketConfig();
+      if (config) wsRef.current?.sendRaw(JSON.stringify(config));
+    };
 
     const sessionWrapper = await connectWebSocketTransport(auth, {
       canvasElement: canvasEl,
@@ -1303,6 +1350,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         host.setTitle(deviceHostname);
         setConnectedAt(new Date());
         setErrorMessage(null);
+        accepted = true;
+        sendLimits();
         canvasRef.current?.focus();
       },
       onDisconnected: () => {
@@ -1325,7 +1374,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       },
       onInputLost: () => {
         // Also when a switch to another transport cut a paste short: that session goes on.
-        if ((!isStale() || wsSwitchedAwayRef.current === attempt) && expectsInput()) sayLost('inputLost');
+        if ((!isStale() || wsSwitchedAwayRef.current === attempt) && expectsInput()) warn('input', strings.inputLost);
       },
       onError: (rawMessage) => {
         if (isStale()) return;
@@ -1370,6 +1419,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       wsCleanupRef.current = null;
       sessionWrapper.close();
     };
+
+    sendLimits();
 
     setTransportState('websocket');
 
@@ -1630,10 +1681,16 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       }
       if (err instanceof AgentSessionError) {
         stopReconnect();
+        let message = errorText(err, strings);
+        // The relay has nothing to do with the user.
+        if (bringBack.user && !(err instanceof RelayRequiredError)) {
+          message = formatViewerString(strings.userNotReconnected, { name: remoteUserLabel(bringBack.user, strings), reason: message });
+          setActiveSessionId(null);
+        }
         setStatus('error');
         setConnectedAt(null);
-        setErrorMessage(errorText(err, strings));
-        onError(errorText(err, strings));
+        setErrorMessage(message);
+        onError(message);
         reconnectInFlightRef.current = false;
         return;
       }
@@ -1693,6 +1750,17 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // What was said was about the session before.
     setPasteNotice(null);
     setInputNotice(null);
+    clearWarnings();
+    const linkedSessionId = params.mode === 'desktop' ? params.targetSessionId : undefined;
+    bringBack.reset(linkedSessionId);
+    failedSwitchRef.current = null;
+    setAwayUser(null);
+    setSessions([]);
+    setActiveSessionId(linkedSessionId ?? null);
+    setBitrate(null);
+    setQuality(60);
+    setScale(1);
+    setMaxFps(null);
     userDisconnectRef.current = false;
     // #12129: a hang-up still in flight belongs to the previous session.
     sessionGenerationRef.current += 1;
@@ -2121,14 +2189,24 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     return () => setStatusNotice((shown) => (shown === text ? null : shown));
   }, [fullscreen, isFullscreen, shortcutReachesUs]);
 
+  // requestMonitor is defined with the toolbar's handlers; ref breaks the TDZ.
+  const requestMonitorRef = useRef<(index: number) => void>(() => {});
+
   // Request monitor list and listen for control channel responses (WebRTC only)
 	  useEffect(() => {
 	    if (transport !== 'webrtc') return;
 	    const ch = webrtcRef.current?.controlChannel;
 	    if (!ch) return;
 
-	    const onOpen = () => {
-	      ch.send(JSON.stringify({ type: 'list_monitors' }));
+    let answerTimer: ReturnType<typeof setTimeout> | undefined;
+    const onOpen = () => {
+      for (const message of bringBack.webrtcMessages()) ch.send(JSON.stringify(message));
+      answerTimer = setTimeout(() => {
+        const missing = bringBack.timeIsUp();
+        if (missing.user) showUser();
+        if (missing.monitor) warn('monitor', stringsRef.current.monitorNotRestored);
+      }, BRING_BACK_LIMIT_MS);
+      ch.send(JSON.stringify({ type: 'list_monitors' }));
 	      ch.send(JSON.stringify({ type: 'list_sessions' }));
 	      // Ask what this agent can do with pasted text. An agent that predates
 	      // type_text has no case for this and no default branch, so it simply
@@ -2145,13 +2223,26 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         const msg = JSON.parse(e.data);
         switch (msg.type) {
           case 'monitors':
-            if (Array.isArray(msg.monitors) && isCurrentChannel()) setMonitors(msg.monitors);
+            if (Array.isArray(msg.monitors) && isCurrentChannel()) {
+              setMonitors(msg.monitors);
+              const chosen = bringBack.onMonitors(msg.monitors);
+              if (chosen === 'gone') warn('monitor', stringsRef.current.monitorGone);
+              else if (chosen !== null) requestMonitorRef.current(chosen);
+            }
             break;
           case 'sessions':
-            if (Array.isArray(msg.sessions)) setSessions(msg.sessions);
+            if (Array.isArray(msg.sessions) && isCurrentChannel()) {
+              setSessions(msg.sessions);
+              if (bringBack.onSessions(msg.sessions)) showUser();
+            }
             break;
           case 'monitor_switched':
-            if (isCurrentChannel()) setActiveMonitor(msg.index ?? 0);
+            if (isCurrentChannel()) {
+              setActiveMonitor(msg.index ?? 0);
+              const answer = bringBack.onMonitorSwitched(msg);
+              if (answer === 'restored') dismissWarning('monitor');
+              else if (answer === 'refused') warn('monitor', stringsRef.current.monitorNotRestored);
+            }
             // Before the new epochs: what is held is released under the old ones.
             if (host.media && isCurrentChannel()) mediaGate.onMonitorSwitched(msg);
             // Carries the new geometry epoch (and reset epoch) for input.
@@ -2177,7 +2268,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           case 'lock_result':
             if (!msg.ok) {
               console.warn('Lock workstation failed:', msg.error);
-              sayLost('lockFailed');
+              warn('lock', stringsRef.current.lockFailed);
             }
             break;
           case 'block_local_input_result': {
@@ -2188,6 +2279,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               blockLocalInputTimerRef.current = null;
             }
             setBlockLocalInput(state => applyBlockLocalInputResult(state, result, stringsRef.current));
+            if (isCurrentChannel()) bringBack.onBlock(result.blocked);
+            if (result.blocked) dismissWarning('block');
             break;
           }
           // #10421: the agent is about to stop this session on purpose. Go
@@ -2256,6 +2349,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     }, 30_000);
 
 	    return () => {
+	      clearTimeout(answerTimer);
 	      ch.removeEventListener('open', onOpen);
 	      ch.removeEventListener('message', onMessage);
 	      clearInterval(sessionPollInterval);
@@ -2664,7 +2758,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
   useEffect(() => {
     if (!statusNotice) return;
-    const timer = setTimeout(() => setStatusNotice(null), INPUT_NOTICE_TTL_MS);
+    const timer = setTimeout(() => setStatusNotice(null), noticeTimeMs(statusNotice));
     return () => clearTimeout(timer);
   }, [statusNotice]);
 
@@ -2907,6 +3001,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     setPasteNotice(null);
+    dismissWarning('paste');
 
     try {
       await sendPasteText({
@@ -2936,11 +3031,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     }
   }, [host, strings, sendInputFn, inputBlocked]);
 
-  // Clear the paste notice on a timer so it reads as a transient alert rather
+  // Clear the notice on a timer so it reads as a transient alert rather
   // than sticky chrome the operator has to dismiss.
   useEffect(() => {
     if (!pasteNotice) return;
-    const timer = setTimeout(() => setPasteNotice(null), PASTE_NOTICE_TTL_MS);
+    const timer = setTimeout(() => setPasteNotice(null), noticeTimeMs(pasteNotice));
     return () => clearTimeout(timer);
   }, [pasteNotice]);
 
@@ -2972,7 +3067,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       return;
     }
     if (inputBlocked()) {
-      if (!pasteWarningRef.current) setPasteNotice(strings[heldText()]);
+      setPasteNotice(strings[heldText()]);
       return;
     }
     const target = activeClipboard();
@@ -3168,6 +3263,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         dispatchPaste();
         return;
       }
+      dismissWarning('paste');
       void sync.pasteTransaction(dispatchPaste, maySend).then((outcome) => {
         if (tornDownRef.current) return;
         if (outcome.result === 'stopped') sayStopped();
@@ -3269,41 +3365,47 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
   // ── Toolbar: config changes ────────────────────────────────────────
 
-  const handleConfigChange = useCallback((newQuality: number, newScale: number, newMaxFps: number) => {
+  const handleConfigChange = useCallback((newQuality: number, newScale: number, newMaxFps: number | null) => {
     setQuality(newQuality);
     setScale(newScale);
     setMaxFps(newMaxFps);
 
+    bringBack.picture = { quality: newQuality, scale: newScale, maxFps: newMaxFps };
+
     if (transport === 'websocket') {
-      wsRef.current?.sendRaw(JSON.stringify({
-        type: 'config',
-        quality: newQuality,
-        scaleFactor: newScale,
-        maxFps: newMaxFps,
-      }));
-    } else if (transport === 'webrtc') {
+      wsRef.current?.sendRaw(JSON.stringify(bringBack.webSocketConfig()));
+    } else if (transport === 'webrtc' && newMaxFps !== null) {
       const ch = webrtcRef.current?.controlChannel;
       if (ch && ch.readyState === 'open') {
         ch.send(JSON.stringify({ type: 'set_fps', value: newMaxFps }));
       }
     }
-  }, [transport]);
+  }, [transport, bringBack]);
 
   const handleBitrateChange = useCallback((newBitrate: number) => {
     setBitrate(newBitrate);
+    bringBack.bitrate = newBitrate;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
-      ch.send(JSON.stringify({ type: 'set_bitrate', value: newBitrate * 1000 }));
+      for (const message of bringBack.webrtcMessages()) ch.send(JSON.stringify(message));
     }
-  }, []);
+  }, [bringBack]);
+
+  /** Asks for a screen: the operator, or the viewer for the one chosen before the connection was lost. */
+  const requestMonitor = useCallback((index: number, monitor?: { index: number; name: string }) => {
+    const ch = webrtcRef.current?.controlChannel;
+    if (!ch || ch.readyState !== 'open') return;
+    if (monitor) bringBack.askForMonitor(monitor);
+    else bringBack.askAgain(index);
+    if (host.media) mediaGate.requestSwitch(index);
+    ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
+  }, [host, mediaGate, bringBack]);
+  requestMonitorRef.current = requestMonitor;
 
   const handleSwitchMonitor = useCallback((index: number) => {
-    const ch = webrtcRef.current?.controlChannel;
-    if (ch && ch.readyState === 'open') {
-      if (host.media) mediaGate.requestSwitch(index);
-      ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
-    }
-  }, [host, mediaGate]);
+    dismissWarning('monitor');
+    requestMonitor(index, monitors.find((m) => m.index === index) ?? { index, name: '' });
+  }, [monitors, requestMonitor, dismissWarning]);
 
   // Reconnects over WebRTC unconditionally, and deliberately carries no
   // `webrtcSupported` guard: it is unreachable on a WebView without WebRTC.
@@ -3315,7 +3417,13 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const auth = authRef.current;
     if (!auth) return;
     const target = sessions.find(s => s.sessionId === sessionId);
-    const label = target?.username || formatViewerString(strings.sessionName, { id: sessionId });
+    const user: RemoteUser = { sessionId, username: target?.username ?? null };
+    const label = remoteUserLabel(user, strings);
+    const backToUserBefore = bringBack.switchUser(user);
+    failedSwitchRef.current = null;
+    dismissWarning('user');
+    if (sessionId !== activeSessionId) dismissWarning('monitor');
+    setAwayUser(null);
 
     switchingSessionRef.current = true;
     setSwitchingSession(label);
@@ -3347,10 +3455,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     setTransportState(null);
 
     try {
-      const ok = await connectWebRTC(auth, sessionId);
+      const ok = await connectWebRTC(auth);
       if (!ok) throw new Error('WebRTC connection failed');
       setActiveSessionId(sessionId);
     } catch (err) {
+      backToUserBefore();
       if (err instanceof RelayRequiredError) {
         setStatus('error');
         setConnectedAt(null);
@@ -3359,15 +3468,14 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         return;
       }
       // Try to reconnect to the previous session so the viewer isn't dead
-      const prevId = activeSessionId ?? undefined;
+      failedSwitchRef.current = label;
+      const notRestored = () => {
+        warn('user', formatViewerString(strings.switchNotRestored, { name: label }));
+        startReconnectRef.current();
+      };
       try {
-        const recovered = await connectWebRTC(auth, prevId);
-        if (recovered) {
-          setErrorMessage(formatViewerString(strings.switchRestored, { name: label }));
-        } else {
-          setErrorMessage(formatViewerString(strings.switchNotRestored, { name: label }));
-          startReconnectRef.current();
-        }
+        // Says that it is back once it is connected.
+        if (!await connectWebRTC(auth)) notRestored();
       } catch (err) {
         if (err instanceof RelayRequiredError) {
           setStatus('error');
@@ -3376,14 +3484,13 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           onError(errorText(err, strings));
           return;
         }
-        setErrorMessage(formatViewerString(strings.switchNotRestored, { name: label }));
-        startReconnectRef.current();
+        notRestored();
       }
     } finally {
       switchingSessionRef.current = false;
       setSwitchingSession(null);
     }
-  }, [strings, sessions, activeSessionId, connectWebRTC, releaseAllKeys, setTransportState, stopReconnect]);
+  }, [strings, sessions, activeSessionId, bringBack, connectWebRTC, releaseAllKeys, setTransportState, stopReconnect, warn, dismissWarning]);
 
   // Per-device prefs (#8241): local only, keyed by the deep link's device id.
   const rememberDevicePrefs = useCallback((patch: DevicePrefs) => {
@@ -3447,9 +3554,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'lock_workstation' }));
+      dismissWarning('lock'); // it was about the time before
     } else {
       console.warn('Lock workstation requires WebRTC transport');
-      sayLost('lockFailed');
+      warn('lock', strings.lockFailed);
     }
   }, [strings, refuseBlockedInput]);
 
@@ -3590,6 +3698,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handleToggleBlockLocalInput = useCallback(() => {
     // One request at a time: a second click would send a stale value.
     if (blockLocalInput.pending) return;
+    // It would be the keyboard of somebody who was not chosen.
+    if (waitsForUser()) {
+      showHeldLine();
+      return;
+    }
     const ch = webrtcRef.current?.controlChannel;
     if (!ch || ch.readyState !== 'open') {
       setInputNotice(strings.blockInputNotConnected);
@@ -3602,13 +3715,14 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       setInputNotice(strings.blockInputNotSent);
       return;
     }
+    if (!blockLocalInput.blocked) bringBack.onBlock(true);
     setBlockLocalInput(blockLocalInputRequested);
     if (blockLocalInputTimerRef.current !== null) clearTimeout(blockLocalInputTimerRef.current);
     blockLocalInputTimerRef.current = setTimeout(() => {
       blockLocalInputTimerRef.current = null;
       setBlockLocalInput(state => blockLocalInputTimedOut(state, strings));
     }, BLOCK_LOCAL_INPUT_REPLY_TIMEOUT_MS);
-  }, [strings, blockLocalInput.blocked, blockLocalInput.pending]);
+  }, [strings, bringBack, waitsForUser, showHeldLine, blockLocalInput.blocked, blockLocalInput.pending]);
 
   // #11931 / #12129: closing the window (title-bar close, Close Window, and
   // the close that handleDisconnect ends with) is how a technician usually
@@ -3653,6 +3767,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     setPasteNotice(null);
     setInputNotice(null);
     setStatusNotice(null);
+    clearWarnings();
+    setAwayUser(null);
     setSwitchNotice(null);
     setCredentialsPrompt(null);
     setErrorMessage(null);
@@ -3787,6 +3903,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const errorDocsUrl = shownError?.docsUrl;
   const errorCardText = errorKind === 'error' && !errorCard.showRetry ? startAgainMessage(errorMessage, strings) : errorMessage;
 
+  // Without a connection only what was lost still matters.
+  const isOver = status === 'error' || status === 'disconnected';
+  const shownWarnings = isOver ? warnings.filter(({ kind }) => kind !== 'block' && kind !== 'monitor') : warnings;
+
   return (
     <div ref={rootRef} className="flex flex-col h-screen bg-gray-900">
       <ViewerToolbar
@@ -3807,6 +3927,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         bitrate={bitrate}
         pasteProgress={pasteProgress}
         pasteNotice={pasteNotice ?? inputNotice}
+        warnings={<ViewerWarnings warnings={shownWarnings} onDismiss={dismissWarning} />}
         statusNotice={statusNotice}
         remapCmdCtrl={remapCmdCtrl}
         monitors={monitors}
@@ -3999,6 +4120,18 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               ✕
             </button>
           </div>
+        )}
+
+        {awayUser && transport === 'webrtc' && status === 'connected' && (
+          <UserAwayCard
+            {...awayUser}
+            canChoose={sessions.length > 1}
+            onContinue={() => {
+              bringBack.acceptUser();
+              showUser();
+              returnFocusToRemote();
+            }}
+          />
         )}
 
         {/* A refused switch. Not the error card: the current session goes on. */}

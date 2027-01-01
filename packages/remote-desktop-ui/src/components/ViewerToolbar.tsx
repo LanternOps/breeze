@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { Monitor, Wifi, WifiOff, Maximize, Minimize, Keyboard, ClipboardPaste, ChevronDown, X, ArrowLeftRight, Volume2, VolumeX, MousePointer2, Check, Zap, MoreVertical, SlidersHorizontal, Eye, Lock, Camera, Activity } from 'lucide-react';
 import type { TransportCapabilities } from '../transports/types';
 import { transportHasQualityControls } from '../transportTuning';
@@ -35,8 +35,10 @@ interface Props {
   transport: 'webrtc' | 'websocket' | 'vnc' | null;
   quality: number;
   scale: number;
-  maxFps: number;
-  bitrate: number;
+  /** Null until the operator chose a limit. */
+  maxFps: number | null;
+  /** In kbit/s; null until the operator chose a limit. */
+  bitrate: number | null;
   pasteProgress: { current: number; total: number } | null;
   /**
    * Set when a paste did not fully land on the remote machine. Without it the
@@ -44,6 +46,8 @@ interface Props {
    * agent dropped — see pasteFailureMessage in lib/pasteText.ts.
    */
   pasteNotice: string | null;
+  /** Messages that stay until they are closed; under the bar, above the passing ones. */
+  warnings?: ReactNode;
   /** A neutral confirmation (e.g. screenshot saved); shown when no error notice is. */
   statusNotice?: string | null;
   remapCmdCtrl: boolean;
@@ -60,7 +64,7 @@ interface Props {
   /** Sends a release for every key and mouse button held on the remote. */
   onReleaseAllKeys?: () => void;
   onShowRemoteCursorChange: (v: boolean) => void;
-  onConfigChange: (quality: number, scale: number, maxFps: number) => void;
+  onConfigChange: (quality: number, scale: number, maxFps: number | null) => void;
   onBitrateChange: (bitrate: number) => void;
   onSwitchMonitor: (index: number) => void;
   onToggleAudio: () => void;
@@ -212,6 +216,7 @@ export default function ViewerToolbar({
   bitrate,
   pasteProgress,
   pasteNotice,
+  warnings,
   remapCmdCtrl,
   monitors,
   activeMonitor,
@@ -440,10 +445,12 @@ export default function ViewerToolbar({
   // into the Quality popover so the bar isn't a row of loose sliders/selects).
   const hasQualityControls = transportHasQualityControls(transport, capabilities);
 
+  const notice = 'max-w-xl break-words rounded bg-gray-900/95 px-3 py-2 text-xs shadow-lg';
+
   return (
     <div
       ref={rootRef}
-      className="flex items-center gap-3 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none"
+      className="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none"
       onPointerDownCapture={() => { usingPointerRef.current = true; }}
       onKeyDownCapture={(e) => { if (e.key !== 'Escape') usingPointerRef.current = false; }}
       onClick={(e) => {
@@ -455,9 +462,9 @@ export default function ViewerToolbar({
       }}
     >
       {/* Connection info */}
-      <div className="flex items-center gap-2">
-        <MonitorIcon className="w-4 h-4 text-gray-400" />
-        <span className="text-gray-200 font-medium">{hostname || strings.hostnamePending}</span>
+      <div className="flex min-w-0 items-center gap-2">
+        <MonitorIcon className="w-4 h-4 shrink-0 text-gray-400" />
+        <span className="max-w-48 truncate text-gray-200 font-medium" title={hostname || undefined}>{hostname || strings.hostnamePending}</span>
         <StatusIcon className={`w-3.5 h-3.5 ${statusColor}`} />
         {connectedAt && (
           <span className="text-gray-500 text-xs">{duration}</span>
@@ -603,7 +610,7 @@ export default function ViewerToolbar({
                     <span className="flex items-center justify-between text-gray-300 text-xs">
                       <span>{strings.maxBitrate}</span>
                       <span className="text-gray-400 tabular-nums">
-                        {bitrate >= 1000
+                        {bitrate === null ? strings.automatic : bitrate >= 1000
                           ? formatViewerString(strings.maxBitrateMbps, { value: (bitrate / 1000).toFixed(1) })
                           : formatViewerString(strings.maxBitrateKbps, { value: bitrate })}
                       </span>
@@ -613,7 +620,9 @@ export default function ViewerToolbar({
                       min="500"
                       max="15000"
                       step="250"
-                      value={bitrate}
+                      // Without a limit at the end of the range; only a move chooses one.
+                      value={bitrate ?? 15000}
+                      aria-valuetext={bitrate === null ? strings.automatic : undefined}
                       onChange={(e) => onBitrateChange(parseInt(e.target.value))}
                       className="w-full h-1 accent-accent"
                     />
@@ -656,16 +665,16 @@ export default function ViewerToolbar({
                     <label className="flex items-center justify-between gap-3 text-gray-300 text-xs">
                       <span>{strings.fpsLimit}</span>
                       <select
-                        value={maxFps}
+                        value={maxFps ?? ''}
                         onChange={(e) => onConfigChange(quality, scale, parseInt(e.target.value))}
                         className="bg-gray-700 text-gray-200 text-xs rounded px-2 py-1 border border-gray-600"
                       >
+                        {maxFps === null && <option value="" disabled>{strings.automatic}</option>}
                         <option value={5}>5</option>
                         <option value={10}>10</option>
                         <option value={15}>15</option>
                         <option value={20}>20</option>
                         <option value={30}>30</option>
-                        <option value={60}>60</option>
                       </select>
                     </label>
                   </>
@@ -686,6 +695,7 @@ export default function ViewerToolbar({
                 key={m.index}
                 onClick={() => onSwitchMonitor(m.index)}
                 title={monitorTitle(m, strings)}
+                aria-pressed={activeMonitor === m.index}
                 className={`p-1 rounded transition-colors ${
                   activeMonitor === m.index
                     ? 'text-accent-soft bg-accent/20'
@@ -726,8 +736,6 @@ export default function ViewerToolbar({
         </>
       )}
 
-      <div className="flex-1" />
-
       {/* Reconnecting indicator */}
       {status === 'reconnecting' && reconnectSecondsLeft != null && (
         <span className="text-xs text-retry animate-pulse">
@@ -735,44 +743,8 @@ export default function ViewerToolbar({
         </span>
       )}
 
-      {/* SAS sent flash */}
-      {sasSent && (
-        <span className="text-xs text-pending animate-pulse">{strings.sasSent}</span>
-      )}
-
-      {/* Paste progress indicator */}
-      {pasteProgress && (
-        <div className="flex items-center gap-1.5 text-xs text-pending">
-          <span>{formatViewerString(strings.pasting, { current: pasteProgress.current, total: pasteProgress.total })}</span>
-          <button
-            onClick={onCancelPaste}
-            className="p-0.5 hover:bg-gray-700 rounded"
-            title={strings.cancelPaste}
-          >
-            <XIcon className="w-3 h-3" />
-          </button>
-        </div>
-      )}
-
-      {/* Paste or input notice — transient, cleared on a timer by DesktopViewer. Always
-          there, so that a screen reader hears of the text; empty, it takes no room. */}
-      <span
-        role="status"
-        data-testid="input-notice"
-        className="text-xs text-red-400 max-w-md truncate empty:-ml-3"
-        title={pasteNotice ?? undefined}
-      >
-        {pasteNotice}
-      </span>
-      {!pasteNotice && statusNotice && (
-        <span role="status" className="text-xs text-gray-300 max-w-xs truncate" title={statusNotice}>
-          {statusNotice}
-        </span>
-      )}
-
-      {/* Divider between status/telemetry and the primary action group */}
-      <div className="w-px h-5 bg-gray-600" />
-
+      {/* On a line of its own when the window is narrow. At the right side, where its menus open. */}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
       {/* ── Primary actions: the controls a tech reaches for every session ── */}
 
       {clipboardChip && (
@@ -1042,7 +1014,45 @@ export default function ViewerToolbar({
           </div>
         )}
       </div>
+      </div>
 
+      {/* Over the picture, so that no message moves it under the mouse. */}
+      <div className="pointer-events-none absolute right-3 top-full z-40 mt-2 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-1">
+        {warnings}
+        {/* SAS sent flash */}
+        {sasSent && (
+          <span className={`${notice} text-pending`}>{strings.sasSent}</span>
+        )}
+
+        {/* Paste progress indicator */}
+        {pasteProgress && (
+          <div className={`${notice} pointer-events-auto flex items-center gap-1.5 text-pending`}>
+            <span>{formatViewerString(strings.pasting, { current: pasteProgress.current, total: pasteProgress.total })}</span>
+            <button
+              onClick={onCancelPaste}
+              className="p-0.5 hover:bg-gray-700 rounded"
+              title={strings.cancelPaste}
+            >
+              <XIcon className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
+        {/* Paste or input notice — transient, cleared on a timer by DesktopViewer. Always
+            there, so that a screen reader hears of the text. */}
+        <span
+          role="status"
+          data-testid="input-notice"
+          className={`${notice} text-red-300 empty:hidden`}
+        >
+          {pasteNotice}
+        </span>
+        {!pasteNotice && statusNotice && (
+          <span role="status" className={`${notice} text-gray-200`}>
+            {statusNotice}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

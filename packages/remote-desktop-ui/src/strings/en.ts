@@ -16,6 +16,7 @@ export const en = {
   retry: 'Retry',
   setupGuide: 'Setup guide',
   unavailableInViewOnly: 'Unavailable in view-only mode',
+  automatic: 'Automatic',
   shortcut: 'Ctrl+Alt+Shift+{key}',
   shortcutOnMac: '⌃⌥⌘{key}',
 
@@ -198,6 +199,7 @@ export const en = {
   // ── Notices: input ──
   inputWaitsForPicture: 'Nothing is sent to the remote until the picture appears.',
   clickWaitsForPicture: 'One moment: the picture is changing. Click again.',
+  inputWaitsForUser: 'Nothing is sent until it is clear whose screen this is.',
   monitorSwitchStalled: 'The picture did not change. Choose the monitor again.',
   keyHeldTooEarly: 'Not sent. Let go of all keys, then press them again.',
   textTypedTooEarly: 'Not sent. Type it again.',
@@ -223,6 +225,13 @@ export const en = {
     'The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.',
   blockInputNotConnected: 'Block remote input is unavailable — the session is not connected.',
   blockInputNotSent: 'Block remote input could not be sent to the remote device.',
+
+  // ── Warnings: each stays until it is closed ──
+  warningDismiss: 'Dismiss this message',
+  monitorGone: 'The screen you chose is not there any more. You see the first screen now.',
+  monitorNotRestored: 'The screen you chose could not be shown again. Choose it in the bar above.',
+  blockEnded:
+    'The remote keyboard and mouse are not blocked any more, because this is a new connection. Block them again if you need it.',
 
   // ── Notices: fullscreen ──
   fullscreenExitShortcut: 'Press {shortcut} to exit fullscreen.',
@@ -282,6 +291,14 @@ export const en = {
   switchFailed: 'Failed to switch to {name}: {reason}',
   switchRestored: 'Failed to switch to {name}. Restored previous session.',
   switchNotRestored: 'Failed to switch to {name} and could not restore previous session',
+  // After a lost line the viewer asks for the same user again.
+  userNotReconnected: 'Could not go back to {name}: {reason}',
+  userAwayTitle: 'This may be another user',
+  userMissing: '{name} is not signed in there any more. Your keyboard and mouse are not sent.',
+  userSilent: 'The remote computer does not say if this is still {name}. Your keyboard and mouse are not sent.',
+  userAwayChoose: 'Choose a user in the bar above, or continue with the picture you see.',
+  userAwayOnly: 'Look at the picture first. Continue only if it is the right one.',
+  userAwayContinue: 'Continue with this picture',
   switchNoAnswer: 'The server did not answer in time.',
   switchNeedsDevice: 'deviceId required for VNC switch',
   switchToVncStatus: 'Downgrade to VNC failed ({status})',
