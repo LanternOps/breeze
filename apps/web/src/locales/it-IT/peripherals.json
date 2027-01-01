@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "Impossibile recuperare l'attività"
     },
-    "allEvents": "Tutti gli eventi",
     "events": {
       "connected": "Connessa",
       "disconnected": "Disconnessa",
@@ -19,15 +18,12 @@
       "policy_override": "Override criterio"
     },
     "peripheralType": "Tipo di periferica",
-    "allTypes": "Tutti i tipi",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Fornitore",
     "vendorExact": "Fornitore (nome completo)",
-    "from": "Dal",
-    "to": "Al",
     "period": {
       "lastDay": "Sono mostrate le ultime 24 ore. Scegli le date per vedere altri giorni.",
       "oneDay": "È mostrato solo quel giorno. Scegli un primo giorno per vedere di più.",
@@ -35,9 +31,10 @@
       "tooLong": "È possibile mostrare al massimo {{days}} giorni alla volta. Scegli un periodo più breve."
     },
     "empty": "Nessuna attività delle periferiche trovata.",
+    "sortNotHere": "Gli eventi più recenti vengono per primi. Questo elenco non può ancora essere ordinato in altro modo.",
+    "filterNotHere": "Questo elenco può essere filtrato solo per un tipo di evento, un tipo di periferica e un periodo alla volta.",
     "columns": {
       "occurredAt": "Data/ora evento",
-      "eventType": "Tipo di evento",
       "product": "Prodotto",
       "serialNumber": "Numero di serie",
       "device": "Dispositivo",
@@ -55,8 +52,6 @@
       "none": "Oggi nessun criterio la blocca lì, quindi non c’è nulla da consentire. Se è ancora bloccata, il dispositivo potrebbe non avere ancora i criteri attuali.",
       "allowIn": "Consenti in “{{policy}}”"
     },
-    "pagination": "Visualizzazione di {{from}}-{{to}} su {{total}}",
-    "prev": "Prec.",
     "eventFilterLabel": "Tipo di evento"
   },
   "peripheralPoliciesList": {

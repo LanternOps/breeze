@@ -69,8 +69,8 @@ describe('Activity', () => {
   it('the rows of page 1 do not stay when page 2 cannot be read', async () => {
     serve(fetchWithAuth, { [ACTIVITY]: (url) => (url.includes('offset=50') ? FAULTS[0]![1](url) : activity(80, 'WS-1')(url)) });
     render(<PeripheralActivityLog />);
-    await screen.findByText('WS-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findAllByText('WS-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(await screen.findByTestId('peripheral-activity-error')).toBeInTheDocument();
     expect(screen.queryByText('WS-1')).toBeNull();
   });

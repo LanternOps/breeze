@@ -52,11 +52,11 @@ export function peripheralPolicyColumns({ t, orgName, openId, onOpen, sortDisabl
             {policy.orgId === null && (
               <span
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.info}`}
-                title={t('peripheralPoliciesList.partnerWideTitle')}
+                title={t('peripherals:peripheralPoliciesList.partnerWideTitle')}
                 data-testid="peripheral-policy-partner-wide-badge"
               >
                 <Layers className="h-3 w-3" aria-hidden="true" />
-                {t('peripheralPoliciesList.allOrgs')}
+                {t('peripherals:peripheralPoliciesList.allOrgs')}
               </span>
             )}
           </span>
@@ -69,18 +69,18 @@ export function peripheralPolicyColumns({ t, orgName, openId, onOpen, sortDisabl
       cell: (policy) => (policy.orgId === null ? <MissingValue reason="notApplicable" /> : <RowOrganization orgId={policy.orgId} />),
     },
     {
-      id: 'appliesTo', label: t('peripheralPolicyForm.appliesTo'), sortKey: 'appliesTo', exportValue: (policy) => targetSummary(policy, t) ?? null,
+      id: 'appliesTo', label: t('peripherals:peripheralPolicyForm.appliesTo'), sortKey: 'appliesTo', exportValue: (policy) => targetSummary(policy, t) ?? null,
       cell: (policy) => {
         const summary = targetSummary(policy, t);
         return summary ? <span className="text-muted-foreground">{summary}</span> : <MissingValue reason="unknown" />;
       },
     },
     {
-      id: 'deviceClass', label: t('peripheralPoliciesList.classFilterLabel'), sortKey: 'deviceClass', exportValue: (policy) => deviceClassLabel(t, policy.deviceClass),
+      id: 'deviceClass', label: t('peripherals:peripheralPoliciesList.classFilterLabel'), sortKey: 'deviceClass', exportValue: (policy) => deviceClassLabel(t, policy.deviceClass),
       cell: (policy) => <span className={`${CHIP} ${CHIP_TONE.neutral}`}>{deviceClassLabel(t, policy.deviceClass)}</span>,
     },
     {
-      id: 'action', label: t('peripheralPoliciesList.actionFilterLabel'), sortKey: 'action', exportValue: (policy) => policyActionLabel(t, policy.action),
+      id: 'action', label: t('peripherals:peripheralPoliciesList.actionFilterLabel'), sortKey: 'action', exportValue: (policy) => policyActionLabel(t, policy.action),
       cell: (policy) => <span className={`${CHIP} ${ACTION_TONE[policy.action] ?? CHIP_TONE.neutral}`}>{policyActionLabel(t, policy.action)}</span>,
     },
     {
@@ -88,11 +88,11 @@ export function peripheralPolicyColumns({ t, orgName, openId, onOpen, sortDisabl
       cell: (policy) => <span className={`${CHIP} ${policy.isActive ? CHIP_TONE.success : CHIP_TONE.neutral}`}>{activeLabel(policy)}</span>,
     },
     {
-      id: 'exceptions', label: t('peripheralPoliciesList.columns.exceptions'), sortKey: 'exceptions', exportValue: (policy) => policy.exceptions?.length ?? 0,
+      id: 'exceptions', label: t('peripherals:peripheralPoliciesList.columns.exceptions'), sortKey: 'exceptions', exportValue: (policy) => policy.exceptions?.length ?? 0,
       cell: (policy) => <span className="text-muted-foreground">{formatNumber(policy.exceptions?.length ?? 0)}</span>,
     },
     {
-      id: 'created', label: t('peripheralPoliciesList.columns.created'), sortKey: 'created', exportValue: (policy) => policy.createdAt ?? null,
+      id: 'created', label: t('peripherals:peripheralPoliciesList.columns.created'), sortKey: 'created', exportValue: (policy) => policy.createdAt ?? null,
       cell: (policy) => (policy.createdAt ? <span className="text-muted-foreground">{formatDate(policy.createdAt)}</span> : <MissingValue reason="unknown" />),
     },
   ];

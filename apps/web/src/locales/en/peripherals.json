@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "Failed to fetch activity"
     },
-    "allEvents": "All Events",
     "events": {
       "connected": "Connected",
       "disconnected": "Disconnected",
@@ -19,15 +18,12 @@
       "policy_override": "Policy Override"
     },
     "peripheralType": "Peripheral type",
-    "allTypes": "All types",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Vendor",
     "vendorExact": "Vendor (whole name)",
-    "from": "From",
-    "to": "To",
     "period": {
       "lastDay": "Showing the last 24 hours. Choose dates to see other days.",
       "oneDay": "Showing only that day. Choose a first day to see more.",
@@ -35,11 +31,12 @@
       "tooLong": "At most {{days}} days can be shown at once. Choose a shorter period."
     },
     "empty": "No peripheral activity found.",
+    "sortNotHere": "The newest events come first. This list cannot be put in another order yet.",
+    "filterNotHere": "This list can only be filtered by one event type, one peripheral type and one period at a time.",
     "columns": {
-      "occurredAt": "Occurred At",
-      "eventType": "Event Type",
+      "occurredAt": "Occurred at",
       "product": "Product",
-      "serialNumber": "Serial Number",
+      "serialNumber": "Serial number",
       "device": "Device",
       "policy": "Policy"
     },
@@ -55,8 +52,6 @@
       "none": "No policy blocks it there today, so there is nothing to allow. If it is still blocked, the device may not have the current policies yet.",
       "allowIn": "Allow in “{{policy}}”"
     },
-    "pagination": "Showing {{from}}–{{to}} of {{total}}",
-    "prev": "Prev",
     "eventFilterLabel": "Event type"
   },
   "peripheralPoliciesList": {

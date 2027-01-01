@@ -38,7 +38,12 @@ const openAt = (address: string) => {
   window.history.replaceState(null, '', address);
   return render(<PeripheralPage />);
 };
-const headers = () => screen.getAllByRole('columnheader').map((th) => th.textContent?.trim() ?? '');
+/** What a header shows: without the text for screen readers on why it cannot be sorted. */
+const headers = () => screen.getAllByRole('columnheader').map((th) => {
+  const shown = th.cloneNode(true) as HTMLElement;
+  shown.querySelectorAll('.sr-only').forEach((hint) => hint.remove());
+  return shown.textContent?.trim() ?? '';
+});
 const switches = () => [...new Set(screen.queryAllByRole('button', { name: /^Switch o/ }).map((button) => button.getAttribute('aria-label')))];
 
 beforeEach(() => {

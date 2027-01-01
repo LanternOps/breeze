@@ -16,19 +16,19 @@ export const POLICY_FILTER_VALUES = { deviceClass: DEVICE_CLASSES, action: POLIC
 
 /** A class or an action that this page does not know yet keeps its own word. */
 export const deviceClassLabel = (t: TFunction<'peripherals'>, value: string): string =>
-  t(/* i18n-dynamic */ `peripheralPoliciesList.classes.${value}`, { defaultValue: value.replaceAll('_', ' ') });
+  t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.classes.${value}`, { defaultValue: value.replaceAll('_', ' ') });
 export const policyActionLabel = (t: TFunction<'peripherals'>, value: string): string =>
-  t(/* i18n-dynamic */ `peripheralPoliciesList.actions.${value}`, { defaultValue: value.replaceAll('_', ' ') });
+  t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.actions.${value}`, { defaultValue: value.replaceAll('_', ' ') });
 
 export function policyFilterFields(t: TFunction<'peripherals'>): FilterFieldDefinition[] {
   const field = (key: keyof typeof POLICY_FILTER_VALUES, label: string, enumLabels: Record<string, string>): FilterFieldDefinition => ({
-    key, label, category: 'peripheralPolicy', categoryLabel: t('peripheralPage.tabs.policies'), type: 'enum', operators: ['equals'],
+    key, label, category: 'peripheralPolicy', categoryLabel: t('peripherals:peripheralPage.tabs.policies'), type: 'enum', operators: ['equals'],
     enumValues: [...POLICY_FILTER_VALUES[key]], enumLabels,
   });
   return [
-    field('deviceClass', t('peripheralPoliciesList.classFilterLabel'), Object.fromEntries(DEVICE_CLASSES.map((value) => [value, deviceClassLabel(t, value)]))),
-    field('action', t('peripheralPoliciesList.actionFilterLabel'), Object.fromEntries(POLICY_ACTIONS.map((value) => [value, policyActionLabel(t, value)]))),
-    field('isActive', t('peripheralPoliciesList.statusFilterLabel'), { true: t('common:states.active'), false: t('common:states.inactive') }),
+    field('deviceClass', t('peripherals:peripheralPoliciesList.classFilterLabel'), Object.fromEntries(DEVICE_CLASSES.map((value) => [value, deviceClassLabel(t, value)]))),
+    field('action', t('peripherals:peripheralPoliciesList.actionFilterLabel'), Object.fromEntries(POLICY_ACTIONS.map((value) => [value, policyActionLabel(t, value)]))),
+    field('isActive', t('peripherals:peripheralPoliciesList.statusFilterLabel'), { true: t('common:states.active'), false: t('common:states.inactive') }),
   ];
 }
 

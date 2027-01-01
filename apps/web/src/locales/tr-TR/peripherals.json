@@ -10,7 +10,6 @@
     "errors": {
       "fetch": "Etkinlik getirilemedi"
     },
-    "allEvents": "Tüm Etkinlikler",
     "events": {
       "connected": "Bağlandı",
       "disconnected": "Bağlantı Kesildi",
@@ -19,15 +18,12 @@
       "policy_override": "Politikayı Geçersiz Kılma"
     },
     "peripheralType": "Çevre birimi türü",
-    "allTypes": "Tüm türler",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
     "vendor": "Satıcı",
     "vendorExact": "Satıcı (tam ad)",
-    "from": "Başlangıç",
-    "to": "Bitiş",
     "period": {
       "lastDay": "Son 24 saat gösteriliyor. Başka günleri görmek için tarih seçin.",
       "oneDay": "Yalnızca o gün gösteriliyor. Daha fazlasını görmek için bir ilk gün seçin.",
@@ -35,9 +31,10 @@
       "tooLong": "Bir seferde en fazla {{days}} gün gösterilebilir. Daha kısa bir dönem seçin."
     },
     "empty": "Çevre birimi etkinliği bulunamadı.",
+    "sortNotHere": "En yeni etkinlikler önce gelir. Bu liste henüz başka bir şekilde sıralanamaz.",
+    "filterNotHere": "Bu liste aynı anda yalnızca bir etkinlik türüne, bir çevre birimi türüne ve bir döneme göre filtrelenebilir.",
     "columns": {
-      "occurredAt": "Meydana Gelme Tarihi",
-      "eventType": "Etkinlik Türü",
+      "occurredAt": "Meydana gelme tarihi",
       "product": "Ürün",
       "serialNumber": "Seri Numarası",
       "device": "Cihaz",
@@ -55,8 +52,6 @@
       "none": "Bugün orada onu engelleyen bir politika yok, bu yüzden izin verilecek bir şey yok. Hâlâ engelleniyorsa cihaz güncel politikaları henüz almamış olabilir.",
       "allowIn": "“{{policy}}” içinde izin ver"
     },
-    "pagination": "{{from}}–{{to}} / {{total}} gösteriliyor",
-    "prev": "Önceki",
     "eventFilterLabel": "Olay türü"
   },
   "peripheralPoliciesList": {
