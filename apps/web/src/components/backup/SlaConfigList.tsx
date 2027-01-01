@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { formatNumber } from '@/lib/i18n/format';
@@ -6,6 +6,7 @@ import { usePermissions } from '@/lib/permissions';
 import { EntityLink } from '../shared/EntityLink';
 import { ObjectList, type ListColumn, type ObjectAction } from '../shared/list';
 import { Switch } from '../shared/Switch';
+import { RemoveSlaConfigDialog } from './RemoveSlaConfigDialog';
 import { NAMED_TARGETS, useSlaTargetNames } from './useSlaTargetNames';
 import type { SLAConfig } from './slaTypes';
 import '../../lib/i18n';
@@ -56,17 +57,20 @@ function targetLines(t: TFunction, config: SLAConfig, names: ReturnType<typeof u
 }
 
 /** The SLA configurations of the organization. */
-export default function SlaConfigList({ configs, canWrite, togglingId, onToggle, onEdit }: {
+export default function SlaConfigList({ configs, canWrite, togglingId, onToggle, onEdit, onRemoved }: {
   configs: SLAConfig[];
   canWrite: boolean;
   /** The configuration whose switch is being saved. */
   togglingId: string | null;
   onToggle: (config: SLAConfig) => void;
   onEdit: (config: SLAConfig) => void;
+  /** A removal ended, or may have: the page is to be read again. */
+  onRemoved: (removed: boolean) => void;
 }) {
   const { t } = useTranslation(['backup', 'common']);
   const mayOpenDevice = usePermissions().can('devices', 'read');
   const names = useSlaTargetNames(configs);
+  const [removing, setRemoving] = useState<SLAConfig | null>(null);
   const columns = useMemo((): ListColumn<SLAConfig>[] => {
     const minutes = (value: number) => `${formatNumber(value)} ${t('sLADashboard.min')}`;
     const stateText = (config: SLAConfig) => (config.isActive ? t('common:states.active') : t('common:states.inactive'));
@@ -113,8 +117,15 @@ export default function SlaConfigList({ configs, canWrite, togglingId, onToggle,
       const config = targets.mode === 'ids' ? configs.find(({ id }) => id === targets.ids[0]) : undefined;
       if (config) onEdit(config);
     },
+  }, {
+    id: 'remove', label: t('common:actions.remove'), surfaces: ['row'], confirm: 'destructive',
+    appliesTo: () => true,
+    run: async (targets) => {
+      setRemoving(targets.mode === 'ids' ? configs.find(({ id }) => id === targets.ids[0]) ?? null : null);
+    },
   }] : []), [t, canWrite, configs, onEdit]);
   return (
+    <>
     <ObjectList<SLAConfig, unknown>
       listId="backup-sla-configs"
       hashPrefix="slas"
@@ -129,5 +140,14 @@ export default function SlaConfigList({ configs, canWrite, togglingId, onToggle,
       actions={actions}
       testId="sla-configs"
     />
+    {removing && (
+      <RemoveSlaConfigDialog
+        config={removing}
+        targets={targetLines(t, removing, names, false).map(({ text }) => text)}
+        onClose={() => setRemoving(null)}
+        onEnded={onRemoved}
+      />
+    )}
+    </>
   );
 }

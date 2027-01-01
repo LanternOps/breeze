@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
-import { vmRestoreRefusal } from '@breeze/shared';
+import { DOCS_BASE_URL, vmRestoreRefusal } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
@@ -161,6 +161,10 @@ const fitsHypervEngine = (snapshot: Snapshot): boolean => vmRestoreRefusal(snaps
 /** At least one engine can make a machine of this backup; the API refuses the others. */
 const canBecomeMachine = (snapshot: Snapshot): boolean =>
   fitsHypervEngine(snapshot) || (vmRestoreRefusal(snapshot, 'rebuild') === null && snapshotRebuildPlatform(snapshot) !== null);
+
+/** A SQL Server or Hyper-V backup. No page restores these, only the API does. */
+const needsApiRestore = (snapshot: Snapshot): boolean =>
+  ['database', 'virtual_machine'].includes(vmRestoreRefusal(snapshot, 'rebuild')?.reason ?? '');
 
 type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
@@ -789,6 +793,19 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               {unsuitableCount > 0 && (
                 <p data-testid="vm-restore-unsuitable" className="text-xs text-muted-foreground">
                   {t('vMRestoreWizard.unsuitableBackups', { count: unsuitableCount, formatted: formatNumber(unsuitableCount) })}
+                  {allSnapshots.some(needsApiRestore) && (
+                    <>
+                      {' '}{t('vMRestoreWizard.restoredByApi')}{' '}
+                      <a
+                        href={`${DOCS_BASE_URL}/backup/api-reference/`}
+                        target="_blank"
+                        rel="noopener"
+                        className="text-primary-ink underline underline-offset-2"
+                      >
+                        {t('vMRestoreWizard.apiDocumentation')}
+                      </a>
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -923,6 +940,8 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               cpuCount={cpuCount}
               diskGB={diskGB}
               source={specsSource}
+              rebuild={mode === 'rebuild' ? (hypervRequested ? 'with-vm' : 'disk-only') : undefined}
+              mayCreateVm={rebuildHostOs === 'windows'}
               onMemoryChange={setMemoryMB}
               onCpuChange={setCpuCount}
               onDiskChange={setDiskGB}

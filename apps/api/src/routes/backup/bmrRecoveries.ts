@@ -279,7 +279,7 @@ bmrRecoveryRoutes.post(
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
     const { id } = c.req.valid('param');
-    const { reason } = c.req.valid('json');
+    const { reason, onlyIfNotBegun } = c.req.valid('json');
 
     const loaded = await loadAuthorizedRecovery(c, orgId, id, 'revoke');
     if (!loaded.ok) return loaded.response;
@@ -290,6 +290,7 @@ bmrRecoveryRoutes.post(
         orgId,
         userId: auth.user?.id ?? null,
         ...(reason ? { reason } : {}),
+        ...(onlyIfNotBegun ? { onlyIfNotBegun } : {}),
       });
       return c.json(await recoverySummaryFor(c, row));
     } catch (err) {

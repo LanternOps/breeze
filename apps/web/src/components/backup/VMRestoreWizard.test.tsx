@@ -525,6 +525,13 @@ describe('VMRestoreWizard', () => {
       expect(await screen.findByRole('button', { name: /Nightly Snapshot/i })).toBeTruthy();
       for (const { label } of unsuitable) expect(screen.queryByText(label)).toBeNull();
       expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^5 backups are not listed/);
+      // No tab restores them: the hint names the API, with its documentation (V2).
+      const hint = screen.getByTestId('vm-restore-unsuitable');
+      expect(hint).not.toHaveTextContent(/their own tabs/);
+      expect(hint).toHaveTextContent(/SQL Server and Hyper-V backups through the API/);
+      const link = within(hint).getByRole('link', { name: 'API documentation' });
+      expect(link).toHaveAttribute('href', 'https://docs.breezermm.com/backup/api-reference/');
+      expect(link).toHaveAttribute('target', '_blank');
     });
 
     it('leaves out the file backups of devices that do not run Windows, and keeps those of an unknown system', async () => {
@@ -540,6 +547,8 @@ describe('VMRestoreWizard', () => {
       expect(screen.queryByText('Mac files')).toBeNull();
       expect(screen.queryByText('Linux files')).toBeNull();
       expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^2 backups are not listed/);
+      // None of them is a SQL Server or Hyper-V backup.
+      expect(within(screen.getByTestId('vm-restore-unsuitable')).queryByRole('link')).toBeNull();
     });
 
     it('says why the list is empty when no backup can become a machine', async () => {
@@ -913,6 +922,11 @@ describe('VMRestoreWizard', () => {
     expect(screen.queryByTestId('vm-restore-hyperv-options')).toBeNull();
     fireEvent.change(screen.getByLabelText(/Output path/i), { target: { value: '/srv/rebuild/dev-1.vhdx' } });
 
+    // A Linux host creates no VM, so the step does not say how to get one.
+    fireEvent.click(screen.getByRole('button', { name: /3\. VM Specs/i }));
+    expect(screen.getByTestId('vm-specs-no-vm')).toHaveTextContent(/creates no virtual machine/);
+    expect(screen.getByTestId('vm-specs-no-vm')).not.toHaveTextContent(/Mode step/);
+
     fireEvent.click(screen.getByRole('button', { name: /4\. Review/i }));
     expect(screen.getByText(/Attach the VHDX to a Hyper-V VM manually/i)).toBeTruthy();
     expect(screen.getByText('/srv/rebuild/dev-1.vhdx')).toBeTruthy();
@@ -1187,6 +1201,31 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/backup/restore/as-vm')).toBe(true));
 
     expect(bodyOfRestoreCall().hyperv).toEqual({ vmName: 'srv-01-restored', memoryMb: 4096, cpuCount: 4 });
+  });
+
+  it('asks a rebuild for no value that is not sent, and says what size the new disk gets (V2)', async () => {
+    mockWithSnapshots([windowsSnapshot]);
+    await openRebuildFor(/Windows Server Snapshot/i);
+    fireEvent.click(await screen.findByRole('radio', { name: /hv-rebuild-01/i }));
+    fireEvent.change(screen.getByTestId('vm-restore-rebuild-output-path'), { target: { value: 'C:\\Rebuild\\srv-01.vhdx' } });
+
+    // No VM is asked for: neither memory nor CPU nor a disk size would be sent.
+    fireEvent.click(screen.getByRole('button', { name: /3\. VM Specs/i }));
+    expect(screen.queryAllByRole('spinbutton')).toEqual([]);
+    expect(screen.queryByTestId('vm-specs-suggested')).toBeNull();
+    expect(screen.getByTestId('vm-specs-rebuild-disk')).toHaveTextContent(/size of the system disk of the backed-up machine/);
+    expect(screen.getByTestId('vm-specs-no-vm')).toHaveTextContent(/Mode step/);
+
+    // With a VM, its memory and CPU are sent; the disk size still is not.
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    fireEvent.change(screen.getByTestId('vm-restore-hyperv-vm-name'), { target: { value: 'srv-01-restored' } });
+    fireEvent.click(screen.getByRole('button', { name: /3\. VM Specs/i }));
+    expect(screen.getByLabelText(/Memory/i)).toHaveValue(8192);
+    expect(screen.getByLabelText(/CPU/i)).toHaveValue(4);
+    expect(screen.queryByLabelText(/Disk/i)).toBeNull();
+    expect(screen.queryByTestId('vm-specs-no-vm')).toBeNull();
+    expect(screen.getByTestId('vm-specs-rebuild-disk')).toBeTruthy();
+    expect(screen.getByTestId('vm-specs-suggested')).toHaveTextContent(/^Memory and CPU are only a suggestion/);
   });
 
   it('omits hyperv when no VM name is given and keeps the manual-attach note', async () => {
