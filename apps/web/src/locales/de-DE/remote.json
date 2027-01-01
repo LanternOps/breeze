@@ -233,7 +233,8 @@
       "olderFailed": "Ältere Ereignisse konnten nicht geladen werden",
       "search_one": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer.",
       "search_other": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer."
-    }
+    },
+    "showDetails": "Details anzeigen: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -534,7 +535,14 @@
     "keysTruncated_other": "Das Gerät hat nur die ersten {{count}} Schlüssel aufgelistet. Es gibt weitere.",
     "valuesTruncated_one": "Das Gerät hat nur {{count}} Wert aufgelistet. Dieser Schlüssel enthält weitere.",
     "valuesTruncated_other": "Das Gerät hat nur {{count}} Werte aufgelistet. Dieser Schlüssel enthält weitere.",
-    "listNotExactReason": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Deshalb lässt sie sich hier nicht bearbeiten; beim Speichern könnten Einträge verloren gehen. Eventuell ist ein Agent-Update nötig."
+    "listNotExactReason": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Deshalb lässt sie sich hier nicht bearbeiten; beim Speichern könnten Einträge verloren gehen. Eventuell ist ein Agent-Update nötig.",
+    "unsaved": {
+      "title": "Nicht gespeicherte Änderungen verwerfen?",
+      "message": "Die Änderungen an „{{name}}“ sind nicht gespeichert. Wenn Sie dieses Fenster schließen, werden sie verworfen.",
+      "messageNew": "Der neue Wert ist nicht gespeichert. Wenn Sie dieses Fenster schließen, wird er verworfen.",
+      "discard": "Änderungen verwerfen",
+      "keep": "Weiter bearbeiten"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
@@ -1213,5 +1221,6 @@
     "explanationUpload": "Ersetzte Dateien lassen sich nicht wiederherstellen.",
     "replace": "Ersetzen",
     "skip": "Diese überspringen"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }
