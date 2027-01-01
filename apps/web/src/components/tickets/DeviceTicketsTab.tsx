@@ -139,7 +139,7 @@ function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
           <SearchBox
             value={filters.ticketSearch}
             onChange={(next) => setFilters({ ticketSearch: next, ticketRows: '' })}
-            scope={t('deviceTicketsTab.searchLabel')}
+            scope={t('ticketsPage.searchPlaceholder')}
             maxLength={SEARCH_MAX}
             testId="device-tickets-search"
             framed

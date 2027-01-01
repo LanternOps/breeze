@@ -87,7 +87,6 @@
     "refreshFailed": "Die Liste konnte nicht aktualisiert werden.",
     "incomplete": "Während die Liste gelesen wurde, haben sich Tickets geändert. Sie ist möglicherweise unvollständig.",
     "showMore": "Mehr anzeigen",
-    "searchLabel": "Tickets dieses Geräts suchen",
     "statusFilter": {
       "any": "Jeder Status",
       "allOpen": "Alle offenen",
