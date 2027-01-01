@@ -26,27 +26,22 @@ import { useDeviceNames } from './useDeviceNames';
 
 type IncidentSeverity = 'p1' | 'p2' | 'p3' | 'p4';
 type IncidentStatus = 'detected' | 'analyzing' | 'contained' | 'recovering' | 'closed';
-type IncidentKind = 'tracked' | 'finding';
 // Built-ins plus any EDR-framework provider key (e.g. 'bitdefender'). Never index
 // the maps below directly: use sourceLabel()/sourceBadgeClass() so an unknown key
 // cannot render blank.
 type IncidentSource = 'breeze' | 'huntress' | 's1' | (string & {});
 
+/** A tracked incident. The page asks the feed for no other kind. */
 interface IncidentFeedRow {
-  kind: IncidentKind;
   source: IncidentSource;
   sourceId: string;
   title: string;
   severity: IncidentSeverity;
-  edrStatus: string | null;
   status: string | null;
-  /** The device of a finding; for a tracked incident only the first affected one. */
+  /** The first affected device. */
   deviceId: string | null;
   detectedAt: string;
   trackedIncidentId: string | null;
-  linkOut: string | null;
-  /** A Huntress/S1 finding synced from an integration that is now disconnected (#12726). */
-  integrationDisconnected?: boolean;
 }
 
 interface Pagination {
@@ -156,7 +151,7 @@ export default function IncidentsPage() {
   const deviceNameOf = useDeviceNames(rows.flatMap((row) => (row.deviceId ? [row.deviceId] : [])), null, rows);
 
   const handleRowClick = (row: IncidentFeedRow) => {
-    if (row.kind === 'tracked' && row.trackedIncidentId) {
+    if (row.trackedIncidentId) {
       void navigateTo(`/incidents/${row.trackedIncidentId}`);
     }
   };
@@ -214,26 +209,20 @@ export default function IncidentsPage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => {
-                  const isTracked = row.kind === 'tracked';
-                  return (
+                {rows.map((row) => (
                     <tr
                       key={`${row.source}:${row.sourceId}`}
                       onClick={() => handleRowClick(row)}
-                      className={`border-b transition-colors ${
-                        isTracked ? 'cursor-pointer hover:bg-muted/30' : ''
-                      }`}
+                      className="cursor-pointer border-b transition-colors hover:bg-muted/30"
                     >
                       <td className="px-4 py-3 font-medium text-foreground">{row.title}</td>
                       <td className="px-4 py-3" data-testid={`incident-device-${row.sourceId}`}>
                         {row.deviceId ? (
                           <>
                             <IncidentDeviceLink deviceId={row.deviceId} name={deviceNameOf(row.deviceId)} />
-                            {isTracked && (
-                              <span className="block text-xs text-muted-foreground">
-                                {t('longTail.incidents.IncidentsPage.anAffectedDevice')}
-                              </span>
-                            )}
+                            <span className="block text-xs text-muted-foreground">
+                              {t('longTail.incidents.IncidentsPage.anAffectedDevice')}
+                            </span>
                           </>
                         ) : (
                           <MissingValue reason="notReported" />
@@ -243,15 +232,6 @@ export default function IncidentsPage() {
                         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${sourceBadgeClass(row.source)}`}>
                           {sourceLabel(row.source)}
                         </span>
-                        {row.integrationDisconnected ? (
-                          <span
-                            data-testid="incident-feed-disconnected-badge"
-                            title={t('longTail.incidents.IncidentsPage.disconnectedIntegrationTooltip')}
-                            className="ml-2 inline-flex rounded-full border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                          >
-                            {t('longTail.incidents.IncidentsPage.disconnectedIntegration')}
-                          </span>
-                        ) : null}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${severityColors[row.severity]}`}>
@@ -259,45 +239,19 @@ export default function IncidentsPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        {isTracked ? (
-                          row.status ? (
-                            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${statusColors[row.status as IncidentStatus] ?? fallbackStatusBadge}`}>
-                              {t(/* i18n-dynamic */ `longTail.incidents.IncidentsPage.status.${row.status}`)}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">-</span>
-                          )
+                        {row.status ? (
+                          <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${statusColors[row.status as IncidentStatus] ?? fallbackStatusBadge}`}>
+                            {t(/* i18n-dynamic */ `longTail.incidents.IncidentsPage.status.${row.status}`)}
+                          </span>
                         ) : (
-                          <div className="flex flex-col gap-0.5">
-                            <span className="capitalize text-muted-foreground">{row.edrStatus ?? '-'}</span>
-                            {row.linkOut ? (
-                              <a
-                                href={row.linkOut}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-xs text-primary hover:underline"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {t('longTail.incidents.IncidentsPage.viewInSource', { source: sourceLabel(row.source) })}
-                              </a>
-                            ) : (
-                              <a
-                                href="/security/edr"
-                                className="text-xs text-primary hover:underline"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {t('longTail.incidents.IncidentsPage.promoteFromEdr')}
-                              </a>
-                            )}
-                          </div>
+                          <span className="text-muted-foreground">-</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {formatDateTime(row.detectedAt)}
                       </td>
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>

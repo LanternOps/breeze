@@ -319,26 +319,7 @@
     "securityReport": "Güvenlik raporu alındı",
     "totalsFailed": "Toplamlar yüklenemedi."
   },
-  "securityEdrPage": {
-    "endpointDetectionAndAmpResponse": "Uç Nokta Tespiti ve Yanıtı",
-    "connectProvider": "{{provider}} bağlantısı kur",
-    "notConnectedTitle": "{{provider}} bağlı değil",
-    "notConnectedDescription": "Algılamalarını burada görmek için Entegrasyonlar altında {{provider}} bağlantısını kurun.",
-    "huntressIncidents": "Huntress Olaylar",
-    "sentineloneThreats": "SentinelOne Tehditleri",
-    "description": "Bağladığınız EDR sağlayıcılarının cihazlarınızda bulduğu tehditler ve olaylar.",
-    "iocScansLink": "Breeze IOC taramalarını mı arıyorsunuz? →"
-  },
   "securityOtherEdr": {
-    "tabLabel": "Diğer EDR",
-    "statusError": "Diğer EDR sağlayıcıları denetlenemedi.",
-    "title": "Diğer EDR algılamaları",
-    "loadFailed": "Algılamalar yüklenemedi",
-    "refresh": "Yenile",
-    "filters": {
-      "openDefault": "Açık (varsayılan)",
-      "allStatuses": "Tüm durumlar"
-    },
     "severities": {
       "critical": "Kritik",
       "high": "Yüksek",
@@ -356,75 +337,12 @@
       "dismissed": "Reddedildi",
       "unknown": "Bilinmiyor"
     },
-    "connectionStatuses": {
-      "connected": "Bağlı",
-      "error": "Hata",
-      "reauth_required": "Yeniden kimlik doğrulama gerekli"
-    },
-    "tenants": {
-      "stale": "Eski kiracılar",
-      "failed": "Başarısız kiracılar",
-      "pending": "Bekleyen kiracılar",
-      "unmapped": "Eşlenmemiş kiracılar"
-    },
-    "openDetections": "Açık algılamalar",
-    "endpoints": "Uç noktalar",
-    "linkedEndpoints": "Bağlı uç noktalar",
-    "unhealthyEndpoints": "Sağlıksız uç noktalar",
-    "lastDetectionSync": "Son algılama eşitlemesi",
-    "never": "Hiçbir zaman",
-    "coverageHeading": "Kapsam bilgisi",
-    "emptyPartial": "Hiç algılama döndürülmedi. Kapsam eksik - yukarıdaki notlara bakın.",
-    "table": {
-      "provider": "Sağlayıcı",
-      "detection": "Algılama",
-      "severity": "Önem derecesi",
-      "status": "Durum",
-      "device": "Cihaz",
-      "detected": "Algılanma",
-      "actions": "İşlemler"
-    },
-    "unnamedDetection": "Algılama",
-    "detached": "Ayrılmış",
     "promoteToIncident": "Olaya yükselt",
     "alreadyPromoted": "Zaten yükseltildi",
     "promoteFailed": "Olay oluşturulamadı"
   },
   "edrFindings": {
-    "title": "Başlık",
-    "finding": "Bulgu",
-    "detections": "tespitler",
-    "classification": "Sınıflandırma",
-    "process": "İşlem",
-    "techniques": "MITRE teknikleri",
-    "resolvedAt": "Çözüldü",
-    "providerId": "Sağlayıcıdaki kimlik",
-    "description": "Açıklama",
-    "recommendation": "Öneri",
-    "gone": "Bu bulgu artık listede değil. Aşağıda ona dair son okunan bilgiler yer alıyor.",
-    "loadFailed": "Bulgu yüklenemedi",
-    "threatsLoadFailed": "Tehditler yüklenemedi",
-    "incidentsLoadFailed": "Olaylar yüklenemedi",
-    "notFoundTitle": "Bu bulgu listede değil",
-    "notFoundDescription": "Filtre onu dışarıda bırakıyor, sağlayıcısı artık bildirmiyor veya liste taranamayacak kadar uzun.",
-    "incidentUnsure": "Bir olay bu sağlayıcı kimliğini içeriyor, ancak başka bir bulguyla ilgili olabilir",
-    "openOnly": "Kapatılan tespitler gösterilmiyor. Görmek için bir durum seçin.",
-    "noneOpen": "Açık tespit yok.",
-    "detectionCount_one": "{{count}} tespit",
-    "detectionCount_other": "{{count}} tespit",
-    "showOpen_one": "{{provider}} için {{count}} açık tespiti göster",
-    "showOpen_other": "{{provider}} için {{count}} açık tespiti göster",
-    "onlyActive": "Yalnızca bağlı bir entegrasyonun etkin tehdidi karantinaya alınabilir",
-    "quarantineMessage": "SentinelOne dosyaları karantinaya taşır. Orada kimse açamaz ve onlara ihtiyaç duyan programlar çalışmaz olur.",
-    "withoutDevice_one": "{{count}} tehdidin Breeze tarafından bilinen bir cihazı yok.",
-    "withoutDevice_other": "{{count}} tehdidin Breeze tarafından bilinen bir cihazı yok.",
-    "quarantineRequested_one": "SentinelOne’dan {{count}} tehdidin karantinaya alınması istendi",
-    "quarantineRequested_other": "SentinelOne’dan {{count}} tehdidin karantinaya alınması istendi",
-    "quarantineRequestedSome": "{{total}} tehditten {{done}} tanesi için karantina istendi",
-    "refused": {
-      "nested": "Bulgu koşulları yalnızca grup dışında VE ile birleştirilebilir",
-      "notHere": "Bu liste buna göre filtrelenemez"
-    }
+    "quarantineMessage": "SentinelOne dosyaları karantinaya taşır. Orada kimse açamaz ve onlara ihtiyaç duyan programlar çalışmaz olur."
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "EDR durumu yüklenemedi",
@@ -501,17 +419,6 @@
     "noDevicesFound": "Cihaz bulunamadı.",
     "totalDevices": "Toplam Cihaz Sayısı",
     "windows": "Windows"
-  },
-  "securityHuntressIncidentList": {
-    "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
-    "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
-    "category": "Kategori",
-    "huntressIncidents": "Huntress Olaylar",
-    "incidentsMatchYourFilters": "{{count}} olay filtrelerinizle eşleşiyor",
-    "noHuntressIncidentsFound": "Huntress olay bulunamadı.",
-    "reported": "Rapor edildi",
-    "searchIncidents": "Arama olayları",
-    "title": "Başlık"
   },
   "securityPasswordPolicyPage": {
     "adminAccts": "Yönetici Hesapları",
@@ -655,16 +562,6 @@
     "statusActive": "Etkin",
     "statusSuperseded": "Değiştirildi",
     "thisAccessHasBeenRecordedInThe": "Bu erişim denetim takibine kaydedildi."
-  },
-  "securityS1ThreatList": {
-    "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
-    "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
-    "noSentinelOneThreatsFound": "Hiçbir SentinelOne tehdidi bulunamadı.",
-    "searchThreats": "Arama tehditleri",
-    "sentineloneThreats": "SentinelOne Tehditleri",
-    "threat": "Tehdit",
-    "threatsMatchYourFilters": "{{count}} tehditler filtrelerinizle eşleşiyor",
-    "unknownThreat": "Bilinmeyen tehdit"
   },
   "securityScope": {
     "all": "Tüm kuruluşlar birlikte",
@@ -897,13 +794,8 @@
     "stateEnded": "Sona erenler"
   },
   "threatFilters": {
-    "search": "Tehditlerde ara",
-    "deviceIs": "Cihaz: {{name}}",
     "refused": {
-      "nested": "Tehdit koşulları yalnızca bir grubun dışında VE ile birleştirilebilir",
-      "twice": "Liste bu alan için tek bir koşul kabul eder",
-      "notHere": "Tehdit listeleri buna göre filtrelenemez",
-      "days": "İlk gün son günden sonra"
+      "twice": "Liste bu alan için tek bir koşul kabul eder"
     }
   },
   "recommendationFilters": {
@@ -956,11 +848,7 @@
     "unknownDevice": "Bilinmeyen cihaz",
     "unknownThreat": "Bilinmeyen tehdit",
     "deviceInFlight": "Bu cihaz için bir istek hâlâ gönderiliyor",
-    "threatInFlight": "Bu tehdit için bir istek hâlâ gönderiliyor",
-    "s1Requested": "{{action}}: istek SentinelOne'a gönderildi",
-    "s1RequestedWithWarning": "{{action}}: istek SentinelOne'a gönderildi, bir uyarı var",
-    "s1Failed": "{{action}}: istek başarısız oldu",
-    "onlyActive": "Yalnızca etkin bir tehdit karantinaya alınabilir veya kaldırılabilir"
+    "threatInFlight": "Bu tehdit için bir istek hâlâ gönderiliyor"
   },
   "securityThreatDetail": {
     "actionFailed": "İşlem başarısız oldu",
@@ -1022,32 +910,12 @@
   },
   "securityThreatList": {
     "active": "Aktif",
-    "clearSelection": "Seçimi temizle",
     "critical": "Kritik",
-    "detected": "Algılandı",
-    "device": "Cihaz",
     "high": "Yüksek",
     "low": "Düşük",
     "medium": "Orta",
-    "noThreatsFound": "Tehdit bulunamadı.",
-    "quarantineSelected": "Karantina seçildi",
     "quarantined": "Karantinaya alındı",
-    "refresh": "Yenile",
-    "removeSelected": "Seçileni kaldır",
-    "removed": "Kaldırıldı",
-    "selectedCount": "{{count}} seçildi",
-    "severity": "Önem",
-    "status": "Durum",
-    "threat": "Tehdit",
-    "threats": "Tehditler",
-    "threatsMatchYourFilters": "{{count}} tehditler filtrelerinizle eşleşiyor",
-    "threatsMatchYourFilters_one": "{{count}} tehdit filtrelerinizle eşleşiyor",
-    "threatsMatchYourFilters_other": "{{count}} tehditler filtrelerinizle eşleşiyor",
-    "type": "Tür",
-    "actionFailed": "İşlem başarısız oldu",
-    "actionQueuedCount": "{{count}} tehdit sıraya alındı",
-    "actionQueuedCount_one": "{{count}} tehdit sıraya alındı",
-    "actionQueuedCount_other": "{{count}} tehdit sıraya alındı"
+    "removed": "Kaldırıldı"
   },
   "securityTrendsPage": {
     "adminAccounts": "Yönetici Hesapları",
@@ -1172,47 +1040,11 @@
     }
   },
   "securityVulnerabilitiesPage": {
-    "active": "Aktif",
-    "category": "Kategori",
-    "clear": "Temizle",
-    "critical": "Kritik",
-    "detected": "Algılandı",
-    "detectedThreatsAcrossAllDevices": "Tüm cihazlarda algılanan tehditler",
-    "device": "Cihaz",
-    "loadFailed": "Tehditler yüklenemedi",
     "malware": "Kötü amaçlı yazılım",
-    "matchingFilters": "Filtrelerle eşleşen",
-    "next": "Sonraki",
-    "noThreatsFound": "Tehdit bulunamadı.",
-    "notCountedForDevice": "Tek bir cihaz için sayılmaz",
-    "openThreat": "Tehdidi aç",
-    "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
-    "previous": "Önceki",
     "pup": "PUP",
-    "quarantined": "Karantinaya alındı",
     "ransomware": "Fidye yazılımı",
-    "refreshFailed": "Tehditler yenilenemedi. Liste son yanıtı gösteriyor.",
-    "selectAllThreats": "Tüm tehditleri seç",
-    "selectThreat": "Tehdidi seçin {{name}}",
-    "selectedCount": "{{count}} seçildi",
-    "severity": "Önem",
     "spyware": "Casus yazılım",
-    "status": "Durum",
-    "threat": "Tehdit",
-    "total": "Toplam",
-    "trojan": "Truva Atı",
-    "vulnerabilities": "Tehditler",
-    "quarantineSent": "Karantina isteği gönderildi, cihaz henüz onaylamadı",
-    "removalSent": "Kaldırma isteği gönderildi, cihaz henüz onaylamadı",
-    "restoreSent": "Geri yükleme isteği gönderildi, cihaz henüz onaylamadı",
-    "quarantineSentCount_one": "{{count}} tehdit için karantina isteği gönderildi. Cihaz bekleniyor.",
-    "quarantineSentCount_other": "{{count}} tehdit için karantina isteği gönderildi. Her biri kendi cihazını bekliyor.",
-    "removalSentCount_one": "{{count}} tehdit için kaldırma isteği gönderildi. Cihaz bekleniyor.",
-    "removalSentCount_other": "{{count}} tehdit için kaldırma isteği gönderildi. Her biri kendi cihazını bekliyor.",
-    "requestFailed": "İstek gönderilemedi",
-    "requestFailedFor": "“{{name}}” için istek başarısız oldu. Neden: {{reason}}",
-    "requestsFailed_one": "{{count}} istek başarısız oldu ve tehdidi seçili kaldı. Neden: {{reason}}",
-    "requestsFailed_other": "{{count}} istek başarısız oldu ve tehditleri seçili kaldı. Son neden: {{reason}}"
+    "trojan": "Truva Atı"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Reddedildi: cihazın karar kaydı kullanılamıyor",
@@ -2998,9 +2830,7 @@
     "sweepsTab": "Toplu taramalar",
     "iocScans": "IOC Taramaları",
     "subtitle": "Filonuz genelinde imza tabanlı kötü amaçlı yazılım ve IOC taramaları. Tam uç nokta korumasının yerini tutmaz.",
-    "scansTab": "Taramalar",
-    "threatsTab": "Tehditler",
-    "backToThreats": "Tehditlere geri dön"
+    "scansTab": "Taramalar"
   },
   "securityAgentCoverage": {
     "title": "Güvenlik aracısı kapsamı",

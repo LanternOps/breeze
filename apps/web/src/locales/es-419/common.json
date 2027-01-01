@@ -2623,14 +2623,7 @@
           "fetchFailed": "No se pudieron recuperar los incidentes"
         },
         "title": "Respuesta de seguridad",
-        "description": "Seguimiento de incidentes y hallazgos de EDR en todas sus organizaciones.",
-        "filters": {
-          "tracked": "Rastreado",
-          "findings": "Hallazgos",
-          "kindLabel": "Tipo"
-        },
         "emptyTitle": "No se encontraron incidentes",
-        "emptyDescription": "Aún no se han registrado incidentes rastreados ni hallazgos de EDR.",
         "table": {
           "title": "Título",
           "source": "Fuente",
@@ -2645,10 +2638,6 @@
           "recovering": "recuperándose",
           "closed": "cerrado"
         },
-        "viewInSource": "Ver en {{source}}",
-        "disconnectedIntegration": "Integración desconectada",
-        "disconnectedIntegrationTooltip": "Sincronizado desde una integración que ya no está conectada",
-        "promoteFromEdr": "Promocionar desde la vista EDR",
         "pagination": "Página {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Anterior",
         "genericEdrProvider": "Proveedor de EDR",
@@ -3578,7 +3567,6 @@
       "packages": "paquetes",
       "threats": "amenazas",
       "ruleSets": "conjuntos de reglas",
-      "incidents": "incidentes",
       "devices": "dispositivos",
       "networkAssets": "activos de red",
       "networkChecks": "comprobaciones de red",

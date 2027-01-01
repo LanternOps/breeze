@@ -19,7 +19,6 @@ type Locale = (typeof LOCALES)[number];
 const SCOPES: ReadonlyArray<{ ns: string; prefix: string }> = [
   { ns: 'security', prefix: 'detectionRules' },
   { ns: 'security', prefix: 'securityThreatDetail.rule' },
-  { ns: 'security', prefix: 'securityEdrPage.iocScansLink' },
   // IOC sweeps (#6263 W05 PR C)
   { ns: 'security', prefix: 'sweeps' },
   { ns: 'security', prefix: 'securitySecurityScanManager.scanStatus' },
@@ -82,7 +81,6 @@ describe('YARA UI copy rule (spec §11)', () => {
     expect(present.map((s) => `${s.ns}:${s.prefix}`)).toEqual(
       expect.arrayContaining([
         'security:detectionRules',
-        'security:securityEdrPage.iocScansLink',
         'pages:titles.securityDetectionRules',
         'common:nav.securityDetectionRules',
         'policies:configurationPolicies.featureTabs.securityTab.ruleSets',

@@ -23,7 +23,6 @@ vi.mock('../../lib/featureFlags', async (importOriginal) => ({
   ENABLE_EDR_INTEGRATIONS: true,
 }));
 
-import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
@@ -31,25 +30,16 @@ import DeviceSecurityStatus from './DeviceSecurityStatus';
 import EdrSummaryPanel from './EdrSummaryPanel';
 import EncryptionPage from './EncryptionPage';
 import FirewallPage from './FirewallPage';
-import HuntressIncidentList from './HuntressIncidentList';
 import PasswordPolicyPage from './PasswordPolicyPage';
 import RecommendationsPage from './RecommendationsPage';
 import RecoveryKeysPanel from './RecoveryKeysPanel';
-import S1ThreatListOfPage from './S1ThreatList';
-import { useS1Quarantine } from './edr/useS1Quarantine';
 import SecurityPolicyEditor from './SecurityPolicyEditor';
 import SecurityScanManager from './SecurityScanManager';
 import ThreatDetail from './ThreatDetail';
-import ThreatList from './ThreatList';
-import VulnerabilitiesPage from './VulnerabilitiesPage';
+import ThreatsPage from './threats/ThreatsPage';
 import DetectionRulesPage from './detectionRules/DetectionRulesPage';
 import { summary } from '../devices/list/deviceListTestKit';
 import { securityStatusFixture } from './securityTestFixtures';
-
-/** The list with what the page keeps for it. */
-function S1ThreatList() {
-  return <S1ThreatListOfPage quarantine={useS1Quarantine()} />;
-}
 
 /**
  * A permission denial resolves (does NOT reject) with a non-ok 403 Response.
@@ -84,16 +74,13 @@ const CONVERTED = [
   ['FirewallPage', <FirewallPage />, 'security-firewall-denied'],
   ['PasswordPolicyPage', <PasswordPolicyPage />, 'security-password-policy-denied'],
   ['RecommendationsPage', <RecommendationsPage />, 'security-recommendations-denied'],
-  ['VulnerabilitiesPage', <VulnerabilitiesPage />, 'security-vulnerabilities-denied'],
-  ['ThreatList', <ThreatList />, 'security-threat-list-denied'],
+  ['ThreatsPage', <ThreatsPage />, 'findings-state-forbidden'],
   ['ThreatDetail', <ThreatDetail threatId="threat-1" />, 'security-threat-detail-denied'],
   ['DeviceSecurityStatus', <DeviceSecurityStatus deviceId="dev-1" />, 'device-security-status-denied'],
   ['RecoveryKeysPanel', <RecoveryKeysPanel deviceId="dev-1" />, 'recovery-keys-denied'],
   ['SecurityPolicyEditor', <SecurityPolicyEditor policyId="pol-1" />, 'security-policy-editor-denied'],
   ['SecurityScanManager', <SecurityScanManager />, 'security-scan-manager-denied'],
   ['EdrSummaryPanel', <EdrSummaryPanel />, 'edr-summary-denied'],
-  ['S1ThreatList', <S1ThreatList />, 's1-denied'],
-  ['HuntressIncidentList', <HuntressIncidentList />, 'huntress-denied'],
   ['DetectionRulesPage', <DetectionRulesPage />, 'detection-rules-denied'],
 ] as const;
 
@@ -216,53 +203,6 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
       .filter((text) => /^0%?$/.test(text));
     expect(tileValues).toEqual([]);
   });
-
-  it('VulnerabilitiesPage: a failed bulk action stays on screen through the refetch', async () => {
-    // Threats are ticked by people who may run commands on devices.
-    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }] } } as never);
-    // The bug: the catch called setError(), then the unconditional fetchData()
-    // opened with setError(undefined) — React batched both and the user saw
-    // NOTHING while the threat stayed listed as active.
-    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return Promise.resolve(forbidden());
-      return Promise.resolve(
-        okJson({
-          data: [
-            {
-              id: 't1',
-              threatName: 'EICAR',
-              severity: 'critical',
-              status: 'active',
-              deviceName: 'WS-1',
-            },
-          ],
-          pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-        }),
-      );
-    });
-
-    await renderSettled(<VulnerabilitiesPage />);
-
-    const checkbox = screen.getAllByRole('checkbox')[0];
-    await act(async () => {
-      checkbox.click();
-    });
-    const quarantine = screen.getByRole('button', { name: 'Quarantine' });
-    await act(async () => {
-      quarantine.click();
-    });
-    await act(async () => {
-      screen.getByTestId('threat-action-confirm').click();
-    });
-    // Let the POST reject AND the follow-up refetch resolve.
-    for (let i = 0; i < 5; i += 1) {
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    }
-
-    expect(screen.getByTestId('vulnerabilities-action-error')).toBeInTheDocument();
-  });
 });
 
 /**
@@ -272,7 +212,6 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
  * 200 tenant still shows real 0s (covered by the pages' own tests). (#2485)
  */
 const SUMMARY_TILE_PAGES = [
-  ['VulnerabilitiesPage', <VulnerabilitiesPage />, 4],
   ['EncryptionPage', <EncryptionPage />, 4],
   ['FirewallPage', <FirewallPage />, 4],
   ['PasswordPolicyPage', <PasswordPolicyPage />, 4],

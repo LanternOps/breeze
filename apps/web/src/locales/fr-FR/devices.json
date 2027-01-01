@@ -1044,16 +1044,6 @@
     "isolateDevice": "Dispositif d’isolement",
     "removeIsolation": "Lever l’isolement",
     "s1StatusUnknown": "Impossible de vérifier l’isolement SentinelOne pour cet appareil",
-    "sentineloneThreats": "SentinelOne Menaces",
-    "loading": "Chargement...",
-    "noSentineloneThreatsForThisDevice": "Aucune menace SentinelOne pour cet appareil.",
-    "unknownThreat": "Menace inconnue",
-    "unknown": "Inconnu",
-    "detected": "Détecté :",
-    "promoteToIncident": "Promotion à Incident",
-    "huntressIncidents": "Incidents Huntress",
-    "noHuntressIncidentsForThisDevice": "Aucun incident Huntress pour cet appareil.",
-    "reported": "Rapporté :",
     "isolateThisDevice": "Isoler cet appareil ?",
     "removeIsolation2": "Lever l’isolement ?",
     "sentineloneWillCutTheDeviceOff": "SentinelOne coupera l’appareil du réseau jusqu’à ce que vous leviez l’isolement. Les séances actives diminueront.",
@@ -2812,14 +2802,10 @@
     }
   },
   "deviceSecurityTab": {
-    "detected": "Détecté : {{date}}",
     "emptyScans": "Aucun historique de scan pour cet appareil pour l’instant.",
-    "emptyThreats": "Aucune menace récente concernant cet appareil.",
     "finished": "Terminé : {{date}}",
     "loadingScans": "Chargement des scans...",
-    "loadingThreats": "Chargement des menaces...",
     "recentScans": "Scans récents",
-    "recentThreats": "Menaces récentes",
     "runFullScan": "Effectuez un scan complet",
     "scanStatus": {
       "completed": "Terminée",
@@ -2837,19 +2823,7 @@
     },
     "securityOperations": "Opérations de sécurité",
     "securityOperationsDescription": "Effectuez des analyses et vérifiez les dernières activités de détection pour cet appareil.",
-    "severity": {
-      "critical": "Critique",
-      "high": "Élevée",
-      "low": "Faible",
-      "medium": "Moyenne"
-    },
     "started": "Démarré le {{date}}",
-    "threatStatus": {
-      "active": "Active",
-      "quarantined": "En quarantaine",
-      "removed": "Supprimé",
-      "restored": "Restaurée"
-    },
     "threatsFound": "Menaces trouvées : {{count}}",
     "waitingForSlot": "En attente d'un créneau d'analyse libre. Expire le {{date}}.",
     "cancelScan": "Annuler l'analyse",
@@ -4975,8 +4949,6 @@
     "title": "Autres fournisseurs EDR",
     "loadError": "Certaines données des fournisseurs EDR n'ont pas pu être chargées.",
     "duplicateNotice": "Lié par deux consoles : cet appareil apparaît dans plusieurs connexions {{provider}}.",
-    "openDetections": "Détections ouvertes",
-    "coverageHeading": "La couverture peut être incomplète",
     "fields": {
       "health": "État de santé",
       "status": "Statut",
@@ -5002,23 +4974,6 @@
       "isolated": "Isolé",
       "not_isolated": "Non isolé",
       "pending": "En attente",
-      "unknown": "Inconnu"
-    },
-    "severity": {
-      "critical": "Critique",
-      "high": "Élevée",
-      "medium": "Moyenne",
-      "low": "Faible",
-      "info": "Info",
-      "unknown": "Inconnue"
-    },
-    "detectionStatus": {
-      "open": "Ouverte",
-      "in_progress": "En cours",
-      "mitigated": "Atténuée",
-      "resolved": "Résolue",
-      "false_positive": "Faux positif",
-      "dismissed": "Ignorée",
       "unknown": "Inconnu"
     },
     "actions": {

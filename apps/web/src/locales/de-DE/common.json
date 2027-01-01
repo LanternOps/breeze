@@ -2623,14 +2623,7 @@
           "fetchFailed": "Vorfälle konnten nicht abgerufen werden"
         },
         "title": "Sicherheitsreaktion",
-        "description": "Verfolgen Sie Vorfälle und EDR-Befunde in all Ihren Organisationen.",
-        "filters": {
-          "tracked": "Verfolgt",
-          "findings": "Befunde",
-          "kindLabel": "Art"
-        },
         "emptyTitle": "Keine Vorfälle gefunden",
-        "emptyDescription": "Es wurden noch keine verfolgten Vorfälle oder EDR-Befunde erfasst.",
         "table": {
           "title": "Titel",
           "source": "Quelle",
@@ -2645,10 +2638,6 @@
           "recovering": "sich erholen",
           "closed": "geschlossen"
         },
-        "viewInSource": "Ansicht in {{source}}",
-        "disconnectedIntegration": "Getrennte Integration",
-        "disconnectedIntegrationTooltip": "Von einer Integration synchronisiert, die nicht mehr verbunden ist",
-        "promoteFromEdr": "Aus EDR-Ansicht übernehmen",
         "pagination": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
         "previous": "Zurück",
         "genericEdrProvider": "EDR-Anbieter",
@@ -3578,7 +3567,6 @@
       "packages": "Pakete",
       "threats": "Bedrohungen",
       "ruleSets": "Regelsätze",
-      "incidents": "Vorfälle",
       "devices": "Geräte",
       "networkAssets": "Netzwerk-Assets",
       "networkChecks": "Netzwerkprüfungen",

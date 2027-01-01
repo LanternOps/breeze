@@ -30,7 +30,7 @@ import { FIREWALL_TILES } from './FirewallPage';
 import { PASSWORD_POLICY_TILES } from './PasswordPolicyPage';
 import { RECOMMENDATION_LINKS } from './recommendationLinks';
 import RecommendationsPage from './RecommendationsPage';
-import { THREATS_PAGE_LINK } from './threatsHash';
+import { threatsHrefFromOld } from './threats/oldThreatLinks';
 
 const signIn = (...permissions: Array<[string, string]>) =>
   useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
@@ -404,8 +404,12 @@ describe('The links of the recommendations open what their target reads', () => 
   it('more than 2 administrators, active threats and critical patches', () => {
     expect(only(RECOMMENDATION_LINKS.manyAdmins)).toEqual([{ field: 'securityStatus.adminAccounts', operator: 'greaterThan', value: 2 }]);
     const [threats, hash] = RECOMMENDATION_LINKS.activeThreats.split('#');
-    expect(threats).toBe('/security/vulnerabilities');
-    expect(parseListHash(`#${hash}`, THREATS_PAGE_LINK).filter?.conditions).toEqual([{ field: 'status', operator: 'equals', value: 'active' }]);
+    expect(threats).toBe('/security/threats');
+    expect(parseListHash(`#${hash}`, { hashPrefix: 'findings' }).filter?.conditions).toEqual([
+      { field: 'source', operator: 'equals', value: 'breeze' }, { field: 'state', operator: 'equals', value: 'open' },
+    ]);
+    // The same list as the address that these links had before.
+    expect(RECOMMENDATION_LINKS.activeThreats).toBe(threatsHrefFromOld('/security/vulnerabilities', '#status=active'));
     expect(parsePatchesHash(RECOMMENDATION_LINKS.criticalPatches.split('#')[1]!)).toMatchObject({ tab: 'compliance', status: 'critical' });
   });
 });

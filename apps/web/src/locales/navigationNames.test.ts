@@ -8,8 +8,8 @@ const LOCALES = ["en","de-DE","es-419","fr-CA","fr-FR","it-IT","pt-BR","tr-TR"] 
 type Locale = (typeof LOCALES)[number];
 
 const NAMES: Array<{ ns: string; path: string; values: Record<Locale, string> }> = [
-  { ns: "pages", path: "titles.securityVulnerabilities", values: {"en":"Threats","de-DE":"Bedrohungen","es-419":"Amenazas","fr-CA":"Menaces","fr-FR":"Menaces","it-IT":"Minacce","pt-BR":"Ameaças","tr-TR":"Tehditler"} },
-  { ns: "security", path: "securityVulnerabilitiesPage.vulnerabilities", values: {"en":"Threats","de-DE":"Bedrohungen","es-419":"Amenazas","fr-CA":"Menaces","fr-FR":"Menaces","it-IT":"Minacce","pt-BR":"Ameaças","tr-TR":"Tehditler"} },
+  { ns: "pages", path: "titles.securityThreats", values: {"en":"Threats","de-DE":"Bedrohungen","es-419":"Amenazas","fr-CA":"Menaces","fr-FR":"Menaces","it-IT":"Minacce","pt-BR":"Ameaças","tr-TR":"Tehditler"} },
+  { ns: "common", path: "nav.threats", values: {"en":"Threats","de-DE":"Bedrohungen","es-419":"Amenazas","fr-CA":"Menaces","fr-FR":"Menaces","it-IT":"Minacce","pt-BR":"Ameaças","tr-TR":"Tehditler"} },
   { ns: "common", path: "nav.aiRisk", values: {"en":"AI governance","de-DE":"KI-Governance","es-419":"Gobernanza de IA","fr-CA":"Gouvernance de l'IA","fr-FR":"Gouvernance de l'IA","it-IT":"Governance dell'IA","pt-BR":"Governança de IA","tr-TR":"Yapay Zeka Yönetişimi"} },
   { ns: "pages", path: "titles.aiRisk", values: {"en":"AI governance","de-DE":"KI-Governance","es-419":"Gobernanza de IA","fr-CA":"Gouvernance de l'IA","fr-FR":"Gouvernance de l'IA","it-IT":"Governance dell'IA","pt-BR":"Governança de IA","tr-TR":"Yapay Zeka Yönetişimi"} },
   { ns: "security", path: "aiRiskAiRiskDashboard.aiRiskEngine", values: {"en":"AI governance","de-DE":"KI-Governance","es-419":"Gobernanza de IA","fr-CA":"Gouvernance de l'IA","fr-FR":"Gouvernance de l'IA","it-IT":"Governance dell'IA","pt-BR":"Governança de IA","tr-TR":"Yapay Zeka Yönetişimi"} },

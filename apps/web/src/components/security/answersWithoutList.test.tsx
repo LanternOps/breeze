@@ -9,6 +9,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useOrgStore } from '@/stores/orgStore';
 import AddDnsPolicyModal from '../dnsSecurity/AddDnsPolicyModal';
 import DnsSecurityEventsTab from '../dnsSecurity/DnsSecurityEventsTab';
 import DnsSecurityPoliciesTab from '../dnsSecurity/DnsSecurityPoliciesTab';
@@ -23,11 +24,13 @@ import FindingsTab from '../sensitiveData/FindingsTab';
 import PoliciesTab from '../sensitiveData/PoliciesTab';
 import ScansTab from '../sensitiveData/ScansTab';
 import SecurityScanManager from './SecurityScanManager';
-import ThreatList from './ThreatList';
+import ThreatsPage from './threats/ThreatsPage';
 import { answer, serve } from './readStatesTestKit';
 
 beforeEach(() => {
   cleanup();
+  // The threat list asks once the switcher has resolved.
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
   window.location.hash = '';
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -47,7 +50,7 @@ const LISTS: Array<[string, ReactElement, string, string]> = [
   ['Incidents', <IncidentsPage />, '/incidents/feed', 'incidents-error'],
   ['Peripheral activity', <PeripheralActivityLog />, '/peripherals/activity', 'peripheral-activity-error'],
   ['Peripheral policies', <PeripheralPoliciesList />, '/peripherals/policies', 'peripheral-policies-error'],
-  ['Threats', <ThreatList />, '/security/threats', 'security-threat-list-error'],
+  ['Threats', <ThreatsPage />, '/security/findings', 'findings-state-error'],
   ['Scan history', <SecurityScanManager />, '/security/scans?state=ended', 'security-scan-history-error'],
   ['Active scans', <SecurityScanManager />, '/security/scans?state=active', 'security-scan-active-error'],
 ];

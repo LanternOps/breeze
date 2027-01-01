@@ -365,7 +365,6 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/portal/PortalSidebar.tsx': 'the portal pages, each its own path, no fragment',
   'components/quick/QuickLandingPage.tsx': 'a download',
   'components/scripts/ScriptTestRunner.tsx': 'the script editor links to a device record',
-  'components/security/EdrListEmpty.tsx': 'a security list links to Integrations',
   'components/security/SecurityAgentCoverageSetupLink.tsx': 'the coverage page links to Integrations',
   'components/security/SecurityDashboard.tsx': 'the security overview links to the vulnerabilities page',
   'components/settings/AiAgentsPage.tsx': 'the agents page links to reports and runs, on other pages',

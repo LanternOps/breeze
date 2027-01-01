@@ -2,7 +2,6 @@ import { fetchWithAuth } from '../stores/auth';
 import { fetchForOrg, type OrgRequestInit } from './orgFetch';
 import { throwIfNotOk } from './httpError';
 import { runAction, type RunActionOptions } from './runAction';
-import { showToast } from '../components/shared/Toast';
 
 export type S1ThreatActionType = 'kill' | 'quarantine' | 'rollback';
 
@@ -139,28 +138,6 @@ export async function isolateDevice(
   });
 }
 
-/**
- * Asks SentinelOne to act on one threat. The route answers 200 with `warnings`,
- * which this gives back, when the request went out but something about it did not work.
- */
-export async function requestS1ThreatAction(
-  orgId: string,
-  threatId: string,
-  action: S1ThreatActionType,
-  options: Pick<RunActionOptions<unknown>, 'errorFallback' | 'suppressErrorToast'>,
-): Promise<string[]> {
-  const answer = await runAction<{ warnings?: unknown } | null>({
-    ...options,
-    request: () =>
-      fetchForOrg(orgId, '/s1/threat-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgId, action, threatIds: [threatId] }),
-      }),
-  });
-  return Array.isArray(answer?.warnings) ? answer.warnings.filter((w): w is string => typeof w === 'string' && w !== '') : [];
-}
-
 /** What the route says of a request that went out. */
 export interface S1ThreatActionAnswer {
   /** The ids it did not find, so nothing was requested for them; null when the answer does not say. */
@@ -194,19 +171,4 @@ export async function sendS1ThreatActions(
     unmatched: Array.isArray(unmatched) ? unmatched.map(String) : null,
     warnings: Array.isArray(answer?.warnings) ? answer.warnings.filter((w): w is string => typeof w === 'string' && w !== '') : [],
   };
-}
-
-/** One action on one threat, and what the toast says of it. */
-export async function runS1ThreatAction(
-  orgId: string,
-  threatId: string,
-  action: S1ThreatActionType,
-  messages: { success: string; warning: string; error: string },
-): Promise<void> {
-  const warnings = await requestS1ThreatAction(orgId, threatId, action, { errorFallback: messages.error });
-  showToast(
-    warnings.length > 0
-      ? { type: 'warning', message: messages.warning, detail: warnings.join(' ') }
-      : { type: 'success', message: messages.success },
-  );
 }

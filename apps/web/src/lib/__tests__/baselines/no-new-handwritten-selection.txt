@@ -16,7 +16,6 @@ components/fleet/FixPickerModal.tsx
 components/remote/TrashView.tsx
 components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptTagManager.tsx
-components/security/ThreatList.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/ContactsCard.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx

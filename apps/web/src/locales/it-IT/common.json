@@ -2623,14 +2623,7 @@
           "fetchFailed": "Impossibile recuperare gli incidenti"
         },
         "title": "Risposta di sicurezza",
-        "description": "Tieni traccia degli incidenti e dei risultati EDR nelle tue organizzazioni.",
-        "filters": {
-          "tracked": "Monitorati",
-          "findings": "Risultati",
-          "kindLabel": "Tipo"
-        },
         "emptyTitle": "Nessun incidente trovato",
-        "emptyDescription": "Non è stato ancora registrato alcun incidente monitorato o risultato EDR.",
         "table": {
           "title": "Titolo",
           "source": "Fonte",
@@ -2645,10 +2638,6 @@
           "recovering": "in ripristino",
           "closed": "chiuso"
         },
-        "viewInSource": "Visualizza in {{source}}",
-        "disconnectedIntegration": "Integrazione disconnessa",
-        "disconnectedIntegrationTooltip": "Sincronizzato da un'integrazione che non è più collegata",
-        "promoteFromEdr": "Promuovi dalla vista EDR.",
         "pagination": "Pagina {{page}} di {{totalPages}} ({{total}} totale)",
         "previous": "Precedente",
         "genericEdrProvider": "Provider EDR",
@@ -3578,7 +3567,6 @@
       "packages": "pacchetti",
       "threats": "minacce",
       "ruleSets": "set di regole",
-      "incidents": "incidenti",
       "devices": "dispositivi",
       "networkAssets": "risorse di rete",
       "networkChecks": "controlli di rete",

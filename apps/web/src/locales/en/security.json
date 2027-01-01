@@ -319,26 +319,7 @@
     "securityReport": "Security report received",
     "totalsFailed": "The totals could not be loaded."
   },
-  "securityEdrPage": {
-    "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
-    "connectProvider": "Connect {{provider}}",
-    "notConnectedTitle": "{{provider}} is not connected",
-    "notConnectedDescription": "Connect {{provider}} under Integrations to see its detections here.",
-    "huntressIncidents": "Huntress Incidents",
-    "sentineloneThreats": "SentinelOne Threats",
-    "description": "Threats and incidents that the EDR providers you connected found on your devices.",
-    "iocScansLink": "Looking for Breeze IOC scans? →"
-  },
   "securityOtherEdr": {
-    "tabLabel": "Other EDR",
-    "statusError": "Couldn't check for other EDR providers.",
-    "title": "Other EDR detections",
-    "loadFailed": "The detections could not be loaded",
-    "refresh": "Refresh",
-    "filters": {
-      "openDefault": "Open (default)",
-      "allStatuses": "All statuses"
-    },
     "severities": {
       "critical": "Critical",
       "high": "High",
@@ -356,75 +337,12 @@
       "dismissed": "Dismissed",
       "unknown": "Unknown"
     },
-    "connectionStatuses": {
-      "connected": "Connected",
-      "error": "Error",
-      "reauth_required": "Re-authentication required"
-    },
-    "tenants": {
-      "stale": "Stale tenants",
-      "failed": "Failed tenants",
-      "pending": "Pending tenants",
-      "unmapped": "Unmapped tenants"
-    },
-    "openDetections": "Open detections",
-    "endpoints": "Endpoints",
-    "linkedEndpoints": "Linked endpoints",
-    "unhealthyEndpoints": "Unhealthy endpoints",
-    "lastDetectionSync": "Last detection sync",
-    "never": "Never",
-    "coverageHeading": "Coverage information",
-    "emptyPartial": "No detections returned. Coverage is incomplete - see notes above.",
-    "table": {
-      "provider": "Provider",
-      "detection": "Detection",
-      "severity": "Severity",
-      "status": "Status",
-      "device": "Device",
-      "detected": "Detected",
-      "actions": "Actions"
-    },
-    "unnamedDetection": "Detection",
-    "detached": "Detached",
     "promoteToIncident": "Promote to incident",
     "alreadyPromoted": "Already promoted",
     "promoteFailed": "Failed to create incident"
   },
   "edrFindings": {
-    "title": "Title",
-    "finding": "Finding",
-    "detections": "detections",
-    "classification": "Classification",
-    "process": "Process",
-    "techniques": "MITRE techniques",
-    "resolvedAt": "Resolved",
-    "providerId": "ID at the provider",
-    "description": "Description",
-    "recommendation": "Recommendation",
-    "gone": "This finding is no longer in the list. Below is what was last read of it.",
-    "loadFailed": "The finding could not be loaded",
-    "threatsLoadFailed": "The threats could not be loaded",
-    "incidentsLoadFailed": "The incidents could not be loaded",
-    "notFoundTitle": "This finding is not in the list",
-    "notFoundDescription": "The filter leaves it out, its provider no longer reports it, or the list is too long to look through.",
-    "incidentUnsure": "An incident names this provider ID, but may be about another finding",
-    "openOnly": "Closed detections are left out. Choose a status to see them.",
-    "noneOpen": "No open detections.",
-    "detectionCount_one": "{{count}} detection",
-    "detectionCount_other": "{{count}} detections",
-    "showOpen_one": "Show the {{count}} open detection of {{provider}}",
-    "showOpen_other": "Show the {{count}} open detections of {{provider}}",
-    "onlyActive": "Only an active threat of a connected integration can be quarantined",
-    "quarantineMessage": "SentinelOne moves the files into quarantine. Nobody can open them there, and programs that need them stop working.",
-    "withoutDevice_one": "{{count}} threat has no device that Breeze knows.",
-    "withoutDevice_other": "{{count}} threats have no device that Breeze knows.",
-    "quarantineRequested_one": "Quarantine of {{count}} threat was requested from SentinelOne",
-    "quarantineRequested_other": "Quarantine of {{count}} threats was requested from SentinelOne",
-    "quarantineRequestedSome": "Quarantine was requested for {{done}} of {{total}} threats",
-    "refused": {
-      "nested": "Conditions on findings can only be joined with AND, outside a group",
-      "notHere": "This list cannot be filtered by this"
-    }
+    "quarantineMessage": "SentinelOne moves the files into quarantine. Nobody can open them there, and programs that need them stop working."
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "EDR status couldn't be loaded",
@@ -501,17 +419,6 @@
     "noDevicesFound": "No devices found.",
     "totalDevices": "Total Devices",
     "windows": "Windows"
-  },
-  "securityHuntressIncidentList": {
-    "disconnectedIntegration": "Disconnected integration",
-    "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
-    "category": "Category",
-    "huntressIncidents": "Huntress Incidents",
-    "incidentsMatchYourFilters": "{{count}} incidents match your filters",
-    "noHuntressIncidentsFound": "No Huntress incidents found.",
-    "reported": "Reported",
-    "searchIncidents": "Search incidents",
-    "title": "Title"
   },
   "securityPasswordPolicyPage": {
     "adminAccts": "Admin Accts",
@@ -655,16 +562,6 @@
     "statusActive": "Active",
     "statusSuperseded": "Replaced",
     "thisAccessHasBeenRecordedInThe": "This access has been recorded in the audit trail."
-  },
-  "securityS1ThreatList": {
-    "disconnectedIntegration": "Disconnected integration",
-    "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
-    "noSentinelOneThreatsFound": "No SentinelOne threats found.",
-    "searchThreats": "Search threats",
-    "sentineloneThreats": "SentinelOne Threats",
-    "threat": "Threat",
-    "threatsMatchYourFilters": "{{count}} threats match your filters",
-    "unknownThreat": "Unknown threat"
   },
   "securityScope": {
     "all": "All organizations together",
@@ -897,13 +794,8 @@
     "stateEnded": "Ended"
   },
   "threatFilters": {
-    "search": "Search threats",
-    "deviceIs": "Device is {{name}}",
     "refused": {
-      "nested": "Conditions on threats can only be joined with AND, outside a group",
-      "twice": "The list takes one condition on this field",
-      "notHere": "The threat lists cannot be filtered by this",
-      "days": "The first day is after the last day"
+      "twice": "The list takes one condition on this field"
     }
   },
   "recommendationFilters": {
@@ -956,11 +848,7 @@
     "unknownDevice": "Unknown device",
     "unknownThreat": "Unknown threat",
     "deviceInFlight": "A request for this device is still being sent",
-    "threatInFlight": "A request for this threat is still being sent",
-    "s1Requested": "{{action}}: request sent to SentinelOne",
-    "s1RequestedWithWarning": "{{action}}: request sent to SentinelOne, with a warning",
-    "s1Failed": "{{action}}: the request failed",
-    "onlyActive": "Only an active threat can be quarantined or removed"
+    "threatInFlight": "A request for this threat is still being sent"
   },
   "securityThreatDetail": {
     "actionFailed": "Action failed",
@@ -1022,32 +910,12 @@
   },
   "securityThreatList": {
     "active": "Active",
-    "clearSelection": "Clear selection",
     "critical": "Critical",
-    "detected": "Detected",
-    "device": "Device",
     "high": "High",
     "low": "Low",
     "medium": "Medium",
-    "noThreatsFound": "No threats found.",
-    "quarantineSelected": "Quarantine selected",
     "quarantined": "Quarantined",
-    "refresh": "Refresh",
-    "removeSelected": "Remove selected",
-    "removed": "Removed",
-    "selectedCount": "{{count}} selected",
-    "severity": "Severity",
-    "status": "Status",
-    "threat": "Threat",
-    "threats": "Threats",
-    "threatsMatchYourFilters": "{{count}} threats match your filters",
-    "threatsMatchYourFilters_one": "{{count}} threat matches your filters",
-    "threatsMatchYourFilters_other": "{{count}} threats match your filters",
-    "type": "Type",
-    "actionFailed": "Action failed",
-    "actionQueuedCount": "{{count}} threat queued",
-    "actionQueuedCount_one": "{{count}} threat queued",
-    "actionQueuedCount_other": "{{count}} threats queued"
+    "removed": "Removed"
   },
   "securityTrendsPage": {
     "adminAccounts": "Admin Accounts",
@@ -1172,47 +1040,11 @@
     }
   },
   "securityVulnerabilitiesPage": {
-    "active": "Active",
-    "category": "Category",
-    "clear": "Clear",
-    "critical": "Critical",
-    "detected": "Detected",
-    "detectedThreatsAcrossAllDevices": "Detected threats across all devices",
-    "device": "Device",
-    "loadFailed": "The threats could not be loaded",
     "malware": "Malware",
-    "matchingFilters": "Matching the filters",
-    "next": "Next",
-    "noThreatsFound": "No threats found.",
-    "notCountedForDevice": "Not counted for one device",
-    "openThreat": "Open threat",
-    "pageOfTotal": "Page {{page}} of {{totalPages}} ({{total}} total)",
-    "previous": "Previous",
     "pup": "PUP",
-    "quarantined": "Quarantined",
     "ransomware": "Ransomware",
-    "refreshFailed": "The threats could not be refreshed. The list shows the last answer.",
-    "selectAllThreats": "Select all threats",
-    "selectThreat": "Select threat {{name}}",
-    "selectedCount": "{{count}} selected",
-    "severity": "Severity",
     "spyware": "Spyware",
-    "status": "Status",
-    "threat": "Threat",
-    "total": "Total",
-    "trojan": "Trojan",
-    "vulnerabilities": "Threats",
-    "quarantineSent": "Quarantine sent, not confirmed by the device yet",
-    "removalSent": "Removal sent, not confirmed by the device yet",
-    "restoreSent": "Restore sent, not confirmed by the device yet",
-    "quarantineSentCount_one": "Quarantine sent for {{count}} threat. It waits for the device.",
-    "quarantineSentCount_other": "Quarantine sent for {{count}} threats. Each waits for its device.",
-    "removalSentCount_one": "Removal sent for {{count}} threat. It waits for the device.",
-    "removalSentCount_other": "Removal sent for {{count}} threats. Each waits for its device.",
-    "requestFailed": "The request could not be sent",
-    "requestFailedFor": "The request for “{{name}}” failed. Reason: {{reason}}",
-    "requestsFailed_one": "{{count}} request failed, and its threat stays selected. Reason: {{reason}}",
-    "requestsFailed_other": "{{count}} requests failed, and their threats stay selected. Last reason: {{reason}}"
+    "trojan": "Trojan"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refused: device decision record unavailable",
@@ -2998,9 +2830,7 @@
     "sweepsTab": "Sweeps",
     "iocScans": "IOC Scans",
     "subtitle": "Signature-based malware and IOC sweeps across your fleet. Not a replacement for full endpoint protection.",
-    "scansTab": "Scans",
-    "threatsTab": "Threats",
-    "backToThreats": "Back to threats"
+    "scansTab": "Scans"
   },
   "securityAgentCoverage": {
     "title": "Security agent coverage",

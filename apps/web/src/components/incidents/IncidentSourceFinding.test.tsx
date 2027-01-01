@@ -1,4 +1,4 @@
-/** The finding that started the incident: which one it is, and that its link opens it on the EDR page. */
+/** The finding that started the incident: which one it is, and that its link opens it in the threat list. */
 import '@/lib/i18n';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,8 +8,9 @@ vi.mock('@/stores/auth', async (importOriginal) => ({ ...(await importOriginal<t
 
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
-import EdrPage from '../security/EdrPage';
 import { answer, serve, settle, type Handler } from '../security/readStatesTestKit';
+import { threatsHrefFromOld } from '../security/threats/oldThreatLinks';
+import ThreatsPage from '../security/threats/ThreatsPage';
 import IncidentDetailPage from './IncidentDetailPage';
 
 const ORG = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
@@ -45,10 +46,8 @@ afterEach(() => {
 const open = async (extra: Record<string, unknown>, more: Record<string, Handler> = {}) => {
   serve(fetchWithAuth, {
     [`/incidents/${ID}`]: () => answer({ incident: incident(extra), timeline: [], actions: [], evidence: [] }),
-    '/s1/threats': list('threatName', [{ ...base, id: 'x', s1ThreatId: 'v-0', threatName: 'Emotet', status: 'active' }, { ...base, id: 't1', s1ThreatId: 'v-1', threatName: 'Emotet', status: 'active' }]),
-    '/huntress/incidents': list('title', [{ ...base, id: 'h1', huntressIncidentId: 'hv-1', title: 'Foothold & more', status: 'resolved' }]),
-    '/edr/detections': list('threatName', [{ ...base, id: 'd-1', provider: 'acme', providerLabel: 'Acme', threatName: 'Beacon', status: 'resolved', mitreTechniques: [], vendorDetectionId: 'a' }]),
-    '/edr/status': () => answer({ data: { providers: [{ provider: 'acme', label: 'Acme', endpoints: 1, linkedEndpoints: 1, unhealthyEndpoints: 0, openDetections: 0, lastDetectionSyncAt: null }], coverage: { partial: false, notes: [] } } }),
+    '/s1/threats': list('threatName', [{ ...base, id: 'x', s1ThreatId: 'v-0', threatName: 'Emotet', status: 'active' }, { ...base, id: S1_ID, s1ThreatId: 'v-1', threatName: 'Emotet', status: 'active' }]),
+    '/huntress/incidents': list('title', [{ ...base, id: HUNTRESS_ID, huntressIncidentId: 'hv-1', title: 'Foothold & more', status: 'resolved' }]),
     ...more,
   });
   window.history.replaceState(null, '', `/incidents/${ID}`);
@@ -58,24 +57,39 @@ const open = async (extra: Record<string, unknown>, more: Record<string, Handler
   return view;
 };
 
+/** Follows a link of the incident to the page that it leads to in the end, and gives back what that page asked for. */
+const followed = async (href: string) => {
+  const at = href.indexOf('#');
+  window.history.replaceState(null, '', threatsHrefFromOld(href.slice(0, at), href.slice(at)));
+  fetchWithAuth.mockClear();
+  render(<ThreatsPage />);
+  await settle();
+  const asked = fetchWithAuth.mock.calls.map(([url]) => new URL(String(url), 'http://x'));
+  return {
+    list: Object.fromEntries(asked.find((url) => url.pathname === '/security/findings')!.searchParams),
+    opened: asked.map((url) => url.pathname).filter((path) => path.startsWith('/security/findings/')),
+  };
+};
+
+const S1_ID = 'c0000000-0000-4000-8000-000000000001';
+const HUNTRESS_ID = 'e0000000-0000-4000-8000-000000000001';
+const EDR_ID = 'f0000000-0000-4000-8000-000000000001';
+
 describe('the finding that started the incident', () => {
   it.each([
-    ['SentinelOne threat', { title: 'SentinelOne: Emotet', sourceType: 's1_threat', sourceRef: 'v-1' }, 'Emotet', 'v-1'],
-    ['Huntress incident', { title: 'Huntress: Foothold & more', sourceType: 'huntress_incident', sourceRef: 'hv-1' }, 'Foothold & more', 'hv-1'],
-    ['EDR detection', { title: 'Acme: Beacon', sourceType: 'edr_detection', sourceRef: 'd-1' }, 'Beacon', 'a'],
-  ])('%s: the link opens that finding', async (kind, extra, name, providerId) => {
+    ['SentinelOne threat', { title: 'SentinelOne: Emotet', sourceType: 's1_threat', sourceRef: 'v-1' }, { source: 'sentinelone', search: 'Emotet' }, `s1/${S1_ID}`],
+    ['Huntress incident', { title: 'Huntress: Foothold & more', sourceType: 'huntress_incident', sourceRef: 'hv-1' }, { source: 'huntress', search: 'Foothold & more' }, `huntress/${HUNTRESS_ID}`],
+    ['EDR detection', { title: 'Acme: Beacon', sourceType: 'edr_detection', sourceRef: EDR_ID }, { source: 'bitdefender,emsisoft' }, `edr/${EDR_ID}`],
+  ])('%s: the link opens that finding, over the list of its organization with every state', async (kind, extra, asks, finding) => {
     const view = await open(extra);
     const link = screen.getByTestId(LINK);
     expect(link).toHaveTextContent(kind);
     const href = link.getAttribute('href')!;
-    expect(href).toMatch(/^\/security\/edr#/);
     view.unmount();
 
-    window.history.replaceState(null, '', href);
-    render(<EdrPage />);
-    await settle();
-    const dialog = screen.getByRole('dialog', { name });
-    expect(dialog).toHaveTextContent(providerId);
+    const { list: query, opened } = await followed(href);
+    expect(query).toMatchObject({ ...asks, orgId: ORG, state: 'open,in_progress,contained,closed' });
+    expect(opened).toEqual([`/security/findings/${finding}`]);
   });
 
   const S1 = { title: 'SentinelOne: Emotet', sourceType: 's1_threat', sourceRef: 'v-1' };
@@ -100,13 +114,9 @@ describe('the finding that started the incident', () => {
     const href = screen.getByTestId('incident-source-finding-list').getAttribute('href')!;
     expect(href).not.toContain('open=');
     view.unmount();
-    window.history.replaceState(null, '', href);
-    fetchWithAuth.mockClear();
-    render(<EdrPage />);
-    await settle();
-    const read = fetchWithAuth.mock.calls.map(([url]) => new URL(String(url), 'http://x')).find((url) => url.pathname === '/s1/threats')!;
-    expect(Object.fromEntries(read.searchParams)).toMatchObject({ orgId: ORG, search: 'Emotet' });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const { list: query, opened } = await followed(href);
+    expect(query).toMatchObject({ source: 'sentinelone', orgId: ORG, search: 'Emotet' });
+    expect(opened).toEqual([]);
   });
 
   it('the device settles it when there are more findings than are read', async () => {

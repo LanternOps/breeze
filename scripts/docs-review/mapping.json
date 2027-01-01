@@ -1849,7 +1849,7 @@
       ]
     },
     {
-      "pattern": "apps/web/src/components/security/ThreatList.tsx",
+      "pattern": "apps/web/src/components/security/threats/ThreatsPage.tsx",
       "docs": [
         "features/security.mdx"
       ]

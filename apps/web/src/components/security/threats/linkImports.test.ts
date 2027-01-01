@@ -47,7 +47,7 @@ const forbiddenIn = (graph: string[]) => graph.filter((path) => FORBIDDEN.some((
 
 describe('the three link modules never reach stores/auth', () => {
   it('the walk sees a store that is loaded', () => {
-    expect(forbiddenIn(importGraph(join(SRC, 'components/security/useThreatFilter.ts')))).toContain('stores/auth');
+    expect(forbiddenIn(importGraph(join(SRC, 'components/security/threats/FindingList.tsx')))).toContain('stores/auth');
   });
 
   it.each(LINK_MODULES)('%s', (name) => {

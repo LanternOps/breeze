@@ -2623,14 +2623,7 @@
           "fetchFailed": "Failed to fetch incidents"
         },
         "title": "Security Response",
-        "description": "Tracked incidents and EDR findings across your organizations.",
-        "filters": {
-          "tracked": "Tracked",
-          "findings": "Findings",
-          "kindLabel": "Kind"
-        },
         "emptyTitle": "No incidents found",
-        "emptyDescription": "No tracked incidents or EDR findings have been recorded yet.",
         "table": {
           "title": "Title",
           "source": "Source",
@@ -2645,10 +2638,6 @@
           "recovering": "recovering",
           "closed": "closed"
         },
-        "viewInSource": "View in {{source}}",
-        "disconnectedIntegration": "Disconnected integration",
-        "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
-        "promoteFromEdr": "Promote from the EDR view",
         "pagination": "Page {{page}} of {{totalPages}} ({{total}} total)",
         "previous": "Previous",
         "genericEdrProvider": "EDR provider",
@@ -3578,7 +3567,6 @@
       "packages": "packages",
       "threats": "threats",
       "ruleSets": "rule sets",
-      "incidents": "incidents",
       "devices": "devices",
       "networkAssets": "network assets",
       "networkChecks": "network checks",

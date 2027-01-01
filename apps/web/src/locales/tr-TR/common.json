@@ -2623,14 +2623,7 @@
           "fetchFailed": "Olaylar getirilemedi"
         },
         "title": "Güvenlik Müdahalesi",
-        "description": "Kuruluşlarınız genelinde takip edilen olaylar ve EDR bulguları.",
-        "filters": {
-          "tracked": "Takip edildi",
-          "findings": "Bulgular",
-          "kindLabel": "Tür"
-        },
         "emptyTitle": "Hiçbir olay bulunamadı",
-        "emptyDescription": "Henüz izlenen bir olay veya EDR bulgusu kaydedilmedi.",
         "table": {
           "title": "Başlık",
           "source": "Kaynak",
@@ -2645,10 +2638,6 @@
           "recovering": "iyileşiyor",
           "closed": "kapalı"
         },
-        "viewInSource": "{{source}}'da görüntüle",
-        "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
-        "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
-        "promoteFromEdr": "EDR görünümünden yükseltme",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
         "genericEdrProvider": "EDR sağlayıcısı",
@@ -3578,7 +3567,6 @@
       "packages": "paketler",
       "threats": "tehditler",
       "ruleSets": "kural kümeleri",
-      "incidents": "olaylar",
       "devices": "cihazlar",
       "networkAssets": "ağ varlıkları",
       "networkChecks": "ağ kontrolleri",

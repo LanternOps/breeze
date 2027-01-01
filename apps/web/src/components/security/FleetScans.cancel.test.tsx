@@ -12,9 +12,8 @@ vi.mock('../shared/Toast', () => ({ showToast }));
 
 import { useAuthStore } from '@/stores/auth';
 import SecurityScansPage from './SecurityScansPage';
-import { answer, deferred, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
+import { answer, deferred, follow, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
 import { parseScansHash } from './scansHash';
-import { follow } from './threatFilterTestKit';
 
 const ACTIVE = '/security/scans?state=active';
 const ENDED = '/security/scans?state=ended';

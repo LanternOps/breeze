@@ -319,26 +319,7 @@
     "securityReport": "Report di sicurezza ricevuto",
     "totalsFailed": "Impossibile caricare i totali."
   },
-  "securityEdrPage": {
-    "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
-    "connectProvider": "Connetti {{provider}}",
-    "notConnectedTitle": "{{provider}} non è connesso",
-    "notConnectedDescription": "Connetti {{provider}} in Integrazioni per vedere qui i suoi rilevamenti.",
-    "huntressIncidents": "Incidenti Huntress",
-    "sentineloneThreats": "Minacce SentinelOne",
-    "description": "Minacce e incidenti che i provider EDR connessi hanno trovato sui tuoi dispositivi.",
-    "iocScansLink": "Cerchi le scansioni IOC di Breeze? →"
-  },
   "securityOtherEdr": {
-    "tabLabel": "Altri EDR",
-    "statusError": "Impossibile verificare la presenza di altri provider EDR.",
-    "title": "Rilevamenti di altri EDR",
-    "loadFailed": "Impossibile caricare i rilevamenti",
-    "refresh": "Aggiorna",
-    "filters": {
-      "openDefault": "Aperti (predefinito)",
-      "allStatuses": "Tutti gli stati"
-    },
     "severities": {
       "critical": "Critica",
       "high": "Alta",
@@ -356,75 +337,12 @@
       "dismissed": "Ignorato",
       "unknown": "Sconosciuto"
     },
-    "connectionStatuses": {
-      "connected": "Connesso",
-      "error": "Errore",
-      "reauth_required": "Riautenticazione richiesta"
-    },
-    "tenants": {
-      "stale": "Tenant obsoleti",
-      "failed": "Tenant con errori",
-      "pending": "Tenant in sospeso",
-      "unmapped": "Tenant non associati"
-    },
-    "openDetections": "Rilevamenti aperti",
-    "endpoints": "Endpoint",
-    "linkedEndpoints": "Endpoint collegati",
-    "unhealthyEndpoints": "Endpoint non integri",
-    "lastDetectionSync": "Ultima sincronizzazione dei rilevamenti",
-    "never": "Mai",
-    "coverageHeading": "Informazioni sulla copertura",
-    "emptyPartial": "Nessun rilevamento restituito. La copertura è incompleta - vedi le note sopra.",
-    "table": {
-      "provider": "Provider",
-      "detection": "Rilevamento",
-      "severity": "Gravità",
-      "status": "Stato",
-      "device": "Dispositivo",
-      "detected": "Rilevato",
-      "actions": "Azioni"
-    },
-    "unnamedDetection": "Rilevamento",
-    "detached": "Scollegato",
     "promoteToIncident": "Promuovi a incidente",
     "alreadyPromoted": "Già promosso",
     "promoteFailed": "Impossibile creare l'incidente"
   },
   "edrFindings": {
-    "title": "Titolo",
-    "finding": "Riscontro",
-    "detections": "rilevamenti",
-    "classification": "Classificazione",
-    "process": "Processo",
-    "techniques": "Tecniche MITRE",
-    "resolvedAt": "Risolto",
-    "providerId": "ID presso il provider",
-    "description": "Descrizione",
-    "recommendation": "Raccomandazione",
-    "gone": "Questo riscontro non è più nell’elenco. Di seguito ciò che è stato letto per ultimo.",
-    "loadFailed": "Impossibile caricare il riscontro",
-    "threatsLoadFailed": "Impossibile caricare le minacce",
-    "incidentsLoadFailed": "Impossibile caricare gli incidenti",
-    "notFoundTitle": "Questo riscontro non è nell’elenco",
-    "notFoundDescription": "Il filtro lo esclude, il provider non lo segnala più oppure l’elenco è troppo lungo per essere esaminato.",
-    "incidentUnsure": "Un incidente riporta questo ID del provider, ma può riguardare un altro rilevamento",
-    "openOnly": "I rilevamenti chiusi non sono mostrati. Scegli uno stato per vederli.",
-    "noneOpen": "Nessun rilevamento aperto.",
-    "detectionCount_one": "{{count}} rilevamento",
-    "detectionCount_other": "{{count}} rilevamenti",
-    "showOpen_one": "Mostra {{count}} rilevamento aperto di {{provider}}",
-    "showOpen_other": "Mostra {{count}} rilevamenti aperti di {{provider}}",
-    "onlyActive": "Solo una minaccia attiva di un’integrazione connessa può essere messa in quarantena",
-    "quarantineMessage": "SentinelOne sposta i file in quarantena. Lì nessuno può aprirli e i programmi che ne hanno bisogno smettono di funzionare.",
-    "withoutDevice_one": "{{count}} minaccia non ha un dispositivo noto a Breeze.",
-    "withoutDevice_other": "{{count}} minacce non hanno un dispositivo noto a Breeze.",
-    "quarantineRequested_one": "Quarantena di {{count}} minaccia richiesta a SentinelOne",
-    "quarantineRequested_other": "Quarantena di {{count}} minacce richiesta a SentinelOne",
-    "quarantineRequestedSome": "Quarantena richiesta per {{done}} minacce su {{total}}",
-    "refused": {
-      "nested": "Le condizioni sui riscontri possono essere unite solo con E, fuori da un gruppo",
-      "notHere": "Questo elenco non può essere filtrato in questo modo"
-    }
+    "quarantineMessage": "SentinelOne sposta i file in quarantena. Lì nessuno può aprirli e i programmi che ne hanno bisogno smettono di funzionare."
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "Impossibile caricare lo stato EDR",
@@ -501,17 +419,6 @@
     "noDevicesFound": "Nessun dispositivo trovato.",
     "totalDevices": "Dispositivi totali",
     "windows": "Windows"
-  },
-  "securityHuntressIncidentList": {
-    "disconnectedIntegration": "Integrazione disconnessa",
-    "disconnectedIntegrationTooltip": "Sincronizzato da un'integrazione che non è più collegata",
-    "category": "Categoria",
-    "huntressIncidents": "Incidenti Huntress",
-    "incidentsMatchYourFilters": "{{count}} incidenti corrispondono ai filtri",
-    "noHuntressIncidentsFound": "Nessun incidente Huntress trovato.",
-    "reported": "Segnalato",
-    "searchIncidents": "Cerca incidenti",
-    "title": "Titolo"
   },
   "securityPasswordPolicyPage": {
     "adminAccts": "Acct. admin",
@@ -655,16 +562,6 @@
     "statusActive": "Attiva",
     "statusSuperseded": "Sostituita",
     "thisAccessHasBeenRecordedInThe": "Questo accesso è stato registrato nel registro di controllo."
-  },
-  "securityS1ThreatList": {
-    "disconnectedIntegration": "Integrazione disconnessa",
-    "disconnectedIntegrationTooltip": "Sincronizzato da un'integrazione che non è più collegata",
-    "noSentinelOneThreatsFound": "Nessuna minaccia SentinelOne trovata.",
-    "searchThreats": "Cerca minacce",
-    "sentineloneThreats": "Minacce SentinelOne",
-    "threat": "Minaccia",
-    "threatsMatchYourFilters": "{{count}} minacce corrispondono ai filtri",
-    "unknownThreat": "Minaccia sconosciuta"
   },
   "securityScope": {
     "all": "Tutte le organizzazioni insieme",
@@ -897,13 +794,8 @@
     "stateEnded": "Terminate"
   },
   "threatFilters": {
-    "search": "Cerca minacce",
-    "deviceIs": "Il dispositivo è {{name}}",
     "refused": {
-      "nested": "Le condizioni sulle minacce possono essere unite solo con E, fuori da un gruppo",
-      "twice": "L’elenco accetta una sola condizione per questo campo",
-      "notHere": "Gli elenchi delle minacce non possono essere filtrati in base a questo",
-      "days": "Il primo giorno è successivo all’ultimo"
+      "twice": "L’elenco accetta una sola condizione per questo campo"
     }
   },
   "recommendationFilters": {
@@ -956,11 +848,7 @@
     "unknownDevice": "Dispositivo sconosciuto",
     "unknownThreat": "Minaccia sconosciuta",
     "deviceInFlight": "Una richiesta per questo dispositivo è ancora in fase di invio",
-    "threatInFlight": "Una richiesta per questa minaccia è ancora in fase di invio",
-    "s1Requested": "{{action}}: richiesta inviata a SentinelOne",
-    "s1RequestedWithWarning": "{{action}}: richiesta inviata a SentinelOne, con un avviso",
-    "s1Failed": "{{action}}: la richiesta non è riuscita",
-    "onlyActive": "Solo una minaccia attiva può essere messa in quarantena o rimossa"
+    "threatInFlight": "Una richiesta per questa minaccia è ancora in fase di invio"
   },
   "securityThreatDetail": {
     "actionFailed": "Azione non riuscita",
@@ -1022,32 +910,12 @@
   },
   "securityThreatList": {
     "active": "Attiva",
-    "clearSelection": "Cancella selezione",
     "critical": "Critico",
-    "detected": "Rilevata",
-    "device": "Dispositivo",
     "high": "Alto",
     "low": "Basso",
     "medium": "Medio",
-    "noThreatsFound": "Nessuna minaccia trovata.",
-    "quarantineSelected": "Metti in quarantena selezionate",
     "quarantined": "In quarantena",
-    "refresh": "Aggiorna",
-    "removeSelected": "Rimuovi selezionate",
-    "removed": "Rimossa",
-    "selectedCount": "{{count}} selezionati",
-    "severity": "Gravità",
-    "status": "Stato",
-    "threat": "Minaccia",
-    "threats": "Minacce",
-    "threatsMatchYourFilters": "{{count}} minacce corrispondono ai filtri",
-    "threatsMatchYourFilters_one": "{{count}} minaccia corrisponde ai filtri",
-    "threatsMatchYourFilters_other": "{{count}} minacce corrispondono ai filtri",
-    "type": "Tipo",
-    "actionFailed": "Azione non riuscita",
-    "actionQueuedCount": "{{count}} minaccia in coda",
-    "actionQueuedCount_one": "{{count}} minaccia in coda",
-    "actionQueuedCount_other": "{{count}} minacce in coda"
+    "removed": "Rimossa"
   },
   "securityTrendsPage": {
     "adminAccounts": "Account amministratori",
@@ -1172,47 +1040,11 @@
     }
   },
   "securityVulnerabilitiesPage": {
-    "active": "Attiva",
-    "category": "Categoria",
-    "clear": "Azzera",
-    "critical": "Critico",
-    "detected": "Rilevata",
-    "detectedThreatsAcrossAllDevices": "Minacce rilevate su tutti i dispositivi",
-    "device": "Dispositivo",
-    "loadFailed": "Impossibile caricare le minacce",
     "malware": "Malware",
-    "matchingFilters": "In base ai filtri",
-    "next": "Avanti",
-    "noThreatsFound": "Nessuna minaccia trovata.",
-    "notCountedForDevice": "Non conteggiato per un solo dispositivo",
-    "openThreat": "Apri minaccia",
-    "pageOfTotal": "Pagina {{page}} di {{totalPages}} ({{total}} totali)",
-    "previous": "Indietro",
     "pup": "PUP",
-    "quarantined": "In quarantena",
     "ransomware": "Ransomware",
-    "refreshFailed": "Impossibile aggiornare le minacce. L'elenco mostra l'ultima risposta.",
-    "selectAllThreats": "Seleziona tutte le minacce",
-    "selectThreat": "Seleziona minaccia {{name}}",
-    "selectedCount": "{{count}} selezionati",
-    "severity": "Gravità",
     "spyware": "Spyware",
-    "status": "Stato",
-    "threat": "Minaccia",
-    "total": "Totale",
-    "trojan": "Trojan",
-    "vulnerabilities": "Minacce",
-    "quarantineSent": "Quarantena inviata, non ancora confermata dal dispositivo",
-    "removalSent": "Rimozione inviata, non ancora confermata dal dispositivo",
-    "restoreSent": "Ripristino inviato, non ancora confermato dal dispositivo",
-    "quarantineSentCount_one": "Quarantena inviata per {{count}} minaccia. È in attesa del dispositivo.",
-    "quarantineSentCount_other": "Quarantena inviata per {{count}} minacce. Ognuna è in attesa del proprio dispositivo.",
-    "removalSentCount_one": "Rimozione inviata per {{count}} minaccia. È in attesa del dispositivo.",
-    "removalSentCount_other": "Rimozione inviata per {{count}} minacce. Ognuna è in attesa del proprio dispositivo.",
-    "requestFailed": "Impossibile inviare la richiesta",
-    "requestFailedFor": "La richiesta per “{{name}}” non è riuscita. Motivo: {{reason}}",
-    "requestsFailed_one": "{{count}} richiesta non riuscita: la minaccia resta selezionata. Motivo: {{reason}}",
-    "requestsFailed_other": "{{count}} richieste non riuscite: le minacce restano selezionate. Ultimo motivo: {{reason}}"
+    "trojan": "Trojan"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Rifiutata: registro della decisione del dispositivo non disponibile",
@@ -2998,9 +2830,7 @@
     "sweepsTab": "Scansioni di massa",
     "iocScans": "Scansioni IOC",
     "subtitle": "Scansioni di malware e IOC basate su firme sull'intera flotta. Non sostituisce una protezione completa degli endpoint.",
-    "scansTab": "Scansioni",
-    "threatsTab": "Minacce",
-    "backToThreats": "Torna alle minacce"
+    "scansTab": "Scansioni"
   },
   "securityAgentCoverage": {
     "title": "Copertura degli agent di sicurezza",

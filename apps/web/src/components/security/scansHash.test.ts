@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeScansHash, parseScansHash, adoptScansLink, writeScansHash } from './scansHash';
+import { encodeScansHash, parseScansHash, writeScansHash } from './scansHash';
 
 const GROUP = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
 
@@ -10,8 +10,8 @@ describe('parseScansHash', () => {
     expect(parseScansHash('nonsense')).toEqual({ tab: 'scans', group: null });
   });
 
-  it('reads the three tabs, with or without the leading #', () => {
-    expect(parseScansHash('threats').tab).toBe('threats');
+  it('reads the two tabs, with or without the leading #', () => {
+    expect(parseScansHash('sweeps').tab).toBe('sweeps');
     expect(parseScansHash('#sweeps').tab).toBe('sweeps');
     expect(parseScansHash('#scans').tab).toBe('scans');
   });
@@ -27,7 +27,11 @@ describe('parseScansHash', () => {
   });
 
   it('keeps a group only on the sweeps tab', () => {
-    expect(parseScansHash(`#threats&group=${GROUP}`)).toEqual({ tab: 'threats', group: null });
+    expect(parseScansHash(`#scans&group=${GROUP}`)).toEqual({ tab: 'scans', group: null });
+  });
+
+  it('knows no Threats tab: its old address is moved on by the page', () => {
+    expect(parseScansHash('#threats')).toEqual({ tab: 'scans', group: null });
   });
 });
 
@@ -49,14 +53,13 @@ describe('the filters and pages of the Scans tab', () => {
   });
 
   it('belong to that tab alone', () => {
-    expect(encodeScansHash({ tab: 'threats', group: null, view: { state: 'ended' } })).toBe('#threats');
-    expect(parseScansHash('#threats&state=ended').view).toBeUndefined();
+    expect(encodeScansHash({ tab: 'sweeps', group: null, view: { state: 'ended' } })).toBe('#sweeps');
+    expect(parseScansHash('#sweeps&state=ended').view).toBeUndefined();
   });
 });
 
 describe('encodeScansHash', () => {
   it('writes exactly the bare tab when no group is set', () => {
-    expect(encodeScansHash({ tab: 'threats', group: null })).toBe('#threats');
     expect(encodeScansHash({ tab: 'scans', group: null })).toBe('#scans');
     expect(encodeScansHash({ tab: 'sweeps', group: null })).toBe('#sweeps');
   });
@@ -68,39 +71,12 @@ describe('encodeScansHash', () => {
   });
 
   it('drops the group for any other tab', () => {
-    expect(encodeScansHash({ tab: 'threats', group: GROUP })).toBe('#threats');
-  });
-
-  it('keeps the page of the threat list, also while a threat is open', () => {
-    const threat = '4f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
-    expect(encodeScansHash({ tab: 'threats', group: null, page: 2 })).toBe('#threats&page=2');
-    expect(encodeScansHash({ tab: 'threats', group: null, page: 1 })).toBe('#threats');
-    expect(encodeScansHash({ tab: 'scans', group: null, page: 2 })).toBe('#scans');
-    expect(parseScansHash('#threats&page=2')).toEqual({ tab: 'threats', group: null, page: 2 });
-    expect(parseScansHash(encodeScansHash({ tab: 'threats', group: null, page: 2, threat }))).toMatchObject({ page: 2, threat });
-    for (const bad of ['#threats&page=0', '#threats&page=-1', '#threats&page=x', '#scans&page=2']) {
-      expect(parseScansHash(bad).page).toBeUndefined();
-    }
-  });
-});
-
-describe('adoptScansLink', () => {
-  const LIST = 'threats.filters=abc&threats.q=emo';
-  const T1 = '4f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
-  it.each([
-    ['a threat keeps the list and its page', `#threats&threat=${T1}`, `#threats&page=2&${LIST}`, `#threats&threat=${T1}&page=2&${LIST}`],
-    ['a sweep keeps the list, not the page', `#sweeps&group=${GROUP}`, `#threats&page=2&${LIST}`, `#sweeps&group=${GROUP}&${LIST}`],
-    ['the list itself shows what it says', '#threats', `#threats&${LIST}`, '#threats'],
-    ['a link with a filter shows that one', '#threats&threats.q=x', `#threats&${LIST}`, '#threats&threats.q=x'],
-    ['nothing to keep', '#sweeps', '#threats', '#sweeps'],
-    ['an anchor of the document is no address of the page', '#main-content', `#threats&${LIST}`, '#main-content'],
-  ])('%s', (_name, hash, before, expected) => {
-    expect(adoptScansLink(hash, before)).toBe(expected);
+    expect(encodeScansHash({ tab: 'scans', group: GROUP })).toBe('#scans');
   });
 });
 
 describe('writeScansHash', () => {
   it('writes the state over its own keys, and keeps every other', () => {
-    expect(writeScansHash('#threats&page=2&other=1&threats.q=emo', { tab: 'sweeps', group: GROUP })).toBe(`#sweeps&group=${GROUP}&other=1&threats.q=emo`);
+    expect(writeScansHash('#scans&page=2&other=1&sweeps.page=3', { tab: 'sweeps', group: GROUP })).toBe(`#sweeps&group=${GROUP}&other=1&sweeps.page=3`);
   });
 });

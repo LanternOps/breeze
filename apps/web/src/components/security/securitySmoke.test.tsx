@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 import SecurityScanManager from './SecurityScanManager';
-import ThreatList from './ThreatList';
+import ThreatsPage from './threats/ThreatsPage';
+import { exampleAnswer, exampleRow } from './threats/threatsTestKit';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -104,42 +106,21 @@ describe('security UI smoke', () => {
     });
   });
 
-  it('loads ThreatList and executes quarantine action', async () => {
-    const threatPayload = {
-      data: [
-        {
-          id: 'thr-1',
-          deviceId: 'dev-1',
-          deviceName: 'FIN-WS-014',
-          name: 'Trojan:Win32/Emotet',
-          category: 'trojan',
-          severity: 'critical',
-          status: 'active',
-          detectedAt: new Date().toISOString(),
-          filePath: 'C:\\malware.exe'
-        }
-      ]
-    };
+  it('loads the threats and quarantines one', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
+    const threat = exampleRow('breeze', { title: 'Trojan:Win32/Emotet' });
+    fetchWithAuthMock.mockImplementation(async (input) =>
+      makeJsonResponse(String(input).startsWith('/security/findings') ? exampleAnswer([threat]) : { data: { id: threat.id } }));
 
-    fetchWithAuthMock
-      .mockResolvedValueOnce(makeJsonResponse(threatPayload))
-      .mockResolvedValueOnce(makeJsonResponse({ data: { id: 'thr-1' } }))
-      .mockResolvedValueOnce(makeJsonResponse(threatPayload));
+    render(<ThreatsPage />);
 
-    render(<ThreatList />);
-
-    // ThreatList now renders both a desktop table and a mobile card list, so the
-    // threat name and row checkboxes appear twice. Scope to the desktop surface.
-    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
-    await desktop.findByText(/Trojan:Win32\/Emotet/i);
-
-    const checkboxes = desktop.getAllByRole('checkbox');
-    fireEvent.click(checkboxes[1]);
-    fireEvent.click(screen.getByRole('button', { name: /quarantine selected/i }));
-    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    fireEvent.click(await within(await screen.findByTestId('findings-table')).findByRole('checkbox', { name: /Trojan:Win32\/Emotet/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
+    fireEvent.click(await screen.findByTestId('threat-action-confirm'));
 
     await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.objectContaining({ method: 'POST' }));
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/threats/${threat.id}/quarantine`, expect.objectContaining({ method: 'POST' }));
     });
   });
 });

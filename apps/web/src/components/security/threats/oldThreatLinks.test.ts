@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { encodeListFilter, parseListHash } from '../../shared/list/useListHashState';
-import { edrHash } from '../edr/edrFilter';
-import { encodeScansHash, threatHref } from '../scansHash';
-import { encodeThreatsHash } from '../threatsHash';
 import { ALL_STATES, filterOf, findingFilterSupports } from './findingFilters';
 import { findingsHref, openFindingHref } from './findingLinks';
 import { threatsHrefFromOld } from './oldThreatLinks';
@@ -124,7 +121,7 @@ describe('the Threats tab of IOC Scans', () => {
   });
 
   it('threat with from opens the drawer over that list', () => {
-    const href = threatsHrefFromOld(SCANS, threatHref(ID, '#status=active&search=emo').split('#')[1]!);
+    const href = threatsHrefFromOld(SCANS, `#threats&threat=${ID}&from=${encodeURIComponent(`#filters=${coded(is('status', 'active'))}&q=emo`)}`);
     sameConditions(href, [is('source', 'breeze'), is('state', 'open')]);
     expect(shown(href)).toMatchObject({ search: 'emo', sort: 'detectedAt.desc', page: 1, open: `breeze:${ID}` });
     // `from` says where the threat was opened, so it wins over what the tab had.
@@ -134,7 +131,7 @@ describe('the Threats tab of IOC Scans', () => {
   });
 
   it('threat opened from the page without a filter is over the default view', () => {
-    expect(threatsHrefFromOld(SCANS, threatHref(ID, '').split('#')[1]!)).toBe(openFindingHref(`breeze:${ID}`));
+    expect(threatsHrefFromOld(SCANS, `#threats&threat=${ID}&from=${encodeURIComponent('#')}`)).toBe(openFindingHref(`breeze:${ID}`));
   });
 
   it('its other tabs stay where they are', () => {
@@ -365,23 +362,23 @@ describe('a new address is never read as an old one', () => {
   });
 });
 
-describe('links that the app writes today', () => {
+describe('links that the app wrote', () => {
   it('the dashboard: active threats', () => {
-    sameConditions(threatsHrefFromOld(OLD, encodeThreatsHash({ status: 'active' })), [is('source', 'breeze'), is('state', 'open')]);
-    const href = threatsHrefFromOld(OLD, encodeThreatsHash({ status: 'active', severity: 'critical', search: 'a,b & c' }));
+    sameConditions(threatsHrefFromOld(OLD, '#status=active'), [is('source', 'breeze'), is('state', 'open')]);
+    const href = threatsHrefFromOld(OLD, '#status=active&severity=critical&search=a%2Cb%20%26%20c');
     sameConditions(href, [is('source', 'breeze'), is('state', 'open'), is('severity', 'critical')]);
     expect(shown(href).search).toBe('a,b & c');
   });
 
   it('the scans page: its tab, a page of it, a threat', () => {
-    expect(threatsHrefFromOld(SCANS, encodeScansHash({ tab: 'threats', group: null }))).toBe('/security/threats');
-    const hash = encodeScansHash({ tab: 'threats', group: null, page: 2, threat: ID });
-    expect(shown(threatsHrefFromOld(SCANS, hash))).toMatchObject({ page: 2, size: 100, open: `breeze:${ID}` });
+    expect(threatsHrefFromOld(SCANS, '#threats')).toBe('/security/threats');
+    expect(shown(threatsHrefFromOld(SCANS, `#threats&page=2&threat=${ID}`))).toMatchObject({ page: 2, size: 100, open: `breeze:${ID}` });
   });
 
   it('the incident page: the finding behind an incident of an older server', () => {
-    const href = threatsHrefFromOld('/security/edr', `#${edrHash('huntress', { conditions: [is('organization', DEVICE)], search: 'a & b', open: ID })}`);
+    const href = threatsHrefFromOld('/security/edr', `#huntress&filters=${encodeURIComponent(coded(is('organization', DEVICE))!)}&q=a%20%26%20b&open=${ID}`);
     expect(shown(href)).toMatchObject({ search: 'a & b', open: `huntress:${ID}`, held: false });
+    sameConditions(href, [is('source', 'huntress'), is('disconnected', true), is('orgId', DEVICE), { field: 'state', operator: 'in', value: ALL_STATES } as FilterCondition]);
   });
 
   it('with a slash at the end of the path, and a hash without its #', () => {

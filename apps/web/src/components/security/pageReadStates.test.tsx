@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,11 +18,12 @@ import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
 import EncryptionPage from './EncryptionPage';
 import FirewallPage from './FirewallPage';
-import OtherEdrDetectionList from './OtherEdrDetectionList';
 import PasswordPolicyPage from './PasswordPolicyPage';
 import RuleSetEditor from './detectionRules/RuleSetEditor';
 import { countsAnswer, COUNTS_URL } from './securityTestFixtures';
-import { answer, deferred, FAULTS, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
+import ThreatsPage from './threats/ThreatsPage';
+import { exampleAnswer, exampleRow } from './threats/threatsTestKit';
+import { answer, deferred, FAULTS, follow, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
 
 const signIn = (...permissions: Array<{ resource: string; action: string }>) => useAuthStore.setState({
   user: { id: 'u1', email: 'u@example.test', name: 'U', permissions },
@@ -36,27 +37,77 @@ beforeEach(() => {
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [{ id: 'o', name: 'Org' }] } as never);
 });
 
-const DETECTIONS = '/edr/detections';
-const edrStatus = { providers: [], coverage: { partial: false, notes: [] } } as never;
-const detections = () => answer({
-  data: [{ id: 'x', provider: 'p', providerLabel: 'P', threatName: 'Trojan', severity: 'high', status: 'open', detectedAt: '2026-06-01T00:00:00Z', breezeDeviceId: null, deviceName: 'PC', promotedIncidentId: null }],
-  pagination: { total: 1, limit: 25, offset: 0 },
-  coverage: { partial: false, notes: [] },
-});
+const FINDINGS = '/security/findings';
 
-describe('Other EDR detections', () => {
-  it.each(FAULTS)('shows the failure in place of the list after %s, with no count, and Retry', async (_n, fault) => {
-    const routes: Record<string, Handler> = { [DETECTIONS]: fault };
+describe('Threats', () => {
+  it.each(FAULTS)('shows the failure in place of the list after %s, with no number, and Retry', async (_n, fault) => {
+    const routes: Record<string, Handler> = { [FINDINGS]: fault };
     serve(fetchWithAuth, routes);
-    render(<OtherEdrDetectionList status={edrStatus} />);
-    const retry = await screen.findByTestId('other-edr-error-retry');
+    render(<ThreatsPage />);
+    const retry = await screen.findByTestId('findings-state-retry');
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.queryByText(/of 0/)).toBeNull();
-    const before = reads(fetchWithAuth, DETECTIONS);
-    routes[DETECTIONS] = detections;
+    // Neither a total nor the numbers of the quick filters.
+    expect(screen.getByTestId('threats-page').textContent).not.toMatch(/\d/);
+    const before = reads(fetchWithAuth, FINDINGS);
+    routes[FINDINGS] = () => answer(exampleAnswer([exampleRow('huntress')]));
     fireEvent.click(retry);
-    expect(await screen.findByTestId('other-edr-row-x')).toHaveTextContent('Trojan');
-    expect(reads(fetchWithAuth, DETECTIONS)).toBe(before + 1);
+    expect((await screen.findAllByText('Persistent foothold')).length).toBeGreaterThan(0);
+    expect(reads(fetchWithAuth, FINDINGS)).toBe(before + 1);
+  });
+
+  it('the rows of another filter do not stay under a failure, nor the failure under the next filter', async () => {
+    const slow = deferred<Response>();
+    const routes: Record<string, Handler> = { [FINDINGS]: () => answer(exampleAnswer([exampleRow('huntress')])) };
+    serve(fetchWithAuth, routes);
+    render(<ThreatsPage />);
+    await screen.findAllByText('Persistent foothold');
+    routes[FINDINGS] = FAULTS[0]![1];
+    follow('#findings.q=one');
+    await screen.findByTestId('findings-state-error');
+    expect(screen.queryByText('Persistent foothold')).toBeNull();
+    routes[FINDINGS] = () => slow.promise;
+    follow('#findings.q=two');
+    await waitFor(() => expect(screen.queryByTestId('findings-state-error')).toBeNull());
+    slow.resolve(answer(exampleAnswer([exampleRow('breeze')])));
+    expect((await screen.findAllByText('Eicar-Test-File')).length).toBeGreaterThan(0);
+  });
+
+  it('an older answer never replaces a newer one, and a switch of the organization leaves no row of it', async () => {
+    const [first, second] = [deferred<Response>(), deferred<Response>()];
+    serve(fetchWithAuth, { [FINDINGS]: (url) => {
+      const asked = new URL(url, 'http://x').searchParams;
+      if (asked.get('orgId') === 'o2') return answer(exampleAnswer([exampleRow('edr', { title: 'Of the second' })]));
+      return asked.get('search') === 'new' ? second.promise : first.promise;
+    } });
+    render(<ThreatsPage />);
+    await settle();
+    follow('#findings.q=new');
+    await settle();
+    second.resolve(answer(exampleAnswer([exampleRow('huntress', { title: 'Newer' })])));
+    expect((await screen.findAllByText('Newer')).length).toBeGreaterThan(0);
+    first.resolve(answer(exampleAnswer([exampleRow('breeze', { title: 'Older' })])));
+    await settle();
+    expect(screen.queryByText('Older')).toBeNull();
+    expect(screen.getAllByText('Newer').length).toBeGreaterThan(0);
+
+    act(() => useOrgStore.setState({ currentOrgId: 'o2', allOrgs: false } as never));
+    expect((await screen.findAllByText('Of the second')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Newer')).toBeNull();
+  });
+
+  it('an answer for the organization before, which comes after the switch, is dropped', async () => {
+    const late = deferred<Response>();
+    serve(fetchWithAuth, { [FINDINGS]: (url) => (new URL(url, 'http://x').searchParams.get('orgId') === 'o2'
+      ? answer(exampleAnswer([exampleRow('edr', { title: 'Of the second' })]))
+      : late.promise) });
+    render(<ThreatsPage />);
+    await settle();
+    act(() => useOrgStore.setState({ currentOrgId: 'o2', allOrgs: false } as never));
+    await screen.findAllByText('Of the second');
+    late.resolve(answer(exampleAnswer([exampleRow('breeze', { title: 'Of the first' })])));
+    await settle();
+    expect(screen.queryByText('Of the first')).toBeNull();
+    expect(screen.getAllByText('Of the second').length).toBeGreaterThan(0);
   });
 });
 

@@ -14,9 +14,8 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: () => null }));
 
 import { useAuthStore } from '@/stores/auth';
-import { answer, deferred, reads, serve, settle, type Handler } from '../readStatesTestKit';
+import { answer, deferred, follow, reads, serve, settle, type Handler } from '../readStatesTestKit';
 import SecurityScansPage from '../SecurityScansPage';
-import { follow } from '../threatFilterTestKit';
 
 const GROUP = '7c1f9a52-6d0b-4c3e-8a45-1b2c3d4e5f60';
 const OTHER = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';

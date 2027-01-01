@@ -3,14 +3,15 @@
 // the score, which no list can be asked for.
 import type { FilterCondition } from '@breeze/shared';
 import { securityListHref } from './securityListHref';
-import { encodeThreatsHash } from './threatsHash';
+import { filterOf } from './threats/findingFilters';
+import { findingsHref } from './threats/findingLinks';
 
 const devices = (path: string, field: string, value: string | number | boolean, operator: FilterCondition['operator'] = 'equals') =>
   securityListHref(`/security/${path}`, { field: `securityStatus.${field}`, operator, value });
 
 export const RECOMMENDATION_LINKS = {
   unprotected: devices('antivirus', 'antivirusStatus', 'unprotected'),
-  activeThreats: `/security/vulnerabilities${encodeThreatsHash({ status: 'active' })}`,
+  activeThreats: findingsHref(filterOf({ source: ['breeze'], state: ['open'] }), { sort: 'detectedAt.desc' }),
   firewallOff: devices('firewall', 'firewallEnabled', false),
   unencrypted: devices('encryption', 'encryptionStatus', 'unencrypted'),
   partlyEncrypted: devices('encryption', 'encryptionStatus', 'partial'),

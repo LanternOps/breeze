@@ -41,3 +41,11 @@ export function deferred<T>() {
 export async function settle(): Promise<void> {
   for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
+
+/** Follows a link on the page that is open. */
+export function follow(hash: string): void {
+  act(() => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+}

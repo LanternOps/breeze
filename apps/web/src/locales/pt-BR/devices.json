@@ -1044,16 +1044,6 @@
     "isolateDevice": "Isolar dispositivo",
     "removeIsolation": "Remover isolamento",
     "s1StatusUnknown": "Não foi possível verificar o isolamento do SentinelOne para este dispositivo",
-    "sentineloneThreats": "Ameaças do SentinelOne",
-    "loading": "Carregando…",
-    "noSentineloneThreatsForThisDevice": "Nenhuma ameaça do SentinelOne neste dispositivo.",
-    "unknownThreat": "Ameaça desconhecida",
-    "unknown": "Desconhecido",
-    "detected": "Detectada:",
-    "promoteToIncident": "Promover para incidente",
-    "huntressIncidents": "Incidentes do Huntress",
-    "noHuntressIncidentsForThisDevice": "Nenhum incidente do Huntress neste dispositivo.",
-    "reported": "Relatado:",
     "isolateThisDevice": "Isolar este dispositivo?",
     "removeIsolation2": "Remover o isolamento?",
     "sentineloneWillCutTheDeviceOff": "O SentinelOne desconectará o dispositivo da rede até que você remova o isolamento. As sessões ativas serão encerradas.",
@@ -2812,14 +2802,10 @@
     }
   },
   "deviceSecurityTab": {
-    "detected": "Detectada em: {{date}}",
     "emptyScans": "Ainda não há histórico de verificações para este dispositivo.",
-    "emptyThreats": "Nenhuma ameaça recente para este dispositivo.",
     "finished": "Concluída em: {{date}}",
     "loadingScans": "Carregando verificações...",
-    "loadingThreats": "Carregando ameaças...",
     "recentScans": "Verificações recentes",
-    "recentThreats": "Ameaças recentes",
     "runFullScan": "Executar verificação completa",
     "scanStatus": {
       "completed": "Concluída",
@@ -2837,19 +2823,7 @@
     },
     "securityOperations": "Operações de segurança",
     "securityOperationsDescription": "Execute verificações e analise as atividades de detecção mais recentes deste dispositivo.",
-    "severity": {
-      "critical": "Crítica",
-      "high": "Alta",
-      "low": "Baixa",
-      "medium": "Média"
-    },
     "started": "Iniciada em: {{date}}",
-    "threatStatus": {
-      "active": "Ativa",
-      "quarantined": "Em quarentena",
-      "removed": "Removida",
-      "restored": "Restaurada"
-    },
     "threatsFound": "Ameaças encontradas: {{count}}",
     "waitingForSlot": "Aguardando um espaço de verificação livre. Expira em {{date}}.",
     "cancelScan": "Cancelar verificação",
@@ -4975,8 +4949,6 @@
     "title": "Outros provedores de EDR",
     "loadError": "Não foi possível carregar alguns dados dos provedores de EDR.",
     "duplicateNotice": "Vinculado por dois consoles: este dispositivo aparece em mais de uma conexão {{provider}}.",
-    "openDetections": "Detecções abertas",
-    "coverageHeading": "A cobertura pode estar incompleta",
     "fields": {
       "health": "Integridade",
       "status": "Status",
@@ -5002,23 +4974,6 @@
       "isolated": "Isolado",
       "not_isolated": "Não isolado",
       "pending": "Pendente",
-      "unknown": "Desconhecido"
-    },
-    "severity": {
-      "critical": "Crítica",
-      "high": "Alta",
-      "medium": "Média",
-      "low": "Baixa",
-      "info": "Info",
-      "unknown": "Desconhecida"
-    },
-    "detectionStatus": {
-      "open": "Aberta",
-      "in_progress": "Em andamento",
-      "mitigated": "Mitigada",
-      "resolved": "Resolvida",
-      "false_positive": "Falso positivo",
-      "dismissed": "Descartada",
       "unknown": "Desconhecido"
     },
     "actions": {

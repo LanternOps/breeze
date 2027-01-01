@@ -370,8 +370,6 @@ const TARGET_GLOBS = [
   'src/components/approvals/ApprovalsInbox.tsx',
   'src/pages/approvals.astro',
   'src/components/devices/DeviceEdrPanel.tsx',
-  'src/components/security/S1ThreatList.tsx',
-  'src/components/security/HuntressIncidentList.tsx',
   // Ticket intake/creation: both already route every mutation through
   // runAction, but were never guarded, so a future bare mutation would have
   // shipped with zero CI signal while sibling ticket files stayed covered (#2429).
@@ -624,7 +622,6 @@ const TARGET_GLOBS = [
   // #6263 W01: these three were built but mounted on no page. /security/scans
   // makes them reachable, so their mutations join the adopted set.
   'src/components/security/SecurityScanManager.tsx',
-  'src/components/security/ThreatList.tsx',
   'src/components/security/ThreatDetail.tsx',
   // #6263 W05 PR C: the IOC sweep client. Preview, create and the two cancels
   // are POSTs that start or stop a fleet-wide scan; a swallowed failure would

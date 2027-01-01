@@ -1044,16 +1044,6 @@
     "isolateDevice": "Cihazı izole edin",
     "removeIsolation": "İzolasyonu kaldır",
     "s1StatusUnknown": "Bu cihaz için SentinelOne izolasyonu kontrol edilemedi",
-    "sentineloneThreats": "SentinelOne Tehditleri",
-    "loading": "Yükleniyor…",
-    "noSentineloneThreatsForThisDevice": "Bu cihaz için SentinelOne tehdidi yok.",
-    "unknownThreat": "Bilinmeyen tehdit",
-    "unknown": "Bilinmiyor",
-    "detected": "Algılandı:",
-    "promoteToIncident": "Olayı Tanıtın",
-    "huntressIncidents": "Huntress Olaylar",
-    "noHuntressIncidentsForThisDevice": "Bu cihaz için Huntress olay yok.",
-    "reported": "Bildirildi:",
     "isolateThisDevice": "Bu cihaz izole edilsin mi?",
     "removeIsolation2": "Yalıtım kaldırılsın mı?",
     "sentineloneWillCutTheDeviceOff": "SentinelOne, siz izolasyonu kaldırana kadar cihazın ağ bağlantısını kesecektir. Aktif oturumlar düşecek.",
@@ -2812,14 +2802,10 @@
     }
   },
   "deviceSecurityTab": {
-    "detected": "Algılandı: {{date}}",
     "emptyScans": "Bu cihaz için henüz tarama geçmişi yok.",
-    "emptyThreats": "Bu cihaz için yeni tehdit yok.",
     "finished": "Bitti: {{date}}",
     "loadingScans": "Taramalar yükleniyor...",
-    "loadingThreats": "Tehditler yükleniyor...",
     "recentScans": "Son Taramalar",
-    "recentThreats": "Son Tehditler",
     "runFullScan": "Tam taramayı çalıştır",
     "scanStatus": {
       "completed": "Tamamlandı",
@@ -2837,19 +2823,7 @@
     },
     "securityOperations": "Güvenlik Operasyonları",
     "securityOperationsDescription": "Taramaları çalıştırın ve bu cihaz için en son algılama etkinliğini inceleyin.",
-    "severity": {
-      "critical": "Kritik",
-      "high": "Yüksek",
-      "low": "Düşük",
-      "medium": "Orta"
-    },
     "started": "Başlangıç: {{date}}",
-    "threatStatus": {
-      "active": "Aktif",
-      "quarantined": "Karantinaya alındı",
-      "removed": "Kaldırıldı",
-      "restored": "Geri yüklendi"
-    },
     "threatsFound": "Bulunan tehditler: {{count}}",
     "waitingForSlot": "Boş bir tarama yuvası bekleniyor. Bitiş: {{date}}.",
     "cancelScan": "Taramayı iptal et",
@@ -4975,8 +4949,6 @@
     "title": "Diğer EDR sağlayıcıları",
     "loadError": "Bazı EDR sağlayıcı verileri yüklenemedi.",
     "duplicateNotice": "İki konsol tarafından bağlandı: bu cihaz birden fazla {{provider}} bağlantısında görünüyor.",
-    "openDetections": "Açık tespitler",
-    "coverageHeading": "Kapsam eksik olabilir",
     "fields": {
       "health": "Sağlık",
       "status": "Durum",
@@ -5002,23 +4974,6 @@
       "isolated": "İzole",
       "not_isolated": "İzole değil",
       "pending": "Beklemede",
-      "unknown": "Bilinmiyor"
-    },
-    "severity": {
-      "critical": "Kritik",
-      "high": "Yüksek",
-      "medium": "Orta",
-      "low": "Düşük",
-      "info": "Bilgi",
-      "unknown": "Bilinmiyor"
-    },
-    "detectionStatus": {
-      "open": "Açık",
-      "in_progress": "Devam ediyor",
-      "mitigated": "Hafifletildi",
-      "resolved": "Çözüldü",
-      "false_positive": "Yanlış pozitif",
-      "dismissed": "Yoksayıldı",
       "unknown": "Bilinmiyor"
     },
     "actions": {

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import DevicePlaybookHistory from '../devices/DevicePlaybookHistory';
 import DnsSecurityEventsTab from '../dnsSecurity/DnsSecurityEventsTab';
 import DnsSecurityPoliciesTab from '../dnsSecurity/DnsSecurityPoliciesTab';
@@ -23,12 +24,17 @@ import DeviceSecurityStatus from './DeviceSecurityStatus';
 import RecommendationsPage from './RecommendationsPage';
 import ScoreDetailPage from './ScoreDetailPage';
 import SecurityScanManager from './SecurityScanManager';
-import ThreatList from './ThreatList';
 import TrendsPage from './TrendsPage';
+import { _forgetSentActionsForTests } from './threats/findingActions';
+import ThreatsPage from './threats/ThreatsPage';
+import { exampleAnswer, exampleRow } from './threats/threatsTestKit';
 import { answer, FAULTS, refuse, serve, type Handler } from './readStatesTestKit';
 
 beforeEach(() => {
   cleanup();
+  // The threat list asks once the switcher has resolved.
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
+  _forgetSentActionsForTests();
   useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'alerts', action: 'write' }] } } as never);
   window.history.replaceState(null, '', '/');
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -57,8 +63,14 @@ interface Page {
 
 const PAGES: Page[] = [
   {
-    name: 'Threats of a device', el: <ThreatList />, url: '/security/threats', id: 'security-threat-list', again: refresh,
-    full: paged([{ id: 't1', deviceId: 'd1', deviceName: 'WS-1', name: 'row-kept', category: 'malware', severity: 'high', status: 'active', detectedAt: at, filePath: '/a' }]),
+    name: 'Threats', el: <ThreatsPage />, url: '/security/findings', id: 'findings', others: { '/security/threats/': ok },
+    // The list reads itself again after an action.
+    again: async () => {
+      fireEvent.click(within(screen.getByTestId('findings-table')).getByRole('checkbox', { name: /row-kept/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
+      fireEvent.click(await screen.findByTestId('threat-action-confirm'));
+    },
+    full: exampleAnswer([exampleRow('breeze', { title: 'row-kept' })]),
   },
   {
     name: 'Recommendations', el: <RecommendationsPage />, url: '/security/recommendations', id: 'recommendations', again: refresh,
@@ -165,27 +177,12 @@ describe.each(PAGES)('$name: a refresh that fails', (page) => {
     expect(screen.getAllByText(shown).length).toBeGreaterThan(0);
   });
 
+  // Threats is the shared list: its refusal is in `security403Sweep` and `shared/list/ObjectList.test.tsx`.
+  if (page.name === 'Threats') return;
   it('takes the rows away when it is refused, without a Retry', async () => {
     await readTwice(page, refuse);
     await waitFor(() => expect(screen.queryAllByText(shown)).toHaveLength(0));
     expect(document.body).toHaveTextContent(/Access denied/i);
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
-  });
-});
-
-describe('Threats of a device: a batch before a refresh that fails', () => {
-  it('drops the ticks with the batch, so that it is not sent twice', async () => {
-    const [threats] = PAGES;
-    await readTwice({
-      ...threats!,
-      others: { '/security/threats/t1/quarantine': ok },
-      again: async () => {
-        fireEvent.click(screen.getAllByTestId('threat-row-select-t1')[0]!);
-        fireEvent.click(screen.getByTestId('threat-bulk-quarantine'));
-        fireEvent.click(await screen.findByTestId('threat-action-confirm'));
-      },
-    }, FAULTS[0]![1]);
-    await screen.findByTestId('security-threat-list-stale');
-    expect(screen.queryByTestId('threat-bulk-quarantine')).toBeNull();
   });
 });

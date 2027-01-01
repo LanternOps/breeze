@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FindingRow } from '@breeze/shared';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -9,17 +10,21 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useOrgStore } from '@/stores/orgStore';
 import IncidentsPage from '../incidents/IncidentsPage';
 import PamAuditTab from '../pam/PamAuditTab';
 import PamRequestsTab from '../pam/PamRequestsTab';
 import PeripheralActivityLog from '../peripherals/PeripheralActivityLog';
 import FindingsTab from '../sensitiveData/FindingsTab';
 import RecommendationsPage from './RecommendationsPage';
-import VulnerabilitiesPage from './VulnerabilitiesPage';
+import ThreatsPage from './threats/ThreatsPage';
+import { exampleAnswer, exampleRow } from './threats/threatsTestKit';
 import { answer, FAULTS, serve, settle, type Handler } from './readStatesTestKit';
 
 beforeEach(() => {
   cleanup();
+  // The threat list asks once the switcher has resolved.
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
   window.location.hash = '';
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -37,9 +42,8 @@ const elevation = {
 /** `list(rows, pages)`: an answer with these rows of a list that has so many pages. */
 const LISTS: Array<{ name: string; url: string; id: string; tab: ReactElement; row: Record<string, unknown>; list: (rows: unknown[], pages: number) => unknown }> = [
   {
-    name: 'Threats', url: '/security/threats', id: 'security-vulnerabilities', tab: <VulnerabilitiesPage />,
-    row: { id: 't1', deviceId: 'd1', deviceName: 'WS-1', name: 'row-on-page', category: 'malware', severity: 'high', status: 'active', provider: 'x', filePath: '/a', detectedAt: at },
-    list: (data, totalPages) => ({ data, pagination: { page: 1, limit: 50, total: totalPages * 50, totalPages }, summary: null }),
+    name: 'Threats', url: '/security/findings', id: 'findings-state', tab: <ThreatsPage />, row: { ...exampleRow('breeze', { title: 'row-on-page' }) },
+    list: (rows, pages) => exampleAnswer(rows as FindingRow[], { pagination: { page: 1, limit: 50, total: pages * 50 } }),
   },
   {
     name: 'Recommendations', url: '/security/recommendations', id: 'recommendations', tab: <RecommendationsPage />, row: recommendation,
@@ -47,7 +51,7 @@ const LISTS: Array<{ name: string; url: string; id: string; tab: ReactElement; r
   },
   {
     name: 'Incidents', url: '/incidents/feed', id: 'incidents', tab: <IncidentsPage />,
-    row: { id: 'i1', kind: 'finding', title: 'row-on-page', severity: 'high', status: 'active', source: 'sentinelone', deviceId: null, trackedIncidentId: null, detectedAt: at },
+    row: { kind: 'tracked', sourceId: 'i1', title: 'row-on-page', severity: 'p2', status: 'analyzing', source: 'breeze', deviceId: null, trackedIncidentId: 'i1', detectedAt: at },
     list: (data, pages) => ({ data, pagination: { page: 1, limit: 25, total: pages * 25 } }),
   },
   {
@@ -80,6 +84,16 @@ describe.each(LISTS)('$name: pages', ({ url, id, tab, row, list }) => {
     fireEvent.click(button(/next/i));
     await screen.findByTestId(`${id}-error`);
     expect(screen.queryAllByText(/row-on-page/)).toHaveLength(0);
+    if (id === 'findings-state') {
+      // The shared list draws no pager beside a failure: Retry reads the page asked for.
+      serve(fetchWithAuth, { [url]: (asked) => answer(list([isFirst(asked) ? row : { ...row, title: 'of-page-two' }], 2)) });
+      fireEvent.click(screen.getByTestId(`${id}-retry`));
+      expect((await screen.findAllByText('of-page-two')).length).toBeGreaterThan(0);
+      expect(button(/next/i)).toBeDisabled();
+      fireEvent.click(button(/prev/i));
+      expect((await screen.findAllByText(/row-on-page/)).length).toBeGreaterThan(0);
+      return;
+    }
     expect(button(/next/i)).toBeDisabled();
     expect(document.body.textContent).toMatch(/Page 2 of 2|51.*100/);
     expect(document.body.textContent).not.toMatch(/pageOf|\{\{/);
