@@ -15,7 +15,8 @@ const fetchMock = vi.mocked(fetchWithAuth);
 
 const EVENTS = '/backup/sla/events?';
 /** A page of events; without a total, all there are. */
-const eventPage = (data: unknown[] = [], total = data.length) => makeJsonResponse({ data, pagination: { limit: 25, offset: 0, count: data.length, total } });
+const eventPage = (data: unknown[] = [], total = data.length, state: string | null = null) =>
+  makeJsonResponse({ data, pagination: { limit: 25, offset: 0, count: data.length, total }, ...(state && { state }) });
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -374,7 +375,7 @@ describe('SLADashboard breach event pages (F34)', () => {
       if (url.pathname !== '/backup/sla/events') return makeJsonResponse({ data: {} });
       const offset = Number(url.searchParams.get('offset'));
       if (failing.includes(offset)) return makeJsonResponse({ error: 'boom' }, false, 500);
-      return eventPage(events.slice(offset, offset + Number(url.searchParams.get('limit'))), events.length);
+      return eventPage(events.slice(offset, offset + Number(url.searchParams.get('limit'))), events.length, url.searchParams.get('state'));
     });
   });
 
@@ -482,9 +483,26 @@ describe('SLADashboard breach event pages (F34)', () => {
       expect(screen.queryByText('PC 0')).toBeNull();
     });
 
+    it('shows that error, and no wrong total, also when every event on the page is of the state that was asked for', async () => {
+      // 130 events, 110 of them active: the newest page holds active ones only, and the older server counts all.
+      const active = all.map((event, i) => (i < 110 ? event : { ...event, resolvedAt }));
+      fetchMock.mockImplementation(async (input) => {
+        const url = new URL(String(input), 'http://x');
+        if (url.pathname === '/backup/sla/dashboard') return makeJsonResponse({ data: { activeBreaches: 110 } });
+        if (url.pathname === '/backup/sla/configs') return makeJsonResponse({ data: [] });
+        return eventPage(active.slice(0, 50), active.length);
+      });
+      render(<SLADashboard />);
+      await shown('PC 0');
+      fireEvent.click(screen.getByRole('link', { name: '110 active breaches: show them' }));
+      expect(await screen.findByTestId('sla-events-state-error')).toBeInTheDocument();
+      expect(screen.queryByText('PC 0')).toBeNull();
+      expect(screen.queryByText(/of 130/)).toBeNull();
+    });
+
     it('does not say that nothing was ever recorded when only the filter finds nothing', async () => {
       const answer = fetchMock.getMockImplementation()!;
-      fetchMock.mockImplementation(async (input, init) => (String(input).includes('state=') ? eventPage([]) : answer(input, init)));
+      fetchMock.mockImplementation(async (input, init) => (String(input).includes('state=') ? eventPage([], 0, 'resolved') : answer(input, init)));
       render(<SLADashboard />);
       await shown('PC 0');
       fireEvent.click(within(screen.getByTestId('sla-events-filter')).getByRole('button', { name: 'Resolved' }));

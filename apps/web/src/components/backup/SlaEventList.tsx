@@ -90,15 +90,13 @@ const SOURCE: ListSource<SLAEvent, string> = {
     return `limit=${pageSize}&offset=${(page - 1) * pageSize}${state ? `&state=${state}` : ''}`;
   },
   async load(query, signal) {
-    const answer = parsePagedAnswer<PagedAnswer<SLAEvent>>(
+    const answer = parsePagedAnswer<PagedAnswer<SLAEvent> & { state?: string }>(
       await readBody<unknown>(await fetchWithAuth(`/backup/sla/events?${query}`, { signal })),
     );
     if (answer === null) throw new Error('The answer has no list of breach events');
-    // An older server leaves the state out of account and gives every event.
+    // An older server leaves the state out of account, gives and counts every event, and names no state.
     const state = new URLSearchParams(query).get('state');
-    if (state && answer.data.some((event) => (state === 'open') === Boolean(event.resolvedAt))) {
-      throw new Error('The answer holds events of another state');
-    }
+    if (state && answer.state !== state) throw new Error('The server does not know the state of the events');
     return { rows: answer.data, total: answer.pagination.total };
   },
 };
