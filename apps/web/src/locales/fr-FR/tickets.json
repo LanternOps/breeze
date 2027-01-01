@@ -69,7 +69,7 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Réponse préfabriquée"
+    "button": "Réponse type"
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -114,7 +114,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -219,7 +219,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -416,7 +416,7 @@
     "creationFailed": "La création du ticket a échoué. Réessayez.",
     "createdToast": "Ticket {{number}} créé",
     "startFromForm": "Partir d’un formulaire (facultatif)",
-    "formsFailed": "Impossible de charger les formulaires d’admission.",
+    "formsFailed": "Impossible de charger les formulaires de demande.",
     "blankTicketOption": "Ticket vierge",
     "answerErrors": {
       "required": "Ce champ est obligatoire.",
@@ -490,7 +490,7 @@
       "view": "Voir dans {{tab}}"
     },
     "ticketingSettings": "Paramètres des tickets",
-    "assignFailed": "Assignation échouée. Réessayez.",
+    "assignFailed": "Échec de l’attribution. Réessayez.",
     "assignedToYou": "Le ticket {{number}} vous a été attribué",
     "restoreFailed": "Échec de la restauration. Réessayez.",
     "ticketRestored": "Ticket restauré",
@@ -516,7 +516,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -574,10 +574,10 @@
       "close_other": "Fermer {{count}} tickets ?",
       "status_one": "Passer le statut de {{count}} ticket à {{status}} ?",
       "status_other": "Passer le statut de {{count}} tickets à {{status}} ?",
-      "assign_one": "Assigner {{count}} ticket à {{name}} ?",
-      "assign_other": "Assigner {{count}} tickets à {{name}} ?",
-      "unassign_one": "Retirer l’assignation de {{count}} ticket ?",
-      "unassign_other": "Retirer l’assignation de {{count}} tickets ?",
+      "assign_one": "Attribuer {{count}} ticket à {{name}} ?",
+      "assign_other": "Attribuer {{count}} tickets à {{name}} ?",
+      "unassign_one": "Retirer l’attribution de {{count}} ticket ?",
+      "unassign_other": "Retirer l’attribution de {{count}} tickets ?",
       "priority_one": "Passer la priorité de {{count}} ticket à {{priority}} ?",
       "priority_other": "Passer la priorité de {{count}} tickets à {{priority}} ?",
       "category_one": "Passer la catégorie de {{count}} ticket à {{category}} ?",
@@ -633,7 +633,7 @@
     "assignee": "Assigné",
     "unassigned": "Non attribué",
     "mspStaff": "Personnel du MSP",
-    "assigneeValue": "Responsable : {{assignee}}",
+    "assigneeValue": "Assigné : {{assignee}}",
     "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
     "dueDate": "Date d’accouchement",
@@ -642,7 +642,7 @@
     "linkedAlerts": "Alertes liées",
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -831,14 +831,14 @@
         "reply_multi_requester_ticket": "Ce ticket compte plusieurs demandeurs, un technicien doit donc répondre.",
         "reply_claim_unsupported": "Le brouillon affirme quelque chose que le ticket ne confirme pas.",
         "reply_intent_invalid": "L'approbation ne correspond plus à cette réponse. Relisez-la et réessayez.",
-        "reply_mode_inactive": "Les réponses de l'assistant IA ne sont plus en mode révision pour cette organisation.",
+        "reply_mode_inactive": "Les réponses de l'assistant IA ne sont plus en mode relecture pour cette organisation.",
         "reply_channel_unpinned": "Le canal e-mail de ce ticket n'est pas configuré pour les réponses de l'assistant IA.",
         "reply_content_disallowed": "La réponse contient un lien ou un contenu qui n'est pas autorisé."
       },
       "replyClass": {
         "info_request": "Demande des informations",
         "status_update": "Point d’avancement",
-        "fix_confirmation": "Demande si le correctif a fonctionné",
+        "fix_confirmation": "Demande si la solution a fonctionné",
         "resolution_summary": "Résumé de la résolution",
         "other": "Autre"
       }
@@ -889,9 +889,9 @@
       "commentDeleteFailed": "Suppression de commentaire échouée. Réessayez.",
       "priorityUpdateFailed": "La mise à jour de la priorité a échoué. Réessayez.",
       "categoryUpdateFailed": "Mise à jour de catégorie échouée. Réessayez.",
-      "assigned": "Assigné",
+      "assigned": "Attribué",
       "unassigned": "Non attribué",
-      "assignFailed": "Assignation échouée. Réessayez.",
+      "assignFailed": "Échec de l’attribution. Réessayez.",
       "attachmentFailed": "Impossible d'envoyer la pièce jointe.",
       "typeUpdateFailed": "Impossible de mettre à jour le type de ticket."
     },
@@ -994,7 +994,7 @@
       "requestApproval": "Demander l'approbation"
     },
     "request": {
-      "trigger": "Motif",
+      "trigger": "Raison",
       "triggerBudget": "Budget dépassé",
       "triggerAfterHours": "Travail hors heures ouvrées",
       "extensionMinutes": "Minutes supplémentaires",

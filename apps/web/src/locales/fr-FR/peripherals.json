@@ -1,6 +1,6 @@
 {
   "peripheralPage": {
-    "title": "Contrôle périphérique",
+    "title": "Contrôle des périphériques",
     "tabs": {
       "policies": "Politiques",
       "activity": "Journal d’activité"
@@ -15,26 +15,26 @@
       "disconnected": "Déconnecté",
       "blocked": "Bloqué",
       "mounted_read_only": "Lecture seule",
-      "policy_override": "Outrelèvement de politique"
+      "policy_override": "Dérogation à la politique"
     },
-    "peripheralType": "Type périphérique",
+    "peripheralType": "Type de périphérique",
     "types": {
       "usb": "USB",
       "bluetooth": "Bluetooth"
     },
-    "vendor": "Fournisseur",
-    "vendorExact": "Fournisseur (nom complet)",
+    "vendor": "Fabricant",
+    "vendorExact": "Fabricant (nom complet)",
     "period": {
       "lastDay": "Les dernières 24 heures sont affichées. Choisissez des dates pour voir d’autres jours.",
       "oneDay": "Seul ce jour est affiché. Choisissez un premier jour pour en voir davantage.",
       "order": "Le premier jour est après le dernier. Choisissez un premier jour antérieur.",
       "tooLong": "Au plus {{days}} jours peuvent être affichés à la fois. Choisissez une période plus courte."
     },
-    "empty": "Aucune activité périphérique trouvée.",
+    "empty": "Aucune activité de périphérique trouvée.",
     "sortNotHere": "Les événements les plus récents viennent en premier. Cette liste ne peut pas encore être triée autrement.",
     "filterNotHere": "Cette liste ne peut être filtrée que par un type d’événement, un type de périphérique et une période à la fois.",
     "columns": {
-      "occurredAt": "A eu lieu à",
+      "occurredAt": "Date et heure",
       "product": "Produit",
       "serialNumber": "Numéro de série",
       "device": "Appareil",
@@ -56,19 +56,19 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Impossible de récupérer des politiques"
+      "fetch": "Impossible de récupérer les politiques"
     },
     "classes": {
       "storage": "Stockage",
-      "all_usb": "Tout en USB",
+      "all_usb": "Tous les périphériques USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
     "actions": {
-      "allow": "Permettre",
+      "allow": "Autoriser",
       "block": "Bloquer",
       "read_only": "Lecture seule",
-      "alert": "Alerte"
+      "alert": "Alerter"
     },
     "switch": {
       "off": "Désactiver",
@@ -88,18 +88,18 @@
     "sortCut": "La liste ne contient pas toutes les politiques et ne peut donc pas être triée.",
     "search": "Rechercher des politiques par nom",
     "searchCut": "Rechercher parmi les politiques affichées ici",
-    "filterNotHere": "Cette liste ne peut être filtrée que par une classe d’appareil, une action et un état à la fois.",
+    "filterNotHere": "Cette liste ne peut être filtrée que par une classe de périphérique, une action et un statut à la fois.",
     "viewOnly": "Lecture seule. Votre rôle permet de consulter cette politique, mais pas de la modifier.",
     "partnerWideOnly": "« {{policy}} » s’applique à toutes les organisations. Seule une personne qui gère les politiques de toutes les organisations peut la modifier.",
     "openFailed": "Impossible d’ouvrir la politique",
-    "empty": "Aucune politique périphérique n’a été trouvée. Créez-en un pour commencer.",
+    "empty": "Aucune politique de périphériques n’a été trouvée. Créez-en une pour commencer.",
     "columns": {
       "exceptions": "Exceptions",
       "created": "Création"
     },
-    "partnerWideTitle": "Politique à l’échelle des partenaires — appliquée sur les appareils de chaque organisation",
+    "partnerWideTitle": "Politique à l’échelle du partenaire — appliquée sur les appareils de chaque organisation",
     "allOrgs": "À l’échelle du partenaire",
-    "classFilterLabel": "Classe d'appareil",
+    "classFilterLabel": "Classe de périphérique",
     "actionFilterLabel": "Type d'action",
     "statusFilterLabel": "Statut"
   },
@@ -108,11 +108,11 @@
       "save": "Impossible d’enregistrer la politique",
       "generic": "Une erreur s’est produite"
     },
-    "editTitle": "Modifier la politique des périphériques",
-    "createTitle": "Créer une politique périphérique",
+    "editTitle": "Modifier la politique de périphériques",
+    "createTitle": "Créer une politique de périphériques",
     "scope": "Périmètre",
     "allOrganizations": "Toutes les organisations",
-    "partnerWide": "(politique à l’échelle des partenaires)",
+    "partnerWide": "(politique à l’échelle du partenaire)",
     "thisOrganization": "Cette organisation uniquement",
     "appliesTo": "S'applique à",
     "targets": {
@@ -133,45 +133,45 @@
     "targetMissing": "Choisissez au moins une cible. Sans cible, la politique ne s’applique à aucun appareil.",
     "targetLinkHint": "Si une politique de configuration utilise cette politique, c’est elle qui décide quels appareils la reçoivent, et non les cibles choisies ici. Le type de cible décide toujours quelle politique l’emporte lorsque plusieurs atteignent un appareil : les appareils, puis les groupes d’appareils, les sites et tous les appareils. Ce formulaire ne peut pas savoir si une politique de configuration l’utilise.",
     "targetReadOnlyHint": "Les cibles d’une politique pour toutes les organisations ne peuvent pas être modifiées ici. L’enregistrement les conserve.",
-    "deviceClass": "Classe d’appareils",
+    "deviceClass": "Classe de périphérique",
     "classes": {
       "storage": "Stockage",
-      "all_usb": "Tout en USB",
+      "all_usb": "Tous les périphériques USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
     "action": "Action",
     "actions": {
-      "allow": "Permettre",
+      "allow": "Autoriser",
       "block": "Bloquer",
       "read_only": "Lecture seule",
-      "alert": "Alerte"
+      "alert": "Alerter"
     },
     "exceptions": "Exceptions",
     "addException": "Ajouter une exception",
     "noExceptions": "Aucune exception configurée.",
     "exceptionNumber": "Exception {{number}}",
-    "removeException": "Supprimer l’exception {{number}}",
-    "exceptionBlank": "L’exception {{number}} doit avoir un fournisseur, un produit ou un numéro de série. Sans cela, elle ne correspond à rien.",
+    "removeException": "Retirer l’exception {{number}}",
+    "exceptionBlank": "L’exception {{number}} doit avoir un fabricant, un produit ou un numéro de série. Sans cela, elle ne correspond à rien.",
     "fromEvent": {
       "filled": "L’exception {{number}} a été remplie à partir de l’événement. Rien ne change avant l’enregistrement.",
       "allows": {
         "one": "Elle autorise ce périphérique sur tous les appareils qui reçoivent cette politique.",
         "vendorProduct": "Sans numéro de série, elle autorise tous les « {{product}} » de « {{vendor}} », pas seulement celui-ci, sur tous les appareils qui reçoivent cette politique.",
-        "product": "Sans fournisseur ni numéro de série, elle autorise tous les « {{product}} », pas seulement celui-ci, sur tous les appareils qui reçoivent cette politique.",
+        "product": "Sans fabricant ni numéro de série, elle autorise tous les « {{product}} », pas seulement celui-ci, sur tous les appareils qui reçoivent cette politique.",
         "vendor": "Sans produit ni numéro de série, elle autorise tout ce qui vient de « {{vendor}} » sur tous les appareils qui reçoivent cette politique."
       },
       "matches": "L’exception {{number}} autorise le périphérique de l’événement.",
       "noMatch": "Avec les champs actuels, aucune exception n’autorise le périphérique de l’événement.",
       "already": "L’exception {{number}} l’autorise déjà, aucune n’a donc été ajoutée. S’il est toujours bloqué, l’appareil n’a peut-être pas encore la politique actuelle."
     },
-    "vendor": "Fournisseur",
+    "vendor": "Fabricant",
     "product": "Produit",
     "serialNumber": "Numéro de série",
     "allow": "Autoriser :",
     "reason": "Raison",
     "expiresAt": "Expire (votre heure locale)",
-    "updatePolicy": "Mise à jour de la politique",
+    "updatePolicy": "Mettre à jour la politique",
     "createPolicy": "Créer une politique",
     "saved": {
       "created": "Politique créée",

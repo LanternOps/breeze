@@ -105,7 +105,7 @@
     "awaitingEvidenceHint": "Ticket résolu — joignez un justificatif pour terminer",
     "rescheduledFrom": "Replanifiée depuis le {{date}}",
     "deliveryNote": "Note de livraison",
-    "waivedReason": "Motif de la dispense",
+    "waivedReason": "Raison de la dispense",
     "newDueDate": "Nouvelle échéance",
     "uploadEvidence": "Téléverser un fichier comme justificatif",
     "uploadEvidenceHint": "PDF, JPEG, PNG ou WebP, jusqu'à 10 Mo. Le fichier est classé dans la bibliothèque de documents de cette organisation.",
@@ -176,7 +176,7 @@
     "remindDaysBefore": "Rappel (jours avant)",
     "portalVisible": "Afficher dans le portail client",
     "contractEnd": "Fin de contrat",
-    "notes": "Remarques",
+    "notes": "Notes",
     "owner": "Responsable",
     "edit": "Modifier la date clé",
     "delete": "Supprimer",
@@ -203,7 +203,7 @@
   },
   "templates": {
     "pageTitle": "Modèles de livrables",
-    "pageDescription": "Définissez un niveau de service une fois et appliquez-le à n'importe quel client. Les ensembles valables pour tout le partenaire sont disponibles pour chaque organisation que vous gérez.",
+    "pageDescription": "Définissez un niveau de service une fois et appliquez-le à n'importe quel client. Les ensembles à l'échelle du partenaire sont disponibles pour chaque organisation que vous gérez.",
     "empty": "Aucun ensemble de modèles pour le moment. Créez-en un pour définir un niveau de service réutilisable pour vos clients.",
     "allOrganizations": "Toutes les orgs",
     "actions": {
@@ -230,15 +230,15 @@
       "name": "Nom de l'ensemble",
       "description": "Descriptif",
       "itemName": "Nom du livrable",
-      "cadence": "Fréquence",
+      "cadence": "Périodicité",
       "leadDays": "Ouvrir ce nombre de jours avant l'échéance",
       "graceDays": "Marquer comme manqué ce nombre de jours après l'échéance",
-      "completionMode": "Achèvement",
+      "completionMode": "Clôture",
       "autoEvidenceReportType": "Type de rapport de justificatif"
     },
     "ownerScope": {
       "legend": "Pour qui est cet ensemble ?",
-      "allOrganizations": "Toutes les organisations (tout le partenaire)",
+      "allOrganizations": "Toutes les organisations (à l'échelle du partenaire)",
       "thisOrganizationOnly": "Cette organisation uniquement"
     },
     "apply": {
@@ -264,7 +264,7 @@
       "duplicateSetName": "Un ensemble de modèles portant ce nom existe déjà.",
       "duplicateItemName": "Un élément portant ce nom existe déjà dans l'ensemble.",
       "daysRange": "Saisissez un nombre entier de jours de 0 à 365.",
-      "partnerWideDenied": "La gestion des modèles valables pour tout le partenaire nécessite un accès complet à l'organisation partenaire.",
+      "partnerWideDenied": "La gestion des modèles à l'échelle du partenaire nécessite un accès complet à l'organisation partenaire.",
       "loadFailed": "Impossible de charger les ensembles de modèles.",
       "saveFailed": "Impossible d'enregistrer l'ensemble de modèles.",
       "deleteFailed": "Impossible de supprimer l'ensemble de modèles.",
@@ -295,15 +295,15 @@
     "collision": "Rien n'a été déplacé. Ces noms existent déjà dans le contrat cible : {{names}}"
   },
   "bulk": {
-    "reschedule": "Reporter la sélection",
-    "dialogTitle": "Reporter des livrables",
+    "reschedule": "Replanifier la sélection",
+    "dialogTitle": "Replanifier des livrables",
     "explain_one": "La plus ancienne occurrence ouverte de ce livrable reçoit la nouvelle date d’échéance :",
     "explain_other": "La plus ancienne occurrence ouverte de chacun de ces {{count}} livrables reçoit la nouvelle date d’échéance :",
     "newDate": "Nouvelle date d’échéance",
-    "done_one": "{{count}} occurrence reportée",
-    "done_other": "{{count}} occurrences reportées",
-    "partial": "{{moved}} reportées, {{refused}} n’ont pas pu être déplacées",
-    "none": "Aucun des livrables sélectionnés n’a d’occurrence ouverte à reporter.",
-    "failed": "Impossible de reporter les occurrences sélectionnées."
+    "done_one": "{{count}} occurrence replanifiée",
+    "done_other": "{{count}} occurrences replanifiées",
+    "partial": "{{moved}} replanifiées, {{refused}} n’ont pas pu être déplacées",
+    "none": "Aucun des livrables sélectionnés n’a d’occurrence ouverte à replanifier.",
+    "failed": "Impossible de replanifier les occurrences sélectionnées."
   }
 }

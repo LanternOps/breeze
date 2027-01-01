@@ -36,31 +36,31 @@
       "designRate": "Cette organisation a atteint sa limite d'exécutions de conception du parc pour le moment.",
       "duplicate": "Une exécution de conception du parc équivalente a déjà été demandée.",
       "generic": "L'exécution n'a pas été lancée ({{reason}}).",
-      "noDesignerAgent": "Aucun agent Fleet Designer n'existe encore pour le partenaire de cette organisation."
+      "noDesignerAgent": "Aucun agent Concepteur du parc n'existe encore pour le partenaire de cette organisation."
     },
     "fileAsDocument": "Classer comme document",
-    "fileAsDocumentSuccess": "Design classé dans la bibliothèque de documents.",
-    "fileAsDocumentError": "Impossible de classer le design comme document.",
+    "fileAsDocumentSuccess": "Conception classée dans la bibliothèque de documents.",
+    "fileAsDocumentError": "Impossible de classer la conception comme document.",
     "designerSetup": {
       "status": {
-        "missing": "Aucun agent Fleet Designer n'existe encore.",
-        "off": "L'agent Fleet Designer est désactivé.",
-        "disabled": "L'agent Fleet Designer est désactivé au niveau du compte.",
+        "missing": "Aucun agent Concepteur du parc n'existe encore.",
+        "off": "L'agent Concepteur du parc est désactivé.",
+        "disabled": "L'agent Concepteur du parc est désactivé.",
         "killSwitchOff": "Les agents IA sont actuellement désactivés sur toute la plateforme."
       },
-      "enableHint": "Activez-le ici. Le designer ne fait que lire votre parc et rédiger un design ; il ne modifie jamais un appareil.",
-      "askPartnerAdmin": "Demandez à un administrateur partenaire d'activer l'agent Fleet Designer dans Paramètres → Agents IA.",
+      "enableHint": "Activez-le ici. Le concepteur ne fait que lire votre parc et rédiger une conception ; il ne modifie jamais un appareil.",
+      "askPartnerAdmin": "Demandez à un administrateur partenaire d'activer l'agent Concepteur du parc dans Paramètres → Agents IA.",
       "killSwitchHint": "C'est un réglage de la plateforme ; rien sur cette page ne peut le changer.",
-      "enableButton": "Activer Fleet Designer",
-      "enableSuccess": "Fleet Designer activé.",
-      "enableError": "Impossible d'activer Fleet Designer.",
+      "enableButton": "Activer le Concepteur du parc",
+      "enableSuccess": "Concepteur du parc activé.",
+      "enableError": "Impossible d'activer le Concepteur du parc.",
       "errors": {
-        "partnerScopeRequired": "Seul un administrateur partenaire peut activer l'agent Fleet Designer.",
-        "partnerAdminRequired": "Seul un administrateur partenaire peut activer l'agent Fleet Designer.",
+        "partnerScopeRequired": "Seul un administrateur partenaire peut activer l'agent Concepteur du parc.",
+        "partnerAdminRequired": "Seul un administrateur partenaire peut activer l'agent Concepteur du parc.",
         "killSwitchOff": "Les agents IA sont actuellement désactivés sur toute la plateforme.",
-        "agentKindExists": "Un agent designer existe déjà. Actualisez la page et réessayez.",
-        "actPrerequisitesNotMet": "L'agent designer a besoin d'un destinataire avant de pouvoir s'exécuter. Ajoutez-en un dans Paramètres → Agents IA.",
-        "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du designer. Ajoutez-en un dans Paramètres → Agents IA."
+        "agentKindExists": "Un agent concepteur existe déjà. Actualisez la page et réessayez.",
+        "actPrerequisitesNotMet": "L'agent concepteur a besoin d'un destinataire avant de pouvoir s'exécuter. Ajoutez-en un dans Paramètres → Agents IA.",
+        "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du concepteur. Ajoutez-en un dans Paramètres → Agents IA."
       }
     },
     "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc.",
@@ -117,15 +117,15 @@
     "creates": "Crée",
     "createsScripts": "Crée des scripts",
     "scriptRenamed": "un script portant ce nom existe déjà — le nouveau recevra un suffixe numéroté",
-    "scriptsNote": "Créé dans la bibliothèque de scripts de cette organisation, étiqueté fleet-design. Rien ne s'exécute avant que quelqu'un le lance ; l'annulation retire l'étiquette et conserve le script.",
+    "scriptsNote": "Créé dans la bibliothèque de scripts de cette organisation, avec l'étiquette fleet-design. Rien ne s'exécute avant que quelqu'un le lance ; le retour arrière retire l'étiquette et conserve le script.",
     "watchCount_one": "{{count}} surveillance",
     "watchCount_other": "{{count}} surveillances",
     "ruleCount_one": "{{count}} règle",
     "ruleCount_other": "{{count}} règles",
     "retires": "Retire",
-    "displaces": "Déplace",
+    "displaces": "Remplace",
     "displacesCount": "{{count}} appareils",
-    "acceptDisplacement": "Accepter le déplacement",
+    "acceptDisplacement": "Accepter le remplacement",
     "roleCorrections": "Corrections de rôle",
     "billingWarning": "Les changements de rôle peuvent affecter la facturation.",
     "alreadyApplied": "Déjà appliqué",
@@ -133,7 +133,7 @@
     "cancel": "Annuler",
     "confirm": "Confirmer",
     "applyingCloseBlocked": "Application en cours — veuillez attendre la fin de cette opération.",
-    "rollingBackCloseBlocked": "Annulation en cours — veuillez attendre la fin de cette opération."
+    "rollingBackCloseBlocked": "Retour arrière en cours — veuillez attendre la fin de cette opération."
   },
   "result": {
     "applied": "{{count}} élément(s) appliqué(s).",
@@ -141,7 +141,7 @@
     "partial": "Seule une partie de la conception a été appliquée.",
     "stoppedAt": {
       "groups": "L’application s’est arrêtée aux groupes d’appareils : aucun n’a été créé ni modifié, ni rien de ce qui suit.",
-      "policies": "L’application s’est arrêtée aux politiques de supervision : aucune n’a été créée ni modifiée, ni rien de ce qui suit.",
+      "policies": "L’application s’est arrêtée aux politiques de surveillance : aucune n’a été créée ni modifiée, ni rien de ce qui suit.",
       "scripts": "L’application s’est arrêtée aux scripts : aucun n’a été créé, ni rien de ce qui suit.",
       "roles": "L’application s’est arrêtée aux corrections de rôle : aucune n’a été effectuée.",
       "other": "Le reste n’a pas pu être appliqué."
@@ -156,7 +156,7 @@
   "errors": {
     "genericPreview": "Échec de l'aperçu de cette conception du parc.",
     "genericApply": "Échec de l'application de cette conception du parc.",
-    "genericRollback": "Échec de l'annulation de cette conception du parc.",
+    "genericRollback": "Échec du retour arrière de cette conception du parc.",
     "blocked": "Cette conception ne peut pas encore être appliquée — résolvez les blocages et réessayez.",
     "site_restricted": "Les comptes restreints à un site ne peuvent ni appliquer ni annuler une conception du parc.",
     "no_designer_agent": "Aucun agent concepteur n'est configuré pour cette organisation.",
@@ -182,7 +182,7 @@
     "needsScriptsWrite": "l'autorisation d'écriture Scripts est requise"
   },
   "drift": {
-    "banner": "Dérive depuis le design appliqué le {{date}} : {{missing}} manquants, {{extra}} en trop, {{changed}} modifiés.",
+    "banner": "Écarts depuis l'application de la conception le {{date}} : {{missing}} manquants, {{extra}} en trop, {{changed}} modifiés.",
     "deviceCount_one": "{{count}} appareil",
     "deviceCount_other": "{{count}} appareils",
     "rows": {
@@ -191,7 +191,7 @@
       "changed": "Modifié"
     },
     "columns": {
-      "drift": "Dérive",
+      "drift": "Écart",
       "kind": "Type",
       "item": "Élément",
       "scope": "Fonction / politique",
@@ -206,7 +206,7 @@
     "fields": {
       "enabled": "Activé",
       "severity": "Gravité",
-      "cooldownMinutes": "Temps de recharge (minutes)"
+      "cooldownMinutes": "Délai de repos (minutes)"
     },
     "values": {
       "on": "Oui",
@@ -221,8 +221,8 @@
     "services": "Services système",
     "network": "Données réseau",
     "posture": "Posture de sécurité",
-    "health": "État du parc",
-    "configuration": "Configuration du parc",
+    "health": "État de santé du parc",
+    "configuration": "Configuration",
     "automation": "Données d’automatisation",
     "logs": "Journaux d’événements",
     "counts": "Décomptes d’activité",

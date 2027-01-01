@@ -1,6 +1,6 @@
 {
   "title": "Contacts responsables",
-  "subtitle": "Résolu pour cet enregistrement. Les affectations plus spécifiques sont prioritaires.",
+  "subtitle": "Résolu pour cet enregistrement. Les attributions plus spécifiques sont prioritaires.",
   "loading": "Chargement des contacts responsables…",
   "loadFailed": "Impossible de charger les contacts responsables.",
   "empty": "Aucun contact responsable n’est encore attribué.",
@@ -11,7 +11,7 @@
     "escalation": "Escalade",
     "admin": "Administration",
     "site": "Contact local",
-    "after_hours": "Hors heures",
+    "after_hours": "Hors heures ouvrées",
     "portal": "Portail"
   },
   "scope": {

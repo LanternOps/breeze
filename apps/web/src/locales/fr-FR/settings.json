@@ -133,7 +133,7 @@
       "refreshFailed": "L’exécution n’a pas pu être mise à jour. Cette page la montre telle qu’elle était le {{time}}."
     },
     "headerLinks": {
-      "fixMemoryReport": "Mémoire des correctifs",
+      "fixMemoryReport": "Mémoire des solutions",
       "fleetDesignReport": "Conception du parc"
     },
     "stop": {
@@ -562,7 +562,7 @@
     "blockers": {
       "model_unavailable": "Ce modèle n'est plus disponible.",
       "unpriced": "Aucun prix n'est défini pour ce modèle.",
-      "plan_required": "Votre forfait n'inclut pas ce modèle.",
+      "plan_required": "Votre offre n'inclut pas ce modèle.",
       "connection_unavailable": "Sa connexion ne fonctionne pas.",
       "residency_unavailable": "Il ne peut pas garder les données dans la région requise."
     },
@@ -1228,9 +1228,9 @@
     "soundPlaceholder": "pushover",
     "defaultPriority": "Priorité par défaut",
     "priorities": {
-      "lowest": "La plus basse",
+      "lowest": "La plus faible",
       "low": "Faible",
-      "normal": "Normal",
+      "normal": "Normale",
       "high": "Élevée",
       "emergency": "Urgence"
     }
@@ -1750,7 +1750,7 @@
     "downloadFailed": "Téléchargement échoué",
     "downloadFailedStatus": "Téléchargement échoué ({{status}})",
     "unknownError": "Erreur inconnue",
-    "installerFailed": "Impossible de télécharger l’installateur : {{message}}",
+    "installerFailed": "Impossible de télécharger le programme d’installation : {{message}}",
     "status": {
       "expired": "Expirée",
       "exhausted": "Épuisée",
@@ -1768,9 +1768,9 @@
     "deleteExpired": "Supprimer les clés expirées",
     "shortCode": "Code court",
     "shortCodeHidden": "Masqué — nécessite l’autorisation d’inscription",
-    "installerUsage": "Appareils de l’installateur {{consumed}} / {{max}}",
-    "installerUsageExpired": "Appareils de l’installateur {{consumed}} / {{max}} (expiré)",
-    "installerUsageMixed": "Appareils de l’installateur {{liveConsumed}} / {{liveMax}} actifs · {{expired}} expirés",
+    "installerUsage": "Appareils du programme d’installation {{consumed}} / {{max}}",
+    "installerUsageExpired": "Appareils du programme d’installation {{consumed}} / {{max}} (expiré)",
+    "installerUsageMixed": "Appareils du programme d’installation {{liveConsumed}} / {{liveMax}} actifs · {{expired}} expirés",
     "usage": "Utilisation",
     "expires": "Expiration",
     "empty": "Aucune clé d’inscription trouvée. Créez-en une pour commencer.",
@@ -3049,7 +3049,7 @@
         "label": "Mode Action",
         "hint": "Une fois activée, cette planification peut appliquer certaines solutions automatiquement au lieu d'attendre une approbation.",
         "deploymentDisabledHint": "Le mode Action est indisponible car BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED est désactivé pour ce déploiement. Contactez votre administrateur pour l’activer.",
-        "scopeNote": "Les correctifs non supervisés se limitent au redémarrage d'un service arrêté, uniquement sur les appareils dont l'organisation dispose déjà de l'autorisation manage_services:restart. Tout le reste continue d'attendre une approbation.",
+        "scopeNote": "Les solutions non supervisées se limitent au redémarrage d'un service arrêté, uniquement sur les appareils dont l'organisation dispose déjà de l'autorisation manage_services:restart. Tout le reste continue d'attendre une approbation.",
         "disableForOrg": "Désactiver le mode Action pour cette organisation",
         "disableForOrgHint": "Cette organisation hérite toujours du réglage du mode Action de la référence du partenaire, sauf désactivation ici — elle ne peut jamais l'activer de façon indépendante."
       },
@@ -3106,9 +3106,9 @@
       "patch": "Passe en revue les correctifs manquants et propose ceux à installer.",
       "helpdesk": "Prend en charge les tickets et propose des réponses et des étapes suivantes.",
       "designer": "Lit l'ensemble du parc et rédige une conception de surveillance justifiée qu'un technicien doit approuver.",
-      "research": "Intégré. Étudie un problème sur un appareil à la demande d’un technicien et propose des correctifs sûrs. N’exécute jamais rien.",
+      "research": "Intégré. Étudie un problème sur un appareil à la demande d’un technicien et propose des solutions sûres. N’exécute jamais rien.",
       "troubleshoot": "Intégré. Travaille en arrière-plan sur un appareil lorsque Wisp le lui confie. Chaque modification souhaitée est une demande qu'une personne approuve.",
-      "researchLink": "Ouvrir la mémoire des correctifs",
+      "researchLink": "Ouvrir la mémoire des solutions",
       "designerLink": "Ouvrir la conception du parc"
     },
     "emptyState": {
@@ -3120,7 +3120,7 @@
       "legend": "Ce que cet agent peut faire",
       "off": "Désactivé",
       "offConsequence": "Rien ne s’exécute.",
-      "shadow": "Mode fantôme",
+      "shadow": "Mode observation",
       "shadowConsequence": "Observe et propose ; une personne approuve tout.",
       "act": "Action",
       "actConsequence": "Exécute les opérations autorisées sans clic. Aucun retour arrière automatique.",
@@ -3266,7 +3266,7 @@
       "patch": "Correctifs",
       "helpdesk": "Support",
       "designer": "Concepteur du parc",
-      "research": "Recherche de correctifs",
+      "research": "Recherche de solutions",
       "troubleshoot": "Dépannage d'appareil"
     },
     "modes": {
@@ -3540,10 +3540,10 @@
           "blocked_by_source": "Exclue par les sources de mise à jour de la politique",
           "held_by_deferral": "Retenue par la fenêtre de report",
           "blocked_by_category": "Exclue par les règles de catégorie de l'anneau",
-          "managed_by_vendor_updates": "Gérée par les mises à jour du constructeur",
+          "managed_by_vendor_updates": "Gérée par les mises à jour du fabricant",
           "blocked_by_app_rule": "Bloquée par une règle d'application",
           "blocked_by_feature_update_policy": "Exclue par la politique de mises à jour de fonctionnalités Windows de l'anneau",
-          "held_version": "Cette version est retenue",
+          "held_version": "Cette version est suspendue",
           "awaiting_manual_approval": "En attente d'approbation manuelle",
           "awaiting_device_report": "En attente d'un nouveau signalement de l'appareil",
           "explicitly_declined": "Refusée explicitement",
@@ -3829,7 +3829,7 @@
         "ticketsTriaged": "Tickets triés",
         "ticketsTriagedNote": "« Tickets triés » est compté une fois par jour. La liste qu’il ouvre est lue maintenant et peut donc montrer des exécutions qui ne sont pas encore comptées.",
         "draftsSent": "Brouillons envoyés",
-        "fixesExecuted": "Correctifs appliqués",
+        "fixesExecuted": "Solutions appliquées",
         "promoteEligible": "Opérations éligibles à la promotion",
         "promoteEligibleCaption": "Opérations disposant de suffisamment de preuves sans échec pour être préautorisées. Ouvrez Paramètres → Agents IA pour les examiner et les promouvoir.",
         "estTimeSaved": "Temps gagné estimé",
@@ -3846,7 +3846,7 @@
         "noiseFlagged": "Signalée comme bruit",
         "ticketTriaged": "Ticket trié",
         "draftSent": "Brouillon envoyé",
-        "fixExecuted": "Correctif appliqué",
+        "fixExecuted": "Solution appliquée",
         "narrativeDelivered": "Rapport hebdomadaire remis"
       },
       "chart": {
@@ -3855,7 +3855,7 @@
         "noiseFlagged": "Signalées comme bruit",
         "alertsJudgedNet": "Alertes évaluées, hors bruit",
         "ticketsTriaged": "Tickets triés",
-        "fixesExecuted": "Correctifs appliqués"
+        "fixesExecuted": "Solutions appliquées"
       },
       "byOrg": {
         "title": "Par organisation",
@@ -3864,7 +3864,7 @@
           "organization": "Organisation",
           "alertsJudged": "Alertes évaluées",
           "ticketsTriaged": "Tickets triés",
-          "fixesExecuted": "Correctifs appliqués",
+          "fixesExecuted": "Solutions appliquées",
           "estTimeSaved": "Temps gagné estimé",
           "llmSpend": "Dépenses LLM"
         }
@@ -3909,8 +3909,8 @@
           "suppressionsApplied": "Suppressions appliquées",
           "ticketsTriaged": "Tickets triés",
           "draftsSent": "Brouillons envoyés",
-          "fixesProposed": "Correctifs proposés",
-          "fixesExecuted": "Correctifs appliqués",
+          "fixesProposed": "Solutions proposées",
+          "fixesExecuted": "Solutions appliquées",
           "fixWatchesHeld": "Solutions surveillées ayant tenu",
           "fixWatchesRecurred": "Solutions surveillées n’ayant pas tenu (problème réapparu)",
           "narrativesDelivered": "Rapports hebdomadaires remis",
@@ -4233,7 +4233,7 @@
         "too_recent": "La première exécution vérifiée est encore trop récente.",
         "has_failures": "Un échec ou une réapparition a été enregistré sur cette période.",
         "not_policy_decidable": "Cette opération ne peut jamais être préautorisée.",
-        "below_sweep_threshold": "Il faut davantage de correctifs vérifiés pour lesquels un balayage planifié a choisi la cible."
+        "below_sweep_threshold": "Il faut davantage de solutions vérifiées pour lesquels un balayage planifié a choisi la cible."
       },
       "confirm": {
         "title": "Demander une préautorisation",
@@ -4363,7 +4363,7 @@
         "execute_playbook": "Exécuter un playbook",
         "export_dataset": "Exporter un jeu de données",
         "file_operations": "Opérations sur les fichiers",
-        "find_proven_fixes": "Rechercher des correctifs éprouvés",
+        "find_proven_fixes": "Rechercher des solutions éprouvées",
         "generate_incident_report": "Rapport d'incident",
         "generate_report": "Rapports",
         "get_active_users": "Utilisateurs actifs",
@@ -4428,7 +4428,7 @@
         "get_process_samples": "Instantané des processus",
         "get_quote": "Détails du devis",
         "get_recent_network_changes": "Changements récents de topologie",
-        "get_running_timer": "Chronomètre en cours",
+        "get_running_timer": "Minuteur en cours",
         "get_s1_status": "Statut de SentinelOne",
         "get_s1_threats": "Menaces SentinelOne",
         "get_script_details": "Détails du script",
@@ -5305,8 +5305,8 @@
           "merge": "Fusionner des tickets",
           "merge_preview": "Prévisualiser une fusion de tickets",
           "move_org": "Déplacer un ticket vers une autre organisation",
-          "start_timer": "Démarrer le chronomètre d'un ticket",
-          "stop_timer": "Arrêter le chronomètre d'un ticket",
+          "start_timer": "Démarrer le minuteur d'un ticket",
+          "stop_timer": "Arrêter le minuteur d'un ticket",
           "unlink_alert": "Dissocier une alerte d'un ticket",
           "unlink_ticket": "Dissocier des tickets associés",
           "update_fields": "Mettre à jour les champs du ticket",
@@ -5560,7 +5560,7 @@
       },
       "kinds": {
         "triage": {
-          "blurb": "Surveille les alertes et propose des correctifs pour celles qui comptent.",
+          "blurb": "Surveille les alertes et propose des solutions pour celles qui comptent.",
           "runsWhen": "une nouvelle alerte atteint les gravités que vous choisissez",
           "recommended": "redémarrer les services bloqués et libérer de l'espace disque"
         },
@@ -5580,8 +5580,8 @@
           "recommended": "une migration à partir de zéro, ou un audit de configuration trimestriel"
         },
         "research": {
-          "blurb": "Intégré. Étudie un problème sur un appareil à la demande d’un technicien et propose des correctifs sûrs. N’exécute jamais rien.",
-          "runsWhen": "un technicien demande des suggestions de correctifs pour un problème d’appareil",
+          "blurb": "Intégré. Étudie un problème sur un appareil à la demande d’un technicien et propose des solutions sûres. N’exécute jamais rien.",
+          "runsWhen": "un technicien demande des suggestions de solutions pour un problème d’appareil",
           "recommended": "recherche automatique en lecture seule, un problème à la fois"
         }
       },
@@ -5840,7 +5840,7 @@
     "ssoVerified": "Identité vérifiée. Enregistrez cet appareil dans les 5 minutes."
   },
   "cannedResponsesCard": {
-    "cannedResponses": "Réponses préfabriquées",
+    "cannedResponses": "Réponses types",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Modèles de réponse réutilisables avec variables de fusion. Partagé entre tous vos techniciens.",
     "new": "Nouveau",
     "name": "Nom",
@@ -5851,24 +5851,24 @@
     "cancel": "Annuler",
     "loading": "Chargement.",
     "failedToLoadCannedResponses": "Impossible de charger les réponses types.",
-    "created": "Réponse préfabriquée créée",
-    "createFailed": "Impossible de créer la réponse préfabriquée",
-    "saved": "Réponse préfabriquée enregistrée",
-    "saveFailed": "Impossible d'enregistrer la réponse préfabriquée",
-    "deleted": "Réponse préfabriquée supprimée",
-    "deleteFailed": "Impossible de supprimer la réponse préfabriquée",
+    "created": "Réponse type créée",
+    "createFailed": "Impossible de créer la réponse type",
+    "saved": "Réponse type enregistrée",
+    "saveFailed": "Impossible d'enregistrer la réponse type",
+    "deleted": "Réponse type supprimée",
+    "deleteFailed": "Impossible de supprimer la réponse type",
     "retry": "Réessayer",
     "noCannedResponsesYetCreateOneToSpeedUpReplies": "Aucune réponse type pour l’instant. Créez-en une pour accélérer les réponses.",
     "edit": "Modifier",
     "delete": "Supprimer",
-    "deleteTitle": "Supprimer la réponse préfabriquée ?",
+    "deleteTitle": "Supprimer la réponse type ?",
     "deleteMessage": "Plus personne de votre équipe ne pourra insérer « {{name}} » dans une réponse. Cette action est irréversible.",
     "saving": "Enregistrement…",
     "save": "Enregistrer"
   },
   "catalogDistributorDrawer": {
     "importFromTDSYNNEX": "Importer depuis TD SYNNEX",
-    "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Recherchez dans EC Express par SKU ou référence constructeur, définissez votre prix de vente, puis ajoutez l’article au catalogue. L’IA génère un nom clair et une description technique.",
+    "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Recherchez dans EC Express par SKU ou référence fabricant, définissez votre prix de vente, puis ajoutez l’article au catalogue. L’IA génère un nom clair et une description technique.",
     "imported": "« {{name}} » importé dans le catalogue",
     "importedWithoutCleanup": "« {{name}} » importé — le nettoyage par l’IA n’était pas disponible, le titre d’origine a été conservé.",
     "couldNotImportTheDistributorItem": "Impossible d’importer l’article distributeur.",
@@ -6004,7 +6004,7 @@
     "addItem": "Ajouter un article",
     "buildYourCatalog": "Créez votre catalogue",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Ajoutez le matériel, les logiciels et les services que vous vendez. Les articles du catalogue alimentent les devis, les contrats et les factures.",
-    "addYourFirstItem": "Ajoutez votre premier article",
+    "addYourFirstItem": "Ajouter votre premier article",
     "type": "Type",
     "sKU": "SKU",
     "cost": "Coût",
@@ -6827,7 +6827,7 @@
     "gET": "GET",
     "pOST": "POST",
     "enabled": "Activé",
-    "searchBySKUManufacturerPartNumberOrProductName": "Rechercher par SKU, référence constructeur ou nom du produit",
+    "searchBySKUManufacturerPartNumberOrProductName": "Rechercher par SKU, référence fabricant ou nom du produit",
     "product": "Produit",
     "sKU": "SKU",
     "cost": "Coût",
@@ -6854,7 +6854,7 @@
     "testConnection": "Tester la connexion",
     "searching": "Recherche…",
     "searchProducts": "Rechercher des produits",
-    "unknownVendor": "Constructeur inconnu",
+    "unknownVendor": "Fabricant inconnu",
     "nA": "N/A",
     "uSD": "USD",
     "importing": "Importation…",
@@ -6877,7 +6877,7 @@
     "email": "E-mail",
     "password": "Mot de passe",
     "enabled": "Activé",
-    "sYNNEXSKUOrMfgPart": "SKU SYNNEX ou référence constructeur",
+    "sYNNEXSKUOrMfgPart": "SKU SYNNEX ou référence fabricant",
     "synnexSku": "SKU SYNNEX {{sku}}",
     "yourCost": "Votre coût",
     "mSRP": "Prix conseillé",
@@ -6908,7 +6908,7 @@
     "lastTestFailed": "Dernier test échoué",
     "configured": "Configuré",
     "notConfigured": "Non configuré",
-    "manufacturerPart": " · Réf. constructeur {{part}}"
+    "manufacturerPart": " · Réf. fabricant {{part}}"
   },
   "themingSettings": {
     "light": "Clair",
@@ -7042,7 +7042,7 @@
     "categories": "Catégories",
     "export": "Exporter",
     "inboundEmail": "E-mail entrant",
-    "cannedResponses": "Réponses préfabriquées",
+    "cannedResponses": "Réponses types",
     "checkingAccess": "Vérification de votre accès...",
     "timeTracking": "Suivi du temps",
     "email": "E-mail",
@@ -7076,9 +7076,9 @@
     "noDefaultPriorityOption": "Aucune valeur par défaut",
     "priorityOptions": {
       "low": "Faible",
-      "normal": "Normal",
+      "normal": "Normale",
       "high": "Élevée",
-      "urgent": "Urgent"
+      "urgent": "Urgente"
     },
     "showInPortal": "Afficher sur le portail",
     "active": "Actif",
@@ -8592,11 +8592,11 @@
     "file": "Fichier",
     "rows": "Lignes",
     "never": "Jamais",
-    "searchBySKUMfgPartOrName": "Rechercher par SKU, réf. constructeur ou nom",
+    "searchBySKUMfgPartOrName": "Rechercher par SKU, réf. fabricant ou nom",
     "search": "Rechercher",
     "searching": "Recherche...",
     "sYNNEXSKU": "SKU SYNNEX",
-    "mfgPartNo": "Réf. constructeur",
+    "mfgPartNo": "Réf. fabricant",
     "name": "Nom",
     "cost": "Coût",
     "qty": "Qté",
@@ -9434,9 +9434,9 @@
       "assist": "Breeze Assist"
     },
     "priorities": {
-      "low": "Basse",
+      "low": "Faible",
       "normal": "Normale",
-      "high": "Haute",
+      "high": "Élevée",
       "urgent": "Urgente"
     },
     "drawer": {
@@ -9557,7 +9557,7 @@
       "standing_instruction": "Consigne permanente",
       "fact": "Fait",
       "decision": "Décision",
-      "concern_outcome": "Issue d’une préoccupation",
+      "concern_outcome": "Issue d’un point de vigilance",
       "work_summary": "Résumé du travail"
     },
     "confidenceValue": {
@@ -9770,8 +9770,8 @@
       "tenant": "(Tenant concerné : {{tenantId}}.)",
       "causes": {
         "tenant_removed": "Le lien du tenant Microsoft a été supprimé le {{date}}.",
-        "ai_for_office_mapping_removed": "Le mappage de tenant AI for Office, qui contenait la preuve, a été supprimé le {{date}}.",
-        "ai_for_office_mapping_changed": "Le mappage de tenant AI for Office a été remplacé par un autre tenant le {{date}}, ce qui a effacé la preuve.",
+        "ai_for_office_mapping_removed": "L'association de tenant AI for Office, qui contenait la preuve, a été supprimée le {{date}}.",
+        "ai_for_office_mapping_changed": "L'association de tenant AI for Office a été remplacée par un autre tenant le {{date}}, ce qui a effacé la preuve.",
         "tenant_displaced": "Une autre organisation a prouvé ce tenant Microsoft le {{date}}.",
         "unknown": "La preuve du tenant Microsoft a été perdue le {{date}}."
       },
@@ -10094,7 +10094,7 @@
   },
   "notificationSettingsUnused": {
     "text": "Ces paramètres sont enregistrés, mais pas encore utilisés : Breeze n’envoie rien avec l’expéditeur, le serveur de messagerie, Slack, les webhooks et les types d’alerte définis ici. Les alertes partent par les canaux de notification.",
-    "link": "Ouvrir la livraison des alertes",
+    "link": "Ouvrir la remise des alertes",
     "partnerText": "Les paramètres d’expéditeur, de serveur de messagerie et de Slack sont enregistrés ici, mais pas encore utilisés : Breeze n’envoie rien avec eux. Les paramètres Pushover sont utilisés. Les alertes partent par les canaux de notification."
   },
   "discardChanges": {
@@ -10109,7 +10109,7 @@
     "noneConfigured": "Aucun outil à distance n’est encore configuré pour votre organisation.",
     "useDefault": "Utiliser l’outil par défaut de l’organisation",
     "useDefaultNamed": "Utiliser l’outil par défaut de l’organisation ({{name}})",
-    "savedToolGone": "L’outil que vous avez enregistré n’est plus disponible ; les sessions utilisent donc celui de l’organisation par défaut.",
+    "savedToolGone": "L’outil que vous avez enregistré n’est plus disponible ; les sessions utilisent donc l’outil par défaut de l’organisation.",
     "saved": "Outil à distance préféré enregistré.",
     "saveFailed": "Impossible d’enregistrer votre outil à distance préféré"
   }

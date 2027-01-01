@@ -13,7 +13,7 @@
       },
       "decline": {
         "label": "Refuser",
-        "description": "Bloquez ce correctif jusqu’à sa prochaine révision."
+        "description": "Bloquez ce correctif jusqu’à son prochain examen."
       },
       "defer": {
         "label": "Reporter",
@@ -237,8 +237,8 @@
       "already_current": "La version la plus récente était déjà installée.",
       "already_installed": "La mise à jour était déjà installée.",
       "not_offered": "La mise à jour n’était plus proposée à l’appareil. Elle a été remplacée ou retirée.",
-      "version_held": "La version proposée à l’appareil est retenue, elle n’a donc pas été installée.",
-      "version_unreadable": "Ce paquet a des versions retenues et l’appareil n’a pas pu lire quelle version lui était proposée ; il n’a donc rien installé."
+      "version_held": "La version proposée à l’appareil est suspendue, elle n’a donc pas été installée.",
+      "version_unreadable": "Ce paquet a des versions suspendues et l’appareil n’a pas pu lire quelle version lui était proposée ; il n’a donc rien installé."
     },
     "table": {
       "operation": "Opération",
@@ -620,10 +620,10 @@
       "requested_patches_not_eligible": "Aucune des mises à jour sélectionnées pour cette tâche n’a pu être installée : elles étaient déjà installées, remplacées par de plus récentes ou non autorisées par les approbations et règles actuelles.",
       "invalid_patch_ids": "La liste des mises à jour enregistrée avec cette tâche était illisible, donc rien n’a été installé. Créez une nouvelle tâche.",
       "requested_patches_no_longer_eligible": "Non envoyé à l’appareil : au moins une mise à jour de cette installation était déjà installée, remplacée ou n’était plus autorisée. Relancez l’installation pour les mises à jour encore nécessaires.",
-      "held_version": "La version proposée à cet appareil est retenue, elle n’a donc pas été installée. Une exécution ultérieure pourra installer la mise à jour quand la retenue prendra fin ou qu’une version plus récente sera proposée.",
-      "agent_too_old_for_held_package": "Ce paquet a une version retenue et l’agent de l’appareil ne peut pas vérifier quelle version serait installée : il est trop ancien ou sa version est inconnue. Mettez l’agent à jour ou levez la retenue.",
-      "all_patches_held": "Toutes les mises à jour que cette tâche aurait installées sur cet appareil sont retenues ou exigent un agent plus récent pour vérifier les versions retenues. Levez la retenue ou mettez l’agent à jour.",
-      "held_versions_changed": "Non envoyé à l’appareil : cette installation ne correspondait pas aux versions retenues actuellement. Vérifiez les versions retenues, puis relancez l’installation.",
+      "held_version": "La version proposée à cet appareil est suspendue, elle n’a donc pas été installée. Une exécution ultérieure pourra installer la mise à jour quand la suspension prendra fin ou qu’une version plus récente sera proposée.",
+      "agent_too_old_for_held_package": "Ce paquet a une version suspendue et l’agent de l’appareil ne peut pas vérifier quelle version serait installée : il est trop ancien ou sa version est inconnue. Mettez l’agent à jour ou levez la suspension.",
+      "all_patches_held": "Toutes les mises à jour que cette tâche aurait installées sur cet appareil sont suspendues ou exigent un agent plus récent pour vérifier les versions suspendues. Levez la suspension ou mettez l’agent à jour.",
+      "held_versions_changed": "Non envoyé à l’appareil : cette installation ne correspondait pas aux versions suspendues actuellement. Vérifiez les versions suspendues, puis relancez l’installation.",
       "deferred_by_decision": "Cette mise à jour a été reportée. Elle attend la fin du report ou une nouvelle décision.",
       "declined": "Cette mise à jour a été refusée. Elle ne sera installée que si quelqu’un l’approuve.",
       "all_patches_left_out_by_decision": "Toutes les mises à jour qui auraient été installées ont été refusées ou reportées, donc rien n’a été installé.",
@@ -688,8 +688,8 @@
     },
     "validation": {
       "selectCategory": "Sélectionnez une catégorie",
-      "selectSeverity": "Sélectionnez au moins une sévérité pour l’approbation automatique.",
-      "selectSeverityOrThirdParty": "Sélectionnez au moins une sévérité ou activez l'approbation automatique des applications tierces.",
+      "selectSeverity": "Sélectionnez au moins une gravité pour l’approbation automatique.",
+      "selectSeverityOrThirdParty": "Sélectionnez au moins une gravité ou activez l'approbation automatique des applications tierces.",
       "nameRequired": "Un nom d’anneau est requis"
     },
     "categories": {
@@ -718,7 +718,7 @@
       "description": "Description",
       "deadlineDays": "Date limite (jours)",
       "rebootGraceHours": "Délai avant redémarrage (heures)",
-      "autoApproveSeverities": "Sévérités à approbation automatique",
+      "autoApproveSeverities": "Gravités à approbation automatique",
       "category": "Catégorie"
     },
     "placeholders": {
@@ -755,7 +755,7 @@
       "description": "Ce qui est approuvé automatiquement dans cet anneau, et combien de temps retenir un correctif après sa publication par l’éditeur. La règle par défaut s’applique à toutes les catégories ; ajoutez une dérogation pour traiter l’une d’elles différemment.",
       "allCategories": "Toutes les catégories",
       "default": "Par défaut",
-      "severityNote": "Les sévérités ne s'appliquent qu'aux mises à jour du système d'exploitation. Les mises à jour d'applications tierces sont contrôlées par l'interrupteur ci-dessous — elles ne sont pas contrôlées par sévérité.",
+      "severityNote": "Les gravités ne s'appliquent qu'aux mises à jour du système d'exploitation. Les mises à jour d'applications tierces sont contrôlées par l'interrupteur ci-dessous — elles ne sont pas contrôlées par gravité.",
       "unratedSeverityNote": "Les correctifs non évalués (sans niveau de gravité) sont exclus de cette sélection de gravité et ne seront pas approuvés automatiquement, même si toutes les gravités sont cochées, sauf si vous activez l'interrupteur ci-dessous.",
       "autoApproveUnratedLabel": "Approuver aussi automatiquement les correctifs non évalués",
       "manualDefault": "Chaque correctif de cet anneau nécessite une approbation manuelle.",
@@ -1022,7 +1022,7 @@
       "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous vos appareils, dans toutes les organisations."
     },
     "toasts": {
-      "heldForAll": "{{packageId}} {{version}} est désormais retenue pour toutes les organisations jusqu'à ce que vous leviez la retenue.",
+      "heldForAll": "{{packageId}} {{version}} est désormais suspendue pour toutes les organisations jusqu'à ce que vous leviez la suspension.",
       "released": "Suspension levée pour {{packageId}} {{version}}",
       "held": "Suspension de {{packageId}} {{version}}"
     },

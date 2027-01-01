@@ -81,7 +81,7 @@
       "renewal": {
         "autoRenews": "Renouvellement automatique",
         "everyMonths": "tous les {{count}} mois",
-        "currentTermEnds": "· terme actuel le {{date}}",
+        "currentTermEnds": "· période en cours jusqu'au {{date}}",
         "noticeDays": "· préavis de {{count}} jours",
         "doesNotAutoRenew": "Pas de renouvellement automatique"
       },
@@ -232,7 +232,7 @@
       },
       "renewal": {
         "title": "Renouvellement",
-        "endDateOptional": "Date de fin (facultatif)",
+        "endDateOptional": "Date de fin (facultative)",
         "autoIssue": "Émettre automatiquement les factures générées (sinon elles restent en brouillon)",
         "autoRenewAtEnd": "Renouveler automatiquement à la fin du terme",
         "autoRenewSetEndDate": "Renouveler automatiquement à la fin du terme (définissez d'abord une date de fin)",
@@ -242,8 +242,8 @@
       "content": {
         "title": "Contenu",
         "notesOptional": "Notes internes (jamais montrées au client)",
-        "termsOptional": "Note de facturation (facultatif, imprimée sur chaque facture générée)",
-        "termsPlaceholder": "ex. Net 30. Renouvellement automatique sauf annulation 30 jours avant."
+        "termsOptional": "Note de facturation (facultative, imprimée sur chaque facture générée)",
+        "termsPlaceholder": "ex. Paiement à 30 jours. Renouvellement automatique sauf annulation 30 jours avant."
       },
       "lines": {
         "unitPrice": "Prix unitaire",
@@ -258,14 +258,14 @@
         "addFromPax8Catalog": "Ajouter depuis le catalogue Pax8",
         "importFromTdSynnex": "Importer depuis TD SYNNEX",
         "lineType": "Type de ligne",
-        "allowanceToggle": "Inclure une quantité fixe, puis gérer les extras",
+        "allowanceToggle": "Inclure une quantité fixe, puis gérer le dépassement",
         "allowanceHint": "La ligne facture la quantité incluse à chaque période, même si moins d'appareils sont comptés.",
         "includedQuantity": "Quantité incluse",
         "overageMode": "Au-delà de la quantité incluse",
-        "overageBill": "Facturer les extras",
-        "overageFlag": "Signaler les extras pour examen",
+        "overageBill": "Facturer le dépassement",
+        "overageFlag": "Signaler le dépassement pour examen",
         "overageUnitPrice": "Prix par unité supplémentaire",
-        "allowanceRequired": "Saisissez une quantité incluse, et un prix si vous facturez les extras.",
+        "allowanceRequired": "Saisissez une quantité incluse, et un prix si vous facturez le dépassement.",
         "deviceRoles": "Rôles d'appareil (un appareil est facturé lorsque son rôle est l'un de ceux-ci)",
         "deviceRolesRequired": "Sélectionnez au moins un rôle.",
         "deviceGroup": "Groupe d'appareils (facture ses membres; les groupes dynamiques sont évalués à la facturation)",
@@ -337,10 +337,10 @@
       "backToContracts": "← Contrats",
       "backToContractsText": "Retour aux contrats",
       "newContract": "Nouveau contrat",
-      "doneEditing": "Modification terminée"
+      "doneEditing": "Terminer la modification"
     },
     "list": {
-      "estimateUnavailable": "Estimation indisponible : un groupe de périphériques de ce contrat n’a pas pu être évalué",
+      "estimateUnavailable": "Estimation indisponible : un groupe d’appareils de ce contrat n’a pas pu être évalué",
       "estimateExcluded": "Exclut {{count}} contrat(s) dont l’estimation est indisponible"
     },
     "contractsList": {
@@ -383,7 +383,7 @@
       },
       "toast": {
         "bulkLimit": "Sélectionnez jusqu'à {{limit}} éléments à la fois.",
-        "bulkFailed": "Échec de l'action groupée {{verb}}. Réessayez.",
+        "bulkFailed": "Échec de l'action groupée ({{verb}}). Réessayez.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorés{{failedText}}",
         "failedSuffix": ", {{failed}} en échec",
         "bulkSuccess": "{{succeeded}} {{verb}}",
@@ -431,7 +431,7 @@
     },
     "currencyMismatches": {
       "title": "Écarts de devise",
-      "description": "Contrats encore libellés dans une devise que leur organisation ne facture plus. Ouvrez un contrat pour l'examiner — rien n'est modifié en masse ici.",
+      "description": "Contrats encore libellés dans une devise dans laquelle leur organisation n'est plus facturée. Ouvrez un contrat pour l'examiner — rien n'est modifié en masse ici.",
       "loading": "Chargement…",
       "loadError": "Impossible de charger le rapport des écarts de devise.",
       "loadMore": "Charger plus",
@@ -583,7 +583,7 @@
         "unsaved": "Le texte non enregistré dans l'éditeur sera perdu.",
         "confirm": "Démarrer une nouvelle version"
       },
-      "uploadPdf": "Importer un PDF",
+      "uploadPdf": "Téléverser un PDF",
       "versions": "Versions",
       "noVersions": "Aucune version pour l’instant",
       "versionNumber": "v{{number}}",
@@ -593,7 +593,7 @@
       },
       "sourceType": {
         "authored": "Rédigée",
-        "uploaded": "PDF importé"
+        "uploaded": "PDF téléversé"
       },
       "publish": "Publier",
       "publishDirtyHint": "Enregistrez votre brouillon avant de publier",
@@ -616,8 +616,8 @@
       "archivedNotice": "Ce modèle est archivé. Aucune nouvelle version ne peut être ajoutée tant que vous ne l’avez pas restauré.",
       "saveError": "Échec de l’enregistrement de la version brouillon",
       "saveSuccess": "Version brouillon enregistrée",
-      "uploadError": "Échec de l’import du PDF",
-      "uploadSuccess": "Version PDF importée",
+      "uploadError": "Échec du téléversement du PDF",
+      "uploadSuccess": "Version PDF téléversée",
       "publishError": "Échec de la publication de la version",
       "publishSuccess": "Version publiée",
       "warnings": {
@@ -631,13 +631,13 @@
     "hourBlock": {
       "form": {
         "hoursPerPeriod": "Heures incluses par période",
-        "extraRate": "Prix par heure supplémentaire",
+        "extraRate": "Prix par heure au-delà du forfait",
         "rolloverMode": "Heures non utilisées en fin de période",
         "rolloverExpire": "Expirent",
         "rolloverCarry": "Reportées",
         "carryCap": "Plafond de report en heures (vide pour illimité)",
         "alertPct": "Alerter à ce % du forfait consommé (facultatif)",
-        "required": "Saisissez les heures incluses et le prix par heure supplémentaire.",
+        "required": "Saisissez les heures incluses et le prix par heure au-delà du forfait.",
         "firstPeriod": "Les heures comptent à partir de la première période de facturation encore à facturer ; pour un contrat brouillon, elle est fixée à l'activation. Le temps antérieur est facturé comme d'habitude.",
         "midPeriodEdit": "Les modifications s'appliquent à la période en cours ({{start}} – {{end}}) à sa clôture.",
         "midPeriodEditNoDates": "Les modifications s'appliquent à la période en cours à sa clôture.",
@@ -654,7 +654,7 @@
       },
       "retire": {
         "title": "Retirer le forfait d'heures",
-        "message": "« {{description}} » a un historique de facturation ; il est donc retiré au lieu d'être supprimé. Plus de nouvelles périodes ; les périodes déjà facturées sont toujours réglées. Les périodes clôturées restent dans le contrat.",
+        "message": "« {{description}} » a un historique de facturation ; il est donc retiré au lieu d'être supprimé. Plus de nouvelles périodes ; les périodes déjà facturées seront quand même soldées. Les périodes clôturées restent dans le contrat.",
         "confirm": "Retirer le forfait",
         "toast": "Forfait d'heures retiré"
       },
@@ -669,7 +669,7 @@
         "arrearsNote": "Le dépassement est facturé sur la facture de cette période.",
         "lateEntry": "{{hours}} heures ont été saisies après la clôture de leur période et sont facturées séparément.",
         "startsLater": "Le forfait commence le {{date}}.",
-        "extraRate": "Heures supplémentaires : {{rate}} chacune",
+        "extraRate": "Heures au-delà du forfait : {{rate}} l'heure",
         "loadFailed": "Impossible de charger la consommation du forfait."
       },
       "history": {
@@ -759,7 +759,7 @@
         "closed": "Refusées / annulées / expirées"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "La copie certifiée n’a pas pu être générée pour cet accord ; le fichier original a été téléchargé à la place.",
+      "certifiedUnavailable": "La copie certifiée n’a pas pu être générée pour cette convention ; le fichier original a été téléchargé à la place.",
       "linked": "Liée à un contrat"
     },
     "templateEditor": {
@@ -797,7 +797,7 @@
         "authorUnknown": "Le nom n’a pas pu être lu",
         "readFailed": "Le texte de cette version n’a pas pu être lu",
         "empty": "Cette version ne contient aucun texte.",
-        "uploaded": "Cette version est un PDF importé.",
+        "uploaded": "Cette version est un PDF téléversé.",
         "download": "Télécharger le PDF",
         "fileFailed": "Le PDF de cette version n’a pas pu être lu"
       },
@@ -826,18 +826,18 @@
       "contractNone": "Non rattachée à un contrat",
       "method": "Mode d'accord",
       "reference": "Référence",
-      "referenceHelp": "Où un relecteur trouverait la convention signée — un numéro de bon de commande, un e-mail daté ou un ticket.",
+      "referenceHelp": "Où un vérificateur trouverait la convention signée — un numéro de bon de commande, un e-mail daté ou un ticket.",
       "signerName": "Qui a donné son accord",
       "signerEmail": "Son e-mail (facultatif)",
       "signedAt": "Date de signature",
-      "file": "Copie signée (facultatif)",
+      "file": "Copie signée (facultative)",
       "signedCopy": "Copie signée",
       "fileHelp": "PDF, PNG ou JPEG, jusqu'à 10 Mo. Si une copie signée est jointe, c'est ce fichier qui est archivé.",
       "fileTooLarge": "Ce fichier dépasse 10 Mo.",
       "fileWrongType": "Joignez un fichier PDF, PNG ou JPEG.",
       "variables": "Informations de la convention",
       "unresolved": "Renseignez une valeur pour : {{names}}",
-      "needsSignedCopy": "Breeze ne peut pas renseigner {{names}} sans devis. Joignez la copie signée pour enregistrer cet accord.",
+      "needsSignedCopy": "Breeze ne peut pas renseigner {{names}} sans devis. Joignez la copie signée pour enregistrer cette convention.",
       "consequence": "Ceci archive une convention signée pour {{org}}. Elle ne pourra pas être supprimée ensuite.",
       "submit": "Enregistrer la convention signée",
       "success": "Convention signée enregistrée.",
@@ -887,7 +887,7 @@
         "label": "Annuler",
         "title": "Annuler cette demande de convention ?",
         "description": "Le lien de signature cesse de fonctionner et les destinataires ne peuvent plus signer cette convention.",
-        "reasonLabel": "Motif (facultatif)",
+        "reasonLabel": "Raison (facultative)",
         "confirm": "Annuler la demande",
         "confirming": "Annulation…",
         "success": "Demande de convention annulée.",
@@ -933,7 +933,7 @@
       "expiryDefaultHint_other": "Par défaut : {{count}} jours, d’après Paramètres de facturation → Conventions.",
       "autoReminderHint_one": "Les rappels automatiques sont envoyés chaque jour, jusqu’à {{max}} au total.",
       "autoReminderHint_other": "Les rappels automatiques sont envoyés tous les {{count}} jours, jusqu’à {{max}} au total.",
-      "expiryDefaultUnavailable": "Impossible de charger votre échéance par défaut depuis les Paramètres de facturation. Laissez la date vide et votre valeur par défaut s’appliquera à la création de la convention.",
+      "expiryDefaultUnavailable": "Impossible de charger votre délai d’expiration par défaut depuis les Paramètres de facturation. Laissez la date vide et votre valeur par défaut s’appliquera à la création de la convention.",
       "expiryBlankHint": "Laissez vide pour utiliser votre valeur par défaut de Paramètres de facturation → Conventions.",
       "label": "Libellé (facultatif)",
       "labelHint": "Usage interne uniquement. Les clients voient le nom du modèle.",
@@ -967,7 +967,7 @@
       "notEmailed": {
         "no_email_service": "Envoyée, mais l’e-mail n’est pas configuré. Copiez le lien de signature depuis « En attente de signature » et partagez-le.",
         "no_recipients": "Envoyée, mais il n’y avait aucun destinataire à joindre. Copiez le lien de signature depuis « En attente de signature » et partagez-le.",
-        "send_failed": "Envoyée, mais l’e-mail n’a pas pu être livré. Copiez le lien de signature depuis « En attente de signature » et partagez-le."
+        "send_failed": "Envoyée, mais l’e-mail n’a pas pu être remis. Copiez le lien de signature depuis « En attente de signature » et partagez-le."
       }
     }
   },
@@ -995,7 +995,7 @@
           "per_device": "Par appareil",
           "per_device_role": "Par rôle d'appareil",
           "per_device_group": "Par groupe d'appareils",
-          "per_seat": "Par poste"
+          "per_seat": "Par utilisateur"
         },
         "rolesLabel": "Rôles d'appareil",
         "groupLabel": "Groupe d'appareils",
@@ -1010,11 +1010,11 @@
         "siteDeleted": "Le site « {{name}} » a été supprimé — choisissez-en un autre",
         "typeLocked": "Un ensemble d'appareils ne peut pas être modifié après la création de la ligne — supprimez la ligne et ajoutez-la à nouveau.",
         "allowanceGroupLabel": "Forfait de quantité",
-        "allowanceToggle": "Inclure une quantité fixe, puis gérer les extras",
+        "allowanceToggle": "Inclure une quantité fixe, puis gérer le dépassement",
         "includedLabel": "Quantité incluse",
         "overageModeLabel": "Au-delà du forfait",
         "overageBill": "Facturer chaque unité supplémentaire",
-        "overageFlag": "Signaler pour révision",
+        "overageFlag": "Signaler pour examen",
         "overagePriceLabel": "Prix des unités supplémentaires",
         "driftToast": "{{count}} ligne(s) ne correspondent plus au nombre d'appareils actuel : {{lines}}",
         "retargetToast": "{{count}} ligne(s) nécessitent de resélectionner un groupe d'appareils ou un site pour cette organisation",
@@ -1062,11 +1062,11 @@
         "catalogItem": "Article du catalogue",
         "manualLine": "Ligne manuelle",
         "moreDetails": "Plus de détails",
-        "searchDistributor": "Rechercher un distributeur",
-        "searchPax8": "Rechercher Pax8"
+        "searchDistributor": "Rechercher chez un distributeur",
+        "searchPax8": "Rechercher dans Pax8"
       },
       "addSection": {
-        "captionPlaceholder": "Légende (facultatif)",
+        "captionPlaceholder": "Légende (facultative)",
         "headingPlaceholder": "Texte du titre",
         "imageHelp": "PNG ou JPEG, jusqu'à 5 Mo.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
@@ -1126,7 +1126,7 @@
         "taxableOn": "Taxable : oui"
       },
       "catalog": {
-        "addSome": "Ajoutez-en dans Product Catalog",
+        "addSome": "Ajoutez-en dans le catalogue de produits",
         "empty": "Aucun article dans le catalogue.",
         "loadError": "Le catalogue n'a pas pu être lu. Vos articles existants ne sont pas affectés.",
         "searchPlaceholder": "Rechercher par nom ou SKU dans le catalogue"
@@ -1142,7 +1142,7 @@
         "removeLineTitle": "Supprimer la ligne",
         "removeSectionMessage": "Cette action supprime cette section. Elle est irréversible.",
         "removeSectionTitle": "Supprimer la section",
-        "removeSectionWithLines_one": "Cette action supprime le tableau de prix et son {{count}} ligne. Elle est irréversible.",
+        "removeSectionWithLines_one": "Cette action supprime le tableau de prix et sa {{count}} ligne. Elle est irréversible.",
         "removeSectionWithLines_other": "Cette action supprime le tableau de prix et ses {{count}} lignes. Elle est irréversible.",
         "thisLine": "cette ligne",
         "removeSectionWithLines": "Cette action supprime le tableau de prix et ses lignes. Elle est irréversible."
@@ -1181,7 +1181,7 @@
         "depositPercentRange": "Saisissez un pourcentage entre 0.01 et 99.99.",
         "fetchImageFromUrl": "Impossible de récupérer l'image depuis cette URL.",
         "imageAddedSectionFailed": "Image ajoutée, mais l'ajout de la section a échoué.",
-        "imageTooLarge": "L'image doit faire 5 MB ou moins.",
+        "imageTooLarge": "L'image doit faire 5 Mo ou moins.",
         "importDistributorItem": "Impossible d'importer l'article du distributeur.",
         "importPax8Product": "Impossible d'importer le produit Pax8.",
         "lineAddedCatalogSaveFailed": "Ligne ajoutée, mais l'enregistrement dans le catalogue a échoué.",
@@ -1243,7 +1243,7 @@
         "noCostHelp": "Marquer cette ligne comme volontairement sans coût (par ex. main-d'œuvre ou prestation) — elle sera exclue de l'avertissement de coût manquant.",
         "partNumberAbbr": "PN",
         "partNumberHelp": "La référence fabricant (numéro de pièce) de cet article.",
-        "partNumberOptional": "Part # (facultatif)",
+        "partNumberOptional": "Réf. fabricant (facultative)",
         "profit": "Profit",
         "quantityAria": "Quantité",
         "quantityForAria": "Quantité pour {{item}}",
@@ -1320,7 +1320,7 @@
         "showSubtotal": "Afficher la ligne de sous-total",
         "tax": "Taxe",
         "taxSuffix": "+ {{amount}} de taxe",
-        "taxTitle": "Taxe par ligne. L'en-tête Total taxe fait foi et peut différer d'un centime par arrondi.",
+        "taxTitle": "Taxe par ligne. Le total de taxe affiché dans l'en-tête fait foi et peut différer d'un centime par arrondi.",
         "taxable": "Taxable",
         "total": "Total",
         "unitPrice": "Prix unitaire",
@@ -1334,7 +1334,7 @@
         "removeRow": "Supprimer la ligne",
         "addRow": "Ajouter une ligne",
         "cellAria": "Ligne {{row}}, colonne {{column}}",
-        "captionPlaceholder": "Légende (facultatif)",
+        "captionPlaceholder": "Légende (facultative)",
         "zebra": "Lignes zébrées",
         "headerStyle": "Style d'en-tête",
         "headerStylePlain": "Simple",
@@ -1375,7 +1375,7 @@
         "templateLabel": "Modèle de convention",
         "templatePlaceholder": "Sélectionnez un modèle…",
         "noTemplates": "Aucun modèle de convention pour le moment. <templatesLink>Créez-en un</templatesLink> dans Contrats → Modèles de convention.",
-        "noPublishedVersion": "Ce modèle n'a pas encore de version publiée. Publiez-la avant de l'ajouter à un devis.",
+        "noPublishedVersion": "Ce modèle n'a pas encore de version publiée. Publiez-en une avant de l'ajouter à un devis.",
         "pinnedVersion": "Épinglé à v{{version}}",
         "autoVariablesTitle": "Rempli automatiquement à partir du devis",
         "autoValueBlank": "Vide",
@@ -1538,7 +1538,7 @@
       "resend": "Renvoyer",
       "resendError": "Impossible de renvoyer la proposition.",
       "resendSuccess": "Proposition renvoyée à {{orgName}} — même lien, même document.",
-      "resendNotDelivered": "Renvoi enregistré, mais aucun e-mail n'a été délivré. Vérifiez l'adresse ou copiez le lien de partage et envoyez-le vous-même.",
+      "resendNotDelivered": "Renvoi enregistré, mais aucun e-mail n'a été remis. Vérifiez l'adresse ou copiez le lien de partage et envoyez-le vous-même.",
       "copyShareLink": "Copier le lien de partage",
       "copyingShareLink": "Copie en cours…",
       "shareLinkCopied": "Lien de partage copié — c’est le même lien qui a été envoyé au client.",
@@ -1571,7 +1571,7 @@
           "other": "Autre"
         },
         "referenceLabel": "Référence",
-        "referenceHelp": "Où un relecteur trouverait l'accord du client — un numéro de bon de commande, un e-mail daté ou un ticket.",
+        "referenceHelp": "Où un vérificateur trouverait l'accord du client — un numéro de bon de commande, un e-mail daté ou un ticket.",
         "signerNameLabel": "Qui a donné son accord",
         "signerEmailLabel": "Son e-mail (facultatif)",
         "consequenceInvoice": "Une facture de {{amount}} sera émise et numérotée maintenant.",
@@ -1579,19 +1579,19 @@
         "consequenceContracts": "Les lignes récurrentes deviennent des contrats en brouillon que vous activez plus tard.",
         "consequenceEmail": "La facture sera envoyée par e-mail à {{recipients}}.",
         "consequenceEmailNotConfigured": "Aucun service e-mail n'est configuré ; la facture ne sera pas envoyée par e-mail. Partagez-la depuis la page de la facture.",
-        "consequenceDraft": "Cette proposition n'a jamais été envoyée. La facture sera la première chose que le client en verra.",
+        "consequenceDraft": "Ce devis n'a jamais été envoyé. La facture sera la première chose que le client en verra.",
         "submit": "Accepter et émettre la facture",
-        "success": "Proposition acceptée. Facture {{number}} émise.",
+        "success": "Devis accepté. Facture {{number}} émise.",
         "error": "Impossible d'enregistrer l'acceptation.",
-        "successDraftInvoice": "Proposition acceptée. Facture créée en brouillon.",
-        "errorContractVariablesUnresolved": "Ce contrat a encore besoin de valeurs pour : {{names}}. Fermez cette boîte de dialogue, remplissez-les ci-dessous, puis réessayez.",
-        "errorContractVariablesUnresolvedGeneric": "Ce contrat contient des variables non résolues. Fermez cette boîte de dialogue, remplissez-les ci-dessous, puis réessayez.",
+        "successDraftInvoice": "Devis accepté. Facture créée en brouillon.",
+        "errorContractVariablesUnresolved": "Le contrat de ce devis a encore besoin de valeurs pour : {{names}}. Fermez cette boîte de dialogue, remplissez-les ci-dessous, puis réessayez.",
+        "errorContractVariablesUnresolvedGeneric": "Le contrat de ce devis contient des variables non résolues. Fermez cette boîte de dialogue, remplissez-les ci-dessous, puis réessayez.",
         "errorDepositInvalid": "L'acompte ne peut pas être perçu tel qu'il est configuré. Fermez cette boîte de dialogue, corrigez les paramètres d'acompte ci-dessous, puis réessayez.",
         "evidenceLabel": "Fichier justificatif (facultatif)",
         "evidenceHelp": "PDF, PNG ou JPEG, jusqu'à 10 Mo — par exemple le bon de commande signé ou le document.",
         "evidenceTooLarge": "Ce fichier dépasse 10 Mo. Choisissez un fichier plus petit.",
         "evidenceAttached": "Justificatif joint.",
-        "evidenceError": "L'acceptation a été enregistrée, mais le fichier justificatif n'a pas pu être joint. Joignez-le depuis la page de la proposition.",
+        "evidenceError": "L'acceptation a été enregistrée, mais le fichier justificatif n'a pas pu être joint. Joignez-le depuis la page du devis.",
         "consequenceEmailNoRecipient": "Aucun destinataire n'est enregistré sur ce devis ; la facture pourrait donc ne pas être envoyée par e-mail. Envoyez-la vous-même au client si nécessaire.",
         "successNoRecipient": "Devis accepté. Facture {{number}} émise. Elle n'a peut-être pas été envoyée par e-mail : aucun destinataire n'est enregistré sur ce devis.",
         "successNoEmailService": "Devis accepté. Facture {{number}} émise. Elle n'a pas été envoyée par e-mail : aucun service e-mail n'est configuré. Partagez-la depuis la page de la facture.",
@@ -1609,10 +1609,10 @@
         "methodLabel": "Comment a-t-il refusé ?",
         "referenceLabel": "Référence",
         "referenceHelp": "Où un vérificateur trouverait le refus du client : un e-mail et sa date, une note d'appel ou un ticket.",
-        "reasonLabel": "Son motif (facultatif)",
-        "consequence": "La proposition sera marquée comme refusée et ne pourra plus être acceptée. Révisez-la pour envoyer une nouvelle version au client.",
-        "submit": "Marquer comme refusée",
-        "success": "Proposition marquée comme refusée.",
+        "reasonLabel": "Sa raison (facultative)",
+        "consequence": "Le devis sera marqué comme refusé et ne pourra plus être accepté. Révisez-le pour envoyer une nouvelle version au client.",
+        "submit": "Marquer comme refusé",
+        "success": "Devis marqué comme refusé.",
         "error": "Impossible d'enregistrer le refus."
       },
       "staleHint": "En attente jusqu'à ce que ce devis puisse être relu : le client ou le statut a peut-être changé, ou il a peut-être déjà été envoyé.",
@@ -1655,7 +1655,7 @@
             "empty": "Tout ce qui est sélectionné est déjà commandé.",
             "error": "Impossible d’enregistrer la commande.",
             "eta": "Arrivée prévue",
-            "notes": "Remarques",
+            "notes": "Notes",
             "orderRef": "Référence de commande",
             "qtyAria": "Quantité à commander pour {{item}}",
             "submit": "Enregistrer la commande",
@@ -1696,10 +1696,10 @@
           "staged": "Préparé dans Pax8"
         },
         "table": {
-          "extCost": "Coût étendu",
+          "extCost": "Coût de la ligne",
           "item": "Article",
           "markup": "Marge",
-          "partNumber": "N° de pièce",
+          "partNumber": "Réf. fabricant",
           "qty": "Qté",
           "sku": "SKU",
           "unitCost": "Coût unitaire",
@@ -1717,7 +1717,7 @@
       },
       "pricing": "Tarification",
       "proposalImageAlt": "Image de la proposition",
-      "scheduledSendFailed": "L'envoi programmé a échoué — cette proposition n'a PAS été envoyée et reste un brouillon. Vérifiez-la puis réessayez l'envoi.",
+      "scheduledSendFailed": "L'envoi planifié a échoué — cette proposition n'a PAS été envoyée et reste un brouillon. Vérifiez-la puis réessayez l'envoi.",
       "table": {
         "item": "Article",
         "noLines": "Aucune ligne dans ce tableau.",
@@ -1807,8 +1807,8 @@
       "inStockOnly": "En stock uniquement",
       "lookupFailed": "Recherche échouée.",
       "mfgPart": "Réf. fabricant {{part}}",
-      "msrp": "MSRP {{amount}}",
-      "nightlyHint": "Saisissez au moins {{count}} caractères pour rechercher dans le catalogue nocturne.",
+      "msrp": "Prix public {{amount}}",
+      "nightlyHint": "Saisissez au moins {{count}} caractères pour rechercher dans le catalogue mis à jour chaque nuit.",
       "nightlyPlaceholder": "Rechercher par nom, SKU, réf. fabricant ou fabricant",
       "noResults": "Aucun produit correspondant.",
       "outOfStock": "En rupture de stock",
@@ -1818,7 +1818,7 @@
       "sku": "SKU {{sku}}",
       "source": "Origine",
       "sourceEcExpress": "EC Express (SKU / réf. exacte)",
-      "sourceNightly": "Catalogue TD SYNNEX (fichier nocturne)",
+      "sourceNightly": "Catalogue TD SYNNEX (fichier de la nuit)",
       "syncedDaysAgo": "synchronisé il y a {{count}} j",
       "syncedHoursAgo": "synchronisé il y a {{count}} h",
       "syncedJustNow": "synchronisé à l'instant",
@@ -1831,7 +1831,7 @@
     "document": {
       "deviceSet": {
         "setDevices": "appareils",
-        "setSeats": "postes",
+        "setSeats": "utilisateurs",
         "setGroup": "appareils dans « {{name}} »"
       },
       "additionalItems": "Articles supplémentaires",
@@ -1855,7 +1855,7 @@
       "bulk": {
         "deleteDrafts": "Supprimer les brouillons",
         "deletedVerb": "supprimés",
-        "failed": "Échec de l'action groupée {{verb}}. Réessayez.",
+        "failed": "Échec de l'action groupée ({{verb}}). Réessayez.",
         "limit": "Sélectionnez jusqu'à {{limit}} éléments à la fois.",
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignorés{{failedText}}",
         "send": "Envoyer",
@@ -1943,7 +1943,7 @@
       "searchFailed": "Échec de la recherche.",
       "searching": "Recherche…",
       "sellPrice": "Prix de vente",
-      "term": "Terme",
+      "term": "Durée",
       "noResults": "Aucun produit correspondant.",
       "pricingUnread": "Les prix de ce produit n'ont pas pu être lus.",
       "noPrices": "Pax8 n'indique aucun prix pour ce produit."
@@ -2051,7 +2051,7 @@
   "invoiceEditor": {
     "addLine": {
       "add": "Ajouter",
-      "addInCatalog": "Ajoutez-en dans Product Catalog",
+      "addInCatalog": "Ajoutez-en dans le catalogue de produits",
       "bundle": "Lot",
       "catalogItem": "Article du catalogue",
       "clearSelection": "Effacer la sélection",
@@ -2095,7 +2095,7 @@
       "untitledLine": "cette ligne",
       "unitPrice": "Prix unitaire"
     },
-    "hiddenSuffix": " (masqué)",
+    "hiddenSuffix": " (masquée)",
     "notes": {
       "placeholder": "Notes internes ou client…",
       "title": "Notes"
@@ -2170,7 +2170,7 @@
       "drifted_one": "{{count}} ligne inchangée : le temps facturé de sa saisie ne correspond plus à la quantité. Modifiez la quantité ou créez un nouveau brouillon.",
       "drifted_other": "{{count}} lignes inchangées : le temps facturé de leurs saisies ne correspond plus à la quantité. Modifiez la quantité ou créez un nouveau brouillon.",
       "error": "Impossible d'actualiser depuis les saisies de temps",
-      "help": "Met à jour les notes, les dates travaillées et l'approbation depuis les saisies de temps. Les quantités, les prix et les descriptions modifiées à la main ne changent jamais.",
+      "help": "Met à jour les notes, les dates travaillées et l'approbation depuis les saisies de temps. Les quantités, les prix et les descriptions que vous avez modifiés à la main ne changent jamais.",
       "running": "Actualisation…",
       "skipped": "{{count}} lignes ignorées : leurs saisies de temps ont été facturées ailleurs, supprimées ou ne sont plus facturables sur ce brouillon.",
       "skipped_one": "{{count}} ligne ignorée : sa saisie de temps a été facturée ailleurs, supprimée ou n'est plus facturable sur ce brouillon.",
@@ -2310,7 +2310,7 @@
     "lines": {
       "cost": "Coût",
       "description": "Description",
-      "hiddenMarker": " (masqué)",
+      "hiddenMarker": " (masquée)",
       "margin": "Marge",
       "price": "Prix",
       "qty": "Qté",
@@ -2364,12 +2364,12 @@
       "recordError": "Impossible d'enregistrer le paiement.",
       "recordSuccess": "Paiement enregistré",
       "reference": "Référence",
-      "referencePlaceholder": "Référence (facultatif)",
+      "referencePlaceholder": "Référence (facultative)",
       "reverse": "Annuler",
       "reverseAria": "Annuler le paiement de {{amount}}",
       "reverseConfirm": {
         "label": "Annuler le paiement",
-        "message": "Cette action annule le paiement {{amount}} de {{method}} et le retire du solde de la facture. Elle est irréversible.",
+        "message": "Cette action annule le paiement de {{amount}} ({{method}}) et le retire du solde de la facture. Elle est irréversible.",
         "title": "Annuler ce paiement ?"
       },
       "reverseError": "Impossible d'annuler le paiement.",
@@ -2415,7 +2415,7 @@
       "contractDescription": "Cette facture porte sur un contrat. L'annulation libère le temps et les pièces qu'elle contient, mais la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer à nouveau la période, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible.",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "error": "Impossible d'annuler la facture.",
-      "reason": "Motif",
+      "reason": "Raison",
       "reissue": "Réémettre comme nouveau brouillon",
       "reissuedSuccess": "Facture annulée et réémise en brouillon",
       "success": "Facture annulée",
@@ -2517,7 +2517,7 @@
     "bulk": {
       "deleteDrafts": "Supprimer les brouillons",
       "deletedVerb": "supprimées",
-      "failed": "Échec de l'action groupée {{verb}}. Réessayez.",
+      "failed": "Échec de l'action groupée ({{verb}}). Réessayez.",
       "issue": "Émettre",
       "issuedVerb": "émises",
       "limit": "Sélectionnez jusqu'à {{limit}} éléments à la fois.",
@@ -2533,7 +2533,7 @@
       "failedSuffix": ", {{failed}} en échec"
     },
     "bulkDelete": {
-      "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seules les factures DRAFT seront supprimées ; cette action est irréversible.",
+      "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seuls les BROUILLONS seront supprimés ; cette action est irréversible.",
       "title": "Supprimer les factures brouillon"
     },
     "bulkIssue": {
@@ -2545,7 +2545,7 @@
     "bulkVoid": {
       "contractNote": "La période de facturation d'un contrat reste facturée. Pour la facturer à nouveau, ouvrez la facture et annulez-la depuis sa page avec « {{reissue}} ».",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
-      "reason": "Motif",
+      "reason": "Raison",
       "submit": "Annuler les factures",
       "title": "Annuler les factures"
     },
@@ -2597,7 +2597,7 @@
       "needsFollowUp": "à relancer",
       "notYetIssued": "pas encore émises",
       "open": "{{count}} ouvertes",
-      "outstanding": "En cours",
+      "outstanding": "Encours",
       "overdue": "En retard"
     },
     "subtitle": "Assemblez, émettez et suivez les factures clients.",
@@ -2633,7 +2633,7 @@
     },
     "currency": {
       "title": "Devise",
-      "description": "Les nouveaux devis, factures, contrats, saisies de temps et pièces de cette organisation sont horodatés dans cette devise. Rien de ce qui existe déjà n'est modifié.",
+      "description": "Les nouveaux devis, factures, contrats, saisies de temps et pièces de cette organisation sont libellés dans cette devise. Rien de ce qui existe déjà n'est modifié.",
       "label": "Devise de facturation",
       "partnerDefault": "Non hérité : chaque organisation conserve sa propre devise de facturation. La valeur par défaut du partenaire ({{currency}}) ne s'applique qu'aux organisations créées à partir de maintenant.",
       "loading": "Vérification de l'impact d'un passage à {{currency}}…",
@@ -2658,9 +2658,9 @@
       "warningsTitle": "Configuration qui cessera de s'appliquer",
       "warningRate": "Le taux horaire par défaut de l'organisation est défini en {{currency}} et ne s'appliquera plus aux nouvelles saisies de temps.",
       "warningCategories": "{{count}} tarifs de catégorie de tickets dans une autre devise seront ignorés.",
-      "warningOverrides": "{{count}} remplacements de prix catalogue de l'organisation dans une autre devise seront ignorés.",
+      "warningOverrides": "{{count}} dérogations de prix catalogue de l'organisation dans une autre devise seront ignorées.",
       "recovery": "Pour facturer les éléments en {{currency}} ci-dessus, assemblez un brouillon en {{currency}}.",
-      "rateLess": "{{count}} entrées de temps non facturées ont des heures mais aucun taux horaire. Définissez un taux — un changement de devise ne les affecte pas.",
+      "rateLess": "{{count}} saisies de temps non facturées ont des heures mais aucun taux horaire. Définissez un taux — un changement de devise ne les affecte pas.",
       "retention": "Seuls les futurs documents, saisies de temps et pièces changent. Aucun montant n'est jamais converti et les brouillons, contrats et éléments non facturés existants conservent leur devise d'origine.",
       "advisory": "Ces décomptes sont un aperçu, pas une garantie — rien de ce qui est créé ensuite n'y figure.",
       "stale": "La devise de facturation est passée à {{currency}} pendant votre vérification. Consultez le résumé actualisé et confirmez à nouveau.",
@@ -2694,7 +2694,7 @@
   "partnerBillingSettings": {
     "agreements": {
       "title": "Conventions",
-      "description": "Valeurs par défaut des conventions que vous envoyez pour signature. Les expéditeurs peuvent toujours choisir une autre échéance pour chaque demande.",
+      "description": "Valeurs par défaut des conventions que vous envoyez pour signature. Les expéditeurs peuvent toujours choisir une autre date d’expiration pour chaque demande.",
       "expiryDays": "Expiration par défaut du lien (jours)",
       "expiryDaysHelp": "Le lien de signature d’une nouvelle demande de convention expire ce nombre de jours après sa création, sauf si l’expéditeur choisit une autre date.",
       "expiryDaysInvalid": "Saisissez un nombre entier de jours entre {{min}} et {{max}}.",
@@ -2735,7 +2735,7 @@
       "autoEmailInvoice": "Envoyer automatiquement la facture par e-mail à l'acceptation d'un devis",
       "autoEmailInvoiceHelp": "Lorsqu'un client accepte une proposition, la facture émise est envoyée immédiatement par e-mail avec un lien sécurisé pour consulter et payer — sans connexion.",
       "notifyOnBehalfAcceptance": "Prévenir le client par e-mail lorsque vous enregistrez une acceptation en son nom",
-      "notifyOnBehalfAcceptanceHelp": "Lorsqu'un membre de votre équipe accepte un devis pour un client, celui-ci reçoit un court message indiquant qui l'a enregistrée et quand, avec le numéro de facture si une facture a été émise. Il peut répondre en cas d'erreur. Désactivé par défaut.",
+      "notifyOnBehalfAcceptanceHelp": "Lorsqu'un membre de votre équipe accepte un devis pour un client, celui-ci reçoit un court message indiquant qui a enregistré l'acceptation et quand, avec le numéro de facture si une facture a été émise. Il peut répondre en cas d'erreur. Désactivé par défaut.",
       "currencyCode": "Devise par défaut des nouvelles organisations",
       "currencyHelp": "Les nouvelles organisations démarrent dans cette devise. Les organisations existantes conservent la leur — modifiez-la dans l'onglet Facturation de chaque organisation.",
       "defaultMarkup": "Marge par défaut (%)",
@@ -2862,7 +2862,7 @@
     "name": "Nom",
     "currency": "Devise",
     "rounding": "Arrondi (minutes)",
-    "notes": "Remarques",
+    "notes": "Notes",
     "coverage": "Résultat de facturation",
     "hourlyRate": "Taux horaire",
     "minimum": "Durée minimale (minutes)",
@@ -2961,7 +2961,7 @@
       "ach_preferred": "Compte bancaire privilégié ; cartes acceptées",
       "ach_only": "Compte bancaire uniquement"
     },
-    "achRisk": "Les paiements bancaires sont disponibles pour les comptes américains éligibles en USD. Votre entreprise est responsable des rejets ACH et des frais de rejet Stripe ; les rejets de comptes individuels peuvent survenir jusqu’à 60 jours plus tard.",
+    "achRisk": "Les paiements bancaires sont disponibles pour les comptes américains éligibles en USD. Votre entreprise est responsable des rejets ACH et des frais de rejet Stripe ; les rejets sur les comptes de particuliers peuvent survenir jusqu’à 60 jours plus tard.",
     "stripeNotReady": "Les paiements automatiques ne sont pas disponibles. Vérifiez les autorisations Stripe : {{permissions}}.",
     "stripeDisconnected": "Connectez d’abord Stripe",
     "card": "Carte",
@@ -2988,7 +2988,7 @@
     "unasked_one": "{{count}} organisation pas encore sollicitée",
     "unasked_other": "{{count}} organisations pas encore sollicitées",
     "sendNow": "Envoyer maintenant",
-    "dismiss": "Masquer",
+    "dismiss": "Fermer",
     "select": "Sélectionner",
     "client": "Organisation",
     "statusLabel": "Statut",
@@ -3014,7 +3014,7 @@
       "awaiting_notice": "En attente de l’avis",
       "scheduled": "Planifié",
       "collecting": "Prélèvement en cours",
-      "retry_scheduled": "Nouvelle tentative programmée",
+      "retry_scheduled": "Nouvelle tentative planifiée",
       "action_required": "Confirmation requise",
       "succeeded": "Paiement reçu",
       "failed": "Échec du paiement",
@@ -3088,7 +3088,7 @@
       "inactive": "Les frais de carte restent inactifs tant que votre administrateur partenaire n’a pas confirmé les deux déclarations ci-dessous.",
       "notified": "J’ai informé mon acquéreur (Stripe) et les réseaux de cartes il y a au moins 30 jours",
       "cost": "Ces frais ne dépassent pas mon coût d’acceptation des cartes",
-      "rules": "Cartes de crédit uniquement. Aucun frais de carte en CA, CT, ME ou MA ; plafond de 2 % au Colorado. Les frais s’appliquent uniquement aux paiements automatiques américains éligibles en USD. Les liens de paiement ponctuel sont sans frais.",
+      "rules": "Cartes de crédit uniquement. Pas de frais de carte en CA, CT, ME ou MA ; plafond de 2 % au Colorado. Les frais s’appliquent uniquement aux paiements automatiques américains éligibles en USD. Les liens de paiement ponctuel sont sans frais.",
       "legal": "Breeze ne fournit pas de conseils juridiques. Vous êtes responsable de l’éligibilité des majorations, des avis et du traitement fiscal.",
       "lowerAuthorization": "Organisations ayant autorisé des conditions inférieures : {{count}}. Leur autorisation actuelle reste en vigueur jusqu’à l’acceptation des nouvelles conditions.",
       "authorizedCard": "Autorisé : {{accepted}} ; configuré : {{configured}}",
@@ -3106,7 +3106,7 @@
       "lowerAuthorizationOrg": "Cette organisation n’a pas autorisé les conditions configurées. Toute autorisation existante reste en vigueur jusqu’à l’acceptation des nouvelles conditions.",
       "blankPartner": "Un champ vide applique la valeur par défaut de Breeze (sans frais). Pour exonérer une organisation, saisissez 0 comme frais sur sa page Facturation.",
       "blankOrg": "Un champ vide reprend la valeur par défaut du partenaire. Saisissez 0 pour exonérer cette organisation.",
-      "inactiveOrg": "Les frais de carte restent inactifs tant qu’un administrateur partenaire n’a pas confirmé les deux déclarations sur les frais dans l’onglet Payments des paramètres de facturation du partenaire.",
+      "inactiveOrg": "Les frais de carte restent inactifs tant qu’un administrateur partenaire n’a pas confirmé les deux déclarations sur les frais dans l’onglet Paiements des paramètres de facturation du partenaire.",
       "missingAuthorization": "Aucune autorisation enregistrée : {{count}}. Les paiements automatiques ne peuvent pas prélever ces organisations tant qu’elles n’ont pas autorisé leur moyen de paiement enregistré.",
       "missingAuthorizationOrg": "Cette organisation n’a aucune autorisation pour le moyen de paiement enregistré. Les paiements automatiques ne peuvent pas la prélever tant qu’elle ne l’a pas autorisé.",
       "requestMissingAuthorization": "Demander une autorisation"
@@ -3141,7 +3141,7 @@
       "renotice_required": "L’avis de paiement doit être renvoyé avant de pouvoir prélever cette facture.",
       "collection_in_progress": "Un paiement est déjà en cours pour cette facture.",
       "checkout_session_unrevoked": "Le client est peut-être en train de payer cette facture en ligne. Réessayez dans quelques minutes.",
-      "retry_not_due": "La prochaine nouvelle tentative n’est pas encore due.",
+      "retry_not_due": "Il est trop tôt pour la prochaine tentative.",
       "not_payable": "Cette facture n’est pas ouverte au paiement.",
       "nothing_to_pay": "Il ne reste rien à payer sur cette facture.",
       "balance_not_representable": "Le solde de cette facture ne peut pas être prélevé dans sa devise. Corrigez le solde, puis réessayez.",

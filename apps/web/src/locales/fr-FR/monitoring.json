@@ -217,12 +217,12 @@
       "saveToTest": "Enregistrez pour tester vos modifications"
     },
     "deliveryPreview": {
-      "selectOrg": "Sélectionnez une organisation pour prévisualiser la livraison.",
-      "failed": "Impossible de prévisualiser la livraison.",
-      "loading": "Résolution de la livraison…",
+      "selectOrg": "Sélectionnez une organisation pour prévisualiser la diffusion.",
+      "failed": "Impossible de prévisualiser la diffusion.",
+      "loading": "Résolution de la diffusion…",
       "disabled": "{{name}} (désactivé)",
       "unavailable": "Canal indisponible",
-      "destination": "Livraison pour {{severity}} : {{channels}}",
+      "destination": "Diffusion pour {{severity}} : {{channels}}",
       "partnerRule": "Règle du partenaire : {{name}}",
       "orgRule": "Règle de l’organisation : {{name}}",
       "partnerDefault": "Valeur par défaut du partenaire : {{name}}",
@@ -239,7 +239,7 @@
       "noSite": "Aucun site",
       "sitesFailed": "Impossible de charger les sites.",
       "noSiteToTest": "Vous n’avez aucun site dans cette organisation : il n’y a donc aucune alerte à tester.",
-      "manage": "Gérer la livraison",
+      "manage": "Gérer la diffusion",
       "draft": "L’aperçu utilise les valeurs actuelles de l’éditeur.",
       "skipped": "Ignoré {{name}} : {{reason}}",
       "skippedUnknown": "Un canal absent de cette liste a été ignoré : {{reason}}",
@@ -440,8 +440,8 @@
   "checkTypes": {
     "icmp_ping": "Ping ICMP",
     "tcp_port": "Port TCP",
-    "http_check": "Vérification HTTP",
-    "dns_check": "Vérification DNS"
+    "http_check": "Contrôle HTTP",
+    "dns_check": "Contrôle DNS"
   },
   "deploy": {
     "title": "Joindre à une politique de configuration",

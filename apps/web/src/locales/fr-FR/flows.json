@@ -419,7 +419,7 @@
       "hide": "Masquer les détails",
       "loading": "Chargement...",
       "loadFailed": "Impossible de charger les détails de l’étape.",
-      "pruned": "Les détails ont été supprimés par la politique de rétention.",
+      "pruned": "Les détails ont été supprimés par la politique de conservation.",
       "redacted": "Les détails de l’étape ne sont pas disponibles avec votre niveau d’accès.",
       "aiUsage": "IA : {{input}} jetons en entrée, {{output}} en sortie, {{cost}}",
       "costBelow": "moins de {{amount}}",
@@ -478,7 +478,7 @@
       "title": "Comment envoyer une requête",
       "hmac": "Envoyez un objet JSON comme corps. Calculez HMAC-SHA256 sur <timestamp>.<raw body> avec le secret, puis envoyez ces en-têtes :",
       "token": "Envoyez un objet JSON comme corps, avec le secret dans cet en-tête :",
-      "deliveryId": "Facultatif : envoyez un {{header}} unique afin qu’une nouvelle tentative de la même livraison ne s’exécute qu’une seule fois."
+      "deliveryId": "Facultatif : envoyez un {{header}} unique afin qu’une nouvelle tentative de la même remise ne s’exécute qu’une seule fois."
     },
     "secret": {
       "label": "Secret",
@@ -504,7 +504,7 @@
       "stale_timestamp": "L’horodatage était absent ou décalé de plus de cinq minutes.",
       "missing_token": "L’en-tête du secret était absent.",
       "bad_token": "Le secret dans l’en-tête était incorrect.",
-      "bad_delivery_id": "L’ID de livraison n’était pas valide."
+      "bad_delivery_id": "L’ID de remise n’était pas valide."
     },
     "orgResolver": {
       "label": "Organisation",
@@ -514,10 +514,10 @@
     }
   },
   "deliveries": {
-    "title": "Livraisons récentes",
-    "empty": "Aucune livraison pour le moment.",
-    "loadFailed": "Impossible de charger les livraisons.",
-    "hidden": "Les ID de livraison et les valeurs d’organisation sont masqués avec votre niveau d’accès.",
+    "title": "Remises récentes",
+    "empty": "Aucune remise pour le moment.",
+    "loadFailed": "Impossible de charger les remises.",
+    "hidden": "Les ID de remise et les valeurs d’organisation sont masqués avec votre niveau d’accès.",
     "columns": {
       "received": "Reçue",
       "status": "Statut",
@@ -533,7 +533,7 @@
       "invalid_body": "Corps non valide"
     },
     "resolverValue": "Valeur : {{value}}",
-    "deliveryId": "ID de livraison : {{id}}",
+    "deliveryId": "ID de remise : {{id}}",
     "openRun": "Ouvrir l’exécution"
   },
   "usage": {
@@ -608,7 +608,7 @@
       "info": "Remarque"
     },
     "state": {
-      "shadow": "En mode fantôme",
+      "shadow": "En mode observation",
       "switched": "Déplacé vers Flux",
       "reverted": "Remis en tâche"
     },
@@ -787,19 +787,19 @@
     },
     "panel": {
       "title": "Déplacer « {{name}} » vers Flux",
-      "subtitle": "Voyez ce qui est conservé, regardez le flux tourner en fantôme à côté de la tâche, puis basculez.",
+      "subtitle": "Voyez ce qui est conservé, comparez le flux en mode observation avec la tâche, puis basculez.",
       "close": "Fermer",
       "loading": "Vérification de cette tâche…",
       "openFlow": "Ouvrir le flux",
       "findingsHeading": "Ce qui est conservé",
       "stepsHeading": "Étapes du flux",
-      "startShadow": "Démarrer le mode fantôme",
+      "startShadow": "Démarrer le mode observation",
       "switch": "Basculer…",
       "switchedNote": "Le flux exécute maintenant cette tâche. La tâche est en lecture seule tant que vous n'y revenez pas.",
       "flowUnavailable": "Impossible de charger le flux. Vous pouvez tout de même revenir à la tâche."
     },
     "shadow": {
-      "heading": "Mode fantôme",
+      "heading": "Mode observation",
       "explain": "Le flux contrôle chaque exécution de la tâche sans rien exécuter.",
       "runs": "Exécutions contrôlées",
       "divergences": "Différences",
@@ -815,10 +815,10 @@
       "title": "Basculer « {{name}} » vers son flux",
       "body": "Une minute après la bascule, le flux exécute chaque occurrence et la tâche s'arrête. Rien ne s'exécute deux fois.",
       "blocked": {
-        "shadow_too_new": "La bascule s'ouvre quand le mode fantôme a 10 minutes.",
-        "shadow_too_short": "Le mode fantôme a contrôlé moins de 3 exécutions ou a moins de 7 jours.",
-        "shadow_divergent": "Le mode fantôme a vu des différences entre le flux et la tâche.",
-        "source_changed": "La tâche a changé depuis sa conversion. Démarrez un nouveau mode fantôme.",
+        "shadow_too_new": "La bascule s'ouvre quand le mode observation a 10 minutes.",
+        "shadow_too_short": "Le mode observation a contrôlé moins de 3 exécutions ou a moins de 7 jours.",
+        "shadow_divergent": "Le mode observation a vu des différences entre le flux et la tâche.",
+        "source_changed": "La tâche a changé depuis sa conversion. Redémarrez le mode observation.",
         "unconvertible": "Cette tâche ne peut pas encore être déplacée."
       },
       "acknowledge": "Basculer quand même ; j'accepte les éléments présentés.",
@@ -850,16 +850,16 @@
       "confirm": "Remettre en tâche"
     },
     "toast": {
-      "created": "Mode fantôme démarré.",
-      "bulkCreated_one": "Mode fantôme démarré pour {{count}} tâche.",
-      "bulkCreated_other": "Mode fantôme démarré pour {{count}} tâches.",
+      "created": "Mode observation démarré.",
+      "bulkCreated_one": "Mode observation démarré pour {{count}} tâche.",
+      "bulkCreated_other": "Mode observation démarré pour {{count}} tâches.",
       "switched": "Basculé. Le flux exécute désormais cette tâche.",
       "reverted": "Remise en tâche. La tâche s'exécute de nouveau."
     },
     "errors": {
       "loadFailed": "Impossible de charger le déplacement de cette tâche.",
-      "createFailed": "Impossible de démarrer le mode fantôme.",
-      "bulkFailed": "Impossible de démarrer les modes fantôme.",
+      "createFailed": "Impossible de démarrer le mode observation.",
+      "bulkFailed": "Impossible de démarrer le mode observation pour ces tâches.",
       "switchFailed": "Impossible de basculer.",
       "revertFailed": "Impossible de remettre en tâche.",
       "automation_not_found": "Cette tâche n'existe plus.",
@@ -872,14 +872,14 @@
       "owner_forbidden": "Sélectionnez d'abord une organisation.",
       "interactive_session_required": "Connectez-vous en tant que personne pour effectuer cette action.",
       "delegation_scope_restricted": "Votre accès est limité à certains sites ; vous ne pouvez donc ni basculer ni remettre en tâche.",
-      "not_shadow": "Seule une tâche en mode fantôme peut basculer.",
+      "not_shadow": "Seule une tâche en mode observation peut basculer.",
       "not_switched": "Seule une tâche basculée peut être remise en tâche.",
       "version_conflict": "Le flux a changé. Rechargez et réessayez.",
       "already_enabled": "Le flux est déjà activé.",
       "slug_unavailable": "Un autre flux utilise déjà ce nom.",
-      "shadow_too_new": "La bascule s'ouvre quand le mode fantôme a 10 minutes.",
-      "shadow_too_short": "Pas encore assez d'éléments du mode fantôme. Confirmez pour basculer quand même.",
-      "shadow_divergent": "Le mode fantôme a vu des différences. Confirmez-les pour basculer quand même.",
+      "shadow_too_new": "La bascule s'ouvre quand le mode observation a 10 minutes.",
+      "shadow_too_short": "Pas encore assez d'éléments du mode observation. Confirmez pour basculer quand même.",
+      "shadow_divergent": "Le mode observation a vu des différences. Confirmez-les pour basculer quand même.",
       "scope_widening_not_accepted": "Acceptez le périmètre d'appareils élargi pour basculer.",
       "automation_disabled": "Activez la tâche avant de la basculer.",
       "automation_converted": "Cette tâche a été déplacée vers Flux. Modifiez-la là-bas.",
@@ -887,7 +887,7 @@
       "flow_not_found": "Le flux de cette tâche n'existe plus.",
       "revert_closed": "Le retour en tâche est fermé sur cette installation.",
       "generated_script_rejected": "Impossible de créer un script pour cette tâche.",
-      "permission_missing": "Il vous manque une permission dont le flux a besoin.",
+      "permission_missing": "Il vous manque une autorisation dont le flux a besoin.",
       "pre_approval_not_eligible": "Une étape ne peut pas être préapprouvée.",
       "invalid": "Le flux n'est pas valide.",
       "event_dispatch_not_durable": "La remise des événements n'est pas garantie ici.",
@@ -898,9 +898,9 @@
     "migration": {
       "banner": {
         "r1": "Les tâches passent dans Flux.",
-        "r1Body": "Vous pouvez toujours créer et modifier des tâches ici. Déplacez une tâche quand son mode fantôme correspond ; vous pouvez la remettre en tâche."
+        "r1Body": "Vous pouvez toujours créer et modifier des tâches ici. Déplacez une tâche quand son mode observation correspond ; vous pouvez la remettre en tâche."
       },
-      "convertAll": "Démarrer le mode fantôme pour toutes les tâches convertibles",
+      "convertAll": "Démarrer le mode observation pour toutes les tâches convertibles",
       "converting": "Démarrage…",
       "bulkSummary": "{{created}} démarré(s), {{skipped}} ignoré(s).",
       "bulkFailedJobs_one": "Échec de {{count}} tâche. Réessayez.",
@@ -1091,7 +1091,7 @@
       }
     },
     "disableWebhookNote": "Ce flux a un déclencheur webhook. Le réactiver après modification efface le secret du webhook, et l'expéditeur aura besoin du nouveau secret.",
-    "shadowLine": "Ce flux est en mode fantôme pour une tâche. Il passe en production depuis la bascule de la tâche, pas d'ici.",
+    "shadowLine": "Ce flux est en mode observation pour une tâche. Il passe en production depuis la bascule de la tâche, pas d'ici.",
     "triggersInvalid": "Corrigez les déclencheurs signalés ci-dessus avant d'enregistrer.",
     "targetUnset": "Choisissez les appareils dans la section Appareils avant d’enregistrer.",
     "orgUnset": "Choisissez l’organisation à laquelle appartient ce flux avant d’enregistrer.",

@@ -17,7 +17,7 @@
     "snmp": "SNMP",
     "checks": "Contrôles réseau",
     "lastSeen": "Dernière apparition",
-    "linkedDevice": "Appareil associé",
+    "linkedDevice": "Appareil lié",
     "profile": "Profil",
     "tags": "Étiquettes",
     "supplies": "Consommables",
@@ -43,7 +43,7 @@
     "not_responding": "Ne répond pas",
     "unverified": "Non vérifié",
     "sources": {
-      "network_check": "vérification réseau",
+      "network_check": "contrôle réseau",
       "probe": "vérifier maintenant",
       "scan": "analyse",
       "unifi": "contrôleur UniFi",

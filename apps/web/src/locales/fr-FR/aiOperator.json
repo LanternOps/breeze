@@ -41,7 +41,7 @@
       "plan": "Planifier",
       "execute": "Exécuter",
       "verify": "Vérifier",
-      "document": "Document"
+      "document": "Documenter"
     },
     "waitReason": {
       "label": "En attente de",
@@ -75,7 +75,7 @@
       "label": "Résultat",
       "verifiedResolved": "Résolution vérifiée",
       "investigationComplete": "Investigation terminée",
-      "reportDelivered": "Rapport livré",
+      "reportDelivered": "Rapport remis",
       "noActionNeeded": "Aucune action nécessaire",
       "trialComplete": "Essai terminé",
       "unresolved": "Non résolue",
@@ -93,7 +93,7 @@
       "reserved": "Réservée",
       "dispatched": "Envoyée",
       "dispatchFailed": "Échec de l'envoi",
-      "cancelled": "Annulé",
+      "cancelled": "Annulée",
       "abandoned": "Abandonnée"
     },
     "resultState": {
@@ -120,17 +120,17 @@
     "loading": "Chargement des tâches IA…",
     "loadFailed": "Échec du chargement des tâches IA.",
     "empty": "Aucune tâche IA pour cet appareil.",
-    "emptyHint": "Les travailleurs IA examinent et résolvent les problèmes d'un appareil lorsque vous lancez une tâche IA à partir d'une alerte. Les tâches IA de cet appareil apparaissent ici.",
+    "emptyHint": "Les agents IA examinent et résolvent les problèmes d'un appareil lorsque vous lancez une tâche IA à partir d'une alerte. Les tâches IA de cet appareil apparaissent ici.",
     "learnMore": "En savoir plus sur les tâches IA"
   },
   "delegate": {
     "button": "Lancer une tâche IA",
     "dialogTitle": "Lancer une tâche IA",
-    "dialogMessage": "Les travailleurs IA vont enquêter et tenter de résoudre ce problème à l'aide de la recette ci-dessous.",
+    "dialogMessage": "Les agents IA vont examiner ce problème et tenter de le résoudre à l'aide de la recette ci-dessous.",
     "orgLabel": "Organisation",
     "deviceLabel": "Appareil",
     "serviceNameLabel": "Nom du service",
-    "serviceNamePlaceholder": "p. ex. Spouleur",
+    "serviceNamePlaceholder": "p. ex. Spooler",
     "serviceNameError": "Saisissez le nom du service pour démarrer cette tâche IA.",
     "workflowLabel": "Recette",
     "workflowName": "Récupération de service",
@@ -144,13 +144,13 @@
     "googleAddMailDelegate": "Donner à l'héritier l'accès à la boîte Gmail",
     "googleRemoveFromGroup": "Retirer des groupes Google",
     "googleRemoveLicense": "Retirer les licences Google Workspace",
-    "googleAccountWipeMobileDevice": "Retirer le compte professionnel des téléphones enregistrés",
+    "googleAccountWipeMobileDevice": "Retirer le compte professionnel des téléphones inscrits",
     "googleSignout": "Fermer les sessions Google",
     "googleSuspendUser": "Suspendre le compte Google",
     "m365SetAutoReply": "Définir la réponse automatique d'Outlook",
     "m365RemoveFromGroup": "Retirer des groupes Microsoft 365",
     "m365RemoveLicense": "Retirer les licences Microsoft 365",
-    "m365RetireIntuneDevice": "Retirer les téléphones gérés par Intune",
+    "m365RetireIntuneDevice": "Mettre hors service les téléphones gérés par Intune",
     "m365RevokeSessions": "Révoquer les sessions de connexion Microsoft 365",
     "m365DisableUser": "Bloquer la connexion à Microsoft 365",
     "m365CreateUser": "Créer le compte Microsoft 365",
@@ -296,7 +296,7 @@
       "revokeSessions": "Déconnecter partout",
       "revokeSessionsHelp": "Met fin aux sessions de connexion actives de la personne.",
       "wipeMobile": "Retirer le compte professionnel des téléphones",
-      "wipeMobileHelp": "Retire le compte professionnel des téléphones enregistrés. L'appareil lui-même n'est pas effacé.",
+      "wipeMobileHelp": "Retire le compte professionnel des téléphones inscrits. L'appareil lui-même n'est pas effacé.",
       "disableAccount": "Bloquer la connexion",
       "disableAccountHelp": "Désactive le compte. Cette étape vient en dernier, une fois le courrier redirigé."
     },

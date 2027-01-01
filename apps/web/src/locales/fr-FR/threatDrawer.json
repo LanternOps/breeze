@@ -14,8 +14,8 @@
   "recommendation": "Recommandation",
   "lastActionFailed": "La dernière action a échoué",
   "openVendor": "Ouvrir dans {{source}}",
-  "cannotAct": "Breeze ne peut pas agir sur les détections de {{source}}. Traitez cette détection dans {{source}}.",
-  "actionsOff": "Les actions EDR de Breeze sont désactivées. Traitez cette détection dans {{source}}.",
+  "cannotAct": "Breeze ne peut pas agir sur les constats de {{source}}. Traitez cette menace dans {{source}}.",
+  "actionsOff": "Les actions EDR de Breeze sont désactivées. Traitez cette menace dans {{source}}.",
   "moreDetails": "Règle, chronologie et menaces associées",
   "moreDetailsFailed": "La règle, la chronologie et les menaces associées n’ont pas pu être chargées",
   "goneInOrganization": "Elle n’existe plus, vous n’avez pas le droit de la voir, ou elle appartient à une autre organisation que celle choisie en haut de la page.",
@@ -25,6 +25,6 @@
     "remove": "Suppression envoyée",
     "restore": "Restauration envoyée",
     "kill": "Arrêt envoyé",
-    "rollback": "Restauration de l’état précédent envoyée"
+    "rollback": "Retour arrière envoyé"
   }
 }

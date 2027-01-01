@@ -162,7 +162,7 @@
     "summary_other": "{{count}} sur des appareils hors ligne",
     "notStaleCount_one": "{{count}} reste ouverte car l’appareil n’est plus hors ligne",
     "notStaleCount_other": "{{count}} restent ouvertes car les appareils ne sont plus hors ligne",
-    "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après la période de recharge. Une alerte sur un événement ne revient que s’il se produit de nouveau."
+    "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après le délai de repos. Une alerte sur un événement ne revient que s’il se produit de nouveau."
   },
   "alertFilters": {
     "category": "Alerte",
@@ -269,7 +269,7 @@
     "bindTemplatesToTargetsAndOverrideBehavior": "Associez des modèles aux cibles et remplacez leur comportement.",
     "templateSelection": "Sélection de modèles",
     "template": "Modèle",
-    "templateSeverity": "Sévérité du modèle",
+    "templateSeverity": "Gravité du modèle",
     "targets": "Cibles",
     "targetType": "Type de cible",
     "organization": "Organisation",
@@ -325,7 +325,7 @@
     "noNotificationChannelsConfigured": "Aucun canal de notification configuré.",
     "createOne": "Créez-en un",
     "advancedSettings": "Paramètres avancés",
-    "cooldownPeriodMinutes": "Période de recharge (minutes)",
+    "cooldownPeriodMinutes": "Délai de repos (minutes)",
     "minimumTimeBetweenAlertsForTheSame": "Temps minimum entre les alertes pour la même condition",
     "autoResolve": "Résolution automatique",
     "automaticallyResolveWhenConditionIsNoLonger": "Résoudre automatiquement lorsque la condition n’est plus remplie",
@@ -460,7 +460,7 @@
       "transient_self_healed": "Résolu automatiquement",
       "recurring_pattern": "Motif récurrent",
       "duplicate_of_group": "Doublon",
-      "needs_human": "Nécessite une revue humaine"
+      "needs_human": "Nécessite un examen humain"
     },
     "confidence": "{{pct}} % de confiance",
     "feedbackUp": "Ce verdict était utile",
@@ -559,19 +559,19 @@
       "alerts": "Alertes",
       "correlations": "Corrélations",
       "monitors": "Moniteurs",
-      "delivery": "Livraison"
+      "delivery": "Diffusion"
     }
   },
   "deliveryPage": {
-    "loading": "Chargement des réglages de livraison…",
-    "loadFailed": "Impossible de charger les réglages de livraison.",
-    "refreshFailed": "Impossible de relire les paramètres de livraison. L’affichage n’est peut-être plus à jour.",
+    "loading": "Chargement des réglages de diffusion…",
+    "loadFailed": "Impossible de charger les réglages de diffusion.",
+    "refreshFailed": "Impossible de relire les paramètres de diffusion. L’affichage n’est peut-être plus à jour.",
     "discardTitle": "Abandonner vos modifications de ce canal ?",
     "discardMessage": "Ce que vous avez saisi n’est pas enregistré.",
     "discardConfirm": "Abandonner les modifications",
     "channelLinkFailed": "Le canal de ce lien n'a pas pu être ouvert. Il n'existe peut-être plus, appartient à une autre organisation ou vous ne pouvez pas le modifier.",
     "nameMissing": "Saisissez un nom.",
-    "title": "Livraison",
+    "title": "Diffusion",
     "subtitle": "Qui est prévenu, et comment.",
     "precedence": "Le réglage de notification propre au moniteur l'emporte ; sinon, la première ligne correspondante en partant du haut.",
     "sections": {

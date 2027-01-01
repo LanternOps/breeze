@@ -1,5 +1,5 @@
 { "public": {
-  "title": "Vérifier une demande d’assistance", "loading": "Chargement de la demande…", "hello": "Bonjour {{name}}",
+  "title": "Examiner une demande d’assistance", "loading": "Chargement de la demande…", "hello": "Bonjour {{name}}",
   "request": "{{technician}}, de {{partner}}, souhaite :",
   "reset_password": "Réinitialiser le mot de passe de {{target}}", "disable_user": "Désactiver le compte de {{target}}",
   "any": "Confirmer une demande d’assistance pour {{target}}", "target": "le compte concerné", "provider": "votre prestataire d’assistance",

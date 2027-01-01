@@ -300,7 +300,7 @@
   },
   "addDeviceModal": {
     "cli": "CLI",
-    "installer": "Installateur",
+    "installer": "Programme d’installation",
     "macos": "macOS",
     "windows": "Windows",
     "networkErrorPleaseCheckYourConnection": "Erreur réseau. Veuillez vérifier votre connexion.",
@@ -314,7 +314,7 @@
     "commandCopiedToClipboard": "Commande copiée dans le presse-papiers",
     "failedToCopyCommand": "Impossible de copier la commande",
     "addNewDevice": "Ajouter un nouvel appareil",
-    "downloadInstaller": "Télécharger l’installateur",
+    "downloadInstaller": "Télécharger le programme d’installation",
     "cliCommands": "Commandes CLI",
     "sitesLoading": "Chargement des sites…",
     "sitesLoadFailed": "Impossible de charger les sites de cette organisation.",
@@ -328,7 +328,7 @@
     "macosZip": "macOS (.zip)",
     "forLinuxUseTheCliCommands": "Pour Linux, utilisez l’onglet Commandes CLI.",
     "numberOfDevices": "Nombre d’appareils",
-    "howManyDevicesWillUseThis": "Combien d’appareils utiliseront cet installateur ?",
+    "howManyDevicesWillUseThis": "Combien d’appareils utiliseront ce programme d’installation ?",
     "linkExpiresIn": "Le lien expire dans",
     "n1Hour": "1 heure",
     "n24Hours": "24 heures",
@@ -341,7 +341,7 @@
     "downloaded": "Téléchargé",
     "generatingLink": "Génération du lien...",
     "generateLink": "Générer un lien",
-    "shareThisLinkToDownloadThe": "Partagez ce lien pour télécharger l’installateur depuis n’importe quel ordinateur :",
+    "shareThisLinkToDownloadThe": "Partagez ce lien pour télécharger le programme d’installation depuis n’importe quel ordinateur :",
     "copied": "Copié",
     "copy": "Copier",
     "validFor": "Valable pour",
@@ -515,7 +515,7 @@
       },
       "installHomebrew": {
         "title": "Installer Homebrew",
-        "message": "Installe Homebrew sur {{hostname}} sous le compte de l’utilisateur actuellement connecté, à partir d’une copie figée et vérifiée par somme de contrôle de l’installateur officiel. Nécessite une session console avec des droits d’administrateur et une autorisation sudo active ou sans mot de passe; sinon, l’installation échoue et l’erreur est rapportée.",
+        "message": "Installe Homebrew sur {{hostname}} sous le compte de l’utilisateur actuellement connecté, à partir d’une copie figée et vérifiée par somme de contrôle du programme d’installation officiel. Nécessite une session console avec des droits d’administrateur et une autorisation sudo active ou sans mot de passe; sinon, l’installation échoue et l’erreur est rapportée.",
         "confirm": "Installer Homebrew"
       },
       "restartAgent": {
@@ -572,9 +572,9 @@
     "editDetails": "Modifier les détails",
     "installHomebrew": "Installer Homebrew",
     "restartAgent": "Redémarrer l’agent",
-    "runVendorUpdates": "Exécuter les mises à jour du constructeur",
-    "runVendorUpdatesHint": "Exécute l’outil de mise à jour du constructeur sur cet appareil.",
-    "runVendorUpdatesAgentUpgradeRequired": "Mise à niveau de l’agent requise : les mises à jour du constructeur nécessitent l’agent {{version}} ou une version ultérieure"
+    "runVendorUpdates": "Exécuter les mises à jour du fabricant",
+    "runVendorUpdatesHint": "Exécute l’outil de mise à jour du fabricant sur cet appareil.",
+    "runVendorUpdatesAgentUpgradeRequired": "Mise à niveau de l’agent requise : les mises à jour du fabricant nécessitent l’agent {{version}} ou une version ultérieure"
   },
   "deviceActivityFeed": {
     "activity": "Activité",
@@ -640,9 +640,9 @@
     "anomalyResolved": "Anomalie résolue",
     "anomalyPromotedButNoAlertLink": "Anomalie promue mais aucun lien d’alerte renvoyé",
     "v1ShadowComparison": "Comparaison avec le modèle en observation v1",
-    "shadowModelDisabledForThisOrganization": "Modèle fantôme désactivé pour cette organisation.",
+    "shadowModelDisabledForThisOrganization": "Modèle en observation désactivé pour cette organisation.",
     "retry": "Réessayer",
-    "noV1ShadowCandidatesInThe": "Aucun candidat fantôme v1 depuis 30 jours.",
+    "noV1ShadowCandidatesInThe": "Aucun candidat du modèle en observation v1 au cours des 30 derniers jours.",
     "candidates": "Candidats",
     "overlap": "Recoupement",
     "v1Only": "V1 uniquement",
@@ -715,7 +715,7 @@
     "membersTruncated": "Affichage des {{count}} premières détections.",
     "failedToLoadDetections": "Impossible de charger les détections",
     "legacyDetectionNote": "Cette détection est antérieure au regroupement par épisodes.",
-    "v1ShadowPerEpisodeNote": "Cet épisode est également évalué par le modèle fantôme v1 à des fins de comparaison."
+    "v1ShadowPerEpisodeNote": "Cet épisode est également évalué par le modèle en observation v1 à des fins de comparaison."
   },
   "deviceBillingCard": {
     "title": "Facturation",
@@ -969,7 +969,7 @@
     "management": "Gestion",
     "agentSettingsAndDeviceManagement": "Paramètres de l’agent et gestion des appareils",
     "config": "Politiques appliquées",
-    "resolvedConfigurationFromAllAssignedPolicies": "Configuration résolue à partir de toutes les politiques assignées",
+    "resolvedConfigurationFromAllAssignedPolicies": "Configuration résolue à partir de toutes les politiques attribuées",
     "security": "Sécurité",
     "playbooks": "Playbooks",
     "automatedRemediationPlaybookRuns": "Exécutions automatisées des playbooks de correction",
@@ -1002,7 +1002,7 @@
     "restartCannotBePostponed": "Ne peut pas être reporté",
     "restartSourcePatchJob": "Demandé par une installation de correctifs",
     "restartSourceMaintenanceWindow": "Demandé par une fenêtre de maintenance",
-    "restartSourceOemUpdates": "Demandé par une exécution de mises à jour du constructeur",
+    "restartSourceOemUpdates": "Demandé par une exécution de mises à jour du fabricant",
     "restartSourceManual": "Demandé par un technicien",
     "restartSourceUnknown": "Redémarrage planifié",
     "uptime": "Temps de fonctionnement",
@@ -1070,7 +1070,7 @@
     "loadingEffectiveConfiguration": "Chargement de la configuration effective...",
     "retry": "Réessayer",
     "noConfigurationPolicies": "Aucune politique de configuration",
-    "noConfigurationPoliciesAreCurrentlyAssigned": "Aucune politique de configuration n’est actuellement assignée à cet appareil. Attribuez des politiques via la page Politiques de configuration.",
+    "noConfigurationPoliciesAreCurrentlyAssigned": "Aucune politique de configuration n’est actuellement attribuée à cet appareil. Attribuez des politiques via la page Politiques de configuration.",
     "goToConfigPolicies": "Aller dans Politiques de configuration",
     "viewBreezeDefaults": "Afficher les valeurs par défaut Breeze",
     "effectiveConfiguration": "Configuration effective",
@@ -1101,7 +1101,7 @@
     "lostReasons": {
       "more_specific_level": "elle est définie à un niveau plus spécifique",
       "lower_priority_number": "même niveau, numéro de priorité inférieur",
-      "assigned_earlier": "même niveau et même priorité, assignée plus tôt"
+      "assigned_earlier": "même niveau et même priorité, attribuée plus tôt"
     },
     "restriction": {
       "restrictedBy": "{{feature}} est restreint par",
@@ -2278,7 +2278,7 @@
   },
   "deviceMonitoringTab": {
     "autoRestarted": "redémarré automatiquement",
-    "description": "Dernier résultat pour chaque surveillance de service/processus configurée par une politique de configuration assignée.",
+    "description": "Dernier résultat pour chaque surveillance de service/processus configurée par une politique de configuration attribuée.",
     "empty": "Aucun résultat de surveillance signalé. Attribuez à cet appareil une politique de configuration avec des surveillances de services/processus, ou attendez le prochain intervalle de vérification.",
     "loading": "Chargement des résultats de surveillance...",
     "restartFailed": "échec du redémarrage",
@@ -2327,7 +2327,7 @@
       "description": "Mises à jour en attente vs installées",
       "installed": "{{count}} installé(s)",
       "pending": "{{count}} en attente",
-      "title": "Conformité aux correctifs",
+      "title": "Conformité des correctifs",
       "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
       "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées",
       "imagesBehind_one": "{{count}} image de conteneur en retard",
@@ -2451,12 +2451,12 @@
       "deferredUntil": "Approbation automatique le {{date}}",
       "deferredUntilTitle": "L'anneau de mise à jour {{ring}} retient les nouveaux correctifs pendant sa période de report. Celui-ci est approuvé le {{date}} et installé lors de l'exécution planifiée suivante.",
       "excluded": "Exclu par la politique",
-      "managedByVendorUpdates": "Géré par les mises à jour du constructeur",
-      "managedByVendorUpdatesTitle": "L'outil de mise à jour du constructeur fournit ceci sur cet appareil : les exécutions planifiées l'ignorent.",
+      "managedByVendorUpdates": "Géré par les mises à jour du fabricant",
+      "managedByVendorUpdatesTitle": "L'outil de mise à jour du fabricant fournit ceci sur cet appareil : les exécutions planifiées l'ignorent.",
       "excludedSourceTitle": "Les sources de la politique de correctifs ne couvrent pas ce correctif : les exécutions planifiées l'ignorent.",
       "excludedCategoryTitle": "L'anneau de mise à jour {{ring}} exclut la catégorie de ce correctif : les exécutions planifiées l'ignorent.",
       "excludedAppRuleTitle": "Une règle de blocage ou d'épinglage d'application de l'anneau de mise à jour lié retient ce correctif : les exécutions planifiées l'ignorent.",
-      "excludedHeldVersionTitle": "Cette version est retenue : les installations planifiées l'ignorent jusqu'à l'expiration ou à la levée de la retenue.",
+      "excludedHeldVersionTitle": "Cette version est suspendue : les installations planifiées l'ignorent jusqu'à l'expiration ou à la levée de la suspension.",
       "excludedRingReferenceTitle": "Retenu : la politique de correctifs de cet appareil est liée à un anneau de mise à jour qui n'existe plus ou n'est pas disponible pour ce partenaire. Corrigez l'anneau de mise à jour de la politique pour reprendre l'application des correctifs.",
       "excludedUserScopeTitle": "Non installable : il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer, donc aucune exécution de correctifs ne l'installera.",
       "excludedFeatureUpdateTitle": "L'anneau de mise à jour {{ring}} bloque cette version de fonctionnalités Windows (ou épingle les appareils à une autre), donc les exécutions planifiées de correctifs l'ignorent.",
@@ -3073,7 +3073,7 @@
     "confirmRunOfflineAtLeast_other": "Au moins {{count}} appareils sont hors ligne. Un appareil hors ligne ne l’exécutera que s’il revient en ligne à temps ; ensuite, l’exécution expire.",
     "confirmRunOrgsUnknown": "{{action}} ? Nombre d’appareils : {{total}}. La liste ne les a pas tous affichés ; ils peuvent donc appartenir à plusieurs organisations.",
     "confirmScriptRun": "Confirmer l’exécution du script",
-    "emptyDescription": "Commencez par ajouter votre premier appareil. L’installateur et la clé d’inscription sont générés automatiquement.",
+    "emptyDescription": "Commencez par ajouter votre premier appareil. Le programme d’installation et la clé d’inscription sont générés automatiquement.",
     "filterChoices": {
       "failed": "Impossible de charger ces choix de filtre : {{names}}.",
       "denied": "Vous n’avez pas l’autorisation de voir ces choix de filtre : {{names}}.",
@@ -3129,7 +3129,7 @@
       "inventoryRefreshRequested": "Actualisation de l'inventaire demandée pour {{hostname}}. Données à jour dans 1–2 minutes.",
       "maintenanceOff": "Maintenance désactivée",
       "maintenanceOn": "Maintenance démarrée",
-      "multibootLinked": "{{count}} appareils liés comme profils à démarrage multiple.",
+      "multibootLinked": "{{count}} appareils liés comme profils à multi-démarrage.",
       "networkSkipped_one": "1 appareil réseau ignoré — cette action s’applique uniquement aux appareils avec agent.",
       "networkSkipped_other": "{{count}} appareils réseau ignorés — cette action s’applique uniquement aux appareils avec agent.",
       "networkSkipped": "{{count}} appareils réseau ignorés — cette action s’applique uniquement aux appareils avec agent.",
@@ -3142,7 +3142,7 @@
       "scriptQueuedMany": "Script « {{script}} » mis en file d'attente pour {{count}} appareils",
       "scriptQueuedOne": "Script « {{script}} » mis en file d'attente pour {{hostname}}",
       "selectDeviceForScript": "Sélectionnez au moins un appareil pour exécuter un script",
-      "selectTwoForMultiboot": "Sélectionnez au moins deux appareils à lier comme profils à démarrage multiple.",
+      "selectTwoForMultiboot": "Sélectionnez au moins deux appareils à lier comme profils à multi-démarrage.",
       "unknownAction": "Action inconnue : {{action}}",
       "unknownBulkAction": "Action groupée inconnue : {{action}}",
       "wakeSentWatching": "Wake-on-LAN envoyé à {{hostname}} via {{relay}} ({{broadcast}}). En attente de sa connexion…",
@@ -3275,8 +3275,8 @@
     },
     "linkGroup": {
       "spansGroups": "Ces appareils font déjà partie de groupes de liaison différents : {{names}}. Sélectionnez des appareils d’un seul groupe au plus, ou dissociez-en un d’abord.",
-      "alreadyMultiboot": "Déjà liés comme profils à démarrage multiple : {{names}}. Dissociez-les d’abord pour les utiliser dans un groupe hôte de VM + invités.",
-      "alreadyVmHost": "Déjà dans un groupe hôte de VM + invités : {{names}}. Dissociez-les d’abord pour les lier comme profils à démarrage multiple.",
+      "alreadyMultiboot": "Déjà liés comme profils à multi-démarrage : {{names}}. Dissociez-les d’abord pour les utiliser dans un groupe hôte de VM + invités.",
+      "alreadyVmHost": "Déjà dans un groupe hôte de VM + invités : {{names}}. Dissociez-les d’abord pour les lier comme profils à multi-démarrage.",
       "nothingToAdd": "Tous les appareils sélectionnés font déjà partie de ce groupe de liaison.",
       "tooMany": "Ajoutez au plus {{max}} appareils à la fois à un groupe de liaison.",
       "addFailed": "Impossible d’ajouter les appareils au groupe de liaison",
@@ -3961,7 +3961,7 @@
         "action": "Configurer la surveillance",
         "benefit": {
           "printer": "Activez SNMP pour afficher les niveaux de toner et d’encre, les bacs à papier, les compteurs de pages et les erreurs de l’imprimante.",
-          "switch": "Activez SNMP pour afficher l’état des interfaces, le débit par port et la durée de fonctionnement.",
+          "switch": "Activez SNMP pour afficher l’état des interfaces, le débit par port et le temps de fonctionnement.",
           "generic": "Activez SNMP pour recueillir les données d’état de cet actif, ou ajoutez un contrôle ping ou de port."
         }
       },
@@ -4474,7 +4474,7 @@
       "assetTag": "Étiquette d'actif",
       "location": "Emplacement",
       "locationPlaceholder": "p. ex., placard B, étagère 2",
-      "assignedContact": "Assigné à",
+      "assignedContact": "Attribué à",
       "assignedContactPlaceholder": "Rechercher des contacts…",
       "tags": "Étiquettes",
       "tagsPlaceholder": "Séparées par des virgules",
@@ -5086,7 +5086,7 @@
     "recipients": "Destinataires : {{count}} appareils",
     "columns": {
       "device": "Appareil",
-      "delivery": "Livraison"
+      "delivery": "Remise"
     },
     "capability": {
       "assist_card": "Carte Assist (session console) ou notification native de secours",
@@ -5112,7 +5112,7 @@
     "errors": {
       "send_failed": "Le message n'a pas pu être envoyé. Réessayez.",
       "agent_unsupported": "L'agent de cet appareil ne prend pas encore en charge les messages.",
-      "no_permission": "Vous n'avez pas la permission d'envoyer des messages à cet appareil.",
+      "no_permission": "Vous n'avez pas l'autorisation d'envoyer des messages à cet appareil.",
       "offline_rejected": "L'appareil est hors ligne et le message n'a pas été mis en file d'attente.",
       "rate_limited": "Trop de messages envoyés récemment. Réessayez plus tard.",
       "cap_exceeded": "Cet envoi dépasse la limite autorisée.",
@@ -5141,12 +5141,12 @@
       "loadFailed": "Impossible de charger les messages.",
       "retry": "Réessayer",
       "loadMore": "Charger plus",
-      "selectPrompt": "Sélectionnez un message pour voir les détails de livraison.",
+      "selectPrompt": "Sélectionnez un message pour voir les détails de remise.",
       "detailLoadFailed": "Impossible de charger ce message.",
       "notFound": "Ce message est introuvable.",
       "noAccess": "Vous n'avez pas l'autorisation de consulter les messages aux terminaux.",
       "purgedTitle": "Contenu supprimé",
-      "purgedBody": "Le texte du message a été supprimé après 90 jours. L'historique de livraison est conservé.",
+      "purgedBody": "Le texte du message a été supprimé après 90 jours. L'historique de remise est conservé.",
       "purgedListTitle": "(contenu supprimé)",
       "badgeRetracted": "Retiré",
       "badgeAi": "IA",
@@ -5489,11 +5489,11 @@
       "device_offline": "L’appareil est hors ligne. Actualisez son statut avant de lancer l’isolement.",
       "device_decommissioned": "Un appareil mis hors service ne peut pas démarrer un nouvel isolement.",
       "device_pending_assignment": "Attribuez cet appareil à une organisation avant de lancer l’isolement.",
-      "backup_helper_update_required": "Mettez à jour l’assistant de sauvegarde avant de lancer l’isolement."
+      "backup_helper_update_required": "Mettez à jour l’utilitaire de sauvegarde avant de lancer l’isolement."
     }
   },
   "runVendorUpdatesDialog": {
-    "title": "Exécuter les mises à jour du constructeur",
+    "title": "Exécuter les mises à jour du fabricant",
     "description": "Exécute maintenant l’outil de mise à jour de {{vendor}} sur {{hostname}}. Il peut installer des pilotes et des applications, et flasher le BIOS et le micrologiciel.",
     "rebootLegend": "Si les mises à jour nécessitent un redémarrage",
     "whenFinishedLabel": "Redémarrer à la fin",
@@ -5506,20 +5506,20 @@
     "confirm": "Exécuter les mises à jour",
     "submitting": "Démarrage...",
     "cancel": "Annuler",
-    "genericError": "Impossible de démarrer les mises à jour du constructeur sur cet appareil.",
-    "queued": "Mises à jour du constructeur démarrées sur {{hostname}}.",
-    "queuedSkipped": "Mises à jour du constructeur démarrées sur {{hostname}}. Le BIOS et le micrologiciel ont été ignorés.",
+    "genericError": "Impossible de démarrer les mises à jour du fabricant sur cet appareil.",
+    "queued": "Mises à jour du fabricant démarrées sur {{hostname}}.",
+    "queuedSkipped": "Mises à jour du fabricant démarrées sur {{hostname}}. Le BIOS et le micrologiciel ont été ignorés.",
     "refusal": {
-      "flagOff": "Les mises à jour du constructeur ne sont pas activées pour cette organisation.",
-      "laneClosed": "Les mises à jour du constructeur ne sont pas encore disponibles pour le constructeur de cet appareil.",
-      "killSwitch": "Les mises à jour du constructeur sont suspendues pour le constructeur de cet appareil.",
-      "agentTooOld": "L’agent de cet appareil est trop ancien pour les mises à jour du constructeur. Mettez l’agent à jour vers la version {{version}} ou ultérieure.",
-      "notApplicable": "Les mises à jour du constructeur ne s’appliquent pas à cet appareil.",
-      "notSupported": "L’outil du constructeur ne prend pas en charge ce modèle.",
-      "ephemeral": "Les mises à jour du constructeur ne s’exécutent pas sur les appareils Quick Support.",
-      "parked": "Affectez cet appareil à une organisation avant d’exécuter les mises à jour du constructeur.",
-      "offline": "L’appareil n’est pas en ligne. Les mises à jour du constructeur ne démarrent que sur un appareil actuellement en ligne.",
-      "runInFlight": "Une exécution de mises à jour du constructeur est déjà en cours sur cet appareil.",
+      "flagOff": "Les mises à jour du fabricant ne sont pas activées pour cette organisation.",
+      "laneClosed": "Les mises à jour du fabricant ne sont pas encore disponibles pour le fabricant de cet appareil.",
+      "killSwitch": "Les mises à jour du fabricant sont suspendues pour le fabricant de cet appareil.",
+      "agentTooOld": "L’agent de cet appareil est trop ancien pour les mises à jour du fabricant. Mettez l’agent à jour vers la version {{version}} ou ultérieure.",
+      "notApplicable": "Les mises à jour du fabricant ne s’appliquent pas à cet appareil.",
+      "notSupported": "L’outil du fabricant ne prend pas en charge ce modèle.",
+      "ephemeral": "Les mises à jour du fabricant ne s’exécutent pas sur les appareils d’assistance rapide.",
+      "parked": "Affectez cet appareil à une organisation avant d’exécuter les mises à jour du fabricant.",
+      "offline": "L’appareil n’est pas en ligne. Les mises à jour du fabricant ne démarrent que sur un appareil actuellement en ligne.",
+      "runInFlight": "Une exécution de mises à jour du fabricant est déjà en cours sur cet appareil.",
       "noOpenCategories": "Rien ne peut s’exécuter avec ce choix. Seuls le BIOS et le micrologiciel sont disponibles ici : choisissez Redémarrer à la fin.",
       "decommissioned": "Cet appareil est mis hors service, rien ne peut donc lui être envoyé.",
       "cancelledAtClaim": "L’exécution a été annulée avant d’atteindre l’appareil. Réessayez."
@@ -5527,11 +5527,11 @@
     "observeQueued": "Vérification en lecture seule lancée sur {{hostname}}. Rien n’est installé."
   },
   "vendorUpdates": {
-    "title": "Mises à jour du constructeur",
+    "title": "Mises à jour du fabricant",
     "refreshState": "Actualiser",
-    "loadError": "Impossible de charger les mises à jour du constructeur pour cet appareil.",
+    "loadError": "Impossible de charger les mises à jour du fabricant pour cet appareil.",
     "retryLoad": "Réessayer",
-    "empty": "Aucune mise à jour du constructeur n’a encore été exécutée sur cet appareil.",
+    "empty": "Aucune mise à jour du fabricant n’a encore été exécutée sur cet appareil.",
     "state": {
       "upToDate": "À jour",
       "overdue": "En retard",
@@ -5545,16 +5545,16 @@
       "upToDate": "La dernière exécution planifiée s’est terminée.",
       "overdue": "Aucune exécution ne s’est terminée depuis l’échéance de la planification.",
       "failing": "La dernière exécution ne s’est pas terminée. Voir ci-dessous la marche à suivre.",
-      "notSupported": "L’outil du constructeur ne prend pas en charge ce modèle.",
-      "notManaged": "Aucune politique ne planifie ici les mises à jour du constructeur. Vous pouvez toujours les exécuter à la demande.",
+      "notSupported": "L’outil du fabricant ne prend pas en charge ce modèle.",
+      "notManaged": "Aucune politique ne planifie ici les mises à jour du fabricant. Vous pouvez toujours les exécuter à la demande.",
       "notManagedRestartNever": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car elle est réglée sur Ne jamais redémarrer.",
       "notManagedWindowTooShort": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car sa fenêtre dure moins de {{hours}} heures.",
-      "notOffered": "Les mises à jour du constructeur ne sont pas disponibles sur cet appareil pour le moment.",
+      "notOffered": "Les mises à jour du fabricant ne sont pas disponibles sur cet appareil pour le moment.",
       "waitingForReboot": "Les mises à jour sont installées et prennent effet après le prochain redémarrage.",
       "rebootOverdue": "Un redémarrage est en attente depuis plus de trois jours.",
       "notManagedVendorNotAvailable": "La politique « {{policy}} » planifie les mises à jour {{vendor}}. Elles s'exécuteront dès que Breeze prendra en charge ce fabricant.",
       "notManagedVendorNotAvailableUnnamed": "La politique attribuée planifie les mises à jour {{vendor}}. Elles s'exécuteront dès que Breeze prendra en charge ce fabricant.",
-      "notManagedNothingOpen": "Aucune politique ne planifie de mises à jour du constructeur ici, et Breeze n'exécute pas encore les mises à jour {{vendor}}."
+      "notManagedNothingOpen": "Aucune politique ne planifie de mises à jour du fabricant ici, et Breeze n'exécute pas encore les mises à jour {{vendor}}."
     },
     "lastRunHeading": "Dernière exécution",
     "outcomeLabel": "Résultat",
@@ -5582,33 +5582,33 @@
       "interrupted": "Interrompue"
     },
     "outcomeHelp": {
-      "partial": "Certaines mises à jour ont été installées et d’autres non. Vérifiez les éléments en échec ci-dessous, puis exécutez de nouveau les mises à jour du constructeur.",
-      "failed": "L’outil du constructeur ne s’est pas terminé. Vérifiez le code d’erreur, puis exécutez de nouveau les mises à jour du constructeur.",
-      "notSupported": "L’outil du constructeur ne prend pas en charge ce modèle, donc Breeze cesse de le solliciter jusqu’à ce que la version de l’outil ou le modèle change.",
-      "toolUnavailable": "L’outil de mise à jour du constructeur n’est pas installé et n’a pas pu être récupéré. Vérifiez que l’appareil peut accéder au site de téléchargement du constructeur.",
-      "blockedOnBattery": "Les mises à jour du BIOS et du micrologiciel ne s’exécutent que sur secteur, avec une batterie suffisamment chargée. Branchez l’appareil, puis exécutez de nouveau les mises à jour du constructeur.",
-      "blockedRebootPending": "L’appareil a déjà un redémarrage en attente. Une fois l’appareil redémarré, exécutez de nouveau les mises à jour du constructeur.",
-      "blockedNoRecoveryKey": "Le BIOS et le micrologiciel restent bloqués tant que Breeze ne détient pas la clé de récupération BitLocker actuelle de cet appareil. Sauvegardez la clé dans Breeze, puis exécutez de nouveau les mises à jour du constructeur.",
-      "retryLater": "L’outil du constructeur a demandé de réessayer plus tard. Breeze n’a rien modifié sur l’appareil.",
-      "interrupted": "L’exécution s’est arrêtée avant la fin, généralement parce que l’appareil a redémarré ou que l’agent s’est arrêté. Exécutez de nouveau les mises à jour du constructeur."
+      "partial": "Certaines mises à jour ont été installées et d’autres non. Vérifiez les éléments en échec ci-dessous, puis exécutez de nouveau les mises à jour du fabricant.",
+      "failed": "L’outil du fabricant ne s’est pas terminé. Vérifiez le code d’erreur, puis exécutez de nouveau les mises à jour du fabricant.",
+      "notSupported": "L’outil du fabricant ne prend pas en charge ce modèle, donc Breeze cesse de le solliciter jusqu’à ce que la version de l’outil ou le modèle change.",
+      "toolUnavailable": "L’outil de mise à jour du fabricant n’est pas installé et n’a pas pu être récupéré. Vérifiez que l’appareil peut accéder au site de téléchargement du fabricant.",
+      "blockedOnBattery": "Les mises à jour du BIOS et du micrologiciel ne s’exécutent que sur secteur, avec une batterie suffisamment chargée. Branchez l’appareil, puis exécutez de nouveau les mises à jour du fabricant.",
+      "blockedRebootPending": "L’appareil a déjà un redémarrage en attente. Une fois l’appareil redémarré, exécutez de nouveau les mises à jour du fabricant.",
+      "blockedNoRecoveryKey": "Le BIOS et le micrologiciel restent bloqués tant que Breeze ne détient pas la clé de récupération BitLocker actuelle de cet appareil. Sauvegardez la clé dans Breeze, puis exécutez de nouveau les mises à jour du fabricant.",
+      "retryLater": "L’outil du fabricant a demandé de réessayer plus tard. Breeze n’a rien modifié sur l’appareil.",
+      "interrupted": "L’exécution s’est arrêtée avant la fin, généralement parce que l’appareil a redémarré ou que l’agent s’est arrêté. Exécutez de nouveau les mises à jour du fabricant."
     },
     "biosUnchanged": {
-      "afterRestart": "La version du BIOS n'a pas changé après le redémarrage : la mise à jour a été préparée, mais pas appliquée. Relancez les mises à jour du constructeur et, si elle ne s'applique toujours pas, vérifiez les paramètres du BIOS de l'appareil.",
-      "needsDisplay": "La version du BIOS n'a pas changé après le redémarrage. Ce modèle n'applique une mise à jour du BIOS préparée que lorsqu'un écran est branché. Branchez un écran, puis relancez les mises à jour du constructeur."
+      "afterRestart": "La version du BIOS n'a pas changé après le redémarrage : la mise à jour a été préparée, mais pas appliquée. Relancez les mises à jour du fabricant et, si elle ne s'applique toujours pas, vérifiez les paramètres du BIOS de l'appareil.",
+      "needsDisplay": "La version du BIOS n'a pas changé après le redémarrage. Ce modèle n'applique une mise à jour du BIOS préparée que lorsqu'un écran est branché. Branchez un écran, puis relancez les mises à jour du fabricant."
     },
     "toolConfigOutcome": {
-      "notManual": "Outil du constructeur hors du mode de mises à jour manuelles",
+      "notManual": "Outil du fabricant hors du mode de mises à jour manuelles",
       "policyNotManual": "Planification de l’outil imposée par une politique",
       "unreadable": "Planification de l’outil illisible",
-      "policyUnknown": "Outil du constructeur géré par une politique non reconnue",
-      "toolNotInstalled": "Outil du constructeur non installé"
+      "policyUnknown": "Outil du fabricant géré par une politique non reconnue",
+      "toolNotInstalled": "Outil du fabricant non installé"
     },
     "toolConfigHelp": {
-      "notManual": "Breeze n’a pas lancé l’outil du constructeur, car sa propre planification des mises à jour n’est pas réglée sur les mises à jour manuelles, et deux planifications ne doivent pas mettre à jour le micrologiciel d’un même appareil. Sur l’appareil, exécutez dcu-cli /configure -scheduleManual en tant qu’administrateur, puis exécutez de nouveau les mises à jour du constructeur.",
-      "policyNotManual": "Breeze n’a pas lancé l’outil du constructeur, car une politique règle sa planification des mises à jour sur autre chose que les mises à jour manuelles. Réglez la politique sur les mises à jour manuelles, puis exécutez de nouveau les mises à jour du constructeur.",
-      "unreadable": "Breeze n’a pas pu lire dans le registre la planification des mises à jour de l’outil du constructeur, il n’a donc pas lancé l’outil. Vérifiez le journal de l’agent sur l’appareil, puis exécutez de nouveau les mises à jour du constructeur.",
-      "policyUnknown": "Breeze n’a pas lancé l’outil du constructeur, car une politique gère Dell Command | Update d’une manière que Breeze ne peut pas interpréter ; Breeze ne peut donc pas savoir si l’outil planifie ses propres mises à jour. Réglez la planification des mises à jour de la politique sur les mises à jour manuelles, ou supprimez la politique, puis exécutez de nouveau les mises à jour du constructeur. Veuillez aussi signaler à Breeze la structure de la politique afin qu’elle puisse être prise en charge.",
-      "toolNotInstalled": "Dell Command | Update n’est pas installé sur cet appareil. Breeze ne l’installe pas, car une nouvelle installation planifie automatiquement ses propres mises à jour. Installez Dell Command | Update sur l’appareil, réglez-le sur les mises à jour manuelles en exécutant dcu-cli /configure -scheduleManual en tant qu’administrateur, puis exécutez de nouveau les mises à jour du constructeur."
+      "notManual": "Breeze n’a pas lancé l’outil du fabricant, car sa propre planification des mises à jour n’est pas réglée sur les mises à jour manuelles, et deux planifications ne doivent pas mettre à jour le micrologiciel d’un même appareil. Sur l’appareil, exécutez dcu-cli /configure -scheduleManual en tant qu’administrateur, puis exécutez de nouveau les mises à jour du fabricant.",
+      "policyNotManual": "Breeze n’a pas lancé l’outil du fabricant, car une politique règle sa planification des mises à jour sur autre chose que les mises à jour manuelles. Réglez la politique sur les mises à jour manuelles, puis exécutez de nouveau les mises à jour du fabricant.",
+      "unreadable": "Breeze n’a pas pu lire dans le registre la planification des mises à jour de l’outil du fabricant, il n’a donc pas lancé l’outil. Vérifiez le journal de l’agent sur l’appareil, puis exécutez de nouveau les mises à jour du fabricant.",
+      "policyUnknown": "Breeze n’a pas lancé l’outil du fabricant, car une politique gère Dell Command | Update d’une manière que Breeze ne peut pas interpréter ; Breeze ne peut donc pas savoir si l’outil planifie ses propres mises à jour. Réglez la planification des mises à jour de la politique sur les mises à jour manuelles, ou supprimez la politique, puis exécutez de nouveau les mises à jour du fabricant. Veuillez aussi signaler à Breeze la structure de la politique afin qu’elle puisse être prise en charge.",
+      "toolNotInstalled": "Dell Command | Update n’est pas installé sur cet appareil. Breeze ne l’installe pas, car une nouvelle installation planifie automatiquement ses propres mises à jour. Installez Dell Command | Update sur l’appareil, réglez-le sur les mises à jour manuelles en exécutant dcu-cli /configure -scheduleManual en tant qu’administrateur, puis exécutez de nouveau les mises à jour du fabricant."
     },
     "categoriesHeading": "Ce qui peut s’exécuter sur cet appareil",
     "category": {
@@ -5635,11 +5635,11 @@
       "nextPage": "Suivant",
       "observed": "Observé",
       "observedTools": "Outils trouvés : {{tools}}",
-      "observedNoTools": "Aucun outil du constructeur trouvé",
+      "observedNoTools": "Aucun outil du fabricant trouvé",
       "observedVerdict": {
         "observed": "{{vendor}} : vérification en lecture seule terminée",
         "observedWithErrors": "{{vendor}} : vérification en lecture seule terminée, certaines lectures ont échoué",
-        "platformUnsupported": "{{vendor}} : ce modèle n’est pas pris en charge par les outils professionnels du constructeur",
+        "platformUnsupported": "{{vendor}} : ce modèle n’est pas pris en charge par les outils professionnels du fabricant",
         "invalid": "{{vendor}} : le résultat de la vérification est illisible"
       }
     }
@@ -5829,17 +5829,17 @@
     "conditionIncomplete": "Complétez ou supprimez la condition « {{field}} » avant d’enregistrer.",
     "conditionGroupEmpty": "Ajoutez une condition au groupe de conditions vide ou supprimez le groupe avant d’enregistrer.",
     "reviewChange": {
-      "title": "Confirmer le changement de révision",
-      "message": "Cet enregistrement fait entrer des groupes en révision ou les en fait sortir. Les tâches d’un groupe en révision s’exécutent uniquement sur les appareils qu’une personne admet.",
+      "title": "Confirmer le changement d’examen",
+      "message": "Cet enregistrement fait entrer des groupes en examen ou les en fait sortir. Les tâches d’un groupe en examen s’exécutent uniquement sur les appareils qu’une personne admet.",
       "changedAgain": "Les groupes ont changé après votre confirmation. Vérifiez les changements ci-dessous et confirmez à nouveau.",
       "thisGroup": "{{name}} (ce groupe)",
       "otherGroup": "Un autre groupe qui utilise celui-ci",
-      "enters": "Entre en révision",
-      "leaves": "Sort de la révision",
+      "enters": "Entre en examen",
+      "leaves": "Sort de l’examen",
       "runsOnMembersNow_one": "S’exécute actuellement sur {{count}} membre.",
       "runsOnMembersNow_other": "S’exécute actuellement sur {{count}} membres.",
       "enterEffect": "Les tâches de ce groupe s’exécuteront sur 0 appareil jusqu’à ce que des membres soient admis.",
-      "openReviewList": "Ouvrir la liste de révision",
+      "openReviewList": "Ouvrir la liste d’examen",
       "opensInNewTab": "(s’ouvre dans un nouvel onglet)",
       "runsOnAdmittedNow_one": "S’exécute actuellement sur {{count}} appareil admis.",
       "runsOnAdmittedNow_other": "S’exécute actuellement sur {{count}} appareils admis.",
@@ -5868,12 +5868,12 @@
         "title": "Retirer les appareils que la nouvelle règle ne couvre pas ?",
         "message_one": "Retirer aussi l’appareil admis ({{count}}) que la nouvelle règle ne couvre pas ?",
         "message_other": "Retirer aussi les {{count}} appareils admis que la nouvelle règle ne couvre pas ?",
-        "keepNote": "Si vous les gardez, ils restent admis et les tâches continuent de s’exécuter sur eux. La liste de révision les affiche comme proposés au retrait.",
+        "keepNote": "Si vous les gardez, ils restent admis et les tâches continuent de s’exécuter sur eux. La liste d’examen les affiche comme proposés au retrait.",
         "confirm": "Les retirer",
         "keep": "Les garder admis",
         "removed_one": "{{count}} appareil retiré des appareils admis.",
         "removed_other": "{{count}} appareils retirés des appareils admis.",
-        "partial": "{{removed}} appareils sur {{total}} retirés. Les autres ont changé après l’enregistrement ; vérifiez la liste de révision.",
+        "partial": "{{removed}} appareils sur {{total}} retirés. Les autres ont changé après l’enregistrement ; vérifiez la liste d’examen.",
         "nothingLeft": "Aucun appareil admis n’est proposé au retrait pour le moment.",
         "failed": "Impossible de retirer les appareils. Ils restent admis."
       }
@@ -5994,7 +5994,7 @@
       "addToGroup": "Ajouter au groupe",
       "removeFromGroup": "Retirer du groupe",
       "wake": "Réveiller",
-      "linkMultiboot": "Lier en multiamorçage",
+      "linkMultiboot": "Lier en multi-démarrage",
       "linkVmHost": "Lier comme hôte de VM et invités",
       "decommission": "Retirer",
       "deleteManual": "Supprimer l’actif manuel",
@@ -6037,7 +6037,7 @@
         "notManual": "Pas des actifs manuels : {{formatted}}",
         "decommissioned": "Retirés : {{formatted}}",
         "status": "Dans un statut que cette action ignore : {{formatted}}",
-        "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}",
+        "admissionState": "L’état d’examen ne permet pas cette action : {{formatted}}",
         "lockMacos": "Le verrouillage n’est pas pris en charge sur macOS : {{formatted}}",
         "lockOsNotSupported": "Le verrouillage n’est pas pris en charge sur cet appareil : {{formatted}}",
         "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}",
@@ -6115,7 +6115,7 @@
       "remove": "Retirer",
       "keep": "Garder admis",
       "undismiss": "Ne plus ignorer",
-      "notInState": "Cette décision ne s’applique pas à l’état de révision de l’appareil.",
+      "notInState": "Cette décision ne s’applique pas à l’état d’examen de l’appareil.",
       "confirmAdmitTitle_one": "Admettre {{count}} appareil dans {{group}} ?",
       "confirmAdmitTitle_other": "Admettre {{count}} appareils dans {{group}} ?",
       "confirmAdmitMessage_one": "Les tâches de ce groupe s’exécuteront sur cet appareil.",
@@ -6150,7 +6150,7 @@
     },
     "review": {
       "column": "Admission",
-      "filterLabel": "Liste de révision de {{group}}",
+      "filterLabel": "Liste d’examen de {{group}}",
       "all": "Tous les membres",
       "state": {
         "admitted": "Admis",
@@ -6163,9 +6163,9 @@
       "enrolled": "Inscrit le {{date}}",
       "reportedNote_one": "{{fields}} est signalé par l'appareil lui-même. Vérifiez l'organisation, le site et l'heure d'inscription de chaque proposition avant de l'admettre.",
       "reportedNote_other": "{{fields}} sont signalés par l'appareil lui-même. Vérifiez l'organisation, le site et l'heure d'inscription de chaque proposition avant de l'admettre.",
-      "truncated": "Seuls les premiers appareils de la liste de révision sont affichés ici. Les totaux ci-dessus les couvrent tous.",
-      "loading": "Chargement de la liste de révision…",
-      "error": "Impossible de charger la liste de révision : {{message}}",
+      "truncated": "Seuls les premiers appareils de la liste d’examen sont affichés ici. Les totaux ci-dessus les couvrent tous.",
+      "loading": "Chargement de la liste d’examen…",
+      "error": "Impossible de charger la liste d’examen : {{message}}",
       "retry": "Réessayer",
       "selectAllOrgs": "Sélectionnez toutes les organisations pour examiner les appareils de ce groupe."
     }

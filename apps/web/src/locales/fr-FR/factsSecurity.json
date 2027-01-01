@@ -2,7 +2,7 @@
   "family": "Sécurité",
   "columns": {
     "provider": "Antivirus",
-    "antivirusStatus": "État de l’antivirus",
+    "antivirusStatus": "Statut de l’antivirus",
     "realTimeProtection": "Protection en temps réel",
     "threatsDetected": "Menaces",
     "firewallEnabled": "Pare-feu",
@@ -15,7 +15,7 @@
   },
   "fields": {
     "provider": "Antivirus",
-    "antivirusStatus": "État de l’antivirus",
+    "antivirusStatus": "Statut de l’antivirus",
     "realTimeProtection": "Protection en temps réel",
     "threatsDetected": "Menaces",
     "firewallEnabled": "Pare-feu",
@@ -34,7 +34,7 @@
     "no": "Non",
     "notReported": "Non communiqué",
     "unknown": "Inconnu",
-    "noneReported": "Aucune rapportée",
+    "noneReported": "Aucune signalée",
     "protected": "Protégé",
     "unprotected": "Non protégé",
     "encrypted": "Chiffré",
@@ -60,6 +60,6 @@
     "cylance": "Aurora Endpoint Defense (CylancePROTECT)",
     "trend_micro": "Trend Micro",
     "other": "Autre",
-    "breeze": "Breeze IOC scan"
+    "breeze": "Analyse IOC Breeze"
   }
 }

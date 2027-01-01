@@ -20,7 +20,7 @@
     "connect": "Connexion",
     "preflight": "Vérification préalable",
     "mappings": "Correspondances",
-    "dryRun": "Exécution à blanc",
+    "dryRun": "Simulation",
     "window": "Fenêtre de migration",
     "bulk": "Import complet",
     "delta": "Import incrémental",
@@ -61,7 +61,7 @@
     "connected": "{{label}} connectée.",
     "failed": "Impossible de connecter la source.",
     "reportTitle": "Le test de connexion a signalé :",
-    "reportDismiss": "Masquer"
+    "reportDismiss": "Fermer"
   },
   "source": {
     "title": "Source : {{label}}",
@@ -105,7 +105,7 @@
     "revoked": "Le jeton est révoqué. Reconnectez d'abord la source à l'étape Connexion.",
     "storageOk": "Le stockage objet est configuré.",
     "storageMissing": "Le stockage objet n'est pas configuré.",
-    "storageBlocksImport": "Un import ne peut pas démarrer sans stockage objet, car les pièces jointes y sont stockées. L'exécution à blanc fonctionne quand même.",
+    "storageBlocksImport": "Un import ne peut pas démarrer sans stockage objet, car les pièces jointes y sont stockées. La simulation fonctionne quand même.",
     "identity": "Utilisateur du jeton : {{name}} ({{email}})",
     "permissions": "Autorisations : {{list}}",
     "version": "Version de l'outil de support : {{version}}",
@@ -166,9 +166,9 @@
     "saveNeedsCategories": "Les catégories de tickets doivent d'abord être chargées.",
     "prioritiesTitle": "Priorités",
     "priority": {
-      "low": "Basse",
+      "low": "Faible",
       "normal": "Normale",
-      "high": "Haute",
+      "high": "Élevée",
       "urgent": "Urgente"
     },
     "statesTitle": "États",
@@ -204,17 +204,17 @@
   },
   "run": {
     "title": {
-      "dryRun": "Exécution à blanc",
+      "dryRun": "Simulation",
       "bulk": "Import complet",
       "delta": "Import incrémental"
     },
     "intro": {
-      "dryRun": "L'exécution à blanc lit et convertit chaque ticket sans rien écrire. Son rapport prédit ce que ferait un import, y compris le nombre de contacts créés. Corrigez et recommencez jusqu'à obtenir le rapport attendu.",
+      "dryRun": "La simulation lit et convertit chaque ticket sans rien écrire. Son rapport prédit ce que ferait un import, y compris le nombre de contacts créés. Corrigez et recommencez jusqu'à obtenir le rapport attendu.",
       "bulk": "L'import complet importe tous les tickets associés via la fenêtre de migration ouverte. L'outil de support reste en service pendant ce temps. Relancez-le pour réessayer les tickets en échec : seul ce qui a échoué ou changé est rechargé.",
       "delta": "Une fois l'outil de support gelé, l'import incrémental importe ce qui a changé depuis l'import complet : nouveaux commentaires et fichiers, changements d'en-tête, et le statut sauf s'il a été modifié dans Breeze."
     },
     "start": {
-      "dryRun": "Lancer l'exécution à blanc",
+      "dryRun": "Lancer la simulation",
       "bulk": "Lancer l'import complet",
       "delta": "Lancer l'import incrémental"
     },
@@ -224,7 +224,7 @@
       "delta": "Relancer"
     },
     "started": {
-      "dryRun": "Exécution à blanc lancée.",
+      "dryRun": "Simulation lancée.",
       "bulk": "Import complet lancé.",
       "delta": "Import incrémental lancé."
     },
@@ -394,7 +394,7 @@
     "stepUp": {
       "heading": "Confirmez avec votre second facteur",
       "intro": "Ouvrir une fenêtre de migration permet à l'import d'écrire des tickets dans ces organisations.",
-      "code": "Code de l'authentificateur",
+      "code": "Code d'authentification",
       "passkey": "Votre clé d'accès vous sera demandée à la confirmation.",
       "confirm": "Confirmer et ouvrir",
       "noFactor": "Il faut une application d'authentification ou une clé d'accès.",
@@ -474,10 +474,10 @@
     "removeFailed": "Impossible de retirer les contacts.",
     "result": "Retirés : {{removed}}. Conservés : {{skipped}}. Restants pour le prochain clic : {{remaining}}.",
     "stoppedByRun": "Arrêté : une exécution de cette source a démarré.",
-    "recreateHint": "« {{option}} » est toujours activé pour cette source : la prochaine exécution recrée les contacts supprimés. Désactivez-le dans les correspondances avant de relancer.",
+    "recreateHint": "« {{option}} » est toujours activé pour cette source : la prochaine exécution recrée les contacts retirés. Désactivez-le dans les correspondances avant de relancer.",
     "openMappings": "Ouvrir les correspondances",
     "runActive": "Impossible de retirer des contacts pendant une exécution.",
-    "removeMessage_one": "Retirer le {{count}} contact créé par cet import et resté tel qu'importé ? Ses tickets gardent le nom et l'e-mail du demandeur.",
+    "removeMessage_one": "Retirer le contact créé par cet import et resté tel qu'importé ({{count}}) ? Ses tickets gardent le nom et l'e-mail du demandeur.",
     "removeMessage_other": "Retirer les {{count}} contacts créés par cet import et restés tels qu'importés ? Leurs tickets gardent le nom et l'e-mail du demandeur.",
     "removeMessageMore": "D'autres ne sont pas encore listés ; chaque clic en retire jusqu'à 500."
   },
@@ -489,7 +489,7 @@
     "TICKET_IMPORT_PRINCIPAL_NOT_FOUND": "Principal d'import introuvable.",
     "TICKET_IMPORT_PRINCIPAL_INACTIVE": "Le principal d'import est désactivé ou expiré.",
     "TICKET_IMPORT_PRINCIPAL_SCOPE_MISSING": "Le principal d'import doit avoir tickets:write.",
-    "TICKET_IMPORT_PRINCIPAL_HAS_KEY": "Le principal d'import a une clé d'API active. Révoquez d'abord ses clés.",
+    "TICKET_IMPORT_PRINCIPAL_HAS_KEY": "Le principal d'import a une clé API active. Révoquez d'abord ses clés.",
     "TICKET_IMPORT_PRINCIPAL_IN_USE": "Ce principal a déjà une source d'import.",
     "TICKET_IMPORT_INVALID_URL": "Cette adresse n'est pas autorisée. Utilisez l'adresse HTTPS publique de l'outil de support.",
     "TICKET_IMPORT_INVALID_CREDENTIALS": "L'outil de support a refusé le jeton.",
@@ -509,7 +509,7 @@
     "TICKET_IMPORT_RUN_NOT_FOUND": "Cette exécution n'existe plus.",
     "MIGRATION_WINDOW_ALREADY_OPEN": "Une autre fenêtre de migration est ouverte. Fermez-la d'abord.",
     "MIGRATION_WINDOW_ORG_NOT_ALLOWED": "Chaque organisation doit être une organisation active de ce partenaire.",
-    "MIGRATION_WINDOW_PRINCIPAL_HAS_KEY": "Le principal d'import a une clé d'API active. Révoquez d'abord ses clés.",
+    "MIGRATION_WINDOW_PRINCIPAL_HAS_KEY": "Le principal d'import a une clé API active. Révoquez d'abord ses clés.",
     "MIGRATION_WINDOW_PRINCIPAL_INACTIVE": "Le principal d'import est désactivé ou expiré.",
     "MIGRATION_WINDOW_PRINCIPAL_SCOPE_MISSING": "Le principal d'import doit avoir tickets:write.",
     "MIGRATION_WINDOW_PARTNER_ADMIN_REQUIRED": "Seul un administrateur du partenaire ayant accès à toutes les organisations peut ouvrir une fenêtre de migration.",

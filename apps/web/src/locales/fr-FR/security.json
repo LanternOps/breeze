@@ -601,7 +601,7 @@
     },
     "pageOf": "Page {{page}} sur {{totalPages}}",
     "passwordPolicy": "Politique des mots de passe",
-    "patchCompliance": "Conformité aux correctifs",
+    "patchCompliance": "Conformité des correctifs",
     "previous": "Précédent",
     "prioritizedRemediationGuidance": "Directives prioritaires pour la correction",
     "securityRecommendations": "Recommandations de sécurité",
@@ -1055,7 +1055,7 @@
     "firewall": "Pare-feu",
     "overall": "Global",
     "passwordPolicy": "Politique des mots de passe",
-    "patchCompliance": "Conformité aux correctifs",
+    "patchCompliance": "Conformité des correctifs",
     "previousScore": "Score précédent",
     "scoreMovementOverTime": "Mouvement du score au fil du temps",
     "compare": {
@@ -2248,7 +2248,7 @@
     "storeAllowedTraffic": {
       "label": "Stocker le trafic autorisé",
       "helpOff": "Seules les requêtes bloquées et redirigées sont stockées. Les requêtes autorisées représentent généralement presque tout le trafic, et votre fournisseur DNS les conserve dans ses propres rapports.",
-      "helpOn": "Les requêtes autorisées sont aussi stockées, soit généralement environ 100 fois plus de lignes. Désactiver cette option plus tard ne supprime pas les requêtes autorisées déjà stockées ; la rétention les supprime."
+      "helpOn": "Les requêtes autorisées sont aussi stockées, soit généralement environ 100 fois plus de lignes. Désactiver cette option plus tard ne supprime pas les requêtes autorisées déjà stockées ; elles seront supprimées à la fin de la durée de conservation."
     },
     "piholeVersion": {
       "label": "Version de Pi-hole",

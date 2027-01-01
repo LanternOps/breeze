@@ -1050,7 +1050,7 @@
       "content": "Contenu du script",
       "parameters": "Paramètres",
       "executionSettings": "Paramètres d’exécution",
-      "exitCodeSeverity": "Sévérité des codes de sortie"
+      "exitCodeSeverity": "Gravité des codes de sortie"
     },
     "ai": {
       "toggleTitle": "Afficher/masquer Breeze AI (⌘⇧I)",
@@ -1067,9 +1067,9 @@
       "elevatedHint": "Utilise sudo sur macOS/Linux, runas sur Windows."
     },
     "exitCodeSeverity": {
-      "emptyPrefix": "Associez des codes de sortie spécifiques à des sévérités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, politique ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la sévérité configurée ; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
+      "emptyPrefix": "Associez des codes de sortie spécifiques à des gravités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, politique ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la gravité configurée ; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
       "suppressAlert": "Masquer l’alerte",
-      "emptySuffix": "pour marquer un code comme informatif (aucune alerte). Un code non nul non listé utilise la sévérité du code inférieur listé le plus proche, ou moyenne.",
+      "emptySuffix": "pour marquer un code comme informatif (aucune alerte). Un code non nul non listé utilise la gravité du code inférieur listé le plus proche, ou moyenne.",
       "suppressHint": "Masquer l’alerte : le code de sortie est considéré comme informatif et aucun incident n’est créé."
     },
     "keyboardSave": "{{shortcut}} pour enregistrer",
@@ -1249,34 +1249,34 @@
       "fetch": "Impossible de récupérer les scripts",
       "generic": "Une erreur est survenue",
       "add": "Impossible d’ajouter l’étiquette",
-      "delete": "Impossible de supprimer le tag",
+      "delete": "Impossible de supprimer l’étiquette",
       "assign": "Impossible d’attribuer les étiquettes"
     },
-    "loading": "Chargement des tags...",
-    "title": "Tags de scripts",
-    "summary": "{{tagCount}} tags sur {{scriptCount}} scripts",
+    "loading": "Chargement des étiquettes...",
+    "title": "Étiquettes de scripts",
+    "summary": "{{tagCount}} étiquettes sur {{scriptCount}} scripts",
     "description": "Gérer les libellés réutilisables",
     "sections": {
-      "allTags": "Tous les tags",
-      "addNew": "Ajouter un tag",
-      "bulkAssign": "Attribution groupée de tags"
+      "allTags": "Toutes les étiquettes",
+      "addNew": "Ajouter une étiquette",
+      "bulkAssign": "Attribution groupée d’étiquettes"
     },
     "empty": {
-      "tags": "Aucun tag trouvé. Créez-en un ci-dessous.",
+      "tags": "Aucune étiquette trouvée. Créez-en une ci-dessous.",
       "scripts": "Aucun script trouvé."
     },
     "usedOn": "Utilisé sur {{count}} scripts",
     "actions": {
-      "deleteTag": "Supprimer le tag",
-      "applyTags": "Appliquer les tags aux scripts sélectionnés"
+      "deleteTag": "Supprimer l’étiquette",
+      "applyTags": "Appliquer les étiquettes aux scripts sélectionnés"
     },
     "placeholders": {
-      "tagName": "Nom du tag"
+      "tagName": "Nom de l’étiquette"
     },
-    "bulkDescription": "Sélectionnez des scripts, puis choisissez les tags à appliquer.",
+    "bulkDescription": "Sélectionnez des scripts, puis choisissez les étiquettes à appliquer.",
     "deleteDialog": {
-      "title": "Supprimer le tag",
-      "message": "Supprimer le tag « {{name}} » ? Il sera retiré de tous les scripts."
+      "title": "Supprimer l’étiquette",
+      "message": "Supprimer l’étiquette « {{name}} » ? Elle sera retirée de tous les scripts."
     }
   },
   "scriptTemplateGallery": {
@@ -1484,7 +1484,7 @@
     "reviewSummaryLabel": "Résumé du réviseur",
     "savedScript": "Enregistré dans la bibliothèque",
     "openSavedScript": "Ouvrir le script",
-    "noReview": "Aucune revue par l’IA de ce script n’est enregistrée.",
+    "noReview": "Aucune relecture par l’IA de ce script n’est enregistrée.",
     "dangerousPatterns": "Motifs dangereux trouvés dans le script",
     "scanHits": "Pourquoi l’analyse de sécurité a rejeté le script",
     "findingLine": "(ligne {{line}})",
@@ -1502,9 +1502,9 @@
     "deviceUnnamed": "Appareil sans nom",
     "reviewInApprovals": "Examiner dans Approbations d'actions",
     "status": {
-      "proposed": "En attente de revue",
+      "proposed": "En attente de relecture",
       "scan_rejected": "Rejeté par l’analyse de sécurité",
-      "review_failed": "Échec de la revue par l’IA",
+      "review_failed": "Échec de la relecture par l’IA",
       "reviewed": "Examiné",
       "approved": "Approuvé",
       "rejected": "Rejeté",

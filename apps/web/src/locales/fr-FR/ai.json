@@ -7,7 +7,7 @@
       "active": "Actif",
       "idle": "Inactif",
       "locked": "verrouillé",
-      "away": "Partir",
+      "away": "absent",
       "disconnected": "déconnecté",
       "unknown": "Inconnu"
     },
@@ -51,7 +51,7 @@
     "memory": {
       "heading": "Wisp retiendra",
       "subjectKey": "Clé : {{key}} (remplace tout souvenir antérieur ayant cette clé)",
-      "moreInParameters": "D'autres champs se trouvent uniquement sous Paramètres de présentation.",
+      "moreInParameters": "D'autres champs se trouvent uniquement sous « Afficher les paramètres ».",
       "scope": {
         "user": "Vous seul",
         "org": "Ce client",
@@ -59,10 +59,10 @@
       },
       "types": {
         "preference": "Préférence",
-        "standing_instruction": "Instruction permanente",
+        "standing_instruction": "Consigne permanente",
         "fact": "Fait",
         "decision": "Décision",
-        "concern_outcome": "Résultat de préoccupation",
+        "concern_outcome": "Issue d’un point de vigilance",
         "work_summary": "Résumé du travail"
       }
     },
@@ -105,7 +105,7 @@
   },
   "aiChatInput": {
     "waiting": "En attente de réponse...",
-    "placeholder": "Demandez à propos de vos appareils...",
+    "placeholder": "Posez une question sur vos appareils...",
     "stopResponse": "Arrêter la réponse",
     "send": "Envoyer le message",
     "armed": "Sera envoyé à la fin de cette réponse. Échap pour le retenir."
@@ -116,18 +116,18 @@
     "stopped": "Arrêté",
     "unknownTool": "Outil inconnu",
     "toolResult": "Résultat de l’outil",
-    "unattendedRelease": "Vérifié par le réviseur de scripts de l'IA et publié sans carte d'approbation.",
+    "unattendedRelease": "Examiné par le réviseur de scripts de l'IA et autorisé sans carte d'approbation.",
     "openScriptProposal": "Ouvrir la proposition pour voir ses exécutions ou l’enregistrer dans la bibliothèque",
-    "pauseAi": "Pause IA",
+    "pauseAi": "Mettre l’IA en pause",
     "paused": "Cette conversation est en pause. Chaque modification demande d'abord une approbation.",
     "resumeAi": "Reprendre",
     "quickActions": {
       "serverHealth": {
-        "label": "Vérifier l’état du serveur",
-        "prompt": "Vérifiez l’état de santé de tous les serveurs Windows — affichez CPU, RAM, l’utilisation du disque et toutes alertes"
+        "label": "Vérifier l’état de santé des serveurs",
+        "prompt": "Vérifiez l’état de santé de tous les serveurs Windows — affichez le CPU, la RAM, l’utilisation du disque et les alertes éventuelles"
       },
       "criticalAlerts": {
-        "label": "Afficher des alertes critiques",
+        "label": "Afficher les alertes critiques",
         "prompt": "Listez toutes les alertes critiques et de gravité élevée des dernières 24 heures avec les détails de l’appareil"
       },
       "offlineDevices": {
@@ -135,8 +135,8 @@
         "prompt": "Montrez-moi tous les appareils actuellement hors ligne et quand ils ont été vus pour la dernière fois"
       },
       "securityOverview": {
-        "label": "Aperçu de la sécurité",
-        "prompt": "Donnez-moi un aperçu de la sécurité — toutes menaces actives, scans récents, ou appareils nécessitant une attention"
+        "label": "Vue d’ensemble de la sécurité",
+        "prompt": "Donnez-moi une vue d’ensemble de la sécurité — menaces actives, analyses récentes et appareils nécessitant une attention"
       },
       "diskSpace": {
         "label": "Rapport d’espace disque",
@@ -149,8 +149,8 @@
     },
     "toolGroup": {
       "done": "{{count}} terminée(s)",
-      "failed_one": "{{count}} échouée",
-      "failed_other": "{{count}} échouées",
+      "failed_one": "{{count}} en échec",
+      "failed_other": "{{count}} en échec",
       "expand": "Afficher les détails",
       "collapse": "Masquer les détails"
     },
@@ -171,7 +171,7 @@
     "newConversation": "Nouvelle conversation",
     "unflagConversation": "Retirer le signalement de la conversation",
     "flagConversation": "Signaler la conversation pour examen",
-    "closeShortcut": "Fermeture (Cmd+Shift+A)",
+    "closeShortcut": "Fermer (Cmd+Shift+A)",
     "searchPlaceholder": "Rechercher des conversations...",
     "noResults": "Aucun résultat trouvé",
     "untitledConversation": "Conversation sans titre",
@@ -222,14 +222,14 @@
   "aiPlanProgressBar": {
     "completed": "Plan terminé ({{completed}}/{{total}})",
     "aborted": "Plan abandonné à l’étape {{step}}",
-    "executing": "Exécution : Étape {{step}} de {{total}}",
+    "executing": "Exécution : étape {{step}} sur {{total}}",
     "stop": "Arrêter",
     "stepTitle": "Étape {{step}} : {{name}}"
   },
   "aiPlanReviewCard": {
     "title": "Plan d’action",
     "stepCount": "Étapes : {{count}}",
-    "stepCount_one": "{{count}} pas",
+    "stepCount_one": "{{count}} étape",
     "stepCount_other": "Étapes : {{count}}",
     "approveAll": "Approuver tout",
     "reject": "Refuser",
@@ -262,24 +262,24 @@
       "active": "Active",
       "consentedOff": "Consentement accordé, IA désactivée",
       "consentPending": "Consentement en attente",
-      "notProvisioned": "Non provisionné"
+      "notProvisioned": "Non provisionnée"
     },
     "errors": {
       "removeMapping": "Impossible de supprimer l’association du tenant",
       "saveMapping": "Impossible d’enregistrer l’association du tenant",
-      "copyConsent": "Impossible de copier — sélectionner manuellement le URL",
-      "enableAi": "Impossible d’activer l’IA pour Office",
-      "loadConsent": "Impossible de charger l’URL de consentement. Fermer et réessayer."
+      "copyConsent": "Impossible de copier — sélectionnez l’URL manuellement",
+      "enableAi": "Impossible d’activer AI for Office",
+      "loadConsent": "Impossible de charger l’URL de consentement. Fermez et réessayez."
     },
     "messages": {
-      "mappingRemoved": "Cartographie des tenants supprimée pour {{orgName}}",
-      "mappingSaved": "Cartographie des tenants enregistrée",
-      "consentCopied": "Consentement URL copié",
+      "mappingRemoved": "Association du tenant supprimée pour {{orgName}}",
+      "mappingSaved": "Association du tenant enregistrée",
+      "consentCopied": "URL de consentement copiée",
       "aiEnabled": "AI for Office activé pour {{orgName}}"
     },
     "notEnabled": {
       "title": "Breeze AI for Office n’est pas activé sur cette instance.",
-      "description": "Définissez <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (l’inscription de l’application complémentaire Entra) dans l’API, puis rechargez."
+      "description": "Définissez <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (l’inscription d’application Entra du complément) dans l’API, puis rechargez."
     },
     "title": "Organisations clientes",
     "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le tenant Entra, accordez le consentement administrateur, activez la politique et déployez le complément.",
@@ -288,11 +288,11 @@
     "columns": {
       "aiEnabled": "IA activée",
       "entraTenant": "Tenant Entra",
-      "costMtd": "Coût (MTD)",
+      "costMtd": "Coût (mois en cours)",
       "messagesMtd": "Messages (mois en cours)"
     },
     "manage": "Gérer",
-    "setUp": "Mise en place",
+    "setUp": "Configurer",
     "policy": "Politique",
     "unmap": "Dissocier",
     "noOrganizations": "Aucune organisation",
@@ -308,31 +308,31 @@
         "enable": "Activer",
         "deploy": "Déployer"
       },
-      "title": "Configurez l’IA pour Office — {{orgName}}",
+      "title": "Configurer AI for Office — {{orgName}}",
       "mapDescription": "Associez cette organisation à son tenant Microsoft Entra (ID d’annuaire). Cette association assure l’isolation des tenants : chaque connexion Excel de ce tenant est rattachée à cette organisation.",
-      "prefilled": " Prérempli depuis la connexion existante Microsoft 365 de l’org.",
+      "prefilled": " Prérempli à partir de la connexion Microsoft 365 existante de l’organisation.",
       "entraTenantId": "ID du tenant Entra",
       "guidError": "Ce champ doit contenir un GUID (Centre d’administration Microsoft Entra → Vue d’ensemble → ID du tenant).",
       "saveContinue": "Enregistrer et continuer",
-      "consentDescription": "Un administrateur Microsoft 365 du tenant client doit accorder son consentement administrateur à l’application Breeze AI for Office. Envoyez-leur ce lien (ou ouvrez-le vous-même si vous détenez l’option Administrateur Global dans le tenant client) :",
-      "loadingConsent": "Chargement du consentement URL...",
+      "consentDescription": "Un administrateur Microsoft 365 du tenant client doit accorder le consentement administrateur à l’application Breeze AI for Office. Envoyez-lui ce lien (ou ouvrez-le vous-même si vous avez le rôle Administrateur général dans le tenant client) :",
+      "loadingConsent": "Chargement de l’URL de consentement...",
       "copyUrl": "Copier l’URL",
       "openNewTab": "Ouvrir dans un nouvel onglet",
-      "afterConsent": "Après avoir accordé, Microsoft redirige vers une page de confirmation Breeze. Le consentement apparaît comme accordé ici une fois que le premier utilisateur se connecte depuis Excel — il n’y a pas de sondage en direct contre Microsoft (décision Plan-4 1).",
+      "afterConsent": "Une fois le consentement accordé, Microsoft redirige vers une page de confirmation Breeze. Le consentement apparaît ici comme accordé dès que le premier utilisateur se connecte depuis Excel — Microsoft n’est pas interrogé en direct (décision 1 du Plan-4).",
       "consentGranted": "J’ai donné mon consentement",
       "enableDescription": "Activez Breeze AI for Office pour cette organisation. Cela inscrit <code>enabled: true</code> dans la politique de l’organisation avec des valeurs par défaut sûres (tous les utilisateurs, accès en lecture/écriture avec approbation de l’utilisateur final et masquage DLP des données financières et d’identification). Ajustez ensuite tous les paramètres dans l’éditeur de politiques.",
-      "enabling": "Facilitant...",
+      "enabling": "Activation...",
       "alreadyEnabled": "Déjà activé — continuer",
-      "enableAi": "Activer l’IA pour Office",
-      "deployTitle": "Déploie l’extension Excel via un déploiement centralisé Microsoft 365",
+      "enableAi": "Activer AI for Office",
+      "deployTitle": "Déployez le complément Excel via le déploiement centralisé Microsoft 365",
       "deploySteps": {
         "signIn": "Connectez-vous au <strong>Centre d’administration Microsoft 365</strong> du tenant client → Paramètres → Applications intégrées.",
         "upload": "Choisissez <strong>Charger des applications personnalisées</strong> → Complément Office, puis indiquez l’URL du manifeste Breeze AI for Office de votre instance Breeze.",
-        "assign": "Attribuez le module complémentaire à tous ou aux groupes d’utilisateurs couverts par la politique d’accès de cette organisation.",
-        "wait": "Le déploiement peut prendre jusqu’à 24 heures pour apparaître dans le ruban Excel des utilisateurs (modules complémentaires → maison).",
+        "assign": "Attribuez le complément à tous ou aux groupes d’utilisateurs couverts par la politique d’accès de cette organisation.",
+        "wait": "Le déploiement peut prendre jusqu’à 24 heures pour apparaître dans le ruban Excel des utilisateurs (Accueil → Compléments).",
         "signInAutomatically": "Les utilisateurs se connectent automatiquement avec leur compte professionnel Microsoft — sans identifiants supplémentaires."
       },
-      "openPolicyEditor": "Rédacteur en chef politique d’Open"
+      "openPolicyEditor": "Ouvrir l’éditeur de politiques"
     }
   },
   "policyEditor": {
@@ -355,27 +355,27 @@
     "sections": {
       "general": "Généralités",
       "userAccess": "Accès utilisateur",
-      "budgets": "Budgets et limites tarifaires",
+      "budgets": "Budgets et limites de débit",
       "branding": "Image de marque",
       "dlp": "Prévention de la perte de données"
     },
     "assistant": "Assistant",
-    "workbookAccess": "Accès à un cahier d’exercices",
+    "workbookAccess": "Accès au classeur",
     "workbookAccessOptions": {
-      "readWrite": "Lire et écrire (écriture sous contrôle d’approbation par l’utilisateur final)",
+      "readWrite": "Lecture et écriture (chaque écriture est soumise à l’approbation de l’utilisateur final)",
       "readOnly": "Lecture seule (outils d’écriture retirés du modèle)"
     },
-    "workbookWrites": "Écrit dans le cahier d’exercices",
+    "workbookWrites": "Écritures dans le classeur",
     "writeOptions": {
-      "ask": "Demandez à chaque fois (l’utilisateur final approuve chaque écriture)",
-      "allowAuto": "Autoriser l’application automatique (l’utilisateur final peut choisir en automatique)"
+      "ask": "Demander à chaque fois (l’utilisateur final approuve chaque écriture)",
+      "allowAuto": "Autoriser l’application automatique (l’utilisateur final peut l’activer)"
     },
     "autoApplyHint": "L’application automatique est désactivée par défaut et n’est possible que lorsqu’elle est autorisée ici.",
     "aiModel": "Modèle IA",
     "whoCanUse": "Qui peut utiliser l’assistant",
     "userAccessOptions": {
-      "all": "Tous les utilisateurs dans le tenant mappé",
-      "selected": "Seuls certains utilisateurs sélectionnés"
+      "all": "Tous les utilisateurs du tenant associé",
+      "selected": "Uniquement les utilisateurs sélectionnés"
     },
     "noUsersHint": "Aucun utilisateur ne s’est encore connecté depuis Excel — les utilisateurs apparaissent ici après leur première connexion. D’ici là, laissez l’accès sur « Tous les utilisateurs ».",
     "dailyBudget": "Budget quotidien ($)",
@@ -389,19 +389,19 @@
     "retentionTechnicianLink": "Paramètres de conservation de l’IA des techniciens",
     "brandingDescription": "Illustré dans le pied de page : « Gouverné par votre fournisseur informatique » — le crochet en marque blanche (spec §11).",
     "displayName": "Nom d’affichage",
-    "mspNamePlaceholder": "Votre nom MSP",
+    "mspNamePlaceholder": "Nom de votre MSP",
     "logoUrl": "URL du logo",
-    "dlpDescription": "Chaque charge utile quittant Breeze pour le modèle est balayée (spécification §6). Les valeurs expurgées sont stockées en version expurgée — la trace d’audit ne conserve jamais le formulaire sensible.",
+    "dlpDescription": "Toutes les données que Breeze envoie au modèle sont analysées (spec §6). Les valeurs masquées sont stockées masquées — le journal d’audit ne conserve jamais la forme sensible.",
     "builtins": {
       "creditCard": "Numéros de carte de crédit (validés par Luhn)",
-      "ssn": "Numéro de sécurité sociale / cartes d’identité nationales",
+      "ssn": "Numéros de sécurité sociale / identifiants nationaux",
       "iban": "Numéros de compte IBAN",
       "apiKey": "clés API & jetons",
       "email": "Adresses e-mail",
       "phone": "Numéros de téléphone"
     },
     "actions": {
-      "redact": "Expurger",
+      "redact": "Masquer",
       "block": "Bloquer la requête",
       "log": "Journaliser uniquement",
       "off": "Désactivé"
@@ -412,9 +412,9 @@
     "ruleName": "Nom de la règle",
     "regexPlaceholder": "Expression régulière, par exemple PRJ-\\d{4}",
     "removeRule": "Supprimer la règle",
-    "matchCount": "{{count}} correspondance dans l’échantillon",
+    "matchCount": "{{count}} correspondances dans l’échantillon",
     "matchCount_one": "{{count}} correspondance dans l’échantillon",
-    "matchCount_other": "{{count}} correspondance dans l’échantillon",
+    "matchCount_other": "{{count}} correspondances dans l’échantillon",
     "patternCompiles": "Le motif est valide — ajoutez un échantillon de test ci-dessus pour afficher les correspondances",
     "patternError": "Erreur de motif : {{error}}",
     "savePolicy": "Enregistrer la politique",
@@ -452,9 +452,9 @@
     "label": "Sessions des utilisateurs finaux",
     "object": "sessions",
     "columns": {
-      "started": "Démarré",
+      "started": "Début",
       "title": "Titre",
-      "turns": "Tours",
+      "turns": "Échanges",
       "cost": "Coût",
       "flagged": "Signalée"
     },
@@ -463,13 +463,13 @@
     "empty": "Aucune session d’IA client ne correspond aux filtres",
     "transcriptTitle": "Transcription de la session",
     "untitledSession": "Session sans titre",
-    "flagReason": "Motif du signalement : {{reason}}",
+    "flagReason": "Raison du signalement : {{reason}}",
     "unflag": "Retirer le signalement",
     "flag": "Signaler",
-    "redacted": "Censuré : {{type}} ×{{count}}",
+    "redacted": "masqué : {{type}} ×{{count}}",
     "noMessages": "Aucun message enregistré pour cette session.",
     "approvalTrail": "Parcours d’approbation des outils",
-    "tokenCounts": "{{input}} dedans / {{output}} dehors",
+    "tokenCounts": "{{input}} en entrée / {{output}} en sortie",
     "requestedAt": "demandé {{time}}",
     "approvedAt": "approuvé {{time}}",
     "rejectedAt": "refusé {{time}}",
@@ -502,7 +502,7 @@
       "created": "Modèle créé"
     },
     "title": "Modèles de prompts",
-    "description": "Affiché dans le sélecteur de chat vide de l’add-in. Les modèles « Toutes les organisations » atteignent toutes les organisations clientes ; Les modèles d’organisation ne sont qu’à eux.",
+    "description": "Affichés dans le sélecteur du complément lorsque la conversation est vide. Les modèles « Toutes les organisations » sont proposés à toutes les organisations clientes ; les modèles d’organisation, uniquement à la leur.",
     "newTemplate": "Nouveau modèle",
     "object": "modèles",
     "search": "Rechercher par nom, description, catégorie ou organisation",
@@ -516,16 +516,16 @@
     "empty": "Pas encore de modèles — créez le premier",
     "deleteDialog": {
       "title": "Supprimer le modèle",
-      "message": "Supprimer « {{name}} » ? Il disparaît immédiatement du sélecteur de modèles de l’add-in."
+      "message": "Supprimer « {{name}} » ? Il disparaît immédiatement du sélecteur de modèles du complément."
     },
     "editTemplate": "Modifier le modèle",
     "viewTemplate": "Voir le modèle",
     "linkFailed": "Impossible d’ouvrir le modèle de ce lien. Il n’existe peut-être plus ou vous n’y avez pas accès.",
-    "categoryPlaceholder": "Par exemple, la finance",
+    "categoryPlaceholder": "p. ex. finance",
     "promptBody": "Corps du prompt",
-    "partnerWide": "Toutes les organisations (à l’échelle des partenaires)",
-    "scopeImmutable": "Le scope ne peut pas changer après création — supprimez et recréez pour le déplacer.",
-    "appsHint": "Laissez tout non coché pour afficher ce modèle dans chaque application.",
+    "partnerWide": "Toutes les organisations (à l’échelle du partenaire)",
+    "scopeImmutable": "Le périmètre ne peut pas changer après la création — supprimez et recréez le modèle pour le déplacer.",
+    "appsHint": "Ne cochez rien pour afficher ce modèle dans toutes les applications.",
     "saveChanges": "Enregistrer les modifications",
     "createTemplate": "Créer un modèle"
   },
@@ -539,9 +539,9 @@
     "toMonth": "Au mois",
     "utcMonths": "Les mois sont comptés en UTC : l’utilisation au début ou à la fin d’un mois peut donc être comptée dans le mois voisin.",
     "allOrganizations": "Toutes les organisations",
-    "exporting": "Exporter...",
+    "exporting": "Exportation...",
     "exportCsv": "Exporter au format CSV",
-    "rangeError": "Du mois doit être ≤ par mois",
+    "rangeError": "Le mois de début doit être ≤ au mois de fin",
     "columns": {
       "orgUser": "Organisation / utilisateur",
       "month": "Mois",
@@ -551,14 +551,14 @@
       "cost": "Coût"
     },
     "rowCount": "Lignes : {{count}}",
-    "rowCount_one": "{{count}} rangée",
+    "rowCount_one": "{{count}} ligne",
     "rowCount_other": "Lignes : {{count}}",
     "empty": "Aucune utilisation enregistrée dans cette plage",
     "total": "Total"
   },
   "workspaceChatPanel": {
     "errors": {
-      "autoDraft": "Je ne pouvais pas faire de draft automatique à partir de cette conversation — vous pouvez remplir le ticket manuellement.",
+      "autoDraft": "Impossible de préremplir le ticket à partir de cette conversation — vous pouvez le remplir manuellement.",
       "createTicket": "Impossible de créer le ticket.",
       "restore": "Impossible de charger cette conversation.",
       "restoreHint": "Ses messages sont toujours enregistrés. Réessayez pour les lire.",
@@ -604,7 +604,7 @@
     "open": "Ouvrir",
     "resolved": "Résolu",
     "resolution": "Résolution",
-    "resolutionRequired": "Une note de résolution est nécessaire pour résoudre le processus.",
+    "resolutionRequired": "Une note de résolution est nécessaire pour résoudre le ticket.",
     "timeMinutes": "Temps (min)",
     "timeMinutesAria": "Temps (minutes)",
     "billable": "Facturable",
@@ -620,14 +620,14 @@
     "expectedEffect": "Effet attendu",
     "verificationClaim": "Comment cela sera vérifié",
     "rollback": "Retour arrière",
-    "findings": "Constats du relecteur",
+    "findings": "Constats du réviseur",
     "blastRadius": "Portée de l'impact (indicatif)",
-    "touches": "Touche",
+    "touches": "Éléments touchés",
     "devices": "Appareils ciblés",
     "showCode": "Afficher le script",
     "hideCode": "Masquer le script",
     "acknowledgeTitle": "Reconnaître les motifs dangereux",
-    "acknowledgeRequirement": "La reconnaissance exige le droit d'écriture sur les scripts et une connexion MFA récente.",
+    "acknowledgeRequirement": "La reconnaissance exige l'autorisation d'écriture sur les scripts et une connexion MFA récente.",
     "acknowledgeIncomplete": "Reconnaissez chaque motif pour approuver.",
     "expiresIn": "Expire dans {{duration}}",
     "requestChanges": "Demander des modifications",
@@ -642,29 +642,29 @@
     "verified": "Vérifié",
     "verificationFailed": "Échec de la vérification",
     "verificationUnknown": "Vérification impossible",
-    "notRunAwaitingReview": "En attente de relecture — pas encore exécuté",
-    "notRunReviewed": "Relu — pas encore exécuté",
+    "notRunAwaitingReview": "En attente d’examen — pas encore exécuté",
+    "notRunReviewed": "Examiné — pas encore exécuté",
     "notRunApproved": "Approuvé — pas encore exécuté",
     "notRun": "Non exécuté",
-    "reviewVerdictApprove": "Le relecteur recommande d’approuver",
-    "reviewVerdictChanges": "Le relecteur recommande des modifications",
-    "reviewVerdictReject": "Le relecteur recommande de rejeter",
-    "reviewVerdictOther": "Le relecteur recommande : {{verdict}}",
+    "reviewVerdictApprove": "Le réviseur recommande d’approuver",
+    "reviewVerdictChanges": "Le réviseur recommande des modifications",
+    "reviewVerdictReject": "Le réviseur recommande de rejeter",
+    "reviewVerdictOther": "Le réviseur recommande : {{verdict}}",
     "promoteDescription": "Description (facultative)",
     "ownerScopeOrganization": "Cette organisation uniquement",
     "ownerScopePartner": "Toutes les organisations de ce partenaire",
     "nameRequired": "Un nom est obligatoire.",
-    "reviewFailedTitle": "La revue par l’IA a échoué",
+    "reviewFailedTitle": "L’examen par l’IA a échoué",
     "reviewFailureUnknown": "Aucune raison n’a été enregistrée.",
-    "overrideApproved": "Approuvé sans revue par l’IA réussie",
-    "overrideExplain": "La revue n’a abouti à aucun verdict : rien n’a donc vérifié ce script. Vous pouvez le lire ci-dessus et l’approuver vous-même.",
-    "overrideRun": "Exécuter sans revue par l’IA",
-    "overrideRunNotice": "Vous approuvez l’exécution de ce script sur ses appareils sans revue par l’IA réussie. Le journal d’audit l’enregistre à votre nom.",
+    "overrideApproved": "Approuvé sans examen par l’IA réussi",
+    "overrideExplain": "L’examen n’a abouti à aucun verdict : rien n’a donc vérifié ce script. Vous pouvez le lire ci-dessus et l’approuver vous-même.",
+    "overrideRun": "Exécuter sans examen par l’IA",
+    "overrideRunNotice": "Vous approuvez l’exécution de ce script sur ses appareils sans examen par l’IA réussi. Le journal d’audit l’enregistre à votre nom.",
     "overrideRunConfirm": "Approuver et exécuter",
     "overrideRunSuccess": "Script envoyé à ses appareils",
     "overrideRunUndelivered": "Appareils n’ayant pas accepté le script : {{count}}",
-    "overrideSave": "Enregistrer dans la bibliothèque sans revue par l’IA",
-    "overrideSaveNotice": "Vous enregistrez ce script sans exécution vérifiée ni revue par l’IA réussie. Le journal d’audit l’enregistre à votre nom.",
+    "overrideSave": "Enregistrer dans la bibliothèque sans examen par l’IA",
+    "overrideSaveNotice": "Vous enregistrez ce script sans exécution vérifiée ni examen par l’IA réussi. Le journal d’audit l’enregistre à votre nom.",
     "overrideErrorExpired": "Cette proposition a expiré. Demandez-en une nouvelle.",
     "overrideErrorState": "Cette proposition a changé. Vérifiez son état actuel.",
     "overrideErrorNotSoleApprover": "Ce script doit être approuvé par une personne autre que celle qui l’a demandé.",
@@ -747,7 +747,7 @@
       "cross_connection": "{{model}} utilise une autre connexion IA ; ce chat ne peut donc pas y basculer.",
       "connection_changed": "La connexion IA a changé depuis la dernière réponse ; ce chat ne peut donc pas changer de modèle.",
       "transcript_too_large": "Cette conversation est trop longue pour {{model}}.",
-      "fit_unverifiable": "Breeze n'a pas pu confirmer que cette conversation convient à {{model}}."
+      "fit_unverifiable": "Breeze n'a pas pu confirmer que cette conversation n'est pas trop longue pour {{model}}."
     },
     "messageKept": "Votre message est conservé. Poursuivez dans un nouveau chat qui part d'un résumé de celui-ci, ou gardez le modèle actuel.",
     "continue": "Poursuivre avec {{model}} dans un nouveau chat",
@@ -765,7 +765,7 @@
   },
   "wisp": {
     "title": "Wisp",
-    "turnLimitRolled": "Cette conversation a atteint sa limite de tours, Wisp a donc ouvert une nouvelle session dans ce fil. Renvoyez votre message.",
+    "turnLimitRolled": "Cette conversation a atteint sa limite d’échanges, Wisp a donc ouvert une nouvelle session dans ce fil. Renvoyez votre message.",
     "locked": {
       "why": "Wisp est disponible avec les offres Pro et supérieures.",
       "server": "Wisp fonctionne sur Breeze Cloud. Il n’est pas disponible sur ce serveur."
@@ -812,7 +812,7 @@
       },
       "refresh": "Renouveler l’autorisation",
       "revoke": "Désactiver Wisp",
-      "revokeConfirm": "Désactiver Wisp pour ce périmètre ? Wisp cesse de travailler pour vous et ses fils sont fermés. Leurs conversations, préoccupations et activités ne sont plus affichées.",
+      "revokeConfirm": "Désactiver Wisp pour ce périmètre ? Wisp cesse de travailler pour vous et ses fils sont fermés. Leurs conversations, points de vigilance et activités ne sont plus affichés.",
       "widening": "Vous pouvez faire plus que ce que cette autorisation permet ; renouvelez-la pour que Wisp suive.",
       "refreshKeepsTerms": "Cette conversation conserve les conditions précédentes de l’autorisation. Démarrez une nouvelle conversation pour utiliser l’autorisation renouvelée.",
       "startNewConversation": "Démarrer une nouvelle conversation",
@@ -1012,7 +1012,7 @@
     },
     "links": {
       "title": "Éléments liés",
-      "empty": "Rien n’est encore lié. Liez un ticket, un appareil ou une facture pour que Wisp la garde en tête.",
+      "empty": "Rien n’est encore lié. Liez un ticket, un appareil ou une facture pour que Wisp en tienne compte.",
       "add": "Lier un élément",
       "remove": "Retirer {{label}}",
       "removed": "Lien retiré",
@@ -1022,7 +1022,7 @@
       "addFailed": "Impossible de lier cet élément.",
       "count": "{{count}} sur {{max}} liés",
       "groupPinned": "Épinglés",
-      "groupConcerns": "Préoccupations ouvertes",
+      "groupConcerns": "Points de vigilance ouverts",
       "groupRecent": "Récents",
       "pin": "Épingler",
       "dismiss": "Ignorer",
@@ -1084,7 +1084,7 @@
     },
     "checkIn": {
       "runNow": "Exécuter maintenant",
-      "runNowMessage": "Lance le point de suivi",
+      "runNowMessage": "Lancez le point de suivi",
       "scheduledAt": "Wisp refera le point à {{time}}",
       "waitingFor": {
         "deviceOnline": "En attente de la connexion de l'appareil · abandonne à {{time}}",
@@ -1107,13 +1107,13 @@
       "couldntLookChat": "La page d’accueil de Wisp explique pourquoi et quand je réessaierai.",
       "progress_one": "Organisations examinées : {{lookedAt}} sur {{count}}",
       "progress_other": "Organisations examinées : {{lookedAt}} sur {{count}}",
-      "progressQueued": "{{count}} en attente",
+      "progressQueued": "{{count}} en file d’attente",
       "progressFailed": "{{count}} en échec",
       "briefAt": "Votre résumé du matin est envoyé à {{time}} ({{timezone}}).",
       "suggestions": {
         "needsMe": {
           "label": "Qu’est-ce qui demande mon attention aujourd’hui ?",
-          "prompt": "Qu’est-ce qui demande mon attention aujourd’hui ? Sois bref."
+          "prompt": "Qu’est-ce qui demande mon attention aujourd’hui ? Soyez bref."
         },
         "offline": {
           "label": "Quels appareils sont hors ligne ?",
@@ -1121,7 +1121,7 @@
         },
         "sweep": {
           "label": "Lancer un bilan de santé",
-          "prompt": "Lance un bilan de santé sur {{scope}} maintenant."
+          "prompt": "Lancez un bilan de santé sur {{scope}} maintenant."
         },
         "overnight": {
           "label": "Que s’est-il passé cette nuit ?",
@@ -1136,7 +1136,7 @@
       "workersNoneRecent_other": "Aucun spécialiste dans les {{count}} dernières activités.",
       "allRuns": "Toutes les exécutions",
       "details": "Détails",
-      "ended": "Cette autorisation est terminée : ses préoccupations, exécutants et activités ne sont donc plus affichés.",
+      "ended": "Cette autorisation est terminée : ses points de vigilance, exécutants et activités ne sont donc plus affichés.",
       "workerStatus": {
         "queued": "En file d'attente",
         "running": "En cours",
@@ -1174,7 +1174,7 @@
       "unmatched": "Enregistré comme note : je n'ai pas pu associer tous les noms d'appareils.",
       "kept": "Conservé",
       "keptForOrg": "Conservé pour tous chez {{org}}",
-      "crossOrg": "Ces appareils appartiennent à plusieurs organisations ; l'instruction ne peut donc être conservée que pour vous.",
+      "crossOrg": "Ces appareils appartiennent à plusieurs organisations ; la consigne ne peut donc être conservée que pour vous.",
       "actionFailed": "Cela n'a pas fonctionné. Réessayez.",
       "verb": {
         "reboot": "redémarrer",
@@ -1186,16 +1186,16 @@
     },
     "nextMoves": {
       "label": "Réponses rapides",
-      "accept": "Oui, vas-y",
-      "acceptPrompt": "Oui, vas-y.",
+      "accept": "Oui, allez-y",
+      "acceptPrompt": "Oui, allez-y.",
       "about": "En savoir plus sur {{name}}",
-      "aboutPrompt": "Dis-m’en plus sur {{name}}."
+      "aboutPrompt": "Dites-m’en plus sur {{name}}."
     }
   },
   "wispConcerns": {
     "title": "Points de vigilance",
     "empty": "Rien sur le radar de Wisp pour le moment.",
-    "snooze": "Reporter",
+    "snooze": "Mettre en veille",
     "snoozeOneHour": "1 heure",
     "snoozeTomorrow": "Jusqu'à demain 9 h",
     "snoozeWeek": "7 jours",
@@ -1205,7 +1205,7 @@
     "discussDraft": "Travaillons sur ce point de vigilance : {{summary}}",
     "resolveOutcomePlaceholder": "Que s'est-il passé ?",
     "resolveSubmit": "Marquer comme résolu",
-    "snoozed": "Reporté",
+    "snoozed": "En veille",
     "dismissed": "Ignoré",
     "resolved": "Résolu",
     "quietUntil": "en sourdine jusqu'à {{when}}",
@@ -1228,7 +1228,7 @@
       "integration": "Intégration",
       "run": "Exécution",
       "task": "Tâche",
-      "incident": "Événement",
+      "incident": "Incident",
       "quote": "Devis",
       "invoice": "Facture",
       "contract": "Contrat",
@@ -1258,7 +1258,7 @@
     "feedbackNotePlaceholder": "Qu’est-ce qui aurait été mieux ? (facultatif)",
     "feedbackSend": "Envoyer",
     "feedbackGivenUseful": "Vous avez jugé ceci utile",
-    "feedbackGivenNotUseful": "Vous avez jugé ceci pas utile",
+    "feedbackGivenNotUseful": "Vous avez jugé ceci inutile",
     "feedbackSaved": "Merci. Wisp s’en souviendra.",
     "proposal": {
       "would_do": "Wisp ferait ceci (non envoyé) : {{target}}",
@@ -1269,7 +1269,7 @@
       "failed": "Échec : {{target}}",
       "not_run": {
         "service_running": "Non exécuté : {{target}}. Le service était en cours d’exécution au moment de l’approbation.",
-        "unconfirmed": "Non exécuté : {{target}}. La supervision n’a pas pu confirmer que le service était arrêté juste avant l’exécution.",
+        "unconfirmed": "Non exécuté : {{target}}. La surveillance n’a pas pu confirmer que le service était arrêté juste avant l’exécution.",
         "other": "Non exécuté : {{target}}. Breeze l’a arrêté avant l’exécution, donc rien n’a été envoyé.",
         "withdrawn": "Non exécuté : {{target}}. Wisp l’a retiré avant l’envoi, donc rien n’a été envoyé.",
         "not_sent": "Non exécuté : {{target}}. Il n’a pas pu être remis, donc rien n’a été envoyé."
@@ -1286,8 +1286,8 @@
         "not_tier3": "Cette action ne peut pas figurer sur une carte d’approbation.",
         "unknown_arguments": "La proposition contenait des paramètres que cette action n’accepte pas.",
         "outside_ceiling": "Cela dépasse ce que permet votre autorisation.",
-        "standing_instruction": "Une instruction permanente demande de ne pas faire cela.",
-        "standing_instruction_unverified": "Les instructions permanentes n’ont pas pu être vérifiées, donc l’action a été retenue.",
+        "standing_instruction": "Une consigne permanente demande de ne pas faire cela.",
+        "standing_instruction_unverified": "Les consignes permanentes n’ont pas pu être vérifiées, donc l’action a été retenue.",
         "target_unresolved": "Elle ne désignait pas exactement un appareil.",
         "target_indirect": "Cette action ne peut pas être rattachée à un seul appareil.",
         "target_not_in_org": "L’appareil ne fait pas partie de cette organisation.",
@@ -1325,19 +1325,19 @@
           "policy": "Votre politique des agents IA ne l’autorisait pas au moment de la vérification.",
           "runStopped": "La vérification qui l’avait proposé a été arrêtée.",
           "runSlotUsed": "Wisp avait déjà agi une fois pour cette vérification.",
-          "kill": "Le bouton d’arrêt d’urgence de l’IA était activé.",
+          "kill": "Le coupe-circuit de l’IA était activé.",
           "wispOff": "Wisp était désactivé pour ce partenaire.",
           "agent": "L’agent IA a été désactivé ou modifié.",
-          "grant": "Votre délégation à Wisp a changé.",
-          "standing": "Une instruction permanente demande de ne pas faire cela.",
+          "grant": "L’autorisation que vous avez donnée à Wisp a changé.",
+          "standing": "Une consigne permanente demande de ne pas faire cela.",
           "promotion": "L’autorisation de Wisp d’agir seul ici avait changé.",
           "pausedHere": "Les redémarrages sans surveillance sont en pause ici jusqu’à ce que quelqu’un examine une tentative précédente.",
-          "history": "Un redémarrage précédent de ce service n’a pas encore été prouvé comme ayant tenu.",
+          "history": "Il n’est pas encore établi qu’un redémarrage précédent de ce service a tenu.",
           "repeat": "Wisp a déjà agi sur cet appareil au cours des dernières 24 heures.",
           "cap": "Une limite sur ce que Wisp peut faire seul a été atteinte.",
           "deviceUnreachable": "L’appareil était injoignable.",
           "observation": "Le service n’était plus vu comme arrêté.",
-          "level": "Le niveau de Wisp pour cette vérification était inférieur à agir.",
+          "level": "Le niveau de Wisp pour cette vérification ne permettait pas d’agir.",
           "finalCheck": "Une dernière vérification avant l’envoi n’a pas abouti.",
           "expired": "Le délai prévu pour l’envoyer a expiré.",
           "other": "Quelque chose a changé avant l’envoi."
@@ -1350,9 +1350,9 @@
     }
   },
   "transcriptRetention": {
-    "removedOn": "Transcription supprimée par la conservation le {{date}}",
-    "removedLabel": "Supprimée par la conservation",
-    "removedHelp": "Les messages, le titre et les détails des outils ont été supprimés selon la durée de conservation des transcriptions. Le coût, le modèle et le nombre de tours sont conservés.",
+    "removedOn": "Transcription supprimée à la fin de sa durée de conservation, le {{date}}",
+    "removedLabel": "Supprimée en fin de conservation",
+    "removedHelp": "Les messages, le titre et les détails des outils ont été supprimés selon la durée de conservation des transcriptions. Le coût, le modèle et le nombre d’échanges sont conservés.",
     "preview": {
       "counting": "Comptage des conversations plus anciennes que cette durée…",
       "unavailable": "Impossible de compter les conversations plus anciennes que cette durée.",
@@ -1376,7 +1376,7 @@
     "titlesFailed": "Certains titres de conversation n'ont pas pu être chargés. La liste affiche leurs identifiants à la place."
   },
   "aiErrorBanner": {
-    "timedOut": "Cette réponse a expiré",
+    "timedOut": "Le délai de réponse a été dépassé",
     "disconnected": "La connexion a été interrompue avant la fin de la réponse.",
     "tryAgain": "Réessayer",
     "conversationGone": "Cette conversation n’est plus disponible. Démarrez une nouvelle discussion pour continuer."

@@ -360,9 +360,9 @@
       "totalDevices": "Nombre total d’appareils",
       "critical": "Critique",
       "openTickets": "Tickets ouverts",
-      "unassignedCount": "{{count}} non assignés",
-      "unassignedCount_one": "{{count}} non assigné",
-      "unassignedCount_other": "{{count}} non assignés",
+      "unassignedCount": "{{count}} non attribués",
+      "unassignedCount_one": "{{count}} non attribué",
+      "unassignedCount_other": "{{count}} non attribués",
       "patchCompliance": "Conformité des correctifs",
       "loadFailed": "Chargement impossible",
       "high": "Élevée",
@@ -1095,7 +1095,7 @@
         "previous": "Ticket précédent",
         "open": "Ouvrir le ticket (après une résolution : le suivant proposé)",
         "toggleBulk": "Ajouter à la sélection groupée ou l’en retirer",
-        "assignMe": "M’assigner",
+        "assignMe": "M’attribuer",
         "reply": "Rédiger une réponse",
         "internal": "Rédiger une note interne",
         "resolve": "Résoudre avec une note",
@@ -1434,7 +1434,7 @@
           "connectwise": "Utilisez vos identifiants ConnectWise Manage ou vos clés API.",
           "freshservice": "Utilisez votre clé API Freshservice ou vos identifiants OAuth.",
           "jira": "Utilisez un jeton d’API Atlassian et l’adresse e-mail de votre compte Jira pour l’authentification.",
-          "servicenow": "Utilisez un utilisateur ServiceNow avec les permissions REST API.",
+          "servicenow": "Utilisez un utilisateur ServiceNow avec les autorisations REST API.",
           "zendesk": "Utilisez un jeton d’API ou des identifiants de client OAuth."
         },
         "sections": {
@@ -1531,7 +1531,7 @@
           "failedTitle": "Échec de la connexion",
           "successMessage": "Les identifiants PSA sont valides.",
           "successTitle": "Connexion réussie",
-          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion.",
+          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les autorisations API de cette connexion.",
           "ticketsNotResumed": "Les identifiants fonctionnent, mais les tickets d’alerte sont toujours en pause. Testez à nouveau la connexion pour les reprendre."
         },
         "title": "Intégrations PSA"
@@ -1605,9 +1605,9 @@
         "test": "Envoi de test"
       },
       "WebhookDeliveryHistory": {
-        "deliveryAttempts": "{{count}} tentatives de livraison",
-        "empty": "Aucune tentative de livraison pour l’instant.",
-        "emptyAfterRetention": "Aucune tentative de livraison à afficher. Les tentatives terminées sont supprimées après un certain temps (90 jours par défaut) ; les totaux de la liste peuvent donc inclure des tentatives qui ne sont plus conservées.",
+        "deliveryAttempts": "{{count}} tentatives de remise",
+        "empty": "Aucune tentative de remise pour l’instant.",
+        "emptyAfterRetention": "Aucune tentative de remise à afficher. Les tentatives terminées sont supprimées après un certain temps (90 jours par défaut) ; les totaux de la liste peuvent donc inclure des tentatives qui ne sont plus conservées.",
         "headers": {
           "event": "Événement",
           "response": "Réponse",
@@ -1625,7 +1625,7 @@
           "waiting": "En attente d’une nouvelle tentative",
           "success": "Succès"
         },
-        "title": "Historique des livraisons"
+        "title": "Historique des remises"
       },
       "WebhookForm": {
         "actions": {
@@ -1840,10 +1840,10 @@
           "payloadPreview": "Aperçu du modèle de charge utile",
           "testEvent": "Événement de test",
           "testEventHelp": "Envoie le même message de test fixe pour tous les événements, sous le nom de l’événement sélectionné. Ses données contiennent uniquement message, timestamp et webhookId, et non les données d’un événement réel.",
-          "inactiveNote": "Ce webhook est désactivé. Activez-le pour envoyer un test ou relancer une livraison.",
+          "inactiveNote": "Ce webhook est désactivé. Activez-le pour envoyer un test ou relancer une remise.",
           "title": "Détails du webhook"
         },
-        "emptySelection": "Sélectionnez un webhook pour consulter l’historique de livraison et les outils de test.",
+        "emptySelection": "Sélectionnez un webhook pour consulter l’historique de remise et les outils de test.",
         "errors": {
           "deleteWebhook": "Impossible de supprimer le webhook",
           "disableWebhook": "Impossible de désactiver le webhook",
@@ -1851,8 +1851,8 @@
           "fetchWebhooks": "Impossible de récupérer les webhooks",
           "generic": "Une erreur s’est produite",
           "invalidPayloadTemplate": "Le modèle de charge utile n’est pas un JSON valide.",
-          "loadDeliveries": "Impossible de charger l’historique de livraison",
-          "retryDelivery": "Impossible de retenter la livraison",
+          "loadDeliveries": "Impossible de charger l’historique de remise",
+          "retryDelivery": "Impossible de retenter la remise",
           "saveWebhook": "Impossible d’enregistrer le webhook",
           "testFailed": "Échec du test"
         },
@@ -1867,8 +1867,8 @@
           "created": "Webhook créé",
           "disabled": "Webhook désactivé",
           "enabled": "Webhook activé",
-          "retryQueued": "Nouvelle tentative de livraison mise en file d’attente",
-          "testQueued": "Livraison de test mise en file d’attente",
+          "retryQueued": "Nouvelle tentative de remise mise en file d’attente",
+          "testQueued": "Remise de test mise en file d’attente",
           "updated": "Webhook mis à jour",
           "deleted": "Webhook \"{{name}}\" supprimé"
         },
@@ -2028,7 +2028,7 @@
         "parts": {
           "targetUsers": "Utilisateurs",
           "schedule": "Planification",
-          "retention": "Rétention"
+          "retention": "Conservation"
         },
         "usersHint": "Une adresse e-mail complète par ligne.",
         "activeAtOnce": "Une nouvelle configuration est active dès qu’elle est créée.",
@@ -2279,7 +2279,7 @@
         "timer": "Minuteur",
         "location": "Depuis la localisation",
         "remote_session": "Depuis une session à distance",
-        "support_session": "Depuis Quick Support"
+        "support_session": "Depuis l’assistance rapide"
       }
     },
     "snmp": {
@@ -2301,7 +2301,7 @@
         "selectTemplate": "Sélectionner un modèle...",
         "newTemplate": "Nouveau modèle",
         "templateDetails": "Détails du modèle",
-        "vendor": "Constructeur",
+        "vendor": "Fabricant",
         "deviceType": "Type d’appareil",
         "placeholders": {
           "name": "Cœur de réseau Cisco",
@@ -2367,12 +2367,12 @@
         "source": "Origine",
         "builtInNote": "Les modèles intégrés ne peuvent être ni modifiés ni supprimés. Ouvrez-en un pour voir ce qu’il lit.",
         "object": "modèles SNMP",
-        "searchPlaceholder": "Rechercher par nom, constructeur ou type d’appareil",
+        "searchPlaceholder": "Rechercher par nom, fabricant ou type d’appareil",
         "filterNotHere": "Cette liste ne peut être filtrée que par une origine à la fois.",
         "title": "Modèles SNMP",
         "templatesAvailable": "{{count}} modèles disponibles",
         "addTemplate": "Ajouter un modèle",
-        "vendor": "Constructeur",
+        "vendor": "Fabricant",
         "deviceType": "Type d’appareil",
         "oidCount": "Nombre d’OID",
         "usage": "Utilisation",
@@ -2689,7 +2689,7 @@
         },
         "backToIncidents": "Retour aux incidents",
         "severity": "Gravité",
-        "assignedTo": "Assigné à",
+        "assignedTo": "Attribué à",
         "sourceFinding": {
           "heading": "Déclenché par",
           "s1_threat": "Menace SentinelOne",
@@ -3063,8 +3063,8 @@
           "many": "{{count}} appareils : {{ids}}"
         },
         "errors": {
-          "loadFailed": "Impossible de charger les solutions suggérées",
-          "generateFailed": "Impossible de générer les solutions suggérées",
+          "loadFailed": "Impossible de charger les solutions proposées",
+          "generateFailed": "Impossible de générer les solutions proposées",
           "updateFailed": "Impossible de mettre à jour la solution suggérée",
           "executeFailed": "Impossible d’exécuter la solution suggérée",
           "approvalFailed": "Impossible de demander l’approbation",
@@ -3074,7 +3074,7 @@
         "messages": {
           "draftCopied": "Le stockage est bloqué : le résumé a été copié ; collez-le dans le générateur de scripts.",
           "disabled": "Les solutions proposées sont désactivées",
-          "generated": "Solutions suggérées générées",
+          "generated": "Solutions proposées générées",
           "accepted": "Solution suggérée acceptée",
           "markedEdited": "Solution suggérée marquée comme modifiée",
           "rejected": "Solution suggérée rejetée",
@@ -3082,8 +3082,8 @@
           "scriptQueued": "Script mis en file d’attente et solution suggérée mise à jour",
           "approvalRequested": "Approbation demandée"
         },
-        "title": "Solutions suggérées",
-        "refresh": "Actualiser les solutions suggérées",
+        "title": "Solutions proposées",
+        "refresh": "Actualiser les solutions proposées",
         "disabledTitle": "Les solutions proposées sont désactivées pour cette organisation. Activez-les dans Paramètres → Partenaire → Fonctionnalités IA, ou pour une seule organisation dans son onglet IA.",
         "suggestionsDisabled": "Suggestions désactivées",
         "generate": "Générer",
@@ -3129,7 +3129,7 @@
         "waitingApprovalTitle": "En attente de l’approbation du PAM",
         "approvalPending": "Approbation en attente",
         "proven": {
-          "badge": "Correctif éprouvé",
+          "badge": "Solution éprouvée",
           "trackAllClients": "A fonctionné {{verified}} fois sur {{attempts}} chez vos clients",
           "trackThisClient": "A fonctionné {{verified}} fois sur {{attempts}} chez ce client"
         },
@@ -3158,9 +3158,9 @@
           }
         },
         "groups": {
-          "proven": "Correctifs éprouvés",
+          "proven": "Solutions éprouvées",
           "ai": "Suggestions de l’IA",
-          "similar": "Correctifs similaires",
+          "similar": "Solutions similaires",
           "legacy": "Anciennes correspondances par mots-clés"
         },
         "badges": {
@@ -3176,7 +3176,7 @@
           "runningDeep": "Recherche approfondie en cours…",
           "stalled": "Recherche toujours en cours — revenez dans quelques minutes.",
           "failed": "La recherche a échoué.",
-          "noSafeFix": "L’IA n’a trouvé aucun correctif sûr pour ce problème.",
+          "noSafeFix": "L’IA n’a trouvé aucune solution sûre pour ce problème.",
           "checkBudget": "Vérifier le budget d’IA",
           "deeper": "Approfondir la recherche",
           "retry": "Réessayer",
@@ -3194,7 +3194,7 @@
         },
         "runBuiltin": "Exécuter {{action}}",
         "draftScript": "Rédiger un script",
-        "emptyHint": "Générer vérifie d’abord les correctifs éprouvés, puis interroge l’IA.",
+        "emptyHint": "Générer vérifie d’abord les solutions éprouvées, puis interroge l’IA.",
         "reviewed": {
           "pickerLabel": "Étapes révisées",
           "asWritten": "Étapes telles qu’écrites (non partagées)",
@@ -3281,11 +3281,11 @@
       "presetLabel": "Signale un état OneDrive",
       "description": "OneDrive sur vos appareils : connexion, protection par le déplacement des dossiers connus et écarts de montage des bibliothèques.",
       "emptyTitle": "Aucun appareil ne signale encore d’état OneDrive",
-      "empty": "Activez la fonctionnalité OneDrive Helper dans une politique de configuration et attribuez-la à vos appareils. Ils signaleront leur état au prochain heartbeat après l’application de la politique.",
+      "empty": "Activez la fonctionnalité OneDrive Helper dans une politique de configuration et attribuez-la à vos appareils. Ils signaleront leur état au prochain signal de vie après l’application de la politique.",
       "openPolicies": "Ouvrir les politiques de configuration",
       "deviceLoading": "Chargement de l’état OneDrive…",
       "deviceLoadFailed": "Impossible de charger l’état OneDrive",
-      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
+      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain signal de vie après l’application d’une politique.",
       "tiles": {
         "devicesReporting": "Appareils qui signalent",
         "devicesWithState": "appareils avec un état OneDrive",
@@ -3365,10 +3365,10 @@
     "listsFailed": "Certains éléments de ce formulaire n’ont pas pu être lus pour {{organization}}. L’enregistrement n’est donc pas possible pour le moment."
   },
   "fixMemoryPage": {
-    "title": "Mémoire des correctifs",
-    "subtitle": "Les correctifs exécutés par votre équipe et la fréquence à laquelle ils ont réellement tenu.",
+    "title": "Mémoire des solutions",
+    "subtitle": "Les solutions exécutées par votre équipe et la fréquence à laquelle elles ont réellement tenu.",
     "tabs": {
-      "fixes": "Correctifs",
+      "fixes": "Solutions",
       "steps": "Étapes révisées"
     },
     "filters": {
@@ -3381,7 +3381,7 @@
       "condition": "Rechercher par condition"
     },
     "columns": {
-      "fix": "Correctif",
+      "fix": "Solution",
       "record": "Historique de résultats",
       "rate": "Taux de réussite",
       "scope": "Périmètre",
@@ -3404,11 +3404,11 @@
     "signature": "Signature {{prefix}}",
     "retire": {
       "action": "Retirer",
-      "confirmTitle": "Retirer ce correctif ?",
-      "confirmBody": "Les correctifs retirés ne sont plus suggérés. Leur historique est conservé.",
-      "confirm": "Retirer le correctif",
-      "success": "Correctif retiré.",
-      "failed": "Impossible de retirer le correctif."
+      "confirmTitle": "Retirer cette solution ?",
+      "confirmBody": "Les solutions retirées ne sont plus suggérées. Leur historique est conservé.",
+      "confirm": "Retirer la solution",
+      "success": "Solution retirée.",
+      "failed": "Impossible de retirer la solution."
     },
     "steps": {
       "heading": "Étapes",
@@ -3420,20 +3420,20 @@
       "confirmTitle": "Retirer ces étapes ?",
       "confirmBody": "Les étapes retirées ne sont plus suggérées et quittent cette liste."
     },
-    "empty": "Aucun correctif mémorisé pour l’instant. Les correctifs apparaissent ici après leur exécution et l’observation de leur résultat.",
+    "empty": "Aucune solution mémorisée pour l’instant. Les solutions apparaissent ici après leur exécution et l’observation de leur résultat.",
     "sort": {
-      "reading": "Lecture de tous les correctifs pour les trier…",
+      "reading": "Lecture de toutes les solutions pour les trier…",
       "off": "Afficher sans tri",
-      "partial": "Seuls {{shown}} correctifs sur {{total}} ont été lus et triés. Filtrez la liste pour trier les autres.",
-      "failed": "Les correctifs n'ont pas tous pu être lus, ils ne sont donc pas triés.",
-      "changed": "La liste a changé pendant la lecture, un correctif peut donc manquer."
+      "partial": "Seules {{shown}} solutions sur {{total}} ont été lues et triées. Filtrez la liste pour trier les autres.",
+      "failed": "Les solutions n'ont pas toutes pu être lues, elles ne sont donc pas triées.",
+      "changed": "La liste a changé pendant la lecture, une solution peut donc manquer."
     },
     "loadMore": "Charger plus",
     "never": "Jamais",
     "retry": "Réessayer",
     "errors": {
-      "loadFailed": "Impossible de charger la mémoire des correctifs.",
-      "loadMoreFailed": "Impossible de charger plus de correctifs. Ceux ci-dessus restent affichés."
+      "loadFailed": "Impossible de charger la mémoire des solutions.",
+      "loadMoreFailed": "Impossible de charger plus de solutions. Celles ci-dessus restent affichées."
     }
   },
   "islandError": {
@@ -3629,7 +3629,7 @@
       "backupJobs": "tâches de sauvegarde",
       "monitors": "moniteurs",
       "flows": "flux",
-      "fixes": "correctifs",
+      "fixes": "solutions",
       "applications": "logiciels",
       "alerts": "alertes",
       "deviceGroups": "groupes d’appareils",

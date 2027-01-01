@@ -1,5 +1,5 @@
 {
-  "title": "État des fournisseurs",
+  "title": "Statut des fournisseurs",
   "endpoints": "Terminaux",
   "unhealthy": "Défaillant",
   "unmapped": "Clients sans association",
@@ -14,7 +14,7 @@
     "reauth_required": "Reconnexion requise"
   },
   "partial": "Breeze n'a peut-être pas tout ce que ces fournisseurs ont trouvé.",
-  "denied": "Vous n'avez pas accès à l'état des autres fournisseurs EDR.",
-  "loadFailed": "L'état des autres fournisseurs EDR n'a pas pu être chargé.",
+  "denied": "Vous n'avez pas accès au statut des autres fournisseurs EDR.",
+  "loadFailed": "Le statut des autres fournisseurs EDR n'a pas pu être chargé.",
   "open": "Ouvrir ces fournisseurs sur la page EDR"
 }

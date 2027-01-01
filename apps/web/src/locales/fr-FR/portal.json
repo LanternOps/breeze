@@ -2,10 +2,10 @@
   "assetCheckout": {
     "expectedReturnDate": "Date de retour prévue",
     "notes": "Notes (facultatives)",
-    "notesPlaceholder": "Ajoutez tous les détails de la collecte ou de la livraison",
+    "notesPlaceholder": "Ajoutez des précisions sur le retrait ou la livraison",
     "requesting": "Demande : {{assetName}}",
-    "submit": "Demande de paiement",
-    "submitting": "Soumission de la demande...",
+    "submit": "Demander le prêt",
+    "submitting": "Envoi de la demande...",
     "title": "Prêt de matériel",
     "validation": {
       "expectedReturnDate": "Sélectionnez une date de retour prévue"
@@ -13,11 +13,11 @@
   },
   "assetHistory": {
     "actions": {
-      "check-in": "Arrivée",
-      "check-out": "Départ"
+      "check-in": "retour",
+      "check-out": "prêt"
     },
-    "description": "Activités récentes d’enregistrement et de départ",
-    "title": "Historique des actifs"
+    "description": "Prêts et retours récents",
+    "title": "Historique du matériel"
   },
   "branding": {
     "defaultName": "Breeze Portal"
@@ -29,7 +29,7 @@
     "title": "Mes appareils"
   },
   "deviceStatus": {
-    "lastSeen": "Dernière vue {{lastSeen}}",
+    "lastSeen": "Dernière apparition : {{lastSeen}}",
     "status": {
       "maintenance": "Maintenance",
       "offline": "hors ligne",
@@ -52,8 +52,8 @@
     "organizationPlaceholder": "Acme Corp ou ORG-123",
     "password": "Mot de passe",
     "passwordPlaceholder": "Saisissez votre mot de passe",
-    "signingIn": "En se connectant...",
-    "submit": "Connexion",
+    "signingIn": "Connexion...",
+    "submit": "Se connecter",
     "validation": {
       "email": "Saisissez une adresse e-mail valide",
       "organization": "Saisissez le nom ou le code de votre organisation",
@@ -78,7 +78,7 @@
       "sending": "Envoi d’un e-mail de réinitialisation...",
       "submit": "Envoyer le lien de réinitialisation"
     },
-    "signIn": "Connexion",
+    "signIn": "Se connecter",
     "validation": {
       "code": "Entrez le code de réinitialisation à 6 chiffres",
       "email": "Saisissez une adresse e-mail valide",
@@ -93,9 +93,9 @@
       "assetCheckout": "Prêt de matériel",
       "helpCenter": "Centre d’aide",
       "myDevices": "Mes appareils",
-      "overview": "Aperçu",
+      "overview": "Vue d’ensemble",
       "supportTickets": "Tickets d’assistance"
     },
-    "navigation": "Navigation par le portail"
+    "navigation": "Navigation du portail"
   }
 }

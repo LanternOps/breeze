@@ -3,7 +3,7 @@
   "devicesAndNetworks": "Appareils et réseaux",
   "name": "Nom",
   "role": "Rôle",
-  "health": "Santé",
+  "health": "État de santé",
   "schematic": "Schéma",
   "notIdentified": "Non identifié",
   "connections": "Connexions",
@@ -30,7 +30,7 @@
   "unpin": "Désépingler",
   "search": "Rechercher dans ce site par nom ou adresse",
   "view": "Afficher",
-  "overview": "Aperçu",
+  "overview": "Vue d'ensemble",
   "logical": "Logique",
   "physical": "Physique",
   "showMap": "Afficher la carte",
@@ -65,14 +65,14 @@
   "reloadLayout": "Abandonner l'aperçu et recharger la disposition partagée",
   "layout_fallback": "L'organisation automatique a atteint sa limite. Les nœuds restants utilisent une grille locale ; les positions enregistrées sont conservées.",
   "pinned_overlap": "Des appareils épinglés se chevauchent. Désépinglez-les et réorganisez pour séparer leurs étiquettes.",
-  "empty": "Aucune topologie n'est encore disponible. Ajoutez un agent, un profil de détection ou un réseau manuel pour ce site.",
-  "legend": "Les cartes regroupent les appareils qui signalent le même réseau · Plein : physique · Tirets : logique · Pointillés : déduit, non vérifié ou schématique. Un état de santé inconnu n'est pas une vérification réussie.",
+  "empty": "Aucune topologie n'est encore disponible. Ajoutez un agent, un profil de découverte ou un réseau manuel pour ce site.",
+  "legend": "Les cartes regroupent les appareils qui signalent le même réseau · Plein : physique · Tirets : logique · Pointillés : déduit, non vérifié ou schématique. Un état de santé inconnu ne vaut pas un contrôle réussi.",
   "legendToggle": "Légende",
   "maximizeMap": "Agrandir la carte",
   "maximizeMapExit": "Quitter la carte agrandie (Échap)",
   "diagnostics": "Diagnostics",
   "diagnosticScope": "Choisissez une origine du même site et une famille d'adresses. Seul « Exécuter le diagnostic » envoie une commande ; chaque famille a sa propre exécution limitée.",
-  "recipe": "Vérification",
+  "recipe": "Contrôle",
   "family": "Famille d'adresses",
   "bothFamilies": "Les deux familles (deux exécutions)",
   "origin": "Origine",
@@ -87,22 +87,22 @@
   "runDiagnostic": "Exécuter le diagnostic",
   "deadline": "Échéance",
   "acceptedPlan": "Plan accepté",
-  "targetNotConfigured": "Cible non configurée. Configurez une cible explicite avant d'exécuter cette vérification.",
+  "targetNotConfigured": "Cible non configurée. Configurez une cible explicite avant d'exécuter ce contrôle.",
   "noIcmpResponse": "Aucune réponse ICMP",
   "diagnosticReasons": {
     "subject_not_observed": "Cet appareil ou cette connexion n'a pas été observé sur le réseau et ne peut pas encore être diagnostiqué.",
-    "no_eligible_collector": "Aucun agent n'est éligible pour exécuter cette vérification sur ce site.",
-    "collector_not_eligible": "L'agent sélectionné ne peut pas exécuter cette vérification.",
-    "collector_selection_required": "Choisissez un agent pour exécuter cette vérification.",
-    "diagnostic_not_plannable": "Cette vérification ne peut pas être planifiée pour l'élément sélectionné.",
+    "no_eligible_collector": "Aucun agent n'est éligible pour exécuter ce contrôle sur ce site.",
+    "collector_not_eligible": "L'agent sélectionné ne peut pas exécuter ce contrôle.",
+    "collector_selection_required": "Choisissez un agent pour exécuter ce contrôle.",
+    "diagnostic_not_plannable": "Ce contrôle ne peut pas être planifié pour l'élément sélectionné.",
     "diagnostics_disabled": "Les diagnostics sont désactivés pour ce site.",
     "diagnostic_quota_exceeded": "Le quota de diagnostics est atteint. Réessayez plus tard.",
-    "diagnostic_budget_exceeded": "Cette vérification dépasse le budget de diagnostic autorisé.",
+    "diagnostic_budget_exceeded": "Ce contrôle dépasse le budget de diagnostic autorisé.",
     "diagnostic_subject_not_found": "L'élément à diagnostiquer est introuvable.",
     "origin_unavailable": "L'agent sélectionné n'est pas disponible pour le moment.",
     "origin_changed": "L'agent sélectionné a changé. Vérifiez votre choix et réessayez.",
-    "pinned_origin_required": "Cette vérification doit être exécutée depuis un agent précis. Choisissez-en un d'abord.",
-    "context_not_armed": "L'agent sélectionné n'a pas été armé pour les vérifications de topologie.",
+    "pinned_origin_required": "Ce contrôle doit être exécuté depuis un agent précis. Choisissez-en un d'abord.",
+    "context_not_armed": "L'agent sélectionné n'a pas été activé pour les contrôles de topologie.",
     "context_family_not_configured": "L'agent sélectionné n'est pas configuré pour cette famille d'IP.",
     "capability_unavailable": "Cette fonctionnalité n'est pas disponible.",
     "icmp_no_response": "Aucune réponse ICMP"
@@ -119,7 +119,7 @@
   "healthStatus": {
     "healthy": "Sain",
     "degraded": "Dégradé",
-    "failed_check": "Vérification échouée",
+    "failed_check": "Contrôle en échec",
     "unknown": "Non mesuré"
   },
   "previewFailed": "Impossible de prévisualiser la configuration",
@@ -143,19 +143,19 @@
   "fieldProvenance": "Provenance du champ",
   "partner": "Modèle du partenaire",
   "organization": "Modèle de l'organisation",
-  "inheritWithoutTemplate": "Aucun modèle épinglé — hériter du repli",
+  "inheritWithoutTemplate": "Aucun modèle épinglé — valeurs de repli héritées",
   "moreVersions": "Charger plus de versions publiées",
-  "siteOverrides": "Substitutions du site",
+  "siteOverrides": "Dérogations du site",
   "passiveInterval": "Intervalle de collecte passive (secondes)",
-  "outboundEnabled": "Autoriser les vérifications sur des cibles sortantes explicitement configurées",
+  "outboundEnabled": "Autoriser les contrôles vers des cibles sortantes explicitement configurées",
   "explicitTargets": "Cibles de diagnostic explicites",
-  "noDefaultTargets": "Les cibles démarrent vides. Enregistrer une cible ne l'exécute pas et n'active pas la surveillance récurrente.",
+  "noDefaultTargets": "La liste des cibles est vide au départ. Enregistrer une cible ne l'exécute pas et n'active pas la surveillance récurrente.",
   "removeTarget": "Marquer pour suppression",
   "targetKind": "Type de cible",
   "addTargetDraft": "Ajouter au brouillon",
   "unsavedConfiguration": "Le brouillon de configuration comporte des modifications non enregistrées.",
   "configurationConflict": "La configuration a changé ailleurs. Votre brouillon est conservé ; comparez-le à la révision actuelle avant de réessayer.",
-  "saveConfiguration": "Enregistrer les substitutions du site",
+  "saveConfiguration": "Enregistrer les dérogations du site",
   "targetFields": {
     "key": "Clé de cible stable",
     "hostname": "Nom d'hôte",
@@ -190,7 +190,7 @@
   "physicalView": {
     "meaning": {
       "physical_link": "Connexion physique",
-      "attachment": "Association",
+      "attachment": "Rattachement",
       "network_member": "Appartenance au réseau",
       "default_route": "Route par défaut",
       "egress_path": "Chemin de sortie"
@@ -223,7 +223,7 @@
     },
     "freshness": {
       "fresh": "Récent",
-      "stale": "Périmé",
+      "stale": "Obsolète",
       "unknown": "Inconnu"
     },
     "confidence": {
@@ -259,7 +259,7 @@
     "moreEvidence": "Charger plus d’observations",
     "loadingDetail": "Chargement du détail de la connexion…",
     "detailFailed": "Impossible de charger le détail de la connexion",
-    "viewOverview": "Voir l’aperçu du réseau",
+    "viewOverview": "Afficher la vue d’ensemble du réseau",
     "empty": "Aucune connexion physique n’a encore été signalée pour ce site."
   },
   "coveragePanel": {
@@ -271,7 +271,7 @@
     },
     "reasons": {
       "topology_preparing": "Aucun instantané de topologie n’a encore été publié.",
-      "legacy_evidence_only": "Inventaire et données anciennes uniquement ; la couverture de découverte et l’état ne sont pas établis.",
+      "legacy_evidence_only": "Inventaire et données anciennes uniquement ; la couverture de découverte et l’état de santé ne sont pas établis.",
       "projection_bounded": "Certains appareils ou connexions sont en dehors de cette vue.",
       "physical_disabled": "La topologie physique est désactivée pour cette organisation.",
       "no_collector": "Aucun collecteur ne signale de connexions physiques pour ce site.",
@@ -279,7 +279,7 @@
       "collection_not_received": "Une collecte autorisée n’a rien signalé avant son échéance.",
       "collection_complete_empty": "Une collecte s’est terminée sans trouver de voisins. Cela ne signifie pas que tout le site est couvert.",
       "collection_unsupported": "Un appareil ne prend pas en charge un protocole demandé.",
-      "collection_timeout": "Une collecte a expiré.",
+      "collection_timeout": "Une collecte a dépassé le délai.",
       "collection_failed": "Une collecte a échoué.",
       "collection_partial_limit": "Une collecte a atteint sa limite de lignes ; certaines lignes ont été omises.",
       "collection_partial": "Une collecte n’a renvoyé qu’une partie de ses tables.",
@@ -302,7 +302,7 @@
     "hideFailed": "Impossible de masquer la connexion",
     "restoreFailed": "Impossible de rétablir la connexion",
     "hiddenSection": "Masquées ({{count}})",
-    "hiddenReason": "Motif",
+    "hiddenReason": "Raison",
     "hiddenLoadFailed": "Impossible de charger les connexions masquées",
     "unknownConnection": "Connexion {{id}}"
   },
@@ -375,7 +375,7 @@
       "direction": "La direction est relative à {{port}}."
     },
     "link": {
-      "heading": "Santé de la liaison",
+      "heading": "État de santé de la liaison",
       "freshUntil": "Récent jusqu'à {{time}}",
       "notApplicable": "La mesure de port ne s'applique pas à cette connexion",
       "endpoint": {
@@ -412,7 +412,7 @@
       "disableFailed": "Impossible de désactiver la surveillance",
       "conflict": "Cette politique a changé depuis que vous l'avez ouverte. Rechargez-la et vérifiez-la à nouveau.",
       "reload": "Recharger",
-      "recipe": "Vérification",
+      "recipe": "Contrôle",
       "subject": "Objet",
       "subjects": {
         "reported_gateway": "Passerelle signalée",
@@ -431,10 +431,10 @@
       "interval": "Toutes les {{minutes}} min",
       "thresholds": "Alerte après {{failure}} échecs, résolution après {{recovery}} réussites",
       "alertsOff": "Les alertes sont désactivées pour cette politique",
-      "volume": "Environ {{runs}} vérifications par jour et par contexte",
+      "volume": "Environ {{runs}} contrôles par jour et par contexte",
       "reuse": "Un moniteur existant équivalent peut être lié après l'activation ; il est réutilisé plutôt que sondé deux fois.",
-      "next": "Prochaine vérification {{time}}",
-      "last": "Dernière vérification {{time}}",
+      "next": "Prochain contrôle : {{time}}",
+      "last": "Dernier contrôle : {{time}}",
       "streak": "{{context}} ({{family}}) : {{failures}} échecs, {{successes}} réussites d'affilée",
       "activeAlert": "Alerte ouverte",
       "readOnly": "Vous pouvez consulter la surveillance mais pas la modifier.",
@@ -450,8 +450,8 @@
       "chooseCollector": "Choisir un collecteur",
       "noCollector": "Aucun agent de ce site ne peut interroger cet appareil.",
       "credential": "Identifiants SNMP",
-      "chooseCredential": "Choisir un profil de détection",
-      "noCredential": "Aucun profil de détection activé dans ce site ne dispose d'identifiants SNMP.",
+      "chooseCredential": "Choisir un profil de découverte",
+      "noCredential": "Aucun profil de découverte activé dans ce site ne dispose d'identifiants SNMP.",
       "interval": "Intervalle",
       "ttl": "Expire après",
       "days": "{{count}} jours",
@@ -497,14 +497,14 @@
       "noMeasured": "Aucun échec mesuré récent au cours des {{minutes}} dernières minutes.",
       "hypothetical": "Rien n'est mesuré comme étant en échec ici ; ceci est une analyse hypothétique.",
       "potential": "Possiblement affecté",
-      "noPotential": "Rien n'est connu pour dépendre de ceci.",
+      "noPotential": "Aucun élément connu n'en dépend.",
       "hops": "à {{count}} sauts",
       "basis": {
         "dependency_path": "En dépend via une connexion connue",
         "group_membership": "Membre d'un groupe affecté (possible uniquement)"
       },
       "pathReason": {
-        "alternative_path_unverified": "Un autre chemin existe ; s'il achemine du trafic n'est pas vérifié",
+        "alternative_path_unverified": "Un autre chemin existe ; rien ne confirme qu'il achemine du trafic",
         "no_known_alternative_path": "Aucun autre chemin n'est connu",
         "group_member_possible": "L'appartenance au groupe ne prouve pas une dépendance câblée"
       },
@@ -518,17 +518,17 @@
       "omittedCount": "{{count}} éléments possiblement affectés supplémentaires non affichés",
       "changed": "La carte a changé depuis le chargement de cette vue. Actualisez pour analyser la carte actuelle.",
       "assumptions": "Hypothèses : {{items}}",
-      "noAlerts": "Ceci est uniquement une explication. Elle ne modifie, ne met en sourdine ni ne ferme jamais une alerte."
+      "noAlerts": "Ceci est uniquement une explication. Elle ne modifie, ne met en silence et ne ferme jamais une alerte."
     },
     "changes": {
       "heading": "Modifications récentes",
-      "window": "Fenêtre",
+      "window": "Période",
       "windows": {
         "1h": "Dernière heure",
         "24h": "Dernières 24 heures"
       },
       "load": "Afficher les modifications récentes",
-      "empty": "Aucune modification dans cette fenêtre.",
+      "empty": "Aucune modification sur cette période.",
       "more": "Charger plus",
       "expired": "Détail expiré",
       "kinds": {
@@ -543,7 +543,7 @@
         "configuration_change": "Configuration modifiée"
       },
       "categories": {
-        "attachment": "Association",
+        "attachment": "Rattachement",
         "physical_link": "Liaison physique",
         "route": "Routage",
         "membership": "Appartenance",
@@ -567,18 +567,18 @@
       "gathering_evidence": "Collecte des preuves…",
       "analyzing": "Analyse des preuves…",
       "validating": "Vérification des citations…",
-      "awaiting_approval": "En attente de votre décision sur une vérification proposée…"
+      "awaiting_approval": "En attente de votre décision sur un contrôle proposé…"
     },
     "findings": "Constats",
     "hypotheses": "Causes possibles",
     "hypothesisNote": "Non vérifié : une interprétation des preuves citées.",
     "missingData": "Données manquantes",
-    "nextChecks": "Prochaines vérifications",
+    "nextChecks": "Prochains contrôles",
     "noEvidence": "Les preuves n'étayent aucun constat pour cette sélection.",
     "partial": "Réponse partielle : certaines affirmations ont été retirées ou marquées comme non vérifiées.",
     "evidenceChanged": "Certaines preuves citées ont changé ou ne sont plus disponibles ; les affirmations qui en dépendaient ont été retirées.",
-    "historical": "Réponse antérieure pour une autre sélection ou une autre révision de la carte. Les vérifications proposées sont désactivées.",
-    "fallback": "Les preuves, l'état et les diagnostics de cette page fonctionnent toujours.",
+    "historical": "Réponse antérieure pour une autre sélection ou une autre révision de la carte. Les contrôles proposés sont désactivés.",
+    "fallback": "Les preuves, l'état de santé et les diagnostics de cette page fonctionnent toujours.",
     "errors": {
       "disabled": "Les explications par IA sont désactivées pour cette organisation ou ce site.",
       "notConfigured": "L'IA n'est pas configurée sur ce serveur. Un administrateur doit ajouter une clé de fournisseur de modèles.",
@@ -590,7 +590,7 @@
     },
     "citation": {
       "label": "Preuve {{n}}",
-      "expired": "Détail plus disponible",
+      "expired": "Ce détail n'est plus disponible",
       "observed": "observé {{time}}",
       "notObserved": "aucune heure d'observation",
       "resource": {
@@ -599,30 +599,30 @@
         "observation": "Relevé",
         "confirmation": "Validation",
         "change": "Modification",
-        "link_health": "État du lien",
-        "node_health": "État de l'appareil"
+        "link_health": "État de santé de la liaison",
+        "node_health": "État de santé de l'appareil"
       }
     },
     "proposal": {
-      "heading": "Vérification proposée",
-      "recipe": "Vérification",
+      "heading": "Contrôle proposé",
+      "recipe": "Contrôle",
       "origin": "Depuis",
       "expires": "L'approbation expire",
       "readOnly": "Vous ne pouvez pas lancer de diagnostics sur ce site ; cette proposition ne peut donc pas être approuvée ici.",
       "historical": "Cette proposition appartient à une réponse antérieure et ne peut pas être approuvée."
     },
     "run": {
-      "heading": "Vérification approuvée",
-      "state": "État : {{state}}",
-      "loadFailed": "Impossible de charger l'état de la vérification approuvée."
+      "heading": "Contrôle approuvé",
+      "state": "Statut : {{state}}",
+      "loadFailed": "Impossible de charger le statut du contrôle approuvé."
     },
     "states": {
       "queued": "En file d'attente",
       "running": "En cours",
-      "completed": "Terminée",
+      "completed": "Terminé",
       "failed": "Échec",
-      "cancelled": "Annulée",
-      "expired": "Expirée"
+      "cancelled": "Annulé",
+      "expired": "Expiré"
     }
   },
   "grouped": {
@@ -639,16 +639,16 @@
     "os": "Système d'exploitation",
     "gateway": "Passerelle",
     "networks": "Réseau",
-    "lastSeen": "vu pour la dernière fois {{when}}",
+    "lastSeen": "dernière apparition : {{when}}",
     "presence": {
       "agent": {
         "online": "Agent en ligne",
         "offline": "Agent hors ligne",
-        "unknown": "État de l'agent inconnu"
+        "unknown": "Statut de l'agent inconnu"
       },
       "scan": {
-        "online": "A répondu à la dernière analyse de détection",
-        "offline": "N'a pas répondu à la dernière analyse de détection",
+        "online": "A répondu à la dernière analyse de découverte",
+        "offline": "N'a pas répondu à la dernière analyse de découverte",
         "unknown": "Non analysé"
       }
     },
@@ -658,7 +658,7 @@
     "gatewayExplanation_other": "{{count}} appareils signalent {{address}} comme passerelle par défaut. Chaque appareil conserve sa propre route ; choisissez-en un pour l'inspecter ou diagnostiquer depuis cet appareil.",
     "reportedBy": "Signalé par",
     "diagnoseHint": "Les diagnostics s'exécutent depuis l'appareil choisi, via sa propre route.",
-    "stale": "périmé",
+    "stale": "obsolète",
     "unverified": "non vérifié",
     "decommissioned": "Mis hors service",
     "reportedByDevices": "Signalé par {{reporters}}",
@@ -670,7 +670,7 @@
     "class": {
       "link_local": "Plage à liaison locale : chaque appareil en a une ; elle n'identifie pas un réseau partagé.",
       "host": "Une route à hôte unique, généralement une adresse VPN ou de tunnel.",
-      "overlay": "Une plage de superposition ou VPN (par exemple Tailscale), et non le réseau local.",
+      "overlay": "Une plage de réseau superposé (overlay) ou VPN (par exemple Tailscale), et non le réseau local.",
       "other": "Une plage inhabituellement large."
     },
     "via": "Passerelle par défaut : {{gateways}}",
@@ -750,9 +750,9 @@
     "rosterUnidentified": "Réseau non identifié",
     "notDeclared": "Non déclaré pour {{site}}",
     "showOtherNetworks": "Afficher les autres réseaux sur la carte",
-    "declareHint": "Aucun réseau n'est déclaré pour {{site}}. Les appareils sont regroupés selon les réseaux qu'ils signalent. Déclarez les réseaux de ce site dans un profil de découverte afin que Breeze puisse distinguer les visiteurs et les appareils mal affectés.",
+    "declareHint": "Aucun réseau n'est déclaré pour {{site}}. Les appareils sont regroupés selon les réseaux qu'ils signalent. Déclarez les réseaux de ce site dans un profil de découverte afin que Breeze puisse distinguer les visiteurs et les appareils mal attribués.",
     "declareHintLink": "Ouvrir les profils de découverte",
-    "siteIntro": "Appareils affectés à {{site}}, regroupés selon le réseau que chacun signale",
+    "siteIntro": "Appareils attribués à {{site}}, regroupés selon le réseau que chacun signale",
     "siteNotes_one": "{{count}} remarque",
     "siteNotes_other": "{{count}} remarques",
     "thisSite": "ce site",
@@ -782,20 +782,20 @@
       "locationNotCurrent": "Emplacement non à jour",
       "visitingBadge": "En visite",
       "visiting": "+{{count}} en visite",
-      "assignedTo": "Affecté à {{site}}",
-      "visitorAlt": "Appareil en visite, affecté à {{site}}",
+      "assignedTo": "Attribué à {{site}}",
+      "visitorAlt": "Appareil en visite, attribué à {{site}}",
       "visitingCard": "Appareils en visite ({{prefix}})",
       "observedChip": "{{count}} observés sur d'autres sites",
-      "visitorExplanation": "Affecté à {{assigned}}. Signale le réseau {{prefix}} de {{site}} via {{gateway}}. La passerelle correspond aux appareils de {{site}}.",
-      "visitorExplanationMac": "Affecté à {{assigned}}. Signale le réseau {{prefix}} de {{site}} via {{gateway}}. La passerelle correspond aux appareils de {{site}}, y compris à l'adresse MAC de son routeur.",
+      "visitorExplanation": "Attribué à {{assigned}}. Signale le réseau {{prefix}} de {{site}} via {{gateway}}. La passerelle correspond aux appareils de {{site}}.",
+      "visitorExplanationMac": "Attribué à {{assigned}}. Signale le réseau {{prefix}} de {{site}} via {{gateway}}. La passerelle correspond aux appareils de {{site}}, y compris à l'adresse MAC de son routeur.",
       "ignoredDeclarations_one": "{{count}} entrée de sous-réseau déclarée a été ignorée (plage, adresse unique, IPv6 ou texte illisible). Seuls les préfixes IPv4 exacts identifient les réseaux d'un site.",
       "ignoredDeclarations_other": "{{count}} entrées de sous-réseau déclarées ont été ignorées (plages, adresses uniques, IPv6 ou texte illisible). Seuls les préfixes IPv4 exacts identifient les réseaux d'un site.",
       "suggestedBadge": "Déplacement suggéré",
-      "headerSuggested_one": "{{count}} appareil affecté à un autre site signale ce réseau depuis 7 jours ou plus",
-      "headerSuggested_other": "{{count}} appareils affectés à d'autres sites signalent ce réseau depuis 7 jours ou plus",
+      "headerSuggested_one": "{{count}} appareil attribué à un autre site signale ce réseau depuis 7 jours ou plus",
+      "headerSuggested_other": "{{count}} appareils attribués à d'autres sites signalent ce réseau depuis 7 jours ou plus",
       "review": "Examiner",
       "suggestion": {
-        "title": "Probablement affecté au mauvais site.",
+        "title": "Probablement attribué au mauvais site.",
         "evidence": "A signalé le réseau de {{site}} ({{prefix}}) sur {{days}} jours entre le {{from}} et le {{to}}. Aucune observation du réseau de {{assigned}} pendant cette période.",
         "evidenceNoPrefix": "A signalé le réseau de {{site}} sur {{days}} jours entre le {{from}} et le {{to}}. Aucune observation du réseau de {{assigned}} pendant cette période.",
         "move": "Déplacer vers {{site}}",
@@ -804,11 +804,11 @@
         "cancel": "Annuler",
         "moved": "{{device}} a été déplacé vers {{site}}.",
         "kept": "{{device}} reste à {{site}}. Les suggestions sont désactivées pour cet appareil.",
-        "confirmed": "Affectation au site confirmée le {{date}} \u00b7 Suggestions désactivées",
+        "confirmed": "Attribution au site confirmée le {{date}} · Suggestions désactivées",
         "turnOn": "Activer",
         "turnedOn": "Les suggestions sont de nouveau activées pour {{device}}.",
         "moveFailed": "Impossible de déplacer l'appareil",
-        "keepFailed": "Impossible de confirmer l'affectation au site",
+        "keepFailed": "Impossible de confirmer l'attribution au site",
         "turnOnFailed": "Impossible de réactiver les suggestions",
         "siteChanged": "Cet appareil a été déplacé par quelqu'un d'autre \u2014 rechargez pour voir son site actuel"
       }
