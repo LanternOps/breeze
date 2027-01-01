@@ -327,7 +327,9 @@ describe('GET /backup/health/devices', () => {
         listMock.mockClear();
         const res = await ask(`sort=errors&order=desc${cursorOf}`);
         expect(res.status).toBe(200);
-        expect(await res.text()).toBe(unsorted);
+        // The same answer, and the sign that this server knows the filters of the bars.
+        const plain = JSON.parse(unsorted);
+        expect(await res.json()).toEqual({ ...plain, data: { ...plain.data, barFilters: true } });
         expect(unsorted).not.toContain('orderedBy');
         expect(listMock.mock.calls).toEqual([call]);
       });
