@@ -2586,7 +2586,7 @@
     "title": "Behebung von {{checkId}} anfordern?",
     "message_one": "Für {{count}} Gerät wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
     "message_other": "Für {{count}} Geräte wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
-    "approval": "Auf keinem Gerät ändert sich etwas, bis eine andere Person die Anforderung auf der Registerkarte „Abhilfemaßnahmen“ genehmigt.",
+    "approval": "Auf keinem Gerät ändert sich etwas, bis die Anforderung auf der Registerkarte „Abhilfemaßnahmen“ genehmigt wird.",
     "devices": "Geräte der Anforderung",
     "leftOut": "Nicht in der Anforderung enthalten:",
     "alreadyWaits": "Eine Anforderung zu dieser Prüfung wartet bereits auf Genehmigung.",
@@ -2663,8 +2663,7 @@
       "approveFailed": "Behebung konnte nicht genehmigt werden",
       "rejectFailed": "Behebung konnte nicht abgelehnt werden",
       "queueFailed": "Die Genehmigung wurde gespeichert, die Behebung konnte jedoch nicht eingereiht werden. Sie wartet wieder auf Genehmigung; versuchen Sie es erneut.",
-      "mfaRequired": "Zum Genehmigen oder Ablehnen einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an.",
-      "ownRequest": "Sie haben diese Behebung angefordert, daher muss ein anderer Benutzer sie genehmigen."
+      "mfaRequired": "Zum Genehmigen oder Ablehnen einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an."
     },
     "detail": {
       "toggle": "Details umschalten",
@@ -2946,7 +2945,7 @@
     },
     "approvalRequired": {
       "title": "Genehmigung erforderlich",
-      "description": "Das Anwenden einer Baseline erfordert vor der Ausführung die Genehmigung eines anderen Benutzers."
+      "description": "Eine Anwendungsanfrage muss genehmigt werden, bevor die Baseline angewendet werden kann."
     },
     "emptyApprovals": {
       "title": "Keine Genehmigungsanfragen",
@@ -2980,7 +2979,6 @@
       "you": "Sie",
       "requesterLoading": "Name wird geladen...",
       "requesterUnnamed": "Anderer Benutzer (Name nicht verfügbar)",
-      "ownRequest": "Eine andere Person muss Ihre Anfrage genehmigen.",
       "namesLoading": "Gerätenamen werden geladen...",
       "unnamedDevices_one": "{{count}} weiteres Gerät, dessen Name nicht angezeigt werden kann",
       "unnamedDevices_other": "{{count}} weitere Geräte, deren Namen nicht angezeigt werden können"

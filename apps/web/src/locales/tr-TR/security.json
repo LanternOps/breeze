@@ -2586,7 +2586,7 @@
     "title": "{{checkId}} için düzeltme istensin mi?",
     "message_one": "Bu denetimi düzeltmek için {{count}} cihaza bir istek kaydedilir:",
     "message_other": "Bu denetimi düzeltmek için {{count}} cihaza birer istek kaydedilir:",
-    "approval": "Başka bir kişi Düzeltmeler sekmesinde isteği onaylayana kadar cihazda hiçbir şey değişmez.",
+    "approval": "İstek Düzeltmeler sekmesinde onaylanana kadar cihazda hiçbir şey değişmez.",
     "devices": "İsteğin cihazları",
     "leftOut": "İstek dışında bırakılanlar:",
     "alreadyWaits": "Bu denetim için onay bekleyen bir istek zaten var.",
@@ -2663,8 +2663,7 @@
       "approveFailed": "Düzeltme onaylanamadı",
       "rejectFailed": "Düzeltme reddedilemedi",
       "queueFailed": "Onay kaydedildi ancak düzeltme kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
-      "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın.",
-      "ownRequest": "Bu düzeltmeyi siz istediniz; başka bir kullanıcının onaylaması gerekir."
+      "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın."
     },
     "detail": {
       "toggle": "Ayrıntıları aç/kapat",
@@ -2946,7 +2945,7 @@
     },
     "approvalRequired": {
       "title": "Onay Gerekli",
-      "description": "Bir temelin uygulanması, yürütmeden önce başka bir kullanıcının onayını gerektirir."
+      "description": "Temel uygulanmadan önce uygulama isteğinin onaylanması gerekir."
     },
     "emptyApprovals": {
       "title": "Onay talebi yok",
@@ -2980,7 +2979,6 @@
       "you": "Siz",
       "requesterLoading": "Ad yükleniyor...",
       "requesterUnnamed": "Başka bir kullanıcı (ad yok)",
-      "ownRequest": "Talebinizi başka birinin onaylaması gerekir.",
       "namesLoading": "Cihaz adları yükleniyor...",
       "unnamedDevices_one": "Adı gösterilemeyen {{count}} cihaz daha",
       "unnamedDevices_other": "Adı gösterilemeyen {{count}} cihaz daha"

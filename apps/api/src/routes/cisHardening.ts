@@ -1188,22 +1188,10 @@ cisHardeningRoutes.post(
       }, 400);
     }
 
-    // Maker/checker: the requester cannot approve their own pending actions.
-    // CIS remediation queues hardening commands to endpoints, so the
-    // pending_approval → approved transition is a separation-of-duties control.
-    // Mirror the auditBaselines apply-approval guard. (Denials are skipped on
-    // an approval; an explicit rejection by the requester is still allowed.)
+    // The person who requested a fix may approve it (#15922), with the
+    // permission and MFA this route requires of every approver. The audit entry
+    // names the actions a person approved for themselves.
     if (body.approved) {
-      const selfApprovedIds = actions
-        .filter((action) => pendingIds.includes(action.id) && action.requestedBy === auth.user.id)
-        .map((action) => action.id);
-      if (selfApprovedIds.length > 0) {
-        return c.json({
-          error: 'Requester cannot approve their own remediation actions',
-          selfApprovedIds,
-        }, 403);
-      }
-
       // #15501: a rollback requested before it was refused at the request. The
       // whole list is refused, so nobody has to work out which part went ahead;
       // rejecting it is still possible.
@@ -1293,6 +1281,11 @@ cisHardeningRoutes.post(
             approved: true,
             queued,
             actionIds: approvedIds,
+            ownRequestActionIds: actions
+              .filter((action) => action.orgId === orgId
+                && action.requestedBy === auth.user.id
+                && approvedIds.includes(action.id))
+              .map((action) => action.id),
             skippedIds,
             failedActionIds: queueResult.failedActionIds,
           },
