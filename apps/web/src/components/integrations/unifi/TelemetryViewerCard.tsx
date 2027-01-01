@@ -19,6 +19,10 @@ const num = (v: number | null | undefined, suffix = ""): ReactNode =>
 const mbps = (bps: number | null | undefined): ReactNode =>
   bps == null ? NOT_REPORTED : `${formatNumber(bps / 1_000_000, { maximumFractionDigits: 2 })} Mbps`;
 
+// Only the clients of a Wi-Fi device are counted.
+const noClientCount = (d: TelemetryDevice) =>
+  d.wifiCapable === false ? <MissingValue reason="notApplicable" /> : NOT_REPORTED;
+
 interface TelemetryViewerCardProps {
   telemetrySite: string;
   sitesByOrg: SiteGroup[];
@@ -141,7 +145,7 @@ export default function TelemetryViewerCard({
                           {d.mac ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2 tabular-nums">
-                          {d.numClients ?? NOT_REPORTED}
+                          {d.numClients ?? noClientCount(d)}
                         </td>
                         <td className="px-3 py-2" data-testid="unifi-telemetry-poe">
                           {/* Ports delivering PoE / PoE-capable ports. The controller
@@ -180,9 +184,7 @@ export default function TelemetryViewerCard({
                                 : formatUptime(d.uptimeSeconds)}
                             </span>
                             <span data-testid="unifi-telemetry-wireless-clients">
-                              {t("unifiIntegration.wirelessClients")}: {d.wirelessClientCount == null && d.wifiCapable === false
-                                ? <MissingValue reason="notApplicable" />
-                                : num(d.wirelessClientCount)}
+                              {t("unifiIntegration.wirelessClients")}: {d.wirelessClientCount == null ? noClientCount(d) : num(d.wirelessClientCount)}
                             </span>
                             <span data-testid="unifi-telemetry-cpu">
                               {t("unifiIntegration.cpu")}: {num(d.cpuPct, "%")}

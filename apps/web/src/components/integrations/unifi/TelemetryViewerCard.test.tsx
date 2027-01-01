@@ -237,7 +237,8 @@ describe("TelemetryViewerCard — a value that is missing", () => {
   });
 
   it("says a device without Wi-Fi has no wireless clients to count", () => {
-    renderCard({ wifiCapable: false, wirelessClientCount: null });
+    renderCard({ wifiCapable: false, wirelessClientCount: null, numClients: null });
+    expect(screen.getByTestId("unifi-telemetry-device-row").querySelectorAll("td")[2]!.textContent).toBe("—Not applicable");
     expect(screen.getByTestId("unifi-telemetry-wireless-clients")).toHaveTextContent(": —Not applicable");
   });
 

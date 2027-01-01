@@ -17,8 +17,8 @@ describe('a vendor update cell without a value says why', () => {
     expect(texts(row(null, 'network'))).toEqual(Array(4).fill('—Not applicable'));
   });
 
-  it('tells a device no vendor tool serves from one still being evaluated', () => {
-    expect(texts(row(base))[0]).toBe('None');
+  it('tells a device no vendor tool is offered to from one still being evaluated', () => {
+    expect(texts(row(base))[0]).toBe('—Not applicable');
     expect(texts(row({ ...base, pendingRefresh: true }))[0]).toBe('—Not reported');
   });
 

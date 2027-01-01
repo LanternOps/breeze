@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Cable } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -241,9 +241,8 @@ function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
   const hasWan = interfaces.some((i) => i.role === 'wan');
   const empty = circuits.length === 0 && (!showInterfaces || !hasWan);
 
-  // Without a value: nobody entered it on the circuit, unless the caller says otherwise.
-  const dd = (value: string | null, testId: string, missing: ReactNode = <MissingValue reason="notReported" />) => (
-    <dd className="text-sm font-medium" data-testid={testId}>{value ?? missing}</dd>
+  const dd = (value: string | null, testId: string) => (
+    <dd className="text-sm font-medium" data-testid={testId}>{value ?? <MissingValue reason="notReported" />}</dd>
   );
 
   const statusLabel = (s: string): string => {
@@ -293,10 +292,10 @@ function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">{t('assetCircuitCard.sitesServed')}</dt>
+                {/* An empty list is no proof that the circuit serves no other site. */}
                 {dd(
                   c.additionalServedSites.length > 0 ? c.additionalServedSites.map((s) => s.name).join(', ') : null,
                   'asset-circuit-sites',
-                  <MissingValue reason="none" />,
                 )}
               </div>
             </dl>

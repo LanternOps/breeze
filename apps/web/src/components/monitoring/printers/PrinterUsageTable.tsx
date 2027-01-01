@@ -9,7 +9,6 @@ import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 
 const NOT_REPORTED = <MissingValue reason="notReported" />;
-const NONE = <MissingValue reason="none" />;
 const BREAK_KEYS: Record<PageBreak['kind'], string> = {
   reset: 'printers.usage.break.reset',
   implausible_jump: 'printers.usage.break.implausibleJump',
@@ -64,10 +63,11 @@ export function PrinterUsageTable({ orgs, siteIds, days, loading = false }: {
 
   const renderSite = (row: PrinterUsageRow) => (row.siteName
     ? <EntityLink kind="site" id={siteIds?.get(row.assetId) ?? ''} name={row.siteName} tone="muted" />
-    : NONE);
+    // Every printer has a site, so only its name can be missing.
+    : <MissingValue reason="unknown" />);
 
   const renderReplaced = (row: PrinterUsageRow) => (row.replaced.length === 0
-    ? NONE
+    ? <MissingValue reason="none" />
     : (
       <div className="space-y-0.5">
         {row.replaced.map((r) => (

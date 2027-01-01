@@ -286,9 +286,9 @@ describe('SessionHistory says why a value is missing', () => {
     return [...line.querySelectorAll('td')].map((cell) => cell.textContent);
   };
 
-  it('no duration and no bytes were reported', async () => {
+  it('no duration was reported, and the bytes of a row without them are unknown', async () => {
     const line = await cells({ durationSeconds: null, bytesTransferred: null }, { totalBytesTransferred: null });
-    expect(line.slice(4, 6)).toEqual(['—Not reported', '—Not reported']);
+    expect(line.slice(4, 6)).toEqual(['—Not reported', 'Unknown']);
     expect(screen.getByTestId('session-stats')).toHaveTextContent('Data Transferred—Not reported');
   });
 

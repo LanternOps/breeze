@@ -324,8 +324,8 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
         const { lane } = projection;
         return (
           <span className="text-muted-foreground" data-testid={`vendor-updates-${row.id}-lane`}>
-            {/* No vendor tool serves the device, or that is still being evaluated. */}
-            {lane ? OEM_VENDOR_NAMES[lane] : <MissingValue reason={projection.pendingRefresh ? 'notReported' : 'none'} />}
+            {/* No vendor tool is offered to the device (also when its maker is not known), or that is still being evaluated. */}
+            {lane ? OEM_VENDOR_NAMES[lane] : <MissingValue reason={projection.pendingRefresh ? 'notReported' : 'notApplicable'} />}
           </span>
         );
       },

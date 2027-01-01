@@ -137,6 +137,8 @@ describe('a patch cell without a value says why', () => {
   it('tells a device that needs no reboot from one that did not say', () => {
     expect(text('pendingReboot', row(base))).toBe('None');
     expect(text('pendingReboot', row(base, { pendingReboot: null }))).toBe('—Not reported');
+    // The agent cannot tell on a Mac, and sends false.
+    expect(text('pendingReboot', row(base, { os: 'macos' }))).toBe('—Not reported');
     expect(text('pendingReboot', row(base, { pendingReboot: true, status: 'offline', lastSeenAt: 'not-a-date' }))).toBe('Yes');
   });
 

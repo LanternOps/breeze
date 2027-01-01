@@ -181,14 +181,14 @@ describe('AssetCircuitCard', () => {
     expect(await screen.findByTestId('asset-circuit-termination')).toHaveTextContent('Termination not assigned');
   });
 
-  it('says what nobody entered as not reported, and that there are no additional sites', async () => {
+  it('says what did not come as not reported, and never claims no sites are served', async () => {
     route(() => res(payload({
       circuits: [circuit({ bandwidthBps: null, serviceType: null, additionalServedSites: [] })],
     })));
     render(<AssetCircuitCard subject="device" id={ID} />);
     expect((await screen.findByTestId('asset-circuit-bandwidth')).textContent).toBe('—Not reported');
     expect(screen.getByTestId('asset-circuit-service-type').textContent).toBe('—Not reported');
-    expect(screen.getByTestId('asset-circuit-sites').textContent).toBe('None');
+    expect(screen.getByTestId('asset-circuit-sites').textContent).toBe('—Not reported');
     expect(screen.queryByText(/no sites/i)).toBeNull();
   });
 

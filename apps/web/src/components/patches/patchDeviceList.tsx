@@ -206,7 +206,10 @@ function statusCell(row: DeviceRow, t: T): ReactNode {
 
 function rebootCell(row: DeviceRow, t: T): ReactNode {
   if (row.class !== 'agent') return NOT_APPLICABLE;
-  if (!row.pendingReboot) return <MissingValue reason={row.pendingReboot === false ? 'none' : 'notReported'} />;
+  if (!row.pendingReboot) {
+    // The agent has no signal on a Mac and sends false (`reboot_detect_other.go`).
+    return row.pendingReboot === false && row.os !== 'macos' ? <MissingValue reason="none" /> : NOT_REPORTED;
+  }
   if (row.status !== 'offline') {
     return (
       <Pill tone="orange" testId={`compliance-${row.id}-pending-reboot`}>

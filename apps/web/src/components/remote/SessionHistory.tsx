@@ -599,7 +599,8 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                       {formatDuration(session.durationSeconds)}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {formatBytes(session.bytesTransferred)}
+                      {/* The server sends null for a session that moved 0 bytes and for one without a count. */}
+                      {session.bytesTransferred === undefined ? <MissingValue reason="unknown" /> : formatBytes(session.bytesTransferred)}
                     </td>
                     <td className="px-4 py-3">
                       <span className={cn(

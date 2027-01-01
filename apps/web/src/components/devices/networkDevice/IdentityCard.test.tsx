@@ -189,7 +189,7 @@ describe('IdentityCard — a fact that is missing', () => {
 
   it('says what the scan did not report', () => {
     renderIdentity(
-      { label: '', hostname: '', ip: '—', mac: '—', manufacturer: '—', osFingerprint: '', snmpData: null },
+      { label: '', hostname: '', ip: '—', mac: '—', manufacturer: '—', osFingerprint: '', snmpData: undefined },
       { model: null, netbiosName: null, firstSeenAt: null },
     );
     for (const label of ['Display name', 'IP address', 'MAC address', 'Manufacturer', 'Model', 'Hostname', 'NetBIOS name', 'OS fingerprint', 'First seen', 'sysObjectID (raw)']) {

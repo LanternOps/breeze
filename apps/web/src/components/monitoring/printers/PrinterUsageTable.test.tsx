@@ -16,9 +16,9 @@ function cellsOf(over: Partial<PrinterUsageRow>) {
 }
 
 describe('PrinterUsageTable — a value that is missing', () => {
-  it('tells counters the printer did not report from a printer with no site and nothing replaced', () => {
+  it('tells counters the printer did not report from a site whose name did not come and from nothing replaced', () => {
     expect(cellsOf({ siteName: null, serialNumber: null, startCount: null, endCount: null, pages: 0, pagesPerDay: null })).toEqual([
-      'None', '—Not reported', '—Not reported', '—Not reported', '0', '—Not reported', 'None',
+      'Unknown', '—Not reported', '—Not reported', '—Not reported', '0', '—Not reported', 'None',
     ]);
   });
 
