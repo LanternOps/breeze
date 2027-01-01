@@ -4,7 +4,7 @@ import type { AgentRunVerdict, AiAgentRunStatus } from '@breeze/shared';
 
 type T = (key: string) => string;
 
-export function statusLabel(t: T, value: AiAgentRunStatus): string {
+export function statusLabel(t: T, value: AiAgentRunStatus | (string & {})): string {
   switch (value) {
     case 'queued':
       return t('settings:aiAgentsPage.runs.statuses.queued');
