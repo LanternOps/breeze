@@ -1,11 +1,8 @@
 /**
  * Outlook's `App` `signInExtra` node (Task 25) — a low-key "Technician
- * sign-in" control that opens BindFlow. Rendered by core App on:
- *   - the sign-in screen and every blocked screen (a technician can arrive at
- *     any of them: never linked, needs to re-link, or the customer's assistant
- *     is switched off),
- *   - the foot of the client chat (the technician's own company uses the
- *     assistant too, so the pane opened that first).
+ * sign-in" control that opens BindFlow. Rendered by core App on the sign-in
+ * screen and on every blocked screen: a technician can arrive at any of them
+ * (never linked, needs to re-link, or the customer's assistant is switched off).
  *
  * App itself stays host-neutral: it only renders whatever ReactNode Outlook's
  * main.tsx hands it. This component owns the local "open BindFlow" toggle and,

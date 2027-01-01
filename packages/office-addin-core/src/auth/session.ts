@@ -11,6 +11,7 @@ import {
   getEntraTokenChooseAccount,
   getEntraTokenInteractive,
   getEntraTokenSilent,
+  silentEntraFailure,
   type EntraTokenDeps,
 } from './entraToken';
 
@@ -54,6 +55,8 @@ export class AuthBlockedError extends Error {
   constructor(
     public kind: AuthBlockKind,
     public errorCode: string,
+    /** Set when the answer was no refusal (429, 5xx): the same question can succeed later. */
+    public temporary: { retryAfterMs: number } | null = null,
   ) {
     super(`client-ai auth blocked: ${errorCode}`);
     this.name = 'AuthBlockedError';
@@ -75,6 +78,22 @@ export class MalformedExchangeResponseError extends Error {
   constructor() {
     super('Exchange returned 200 with a body that does not match the ExchangeResponse contract');
     this.name = 'MalformedExchangeResponseError';
+  }
+}
+
+/** The exchange could not be reached. */
+class NoConnectionError extends Error {
+  constructor() {
+    super('The exchange could not be reached');
+    this.name = 'NoConnectionError';
+  }
+}
+
+/** The silent try got no answer that refuses. The next one comes by itself. */
+export class ReconnectingError extends Error {
+  constructor(public retryAfterMs = 0) {
+    super('The connection is being restored');
+    this.name = 'ReconnectingError';
   }
 }
 
@@ -121,9 +140,23 @@ export class SignedOutError extends Error {
   }
 }
 
-/** Why there is no session and nobody should try silently: one failed try is
+/** Why there is no session and nobody should try silently: one refusal is
  *  enough, and after a sign-out there is none. null = a try is allowed. */
 let noSilentTry: { reason: unknown } | null = null;
+
+/** Set while tries fail for lack of a connection, until one gets an answer. */
+let restoring: {
+  tries: number;
+  failedAt: number;
+  /** The server asked for this pause (Retry-After): nobody asks before. */
+  notBefore: number;
+  timer: ReturnType<typeof setTimeout>;
+} | null = null;
+
+function stopRestoring(): void {
+  if (restoring) clearTimeout(restoring.timer);
+  restoring = null;
+}
 
 /** Sign-ins are numbered: an answer older than the newest sign-in or the
  *  sign-out is dropped, however late it arrives. */
@@ -132,6 +165,8 @@ let oldestValidTicket = 0;
 
 export type SessionEvent =
   | { type: 'signed_in'; session: PersonaSession }
+  /** No connection: it goes on by itself, and one of the other two follows. */
+  | { type: 'reconnecting' }
   /** `kind` is null when only a new sign-in is needed, and the block otherwise. */
   | { type: 'sign_in_needed'; kind: AuthBlockKind | null };
 
@@ -243,6 +278,7 @@ export function clearSession(): void {
 }
 
 function askForSignIn(reason: unknown): void {
+  stopRestoring();
   noSilentTry = { reason };
   emit({ type: 'sign_in_needed', kind: reason instanceof AuthBlockedError ? reason.kind : null });
 }
@@ -258,6 +294,7 @@ export function signOut(): void {
   clearSession();
   oldestValidTicket = lastTicket + 1;
   reExchangeInFlight = null;
+  stopRestoring();
   noSilentTry = { reason: new SignedOutError() };
   try {
     sessionStorage.setItem(SIGNED_OUT_KEY, '1');
@@ -278,6 +315,7 @@ export function isSignedOut(): boolean {
 
 /** Test-only: drops what is in memory WITHOUT touching sessionStorage — as a reload of the pane does. */
 export function __resetSessionForTests(): void {
+  stopRestoring();
   current = null;
   noSilentTry = null;
   reExchangeInFlight = null;
@@ -355,6 +393,7 @@ function storeSession(res: NormalizedExchangeResponse, ticket: number): PersonaS
         };
   persist(session);
   noSilentTry = null;
+  stopRestoring();
   try {
     sessionStorage.removeItem(SIGNED_OUT_KEY);
   } catch {
@@ -397,6 +436,16 @@ function exchangePathForSession(session: PersonaSession | null): string {
   return session?.persona === 'tech' ? TECH_EXCHANGE_PATH : DEFAULT_EXCHANGE_PATH;
 }
 
+const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** Retry-After, in seconds or as a date; 0 when absent or not readable. */
+function retryAfterMs(res: Response): number {
+  const value = res.headers.get('Retry-After')?.trim();
+  if (!value) return 0;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return ms > 0 ? Math.min(ms, MAX_RETRY_AFTER_MS) : 0;
+}
+
 async function exchangeOnce(
   entraToken: string,
   fetchImpl: typeof fetch,
@@ -407,6 +456,8 @@ async function exchangeOnce(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ accessToken: entraToken }),
+  }).catch(() => {
+    throw new NoConnectionError();
   });
   let body: unknown = null;
   try {
@@ -427,7 +478,9 @@ async function exchangeOnce(
         : '';
     throw new AuthBlockedError(BINDING_DENIED_KINDS[reason] ?? 'retryable', `binding_denied:${reason}`);
   }
-  throw new AuthBlockedError(BLOCK_KINDS[code] ?? 'retryable', code);
+  const kind = BLOCK_KINDS[code] ?? 'retryable';
+  const refused = kind !== 'retryable' || res.status === 403;
+  throw new AuthBlockedError(kind, code, refused ? null : { retryAfterMs: retryAfterMs(res) });
 }
 
 export type SignInDeps = { entra?: EntraTokenDeps; fetchImpl?: typeof fetch };
@@ -466,29 +519,120 @@ export async function signIn(
 
 let reExchangeInFlight: Promise<PersonaSession> | null = null;
 
-/** The one silent try for a session that ran out or was refused, shared by
- *  everybody who asks at the same time. When it fails the pane is told
- *  (`sign_in_needed`) and nobody tries again until somebody signs in. The
- *  exchange endpoint is derived from the last session's persona, also an
+/** A try that hangs (a connection that died in the computer's sleep) ends after this. */
+const TRY_TIMEOUT_MS = 45_000;
+const FIRST_PAUSE_MS = 2_000;
+const LONGEST_PAUSE_MS = 120_000;
+/** Signals come in groups: the focus and the visibility of a pane change together. */
+const SIGNAL_GAP_MS = 1_000;
+
+/** Any answer at all will do, so the page may not read it. */
+async function serverAnswers(fetchImpl: typeof fetch): Promise<boolean> {
+  try {
+    await fetchImpl(`${getApiBaseUrl()}/health`, { mode: 'no-cors', cache: 'no-store' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** One silent sign-in. Fails with ReconnectingError unless the answer refuses. */
+async function silentTry(exchangePath: string, deps: SignInDeps): Promise<PersonaSession> {
+  const attempt = (): Promise<PersonaSession> =>
+    signIn({ interactive: false, exchangePath }, deps).catch((err: unknown) => {
+      if (err instanceof AuthBlockedError) {
+        throw err.temporary ? new ReconnectingError(err.temporary.retryAfterMs) : err;
+      }
+      if (err instanceof NoConnectionError || err instanceof MalformedExchangeResponseError) {
+        throw new ReconnectingError();
+      }
+      if (silentEntraFailure(err) === 'temporary') throw new ReconnectingError();
+      throw err;
+    });
+  const startedAt = oldestValidTicket;
+  try {
+    return await attempt();
+  } catch (err) {
+    const answered =
+      err instanceof AuthBlockedError ||
+      err instanceof InvalidEntraTokenError ||
+      err instanceof ReconnectingError ||
+      err instanceof SignedOutError;
+    if (answered || silentEntraFailure(err) === 'person') throw err;
+    // Office could not do it. That counts only when the connection was there,
+    // so ask once more after it is proven: it may have come back just now.
+    if (!(await serverAnswers(deps.fetchImpl ?? fetch))) throw new ReconnectingError();
+    if (oldestValidTicket !== startedAt) throw err; // somebody signed in or out meanwhile
+    return attempt();
+  }
+}
+
+function withTimeout(attempt: Promise<PersonaSession>): Promise<PersonaSession> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ReconnectingError()), TRY_TIMEOUT_MS);
+  });
+  return Promise.race([attempt, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Plans the next try: after what the server asked for, plus a random and growing pause. */
+function tryAgainLater(serverPauseMs: number, deps: SignInDeps): void {
+  const tries = restoring?.tries ?? 0;
+  const first = restoring === null;
+  stopRestoring();
+  const longest = Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** tries);
+  const pause = serverPauseMs + longest * (0.5 + Math.random() / 2);
+  const now = Date.now();
+  restoring = {
+    tries: tries + 1,
+    failedAt: now,
+    notBefore: now + serverPauseMs,
+    timer: setTimeout(() => void startTry(deps).catch(() => {}), pause), // the outcome arrives as an event
+  };
+  if (first) emit({ type: 'reconnecting' });
+}
+
+function startTry(deps: SignInDeps): Promise<PersonaSession> {
+  if (reExchangeInFlight) return reExchangeInFlight;
+  const exchangePath = exchangePathForSession(lastSession());
+  dropToken();
+  const attempt: Promise<PersonaSession> = withTimeout(silentTry(exchangePath, deps))
+    .catch((err: unknown) => {
+      // A sign-out or a newer sign-in in the meantime has the last word.
+      const newer = getStoredSession();
+      if (newer) return newer;
+      if (!noSilentTry) {
+        if (err instanceof ReconnectingError) tryAgainLater(err.retryAfterMs, deps);
+        else askForSignIn(err);
+      }
+      throw err;
+    })
+    .finally(() => {
+      if (reExchangeInFlight === attempt) reExchangeInFlight = null;
+    });
+  reExchangeInFlight = attempt;
+  return attempt;
+}
+
+/** The silent sign-in for a session that ran out or was refused, shared by
+ *  everybody who asks at the same time. Only an answer that refuses ends it:
+ *  the pane is told (`sign_in_needed`) and nobody tries again until somebody
+ *  signs in. Without such an answer (no network, 429, 5xx) it goes on by itself
+ *  after a pause, and until then everybody gets a ReconnectingError. `early`:
+ *  there is a reason to believe in a connection now (online again, the pane has
+ *  the focus), so do not wait for the pause — but for the server's own one.
+ *  The exchange endpoint is derived from the last session's persona, also an
  *  expired one — never remembered from a prior signIn call, which a
  *  restored-from-storage session never made. */
-export function reExchange(deps: SignInDeps = {}): Promise<PersonaSession> {
+export function reExchange(
+  deps: SignInDeps = {},
+  { early = false }: { early?: boolean } = {},
+): Promise<PersonaSession> {
   if (noSilentTry) return Promise.reject(noSilentTry.reason);
-  if (!reExchangeInFlight) {
-    const exchangePath = exchangePathForSession(lastSession());
-    dropToken();
-    const attempt: Promise<PersonaSession> = signIn({ interactive: false, exchangePath }, deps)
-      .catch((err: unknown) => {
-        // A sign-out or a newer sign-in in the meantime has the last word.
-        const newer = getStoredSession();
-        if (newer) return newer;
-        if (!noSilentTry) askForSignIn(err);
-        throw err;
-      })
-      .finally(() => {
-        if (reExchangeInFlight === attempt) reExchangeInFlight = null;
-      });
-    reExchangeInFlight = attempt;
+  if (restoring && !reExchangeInFlight) {
+    const now = Date.now();
+    const wait = !early || now < restoring.notBefore || now - restoring.failedAt < SIGNAL_GAP_MS;
+    if (wait) return Promise.reject(new ReconnectingError());
   }
-  return reExchangeInFlight;
+  return startTry(deps);
 }

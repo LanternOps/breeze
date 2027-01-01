@@ -160,6 +160,8 @@ export function TimeWidget({ linkedTicket, suggestedDurationMinutes, onBanner }:
         setForbidden(true);
         return;
       }
+      // The sign-in screen is over the pane, and its banner would outlive it.
+      if ((err instanceof ApiError && err.status === 401) || err instanceof AuthBlockedError) return;
       onBanner(errorMessage(err, 'Failed to load timer'));
     } finally {
       setLoaded(true);

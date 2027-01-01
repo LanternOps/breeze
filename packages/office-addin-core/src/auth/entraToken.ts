@@ -126,7 +126,7 @@ async function msalSilentToken(): Promise<string> {
   const { CacheLookupPolicy } = await import('@azure/msal-browser');
   const pca = await getMsalInstance();
   const account = msalAccount(pca);
-  if (!account) throw new Error('No Microsoft account to renew');
+  if (!account) throw Object.assign(new Error('No Microsoft account to renew'), { errorCode: 'no_account_error' });
   const silent = await pca.acquireTokenSilent({
     scopes: msalScopes(),
     account,
@@ -185,6 +185,47 @@ export async function getEntraTokenChooseAccount(
 function entraErrorCode(err: unknown): string | null {
   const code = err && typeof err === 'object' ? (err as { errorCode?: unknown }).errorCode : undefined;
   return typeof code === 'string' ? code : null;
+}
+
+/** Microsoft could not be reached or is busy: says nothing about the account. */
+const TEMPORARY_ENTRA_CODES = new Set<string | number>([
+  'network_error',
+  'no_network_connectivity',
+  'post_request_failed',
+  'get_request_failed',
+  'endpoints_resolution_error',
+  'openid_config_error',
+  'failed_to_parse_response',
+  'timed_out',
+  13008, // Office: a former call is still under way
+]);
+
+/**
+ * Why a silent token did not come. `person`: Microsoft wants to see somebody.
+ * `unclear`: Office gives the same codes with and without a network, so the
+ * caller has to find out whether there is one.
+ */
+export function silentEntraFailure(err: unknown): 'person' | 'temporary' | 'unclear' {
+  const code = entraErrorForLog(err).code;
+  if (code !== null && TEMPORARY_ENTRA_CODES.has(code)) return 'temporary';
+  if (code === 'no_account_error') return 'person';
+  return err instanceof Error && err.name === 'InteractionRequiredAuthError' ? 'person' : 'unclear';
+}
+
+/** The address of the account a Microsoft token is for, to show it. Not a proof of anything. */
+export function entraTokenAddress(token: string): string | null {
+  try {
+    const part = token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(part), (c) => c.charCodeAt(0));
+    const claims = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+    for (const name of ['preferred_username', 'upn', 'unique_name', 'email']) {
+      const value = claims[name];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+  } catch {
+    /* not a token we can read */
+  }
+  return null;
 }
 
 /** What the person can do about a failed Microsoft window; null when we cannot tell. */

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ChatController, type ChatApi } from './chatController';
 import { ApiError, type StreamCallbacks } from '../api/client';
+import { __resetSessionForTests, AuthBlockedError, signIn } from '../auth/session';
 import type { HostAdapter } from '../host/types';
 import type { WorkbookContext } from '../api/types';
 
@@ -1017,5 +1018,79 @@ describe('ChatController — a card refused because its target moved', () => {
     });
     await vi.waitFor(() => expect(controller.getState().banner).toMatchObject({ kind: 'notice' }));
     expect(controller.getState().banner?.text).toContain('The selection changed since this change was proposed.');
+  });
+});
+
+describe('ChatController — nobody is signed in any more', () => {
+  const sendFails = async (err: unknown) => {
+    const api = stubApi({ sendMessage: vi.fn(async () => Promise.reject(err)) });
+    const controller = new ChatController(deps(api, async () => SELECTION_CONTEXT));
+    controller.setDraft('my question');
+    await controller.send();
+    return controller;
+  };
+
+  it.each([
+    ['401', new ApiError(401, 'no_session')],
+    ['access switched off', new AuthBlockedError('disabled', 'disabled')],
+  ])('%s: the question is back in the field, not in the thread, and no banner lies under the screen', async (_n, err) => {
+    const { draft, thread, busy, banner } = (await sendFails(err)).getState();
+    expect({ draft, thread, busy, banner }).toEqual({ draft: 'my question', thread: [], busy: false, banner: null });
+  });
+
+  it('without a connection no screen comes, so it says that the question was not sent', async () => {
+    const { draft, banner } = (await sendFails(new ApiError(401, 'reconnecting', 'No connection. Try again.'))).getState();
+    expect(draft).toBe('my question');
+    expect(banner).toEqual({ kind: 'notice', text: 'No connection. Try again.' });
+  });
+
+  it('keeps what was typed meanwhile below the question', async () => {
+    let fail!: (e: unknown) => void;
+    const sendMessage = vi.fn(() => new Promise<undefined>((_, reject) => (fail = reject)));
+    const controller = new ChatController(deps(stubApi({ sendMessage }), async () => undefined));
+    const sending = controller.send('first');
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    controller.setDraft('second');
+    fail(new ApiError(401, 'unauthorized'));
+    await sending;
+    expect(controller.getState().draft).toBe('first\n\nsecond');
+  });
+
+  it("shows the server's own sentence for a code it does not know", async () => {
+    const controller = await sendFails(new ApiError(409, 'locked', 'This conversation is closed.'));
+    expect(controller.getState().banner?.text).toBe('This conversation is closed.');
+  });
+
+  describe('another person signs in while the first question still reads the document', () => {
+    const signInAs = (id: string) =>
+      signIn(
+        { interactive: false },
+        {
+          entra: { getSsoToken: async () => 'e', getMsalToken: async () => 'e' },
+          fetchImpl: (async () =>
+            new Response(
+              JSON.stringify({ accessToken: `tok-${id}`, expiresInSeconds: 3600, user: { id, email: `${id}@example.com`, name: id } }),
+            )) as typeof fetch,
+        },
+      );
+
+    it.each(['captureContext', 'captureName'] as const)('%s: no conversation is started as that person', async (step) => {
+      __resetSessionForTests();
+      sessionStorage.clear();
+      await signInAs('anna');
+      let read!: (v: undefined) => void;
+      const reading = vi.fn(() => new Promise<undefined>((r) => (read = r)));
+      const api = stubApi();
+      const controller = new ChatController({ ...deps(api, async () => undefined), [step]: reading });
+      const sending = controller.send('private');
+      await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+      await signInAs('ben');
+      read(undefined);
+      await sending;
+      expect(api.createSession).not.toHaveBeenCalled();
+      expect(api.sendMessage).not.toHaveBeenCalled();
+      __resetSessionForTests();
+      sessionStorage.clear();
+    });
   });
 });

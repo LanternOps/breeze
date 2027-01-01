@@ -70,11 +70,13 @@ let stopListening: () => void = () => {};
 beforeEach(() => {
   __resetSessionForTests();
   sessionStorage.clear();
+  stubExchange(() => json(200, {})); // the server can be reached
   events = [];
   stopListening = onSessionEvent((e) => events.push(e));
 });
 afterEach(() => {
   stopListening();
+  __resetSessionForTests(); // no tries of one test in the next
   vi.unstubAllGlobals();
 });
 
@@ -131,9 +133,35 @@ describe('a request with a session that ran out', () => {
       expect(err).toBeInstanceOf(ApiError);
       expect(err).toMatchObject({ status: 401, code: 'no_session' });
     }
-    expect(sso).toHaveBeenCalledTimes(1);
+    // Twice within the one try: the second time it is certain that the connection was there.
+    expect(sso).toHaveBeenCalledTimes(2);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(events).toEqual([{ type: 'sign_in_needed', kind: null }]);
+  });
+
+  it('without a connection: 401 reconnecting with a sentence, and no screen', async () => {
+    seed(Date.now() - 1);
+    stubSso();
+    stubExchange(() => Promise.reject(new TypeError('Failed to fetch')));
+    const fetchImpl = vi.fn();
+    const err = await sendMessage('s-1', { content: 'hi' }, asFetch(fetchImpl)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 401, code: 'reconnecting', sentence: expect.stringMatching(/no connection/i) });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(events).toEqual([{ type: 'reconnecting' }]);
+  });
+
+  it('a load that can wait goes on when the connection is back', async () => {
+    seed(Date.now() - 1);
+    stubSso();
+    stubExchange(() => Promise.reject(new TypeError('Failed to fetch')));
+    const fetchImpl = vi.fn(async () => json(200, {}));
+    const load = apiFetch('/x', { signal: new AbortController().signal }, asFetch(fetchImpl));
+    await vi.waitFor(() => expect(events).toEqual([{ type: 'reconnecting' }]));
+    stubExchange(() => json(200, exchangeBody()));
+    await signIn({ interactive: true });
+    expect((await load).status).toBe(200);
+    expect(bearer(fetchImpl.mock.calls[0]!)).toBe('Bearer new-token');
   });
 
   it('works again after somebody signed in', async () => {
@@ -323,13 +351,13 @@ describe('the event stream after the session was lost', () => {
     s.handle.stop();
   });
 
-  it('does not replace the thread when a question could not be sent: the server does not have it', async () => {
+  it('takes the history again also when a question could not be sent: that one is back in the field', async () => {
     const s = lostStream();
     await vi.waitFor(() => expect(events).toHaveLength(1));
     await sendMessage('s-1', { content: 'hi' }, asFetch(vi.fn())).catch(() => {});
     await signInAs(ANNA);
     await vi.waitFor(() => expect(s.seen).toContain('message_delta'));
-    expect(s.onReconnect).not.toHaveBeenCalled();
+    expect(s.onReconnect).toHaveBeenCalledTimes(1);
     s.handle.stop();
   });
 

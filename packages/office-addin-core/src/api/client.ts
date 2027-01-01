@@ -1,8 +1,9 @@
 /**
  * Typed /client-ai API client. Every request carries the Breeze session token;
  * a session that ran out, or a 401, triggers ONE single-flight silent sign-in
- * (auth/session.ts) + retry. When that fails the pane shows the sign-in screen
- * (components/App.tsx) and the request fails with 401 `no_session`.
+ * (auth/session.ts) + retry. When that is refused the pane shows the sign-in
+ * screen (components/App.tsx) and the request fails with 401 `no_session`;
+ * without a connection it fails with 401 `reconnecting` and no screen comes.
  * Contracts: Contract reconciliation section of this plan (Plan 2 / Plan 4 pins).
  */
 import { getApiBaseUrl } from '../config';
@@ -12,6 +13,7 @@ import {
   getSessionToken,
   onSessionEvent,
   reExchange,
+  ReconnectingError,
   sessionOwner,
 } from '../auth/session';
 import { parseSseStream } from './sse';
@@ -80,6 +82,8 @@ async function fetchAs(
         init.signal.throwIfAborted();
       } else if (err instanceof AuthBlockedError) {
         throw err; // access was switched off or revoked
+      } else if (err instanceof ReconnectingError) {
+        throw new ApiError(401, 'reconnecting', 'There was no connection to Breeze. Try again.');
       } else {
         throw new ApiError(401, 'no_session');
       }
@@ -204,9 +208,6 @@ export async function listSessions(
   return [];
 }
 
-/** Conversations with a question that stayed here because nobody was signed in. */
-const unsentQuestions = new Set<string>();
-
 /**
  * POST /client-ai/sessions/:id/messages → 202 { accepted: true, writeApproval? };
  * the turn streams over GET /events.
@@ -216,11 +217,7 @@ export async function sendMessage(
   message: SendMessageBody,
   fetchImpl?: FetchLike,
 ): Promise<SendMessageAccepted> {
-  const res = await conversationFetch(sessionId, '/messages', { method: 'POST', body: JSON.stringify(message) }, fetchImpl).catch((err: unknown) => {
-    if (isSignInLost(err)) unsentQuestions.add(sessionId);
-    throw err;
-  });
-  unsentQuestions.delete(sessionId);
+  const res = await conversationFetch(sessionId, '/messages', { method: 'POST', body: JSON.stringify(message) }, fetchImpl);
   const body = await expectOk(res);
   const writeApproval =
     body && typeof body === 'object' ? (body as { writeApproval?: unknown }).writeApproval : undefined;
@@ -371,9 +368,7 @@ export function streamEvents(
           // this the pane would wait for it forever.
           callbacks.onEvent({ type: 'turn_complete', usage: null });
         }
-        // The server does not have a question that could not be sent, so its
-        // history must not replace a thread that holds one.
-        if (connectedBefore && !unsentQuestions.has(sessionId)) await callbacks.onReconnect?.();
+        if (connectedBefore) await callbacks.onReconnect?.();
         signInLost = false;
         connectedBefore = true;
         for await (const frame of parseSseStream(res.body)) {

@@ -94,11 +94,13 @@ async function runOut(): Promise<void> {
 beforeEach(() => {
   __resetSessionForTests();
   sessionStorage.clear();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true); // jsdom: false until something has the focus
   msal.popup.mockReset();
   msal.popup.mockRejectedValue(Object.assign(new Error('x'), { errorCode: 'user_cancelled' }));
 });
 afterEach(() => {
   cleanup();
+  __resetSessionForTests(); // no tries of one test in the next
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -114,7 +116,8 @@ describe('the session runs out in an open pane', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(61_000);
     });
-    expect(getAccessToken).toHaveBeenCalledTimes(1);
+    // Twice: the second time it is certain that the connection was there.
+    expect(getAccessToken).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('signin-button')).toBeTruthy();
     expect(draft().value).toBe('What changed since last month?');
     // Nothing below can be reached by keyboard or screen reader.
@@ -137,6 +140,81 @@ describe('the session runs out in an open pane', () => {
     expect(draft().value).toBe('abc');
   });
 
+  /** The session runs out while the exchange cannot be reached. */
+  async function noConnection(): Promise<void> {
+    sso(true);
+    stubExchange(() => Promise.reject(new TypeError('Failed to fetch')));
+    await act(async () => void (await reExchange().catch(() => {})));
+  }
+
+  it('without a connection: one quiet line, no screen, and the text can still be typed', async () => {
+    seed();
+    stubExchange(() => json(200, clientExchange()));
+    show();
+    const field = await screen.findByTestId('composer-input');
+    type('half a');
+    field.focus();
+    expect(screen.getByTestId('reconnecting').textContent).toBe('');
+    await noConnection();
+    const line = screen.getByTestId('reconnecting');
+    expect(line.textContent).toMatch(/connection to Breeze/i);
+    expect(line.getAttribute('role')).toBe('status');
+    expect(screen.queryByTestId('signin-button')).toBeNull();
+    expect(field.closest('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(field);
+    type('half a question');
+    expect(draft().value).toBe('half a question');
+  });
+
+  it.each(['online', 'focus'])('at `%s` it tries again, and the line goes', async (signal) => {
+    seed();
+    stubExchange(() => json(200, clientExchange()));
+    show();
+    await screen.findByTestId('composer-input');
+    type('keep me');
+    await noConnection();
+    const exchange = stubExchange(() => json(200, clientExchange()));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 1_500);
+    act(() => void window.dispatchEvent(new Event(signal)));
+    await waitFor(() => expect(screen.getByTestId('reconnecting').textContent).toBe(''));
+    clock.mockRestore();
+    expect(exchange).toHaveBeenCalledTimes(1);
+    expect(draft().value).toBe('keep me');
+  });
+
+  it('a refusal after that puts the screen there and takes the line away', async () => {
+    seed();
+    stubExchange(() => json(200, clientExchange()));
+    show();
+    await screen.findByTestId('composer-input');
+    await noConnection();
+    stubExchange(() => json(403, { error: 'disabled' }));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 1_500);
+    act(() => void window.dispatchEvent(new Event('online')));
+    await screen.findByTestId('blocked-disabled');
+    clock.mockRestore();
+    expect(screen.getByTestId('reconnecting').textContent).toBe('');
+  });
+
+  it('while the person works in the document the screen does not take the focus; it gets it with the pane', async () => {
+    seed();
+    stubExchange(() => json(200, clientExchange()));
+    show();
+    await screen.findByTestId('composer-input');
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    await runOut();
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(false);
+    vi.mocked(document.hasFocus).mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event('focus')));
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    // Only once: later the person moves the focus.
+    screen.getByTestId('signin-button').focus();
+    act(() => void window.dispatchEvent(new Event('focus')));
+    expect(document.activeElement).toBe(screen.getByTestId('signin-button'));
+  });
+
   it('a computer that slept: looks when the pane gets the focus back', async () => {
     seed(ANNA, { expiresAt: Date.now() + 200 });
     stubExchange(() => json(200, clientExchange()));
@@ -148,7 +226,7 @@ describe('the session runs out in an open pane', () => {
     act(() => void window.dispatchEvent(new Event('focus')));
     await screen.findByTestId('signin-button');
     clock.mockRestore();
-    expect(getAccessToken).toHaveBeenCalledTimes(1);
+    expect(getAccessToken).toHaveBeenCalledTimes(2);
   });
 
   it('the same person signs in: text, field and focus are where they were, and nothing is sent', async () => {
@@ -342,13 +420,13 @@ describe('the sign-in screen', () => {
 });
 
 describe('the foot of the pane', () => {
-  it('says who is signed in, offers the technician link, and signs out to a screen that does not sign in by itself', async () => {
+  it('says who is signed in, without the technician link, and signs out to a screen that does not sign in by itself', async () => {
     seed();
     const getAccessToken = sso(true);
     stubExchange(() => json(200, clientExchange()));
     const { unmount } = show({ signInExtra: Extra });
     expect((await screen.findByTestId('signed-in-as')).textContent).toBe('Signed in as anna@example.com');
-    expect(screen.getByTestId('tech-extra')).toBeTruthy();
+    expect(screen.queryByTestId('tech-extra')).toBeNull();
     fireEvent.click(screen.getByTestId('sign-out'));
     await screen.findByTestId('signin-button');
     expect(screen.queryByTestId('composer-input')).toBeNull();

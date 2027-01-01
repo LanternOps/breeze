@@ -1,14 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { getEntraTokenInteractive, getEntraTokenSilent } from '@breeze/office-addin-core';
+import { getEntraTokenChooseAccount, getEntraTokenInteractive, getEntraTokenSilent } from '@breeze/office-addin-core';
 import { BindFlow } from './BindFlow';
 import * as api from './api';
 import { TechApiError } from './api';
+
+/** A Microsoft token as far as the form reads it: only its middle part counts. */
+const { jwt } = vi.hoisted(() => ({
+  jwt: (claims: object): string => {
+    const bytes = new TextEncoder().encode(JSON.stringify(claims));
+    return `h.${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.s`;
+  },
+}));
 
 vi.mock('@breeze/office-addin-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@breeze/office-addin-core')>()),
   getEntraTokenSilent: vi.fn(async () => 'entra-tok'),
   getEntraTokenInteractive: vi.fn(async () => 'entra-tok'),
+  getEntraTokenChooseAccount: vi.fn(async () => 'entra-tok'),
 }));
 
 afterEach(() => {
@@ -21,7 +30,7 @@ async function waitForFormReady(): Promise<void> {
 }
 
 describe('BindFlow', () => {
-  it('keeps submit disabled until email, password, and MFA code are all filled', async () => {
+  it('keeps submit disabled until email, password and MFA code are filled and the account is confirmed', async () => {
     render(<BindFlow onBound={vi.fn()} onBack={vi.fn()} />);
     await waitForFormReady();
 
@@ -35,6 +44,9 @@ describe('BindFlow', () => {
     expect(submit.disabled).toBe(true);
 
     fireEvent.change(screen.getByTestId('bind-mfa'), { target: { value: '123456' } });
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.click(screen.getByTestId('bind-own-account'));
     expect(submit.disabled).toBe(false);
   });
 
@@ -47,6 +59,7 @@ describe('BindFlow', () => {
     fireEvent.change(screen.getByTestId('bind-email'), { target: { value: 'tech@partner.example' } });
     fireEvent.change(screen.getByTestId('bind-password'), { target: { value: 'hunter2' } });
     fireEvent.change(screen.getByTestId('bind-mfa'), { target: { value: '000000' } });
+    fireEvent.click(screen.getByTestId('bind-own-account'));
     fireEvent.click(screen.getByTestId('bind-submit'));
 
     await waitFor(() => expect(screen.getByTestId('bind-error')).toBeTruthy());
@@ -71,6 +84,7 @@ describe('BindFlow', () => {
     fireEvent.change(screen.getByTestId('bind-email'), { target: { value: 'tech@partner.example' } });
     fireEvent.change(screen.getByTestId('bind-password'), { target: { value: 'hunter2' } });
     fireEvent.change(screen.getByTestId('bind-mfa'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('bind-own-account'));
     fireEvent.click(screen.getByTestId('bind-submit'));
 
     await waitFor(() => expect(screen.getByTestId('bind-error')).toBeTruthy());
@@ -103,6 +117,7 @@ describe('BindFlow', () => {
     fireEvent.change(screen.getByTestId('bind-email'), { target: { value: 'tech@partner.example' } });
     fireEvent.change(screen.getByTestId('bind-password'), { target: { value: 'hunter2' } });
     fireEvent.change(screen.getByTestId('bind-mfa'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('bind-own-account'));
     fireEvent.click(screen.getByTestId('bind-submit'));
 
     await waitFor(() => expect(onBound).toHaveBeenCalledTimes(1));
@@ -120,6 +135,7 @@ describe('BindFlow', () => {
     fireEvent.change(screen.getByTestId('bind-email'), { target: { value: 'tech@example.com' } });
     fireEvent.change(screen.getByTestId('bind-password'), { target: { value: 'hunter2' } });
     fireEvent.change(screen.getByTestId('bind-mfa'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('bind-own-account'));
     fireEvent.click(screen.getByTestId('bind-submit'));
   }
 
@@ -189,5 +205,71 @@ describe('BindFlow', () => {
     fireEvent.click(screen.getByTestId('bind-token-retry'));
     await waitForFormReady();
     expect((screen.getByTestId('bind-email') as HTMLInputElement).value).toBe('tech@example.com');
+  });
+
+  describe('which Microsoft account will be linked', () => {
+    it('is said before the password is asked', async () => {
+      vi.mocked(getEntraTokenSilent).mockResolvedValueOnce(jwt({ preferred_username: 'name@example.com', name: 'N' }));
+      render(<BindFlow onBound={vi.fn()} onBack={vi.fn()} />);
+      await waitForFormReady();
+      const account = screen.getByTestId('bind-account');
+      expect(account.textContent).toBe('This Microsoft account will be linked to your Breeze login: name@example.com');
+      const after = (el: HTMLElement) => account.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+      expect(after(screen.getByTestId('bind-own-account'))).toBeTruthy();
+      expect(after(screen.getByTestId('bind-password'))).toBeTruthy();
+      expect(screen.getByLabelText('This is my own account')).toBe(screen.getByTestId('bind-own-account'));
+    });
+
+    it.each([
+      ['upn', { upn: 'old@example.com' }, 'old@example.com'],
+      ['email', { email: 'mail@example.com' }, 'mail@example.com'],
+      ['letters outside ASCII', { preferred_username: 'jörg@example.com' }, 'jörg@example.com'],
+    ])('reads %s', async (_n, claims, address) => {
+      vi.mocked(getEntraTokenSilent).mockResolvedValueOnce(jwt(claims));
+      render(<BindFlow onBound={vi.fn()} onBack={vi.fn()} />);
+      await waitForFormReady();
+      expect(screen.getByTestId('bind-account').textContent).toContain(address);
+    });
+
+    it('a token without an address says that it cannot be read', async () => {
+      render(<BindFlow onBound={vi.fn()} onBack={vi.fn()} />); // 'entra-tok' is no JWT
+      await waitForFormReady();
+      expect(screen.getByTestId('bind-account').textContent).toMatch(/could not read/i);
+      expect((screen.getByTestId('bind-own-account') as HTMLInputElement).checked).toBe(false);
+    });
+
+    it('"Use another account": the choice, the new address, the tick is off again and what was typed stays', async () => {
+      const bind = vi.spyOn(api, 'bindTechnician').mockResolvedValue({ bound: true });
+      const other = jwt({ preferred_username: 'other@example.com' });
+      vi.mocked(getEntraTokenSilent).mockResolvedValueOnce(jwt({ preferred_username: 'shared@example.com' }));
+      vi.mocked(getEntraTokenChooseAccount).mockResolvedValueOnce(other);
+      render(<BindFlow onBound={vi.fn()} onBack={vi.fn()} />);
+      await waitForFormReady();
+      fireEvent.change(screen.getByTestId('bind-email'), { target: { value: 'tech@example.com' } });
+      fireEvent.change(screen.getByTestId('bind-password'), { target: { value: 'hunter2' } });
+      fireEvent.change(screen.getByTestId('bind-mfa'), { target: { value: '123456' } });
+      fireEvent.click(screen.getByTestId('bind-own-account'));
+      fireEvent.click(screen.getByTestId('bind-another-account'));
+      fireEvent.click(screen.getByTestId('bind-another-account')); // a second click opens no second window
+      await waitFor(() => expect(screen.getByTestId('bind-account').textContent).toContain('other@example.com'));
+      expect(getEntraTokenChooseAccount).toHaveBeenCalledTimes(1);
+      expect((screen.getByTestId('bind-own-account') as HTMLInputElement).checked).toBe(false);
+      expect((screen.getByTestId('bind-submit') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getByTestId('bind-own-account'));
+      fireEvent.click(screen.getByTestId('bind-submit'));
+      await waitFor(() => expect(bind).toHaveBeenCalled());
+      expect(bind.mock.calls[0]![0]).toMatchObject({ accessToken: other, email: 'tech@example.com' });
+    });
+
+    it('a cancelled choice keeps the account and says so', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(getEntraTokenSilent).mockResolvedValueOnce(jwt({ preferred_username: 'name@example.com' }));
+      vi.mocked(getEntraTokenChooseAccount).mockRejectedValueOnce({ errorCode: 'user_cancelled' });
+      render(<BindFlow onBound={vi.fn()} onBack={vi.fn()} />);
+      await waitForFormReady();
+      fireEvent.click(screen.getByTestId('bind-another-account'));
+      expect((await screen.findByTestId('bind-error')).textContent).toMatch(/cancelled/i);
+      expect(screen.getByTestId('bind-account').textContent).toContain('name@example.com');
+    });
   });
 });

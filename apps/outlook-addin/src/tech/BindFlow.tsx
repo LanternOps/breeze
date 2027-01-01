@@ -3,7 +3,9 @@
  * (silent Office SSO, falling back to the MSAL popup — this component IS the
  * user gesture that unblocks the popup), then collects the Breeze login
  * credential (email + password + MFA code) and calls `bindTechnician` to
- * establish the Entra <-> Breeze technician binding.
+ * establish the Entra <-> Breeze technician binding. The form says which
+ * Microsoft account that is, and links only after the person confirmed that it
+ * is their own: on a shared computer Office can be signed in as somebody else.
  *
  * On success, `onBound()` fires — the caller (OutlookAuthExtras) is
  * responsible for the subsequent silent `signIn` against
@@ -14,6 +16,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   entraErrorForLog,
   entraFailureMessage,
+  entraTokenAddress,
+  getEntraTokenChooseAccount,
   getEntraTokenInteractive,
   getEntraTokenSilent,
 } from '@breeze/office-addin-core';
@@ -59,6 +63,9 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
   const [password, setPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** The token whose account the person confirmed; another token needs its own tick. */
+  const [confirmedToken, setConfirmedToken] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const mounted = useRef(true);
@@ -105,6 +112,23 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
     setAttempt((n) => n + 1);
   }
 
+  async function chooseAccount(): Promise<void> {
+    if (choosing || submitting) return;
+    setChoosing(true);
+    setError(null);
+    try {
+      const token = await getEntraTokenChooseAccount();
+      if (!mounted.current) return;
+      setConfirmedToken(null);
+      setTokenState({ status: 'ready', token });
+    } catch (err) {
+      console.error('BindFlow: choosing another account failed', entraErrorForLog(err));
+      setError(entraFailureMessage(err) ?? "Couldn't change the Microsoft account. Try again.");
+    } finally {
+      setChoosing(false);
+    }
+  }
+
   const back = (
     <button
       type="button"
@@ -116,11 +140,12 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
     </button>
   );
 
-  const formValid = email.trim() !== '' && password !== '' && mfaCode.trim() !== '';
+  const ownAccount = tokenState.status === 'ready' && confirmedToken === tokenState.token;
+  const formValid = ownAccount && email.trim() !== '' && password !== '' && mfaCode.trim() !== '';
 
   async function handleSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
-    if (tokenState.status !== 'ready' || !formValid || submitting) return;
+    if (tokenState.status !== 'ready' || !formValid || submitting || choosing) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -171,9 +196,40 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
     );
   }
 
+  const { token } = tokenState;
+  const address = entraTokenAddress(token);
+
   return (
     <form className="flex flex-col gap-3 p-4" onSubmit={handleSubmit}>
       <div className="text-sm font-semibold text-gray-800">Link your Breeze technician account</div>
+      <p className="text-left text-xs text-gray-600 wrap-anywhere" role="status" data-testid="bind-account">
+        {address ? (
+          <>
+            This Microsoft account will be linked to your Breeze login: <strong>{address}</strong>
+          </>
+        ) : (
+          'Your Microsoft account will be linked to your Breeze login. Breeze could not read its address. If you are not sure which account it is, use another account.'
+        )}
+      </p>
+      <label className="flex items-center gap-2 text-left text-xs text-gray-700">
+        <input
+          type="checkbox"
+          checked={ownAccount}
+          disabled={submitting || choosing}
+          onChange={(e) => setConfirmedToken(e.target.checked ? token : null)}
+          data-testid="bind-own-account"
+        />
+        This is my own account
+      </label>
+      <button
+        type="button"
+        onClick={() => void chooseAccount()}
+        aria-disabled={choosing || submitting || undefined}
+        className="self-start text-xs text-gray-600 underline aria-disabled:opacity-50"
+        data-testid="bind-another-account"
+      >
+        Use another account
+      </button>
       <label className="flex flex-col gap-1 text-left text-xs text-gray-600">
         Breeze email
         <input
@@ -215,7 +271,7 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
       )}
       <button
         type="submit"
-        disabled={!formValid || submitting}
+        disabled={!formValid || submitting || choosing}
         className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         data-testid="bind-submit"
       >

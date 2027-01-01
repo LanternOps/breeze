@@ -7,9 +7,10 @@
  *
  * There are two independent parts of state: `session`, whose pane is shown, and
  * `gate`, the screen in front of it. When a session ends in an open pane and the
- * one silent try fails, the gate closes OVER the pane, which stays mounted with
+ * silent sign-in is refused, the gate closes OVER the pane, which stays mounted with
  * its chat and typed text. The pane is keyed by its owner, so when another
- * person signs in there it starts empty.
+ * person signs in there it starts empty. Without a connection no gate closes:
+ * a line at the foot of the pane says so until the session is renewed.
  *
  * Host-NEUTRAL: App owns only auth + phase routing. It forwards the injected
  * `host` (object-model seam) and `clientHost` (wire discriminant) straight to
@@ -53,17 +54,29 @@ export interface AppProps {
   /**
    * Outlook-only technician bind/re-link affordance (Task 25) — a "Technician
    * sign-in" control that opens BindFlow, supplied by Outlook's main.tsx so App
-   * stays host-neutral. Rendered on the sign-in screen, on every blocked screen
-   * and at the foot of the client chat: a technician can arrive at any of them,
-   * for example where a customer's assistant is switched off. Omitted entirely
-   * for Word/Excel/PowerPoint.
+   * stays host-neutral. Rendered on the sign-in screen and on every blocked
+   * screen: a technician can arrive at any of them, for example where a
+   * customer's assistant is switched off. Omitted entirely for
+   * Word/Excel/PowerPoint.
    */
   signInExtra?: ReactNode;
+}
+
+/** Runs `focus` now, or when the pane gets the focus: in Office on the web it
+ *  would otherwise take the typing out of the document. Returns the undo. */
+function whenPaneHasFocus(focus: () => void): () => void {
+  if (document.hasFocus()) {
+    focus();
+    return () => {};
+  }
+  window.addEventListener('focus', focus, { once: true });
+  return () => window.removeEventListener('focus', focus);
 }
 
 export function App({ host, clientHost, exchangePath, techPane, signInExtra }: AppProps) {
   const [session, setSession] = useState<PersonaSession | null>(null);
   const [gate, setGate] = useState<Gate | null>({ name: 'loading' });
+  const [reconnecting, setReconnecting] = useState(false);
   /** Where the person was when the gate closed over the pane. */
   const focusBefore = useRef<Element | null>(null);
   /** Whether the next screen takes the focus: not the first one of a pane that just opened. */
@@ -94,6 +107,8 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
   useEffect(
     () =>
       onSessionEvent((event) => {
+        setReconnecting(event.type === 'reconnecting');
+        if (event.type === 'reconnecting') return;
         if (event.type === 'signed_in') {
           open(event.session);
           return;
@@ -134,7 +149,7 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
   // A pane can stay open for days. When its session runs out, renew it then and
   // not at the next question: a question typed before the sign-in screen came
   // stays in its field. A computer that slept wakes up with a late timer, so
-  // also look when the pane comes back into view.
+  // also look when the pane comes back into view or the network is there again.
   useEffect(() => {
     if (!session || gate) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -143,14 +158,16 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
       const live = getStoredSession();
       // Timers can be a little early, and clocks are set back.
       if (live) timer = setTimeout(renewIfOver, Math.max(1000, live.expiresAt - Date.now()));
-      else void reExchange().catch(() => {}); // the outcome arrives as an event
+      else void reExchange({}, { early: true }).catch(() => {}); // the outcome arrives as an event
     };
     renewIfOver();
     window.addEventListener('focus', renewIfOver);
+    window.addEventListener('online', renewIfOver);
     document.addEventListener('visibilitychange', renewIfOver);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('focus', renewIfOver);
+      window.removeEventListener('online', renewIfOver);
       document.removeEventListener('visibilitychange', renewIfOver);
     };
   }, [session, gate]);
@@ -161,15 +178,18 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
       if (gateName !== 'loading') {
         prepareEntraPopup();
         // A screen that replaces another one takes the button with the focus away.
-        if (focusGate.current) gateElement.current?.focus();
+        const take = focusGate.current;
         focusGate.current = true;
+        if (take) return whenPaneHasFocus(() => gateElement.current?.focus());
       }
       return;
     }
     focusGate.current = false;
     const before = focusBefore.current;
     focusBefore.current = null;
-    if (before instanceof HTMLElement && before.isConnected) before.focus();
+    return whenPaneHasFocus(() => {
+      if (before instanceof HTMLElement && before.isConnected) before.focus();
+    });
   }, [gateName]);
 
   const interactiveSignIn = useCallback(
@@ -208,6 +228,7 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
   const handleSignOut = useCallback(() => {
     signOut();
     focusGate.current = true;
+    setReconnecting(false);
     setSession(null);
     setGate({ name: 'signin' });
   }, []);
@@ -217,9 +238,9 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
       session && {
         user: session.user,
         onSignOut: handleSignOut,
-        extra: session.persona === 'client' ? signInExtra : undefined,
+        reconnecting,
       },
-    [session, handleSignOut, signInExtra],
+    [session, handleSignOut, reconnecting],
   );
 
   const over = session !== null;

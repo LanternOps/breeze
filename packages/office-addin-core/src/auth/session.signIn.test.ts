@@ -35,6 +35,9 @@ const noSso = (): EntraTokenDeps => ({
   getSsoToken: vi.fn(async () => Promise.reject(new Error('13001'))),
 });
 
+/** The server can be reached, so a failed Microsoft sign-in is a real one. */
+const reachable = (async () => json(200, {})) as typeof fetch;
+
 function seedTech(expiresAt = Date.now() - 1): void {
   sessionStorage.setItem(
     KEY,
@@ -51,7 +54,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('a technician stays a technician', () => {
   it('after a failed silent try, also over a reload of the pane', async () => {
     seedTech();
-    await expect(reExchange({ entra: noSso() })).rejects.toThrow('13001');
+    await expect(reExchange({ entra: noSso(), fetchImpl: reachable })).rejects.toThrow('13001');
     expect(getStoredSession()).toBeNull();
     // The dead token itself is gone; who it was is not.
     expect(sessionStorage.getItem(KEY)).not.toContain('tech-token');
@@ -79,9 +82,10 @@ describe('one try', () => {
   it('a failed try is not repeated until somebody signs in', async () => {
     seedTech();
     const deps = noSso();
-    await expect(reExchange({ entra: deps })).rejects.toThrow('13001');
-    await expect(reExchange({ entra: deps })).rejects.toThrow('13001');
-    expect(deps.getSsoToken).toHaveBeenCalledTimes(1);
+    await expect(reExchange({ entra: deps, fetchImpl: reachable })).rejects.toThrow('13001');
+    await expect(reExchange({ entra: deps, fetchImpl: reachable })).rejects.toThrow('13001');
+    // Twice within the one try: the second time it is certain that the connection was there.
+    expect(deps.getSsoToken).toHaveBeenCalledTimes(2);
   });
 });
 

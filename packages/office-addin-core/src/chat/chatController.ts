@@ -16,6 +16,7 @@ import {
   type StreamCallbacks,
   type StreamHandle,
 } from '../api/client';
+import { AuthBlockedError, sessionOwner } from '../auth/session';
 import { ApprovalStore } from '../approval/approvalStore';
 import type { HostAdapter } from '../host/types';
 import type {
@@ -125,11 +126,12 @@ const ERROR_BANNERS: Record<string, string> = {
   budget_exceeded:
     "Your organization's AI budget for this period has been reached. Contact your IT provider.",
   rate_limited: 'You are sending messages too quickly. Wait a moment and try again.',
-  no_session: 'Not signed in. Reload the task pane.',
+  no_session: 'You were signed out. Sign in, then try again.',
 };
 
 function bannerText(err: unknown): string {
-  if (err instanceof ApiError) return ERROR_BANNERS[err.code] ?? `Request failed (${err.code}).`;
+  if (err instanceof AuthBlockedError) return 'You have no access to Breeze at the moment.';
+  if (err instanceof ApiError) return ERROR_BANNERS[err.code] ?? err.sentence ?? `Request failed (${err.code}).`;
   return err instanceof Error ? err.message : 'Something went wrong.';
 }
 
@@ -299,7 +301,8 @@ export class ChatController {
     }
   }
 
-  private async ensureSession(): Promise<string> {
+  /** `owner`: who asked. A conversation is never started as anybody else. */
+  private async ensureSession(owner: string | null): Promise<string> {
     if (this.sessionId) return this.sessionId;
     let workbookName: string | undefined;
     try {
@@ -307,6 +310,7 @@ export class ChatController {
     } catch {
       workbookName = undefined; // workbook-name capture must never block session creation
     }
+    if (sessionOwner() !== owner) throw new ApiError(401, 'no_session');
     const created = await this.api.createSession({
       host: this.clientHost,
       ...(workbookName ? { workbookName } : {}),
@@ -345,7 +349,7 @@ export class ChatController {
         markReady(); // unblock any pending first send so it can surface the error
         this.update({
           busy: false,
-          banner: { kind: 'error', text: 'Connection to Breeze lost. Reload the task pane.' },
+          banner: { kind: 'error', text: 'Connection to Breeze lost. Start a new chat.' },
         });
       },
     });
@@ -394,23 +398,26 @@ export class ChatController {
   async send(content?: string): Promise<void> {
     const text = (content ?? this.state.draft).trim();
     if (!text || this.state.busy) return;
+    const owner = sessionOwner();
     let workbookContext: WorkbookContext | undefined;
     try {
       workbookContext = await this.capture(this.state.contextKind);
     } catch {
       workbookContext = undefined; // context capture must never block sending
     }
+    if (sessionOwner() !== owner) return; // another person signed in while it read the document
+    const questionId = this.nextId++;
     this.update({
       thread: [
         ...this.state.thread,
-        { kind: 'user', id: this.nextId++, text, ...(workbookContext ? { context: workbookContext } : {}) },
+        { kind: 'user', id: questionId, text, ...(workbookContext ? { context: workbookContext } : {}) },
       ],
       draft: '',
       busy: true,
       banner: null,
     });
     try {
-      const sessionId = await this.ensureSession();
+      const sessionId = await this.ensureSession(owner);
       const accepted = await this.api.sendMessage(sessionId, {
         content: text,
         ...(workbookContext ? { workbookContext } : {}),
@@ -418,6 +425,17 @@ export class ChatController {
       // The turn's start carries the org's current write policy.
       if (accepted?.writeApproval) this.applyWriteApproval(accepted.writeApproval);
     } catch (err) {
+      if (err instanceof AuthBlockedError || (err instanceof ApiError && err.status === 401)) {
+        // Not sent: back into the field. The sign-in screen is over the pane, or there is no connection.
+        const reconnecting = err instanceof ApiError && err.code === 'reconnecting';
+        this.update({
+          thread: this.state.thread.filter((m) => m.id !== questionId),
+          draft: this.state.draft ? `${text}\n\n${this.state.draft}` : text,
+          busy: false,
+          banner: reconnecting ? { kind: 'notice', text: bannerText(err) } : null,
+        });
+        return;
+      }
       this.update({ busy: false, banner: { kind: 'error', text: bannerText(err) } });
     }
   }

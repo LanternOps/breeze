@@ -1,23 +1,27 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext } from 'react';
 import type { ExchangeBranding, ExchangeUser } from '../auth/session';
 
 /** Who is signed in, supplied by App to whatever pane it shows. */
 export type PaneAccount = {
   user: ExchangeUser;
   onSignOut: () => void;
-  /** Outlook-only technician sign-in affordance (App's `signInExtra`). */
-  extra?: ReactNode;
+  /** The session is being renewed, and there is no connection for it at the moment. */
+  reconnecting: boolean;
 };
 
 export const PaneAccountContext = createContext<PaneAccount | null>(null);
 
-/** "Signed in as … · Sign out". Renders nothing outside App. */
+/** "Signed in as … · Sign out", and the line about a lost connection. Renders nothing outside App. */
 export function AccountRow() {
   const account = useContext(PaneAccountContext);
   if (!account) return null;
   const who = account.user.email || account.user.name || '';
   return (
-    <div className="max-h-[50vh] overflow-y-auto px-3 py-1 text-[11px] text-gray-500">
+    <div className="px-3 py-1 text-[11px] text-gray-500">
+      {/* Always there, so that a screen reader hears it change. */}
+      <p role="status" data-testid="reconnecting">
+        {account.reconnecting ? 'Restoring the connection to Breeze… You can go on typing.' : ''}
+      </p>
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate" title={who} data-testid="signed-in-as">
           Signed in as {who}
@@ -31,7 +35,6 @@ export function AccountRow() {
           Sign out
         </button>
       </div>
-      {account.extra}
     </div>
   );
 }

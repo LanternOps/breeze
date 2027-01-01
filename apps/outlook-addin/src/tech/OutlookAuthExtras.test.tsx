@@ -27,6 +27,7 @@ async function openAndBind(): Promise<void> {
   fireEvent.change(screen.getByTestId('bind-email'), { target: { value: 'tech@partner.example' } });
   fireEvent.change(screen.getByTestId('bind-password'), { target: { value: 'hunter2' } });
   fireEvent.change(screen.getByTestId('bind-mfa'), { target: { value: '123456' } });
+  fireEvent.click(screen.getByTestId('bind-own-account'));
   fireEvent.click(screen.getByTestId('bind-submit'));
 }
 
