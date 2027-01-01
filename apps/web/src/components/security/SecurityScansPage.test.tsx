@@ -189,6 +189,16 @@ describe('an old link to the Threats tab', () => {
     expect(moves.replace).toHaveBeenCalledTimes(1);
   });
 
+  it('comes back on the tab of its address, not on that of the link that left it', async () => {
+    // The browser leaves the old address in place until the next page is there.
+    moves.replace.mockImplementation(() => {});
+    window.history.replaceState(null, '', `${PATH}#threats`);
+    render(<SecurityScansPage />);
+    window.history.replaceState(null, '', `${PATH}#sweeps`);
+    act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+    expect(await screen.findByTestId('sweeps-panel')).toBeTruthy();
+  });
+
   it('leaves the address of another page alone, on Back while this one is still there', async () => {
     render(<SecurityScansPage />);
     window.history.replaceState(null, '', '/devices#threats');

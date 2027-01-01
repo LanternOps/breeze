@@ -56,8 +56,8 @@ describe('IncidentsPage feed', () => {
   it('the description and the empty text speak of incidents, not of threats or findings', async () => {
     fetchWithAuth.mockResolvedValue(feed([]));
     render(<IncidentsPage />);
-    expect(await screen.findByTestId('incidents-none')).toHaveTextContent('No incidents foundNobody has taken on an incident yet.');
-    expect(screen.getByText('Incidents that your team has taken on, across your organizations.')).toBeInTheDocument();
+    expect(await screen.findByTestId('incidents-none')).toHaveTextContent('No incidents foundNo tracked incidents have been recorded yet.');
+    expect(screen.getByText('Tracked incidents across your organizations.')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/finding|EDR/i);
   });
 
@@ -260,6 +260,17 @@ describe('an old link to the findings', () => {
     expect(await screen.findByText('War room')).toBeInTheDocument();
     await settled();
     expect(moves.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('the page that the browser brings back as it was left reads the page of its own address', async () => {
+    // The browser leaves the old address in place until the next page is there.
+    moves.replace.mockImplementation(() => {});
+    window.history.replaceState(null, '', PATH + OLD);
+    render(<IncidentsPage />);
+    window.history.replaceState(null, '', PATH);
+    act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+    await screen.findByText('War room');
+    expect(fetchWithAuth.mock.calls.map(([url]) => url)).toEqual(['/incidents/feed?page=1&limit=25&kind=tracked']);
   });
 
   it('followed while there are no incidents: this page writes no address while the next one loads', async () => {

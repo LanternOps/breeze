@@ -1,5 +1,5 @@
 {
-  "description": "Kuruluşlarınız genelinde ekibinizin üstlendiği olaylar.",
+  "description": "Kuruluşlarınız genelinde takip edilen olaylar.",
   "openThreats": "Açık tehditler",
-  "emptyDescription": "Henüz kimse bir olay üstlenmedi."
+  "emptyDescription": "Henüz takip edilen bir olay kaydedilmedi."
 }

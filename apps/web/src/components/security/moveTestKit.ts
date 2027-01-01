@@ -8,7 +8,7 @@ import { vi } from 'vitest';
  */
 export function watchMoves() {
   const original = window.location;
-  const replace = vi.fn((url: string) => { window.history.replaceState(null, '', url); });
+  const replace = vi.fn((url: string) => { window.history.replaceState(window.history.state, '', url); });
   const location = new Proxy({} as Location, {
     get: (_target, key) => {
       if (key === 'replace') return replace;

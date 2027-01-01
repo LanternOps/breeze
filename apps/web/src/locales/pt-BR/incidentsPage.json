@@ -1,5 +1,5 @@
 {
-  "description": "Incidentes que sua equipe assumiu em todas as suas organizações.",
+  "description": "Incidentes acompanhados em todas as suas organizações.",
   "openThreats": "Ameaças abertas",
-  "emptyDescription": "Ninguém assumiu um incidente ainda."
+  "emptyDescription": "Nenhum incidente acompanhado foi registrado ainda."
 }

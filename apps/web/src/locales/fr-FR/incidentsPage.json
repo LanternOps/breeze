@@ -1,5 +1,5 @@
 {
-  "description": "Incidents pris en charge par votre équipe dans vos organisations.",
+  "description": "Incidents suivis dans vos organisations.",
   "openThreats": "Menaces ouvertes",
-  "emptyDescription": "Personne n’a encore pris en charge d’incident."
+  "emptyDescription": "Aucun incident suivi n’a encore été enregistré."
 }

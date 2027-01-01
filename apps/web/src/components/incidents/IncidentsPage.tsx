@@ -16,7 +16,7 @@ import '../../lib/i18n';
 import { EmptyState } from '../shared/EmptyState';
 import { ReadRegion } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
-import { findingsHref } from '../security/threats/findingLinks';
+import { THREATS_PATH } from '../security/threats/findingLinks';
 import { useListPaging } from '../security/useListPaging';
 import { useListRead } from '../security/useListRead';
 import { useMoveToThreats } from '../security/useMoveToThreats';
@@ -172,7 +172,7 @@ export default function IncidentsPage() {
           </p>
         </div>
         {canSeeThreats && (
-          <a href={findingsHref()} data-testid="incidents-open-threats" className="shrink-0 text-sm font-medium text-primary hover:underline">
+          <a href={THREATS_PATH} data-testid="incidents-open-threats" className="shrink-0 text-sm font-medium text-primary hover:underline">
             {t('incidentsPage:openThreats')}
           </a>
         )}

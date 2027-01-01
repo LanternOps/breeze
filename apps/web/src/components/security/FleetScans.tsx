@@ -8,6 +8,7 @@ import { HttpError } from "@/lib/httpError";
 import { usePermissions } from "@/lib/permissions";
 import { handleActionError, runAction } from "@/lib/runAction";
 import { seedRouterHistoryState } from "@/lib/replaceUrl";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
@@ -241,6 +242,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
       {scan.threatsFound > 0 && !WITHOUT_VERDICT.has(scan.status) && (
         <a
           href={findingsHref(filterOf({ deviceId: scan.deviceId, state: ALL_STATES }))}
+          onClick={(event) => claimSamePageHashClick(event)}
           data-testid={`scan-threats-${scan.id}`}
           className="block text-xs text-primary hover:underline"
         >

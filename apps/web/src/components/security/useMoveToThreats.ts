@@ -26,16 +26,15 @@ export function useMoveToThreats(path: '/security/scans' | '/incidents'): PagePl
     now.current = target === null ? 'here' : 'moving';
     return now.current;
   };
-  const [place, setPlace] = useHashState<PagePlace>('settling', read);
+  const [place] = useHashState<PagePlace>('settling', read);
 
-  const latest = useRef(read);
-  latest.current = read;
   useEffect(() => {
-    // The browser can bring the page back as it was when it moved on.
-    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) setPlace(latest.current()); };
+    // The browser can bring the page back as it was when it moved on. Its
+    // address is another one then, for every part that reads the hash.
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) window.dispatchEvent(new HashChangeEvent('hashchange')); };
     window.addEventListener('pageshow', onPageShow);
     return () => window.removeEventListener('pageshow', onPageShow);
-  }, [setPlace]);
+  }, []);
 
   return place;
 }
