@@ -253,8 +253,16 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/policies', docsPath: '/features/policy-management/', label: 'Policies' },
   { pattern: '/jobs', docsPath: '/features/automations/', label: 'Jobs' },
   { pattern: '/automations', docsPath: '/features/automations/', label: 'Automations' },
-  { pattern: '/integrations/webhooks', docsPath: '/features/webhooks/', label: 'Webhooks' },
-  { pattern: '/integrations', docsPath: '/features/integrations/', label: 'Integrations' },
+  {
+    pattern: '/integrations',
+    docsPath: '/features/integrations/',
+    label: 'Integrations',
+    // IntegrationsPage writes the tab id to the hash.
+    tabs: {
+      psa: { docsPath: '/features/psa-integrations/', label: 'PSA Integrations' },
+      webhooks: { docsPath: '/features/webhooks/', label: 'Webhooks' },
+    },
+  },
   { pattern: '/incidents', docsPath: '/features/incident-response/', label: 'Incident Response' },
   { pattern: '/reports', docsPath: '/features/reports/', label: 'Reports' },
   {
@@ -299,7 +307,8 @@ const docsMapping: DocsEntry[] = [
  * Resolve the best-matching documentation URL and label for a given app path,
  * optionally narrowing to a tab-specific doc using the current URL hash.
  *
- * `hash` may be passed with or without a leading `#`; the first two
+ * `hash` may be passed with or without a leading `#`; what a tab keeps behind
+ * its name (`psa&tickets.page=2`, `webhooks?ownerScope=partner`) is ignored. The first two
  * slash-delimited segments are tried as a key (`performance/storage`), then the
  * first alone (so `#anomalies/<id>` matches the `anomalies` tab). When it matches a tab of the winning path entry, that tab's doc is
  * returned; otherwise the page-level doc is used. Omitting `hash` preserves the
@@ -310,7 +319,7 @@ export function getDocsForPath(
   hash?: string,
 ): { url: string; label: string } {
   const normalized = pathname.replace(/\/$/, '') || '/';
-  const segments = hash ? hash.replace(/^#/, '').split('/') : [];
+  const segments = hash ? hash.replace(/^#/, '').split(/[&?]/)[0]!.split('/') : [];
   const firstKey = segments[0] ?? '';
   // A two-segment key (`performance/storage`) is tried before the first segment.
   const pairKey = segments.length > 1 && segments[1] ? `${segments[0]}/${segments[1]}` : '';

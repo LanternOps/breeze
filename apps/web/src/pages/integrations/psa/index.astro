@@ -1,8 +1,5 @@
 ---
-import DashboardLayout from '../../../layouts/DashboardLayout.astro';
-import PsaConnectionsPage from '../../../components/psa/PsaConnectionsPage';
+// Duplicate of /integrations#psa (same PsaConnectionsPage component, two URLs).
+// Redirect to the tab, which has the menu of the other integrations.
+return Astro.redirect('/integrations#psa', 301);
 ---
-
-<DashboardLayout titleKey="titles.integrationsPsa">
-  <PsaConnectionsPage client:load />
-</DashboardLayout>

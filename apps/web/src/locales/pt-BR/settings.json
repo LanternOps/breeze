@@ -7737,7 +7737,6 @@
       "updated": "{{count}} atualizadas",
       "skipped": "{{count}} ignoradas",
       "failed": "{{count}} com falha",
-      "allFailed": "Falha na importação — {{summary}}.",
       "nothingImported": "Nada foi importado: {{summary}}.",
       "nothingImportedEmpty": "Nada foi importado."
     },

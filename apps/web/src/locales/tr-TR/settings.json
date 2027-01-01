@@ -7737,7 +7737,6 @@
       "updated": "{{count}} güncellendi",
       "skipped": "{{count}} atlandı",
       "failed": "{{count}} başarısız oldu",
-      "allFailed": "İçe aktarma başarısız oldu — {{summary}}.",
       "nothingImported": "Hiçbir şey içe aktarılmadı: {{summary}}.",
       "nothingImportedEmpty": "Hiçbir şey içe aktarılmadı."
     },

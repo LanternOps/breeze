@@ -80,8 +80,6 @@
     "incidents": "Respuesta de seguridad",
     "dashboard": "Panel",
     "integrations": "Integraciones",
-    "integrationsPsa": "Integraciones PSA",
-    "integrationsWebhooks": "Webhooks",
     "login": "Iniciar sesión",
     "logs": "Registros",
     "monitoring": "Red",

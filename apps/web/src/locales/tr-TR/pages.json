@@ -80,8 +80,6 @@
     "incidents": "Güvenlik Müdahalesi",
     "dashboard": "Kontrol Paneli",
     "integrations": "Entegrasyonlar",
-    "integrationsPsa": "PSA Entegrasyonları",
-    "integrationsWebhooks": "Webhooklar",
     "login": "Giriş Yap",
     "logs": "Günlükler",
     "monitoring": "Ağ",

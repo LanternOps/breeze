@@ -323,10 +323,7 @@ describe('PsaCompanyImport preview → commit', () => {
       expect(row).not.toHaveProperty('externalSystem');
     }
 
-    await waitFor(() =>
-      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })),
-    );
-    expect(onImported).toHaveBeenCalled();
+    await waitFor(() => expect(onImported).toHaveBeenCalled());
   });
 
   it('sends reactivate:true only when a soft-deleted match is ticked', async () => {
@@ -383,6 +380,36 @@ describe('PsaCompanyImport preview → commit', () => {
   });
 });
 
+describe('PsaCompanyImport outcome', () => {
+  const company = (index: number, extra: object = {}) => ({ index, organization: `Company ${index}`, organizationId: `org-${index}`, ...extra });
+  const skipped = (...indexes: number[]) => indexes.map((index) => company(index, { reason: 'already_linked' }));
+  const failed = (...indexes: number[]) => indexes.map((index) => company(index, { error: 'boom' }));
+
+  it.each([
+    ['nothing imported, all left out', { skipped: skipped(0, 1, 2) }, 'warning', 'Nothing was imported: 3 skipped.'],
+    ['nothing imported, some left out and some failed', { skipped: skipped(0), errors: failed(1) }, 'warning', 'Nothing was imported: 1 skipped, 1 failed.'],
+    ['an empty answer', {}, 'warning', 'Nothing was imported.'],
+    ['some imported and some left out', { imported: [company(0)], skipped: skipped(1, 2) }, 'warning', '1 imported, 2 skipped.'],
+    ['some imported and some failed', { imported: [company(0)], errors: failed(1) }, 'warning', '1 imported, 1 failed.'],
+    ['some updated and some left out', { updated: [company(0)], skipped: skipped(1) }, 'warning', '0 imported, 1 updated, 1 skipped.'],
+    ['everything imported', { imported: [company(0), company(1)] }, 'success', '2 imported.'],
+    ['everything updated', { updated: [company(0), company(1)] }, 'success', '0 imported, 2 updated.'],
+  ])('%s', async (_case, answer, type, message) => {
+    const onImported = vi.fn();
+    render(<PsaCompanyImport connection={CONNECTION} onClose={vi.fn()} onImported={onImported} />);
+    await fetchCompanies();
+    await screen.findByTestId('psa-company-import-table');
+    fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ imported: [], updated: [], skipped: [], errors: [], ...answer }));
+    fireEvent.click(screen.getByTestId('psa-company-import-submit'));
+
+    // The line in the window stays after the toast is gone, and says the same.
+    expect((await screen.findByTestId('psa-company-import-summary')).textContent).toBe(message);
+    expect(showToastMock.mock.calls).toEqual([[{ type, message }]]);
+    const wrote = 'imported' in answer || 'updated' in answer;
+    expect(onImported).toHaveBeenCalledTimes(wrote ? 1 : 0);
+  });
+});
+
 describe('PsaCompanyImport failure surfacing', () => {
   it('toasts an error when the preview request fails', async () => {
     render(<PsaCompanyImport connection={CONNECTION} onClose={vi.fn()} />);
@@ -398,7 +425,7 @@ describe('PsaCompanyImport failure surfacing', () => {
     expect(screen.queryByTestId('psa-company-import-table')).toBeNull();
   });
 
-  it('toasts an error and lists failures when every row fails', async () => {
+  it('warns that nothing was imported and lists failures when every row fails', async () => {
     render(<PsaCompanyImport connection={CONNECTION} onClose={vi.fn()} />);
     await fetchCompanies();
     await screen.findByTestId('psa-company-import-table');
@@ -413,9 +440,9 @@ describe('PsaCompanyImport failure surfacing', () => {
     fireEvent.click(screen.getByTestId('psa-company-import-submit'));
 
     await waitFor(() =>
-      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })),
+      expect(showToastMock).toHaveBeenCalledWith({ type: 'warning', message: 'Nothing was imported: 2 failed.' }),
     );
-    expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
     expect(await screen.findByTestId('psa-company-import-failure-0')).toHaveTextContent('boom');
     expect(screen.getByTestId('psa-company-import-failure-1')).toHaveTextContent('kaput');
   });

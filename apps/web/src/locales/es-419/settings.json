@@ -7671,7 +7671,6 @@
       "updated": "{{count}} actualizadas",
       "skipped": "{{count}} omitidas",
       "failed": "{{count}} con errores",
-      "allFailed": "La importación falló — {{summary}}.",
       "nothingImported": "No se importó nada: {{summary}}.",
       "nothingImportedEmpty": "No se importó nada."
     },
