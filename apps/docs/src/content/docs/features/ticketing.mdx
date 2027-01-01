@@ -358,7 +358,7 @@ Breeze can turn customer emails into tickets automatically, so your help desk wo
 
 ### Turning it on and off
 
-**Enable email-to-ticket** on the Inbound email card is the master switch for the whole feature. With it off, mail addressed to your partner is discarded — no ticket, no review-queue entry, no autoresponse — and each discarded message is still recorded in the inbound log for audit. It applies to every delivery path: the native inbound address and connected Microsoft 365 and Google Workspace mailboxes. While it is off, the Email tab shows a warning beside the address and on each connected mailbox, with a button that turns it on for people who may change this setting.
+**Enable email-to-ticket** on the Inbound email card is the master switch for the whole feature. With it off, mail addressed to your partner is discarded — no ticket, no review-queue entry, no autoresponse — and each discarded message is still recorded in the inbound log for audit. It applies to every delivery path: the native inbound address and connected Microsoft 365 and Google Workspace mailboxes. While it is off, the Email tab shows a warning beside the address and on each connected Microsoft 365 and Google Workspace mailbox, with a button that turns it on for people who may change this setting.
 
 Two things to know:
 
@@ -380,7 +380,7 @@ The address's local part (the bit before the `@`) is editable on the Inbound ema
 
 - **New tickets.** An email from a recognized customer creates a new ticket, with the subject as the ticket subject and the body as the first message.
 - **Threading.** Replies are matched back to their original ticket using the email's reply headers or the ticket number in the subject (for example `T-2026-0042`), so an ongoing conversation stays on one ticket. Replies to emails sent before customers saw T-numbers, which carry the old 10-character code in square brackets, still thread onto the ticket. A reply to a resolved ticket reopens it.
-- **Public replies thread back.** When a technician sends a public reply, the requester gets a laid-out email notice (the reply text is not in that mail), and their response threads back into the same ticket. The reply box says so before you send, and says when nothing is sent because no mail provider is set up.
+- **Public replies thread back.** When a technician sends a public reply, the requester gets a laid-out email notice (the reply text is not in that mail), and their response threads back into the same ticket. The reply box says so before you send, and says when no mail provider is set up.
 
 ### Autoresponder
 
