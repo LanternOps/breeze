@@ -1307,7 +1307,6 @@
   "devices.deviceIpHistoryTab.clearFilters",
   "devices.deviceIpHistoryTab.firstSeen",
   "devices.deviceIpHistoryTab.lastSeen",
-  "devices.deviceIpHistoryTab.showingTheMostRecent",
   "devices.deviceLinkedProfilesTab.notPartOfALinkedGroup",
   "devices.deviceLinkedProfilesTab.removeLink",
   "devices.deviceLinkedProfilesTab.unlinkThisDevice",

@@ -100,7 +100,7 @@ describe('device feed: corrected entries', () => {
     await feed(filter);
     expect(state.wheres).toHaveLength(2);
     for (const where of state.wheres.map(render)) {
-      expect(where.sql).toMatch(/"audit_logs"\."action" = \$\d+ AND "audit_logs"\."details"->>'correctsAction' I?LIKE \$\d+/i);
+      expect(where.sql).toMatch(/"audit_logs"\."action" = \$\d+ AND \(*"audit_logs"\."details"->>'correctsAction' I?LIKE \$\d+/i);
       expect(where.params.filter((param) => param === pattern).length).toBeGreaterThanOrEqual(2);
     }
   });

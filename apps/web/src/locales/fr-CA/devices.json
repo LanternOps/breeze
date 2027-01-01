@@ -1968,11 +1968,7 @@
     "customFieldsLoadFailed": "Impossible de charger les champs personnalisés"
   },
   "deviceIpHistoryTab": {
-    "true": "Vrai",
-    "false": "faux",
     "failedToFetchIpHistory": "Impossible de récupérer l’historique IP",
-    "loadingIpHistory": "Chargement IP historique...",
-    "retry": "Réessayer",
     "ipAssignmentHistory": "IP Historique des devoirs",
     "refresh": "Actualiser",
     "searchIpInterfaceGatewayDns": "Rechercher une adresse IP, une interface, une passerelle ou un DNS...",
@@ -1994,15 +1990,12 @@
     "status": "Statut",
     "noIpAssignmentsMatchYourFilters": "Aucune affectation IP ne correspond à vos filtres.",
     "noIpHistoryReportedYet": "Aucun historique IP rapporté pour l’instant.",
+    "noActiveIpAddress": "Aucune adresse IP active. Désactivez « Actif uniquement » pour voir les précédentes.",
+    "loadMore": "Charger plus",
+    "loadingMore": "Chargement…",
+    "loadMoreFailed": "Impossible de charger d’autres entrées.",
     "active": "Active",
-    "inactive": "Inactive",
-    "showing": "Affichage",
-    "of": "de",
-    "first": "Première",
-    "page": "Page",
-    "last": "Dernier",
-    "showingTheMostRecent": "Affichage des plus récents",
-    "assignmentsNarrowFiltersToInspectSpecific": "les devoirs. Réduisez les filtres pour inspecter des plages spécifiques."
+    "inactive": "Inactive"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Chargement des profils liés...",

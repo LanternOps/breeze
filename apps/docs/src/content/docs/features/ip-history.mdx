@@ -163,15 +163,24 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `limit` | integer | 100 | Maximum number of records to return (1-500) |
-| `offset` | integer | 0 | Number of records to skip for pagination |
+| `cursor` | string | -- | `nextCursor` of the previous page: continues after its last record. Prefer it to `offset`; no record is skipped or repeated when a new address arrives in between |
+| `offset` | integer | 0 | Number of records to skip for pagination (ignored with `cursor`) |
 | `active_only` | boolean | false | If `true`, only return currently active IP assignments |
+| `interface` | string | -- | Only this interface name (exact) |
+| `assignment` | enum | -- | Only this assignment type: `dhcp`, `static`, `vpn`, `link-local` or `unknown` |
+| `ip_type` | enum | -- | `ipv4` or `ipv6` |
+| `search` | string | -- | Text in the IP address, interface name, MAC address, gateway, subnet mask or DNS servers (up to 200 characters) |
+| `from` | datetime | -- | Only addresses last seen at or after this time (ISO 8601 with a time zone) |
+| `to` | datetime | -- | Only addresses first seen at or before this time (ISO 8601 with a time zone) |
+
+An invalid value for `cursor`, `assignment`, `ip_type`, `search`, `from` or `to` returns 400. `nextCursor` is `null` on the last page. The first page also lists the device's interface names in `interfaces` (up to 200).
 
 **Response (200):**
 
 ```json
 {
   "deviceId": "a1b2c3d4-...",
-  "count": 3,
+  "count": 2,
   "data": [
     {
       "id": "f5e6d7c8-...",
@@ -211,7 +220,9 @@ Returns IP history records for a device, ordered by `firstSeen` descending (most
       "createdAt": "2026-01-10T12:00:00.000Z",
       "updatedAt": "2026-02-15T08:00:00.000Z"
     }
-  ]
+  ],
+  "nextCursor": "2026-01-10T12:00:00.000000Z|a9b8c7d6-...",
+  "interfaces": ["Ethernet", "Wi-Fi"]
 }
 ```
 

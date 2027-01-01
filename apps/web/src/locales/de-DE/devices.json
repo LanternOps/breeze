@@ -1968,11 +1968,7 @@
     "customFieldsLoadFailed": "Die benutzerdefinierten Felder konnten nicht geladen werden"
   },
   "deviceIpHistoryTab": {
-    "true": "wahr",
-    "false": "falsch",
     "failedToFetchIpHistory": "Der IP-Verlauf konnte nicht abgerufen werden",
-    "loadingIpHistory": "IP-Verlauf wird geladen...",
-    "retry": "Versuchen Sie es noch einmal",
     "ipAssignmentHistory": "IP-Zuweisungsverlauf",
     "refresh": "Aktualisieren",
     "searchIpInterfaceGatewayDns": "Nach IP, Schnittstelle, Gateway oder DNS suchen...",
@@ -1994,15 +1990,12 @@
     "status": "Status",
     "noIpAssignmentsMatchYourFilters": "Keine IP-Zuweisungen entsprechen Ihren Filtern.",
     "noIpHistoryReportedYet": "Noch kein IP-Verlauf gemeldet.",
+    "noActiveIpAddress": "Keine aktive IP-Adresse. Schalten Sie „Nur aktiv“ aus, um frühere zu sehen.",
+    "loadMore": "Mehr laden",
+    "loadingMore": "Wird geladen…",
+    "loadMoreFailed": "Weitere Einträge konnten nicht geladen werden.",
     "active": "Aktiv",
-    "inactive": "Inaktiv",
-    "showing": "Zeigt",
-    "of": "von",
-    "first": "Erstens",
-    "page": "Seite",
-    "last": "Zuletzt",
-    "showingTheMostRecent": "Zeigt das Neueste an",
-    "assignmentsNarrowFiltersToInspectSpecific": "Aufgaben. Enge Filter zur Überprüfung bestimmter Bereiche."
+    "inactive": "Inaktiv"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Verlinkte Profile werden geladen…",

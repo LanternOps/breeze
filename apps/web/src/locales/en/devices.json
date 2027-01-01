@@ -1968,11 +1968,7 @@
     "customFieldsLoadFailed": "The custom fields could not be loaded"
   },
   "deviceIpHistoryTab": {
-    "true": "true",
-    "false": "false",
     "failedToFetchIpHistory": "Failed to fetch IP history",
-    "loadingIpHistory": "Loading IP history...",
-    "retry": "Retry",
     "ipAssignmentHistory": "IP Assignment History",
     "refresh": "Refresh",
     "searchIpInterfaceGatewayDns": "Search IP, interface, gateway, DNS...",
@@ -1994,15 +1990,12 @@
     "status": "Status",
     "noIpAssignmentsMatchYourFilters": "No IP assignments match your filters.",
     "noIpHistoryReportedYet": "No IP history reported yet.",
+    "noActiveIpAddress": "No active IP address. Turn off \"Active only\" to see earlier ones.",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
+    "loadMoreFailed": "More entries could not be loaded.",
     "active": "Active",
-    "inactive": "Inactive",
-    "showing": "Showing",
-    "of": "of",
-    "first": "First",
-    "page": "Page",
-    "last": "Last",
-    "showingTheMostRecent": "Showing the most recent",
-    "assignmentsNarrowFiltersToInspectSpecific": "assignments. Narrow filters to inspect specific ranges."
+    "inactive": "Inactive"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Loading linked profiles…",

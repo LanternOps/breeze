@@ -1968,11 +1968,7 @@
     "customFieldsLoadFailed": "No se pudieron cargar los campos personalizados"
   },
   "deviceIpHistoryTab": {
-    "true": "true",
-    "false": "false",
     "failedToFetchIpHistory": "No se pudo recuperar el historial de IP",
-    "loadingIpHistory": "Cargando historial de IP...",
-    "retry": "Reintentar",
     "ipAssignmentHistory": "IP Historial de tareas",
     "refresh": "Actualizar",
     "searchIpInterfaceGatewayDns": "Buscar IP, interfaz, puerta de enlace, DNS...",
@@ -1994,15 +1990,12 @@
     "status": "Estado",
     "noIpAssignmentsMatchYourFilters": "Ninguna tarea IP coincide con sus filtros.",
     "noIpHistoryReportedYet": "Aún no se ha reportado ningún historial de IP.",
+    "noActiveIpAddress": "No hay ninguna dirección IP activa. Desactive “Sólo activo” para ver las anteriores.",
+    "loadMore": "Cargar más",
+    "loadingMore": "Cargando…",
+    "loadMoreFailed": "No se pudieron cargar más entradas.",
     "active": "Activo",
-    "inactive": "Inactivo",
-    "showing": "Mostrando",
-    "of": "de",
-    "first": "Primero",
-    "page": "Página",
-    "last": "Último",
-    "showingTheMostRecent": "Mostrando lo más reciente",
-    "assignmentsNarrowFiltersToInspectSpecific": "asignaciones. Filtros estrechos para inspeccionar rangos específicos."
+    "inactive": "Inactivo"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Cargando perfiles vinculados…",
