@@ -2,8 +2,8 @@
  * Inventory Deny assigns the organization's default software configuration
  * policy to the whole organization. Through the real routes, roles and
  * Postgres: a new assignment is written only when the caller passes the checks
- * the assignment routes run, and a refusal keeps the list entry and rolls the
- * link and the assignment back. An Approve assigns nothing.
+ * the assignment routes run, and a refusal stores nothing: no list, link or
+ * assignment. An Approve assigns nothing.
  */
 import './setup';
 import { describe, expect, it } from 'vitest';
@@ -59,9 +59,9 @@ describe('inventory deny and the default policy assignment', () => {
 
     const res = await client.post('/software-inventory/deny', { softwareName: 'Acme' });
 
-    expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, code: 'oem_updates_execute_required' } });
-    expect(await stateOf(policyId, orgId)).toEqual({ orgAssignments: 0, softwareLinks: 0, lists: 1 });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'oem_updates_execute_required' });
+    expect(await stateOf(policyId, orgId)).toEqual({ orgAssignments: 0, softwareLinks: 0, lists: 0 });
   });
 
   it('with devices.execute and MFA it is assigned', async () => {

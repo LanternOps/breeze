@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { titleKeyIdentity } from '@breeze/shared/validators';
 
 // #9635 placement guard: its resolver-backed reads are covered on real
 // Postgres by softwarePolicyTie.integration.test.ts; here only the order of
@@ -217,6 +218,51 @@ describe('planDefaultListChange', () => {
     });
     expect(plan.results[0]).toEqual({ title: { name: 'zoom', vendor: null }, outcome: 'unchanged' });
     expect(plan.changed.size).toBe(0);
+  });
+
+  describe('deny', () => {
+    const zoom = { name: 'Zoom', vendor: 'Zoom Inc' };
+    const deny = (rows: DefaultListRow[], facts?: Parameters<typeof planDefaultListChange>[0]['facts']) =>
+      planDefaultListChange({ action: 'deny', rows, titles: [zoom], facts });
+    const identity = titleKeyIdentity(zoom);
+
+    it('every allow rule of the title goes, required ones too, and a list that is switched off is left alone', () => {
+      const plan = deny([
+        allowlist([{ ...zoom }, { ...zoom, minVersion: '2' }, { name: 'Other' }]),
+        allowlist([{ ...zoom }], { id: 'allow-off', isActive: false }),
+        blocklist([], { rules: { software: [], approved: [{ ...zoom }] } }),
+      ]);
+      expect(plan.results[0]).toMatchObject({ outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' });
+      expect([...plan.changed.keys()].sort()).toEqual(['allow-1', 'block-1']);
+      expect(softwareOf(plan.changed.get('allow-1'))).toEqual([{ name: 'Other' }]);
+      expect(plan.changed.get('block-1')).toEqual({ software: [zoom], approved: [] });
+    });
+
+    it.each([['maxVersion', { maxVersion: '3' }], ['catalogId', { catalogId: 'c1' }]])('a denial with a limit stays with its flag, and a new rule covers the rest (%s)', (_key, limit) => {
+      const limited = { ...zoom, ...limit, autoRemove: true };
+      expect(softwareOf(deny([blocklist([limited])]).changed.get('block-1'))).toEqual([limited, zoom]);
+      // With a rule for every version beside it there is nothing to add.
+      expect(deny([blocklist([limited, zoom])])).toMatchObject({ results: [{ outcome: 'unchanged' }] });
+    });
+
+    it.each<[string, Record<string, unknown>, string[]?]>([
+      ['a wildcard', { name: 'Zo*' }],
+      ['the name without a vendor', { name: 'zoom' }],
+      ['the catalog item of a device', { name: 'Suite', catalogId: 'c1' }, ['c1']],
+    ])('a title that another rule requires is skipped, and the rule is named (%s)', (_what, rule, catalogIds) => {
+      const facts = catalogIds ? { catalogIds: new Map([[identity, new Set(catalogIds)]]) } : undefined;
+      const plan = deny([allowlist([zoom, rule]), blocklist([])], facts);
+      expect(plan.results).toEqual([{ title: zoom, outcome: 'skipped', code: 'SOFTWARE_TITLE_REQUIRED', requiredBy: rule.name }]);
+      expect([plan.changed.size, plan.create]).toEqual([0, null]);
+      expect(deny([allowlist([{ ...rule, permittedOnly: true }]), blocklist([])], facts).results[0]!.outcome).toBe('succeeded');
+      expect(deny([allowlist([rule], { isActive: false }), blocklist([])], facts).results[0]!.outcome).toBe('succeeded');
+    });
+
+    it('a title that Breeze installs is skipped', () => {
+      const plan = deny([], { managed: new Map([[identity, { configPolicyName: 'Security' }]]) });
+      expect(plan.results).toEqual([{ title: zoom, outcome: 'skipped', code: 'SOFTWARE_MANAGED_BY_POLICY', managedBy: 'Security' }]);
+      expect(plan.create).toBeNull();
+    });
   });
 
   it('clear removes the title from both active default lists and leaves an inactive one alone', () => {

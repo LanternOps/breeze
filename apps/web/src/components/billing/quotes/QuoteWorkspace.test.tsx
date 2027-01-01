@@ -54,6 +54,8 @@ const sentQuote = {
 describe('QuoteWorkspace tabs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // jsdom measures every width as 0, and the tab strip would fold its tabs away.
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
     window.location.hash = '';
     fetchMock.mockImplementation(async (input: string) => {
       if (input === '/quotes/q-1') return json({ data: sentQuote });

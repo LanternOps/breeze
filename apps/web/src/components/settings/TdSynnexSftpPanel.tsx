@@ -1,11 +1,12 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
@@ -206,6 +207,10 @@ function TdSynnexSftpPanel() {
       setSearchedTerm(term);
     } catch (err) {
       if (seq !== searchSeq.current) return;
+      // The rows of the search before must not stand under the new words.
+      setProducts([]);
+      setHasMore(false);
+      setSearchedTerm(null);
       showToast({
         message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed'),
         type: 'error',
@@ -569,19 +574,14 @@ function TdSynnexSftpPanel() {
       {/* Ingested price & availability rows */}
       <div className="space-y-3 border-t pt-4">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void loadProducts(query);
-              }}
-              className="w-full rounded-md border bg-background py-1.5 pl-8 pr-2.5 text-sm"
-              aria-label={t('tdSynnexSftpPanel.searchBySKUMfgPartOrName')}
-              placeholder={t('tdSynnexSftpPanel.searchBySKUMfgPartOrName')}
-              data-testid="td-synnex-sftp-search"
-            />
+          {/* Typing sends nothing; Enter and the button do. */}
+          <div
+            className="flex min-h-10 min-w-0 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:min-h-9"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void loadProducts(query);
+            }}
+          >
+            <SearchBox value={query} onChange={setQuery} scope={t('tdSynnexSftpPanel.searchBySKUMfgPartOrName')} wait={false} testId="td-synnex-sftp-search" />
           </div>
           <button
             type="button"

@@ -7,6 +7,7 @@ import { Activity, Inbox, ListChecks, ScrollText, ShieldCheck } from 'lucide-rea
 import { useTranslation } from 'react-i18next';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import MaturityBadge from '../shared/MaturityBadge';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
 import { useEventStream } from '../../hooks/useEventStream';
 import PamOverviewTab from './PamOverviewTab';
@@ -27,6 +28,8 @@ const ELEVATION_EVENTS = [
   'elevation.revoked',
   'elevation.withdrawn',
 ];
+
+const TAB_TEST_ID = 'pam-tab-';
 
 /** An event is followed by a refresh this soon; events until then are part of it. */
 const EVENT_REFRESH_MS = 750;
@@ -177,89 +180,31 @@ export default function PamPage() {
         }
       />
 
-      <div role="tablist" className="flex gap-1 overflow-x-auto border-b">
-        <TabButton
-          active={activeTab === 'overview'}
-          onClick={() => switchTab('overview')}
-          icon={<Activity className="h-4 w-4" />}
-          testId="pam-tab-overview"
-        >
-          {t('pamPamPage.tabs.overview', { defaultValue: 'Overview' })}
-        </TabButton>
-        <TabButton
-          active={activeTab === 'requests'}
-          onClick={() => switchTab('requests')}
-          icon={<Inbox className="h-4 w-4" />}
-          testId="pam-tab-requests"
-        >
-          {t('pamPamPage.tabs.requests', { defaultValue: 'Requests' })}
-        </TabButton>
-        <TabButton
-          active={activeTab === 'rules'}
-          onClick={() => switchTab('rules')}
-          icon={<ListChecks className="h-4 w-4" />}
-          testId="pam-tab-rules"
-        >
-          {t('pamPamPage.tabs.rules', { defaultValue: 'Rules' })}
-        </TabButton>
-        <TabButton
-          active={activeTab === 'signer-groups'}
-          onClick={() => switchTab('signer-groups')}
-          icon={<ShieldCheck className="h-4 w-4" />}
-          testId="pam-tab-signer-groups"
-        >
-          {t('pamPamPage.tabs.signerGroups', { defaultValue: 'Signer Groups' })}
-        </TabButton>
-        <TabButton
-          active={activeTab === 'audit'}
-          onClick={() => switchTab('audit')}
-          icon={<ScrollText className="h-4 w-4" />}
-          testId="pam-tab-audit"
-        >
-          {t('pamPamPage.tabs.audit', { defaultValue: 'Audit' })}
-        </TabButton>
+      <OverflowTabs
+        tabs={[
+          { id: 'overview', label: t('pamPamPage.tabs.overview'), icon: <Activity className="h-4 w-4" aria-hidden="true" /> },
+          { id: 'requests', label: t('pamPamPage.tabs.requests'), icon: <Inbox className="h-4 w-4" aria-hidden="true" /> },
+          { id: 'rules', label: t('pamPamPage.tabs.rules'), icon: <ListChecks className="h-4 w-4" aria-hidden="true" /> },
+          { id: 'signer-groups', label: t('pamPamPage.tabs.signerGroups'), icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" /> },
+          { id: 'audit', label: t('pamPamPage.tabs.audit'), icon: <ScrollText className="h-4 w-4" aria-hidden="true" /> },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => switchTab(id as PamTab)}
+        testIdPrefix={TAB_TEST_ID}
+        mobileMode="scroll"
+        ariaLabel={t('pamPamPage.heading')}
+      />
+
+      <div role="tabpanel" id={overflowPanelId(activeTab, TAB_TEST_ID)} aria-labelledby={overflowTabId(activeTab, TAB_TEST_ID)}>
+        {/* A question about something of the former organization closes with a switch. */}
+        <Fragment key={scope}>
+          {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
+          {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
+          {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
+          {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
+          {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
+        </Fragment>
       </div>
-
-      {/* A question about something of the former organization closes with a switch. */}
-      <Fragment key={scope}>
-        {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
-        {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
-        {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
-        {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
-        {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
-      </Fragment>
     </div>
-  );
-}
-
-function TabButton({
-  active,
-  onClick,
-  icon,
-  testId,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  testId: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      data-testid={testId}
-      className={`-mb-px inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors ${
-        active
-          ? 'border-primary text-foreground'
-          : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
-      }`}
-    >
-      {icon}
-      {children}
-    </button>
   );
 }

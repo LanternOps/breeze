@@ -3,6 +3,7 @@ import { Pencil, Trash2, Play, ToggleLeft, ToggleRight } from 'lucide-react';
 import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { webhookEventLabel } from './webhookEventLabel';
@@ -156,14 +157,16 @@ export default function WebhookList({
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <input
-            type="search"
-            aria-label={t('longTail.webhooks.WebhookList.searchPlaceholder')}
-            placeholder={t('longTail.webhooks.WebhookList.searchPlaceholder')}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
-          />
+          <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:w-64">
+            {/* Every webhook is loaded: the list follows each key. */}
+            <SearchBox
+              value={query}
+              onChange={setQuery}
+              scope={t('longTail.webhooks.WebhookList.searchPlaceholder')}
+              wait={false}
+              testId="webhooks-search"
+            />
+          </div>
           <FilterSelect
             label={t('longTail.webhooks.ownership.label')}
             value={ownerFilter}

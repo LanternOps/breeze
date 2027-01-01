@@ -517,7 +517,7 @@ export default function PrintersPage() {
     if (!usageData || !fleetData) return <PrinterUsageTable orgs={[]} days={0} loading />;
     if (usageData.orgs.every((org) => org.printers.length === 0)) return <EmptyState size="sm" title={t('printers.usage.empty')} testId="printers-usage-empty" />;
     if (usageOrgs.length === 0) return noMatch('printers-usage-no-match');
-    return <PrinterUsageTable orgs={usageOrgs} siteIds={siteIds} days={usageData.range.days} />;
+    return <PrinterUsageTable orgs={usageOrgs} siteIds={siteIds} days={usageData.range.days} truncated={usageData.truncated} />;
   };
 
   const fleetFailed = scope.status !== 'error' && fleet.status === 'error';

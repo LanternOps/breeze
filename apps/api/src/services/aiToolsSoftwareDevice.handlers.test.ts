@@ -355,7 +355,9 @@ describe('manage_software_inventory', () => {
       body: { error: 'would apply to no devices', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', sameMode: false, winners },
     });
     const out = await run('manage_software_inventory', { action: 'deny', softwareName: 'TeamViewer' });
-    expect(out).toMatchObject({ error: 'would apply to no devices', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', sameMode: false, winners });
+    expect(out).toMatchObject({
+      error: 'Nothing was saved.', message: expect.stringContaining('apply to no device'), code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', sameMode: false, winners,
+    });
   });
 
   it('the holding org is refused, with the refusal that names it', async () => {

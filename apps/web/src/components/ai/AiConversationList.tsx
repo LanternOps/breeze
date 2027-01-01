@@ -1,5 +1,7 @@
 import { Loader2, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { formatDate } from "@/lib/dateTimeFormat";
+import { MissingValue } from "../shared/states";
 import WorkspaceSessionChips from "../workspace/WorkspaceSessionChips";
 import { LIST_LIMIT, MIN_SEARCH_CHARS, type ConversationRow, type ConversationSurface } from "./useAiConversationSource";
 
@@ -109,7 +111,7 @@ export default function AiConversationList({
               )}
               <span className="mt-1 flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] text-muted-foreground/60">
-                  {new Date(row.createdAt).toLocaleDateString()}
+                  {formatDate(row.createdAt, { fallback: "" }) || <MissingValue reason="unknown" />}
                 </span>
                 {elsewhere && (
                   <span
