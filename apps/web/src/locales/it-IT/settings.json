@@ -5165,6 +5165,7 @@
           "create": "Creare una distribuzione software",
           "get": "Dettagli della distribuzione software",
           "list": "Elencare le distribuzioni software",
+          "preview_windows": "Anteprima delle finestre di manutenzione",
           "results": "Risultati della distribuzione software",
           "retry": "Riprovare una distribuzione software",
           "summary": "Riepilogo della distribuzione software"

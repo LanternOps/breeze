@@ -456,7 +456,7 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   manage_pam_rules: ['list_rules', 'get_config', 'list_signer_groups'],
   // Full-control W12 (#6782): the software reads.
   manage_software_catalog: ['list', 'get'],
-  manage_software_deployments: ['list', 'get', 'summary', 'results'],
+  manage_software_deployments: ['list', 'get', 'summary', 'results', 'preview_windows'],
   manage_software_inventory: ['list', 'names', 'devices', 'remove_preview'],
   // Full-control W13 (#6783): the device-record reads.
   manage_device_function: ['get'],
@@ -2850,6 +2850,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     get: { resource: 'devices', action: 'read' },
     summary: { resource: 'devices', action: 'read' },
     results: { resource: 'devices', action: 'read' },
+    // A read with the permission of its route (POST /software/deployments/window-preview), which is the create's.
+    preview_windows: { resource: 'devices', action: 'execute' },
     create: { resource: 'devices', action: 'execute' },
     cancel: { resource: 'devices', action: 'execute' },
     retry: { resource: 'devices', action: 'execute' },

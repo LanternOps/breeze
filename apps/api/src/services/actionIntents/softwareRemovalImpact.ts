@@ -29,7 +29,7 @@ export function isTitleInOrgAction(action: unknown): action is 'stop_removal' | 
  * people, so a quote, a control character or a direction mark in one cannot
  * end the quoted part and read as a sentence of the approval.
  */
-function quoted(value: unknown): string | null {
+export function quoted(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const text = value.replace(/["\u201c\u201d\u201e\u201f\u00ab\u00bb]/g, "'").replace(/[\p{C}\p{Z}]+/gu, ' ').trim();
   return text ? `"${text}"` : null;

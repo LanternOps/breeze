@@ -5165,6 +5165,7 @@
           "create": "Criar uma implantação de software",
           "get": "Detalhes da implantação de software",
           "list": "Listar implantações de software",
+          "preview_windows": "Prévia das janelas de manutenção",
           "results": "Resultados da implantação de software",
           "retry": "Tentar novamente uma implantação de software",
           "summary": "Resumo da implantação de software"

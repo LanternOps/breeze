@@ -5165,6 +5165,7 @@
           "create": "Ein Software-Rollout erstellen",
           "get": "Details zum Software-Rollout",
           "list": "Software-Rollouts auflisten",
+          "preview_windows": "Vorschau der Wartungsfenster",
           "results": "Ergebnisse des Software-Rollouts",
           "retry": "Ein Software-Rollout wiederholen",
           "summary": "Übersicht des Software-Rollouts"

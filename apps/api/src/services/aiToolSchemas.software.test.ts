@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { aiTools } from './aiTools';
 import { toolInputSchemas, validateToolInput } from './aiToolSchemas';
 import { softwareToolSchemas } from './aiToolSchemasSoftware';
+import { createDeploymentSchema } from './softwareDeploymentOps';
 
 /**
  * Full-control W12 (#6782): the W12 tool schemas. Pins what the W12 plan left
@@ -68,6 +69,35 @@ describe('W12 schemas (#6782)', () => {
       ['a time and its type', { scheduleType: 'scheduled', scheduledAt }],
     ])('accepts a create with %s', (_label, extra) => {
       expect(validateToolInput('manage_software_deployments', { ...create, ...extra })).toMatchObject({ success: true });
+    });
+  });
+
+  // #15461: refused before a person is asked to approve it, in the words of the create itself.
+  describe('a deployment in the maintenance window of each device', () => {
+    const ID = '00000000-0000-4000-8000-000000000000';
+    const create = { action: 'create', name: 'Package', softwareVersionId: ID, deviceIds: [ID], scheduleType: 'policy_window' };
+
+    it('is accepted, and so are the preview and the filter of the results', () => {
+      expect(validateToolInput('manage_software_deployments', create)).toMatchObject({ success: true });
+      expect(validateToolInput('manage_software_deployments', { action: 'preview_windows', deviceIds: [ID] })).toMatchObject({ success: true });
+      expect(validateToolInput('manage_software_deployments', { action: 'results', deploymentId: ID, waiting: true })).toMatchObject({ success: true });
+    });
+
+    it.each([['scheduledAt', '2030-01-01T00:00:00.000Z'], ['maintenanceWindowId', ID]])('refuses %s with the text of the create', (field, value) => {
+      const own = createDeploymentSchema.safeParse({
+        name: 'Package', softwareVersionId: ID, deploymentType: 'install', targetType: 'devices', targetIds: [ID], scheduleType: 'policy_window', [field]: value,
+      });
+      const text = own.error!.issues[0]!.message;
+      expect(text).toBe(`${field} does not apply to policy_window deployments`);
+      expect(validateToolInput('manage_software_deployments', { ...create, [field]: value })).toMatchObject({ success: false, error: expect.stringContaining(text) });
+    });
+
+    it('the definition for the model offers the same schedule types and actions as the schema', () => {
+      const properties = registryProps('manage_software_deployments') as Record<string, { enum?: unknown[]; description?: string }>;
+      const shape = softwareToolSchemas.manage_software_deployments.shape;
+      expect(properties.scheduleType!.enum).toEqual(shape.scheduleType.unwrap().options);
+      expect(properties.action!.enum).toEqual([...shape.action.options]);
+      expect(properties.scheduleType!.description).toMatch(/preview_windows first.*tell the person how many/);
     });
   });
 

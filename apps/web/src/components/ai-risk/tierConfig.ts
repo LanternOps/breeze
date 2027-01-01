@@ -296,7 +296,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       // Full-control W12 (#6782): software reads. Package, vendor and version strings are untrusted data.
       { name: 'manage_software_catalog (list/get)', description: 'View the software catalog: packages, versions and winget/Homebrew install methods (download links show the host only)', category: 'Fleet Operations' },
       { name: 'search_packages', description: 'Search winget or Homebrew for a package id', category: 'Fleet Operations' },
-      { name: 'manage_software_deployments (list/get/summary/results)', description: 'View software deployments and per-device results', category: 'Fleet Operations' },
+      { name: 'manage_software_deployments (list/get/summary/results/preview_windows)', description: 'View software deployments and per-device results, and which devices have a maintenance window', category: 'Fleet Operations' },
       { name: 'get_device_software', description: 'Installed software on one device', category: 'Fleet Operations' },
       { name: 'manage_software_inventory (list/names/devices/remove_preview)', description: 'Software seen across the fleet, with allow/block status and the devices that have it; remove_preview shows which devices a removal would reach without removing anything', category: 'Fleet Operations' },
       // Full-control W13 (#6783): device inventory reads. Device-reported text is untrusted data.
@@ -642,7 +642,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       // Full-control W12 (#6782): anything that changes what is installed on a customer machine, now or by an armed
       // auto-install policy. Uninstall and Homebrew install are never offered to AI agents.
       { name: 'manage_software_catalog (archive/add_version/update_version/promote_version/add_install_method/update_install_method/delete_install_method)', description: 'Change which installer a package uses (auto-install policies and automations pick it up), or archive a package', category: 'Fleet Operations' },
-      { name: 'manage_software_deployments (create/retry)', description: 'Install a catalog package on up to 100 named devices, or retry failed installs', category: 'Fleet Operations' },
+      { name: 'manage_software_deployments (create/retry)', description: 'Install a catalog package on up to 100 named devices, at once, at a time or in each device\'s maintenance window, or retry failed installs', category: 'Fleet Operations' },
       { name: 'manage_device_software (update/uninstall)', description: 'Update or uninstall an application on one device (uninstall is not offered to AI agents)', category: 'Fleet Operations' },
       { name: 'bootstrap_homebrew', description: 'Install Homebrew on one Mac (not offered to AI agents)', category: 'Fleet Operations' },
       { name: 'manage_software_inventory (approve/deny/clear/keep_removing_off/remove/stop_removal)', description: 'Add software to, or remove it from, the organization\'s default allowlist or blocklist; remove uninstalls an application from devices (not offered to AI agents; with Keep removing set it also writes the blocklist rule); stop_removal (Stop removal) stops the title\'s removals that have not finished and does not end Keep removing; keep_removing_off (not offered to AI agents) ends it and leaves the application blocked, clear ends it and takes the application off the list', category: 'Fleet Operations' },
@@ -1073,7 +1073,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   search_packages: 'devices.read',
   manage_software_deployments: {
     list: 'devices.read', get: 'devices.read', summary: 'devices.read', results: 'devices.read',
-    create: 'devices.execute', cancel: 'devices.execute', retry: 'devices.execute',
+    preview_windows: 'devices.execute', create: 'devices.execute', cancel: 'devices.execute', retry: 'devices.execute',
   },
   get_device_software: 'devices.read',
   manage_device_software: 'devices.execute',

@@ -2,6 +2,7 @@ import { flowBuiltinTierFor, isFlowBuiltin, isTenantToolName, remediationTrigger
 import { buildActionLabel, describePax8Action, describePax8Submit, hasDeviceIdStub, hasPatchInstallHeadline, hasTicketIdStub, humanizeToolAction } from './actionLabel';
 import { argumentDeviceId, resolveApprovalDeviceName } from './approvalDeviceName';
 import { argumentTicketId, resolveApprovalTicketNumber } from './approvalTicketNumber';
+import { resolveDeploymentWindowFacts } from './approvalDeploymentWindows';
 import { resolveInventoryActionOrgName } from './approvalOrgName';
 import { resolveApprovalPatchNames } from './approvalPatchNames';
 import { randomUUID, createHash } from 'crypto';
@@ -124,6 +125,7 @@ import { callerAction, type CallerBackend } from './callerTarget';
 import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
 import { describeGroupSaveImpact } from '../deviceGroupRuleText';
+import { describeWindowDeploymentImpact, type DeploymentWindowFacts } from './deploymentWindowImpact';
 import { describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction } from './softwareRemovalImpact';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
@@ -668,6 +670,8 @@ export interface ImpactSummaryContext {
   agentRun?: boolean;
   /** The target organization's name, for the actions whose text names it (resolveInventoryActionOrgName). */
   orgName?: string | null;
+  /** The package and the counted windows of a deployment into them (resolveDeploymentWindowFacts). */
+  deploymentWindows?: DeploymentWindowFacts | null;
 }
 
 type ImpactSummaryBuilder = (input: Record<string, unknown>, ctx: ImpactSummaryContext) => string | null;
@@ -784,6 +788,9 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
     if (input.action !== 'remove') return null;
     return describeSoftwareRemovalImpact(input);
   },
+  // #15461: only a create with policy_window; every other call keeps the generic line (frozen
+  // IMPACT_SUMMARY_BASELINE). Shared with the chat approval card (approvalCardDetail.ts).
+  manage_software_deployments: (input, ctx) => describeWindowDeploymentImpact(input, ctx.deploymentWindows),
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
   diagnose_connectivity: (input) => {
@@ -2795,6 +2802,7 @@ export async function createActionIntent(
     : buildImpactSummary(input.toolName, input.input, guardrail, {
         agentRun: agentRun !== null,
         orgName: await resolveInventoryActionOrgName(input.toolName, input.input, orgId, auth),
+        deploymentWindows: await resolveDeploymentWindowFacts(input.toolName, input.input, orgId, auth),
       });
   // Who the second person must be. The summary is the risk line on every
   // approval surface, so it says who can approve whichever path filed this.

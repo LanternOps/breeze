@@ -25,7 +25,9 @@ export const SOFTWARE_CATALOG_ACTIONS = [
   'add_version', 'update_version', 'promote_version',
   'add_install_method', 'update_install_method', 'delete_install_method', 'import_package',
 ] as const;
-export const SOFTWARE_DEPLOYMENT_ACTIONS = ['list', 'get', 'summary', 'results', 'create', 'cancel', 'retry'] as const;
+export const SOFTWARE_DEPLOYMENT_ACTIONS = ['list', 'get', 'summary', 'results', 'preview_windows', 'create', 'cancel', 'retry'] as const;
+/** `policy_window` takes the place of `maintenance`, which stays accepted. */
+export const DEPLOYMENT_TOOL_SCHEDULE_TYPES = ['immediate', 'scheduled', 'policy_window', 'maintenance'] as const;
 export const DEVICE_SOFTWARE_ACTIONS = ['update', 'uninstall'] as const;
 export const SOFTWARE_INVENTORY_ACTIONS = [
   'list', 'names', 'devices', 'approve', 'deny', 'clear',
@@ -51,6 +53,17 @@ export function missingScheduleType(input: { scheduleType?: unknown; scheduledAt
   if (input.scheduleType !== undefined) return null;
   if (input.scheduledAt === undefined && input.maintenanceWindowId === undefined) return null;
   return "scheduleType is required with scheduledAt ('scheduled') or maintenanceWindowId ('maintenance')";
+}
+
+/**
+ * The windows of `policy_window` come from the policies of the devices, so the
+ * call names neither a time nor a window. The refusal is the one of
+ * `createDeploymentSchema`, given before a person is asked to approve the call.
+ */
+function policyWindowConflict(input: { scheduleType?: unknown; scheduledAt?: unknown; maintenanceWindowId?: unknown }) {
+  if (input.scheduleType !== 'policy_window') return null;
+  const field = (['maintenanceWindowId', 'scheduledAt'] as const).find((name) => input[name] !== undefined);
+  return field ? { field, message: `${field} does not apply to policy_window deployments` } : null;
 }
 
 const PLATFORMS = ['windows', 'macos', 'linux'] as const;
@@ -121,12 +134,13 @@ export const softwareToolSchemas = {
     orgId: uuid.optional(),
     deploymentId: uuid.optional(),
     resultStatus: z.enum(RESULT_STATUSES).optional(),
+    waiting: z.boolean().optional(),
     name: z.string().min(1).max(255).optional(),
     softwareVersionId: uuid.optional(),
     catalogId: uuid.optional(),
     versionMode: z.enum(['latest', 'exact']).optional(),
     requestedVersion: z.string().min(1).max(64).optional(),
-    scheduleType: z.enum(['immediate', 'scheduled', 'maintenance']).optional(),
+    scheduleType: z.enum(DEPLOYMENT_TOOL_SCHEDULE_TYPES).optional(),
     scheduledAt: z.string().datetime().optional(),
     maintenanceWindowId: uuid.optional(),
     deviceIds: z.array(uuid).min(1).max(MAX_DEPLOYMENT_DEVICE_TARGETS).optional(),
@@ -138,6 +152,8 @@ export const softwareToolSchemas = {
     // The handler keeps its own check.
     const message = value.action === 'create' ? missingScheduleType(value) : null;
     if (message) ctx.addIssue({ code: 'custom', path: ['scheduleType'], message });
+    const conflict = value.action === 'create' ? policyWindowConflict(value) : null;
+    if (conflict) ctx.addIssue({ code: 'custom', path: [conflict.field], message: conflict.message });
   }),
 
   get_device_software: z.object({

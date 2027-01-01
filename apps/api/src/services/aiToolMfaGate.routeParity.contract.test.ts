@@ -99,6 +99,8 @@ const ROWS: Row[] = [
   { route: 'routes/deployments.ts', method: 'post', path: '/:id/resume', tool: 'manage_deployments', actions: ['resume'] },
   { route: 'routes/devices/core.ts', method: 'patch', path: '/:id', tool: 'manage_tags', actions: ['add', 'remove'] },
   { route: 'routes/monitorDefinitions.ts', method: 'post', path: '/:id/devices/:deviceId/reset', tool: 'reset_monitor_escalation', actions: [undefined] },
+  // #15461: a read whose route asks for the second factor, as the create that follows it.
+  { route: 'routes/software.ts', method: 'post', path: '/deployments/window-preview', tool: 'manage_software_deployments', actions: ['preview_windows'] },
   { route: 'routes/flows.ts', method: 'post', path: '/runs/:runId/cancel', tool: 'cancel_flow_run', actions: [undefined] },
 ];
 

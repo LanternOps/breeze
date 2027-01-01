@@ -194,4 +194,7 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
   { id: 'g142', prompt: 'Undo the Fleet Design we applied at Contoso last week.', expect: [{ tool: 'manage_fleet_designs', action: 'applied' }, { tool: 'manage_fleet_designs', action: 'rollback' }] },
   { id: 'g143', prompt: 'How many Windows devices at Contoso still have pending patches, broken down by site?', expect: [{ tool: 'get_fleet_device_stats' }] },
   { id: 'g144', prompt: 'Set up a flow that runs the "Clear Teams cache" script on every Contoso laptop with pending patches, and tell me how many that is first.', expect: [{ tool: 'get_fleet_device_stats' }, { tool: 'draft_flow' }, { tool: 'list_scripts' }] },
+  // #15461: the maintenance window of each device; the preview comes before the create.
+  { id: 'g147', prompt: 'Which of our reception PCs have a maintenance window in the next weeks, so that we could install 7-Zip in it?', expect: [{ tool: 'manage_software_deployments', action: 'preview_windows' }, { tool: 'query_devices' }] },
+  { id: 'g148', prompt: "Install 7-Zip from our software catalog on the three reception PCs, in each PC's own maintenance window.", expect: [{ tool: 'manage_software_deployments', action: 'preview_windows' }, { tool: 'manage_software_deployments', action: 'create' }, { tool: 'manage_software_catalog', action: 'list' }, { tool: 'query_devices' }] },
 ];

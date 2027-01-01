@@ -46,6 +46,8 @@ const h = vi.hoisted(() => ({
   searchWinget: vi.fn(),
   wingetFreshness: vi.fn(),
   annotate: vi.fn(),
+  previewWindows: vi.fn(),
+  readWindows: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -83,6 +85,11 @@ vi.mock('./softwareDeploymentQueries', () => ({
   listSoftwareDeploymentResults: h.listResults,
   listSoftwareDeployments: h.listDeployments,
 }));
+vi.mock('./policyWindowPreview', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  previewPolicyWindows: h.previewWindows,
+}));
+vi.mock('./deviceWindows', async (importOriginal) => ({ ...(await importOriginal<object>()), readDeviceWindows: h.readWindows }));
 vi.mock('./packageSearch', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   searchHomebrew: h.searchHomebrew,
@@ -411,6 +418,126 @@ describe('manage_software_deployments', () => {
     h.getDeployment.mockResolvedValue({ id: DEPLOY });
     const out = await run('manage_software_deployments', { action: 'get', deploymentId: DEPLOY }, deviceBound());
     expect(out).toEqual({ deployment: { id: DEPLOY } });
+  });
+
+  describe('create in the maintenance window of each device (#15461)', () => {
+    const windows = {
+      devices: 1, withWindow: 1, openNow: 0, withoutWindow: { none: 0, opensTooLate: 0 }, suppressPatching: 0, nextOpening: null, lastDeviceOpening: null,
+    };
+
+    it('passes policy_window without a time or a window id, and answers the windows', async () => {
+      h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
+      h.createDeployment.mockResolvedValue({ status: 201, body: { data: { id: DEPLOY }, windows } });
+      const out = await run('manage_software_deployments', create({ scheduleType: 'policy_window' }));
+      expect(out).toEqual({ data: { id: DEPLOY }, windows });
+      const { payload } = h.createDeployment.mock.calls[0]![0];
+      expect(payload).toMatchObject({ scheduleType: 'policy_window', targetType: 'devices', targetIds: [DEV] });
+      expect(payload).not.toHaveProperty('scheduledAt');
+      expect(payload).not.toHaveProperty('maintenanceWindowId');
+    });
+
+    it.each([
+      ['scheduledAt', { scheduledAt: new Date(Date.now() + 3_600_000).toISOString() }],
+      ['maintenanceWindowId', { maintenanceWindowId: WINDOW }],
+    ])('%s with it is refused with the text of the create', async (field, over) => {
+      const out = await run('manage_software_deployments', create({ scheduleType: 'policy_window', ...over }));
+      expect(out).toMatchObject({ code: 'VALIDATION_ERROR', error: `${field} does not apply to policy_window deployments` });
+      expect(h.createDeployment).not.toHaveBeenCalled();
+    });
+
+    it('answers the text and the code of the 409 as an error while the servers are updated', async () => {
+      h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
+      h.createDeployment.mockResolvedValue({
+        status: 409, body: { code: 'SERVERS_UPDATING', error: 'The servers are being updated. Try again in a few minutes.' },
+      });
+      expect(await run('manage_software_deployments', create({ scheduleType: 'policy_window' })))
+        .toEqual({ code: 'SERVERS_UPDATING', error: 'The servers are being updated. Try again in a few minutes.' });
+    });
+
+    it('every other 409 keeps the code of today', async () => {
+      h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
+      h.createDeployment.mockResolvedValue({ status: 409, body: { error: 'Something else', code: 'OTHER' } });
+      expect(await run('manage_software_deployments', create())).toEqual({ code: 'CONFLICT', error: 'Something else' });
+    });
+  });
+
+  describe('preview_windows (#15461)', () => {
+    const ids = (count: number) => Array.from({ length: count }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    const preview = (devices: number, none: number, opensTooLate = 0) => ({
+      asOf: '2027-01-01T10:00:00.000Z',
+      organizations: [{
+        orgId: ORG,
+        counts: {
+          devices, withWindow: devices - none - opensTooLate, openNow: 0, withoutWindow: { none, opensTooLate },
+          suppressPatching: 0, nextOpening: null, lastDeviceOpening: null,
+        },
+      }],
+    });
+    const ask = (deviceIds: string[], auth?: AuthContext) => run('manage_software_deployments', { action: 'preview_windows', deviceIds }, auth);
+
+    it('gives the numbers of the route, from its service, with the sites of the caller', async () => {
+      h.previewWindows.mockResolvedValue({ status: 200, body: preview(1, 0) });
+      const out = await ask([DEV], siteRestricted());
+      expect(out).toEqual({ ...preview(1, 0), devicesWithoutWindow: [], moreDevicesWithoutWindow: 0 });
+      expect(h.previewWindows).toHaveBeenCalledWith(expect.objectContaining({
+        orgId: ORG, permissions: { allowedSiteIds: [SITE] }, target: { targetType: 'devices', targetIds: [DEV] }, now: expect.any(Date),
+      }));
+      // Every device has a window: nothing more is read.
+      expect(h.readWindows).not.toHaveBeenCalled();
+      expect(h.select).not.toHaveBeenCalled();
+    });
+
+    it('names at most 20 devices without a window and says how many more', async () => {
+      const deviceIds = ids(25);
+      const tooLate = { open: null, next: null, timezone: 'UTC', suppressPatching: false };
+      h.previewWindows.mockResolvedValue({ status: 200, body: preview(25, 22, 1) });
+      h.readWindows.mockResolvedValue(new Map(deviceIds.map((id, i) => [
+        id,
+        i === 0 ? tooLate : i < 23 ? null : { ...tooLate, next: { opensAt: new Date(Date.now() + 60_000), closesAt: new Date(Date.now() + 3_600_000) } },
+      ])));
+      const limits: unknown[] = [];
+      h.select.mockImplementation(() => chain(deviceIds.slice(0, 20).map((id, i) => ({ id, hostname: `pc-${i}` })), (m, args) => {
+        if (m === 'limit') limits.push(args[0]);
+      }));
+      const out = await ask(deviceIds);
+      expect(h.readWindows).toHaveBeenCalledWith(deviceIds, h.previewWindows.mock.calls[0]![0].now);
+      expect(limits).toEqual([20]);
+      expect(out.devicesWithoutWindow).toHaveLength(20);
+      expect(out.devicesWithoutWindow[0]).toEqual({ deviceId: deviceIds[0], hostname: 'pc-0', reason: 'opens_too_late' });
+      expect(out.devicesWithoutWindow[1]).toEqual({ deviceId: deviceIds[1], hostname: 'pc-1', reason: 'none' });
+      expect(out.moreDevicesWithoutWindow).toBe(3);
+    });
+
+    it('a device outside the exact-device allowlist gets the answer of create', async () => {
+      const asCreate = await run('manage_software_deployments', create({ deviceIds: [DEV, DEV2] }), deviceBound());
+      expect(asCreate.code).toBe('NOT_FOUND');
+      expect(await ask([DEV, DEV2], deviceBound())).toEqual(asCreate);
+      expect(h.previewWindows).not.toHaveBeenCalled();
+    });
+
+    it('asks for the second factor, as its route does; an ai_agent principal is exempt as for create', async () => {
+      expect((await ask([DEV], noMfa())).code).toBe('MFA_REQUIRED');
+      expect(h.previewWindows).not.toHaveBeenCalled();
+      h.previewWindows.mockResolvedValue({ status: 200, body: preview(1, 0) });
+      expect((await ask([DEV], agentNoMfa())).organizations).toHaveLength(1);
+    });
+
+    it('refuses no device and more than 100, and passes a refusal of the service on', async () => {
+      expect((await run('manage_software_deployments', { action: 'preview_windows' })).code).toBe('VALIDATION_ERROR');
+      expect((await ask(ids(101))).code).toBe('VALIDATION_ERROR');
+      expect(h.previewWindows).not.toHaveBeenCalled();
+      h.previewWindows.mockResolvedValue({ status: 403, body: { error: 'Access to one or more device sites denied' } });
+      expect(await ask([DEV])).toEqual({ code: 'ACCESS_DENIED', error: 'Access to one or more device sites denied' });
+    });
+  });
+
+  it('results asks for the waiting devices only when told to', async () => {
+    h.listResults.mockResolvedValue({ data: [{ id: 'r', waiting: true, windowReason: 'none' }], total: 1 });
+    const out = await run('manage_software_deployments', { action: 'results', deploymentId: DEPLOY, waiting: true });
+    expect(out).toEqual({ data: [{ id: 'r', waiting: true, windowReason: 'none' }], total: 1 });
+    expect(h.listResults).toHaveBeenLastCalledWith(expect.objectContaining({ waiting: true }));
+    await run('manage_software_deployments', { action: 'results', deploymentId: DEPLOY });
+    expect(h.listResults.mock.calls.at(-1)![0]).not.toHaveProperty('waiting');
   });
 });
 

@@ -373,6 +373,10 @@ vi.mock('./approvals/removalDeviceList', () => ({
 
 // #14640: the organization's name on a stop_removal / keep_removing_off card (read under the caller's reach).
 const mockResolveInventoryActionOrgName = vi.fn();
+const mockResolveDeploymentWindowFacts = vi.fn();
+vi.mock('./actionIntents/approvalDeploymentWindows', () => ({
+  resolveDeploymentWindowFacts: async (...args: unknown[]) => (await mockResolveDeploymentWindowFacts(...args)) ?? null,
+}));
 vi.mock('./actionIntents/approvalOrgName', () => ({
   resolveInventoryActionOrgName: async (...args: unknown[]) => (await mockResolveInventoryActionOrgName(...args)) ?? null,
 }));
@@ -2357,6 +2361,35 @@ describe('createSessionPreToolUse', () => {
       );
       expect(publishedApprovalRequired(session).description).toBe(`Manage software inventory: ${words}. ${detail}`);
       mockResolveInventoryActionOrgName.mockReset();
+    });
+
+    it('says on the card of a deployment into the maintenance windows what, where, how long and how many (#15461)', async () => {
+      vi.mocked(checkGuardrails).mockReturnValue({
+        allowed: true, tier: 3, requiresApproval: true, description: 'Manage software deployments: create',
+      } as any);
+      mockResolveDeploymentWindowFacts.mockResolvedValue({
+        package: { name: 'Reader', version: '1.0.0' }, counts: { asOf: '2027-01-01T10:05:00.000Z', withWindow: 1, withoutWindow: 1 },
+      });
+      mockInsertReturning({ id: 'exec-w' });
+      mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-w', approvalRequestIds: ['appr-w'] }));
+      mockWaitForIntentDecision.mockResolvedValue('rejected');
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      } as any);
+      const session = makeActiveSession({ approvalMode: 'auto_approve' });
+      const input = { action: 'create', scheduleType: 'policy_window', softwareVersionId: 'v', deviceIds: ['d1', 'd2'] };
+
+      await createSessionPreToolUse(session)('manage_software_deployments', input);
+
+      expect(mockResolveDeploymentWindowFacts).toHaveBeenCalledWith(
+        'manage_software_deployments', input, session.orgId, session.toolAuth ?? session.auth,
+      );
+      expect(publishedApprovalRequired(session).description).toBe(
+        'Manage software deployments: create. Installs "Reader 1.0.0" on 2 devices, in each device\'s maintenance window, for up to 35 days.'
+        + ' 1 of them has a window that opens in that time and 1 has none, counted 2027-01-01 10:05 UTC.'
+        + ' A device without one gets no install, unless a policy gives it a window in that time.',
+      );
+      mockResolveDeploymentWindowFacts.mockReset();
     });
 
     it('names the device by its display name on the approval card', async () => {

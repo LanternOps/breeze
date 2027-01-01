@@ -67,7 +67,7 @@ export const STANDING_INSTRUCTION_VERB_MAP: Readonly<Record<string, VerbRule>> =
   manage_device_software: CHANGE_MAY_REBOOT,
   manage_software_deployments: {
     ...CHANGE_MAY_REBOOT,
-    byAction: { list: 'none', get: 'none', summary: 'none', results: 'none', cancel: CHANGE },
+    byAction: { list: 'none', get: 'none', summary: 'none', results: 'none', preview_windows: 'none', cancel: CHANGE },
   },
   remediate_software_violation: CHANGE_MAY_REBOOT,
   // #8959 W7: remove uninstalls one title from its deviceIds; stop_removal and

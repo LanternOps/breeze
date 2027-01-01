@@ -5165,6 +5165,7 @@
           "create": "Create a software deployment",
           "get": "Software deployment details",
           "list": "List software deployments",
+          "preview_windows": "Preview the maintenance windows",
           "results": "Software deployment results",
           "retry": "Retry a software deployment",
           "summary": "Software deployment summary"

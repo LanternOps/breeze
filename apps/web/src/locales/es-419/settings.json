@@ -5165,6 +5165,7 @@
           "create": "Crear una implementación de software",
           "get": "Detalles de la implementación de software",
           "list": "Listar implementaciones de software",
+          "preview_windows": "Vista previa de las ventanas de mantenimiento",
           "results": "Resultados de la implementación de software",
           "retry": "Reintentar una implementación de software",
           "summary": "Resumen de la implementación de software"

@@ -364,7 +364,12 @@ const EFFECT_DIGEST_RESOLVERS: Record<
   // item's enabled winget / Homebrew methods. Pin the same dependency fingerprint the deployment stores and retry
   // re-checks, so a version or method edited (or a method added / disabled) between approval and release changes the
   // digest and the release fails closed instead of installing something the approver never saw.
+  //
+  // #15461: `policy_window` is pinned too, so a change to or from it ends the approval. The windows and how many
+  // devices have one are not: a policy may change while the devices wait. The other schedules add nothing, so an
+  // approval that is open during an update stays good; a change between them is caught by the argument digest.
   'manage_software_deployments:create': async (args, database) => {
+    const schedule = args.scheduleType === 'policy_window' ? { scheduleType: 'policy_window' } : {};
     const versionId = typeof args.softwareVersionId === 'string' ? args.softwareVersionId : null;
     const catalogId = typeof args.catalogId === 'string' ? args.catalogId : null;
     if (versionId && !catalogId) {
@@ -375,7 +380,7 @@ const EFFECT_DIGEST_RESOLVERS: Record<
         .where(and(eq(softwareVersions.id, versionId), isNull(softwareCatalog.deletedAt)))
         .limit(1);
       if (!row) return TARGET_ABSENT;
-      return material(JSON.stringify({ kind: 'version', fingerprint: fingerprintSoftwareVersionDependency(row.version, row.catalog) }));
+      return material(JSON.stringify({ kind: 'version', fingerprint: fingerprintSoftwareVersionDependency(row.version, row.catalog), ...schedule }));
     }
     if (catalogId && !versionId) {
       const [catalog] = await database
@@ -394,6 +399,7 @@ const EFFECT_DIGEST_RESOLVERS: Record<
         versionMode: args.versionMode === 'exact' ? 'exact' : 'latest',
         requestedVersion: typeof args.requestedVersion === 'string' ? args.requestedVersion : null,
         methods: methods.map((m) => fingerprintSoftwareInstallMethodDependency(m, catalog)),
+        ...schedule,
       }));
     }
     return MISSING_ARG;

@@ -7,6 +7,9 @@
  *    devices (quorum QW7). `get` / `results` (t1): site-filtered as REST; a
  *    device-bound session sees a deployment only when EVERY device in it is in
  *    its allowlist.
+ *  - `preview_windows` (t1, permission and MFA of its route): how many of at
+ *    most 100 named devices have a maintenance window from a Configuration
+ *    Policy, from the service of the route, and which ones have none (#15461).
  *  - `create` (supervised): install one catalog package (a version, or the
  *    item's winget / Homebrew methods) on at most 100 NAMED devices (quorum QW3:
  *    no groups, `all` or `filter`, so the approver sees the exact set). Every
@@ -14,6 +17,9 @@
  *    version / install-method fingerprint is pinned by the
  *    `manage_software_deployments:create` effect digest (W12-D12), so an
  *    installer edited between approval and release refuses the release.
+ *    With `policy_window` each device waits for its own window, up to 35 days.
+ *    The approval is used when the deployment is made; from then on the
+ *    scheduler checks `created_by`, as for a deployment made on the page.
  *  - `cancel` (t2): pending installs only, as REST. `retry` (supervised).
  *
  * `create` and `retry` manage their own DB context (#7347, #7128): every row
@@ -21,21 +27,26 @@
  * `created_by` is the caller only when it is a `users` row (W12-D3). Every
  * write's REST twin carries `requireMfa()` (W12-D5).
  */
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { PolicyWindowPreview } from '@breeze/shared';
 import { db, hasDbAccessContext, withDbAccessContext } from '../db';
-import { deploymentResults, maintenanceWindows } from '../db/schema';
+import { deploymentResults, devices, maintenanceWindows } from '../db/schema';
 import { dbAccessContextFromAuth, type AuthContext } from '../middleware/auth';
 import type { UserPermissions } from './permissions';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
 import { mfaGatedToolError } from './aiToolMfaGate';
+import { readDeviceWindows } from './deviceWindows';
+import { policyWindowStateOf, previewPolicyWindows } from './policyWindowPreview';
 import { commitThenDeliverWithAuth, createDeploymentSchema, createSoftwareDeploymentFromRequest } from './softwareDeploymentOps';
 import { cancelSoftwareDeployment, retrySoftwareDeployment } from './softwareDeploymentLifecycle';
 import {
   getSoftwareDeployment, getSoftwareDeploymentSummary, listSoftwareDeploymentResults, listSoftwareDeployments,
 } from './softwareDeploymentQueries';
 import { resolveScopedOrgId } from './softwareVersionShared';
-import { MAX_DEPLOYMENT_DEVICE_TARGETS, SOFTWARE_DEPLOYMENT_ACTIONS, missingScheduleType } from './aiToolSchemasSoftware';
+import {
+  DEPLOYMENT_TOOL_SCHEDULE_TYPES, MAX_DEPLOYMENT_DEVICE_TARGETS, SOFTWARE_DEPLOYMENT_ACTIONS, missingScheduleType,
+} from './aiToolSchemasSoftware';
 import {
   auditToolWrite, bounded, clampLimit, clampOffset, deviceBoundDenied, httpResult, jsonError, notFound, requireFields, str,
   thrown, verifiedUserIdOrNull,
@@ -43,6 +54,8 @@ import {
 
 type Action = (typeof SOFTWARE_DEPLOYMENT_ACTIONS)[number];
 const TOOL = 'manage_software_deployments';
+/** The devices without a window that `preview_windows` names; the rest are counted. */
+const MAX_NAMED_DEVICES = 20;
 
 /** The route's `permissions` argument: only the site allowlist is read by these services. */
 function sitePermissions(auth: AuthContext): UserPermissions | undefined {
@@ -51,6 +64,31 @@ function sitePermissions(auth: AuthContext): UserPermissions | undefined {
 
 function inCallerContext<T>(auth: AuthContext, fn: () => Promise<T>): Promise<T> {
   return hasDbAccessContext() ? fn() : withDbAccessContext(dbAccessContextFromAuth(auth), fn);
+}
+
+/** The named devices of `preview_windows` and `create`, or the same refusal for both. */
+function requestedDevices(input: Record<string, unknown>, auth: AuthContext): { deviceIds: string[] } | { refusal: string } {
+  const deviceIds = Array.isArray(input.deviceIds) ? (input.deviceIds as string[]) : [];
+  if (deviceIds.length === 0) return { refusal: jsonError('deviceIds is required (1-100 devices)', 'VALIDATION_ERROR') };
+  if (deviceIds.length > MAX_DEPLOYMENT_DEVICE_TARGETS) return { refusal: jsonError('At most 100 devices per deployment', 'VALIDATION_ERROR') };
+  if (auth.allowedDeviceIds !== undefined && deviceIds.some((id) => !auth.allowedDeviceIds!.includes(id))) return { refusal: notFound('Device') };
+  return { deviceIds };
+}
+
+/** The first devices without a window by host name. The preview has checked that the caller reaches every one of `deviceIds`. */
+async function devicesWithoutWindow(orgId: string, deviceIds: string[], now: Date) {
+  const windows = await readDeviceWindows(deviceIds, now);
+  const reasons = new Map<string, 'none' | 'opens_too_late'>();
+  for (const [id, window] of windows) {
+    const state = policyWindowStateOf(window, now);
+    if (state === 'none') reasons.set(id, 'none');
+    else if (state === 'too_late') reasons.set(id, 'opens_too_late');
+  }
+  if (reasons.size === 0) return [];
+  const rows = await db.select({ id: devices.id, hostname: devices.hostname }).from(devices)
+    .where(and(eq(devices.orgId, orgId), inArray(devices.id, [...reasons.keys()])))
+    .orderBy(asc(devices.hostname), asc(devices.id)).limit(MAX_NAMED_DEVICES);
+  return rows.map((row) => ({ deviceId: row.id, hostname: row.hostname, reason: reasons.get(row.id) }));
 }
 
 /** Quorum QW7: a device-bound session reaches a deployment only when every device in it is allowed. */
@@ -67,7 +105,9 @@ async function deploymentOutsideDeviceAxis(auth: AuthContext, deploymentId: stri
  * or a retry whose re-dispatch errored). The model must not report those as done.
  */
 function deploymentResult(result: { status: number; body: unknown }): string {
-  const body = result.body as { data?: { status?: unknown }; message?: unknown; retriedDeviceIds?: unknown } | null;
+  const body = result.body as { data?: { status?: unknown }; message?: unknown; retriedDeviceIds?: unknown; code?: unknown; error?: unknown } | null;
+  // Nothing was written: the model says so and can try again later.
+  if (result.status === 409 && body?.code === 'SERVERS_UPDATING') return jsonError(String(body.error), 'SERVERS_UPDATING');
   if (result.status >= 200 && result.status < 300) {
     if (body?.data?.status === 'failed') {
       return jsonError(typeof body.message === 'string' ? body.message : 'The deployment failed to dispatch', 'DISPATCH_FAILED');
@@ -99,7 +139,7 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
     deviceArgs: ['deviceIds'],
     definition: {
       name: TOOL,
-      description: 'Software deployments: list/summary/get/results; create (install a catalog version or package on up to 100 deviceIds), cancel pending installs, retry failed ones. Create and retry need approval.',
+      description: 'Software deployments: list/summary/get/results; preview_windows (which deviceIds have a maintenance window); create (install a catalog version or package on up to 100 deviceIds), cancel pending installs, retry failed ones. Create and retry need approval.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -107,15 +147,16 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
           orgId: { type: 'string', description: 'Organization UUID (partner scope)' },
           deploymentId: { type: 'string', description: 'Deployment UUID' },
           resultStatus: { type: 'string', enum: ['pending', 'running', 'paused', 'downloading', 'installing', 'completed', 'failed', 'cancelled', 'rollback'], description: 'results filter' },
+          waiting: { type: 'boolean', description: 'results: true for only the devices that wait for their maintenance window' },
           name: { type: 'string', description: 'create: deployment name' },
           softwareVersionId: { type: 'string', description: 'create: a catalog version (uploaded or URL installer)' },
           catalogId: { type: 'string', description: 'create: a catalog item installed by its winget/Homebrew methods' },
           versionMode: { type: 'string', enum: ['latest', 'exact'], description: 'create with catalogId: version to install' },
           requestedVersion: { type: 'string', description: 'create with versionMode exact (winget only)' },
-          scheduleType: { type: 'string', enum: ['immediate', 'scheduled', 'maintenance'], description: 'create: when (default immediate; required with scheduledAt or maintenanceWindowId)' },
-          scheduledAt: { type: 'string', description: 'create: ISO time for scheduled' },
-          maintenanceWindowId: { type: 'string', description: 'create: maintenance window UUID' },
-          deviceIds: { type: 'array', items: { type: 'string' }, description: 'create: target devices (max 100); retry: limit to these' },
+          scheduleType: { type: 'string', enum: [...DEPLOYMENT_TOOL_SCHEDULE_TYPES], description: "create: default immediate. policy_window: each device's own window; call preview_windows first and tell the person how many devices have none" },
+          scheduledAt: { type: 'string', description: 'create: ISO time, with scheduleType scheduled' },
+          maintenanceWindowId: { type: 'string', description: 'create: old window UUID, with scheduleType maintenance; use policy_window instead' },
+          deviceIds: { type: 'array', items: { type: 'string' }, description: 'create, preview_windows: target devices (max 100); retry: limit to these' },
           reason: { type: 'string', description: 'cancel: why' },
           limit: { type: 'number', description: 'Max rows; list default 25 max 100, results (default 100, max 500)' },
           offset: { type: 'number', description: 'results: rows to skip' },
@@ -143,13 +184,25 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
           return bounded(await listSoftwareDeployments({ auth, permissions, orgId, page: 1, limit }));
         }
 
+        if (action === 'preview_windows') {
+          const requested = requestedDevices(input, auth);
+          if ('refusal' in requested) return requested.refusal;
+          const { deviceIds } = requested;
+          return await inCallerContext(auth, async () => {
+            const now = new Date();
+            const result = await previewPolicyWindows({ auth, permissions, orgId, target: { targetType: 'devices', targetIds: deviceIds }, now });
+            if (result.status !== 200) return httpResult(result);
+            const preview = result.body as unknown as PolicyWindowPreview;
+            const { none, opensTooLate } = preview.organizations[0]!.counts.withoutWindow;
+            const named = none + opensTooLate > 0 ? await devicesWithoutWindow(orgId, deviceIds, now) : [];
+            return bounded({ ...preview, devicesWithoutWindow: named, moreDevicesWithoutWindow: Math.max(0, none + opensTooLate - named.length) });
+          });
+        }
+
         if (action === 'create') {
-          const deviceIds = Array.isArray(input.deviceIds) ? (input.deviceIds as string[]) : [];
-          if (deviceIds.length === 0) return jsonError('deviceIds is required (1-100 devices)', 'VALIDATION_ERROR');
-          if (deviceIds.length > MAX_DEPLOYMENT_DEVICE_TARGETS) return jsonError('At most 100 devices per deployment', 'VALIDATION_ERROR');
-          if (auth.allowedDeviceIds !== undefined && deviceIds.some((id) => !auth.allowedDeviceIds!.includes(id))) {
-            return notFound('Device');
-          }
+          const requested = requestedDevices(input, auth);
+          if ('refusal' in requested) return requested.refusal;
+          const { deviceIds } = requested;
           const scheduleTypeError = missingScheduleType(input);
           if (scheduleTypeError) return jsonError(scheduleTypeError, 'VALIDATION_ERROR');
           const parsed = createDeploymentSchema.safeParse({
@@ -207,6 +260,7 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
             const page = await listSoftwareDeploymentResults({
               auth, permissions, orgId, deploymentId,
               status: input.resultStatus as Parameters<typeof listSoftwareDeploymentResults>[0]['status'],
+              ...(input.waiting === true ? { waiting: true } : {}),
               limit: clampLimit(input.limit, 100, 500), offset: clampOffset(input.offset),
             });
             return page ? bounded(page) : notFound('Deployment');

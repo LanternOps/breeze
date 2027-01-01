@@ -21,6 +21,12 @@ import { and, eq, inArray } from 'drizzle-orm';
 const mocks = vi.hoisted(() => ({
   fanout: vi.fn(async (opts: { deviceIds: string[] }) => ({ status: 'pending' as const, dispatchedDeviceIds: opts.deviceIds, deviceResults: [] })),
 }));
+/** What the check of the running servers says (#15461). */
+const servers = vi.hoisted(() => ({ ready: { ok: true } as { ok: boolean; reason?: string } }));
+vi.mock('../../services/serverFeatures', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  serverFeatureReady: async () => servers.ready,
+}));
 vi.mock('../../services/softwareDeployment', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   buildAndDispatchSoftwareInstalls: mocks.fanout,
@@ -38,6 +44,7 @@ import { fingerprintSoftwareVersionDependency } from '../../services/softwareDep
 import { clearPermissionCache } from '../../services/permissions';
 import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
+import { createWindowPolicy } from './policyWindowDeployment.fixtures';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -150,6 +157,7 @@ let f: Fixture;
 beforeEach(async () => {
   clearPermissionCache();
   mocks.fanout.mockClear();
+  servers.ready = { ok: true };
   f = await seedFixture();
 });
 
@@ -245,6 +253,81 @@ describe('manage_software_deployments:create for a maintenance window', () => {
   runDb('a window without a schedule type is refused instead of installing at once', async () => {
     const out = await runSelf(f.auth.orgAdmin, create({ maintenanceWindowId: await seedWindow(HOUR, 2 * HOUR) }));
     expect(out.body.error, out.raw).toMatch(/scheduleType/);
+    expect(await deploymentsOf(f.orgA)).toHaveLength(0);
+  });
+});
+
+describe('manage_software_deployments and the maintenance window of each device (#15461)', () => {
+  const create = (deviceIds: string[], extra: Record<string, unknown> = {}) => ({
+    action: 'create', name: 'W12 policy window', softwareVersionId: f.v1, deviceIds, scheduleType: 'policy_window', ...extra,
+  });
+  const preview = (auth: AuthContext, deviceIds: string[], extra: Record<string, unknown> = {}) =>
+    run(f, 'orgAdmin', 'manage_software_deployments', { action: 'preview_windows', deviceIds, ...extra }, auth);
+  const siteAHasAWindow = () => createWindowPolicy({ owner: { orgId: f.orgA }, target: { level: 'site', id: f.siteA } });
+
+  runDb('a device of another site, another organization or outside the session gets the same refusal from preview_windows as from create (CONTROL: its own counts)', async () => {
+    await siteAHasAWindow();
+    const bound = { ...f.auth.orgAdmin, allowedDeviceIds: [f.devA] } as unknown as AuthContext;
+    for (const [auth, deviceIds] of [
+      [f.auth.restricted, [f.devB]], [f.auth.restricted, [f.devA, f.devB]], [f.auth.restricted, [f.devOther]], [f.auth.orgAdmin, [f.devOther]],
+      [bound, [f.devB]], [bound, [f.devA, f.devB]],
+    ] as Array<[AuthContext, string[]]>) {
+      const asCreate = await runSelf(auth, create(deviceIds));
+      expect(asCreate.body.error, asCreate.raw).toBeTruthy();
+      const asked = await preview(auth, deviceIds);
+      expect(asked.body, asked.raw).toEqual(asCreate.body);
+      expect(asked.raw).not.toContain('w12d-');
+    }
+    expect(await deploymentsOf(f.orgA)).toHaveLength(0);
+    for (const auth of [f.auth.restricted, bound]) {
+      const own = await preview(auth, [f.devA]);
+      expect(own.body.organizations, own.raw).toMatchObject([{ orgId: f.orgA, counts: { devices: 1, withWindow: 1, openNow: 1 } }]);
+    }
+  });
+
+  runDb('preview_windows names the devices without a window of the asked organization only, and writes nothing', async () => {
+    await siteAHasAWindow();
+    const out = await preview(f.auth.partnerAll, [f.devA, f.devB, f.devOther], { orgId: f.orgA });
+    // A partner reaches both organizations; the deployment would be in one of them.
+    if (!out.body.error) {
+      expect(out.body.organizations[0].counts).toMatchObject({ devices: 2, withWindow: 1, withoutWindow: { none: 1, opensTooLate: 0 } });
+      expect(out.body.devicesWithoutWindow.map((d: { deviceId: string }) => d.deviceId)).toEqual([f.devB]);
+    }
+    const both = await preview(f.auth.orgAdmin, [f.devA, f.devB]);
+    expect(both.body.devicesWithoutWindow, both.raw).toEqual([{ deviceId: f.devB, hostname: expect.stringMatching(/^w12d-/), reason: 'none' }]);
+    expect(both.body.moreDevicesWithoutWindow).toBe(0);
+    expect(await deploymentsOf(f.orgA)).toHaveLength(0);
+  });
+
+  runDb('create makes one waiting row for each device that the preview counted and sends nothing; results gives the waiting ones', async () => {
+    await siteAHasAWindow();
+    const asked = await preview(f.auth.orgAdmin, [f.devA, f.devB]);
+    const made = await runSelf(f.auth.orgAdmin, create([f.devA, f.devB]));
+    expect(made.body.error, made.raw).toBeUndefined();
+    const { withoutWindow, withWindow, devices: counted } = asked.body.organizations[0].counts;
+    expect(made.body.windows).toMatchObject({ devices: counted, withWindow, withoutWindow });
+    const [deployment] = await deploymentsOf(f.orgA);
+    expect(deployment).toMatchObject({ scheduleType: 'policy_window', maintenanceWindowId: null, scheduledAt: null, dispatchedAt: null, createdBy: f.userId });
+    const rows = await resultsOf(deployment!.id);
+    expect(rows.map((r) => r.deviceId).sort()).toEqual([f.devA, f.devB].sort());
+    for (const row of rows) expect(row).toMatchObject({ status: 'pending', deviceCommandId: null, windowNextCheckAt: expect.any(Date) });
+    expect(mocks.fanout).not.toHaveBeenCalled();
+
+    await getTestDb().update(deploymentResults).set({ status: 'completed', windowNextCheckAt: null, completedAt: new Date() })
+      .where(and(eq(deploymentResults.deploymentId, deployment!.id), eq(deploymentResults.deviceId, f.devA)));
+    const results = { action: 'results', deploymentId: deployment!.id };
+    const waiting = await run(f, 'orgAdmin', 'manage_software_deployments', { ...results, waiting: true });
+    expect(waiting.body.total, waiting.raw).toBe(1);
+    expect(waiting.body.data).toMatchObject([{ deviceId: f.devB, waiting: true, waitUntil: expect.any(String), missedWindow: false }]);
+    expect((await run(f, 'orgAdmin', 'manage_software_deployments', results)).body.total).toBe(2);
+    const got = await run(f, 'orgAdmin', 'manage_software_deployments', { action: 'get', deploymentId: deployment!.id });
+    expect(got.body.deployment.counts, got.raw).toMatchObject({ pending: 1, waiting: 1, completed: 1, total: 2 });
+  });
+
+  runDb('while the servers are updated the create is an error with the code of the route, and nothing is written', async () => {
+    servers.ready = { ok: false, reason: 'too_soon' };
+    const out = await runSelf(f.auth.orgAdmin, create([f.devA]));
+    expect(out.body).toEqual({ error: 'The servers are being updated. Try again in a few minutes.', code: 'SERVERS_UPDATING' });
     expect(await deploymentsOf(f.orgA)).toHaveLength(0);
   });
 });

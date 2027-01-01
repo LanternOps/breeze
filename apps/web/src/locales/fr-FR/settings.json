@@ -5165,6 +5165,7 @@
           "create": "Créer un déploiement de logiciel",
           "get": "Détails du déploiement de logiciel",
           "list": "Lister les déploiements de logiciels",
+          "preview_windows": "Aperçu des fenêtres de maintenance",
           "results": "Résultats du déploiement de logiciel",
           "retry": "Relancer un déploiement de logiciel",
           "summary": "Résumé du déploiement de logiciel"

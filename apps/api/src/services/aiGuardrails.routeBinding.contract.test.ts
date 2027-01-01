@@ -514,6 +514,7 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'manage_software_deployments', action: 'summary', routeFile: 'software.ts', method: 'get', path: '/deployments/summary', toolOnly: { extra: [], reason: 'Refused to device-bound sessions (an org-wide aggregate).' } },
   { tool: 'manage_software_deployments', action: 'get', routeFile: 'software.ts', method: 'get', path: '/deployments/:id', toolOnly: { extra: [], reason: 'A device-bound session sees a deployment only when every device in it is in its allowlist (quorum QW7).' } },
   { tool: 'manage_software_deployments', action: 'results', routeFile: 'software.ts', method: 'get', path: '/deployments/:id/results', toolOnly: { extra: [], reason: 'A device-bound session sees a deployment only when every device in it is in its allowlist (quorum QW7).' } },
+  { tool: 'manage_software_deployments', action: 'preview_windows', routeFile: 'software.ts', method: 'post', path: '/deployments/window-preview', toolOnly: { extra: [], reason: 'Named devices only (at most 100), each checked on the site and exact-device axes as for create; also names at most 20 devices without a window.' } },
   {
     tool: 'manage_software_deployments', action: 'create', routeFile: 'software.ts', method: 'post', path: '/deployments',
     toolOnly: { extra: [], reason: 'Named devices only (at most 100; groups, all and filter absent), each checked on the site and exact-device axes; the dependency fingerprint is pinned by an effect digest (quorum QW3).' },

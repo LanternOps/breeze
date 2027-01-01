@@ -5165,6 +5165,7 @@
           "create": "Bir yazılım dağıtımı oluştur",
           "get": "Yazılım dağıtımı ayrıntıları",
           "list": "Yazılım dağıtımlarını listele",
+          "preview_windows": "Bakım pencerelerinin önizlemesi",
           "results": "Yazılım dağıtımı sonuçları",
           "retry": "Bir yazılım dağıtımını yeniden dene",
           "summary": "Yazılım dağıtımı özeti"
