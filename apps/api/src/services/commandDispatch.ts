@@ -16,6 +16,9 @@ import { claimOrder, holdBehindOlder } from './commandOlderInFlight';
 import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { lockInstallRowOfCommand } from './softwareInstallRowLock';
+import {
+  attemptOf, closedAfterSending, policyWindowRowOf, returnRowToWaiting, wasSentOnce, type LockedInstallRow,
+} from './softwareDeploymentWaiting';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { agentRunsPamCleanup } from './pamAgentCapability';
@@ -329,12 +332,66 @@ const withReleaseNote = (note: { sentOnce: true } | { deliveryDeferred: string }
 export type ClaimReleaseContext = 'same_transaction' | 'later';
 
 /**
+ * An install that was claimed for a `policy_window` row which does not want it
+ * any more: a person cancelled, or the row has ended, waits, or has a newer
+ * attempt. `row` is locked. The command is closed instead of queued again, so no
+ * claim finds it, and a row with a cancel request ends as cancelled. Returns
+ * whether it took the release over.
+ */
+async function closeUnwantedInstall(
+  row: LockedInstallRow,
+  commandId: string,
+  claim: SQL,
+  sentNow: boolean,
+): Promise<boolean> {
+  const [command] = await db
+    .select({ payload: deviceCommands.payload, result: deviceCommands.result })
+    .from(deviceCommands)
+    .where(claim)
+    .for('update');
+  if (!command) return false;
+  const isCurrent = row.status === 'pending' && row.windowNextCheckAt === null
+    && row.deviceCommandId === commandId && row.retryCount === attemptOf(command.payload);
+  if (isCurrent && row.cancelRequestedAt === null) return false;
+
+  const now = new Date();
+  // Writes `cancelled`: it asks for the cancel request first.
+  if (isCurrent) await returnRowToWaiting(db, { row, commandId, now });
+  const sent = sentNow || wasSentOnce(command.result);
+  const end = sent
+    ? closedAfterSending({ reason: isCurrent ? 'cancelled_after_sending' : 'attempt_ended' })
+    : {
+        status: 'cancelled' as const,
+        result: {
+          status: 'cancelled',
+          reason: isCurrent ? 'deployment_cancelled' : 'attempt_ended',
+          error: 'Not needed any more when it could not be delivered. It was never sent to the device.',
+        },
+      };
+  await db
+    .update(deviceCommands)
+    .set({
+      ...end,
+      completedAt: now,
+      // One that was sent keeps the time: the device may have it (`earliestSafeStart`).
+      ...(sent ? {} : { executedAt: null }),
+      ...terminalPayloadErasureSet(),
+    })
+    .where(claim);
+  return true;
+}
+
+/**
  * Put a claimed-but-undelivered command back to `pending`. Keyed on
  * `(id, status='sent', executedAt=<claim ts>)` so a stale release can never
  * clobber a newer claim or resurrect a terminal command (0-row no-op is the
  * correct outcome in both cases). Nor one that has been re-sent (#14621): the
  * re-send keeps the claim's `executedAt`, and a sender that only now learns that
  * the first delivery failed must not have the command delivered a third time.
+ *
+ * With `later` the result row of an install is looked at again. One of a
+ * `policy_window` deployment that does not want the install any more gets it
+ * closed, not queued again (`closeUnwantedInstall`).
  *
  * Context note: `withSystemDbAccessContext` does NOT escalate when a request
  * context is already active — on the heartbeat paths (#2414) this UPDATE runs
@@ -355,7 +412,16 @@ export async function releaseClaimedCommandDelivery(
   note?: string | { sentOnce: true },
 ): Promise<void> {
   await withSystemDbAccessContext(async () => {
-    if (context === 'later') await lockInstallRowOfCommand(db, commandId);
+    const claim = and(
+      eq(deviceCommands.id, commandId),
+      eq(deviceCommands.status, 'sent'),
+      eq(deviceCommands.executedAt, executedAt),
+      isNull(deviceCommands.redeliveredAt),
+    )!;
+    if (context === 'later') {
+      const row = policyWindowRowOf(await lockInstallRowOfCommand(db, commandId));
+      if (row && await closeUnwantedInstall(row, commandId, claim, typeof note === 'object')) return;
+    }
     const released = await db
       .update(deviceCommands)
       .set(
@@ -367,14 +433,7 @@ export async function releaseClaimedCommandDelivery(
               result: withReleaseNote(typeof note === 'string' ? { deliveryDeferred: note } : note),
             },
       )
-      .where(
-        and(
-          eq(deviceCommands.id, commandId),
-          eq(deviceCommands.status, 'sent'),
-          eq(deviceCommands.executedAt, executedAt),
-          isNull(deviceCommands.redeliveredAt),
-        ),
-      )
+      .where(claim)
       .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
     // #8959 W3b: a released removal-run uninstall puts its target back to queued.
     await syncOpenRemovalTargets(db, released);
