@@ -318,7 +318,12 @@ describe('GET /monitor-definitions/:id/devices', () => {
     expect(first.hasMore).toBe(true);
     expect(first.data.map((row) => row.deviceName)).toEqual(['A first', 'host-0999', 'host-0999']);
     expect(first.data[1]!.deviceId < first.data[2]!.deviceId).toBe(true);
-    for (const row of first.data) expect(row).toMatchObject({ orgId: t.orgId, siteId: t.siteId, status: 'offline' });
+    for (const row of first.data) {
+      expect(row).toMatchObject({ orgId: t.orgId });
+      // Nothing reads them from here: the page takes both from the device options.
+      expect(row).not.toHaveProperty('siteId');
+      expect(row).not.toHaveProperty('status');
+    }
     expect(await read()).toEqual(first);
 
     await getTestDb().delete(devices).where(eq(devices.hostname, 'host-1001'));
