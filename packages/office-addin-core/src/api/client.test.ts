@@ -9,7 +9,7 @@ import {
   sendMessage,
   streamEvents,
 } from './client';
-import { clearSession, getSessionToken, reExchange } from '../auth/session';
+import { endSession, getSessionToken, reExchange } from '../auth/session';
 import type { ClientAiStreamEvent } from './types';
 
 vi.mock('../auth/session', async () => {
@@ -18,13 +18,13 @@ vi.mock('../auth/session', async () => {
     ...actual,
     getSessionToken: vi.fn(() => 'breeze-token'),
     reExchange: vi.fn(async () => ({}) as never),
-    clearSession: vi.fn(),
+    endSession: vi.fn(),
   };
 });
 
 const getSessionTokenMock = vi.mocked(getSessionToken);
 const reExchangeMock = vi.mocked(reExchange);
-const clearSessionMock = vi.mocked(clearSession);
+const endSessionMock = vi.mocked(endSession);
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -48,7 +48,7 @@ function sseResponse(frames: string, opts: { keepOpen?: boolean } = {}): Respons
 beforeEach(() => {
   getSessionTokenMock.mockReturnValue('breeze-token');
   reExchangeMock.mockClear();
-  clearSessionMock.mockClear();
+  endSessionMock.mockClear();
 });
 
 describe('apiFetch wrappers', () => {
@@ -97,14 +97,14 @@ describe('apiFetch wrappers', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it('propagates a 401 that survives the re-exchange and clears the session', async () => {
+  it('propagates a 401 that survives the re-exchange and ends the session', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(401, { error: 'invalid_token' }));
     const err = await createSession({}, fetchImpl as unknown as typeof fetch).catch(
       (e: unknown) => e,
     );
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(401);
-    expect(clearSessionMock).toHaveBeenCalled();
+    expect(endSessionMock).toHaveBeenCalled();
   });
 
   it('listSessions returns the sessions array from the { sessions } envelope', async () => {

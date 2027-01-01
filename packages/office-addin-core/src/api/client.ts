@@ -1,10 +1,19 @@
 /**
  * Typed /client-ai API client. Every request carries the Breeze session token;
- * a 401 triggers ONE single-flight re-exchange (auth/session.ts) + retry.
+ * a session that ran out, or a 401, triggers ONE single-flight silent sign-in
+ * (auth/session.ts) + retry. When that fails the pane shows the sign-in screen
+ * (components/App.tsx) and the request fails with 401 `no_session`.
  * Contracts: Contract reconciliation section of this plan (Plan 2 / Plan 4 pins).
  */
 import { getApiBaseUrl } from '../config';
-import { AuthBlockedError, clearSession, getSessionToken, reExchange } from '../auth/session';
+import {
+  AuthBlockedError,
+  endSession,
+  getSessionToken,
+  onSessionEvent,
+  reExchange,
+  sessionOwner,
+} from '../auth/session';
 import { parseSseStream } from './sse';
 import {
   CLIENT_AI_SSE_EVENTS,
@@ -24,6 +33,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     public code: string,
+    /** The server's own sentence for the person, when it sent one beside or instead of a code. */
+    public sentence?: string,
   ) {
     super(`client-ai request failed: ${status} ${code}`);
     this.name = 'ApiError';
@@ -37,25 +48,46 @@ export async function apiFetch(
   init: RequestInit = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<Response> {
-  const doFetch = async (): Promise<Response> => {
+  const owner = sessionOwner();
+  const renew = async (): Promise<string> => {
+    try {
+      await reExchange();
+    } catch (err) {
+      if (err instanceof AuthBlockedError) throw err; // access was switched off or revoked
+      throw new ApiError(401, 'no_session');
+    }
+    return ownToken();
+  };
+  /** The live token, but never one of another person who signed in meanwhile. */
+  const ownToken = (): string => {
     const token = getSessionToken();
-    if (!token) throw new ApiError(401, 'no_session');
+    if (!token || (owner !== null && sessionOwner() !== owner)) throw new ApiError(401, 'no_session');
+    return token;
+  };
+  const doFetch = async (token: string): Promise<Response> => {
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${token}`);
     if (init.body !== undefined && !headers.has('Content-Type'))
       headers.set('Content-Type', 'application/json');
     return fetchImpl(`${getApiBaseUrl()}${path}`, { ...init, headers });
   };
-  let res = await doFetch();
+  const used = getSessionToken() ?? (await renew());
+  let res = await doFetch(used);
   if (res.status === 401) {
-    await reExchange(); // throws AuthBlockedError when access was revoked
-    res = await doFetch();
+    // Another request may have renewed the session while this one was under way.
+    const renewed = getSessionToken();
+    const token = renewed && renewed !== used ? ownToken() : await renew();
+    res = await doFetch(token);
     if (res.status === 401) {
-      clearSession();
+      if (getSessionToken() === token) endSession();
       throw new ApiError(401, 'unauthorized');
     }
   }
   return res;
+}
+
+function isSignInLost(err: unknown): boolean {
+  return err instanceof AuthBlockedError || (err instanceof ApiError && err.status === 401);
 }
 
 async function readJson(res: Response): Promise<unknown> {
@@ -66,6 +98,15 @@ async function readJson(res: Response): Promise<unknown> {
   }
 }
 
+/** `message`, or an `error` that is a sentence and not a code such as `rate_limited`. */
+function serverSentence(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const { message, error } = body as { message?: unknown; error?: unknown };
+  if (typeof message === 'string' && message.trim()) return message.trim();
+  if (typeof error === 'string' && /\s/.test(error.trim())) return error.trim();
+  return undefined;
+}
+
 async function expectOk(res: Response): Promise<unknown> {
   const body = await readJson(res);
   if (!res.ok) {
@@ -73,7 +114,7 @@ async function expectOk(res: Response): Promise<unknown> {
       body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string'
         ? (body as { error: string }).error
         : `http_${res.status}`;
-    throw new ApiError(res.status, code);
+    throw new ApiError(res.status, code, serverSentence(body));
   }
   return body;
 }
@@ -118,6 +159,9 @@ export async function listSessions(
   return [];
 }
 
+/** Conversations with a question that stayed here because nobody was signed in. */
+const unsentQuestions = new Set<string>();
+
 /**
  * POST /client-ai/sessions/:id/messages → 202 { accepted: true, writeApproval? };
  * the turn streams over GET /events.
@@ -127,13 +171,16 @@ export async function sendMessage(
   message: SendMessageBody,
   fetchImpl?: FetchLike,
 ): Promise<SendMessageAccepted> {
-  const body = await expectOk(
-    await apiFetch(
-      `/client-ai/sessions/${sessionId}/messages`,
-      { method: 'POST', body: JSON.stringify(message) },
-      fetchImpl,
-    ),
-  );
+  const res = await apiFetch(
+    `/client-ai/sessions/${sessionId}/messages`,
+    { method: 'POST', body: JSON.stringify(message) },
+    fetchImpl,
+  ).catch((err: unknown) => {
+    if (isSignInLost(err)) unsentQuestions.add(sessionId);
+    throw err;
+  });
+  unsentQuestions.delete(sessionId);
+  const body = await expectOk(res);
   const writeApproval =
     body && typeof body === 'object' ? (body as { writeApproval?: unknown }).writeApproval : undefined;
   return writeApproval === 'ask' || writeApproval === 'allow_auto'
@@ -233,9 +280,25 @@ export type StreamCallbacks = {
   onOpen?: () => void;
   /** Fires after a successful REconnect — re-GET history and reconcile (the gap may have streamed events). */
   onReconnect?: () => void | Promise<void>;
-  /** Auth permanently lost (re-exchange failed / blocked) — stop and surface. */
+  /** The stream has ended for good: another person signed in. A lost session alone
+   *  does not end it — it opens again once the same person is back. */
   onPermanentError?: (err: unknown) => void;
 };
+
+/** Resolves when somebody signed in, or when the stream is stopped. */
+function nextSignIn(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      stopListening();
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const stopListening = onSessionEvent((event) => {
+      if (event.type === 'signed_in') done();
+    });
+    signal.addEventListener('abort', done);
+  });
+}
 
 const DEFAULT_BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
 
@@ -244,6 +307,7 @@ const DEFAULT_BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
  * the server's ?token= GET fallback is for EventSource clients only).
  * Reconnects forever with capped backoff until stop() — server pings (25s)
  * keep healthy connections alive, so a dropped read means real network loss.
+ * When nobody is signed in any more it waits for the same person to come back.
  */
 export function streamEvents(
   sessionId: string,
@@ -252,6 +316,8 @@ export function streamEvents(
   backoffMs: number[] = DEFAULT_BACKOFF_MS,
 ): StreamHandle {
   const controller = new AbortController();
+  const owner = sessionOwner();
+  let signInLost = false;
   let attempt = 0;
   let connectedBefore = false;
   let openSignalled = false;
@@ -266,7 +332,16 @@ export function streamEvents(
           fetchImpl,
         );
         if (!res.ok || !res.body) throw new ApiError(res.status, `http_${res.status}`);
-        if (connectedBefore) await callbacks.onReconnect?.();
+        const unsent = unsentQuestions.delete(sessionId);
+        if (signInLost) {
+          // Its end, if there was a turn, went by while nobody listened; without
+          // this the pane would wait for it forever.
+          callbacks.onEvent({ type: 'turn_complete', usage: null });
+        }
+        // The server does not have a question that could not be sent, so its
+        // history must not replace a thread that holds one.
+        if (connectedBefore && !(signInLost && unsent)) await callbacks.onReconnect?.();
+        signInLost = false;
         connectedBefore = true;
         for await (const frame of parseSseStream(res.body)) {
           // First frame on the first connection = subscriber is registered.
@@ -281,9 +356,15 @@ export function streamEvents(
         // server closed the stream — fall through and reconnect
       } catch (err) {
         if (controller.signal.aborted) return;
-        if (err instanceof AuthBlockedError || (err instanceof ApiError && err.status === 401)) {
-          callbacks.onPermanentError?.(err);
-          return;
+        if (isSignInLost(err)) {
+          if (getSessionToken() === null) await nextSignIn(controller.signal);
+          if (controller.signal.aborted) return;
+          if (owner !== null && sessionOwner() !== owner) {
+            callbacks.onPermanentError?.(err);
+            return;
+          }
+          signInLost = true;
+          continue;
         }
         // transient (network drop, 5xx) — fall through to backoff
       }

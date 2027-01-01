@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { AuthBlockKind } from '../auth/session';
+import { SignInFailure, UseAnotherAccount } from './SignInScreen';
 
 const COPY: Record<AuthBlockKind, { title: string; body: string }> = {
   not_provisioned: {
@@ -24,7 +25,7 @@ const COPY: Record<AuthBlockKind, { title: string; body: string }> = {
   },
   unsupported_persona: {
     title: 'Not available',
-    body: 'This session type is not supported here. Please reload the add-in.',
+    body: 'This account cannot be used in this add-in. Use another account.',
   },
   relink_required: {
     title: 'Re-link required',
@@ -38,33 +39,48 @@ const COPY: Record<AuthBlockKind, { title: string; body: string }> = {
 
 export function BlockedScreen({
   kind,
+  busy = false,
+  still = false,
+  failure,
   onRetry,
+  onUseAnotherAccount,
   extra,
 }: {
   kind: AuthBlockKind;
+  /** A try is under way. The buttons keep the focus, so they are not `disabled`. */
+  busy?: boolean;
+  /** "Check again" came back with the same answer. */
+  still?: boolean;
+  failure?: string | null;
   onRetry?: () => void;
-  /** Outlook-only technician bind/re-link affordance (App's `signInExtra`), shown
-   *  for the kinds where self-serve recovery is possible (not_provisioned, relink_required). */
+  onUseAnotherAccount?: () => void;
+  /** Outlook-only technician bind/re-link affordance (App's `signInExtra`). */
   extra?: ReactNode;
 }) {
   const copy = COPY[kind];
   return (
     <div
-      className="flex h-screen flex-col items-center justify-center gap-2 p-6 text-center"
+      className="flex min-h-screen flex-col items-center justify-center gap-2 p-6 text-center"
       data-testid={`blocked-${kind}`}
     >
       <div className="text-base font-semibold text-gray-800">{copy.title}</div>
       <p className="text-sm text-gray-500">{copy.body}</p>
+      <p className="text-xs text-gray-600" role="status" data-testid="blocked-still">
+        {still && !busy ? 'Checked just now. It is still the same.' : ''}
+      </p>
+      <SignInFailure failure={failure} />
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
-          className="mt-2 rounded-md border border-gray-300 px-4 py-1.5 text-sm text-gray-700"
+          aria-disabled={busy || undefined}
+          className="rounded-md border border-gray-300 px-4 py-1.5 text-sm text-gray-700 aria-disabled:opacity-50"
           data-testid="blocked-retry"
         >
-          Try again
+          {busy ? 'Checking…' : 'Check again'}
         </button>
       )}
+      <UseAnotherAccount busy={busy} onClick={onUseAnotherAccount} />
       {extra}
     </div>
   );

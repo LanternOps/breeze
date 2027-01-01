@@ -1,12 +1,14 @@
 /**
  * Breeze client-AI session: POST /client-ai/auth/exchange (Plan 1, authoritative
  * — see Pinned server contracts §1). Stores { sessionToken, user, org?, branding? }
- * in memory + sessionStorage; reExchange() is the single-flight 401 recovery
- * path the API client (Task 6) calls.
+ * in memory + sessionStorage; reExchange() is the single-flight silent renewal
+ * the API client and App call when a session ran out or was refused.
  */
 import { getApiBaseUrl } from '../config';
 import {
   defaultEntraTokenDeps,
+  forgetEntraAccounts,
+  getEntraTokenChooseAccount,
   getEntraTokenInteractive,
   getEntraTokenSilent,
   type EntraTokenDeps,
@@ -105,7 +107,52 @@ const STORAGE_KEY = 'breeze-office-addin-session-v2';
 /** Pre-Task-20 unversioned key. Never read — only ever removed, so a stale value can't bypass persona resolution. */
 const LEGACY_STORAGE_KEY = 'breeze-client-ai-session';
 
+/** Set at sign-out: the pane must not sign the person in again by itself. */
+const SIGNED_OUT_KEY = 'breeze-office-addin-signed-out';
+
+/** The last session, kept when it has run out: it still says WHO was signed in
+ *  and as what. Its token is used only through getStoredSession. */
 let current: PersonaSession | null = null;
+
+export class SignedOutError extends Error {
+  constructor() {
+    super('Signed out');
+    this.name = 'SignedOutError';
+  }
+}
+
+/** Why there is no session and nobody should try silently: one failed try is
+ *  enough, and after a sign-out there is none. null = a try is allowed. */
+let noSilentTry: { reason: unknown } | null = null;
+
+/** Sign-ins are numbered: an answer older than the newest sign-in or the
+ *  sign-out is dropped, however late it arrives. */
+let lastTicket = 0;
+let oldestValidTicket = 0;
+
+export type SessionEvent =
+  | { type: 'signed_in'; session: PersonaSession }
+  /** `kind` is null when only a new sign-in is needed, and the block otherwise. */
+  | { type: 'sign_in_needed'; kind: AuthBlockKind | null };
+
+const listeners = new Set<(event: SessionEvent) => void>();
+
+/** Returns the function that stops listening. */
+export function onSessionEvent(listener: (event: SessionEvent) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+function emit(event: SessionEvent): void {
+  for (const listener of [...listeners]) listener(event);
+}
+
+/** One string per person, role and tenant — to tell whether the same one is back. */
+export function sessionOwner(session: PersonaSession | null = lastSession()): string | null {
+  if (!session) return null;
+  const tenant = session.persona === 'tech' ? session.partner.id : (session.org?.id ?? '');
+  return [session.persona, tenant, session.user.id].join(':');
+}
 
 function isExchangeUser(value: unknown): value is ExchangeUser {
   if (!value || typeof value !== 'object') return false;
@@ -156,26 +203,86 @@ export function getStoredSession(): PersonaSession | null {
   } catch {
     /* storage may be unavailable */
   }
-  if (current && Date.now() < current.expiresAt) return current;
-  current = null;
-  const persisted = readPersistedSession();
-  if (!persisted || Date.now() >= persisted.expiresAt) return null;
-  current = persisted;
-  return persisted;
+  const session = lastSession();
+  return session && Date.now() < session.expiresAt ? session : null;
+}
+
+/** The last session, whether or not it has run out. */
+function lastSession(): PersonaSession | null {
+  current ??= readPersistedSession();
+  return current;
 }
 
 export function getSessionToken(): string | null {
   return getStoredSession()?.sessionToken ?? null;
 }
 
-export function clearSession(): void {
-  current = null;
-  sessionStorage.removeItem(STORAGE_KEY);
+function persist(session: PersonaSession): void {
+  current = session;
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    /* storage may be unavailable in some webviews — in-memory still works */
+  }
 }
 
-/** Test-only: drops the in-memory cache WITHOUT touching sessionStorage. */
+/** Throws the token away and keeps who it belonged to. */
+function dropToken(): void {
+  const last = lastSession();
+  if (last) persist({ ...last, sessionToken: '', expiresAt: 0 });
+}
+
+/** Forgets the session and who it was. */
+export function clearSession(): void {
+  current = null;
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+function askForSignIn(reason: unknown): void {
+  noSilentTry = { reason };
+  emit({ type: 'sign_in_needed', kind: reason instanceof AuthBlockedError ? reason.kind : null });
+}
+
+/** The server refused a token it had just handed out: only a person can help now. */
+export function endSession(): void {
+  dropToken();
+  askForSignIn(new InvalidEntraTokenError());
+}
+
+/** Forget the session in this pane, and do not sign in again by itself. */
+export function signOut(): void {
+  clearSession();
+  oldestValidTicket = lastTicket + 1;
+  reExchangeInFlight = null;
+  noSilentTry = { reason: new SignedOutError() };
+  try {
+    sessionStorage.setItem(SIGNED_OUT_KEY, '1');
+  } catch {
+    /* in memory it still holds until the pane is reloaded */
+  }
+  void forgetEntraAccounts();
+}
+
+export function isSignedOut(): boolean {
+  if (noSilentTry?.reason instanceof SignedOutError) return true;
+  try {
+    return sessionStorage.getItem(SIGNED_OUT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Test-only: drops what is in memory WITHOUT touching sessionStorage — as a reload of the pane does. */
 export function __resetSessionForTests(): void {
   current = null;
+  noSilentTry = null;
+  reExchangeInFlight = null;
+  lastTicket = 0;
+  oldestValidTicket = 0;
 }
 
 /** ExchangeResponse with the back-compat optional `persona?: 'client'`
@@ -220,7 +327,13 @@ function parseExchangeResponse(body: unknown): NormalizedExchangeResponse {
   };
 }
 
-function storeSession(res: NormalizedExchangeResponse): PersonaSession {
+function storeSession(res: NormalizedExchangeResponse, ticket: number): PersonaSession {
+  if (ticket < oldestValidTicket) {
+    const newer = getStoredSession();
+    if (newer) return newer;
+    throw new SignedOutError();
+  }
+  oldestValidTicket = ticket;
   const session: PersonaSession =
     res.persona === 'tech'
       ? {
@@ -240,12 +353,14 @@ function storeSession(res: NormalizedExchangeResponse): PersonaSession {
           org: res.org ?? null,
           branding: res.branding ?? null,
         };
-  current = session;
+  persist(session);
+  noSilentTry = null;
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    sessionStorage.removeItem(SIGNED_OUT_KEY);
   } catch {
-    /* storage may be unavailable in some webviews — in-memory still works */
+    /* storage may be unavailable */
   }
+  emit({ type: 'signed_in', session });
   return session;
 }
 
@@ -286,6 +401,7 @@ async function exchangeOnce(
   entraToken: string,
   fetchImpl: typeof fetch,
   exchangePath: string,
+  ticket: number,
 ): Promise<PersonaSession> {
   const res = await fetchImpl(`${getApiBaseUrl()}${exchangePath}`, {
     method: 'POST',
@@ -298,7 +414,7 @@ async function exchangeOnce(
   } catch {
     /* non-JSON error body */
   }
-  if (res.ok) return storeSession(parseExchangeResponse(body));
+  if (res.ok) return storeSession(parseExchangeResponse(body), ticket);
   const code =
     body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string'
       ? (body as { error: string }).error
@@ -318,6 +434,8 @@ export type SignInDeps = { entra?: EntraTokenDeps; fetchImpl?: typeof fetch };
 
 export interface SignInOptions {
   interactive: boolean;
+  /** "Use another account": let the person choose in the Microsoft window. Needs `interactive`. */
+  chooseAccount?: boolean;
   /** Which exchange endpoint to hit. Defaults to '/client-ai/auth/exchange' (Word/Excel/PowerPoint unchanged). */
   exchangePath?: string;
 }
@@ -330,15 +448,17 @@ export async function signIn(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const entraDeps = deps.entra ?? defaultEntraTokenDeps;
   const getToken = opts.interactive ? getEntraTokenInteractive : getEntraTokenSilent;
-  const entraToken = await getToken(entraDeps);
+  const ticket = ++lastTicket;
+  const entraToken = await (opts.interactive && opts.chooseAccount
+    ? getEntraTokenChooseAccount(entraDeps)
+    : getToken(entraDeps));
   try {
-    return await exchangeOnce(entraToken, fetchImpl, exchangePath);
+    return await exchangeOnce(entraToken, fetchImpl, exchangePath, ticket);
   } catch (err) {
     if (err instanceof InvalidEntraTokenError) {
-      // Stale cached Entra token: clear everything and retry once from scratch.
-      clearSession();
+      // Stale cached Entra token: retry once from scratch (without a second choice of account).
       const freshToken = await getToken(entraDeps);
-      return exchangeOnce(freshToken, fetchImpl, exchangePath);
+      return exchangeOnce(freshToken, fetchImpl, exchangePath, ticket);
     }
     throw err;
   }
@@ -346,17 +466,29 @@ export async function signIn(
 
 let reExchangeInFlight: Promise<PersonaSession> | null = null;
 
-/** Single-flight silent re-auth for API-level 401s (Task 6 apiFetch). The
- *  exchange endpoint is derived from the CURRENT session's persona (in-memory
- *  first, then the persisted copy even when expired) — never remembered from a
- *  prior signIn call, which a restored-from-storage session never made. */
+/** The one silent try for a session that ran out or was refused, shared by
+ *  everybody who asks at the same time. When it fails the pane is told
+ *  (`sign_in_needed`) and nobody tries again until somebody signs in. The
+ *  exchange endpoint is derived from the last session's persona, also an
+ *  expired one — never remembered from a prior signIn call, which a
+ *  restored-from-storage session never made. */
 export function reExchange(deps: SignInDeps = {}): Promise<PersonaSession> {
+  if (noSilentTry) return Promise.reject(noSilentTry.reason);
   if (!reExchangeInFlight) {
-    const exchangePath = exchangePathForSession(current ?? readPersistedSession());
-    clearSession();
-    reExchangeInFlight = signIn({ interactive: false, exchangePath }, deps).finally(() => {
-      reExchangeInFlight = null;
-    });
+    const exchangePath = exchangePathForSession(lastSession());
+    dropToken();
+    const attempt: Promise<PersonaSession> = signIn({ interactive: false, exchangePath }, deps)
+      .catch((err: unknown) => {
+        // A sign-out or a newer sign-in in the meantime has the last word.
+        const newer = getStoredSession();
+        if (newer) return newer;
+        if (!noSilentTry) askForSignIn(err);
+        throw err;
+      })
+      .finally(() => {
+        if (reExchangeInFlight === attempt) reExchangeInFlight = null;
+      });
+    reExchangeInFlight = attempt;
   }
   return reExchangeInFlight;
 }
