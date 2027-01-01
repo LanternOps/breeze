@@ -3,8 +3,8 @@ import { osLabel } from '../../lib/osLabel';
 
 /**
  * The filters as the server counts them: "Offline" is the status offline and
- * nothing else, the same devices that Systems counts as offline. A device in
- * maintenance is under "All" only.
+ * nothing else, the same devices that Systems counts as offline. The status
+ * says maintenance only until the device's next heartbeat writes `online`.
  */
 export type DeviceStatusFilter = 'all' | 'online' | 'offline';
 

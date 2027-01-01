@@ -54,13 +54,15 @@ Devices live under the **Systems** tab. Tap **All devices** to open a browsable 
 - Status as a word: Online, Offline, Maintenance, Quarantined, Updating or Pending
 - When the device was last seen, unless it is online
 
-**Search by name** looks through the names of all your devices, not only those already on screen. Site and operating system are not searched. The **All / Online / Offline** chips show the server's totals. **Offline** counts the devices with the status Offline, the same as the Systems tab: a device in maintenance is listed under **All** only. Decommissioned devices are not listed.
+**Search by name** looks through the names of all your devices, not only those already on screen. Site and operating system are not searched. The **All / Online / Offline** chips show the server's totals. **Offline** counts the devices with the status Offline, the same as the Systems tab. The list shows **Maintenance** only until the device's next message: from then on a device in maintenance is listed and counted as **Online**, and its own screen shows the maintenance. Decommissioned devices are not listed.
 
 Above the rows the list says how many it shows, for example **Showing 100 of 240 devices**. Scroll down or tap **Show more** for the next ones. When all devices fit in one go, offline devices come first; a longer list is sorted by hostname.
 
 If the first load fails, the screen says **Could not load devices.** and offers **Try again**. If a later refresh fails, the rows stay and a notice says that they may be out of date.
 
 Tapping a device opens a detail screen. It shows what the list already knew at once, then reads the device from the server each time you open it or return to it. Status, buttons and fields follow that answer. If the read fails, a notice says so and offers **Try again**.
+
+The status says whether the device is connected. While a maintenance window runs, the line below it says **In maintenance until** and the end of the window.
 
 | Field | Notes |
 |-------|-------|
@@ -112,10 +114,10 @@ VoiceOver and TalkBack read all of this as one sentence. The rows come from `GET
 
 The alert detail screen reads the alert from the server each time you open it or return to it, so its status, dates and buttons are current. If a colleague has acknowledged, resolved or dismissed the alert, the screen shows who did it and when. Tap the device to open its detail screen.
 
-From the alert detail screen, technicians can:
+From the alert detail screen, technicians can do the following, depending on their permissions:
 
 - **Acknowledge** an active alert with a single tap (`POST /alerts/:id/acknowledge`).
-- **Resolve** an active, acknowledged or suppressed alert, with an optional resolution note (`POST /alerts/:id/resolve`). The app asks first, because a resolved alert can't be opened again.
+- **Resolve** an active, acknowledged or suppressed alert, with an optional resolution note (`POST /alerts/:id/resolve`). The app asks first, because a resolved alert can't be opened again. This needs the permission to change alerts (`alerts:write`); without it there is no **Resolve** button, and the button waits until the app has checked.
 
 If a colleague was faster, the app says so instead of reporting an error, with their name where the server has it.
 
@@ -198,11 +200,18 @@ The device detail screen exposes quick-action buttons that dispatch commands to 
 | Action | Description | Availability |
 |--------|-------------|-------------|
 | `reboot` | Sends a reboot command to the device agent, after a confirmation | Not for offline devices |
-| `shutdown` | Sends a shutdown command to the device agent, after a confirmation | Not for offline, quarantined or pending devices |
+| `shutdown` | Sends a shutdown command to the device agent, after a confirmation | Connected devices only: online, or in maintenance and seen in the last 5 minutes |
 | `wake` | Sends a Wake-on-LAN packet via an online peer agent on the target's LAN | Devices that are not online; requires another online agent at the same site and subnet |
 | `run_script` | Executes a script on the device | Online devices only; requires `scriptId` |
 
-**Reboot** and **Shut down** ask before anything is sent. The question and the result both name the device. If the device is not online, for example in maintenance, the command is queued and the question says so. **Wake** is sent without a question.
+**Reboot** and **Shut down** ask before anything is sent. The question and the result both name the device. **Wake** is sent without a question. If the command will be queued, for example in maintenance, the question says so. Both buttons say **Checking** until the app has read the device's current state.
+
+The result says what became of the command:
+
+- **Sent** -- the device has it, or takes it at its next check-in within seconds.
+- **Waits** -- the device does not have it yet. It runs when the device is back, unless it expires first.
+- **Not clear** -- it is not known whether the command reached the device, for example because no answer came back. Look at the device before you send it again.
+- **Cancelled** -- the server cancelled the command, and it will not run.
 
 Actions are submitted via the mobile actions endpoint `POST /mobile/devices/:id/actions`, which supports `reboot`, `wake`, and `run_script`. For `run_script`, the API validates that the script exists, the user has organization access to it, and the script's supported OS types include the target device's OS. A `scriptExecution` record is created with `triggerType: 'manual'` and the script content, language, timeout, and `runAs` settings are included in the command payload.
 
@@ -744,7 +753,7 @@ One of the fleet queries behind the Systems tab failed while the others succeede
 
 ### Device actions fail
 
-- The `run_script` action requires the target device to be online. The **Reboot** and **Shut down** buttons are disabled when the device is offline, and while its status is not known.
+- The `run_script` action requires the target device to be online. The **Reboot** and **Shut down** buttons are disabled when the device is offline, and while the app has not read its current state. **Shut down** also needs a device that is connected.
 - If a restart is already waiting for the device, the app shows the server's message and sends nothing new.
 - For `run_script`, the script must be compatible with the target device's OS type. The API validates `script.osTypes` against `device.osType` and returns a 400 error if they do not match.
 - Decommissioned devices cannot receive actions. The API returns `"Device is decommissioned"` with status 400.

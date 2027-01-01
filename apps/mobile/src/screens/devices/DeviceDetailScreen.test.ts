@@ -54,11 +54,13 @@ const values = (tree: Element[]) =>
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(h.record, { record: null, reading: false, failure: null });
-  h.send.mockResolvedValue({ id: 'c1' });
+  h.send.mockResolvedValue({ id: 'c1', delivery: 'delivered' });
   h.wake.mockResolvedValue({ broadcast: '192.0.2.255', relay: { hostname: 'PC-2' } });
 });
 
 describe('Reboot and Shut down', () => {
+  beforeEach(() => { h.record.record = device(); });
+
   it.each([[/^reboot$/i, 'reboot'], [/^shut ?down$/i, 'shutdown']])('%s asks first and sends only on yes', async (label, action) => {
     button(draw(device()), label).props.onPress();
     expect(h.send).not.toHaveBeenCalled();
@@ -96,10 +98,61 @@ describe('Reboot and Shut down', () => {
   });
 
   it('Wake asks nothing and names the device', async () => {
+    h.record.record = device({ status: 'offline' });
     button(draw(device({ status: 'offline' })), /^wake$/i).props.onPress();
     await vi.waitFor(() => expect(h.ask).toHaveBeenCalled());
     expect(h.wake).toHaveBeenCalledWith('d1');
     expect(h.ask.mock.calls[0][1]).toContain('Front desk');
+  });
+});
+
+describe('a command that waits, gets lost or is cancelled', () => {
+  const confirm = async () => {
+    h.record.record = device();
+    button(draw(device()), /^shut ?down$/i).props.onPress();
+    h.ask.mock.calls[0][2][1].onPress();
+    await vi.waitFor(() => expect(h.ask).toHaveBeenCalledTimes(2));
+    return h.ask.mock.calls[1].slice(0, 2).join(': ');
+  };
+
+  it('says that it waits when the device went offline meanwhile', async () => {
+    h.send.mockResolvedValue({ id: 'c1', delivery: 'queued_offline' });
+    expect(await confirm()).toMatch(/waits: The shutdown has not reached Front desk yet/);
+  });
+
+  it('does not call a request without an answer failed', async () => {
+    h.send.mockRejectedValue(Object.assign(new Error('Request timed out after 15000ms'), { name: 'FetchTimeoutError' }));
+    const told = await confirm();
+    expect(told).toContain('Look at the device before you send it again');
+    expect(told).not.toMatch(/fail/i);
+  });
+});
+
+describe('before the device was read', () => {
+  const checking = (tree: Element[]) => tree.filter(n => n.props.label === 'Checking' && n.props.onPress);
+
+  it.each([
+    ['while the first read runs', { record: null, reading: true }],
+    ['when the read failed', { record: null, failure: new Error('down') }],
+    ['while it is read again', { record: device(), reading: true }],
+    ['when a later read failed', { record: device(), failure: new Error('down') }],
+  ])('offers neither Reboot nor Shut down %s', (_, state) => {
+    Object.assign(h.record, state);
+    const tree = draw(device());
+    expect(button(tree, /^(reboot|shut ?down)$/i)).toBeUndefined();
+    const waiting = checking(tree);
+    expect(waiting.map(n => n.props.disabled)).toEqual([true, true]);
+    expect(waiting.map(n => n.props.spoken)).toEqual(['Reboot, checking the device', 'Shut down, checking the device']);
+  });
+});
+
+describe('maintenance', () => {
+  it('stands beside Online, with its end', () => {
+    const maintenanceUntil = new Date(Date.now() + 3_600_000).toISOString();
+    h.record.record = device({ maintenanceUntil });
+    const tree = draw(device());
+    expect(tree.some(n => n.props.accessibilityLabel === 'Status: Online')).toBe(true);
+    expect(tree.some(n => n.props.children === `In maintenance until ${new Date(maintenanceUntil).toLocaleString()}.`)).toBe(true);
   });
 });
 
@@ -114,8 +167,8 @@ describe('the device page follows the server', () => {
 
   it('shows the row at once, and does not call a missing value none before the read', () => {
     h.record.reading = true;
-    const tree = draw(device({ status: 'maintenance' }));
-    expect(tree.some(n => n.props.accessibilityLabel === 'Status: Maintenance')).toBe(true);
+    const tree = draw(device({ status: 'updating' }));
+    expect(tree.some(n => n.props.accessibilityLabel === 'Status: Updating')).toBe(true);
     expect(values(tree)).toMatchObject({ 'IP ADDRESS': 'Loading…', 'LOGGED-IN USER': 'Loading…' });
     h.record.reading = false;
     h.record.record = device();
