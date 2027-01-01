@@ -781,7 +781,10 @@ type Heartbeat struct {
 	headlessCachedAt atomic.Value
 	scmSessionCh     chan sessionbroker.SCMSessionEvent // fed by SCM handler
 	helperFinder     func(targetSession string) *sessionbroker.Session
-	spawnHelper      func(targetSession string) error
+	// disconnectedFallbackAt is when an untargeted helper lookup last settled
+	// for a disconnected Windows session (Unix ns); see recentDisconnectedFallback.
+	disconnectedFallbackAt atomic.Int64
+	spawnHelper            func(targetSession string) error
 
 	// Shutdown seams keep lifecycle ordering directly testable without opening
 	// sockets or spawning Windows processes. Production leaves these nil.

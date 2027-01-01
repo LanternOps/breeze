@@ -14,13 +14,3 @@ const (
 
 // wtsDisconnected is WTS_CONNECTSTATE_CLASS WTSDisconnected.
 const wtsDisconnected = 4
-
-// isSessionDisconnectedInfoClass is the class IsSessionDisconnected has
-// always passed: WTSSessionId (4), not WTSConnectState (8). So it compares the
-// session id with WTSDisconnected: session 4 always reads as disconnected, and
-// other disconnected sessions read as connected. It is kept for remote desktop
-// session selection, its only user: reading the real connect state there
-// changes which session remote desktop picks (it would stop picking
-// disconnected sessions it picks today), which needs its own change and lab
-// check. SessionLockState reads wtsInfoConnectState.
-const isSessionDisconnectedInfoClass = wtsInfoSessionID

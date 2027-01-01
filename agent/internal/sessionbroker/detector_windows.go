@@ -344,10 +344,8 @@ func wtsStateString(state uint32) string {
 
 // IsSessionDisconnected returns true if the Windows session with the given ID
 // is in a disconnected state (no active display). A helper in a disconnected
-// session cannot capture the screen or inject input.
-//
-// It queries isSessionDisconnectedInfoClass, which is WTSSessionId rather than
-// WTSConnectState; see that constant for why it is kept for remote desktop.
+// session cannot capture the screen or inject input. False when the state
+// cannot be read.
 func IsSessionDisconnected(winSessionID string) bool {
 	id, err := parseWindowsSessionID(winSessionID)
 	if err != nil {
@@ -361,7 +359,7 @@ func IsSessionDisconnected(winSessionID string) bool {
 	r1, _, callErr := procWTSQuerySessionInfo.Call(
 		wtsCurrentServerHandle,
 		uintptr(id),
-		isSessionDisconnectedInfoClass,
+		wtsInfoConnectState,
 		uintptr(unsafe.Pointer(&buf)),
 		uintptr(unsafe.Pointer(&bytesReturned)),
 	)

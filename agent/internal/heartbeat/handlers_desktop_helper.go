@@ -28,6 +28,36 @@ var spawnGuards sync.Map
 
 const maxGUIUserUIDs = 64
 
+// desktopHelperHostOS is runtime.GOOS for the helper selection below, and
+// winSessionStillExistsFn its live WTS probe. Vars so the Windows selection
+// can be tested on any OS; production never writes them.
+var (
+	desktopHelperHostOS     = runtime.GOOS
+	winSessionStillExistsFn = winSessionStillExists
+)
+
+// desktopHelperPollInterval paces findOrSpawnHelper's wait for a helper to
+// connect. A var, not a const, so tests can shrink it; production never writes
+// it after init.
+var desktopHelperPollInterval = 100 * time.Millisecond
+
+const (
+	// desktopHelperPolls is findOrSpawnHelper's full wait: 10 s.
+	desktopHelperPolls = 100
+	// disconnectedFallbackPolls is how much of that wait (3 s) goes by before
+	// a helper in a disconnected Windows session is accepted. The console's
+	// helper gets that time to connect: right after an RDP disconnect it is
+	// still starting, and it has a live screen. It is not the full wait, as the
+	// viewer gives up on an answer after 15 s and capture still has to start.
+	disconnectedFallbackPolls = 30
+	// disconnectedFallbackMemory is how long after such a fallback the lookups
+	// of screenshots and computer control accept a disconnected session without
+	// waiting again: they look the helper up for every action. A connected
+	// session with a helper is still preferred on each lookup. A remote desktop
+	// start never uses it and always gives a better helper its time.
+	disconnectedFallbackMemory = time.Minute
+)
+
 // desktopStartSeq numbers desktop-start IPC commands so every invocation gets
 // its own correlation id.
 //
@@ -178,11 +208,11 @@ func sessionSpawnMu(sessionKey string) *sync.Mutex {
 // disconnected (no active display). Helpers in disconnected sessions cannot
 // capture the screen. Returns false on non-Windows or if the state can't be
 // determined.
-func isWinSessionDisconnected(winSessionID string) bool {
-	if winSessionID == "" || winSessionID == "0" {
+func (h *Heartbeat) isWinSessionDisconnected(winSessionID string) bool {
+	if winSessionID == "" || winSessionID == "0" || h.sessionBroker == nil {
 		return false
 	}
-	return sessionbroker.IsSessionDisconnected(winSessionID)
+	return h.sessionBroker.SessionDisconnected(winSessionID)
 }
 
 func (h *Heartbeat) helperSessionForTarget(targetSession string) *sessionbroker.Session {
@@ -367,6 +397,9 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 
 		session := h.helperSessionForTarget(targetSession)
 		if session == nil {
+			if h.isWinSessionDisconnected(targetSession) {
+				return tools.NewErrorResult(disconnectedTargetError(targetSession), 0)
+			}
 			return tools.NewErrorResult(noHelperAfterSpawnError(lastError), 0)
 		}
 
@@ -388,6 +421,13 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 	// failures that had nothing to do with a crash (#3107).
 	return tools.NewErrorResult(
 		fmt.Errorf("desktop start failed after %d attempts (helper session dropped each time): %s", maxAttempts, lastError), 0)
+}
+
+// disconnectedTargetError is the failure of a start whose target Windows
+// session is disconnected. The technician reads it (it becomes the session's
+// error message).
+func disconnectedTargetError(targetSession string) error {
+	return fmt.Errorf("cannot show Windows session %s: it is disconnected and has no screen; choose another session, or try again when its user has reconnected", targetSession)
 }
 
 // noHelperAfterSpawnError is the always-on start's failure when
@@ -550,8 +590,22 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 		return tools.NewErrorResult(err, 0)
 	}
 
+	key := sessionbroker.HelperKey{WindowsSessionID: winID, Role: ipc.HelperRoleSystem}
+	// The lifecycle manager starts no capture helper in a disconnected session,
+	// so the wait below could only time out. The console session is exempt while
+	// its helper is still connected: a start without a target arrives here with
+	// the console as its target. A chosen console never gets here disconnected,
+	// handleStartDesktop refuses it, unless it disconnected in the meantime.
+	if h.isWinSessionDisconnected(targetSession) &&
+		(targetSession != h.sessionBroker.ConsoleSessionID() || h.sessionBroker.HelperSessionByKey(key) == nil) {
+		log.Warn("on-demand desktop start: the target Windows session is disconnected",
+			"sessionId", sessionID, "winSession", winID)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, hold)
+		return tools.NewErrorResult(disconnectedTargetError(targetSession), 0)
+	}
+
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), helperReadyBudget)
-	res := lc.WaitForHelperReady(waitCtx, sessionbroker.HelperKey{WindowsSessionID: winID, Role: ipc.HelperRoleSystem})
+	res := lc.WaitForHelperReady(waitCtx, key)
 	cancelWait()
 	if res.Status != sessionbroker.HelperWaitReady {
 		log.Warn("on-demand desktop helper never became ready",
@@ -595,7 +649,10 @@ func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferA
 		return linuxCapableBoundHelper(h.linuxDesktopController(), targetSession)
 	}
 	session := h.sessionBroker.FindCapableSession("capture", targetSession)
-	if runtime.GOOS == "darwin" {
+	if session == nil && targetSession == "" && desktopHelperHostOS == "windows" && len(allowDisconnected) > 0 && allowDisconnected[0] {
+		session = h.sessionBroker.FindCapableSessionAnyState()
+	}
+	if desktopHelperHostOS == "darwin" {
 		if preferred := h.sessionBroker.PreferredDesktopSession(); preferred != nil {
 			session = preferred
 		}
@@ -610,8 +667,15 @@ func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferA
 	// capable helper so the viewer attaches to the new loginwindow / console
 	// instead of endlessly retrying a vanished session. Logged at warn so we
 	// can see the substitution in the shipper.
-	if session == nil && targetSession != "" && runtime.GOOS == "windows" {
-		if !winSessionStillExists(targetSession) {
+	//
+	// A session that reads as disconnected exists, whatever the list says: the
+	// list is capped and leaves out entries it cannot read. It is refused, never
+	// replaced by another person's session.
+	if session == nil && targetSession != "" && desktopHelperHostOS == "windows" {
+		if h.isWinSessionDisconnected(targetSession) {
+			return nil
+		}
+		if !winSessionStillExistsFn(targetSession) {
 			log.Warn("findActiveHelper: target WTS session no longer exists, falling back to any capable helper",
 				"targetSession", targetSession)
 			return h.findActiveHelperWithPreference("", false, allowDisconnected...)
@@ -622,7 +686,7 @@ func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferA
 	// avoid disconnected sessions. The console is the physical display and
 	// should always be the first pick; the viewer shows RDP sessions to
 	// switch to if needed.
-	if session != nil && targetSession == "" && runtime.GOOS == "windows" {
+	if session != nil && targetSession == "" && desktopHelperHostOS == "windows" {
 		consoleID := sessionbroker.GetConsoleSessionID()
 
 		// A console at the sign-in screen loses to an active, signed-in RDP
@@ -639,7 +703,7 @@ func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferA
 		// `desktop_debug: true` in agent.yaml to ship. The "alternative",
 		// "fallback", and "falling through" branches below remain at warn
 		// because they're the interesting cases.
-		if session.WinSessionID == consoleID && !isWinSessionDisconnected(session.WinSessionID) {
+		if session.WinSessionID == consoleID && !h.isWinSessionDisconnected(session.WinSessionID) {
 			log.Info("findActiveHelper: picked console session directly",
 				"winSession", session.WinSessionID, "helperSession", session.SessionID,
 				"consoleID", consoleID)
@@ -655,7 +719,7 @@ func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferA
 				canCapture := caps != nil && caps.CanCapture
 				altSummaries = append(altSummaries,
 					fmt.Sprintf("{win=%s disc=%v cap=%v}",
-						alt.WinSessionID, isWinSessionDisconnected(alt.WinSessionID), canCapture))
+						alt.WinSessionID, h.isWinSessionDisconnected(alt.WinSessionID), canCapture))
 				if !canCapture {
 					continue
 				}
@@ -663,11 +727,11 @@ func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferA
 				if alt.WinSessionID == consoleID && consoleAlt == nil {
 					consoleAlt = alt
 				}
-				if !isWinSessionDisconnected(alt.WinSessionID) && nonDisconnectedAlt == nil {
+				if !h.isWinSessionDisconnected(alt.WinSessionID) && nonDisconnectedAlt == nil {
 					nonDisconnectedAlt = alt
 				}
 			}
-			if consoleAlt != nil && !isWinSessionDisconnected(consoleAlt.WinSessionID) {
+			if consoleAlt != nil && !h.isWinSessionDisconnected(consoleAlt.WinSessionID) {
 				log.Warn("findActiveHelper: picked console alternative",
 					"winSession", consoleAlt.WinSessionID, "helperSession", consoleAlt.SessionID,
 					"consoleID", consoleID, "firstPick", session.WinSessionID,
@@ -693,7 +757,7 @@ func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferA
 		}
 
 		// Original session is disconnected, no alternatives found
-		if isWinSessionDisconnected(session.WinSessionID) {
+		if h.isWinSessionDisconnected(session.WinSessionID) {
 			if len(allowDisconnected) == 0 || !allowDisconnected[0] {
 				return nil
 			}
@@ -736,8 +800,19 @@ func winSessionStillExists(targetSession string) bool {
 	return false
 }
 
-// findOrSpawnHelper locates a capable helper session, spawning one if needed.
+// findOrSpawnHelper locates a capable helper session for a remote desktop
+// start, spawning one if needed.
 func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Session {
+	return h.findOrSpawnHelperFor(targetSession, false)
+}
+
+// findOrSpawnToolHelper is findOrSpawnHelper for screenshots and computer
+// control, which may reuse a recent fallback (disconnectedFallbackMemory).
+func (h *Heartbeat) findOrSpawnToolHelper() *sessionbroker.Session {
+	return h.findOrSpawnHelperFor("", true)
+}
+
+func (h *Heartbeat) findOrSpawnHelperFor(targetSession string, reuseFallback bool) *sessionbroker.Session {
 	if linuxDesktopRouteHostOS == "linux" && targetSession != "" {
 		session, err := h.findOrSpawnLinuxHelper(targetSession)
 		if err != nil {
@@ -745,11 +820,11 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 		}
 		return session
 	}
-	session := h.findActiveHelper(targetSession)
+	session := h.findActiveHelper(targetSession, reuseFallback && h.recentDisconnectedFallback())
 
 	// Log when an existing helper is in a disconnected Windows session.
 	if session == nil {
-		if candidate := h.sessionBroker.FindCapableSession("capture", targetSession); candidate != nil && targetSession == "" && isWinSessionDisconnected(candidate.WinSessionID) {
+		if candidate := h.sessionBroker.FindCapableSessionAnyState(); candidate != nil && targetSession == "" && h.isWinSessionDisconnected(candidate.WinSessionID) {
 			log.Warn("helper is in a disconnected Windows session, will try spawning new helper first",
 				"helperSession", candidate.SessionID,
 				"winSession", candidate.WinSessionID)
@@ -760,13 +835,20 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 		return session
 	}
 
+	// A chosen session that is disconnected is refused, so neither a spawn nor a
+	// wait helps. startDesktopAlwaysOn reports the reason.
+	if h.isWinSessionDisconnected(targetSession) {
+		log.Warn("the chosen Windows session is disconnected, not waiting for a helper", "targetSession", targetSession)
+		return nil
+	}
+
 	// Serialize spawns per target session
 	mu := sessionSpawnMu(targetSession)
 	mu.Lock()
 	defer mu.Unlock()
 
 	// Re-check after lock
-	if session = h.findActiveHelper(targetSession); session != nil {
+	if session = h.findActiveHelper(targetSession, reuseFallback && h.recentDisconnectedFallback()); session != nil {
 		return session
 	}
 
@@ -774,28 +856,28 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 		log.Warn("helper spawn failed", "error", err.Error())
 		if errors.Is(err, ErrLinuxDesktopHelperUnsupported) {
 			// Terminal: no helper can ever connect on this platform yet, so the
-			// 10s poll and disconnected-session fallback are pointless.
+			// poll and disconnected-session fallback are pointless.
 			return nil
 		}
-		// Don't give up yet — fall through to disconnected-session fallback below.
+		// Don't give up yet — the poll below may still find a helper, or fall
+		// back to one in a disconnected session.
 	}
 
-	// Poll for the helper to connect (up to 10s)
-	for i := 0; i < 100; i++ {
-		time.Sleep(100 * time.Millisecond)
-		if session = h.findActiveHelper(targetSession); session != nil {
-			return session
-		}
-	}
-
-	// Last resort: accept a helper in a disconnected Windows session.
-	// GDI/fallback capture can still work in disconnected sessions, and this
-	// is common on cloud VMs (e.g. DigitalOcean) where RDP is not always active.
-	if targetSession == "" {
-		if session = h.findActiveHelper(targetSession, true); session != nil {
-			log.Info("using helper in disconnected Windows session as fallback",
-				"helperSession", session.SessionID,
-				"winSession", session.WinSessionID)
+	// Poll for the helper to connect (up to 10s). After the first 3s, accept a
+	// helper in a disconnected Windows session as the last resort: GDI/fallback
+	// capture can still work there, and this is common on cloud VMs (e.g.
+	// DigitalOcean) where RDP is not always active. For a chosen session this
+	// changes nothing while that session exists; once it is gone, any helper
+	// may stand in for it (#434).
+	for i := 1; i <= desktopHelperPolls; i++ {
+		time.Sleep(desktopHelperPollInterval)
+		if session = h.findActiveHelper(targetSession, i >= disconnectedFallbackPolls); session != nil {
+			if h.isWinSessionDisconnected(session.WinSessionID) {
+				log.Warn("using helper in disconnected Windows session as fallback",
+					"helperSession", session.SessionID,
+					"winSession", session.WinSessionID)
+				h.disconnectedFallbackAt.Store(time.Now().UnixNano())
+			}
 			return session
 		}
 	}
@@ -813,6 +895,13 @@ func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Sessi
 	}
 	log.Warn("helper spawned but did not connect within 10s", "targetSession", targetSession)
 	return nil
+}
+
+// recentDisconnectedFallback reports whether a lookup waited for a better
+// helper and settled for a disconnected session a moment ago.
+func (h *Heartbeat) recentDisconnectedFallback() bool {
+	at := h.disconnectedFallbackAt.Load()
+	return at != 0 && time.Since(time.Unix(0, at)) < disconnectedFallbackMemory
 }
 
 // darwinHelperPlists defines the LaunchAgent plists the agent writes to disk

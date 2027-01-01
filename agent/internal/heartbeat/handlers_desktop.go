@@ -208,6 +208,17 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 	h.setDesktopTarget(sessionID, targetSession)
 
+	// A chosen session that is disconnected has no screen to show. Refuse it
+	// before a helper is leased or anybody is asked. Checked while targetSession
+	// is still what the caller named: an on-demand start without a target gets
+	// the console further down, and that one may be served (startDesktopOnDemand).
+	if h.isWinSessionDisconnected(targetSession) {
+		log.Warn("refusing start_desktop: the chosen Windows session is disconnected",
+			"sessionId", sessionID, "commandId", cmd.ID, "targetSession", targetSession)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, nil)
+		return tools.NewErrorResult(disconnectedTargetError(targetSession), time.Since(start).Milliseconds())
+	}
+
 	// Consent gate (Task 9): when the API attached a `prompt` block in mode
 	// "consent", ask the end user BEFORE starting any capture. A denial (or a
 	// policy-driven block when no user can answer) short-circuits with a

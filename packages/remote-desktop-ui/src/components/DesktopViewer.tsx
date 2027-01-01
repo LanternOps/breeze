@@ -3315,6 +3315,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const auth = authRef.current;
     if (!auth) return;
     const target = sessions.find(s => s.sessionId === sessionId);
+    // The device refuses a disconnected session, and that ends the remote session on the server, so
+    // there would be no way back to the current one: keep the connection. No state (an older agent): try.
+    if (target?.state === 'disconnected') return;
     const label = target?.username || formatViewerString(strings.sessionName, { id: sessionId });
 
     switchingSessionRef.current = true;
