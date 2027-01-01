@@ -905,7 +905,7 @@
     "mfaRequiredHint": "Bu değişiklik MFA gerektirir. Profilinizde MFA'yı kurun veya doğrulayın, ardından yeniden deneyin.",
     "integrationUpdated": "Pax8 entegrasyonu güncellendi",
     "integrationConnected": "Pax8 entegrasyonu bağlandı",
-    "companyMapped": "Pax8 şirketinin haritası çıkarıldı",
+    "companyMapped": "Pax8 şirketi eşlendi",
     "companiesRefreshFailed": "Şirket listesi yenilenemedi ve güncel olmayabilir. En son hâlini görmek için sayfayı yeniden yükleyin.",
     "syncStillRunning": "Eşitleme hâlâ sürüyor veya durumu alınamıyor. Birkaç dakika sonra tekrar kontrol edin.",
     "companyUnmapped": "Pax8 şirketinin haritası kaldırıldı",
@@ -951,7 +951,7 @@
     "observationPaused": "gözlem duraklatıldı",
     "pauseObservations": "Gözlemleri duraklat",
     "resumeObservations": "Gözlemlere devam edin",
-    "searchSubscriptions": "Ürün, satıcı veya şirkete göre ara",
+    "searchSubscriptions": "Ürün, üretici veya şirkete göre ara",
     "subscriptionsObject": "abonelik",
     "notLinked": "Bağlı değil",
     "currencyNotReported": "Pax8 para birimi göndermedi."

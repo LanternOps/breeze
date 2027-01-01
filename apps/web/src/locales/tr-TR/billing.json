@@ -6,7 +6,7 @@
         "active": "Etkin",
         "paused": "Duraklatıldı",
         "cancelled": "İptal edildi",
-        "expired": "Süresi dolmuş"
+        "expired": "Süresi doldu"
       },
       "cadence": {
         "monthly": "Aylık",
@@ -15,15 +15,15 @@
         "custom": "Her {{count}} ayda bir"
       },
       "billingTiming": {
-        "advance": "Önceden",
-        "arrears": "Gecikmiş"
+        "advance": "Peşin",
+        "arrears": "Dönem sonunda"
       },
       "lineType": {
         "flat": "Sabit ücret",
         "perDevice": "Cihaz başına",
         "perDeviceRole": "Cihaz rolüne göre",
         "perDeviceGroup": "Cihaz grubu başına",
-        "perSeat": "Koltuk başına",
+        "perSeat": "Kullanıcı başına",
         "manual": "Manuel miktar",
         "hourBlock": "Saat paketi"
       },
@@ -36,40 +36,40 @@
         "roleBucket": "{{count}} {{role}}"
       },
       "allowance": {
-        "includedOf": "{{included}} dahilden {{counted}}",
+        "includedOf": "Dahil: {{counted}} / {{included}}",
         "includedOnly": "{{included}} dahil",
         "overBilled": "{{included}} dahil · {{overage}} fazla (faturalandı)",
         "overFlagged": "{{included}} dahil · {{overage}} fazla (işaretlendi)"
       },
       "overage": {
-        "flagged": "{{description}} — {{included}} dahilin {{overage}} üzerinde, faturalandırılmadı",
-        "billed": "{{description}} — {{included}} dahilin {{overage}} üzerinde, aşım tarifesinden faturalandı"
+        "flagged": "{{description}} — dahil edilen {{included}} adedin {{overage}} üzerinde, faturalandırılmadı",
+        "billed": "{{description}} — dahil edilen {{included}} adedin {{overage}} üzerinde, aşım tarifesinden faturalandı"
       },
       "transition": {
         "activate": "Etkinleştir",
         "pause": "Duraklat",
         "resume": "Devam Et",
-        "cancel": "İptal"
+        "cancel": "İptal et"
       },
       "values": {
         "auto": "otomatik",
         "groupDeleted": "grup silindi",
-        "siteDeleted": "konum silindi",
-        "siteDeletedNamed": "konum silindi: {{name}}",
+        "siteDeleted": "site silindi",
+        "siteDeletedNamed": "site silindi: {{name}}",
         "manualQuantityMissing": "miktar eksik"
       },
       "lineScope": {
-        "site": "Konum: {{name}}"
+        "site": "Site: {{name}}"
       }
     },
     "contractDetail": {
       "fields": {
         "billingTiming": "Faturalandırma zamanlaması",
-        "cadence": "Ritim",
+        "cadence": "Sıklık",
         "startDate": "Başlangıç tarihi",
         "endDate": "Bitiş tarihi",
         "nextBilling": "Sonraki faturalandırma",
-        "autoIssue": "Otomatik yayın",
+        "autoIssue": "Otomatik fatura kesme",
         "renewal": "Yenileme",
         "estimatedPerPeriod": "Tah. / dönem",
         "notes": "İç notlar",
@@ -81,8 +81,8 @@
       "renewal": {
         "autoRenews": "Otomatik yenilenir",
         "everyMonths": "her {{count}} ayda bir",
-        "currentTermEnds": "· mevcut dönem sona eriyor {{date}}",
-        "noticeDays": "· {{count}}-günlük bildirim",
+        "currentTermEnds": "· mevcut dönemin bitişi: {{date}}",
+        "noticeDays": "· {{count}} gün önceden bildirim",
         "doesNotAutoRenew": "Otomatik olarak yenilenmez"
       },
       "table": {
@@ -110,7 +110,7 @@
         "outcomeLoadError": "Bu dönemin sonucu yüklenemedi."
       },
       "summary": {
-        "active": "Bu sözleşme etkindir ve kendi ritmine göre faturalar oluşturacaktır.",
+        "active": "Bu sözleşme etkindir ve faturalandırma sıklığına göre fatura oluşturacaktır.",
         "inactive": "Faturalar sözleşme etkinken oluşturulur."
       },
       "actions": {
@@ -176,7 +176,7 @@
           "template": "Şablon",
           "signer": "İmzalayan",
           "signedAt": "İmzalandı",
-          "quote": "Alıntı"
+          "quote": "Teklif"
         },
         "templateVersion": "{{name}} — v{{number}}",
         "empty": "Henüz imzalı anlaşma yok.",
@@ -191,9 +191,9 @@
       "validation": {
         "enterMonths": "Ay sayısını girin",
         "enterContractName": "Bir sözleşme adı girin.",
-        "enterStartDate": "Bir başlangıç ​​tarihi girin.",
+        "enterStartDate": "Bir başlangıç tarihi girin.",
         "renewalTermRange": "1 ila 120 ay arasında bir yenileme süresi girin.",
-        "advanceNoticeRange": "0 ila 365 gün arasında önceden bildirim girin."
+        "advanceNoticeRange": "0 ile 365 gün arasında bir ön bildirim süresi girin."
       },
       "errors": {
         "loadOrganizations": "Kuruluşlar yüklenemedi.",
@@ -207,7 +207,7 @@
         "updateLine": "Satır güncellenemedi.",
         "lineNotFound": "Bu satır artık mevcut değil. Sözleşmeyi yenileyin.",
         "contractNotEditable": "Satırlar yalnızca taslak veya etkin sözleşmelerde düzenlenebilir.",
-        "siteNotInOrg": "Bu konum farklı bir kuruluşa ait.",
+        "siteNotInOrg": "Bu site farklı bir kuruluşa ait.",
         "groupNotInOrg": "Bu cihaz grubu farklı bir kuruluşa ait.",
         "invalidLinePatch": "Bu değişiklikler bu satır türü için geçerli değil.",
         "priceNotRepresentable": "Bu fiyatın {{currency}} için çok fazla ondalık basamağı var.",
@@ -216,16 +216,16 @@
       "toast": {
         "contractCreated": "Sözleşme oluşturuldu",
         "lineAdded": "Satır eklendi",
-        "lineRemoved": "Hat kaldırıldı",
+        "lineRemoved": "Satır kaldırıldı",
         "contractActivated": "Sözleşme etkinleştirildi",
         "lineUpdated": "Satır güncellendi"
       },
       "schedule": {
-        "title": "Program",
+        "title": "Zamanlama",
         "selectOrganization": "Bir kuruluş seçin…",
         "namePlaceholder": "ör. Yönetilen Hizmetler – Acme Co",
         "billingTiming": "Faturalandırma zamanlaması",
-        "billingCadence": "Faturalandırma temposu",
+        "billingCadence": "Faturalandırma sıklığı",
         "customCadence": "Özel…",
         "intervalMonths": "Aralık (ay)",
         "startDate": "Başlangıç tarihi"
@@ -233,8 +233,8 @@
       "renewal": {
         "title": "Yenileme",
         "endDateOptional": "Bitiş tarihi (isteğe bağlı)",
-        "autoIssue": "Oluşturulan faturaları otomatik olarak düzenleyin (aksi takdirde taslak olarak gönderilirler)",
-        "autoRenewAtEnd": "Dönem sonunda otomatik olarak yenilenir",
+        "autoIssue": "Oluşturulan faturaları otomatik olarak kes (aksi takdirde taslak olarak kalırlar)",
+        "autoRenewAtEnd": "Dönem sonunda otomatik olarak yenile",
         "autoRenewSetEndDate": "Dönem sonunda otomatik olarak yenile (önce bir bitiş tarihi belirleyin)",
         "renewalTermMonths": "Yenileme süresi (ay)",
         "advanceNoticeDays": "Önceden bildirim (gün)"
@@ -249,15 +249,15 @@
         "unitPrice": "Birim fiyatı",
         "qty": "Adet",
         "tax": "Vergi",
-        "empty": "Henüz hat yok. Aşağıya yinelenen bir satır ekleyin.",
+        "empty": "Henüz satır yok. Aşağıdan yinelenen bir satır ekleyin.",
         "edit": "Düzenle"
       },
       "addLine": {
         "integrationHint": "Entegrasyondan ekleme — bir satırı önceden doldurur.",
-        "linkPax8Subscription": "Pax8 aboneliğini bağlayın",
+        "linkPax8Subscription": "Pax8 aboneliği bağla",
         "addFromPax8Catalog": "Pax8 kataloğundan ekle",
         "importFromTdSynnex": "TD SYNNEX'ten içe aktar",
-        "lineType": "Hat türü",
+        "lineType": "Satır türü",
         "allowanceToggle": "Sabit bir miktar dahil et, fazlasını ayrıca yönet",
         "allowanceHint": "Satır, daha az cihaz sayılsa bile her dönem dahil edilen miktarı faturalandırır.",
         "includedQuantity": "Dahil edilen miktar",
@@ -277,9 +277,9 @@
         "quantity": "Adet",
         "quantityInvalid": "Bir miktar girin (en fazla 2 ondalık basamak).",
         "quantityTooLarge": "Miktar çok büyük (ondalık ayırıcıdan önce en fazla 10 basamak).",
-        "siteOptional": "Site (isteğe bağlı — cihaz sayısını kapsar)",
+        "siteOptional": "Site (isteğe bağlı — cihaz sayısını bu siteyle sınırlar)",
         "allSites": "Tüm siteler",
-        "linkCatalogItemOptional": "Katalog öğesine bağlantı (isteğe bağlı)",
+        "linkCatalogItemOptional": "Katalog öğesi bağla (isteğe bağlı)",
         "itemFallback": "Öğe",
         "clearCatalogLink": "Katalog bağlantısını temizle",
         "searchCatalog": "Katalogda ara…",
@@ -287,14 +287,14 @@
         "quantityResolvedAutomatically": "Miktar, faturalama sırasında otomatik olarak çözümlenir.",
         "lineTotal": "Satır toplamı: {{total}}",
         "addLine": "Satır ekle",
-        "noPriceInCurrency": "Bu öğenin {{currency}} fiyatı yok — katalogda bir fiyat ekleyin ya da katalog bağlantısını temizleyip manuel bir hat girin.",
+        "noPriceInCurrency": "Bu öğenin {{currency}} fiyatı yok — katalogda bir fiyat ekleyin ya da katalog bağlantısını temizleyip manuel bir satır girin.",
         "priceFromCatalog": "Birim fiyatı (katalogdan, {{currency}} cinsinden)",
         "resolvingPrice": "{{currency}} fiyatı aranıyor…",
         "priceLookupFailed": "{{currency}} fiyatı alınamadı.",
         "priceNotRepresentable": "Bu ürün için kayıtlı {{currency}} fiyatı {{currency}} para biriminde geçerli değil — katalogda düzeltin ya da katalog bağlantısını kaldırıp elle satır girin.",
         "priceSourceOrgOverride": "{{org}} için kuruluşa özel fiyat",
         "catalogUnread": "Katalog okunamadı.",
-        "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz.",
+        "sitesUnread": "Siteler okunamadı. Okunduktan sonra seçim yapabilirsiniz.",
         "priceInvalid": "0 veya daha büyük, en fazla 2 ondalık basamaklı (örneğin 12.50) ve öncesinde en fazla 10 basamaklı bir fiyat girin."
       },
       "editLine": {
@@ -308,12 +308,12 @@
         "noChanges": "Henüz kaydedilecek bir şey yok."
       },
       "estimate": {
-        "title": "Tahmini bu dönem",
+        "title": "Bu dönem için tahmin",
         "saveFirst": "Sözleşmeyi kaydedin, ardından bir tahmin görmek için satır ekleyin.",
         "plusAuto": "+ otomatik",
-        "includesLiveCounts": "Bugün itibarıyla canlı cihaz/koltuk sayılarını içerir.",
+        "includesLiveCounts": "Bugün itibarıyla canlı cihaz/kullanıcı sayılarını içerir.",
         "loadLiveCountsFailed": "Canlı sayımlar yüklenemedi.",
-        "loadLiveCountsFailedWithAuto": "Canlı sayımlar yüklenemedi — cihaz/koltuk başına sıralar bu toplama dahil değildir."
+        "loadLiveCountsFailedWithAuto": "Canlı sayımlar yüklenemedi — cihaz/kullanıcı başına satırlar bu toplama dahil değildir."
       },
       "actions": {
         "createContract": "Sözleşme oluştur",
@@ -322,7 +322,7 @@
       },
       "removeLineConfirm": {
         "title": "Satırı kaldır",
-        "message": "Bu, \"{{description}}\" ifadesini sözleşmeden kaldırır. Bu geri alınamaz.",
+        "message": "\"{{description}}\" sözleşmeden kaldırılır. Bu işlem geri alınamaz.",
         "thisLine": "bu satır",
         "confirm": "Satırı kaldır"
       }
@@ -337,7 +337,7 @@
       "backToContracts": "← Sözleşmeler",
       "backToContractsText": "Sözleşmelere geri dön",
       "newContract": "Yeni sözleşme",
-      "doneEditing": "Düzenleme tamamlandı"
+      "doneEditing": "Düzenlemeyi bitir"
     },
     "list": {
       "estimateUnavailable": "Tahmin kullanılamıyor: bu sözleşmedeki bir cihaz grubu değerlendirilemedi",
@@ -357,22 +357,22 @@
         "loadOrganizations": "Kuruluşlar yüklenemedi."
       },
       "filters": {
-        "searchPlaceholder": "Adı veya kuruluşu arayın"
+        "searchPlaceholder": "Ad veya kuruluş ara"
       },
       "stats": {
-        "estimatedMonthlyRecurring": "Tah. aylık yinelenen",
-        "activeContractCount": "{{count}} etkin sözleşmeler",
+        "estimatedMonthlyRecurring": "Tah. aylık yinelenen gelir",
+        "activeContractCount": "{{count}} etkin sözleşme",
         "activeContractCount_one": "{{count}} etkin sözleşme",
-        "activeContractCount_other": "{{count}} etkin sözleşmeler"
+        "activeContractCount_other": "{{count}} etkin sözleşme"
       },
       "empty": {
         "title": "Henüz sözleşme yok",
-        "description": "Sözleşmeler, bir kuruluşa tekrarlanan bir ritimle fatura keser ve faturaları sizin için otomatik olarak oluşturur.",
+        "description": "Sözleşmeler, bir kuruluşa belirli aralıklarla fatura keser ve faturaları sizin için otomatik olarak oluşturur.",
         "createFirst": "İlk sözleşmenizi oluşturun"
       },
       "table": {
         "startDate": "Başlangıç tarihi",
-        "cadence": "Ritim",
+        "cadence": "Sıklık",
         "nextBill": "Sonraki fatura",
         "estimatedPerPeriod": "Tah. / dönem"
       },
@@ -382,8 +382,8 @@
         "deleteDrafts_other": "Taslakları sil"
       },
       "toast": {
-        "bulkLimit": "Bir seferde en fazla {{limit}} öğesini seçin.",
-        "bulkFailed": "Toplu {{verb}} başarısız oldu. Tekrar dene.",
+        "bulkLimit": "Bir seferde en fazla {{limit}} öğe seçin.",
+        "bulkFailed": "“{{verb}}” toplu işlemi başarısız oldu. Tekrar deneyin.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "failedSuffix": ", {{failed}} başarısız oldu",
         "bulkSuccess": "{{succeeded}} {{verb}}",
@@ -392,15 +392,15 @@
       },
       "cancelConfirm": {
         "title": "Sözleşmeleri iptal et",
-        "message": "Seçilen {{count}} sözleşme/sözleşmeler iptal edilsin mi? Etkin ve duraklatılmış sözleşmeler iptal edilecek; bu geri alınamaz.",
+        "message": "Seçilen {{count}} sözleşme iptal edilsin mi? Etkin ve duraklatılmış sözleşmeler iptal edilecek; bu geri alınamaz.",
         "confirm": "Sözleşmeleri iptal et"
       },
       "deleteConfirm": {
         "title": "Taslak sözleşmeleri sil",
-        "message": "{{count}} taslak sözleşmeler silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
+        "message": "{{count}} taslak sözleşme silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
         "message_one": "{{count}} taslak sözleşme silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
-        "message_other": "{{count}} taslak sözleşmeler silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
-        "untouchedSuffix": "— seçiminizdeki tüm etkin veya duraklatılmış sözleşmelere dokunulmaz",
+        "message_other": "{{count}} taslak sözleşme silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
+        "untouchedSuffix": " — seçiminizdeki tüm etkin veya duraklatılmış sözleşmelere dokunulmaz",
         "confirm": "Taslakları sil"
       },
       "fromQuoteReady": "{{number}} kaynaklı · etkinleştirmeye hazır",
@@ -416,8 +416,8 @@
       "quantity": "adet {{quantity}}",
       "priceEach": "{{currency}} {{price}}/adet",
       "alreadyLinked": "zaten bağlı",
-      "relink": "Yeniden bağlantı oluştur",
-      "link": "Bağlantı",
+      "relink": "Yeniden bağla",
+      "link": "Bağla",
       "errors": {
         "loadSubscriptions": "Bu kuruluş için Pax8 abonelikleri yüklenemedi.",
         "loadMore": "Sonraki abonelikler yüklenemedi."
@@ -438,7 +438,7 @@
       "shownSoFar": "Şimdiye kadar gösterilen sözleşmeler: {{shown}}. Daha fazlası var.",
       "emptyTitle": "Para birimi uyuşmazlığı yok",
       "emptyBody": "Her sözleşme, kuruluşunun faturalama para biriminde kayıtlı.",
-      "eligible": "Yeniden kaydedilmeye hazır",
+      "eligible": "Değiştirilmeye hazır",
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} taslak fatura",
       "blockingDrafts_one": "{{count}} taslak fatura",
@@ -450,13 +450,13 @@
         "status": "Durum",
         "currencies": "Sözleşme → kuruluş",
         "nextBilling": "Sonraki faturalama",
-        "eligibility": "Yeniden kayıt uygunluğu"
+        "eligibility": "Değiştirme uygunluğu"
       },
       "reason": {
-        "STATUS_NOT_ACTIVE": "Etkin değil — yalnızca etkin sözleşmeler yeniden kaydedilebilir",
+        "STATUS_NOT_ACTIVE": "Etkin değil — yalnızca etkin sözleşmelerin para birimi değiştirilebilir",
         "ORPHANED_CONTRACT_SOURCE": "Sözleşme kaynaklı fatura satırları ilişkilendirilemiyor",
         "ORPHANED_BILLING_PERIOD": "Bir faturalama döneminin erişilebilir faturası yok",
-        "BROKEN_CONTRACT_LINEAGE": "Fatura soy zinciri denetimi başarısız oldu",
+        "BROKEN_CONTRACT_LINEAGE": "Fatura soy zinciri kontrolü başarısız oldu",
         "UNBILLED_MONETARY_ROWS": "Taslak faturalar bu sözleşmede faturalanan tutarları hâlâ tutuyor"
       },
       "loadMoreError": "Diğer sözleşmeler yüklenemedi."
@@ -467,21 +467,21 @@
       },
       "dialog": {
         "title": "Sözleşme para birimini değiştir",
-        "description": "Bu sözleşme {{currency}} ile faturalanıyor. Yeniden damgalama yalnızca gelecekteki faturaları etkiler; düzenlenmiş faturalar ve geçmiş faturalama dönemleri asla değiştirilmez.",
+        "description": "Bu sözleşme {{currency}} ile faturalanıyor. Para birimi değişikliği yalnızca gelecekteki faturaları etkiler; düzenlenmiş faturalar ve geçmiş faturalama dönemleri asla değiştirilmez.",
         "currencyLabel": "Yeni para birimi",
         "modeLegend": "Sözleşme satırlarına ne olacak",
         "modeClear": "Tüm sözleşme satırlarını kaldır",
         "modeClearHint": "Satırlar silinir ve yeni para biriminde elle yeniden eklenir. Herhangi bir satır manuel olduğunda zorunludur.",
         "modeReprice": "Katalog satırlarını yeniden fiyatlandır",
         "modeRepriceHint": "Her katalog satırı yeni para biriminin fiyat listesinden çözümlenir. Yalnızca tüm satırlar katalogdan geliyorsa mümkündür.",
-        "confirm": "Bunun etkin bir sözleşmeyi yeniden damgaladığını ve toplu olarak geri alınamayacağını anlıyorum.",
+        "confirm": "Bunun etkin bir sözleşmenin para birimini değiştirdiğini ve toplu olarak geri alınamayacağını anlıyorum.",
         "submit": "Para birimini değiştir"
       },
       "blockers": {
         "UNBILLED_MONETARY_ROWS": "Önce bu taslak faturaları düzenleyin veya silin — hâlâ bu sözleşmeye ait tutarlar taşıyorlar:",
-        "ORPHANED_BILLING_PERIOD": "Bu faturalama dönemlerinin erişilebilir bir faturası yok. Yeniden damgalamadan önce çözün:",
-        "ORPHANED_CONTRACT_SOURCE": "Sözleşme kaynaklı bu fatura satırları bir sözleşmeye atfedilemiyor. Yeniden damgalamadan önce çözün:",
-        "BROKEN_CONTRACT_LINEAGE": "Bu faturalar için fatura soy zinciri denetimi başarısız oldu. Yeniden damgalamadan önce çözün:"
+        "ORPHANED_BILLING_PERIOD": "Bu faturalama dönemlerinin erişilebilir bir faturası yok. Para birimini değiştirmeden önce çözün:",
+        "ORPHANED_CONTRACT_SOURCE": "Sözleşme kaynaklı bu fatura satırları bir sözleşmeye atfedilemiyor. Para birimini değiştirmeden önce çözün:",
+        "BROKEN_CONTRACT_LINEAGE": "Bu faturalar için fatura soy zinciri kontrolü başarısız oldu. Para birimini değiştirmeden önce çözün:"
       },
       "blockerRow": {
         "createdOn": "Oluşturulma: {{date}}",
@@ -499,13 +499,13 @@
       "description": "Çerçeve sözleşmeniz ve standart koşullarınız. Bir fiyat teklifine ekleyin; müşteri teklifle birlikte imzalasın. İmzalı kopya, o teklifin oluşturduğu sözleşmenin altında saklanır.",
       "newTemplate": "Yeni anlaşma şablonu",
       "includeArchived": "Arşivlenenleri göster",
-      "object": "anlaşma şablonu",
+      "object": "anlaşma şablonları",
       "search": "Şablonları ad, açıklama veya sahibe göre arayın",
       "allOrgs": "Tüm kuruluşlar",
       "ownerOrg": "Kuruluş",
       "noVersions": "Henüz sürüm yok",
       "versionLabel": "v{{number}} · {{status}}",
-      "archive": "Arşiv",
+      "archive": "Arşivle",
       "createError": "Şablon oluşturulamadı",
       "created": "Şablon oluşturuldu",
       "archiveError": "Şablon arşivlenemedi",
@@ -553,21 +553,21 @@
         "template": "Şablon",
         "signer": "İmzalayan",
         "signedAt": "İmzalandı",
-        "quote": "Alıntı",
+        "quote": "Teklif",
         "organization": "Kuruluş"
       },
       "download": "PDF'yi indir",
       "preparing": "Hazırlanıyor…",
       "viewQuote": "Teklifi görüntüle",
-      "linkAction": "Sözleşme bağlantısı",
+      "linkAction": "Sözleşmeye bağla",
       "linkDialog": {
-        "title": "Bir sözleşmeye bağlantı",
+        "title": "Bir sözleşmeye bağla",
         "contractLabel": "Sözleşme",
         "selectContract": "Bir sözleşme seçin",
         "noContracts": "Bu kuruluş için sözleşme bulunamadı.",
         "loadContractsError": "Sözleşmeler yüklenemedi. Lütfen tekrar deneyin.",
         "cancel": "İptal",
-        "confirm": "Bağlantı",
+        "confirm": "Bağla",
         "linking": "Bağlanıyor…"
       },
       "linkSuccess": "İmzalı anlaşma sözleşmeye bağlandı.",
@@ -597,7 +597,7 @@
       },
       "publish": "Yayınla",
       "publishDirtyHint": "Taslağınızı yayınlamadan önce kaydedin",
-      "body": "Gövde",
+      "body": "Metin",
       "bodyAria": "Anlaşma şablonu metni",
       "bodySource": {
         "version": "Bu metin, {{number}}. sürümün metninden başladı. Kaydetmek ondan yeni bir sürüm oluşturur.",
@@ -611,7 +611,7 @@
       "saving": "Kaydediliyor…",
       "emptyBody": "Kaydetmeden önce biraz içerik ekleyin.",
       "autoVariables": "Otomatik değişkenler",
-      "manualVariables": "Manüel değişkenler",
+      "manualVariables": "Manuel değişkenler",
       "noManualVariables": "Hiçbiri algılanmadı",
       "archivedNotice": "Bu şablon arşivlendi. Geri yükleyene kadar yeni sürüm eklenemez.",
       "saveError": "Taslak sürüm kaydedilemedi",
@@ -655,7 +655,7 @@
       "retire": {
         "title": "Saat paketini kullanımdan kaldır",
         "message": "\"{{description}}\" faturalama geçmişine sahip olduğundan silinmek yerine kullanımdan kaldırılır. Yeni dönem yok; zaten faturalanmış dönemler yine de kapanır. Kapanmış dönemler sözleşmede kalır.",
-        "confirm": "Paketi kaldır",
+        "confirm": "Paketi kullanımdan kaldır",
         "toast": "Saat paketi kullanımdan kaldırıldı"
       },
       "detail": {
@@ -691,8 +691,8 @@
       "sameCadence": "Aynı sıklık, çakışan tarihler",
       "perPeriod": "Dönem başına {{amount}}",
       "estimateUnavailable": "Dönem başına tahmin kullanılamıyor",
-      "deliverables_one": "{{count}} hizmet çıktısı",
-      "deliverables_other": "{{count}} hizmet çıktısı",
+      "deliverables_one": "{{count}} hizmet teslimatı",
+      "deliverables_other": "{{count}} hizmet teslimatı",
       "signedAgreements_one": "{{count}} imzalı anlaşma",
       "signedAgreements_other": "{{count}} imzalı anlaşma",
       "activateConfirm": {
@@ -701,19 +701,19 @@
         "confirm": "Yine de etkinleştir"
       },
       "adopt": {
-        "action": "Bu sözleşmeye birleştir",
-        "title": "“{{name}}” bu sözleşmeye birleştirilsin mi?",
+        "action": "Bu sözleşmeyle birleştir",
+        "title": "“{{name}}” bu sözleşmeyle birleştirilsin mi?",
         "message": "“{{name}}” bu sözleşmeyle aynı hizmetleri kapsıyorsa kullanın; böylece müşteri iki kez faturalandırılmaz.",
-        "deliverables_one": "{{count}} hizmet çıktısı geçmişiyle birlikte buraya taşınır.",
-        "deliverables_other": "{{count}} hizmet çıktısı geçmişleriyle birlikte buraya taşınır.",
+        "deliverables_one": "{{count}} hizmet teslimatı geçmişiyle birlikte buraya taşınır.",
+        "deliverables_other": "{{count}} hizmet teslimatı geçmişleriyle birlikte buraya taşınır.",
         "agreements_one": "{{count}} imzalı anlaşma bu sözleşmeye bağlanır.",
         "agreements_other": "{{count}} imzalı anlaşma bu sözleşmeye bağlanır.",
-        "noLines": "Kalemleri kopyalanmaz. Bu sözleşmenin kalemleri ve fiyatları olduğu gibi kalır.",
+        "noLines": "Satırları kopyalanmaz. Bu sözleşmenin satırları ve fiyatları olduğu gibi kalır.",
         "deleted": "Ardından “{{name}}” silinir. Bu işlem geri alınamaz.",
         "confirm": "Birleştir ve taslağı sil",
-        "success": "“{{name}}” bu sözleşmeye birleştirildi",
-        "error": "Taslak bu sözleşmeye birleştirilemedi",
-        "collision": "Bu hizmet çıktısı adları bu sözleşmede zaten var: {{names}}. Bir taraftakileri yeniden adlandırın veya kaldırın, ardından tekrar deneyin."
+        "success": "“{{name}}” bu sözleşmeyle birleştirildi",
+        "error": "Taslak bu sözleşmeyle birleştirilemedi",
+        "collision": "Bu hizmet teslimatı adları bu sözleşmede zaten var: {{names}}. Bir taraftakileri yeniden adlandırın veya kaldırın, ardından tekrar deneyin."
       }
     }
   },
@@ -731,7 +731,7 @@
       "search": "Şablon, kuruluş, teklif veya sözleşmeye göre arayın",
       "empty": {
         "title": "Henüz imzalı anlaşma yok",
-        "description": "Bir müşteri, anlaşma içeren bir fiyat teklifini kabul ettiğinde anlaşma imzalanmış olur."
+        "description": "Bir müşteri, anlaşma içeren bir teklifi kabul ettiğinde anlaşma imzalanmış olur."
       },
       "emptyUnlinked": {
         "title": "Bağlanmamış imzalı anlaşma yok",
@@ -741,12 +741,12 @@
         "contract": "Sözleşme"
       },
       "notLinked": "Bağlanmamış",
-      "rowSubtitle": "{{date}} tarihinde {{signer}} tarafından {{quoteNumber}} numaralı fiyat teklifiyle kabul edildi",
+      "rowSubtitle": "{{date}} tarihinde {{signer}} tarafından {{quoteNumber}} numaralı teklifle kabul edildi",
       "rowSubtitleNoQuote": "{{date}} tarihinde {{signer}} tarafından imzalandı",
-      "evidenceUnavailable": "Fiyat teklifiyle kabul edildi — kabul kanıtı mevcut değil",
+      "evidenceUnavailable": "Teklifle kabul edildi — kabul kanıtı mevcut değil",
       "recordSigned": "İmzalı anlaşmayı kaydet",
       "source": {
-        "quote": "{{number}} numaralı fiyat teklifi üzerinden",
+        "quote": "{{number}} numaralı teklif üzerinden",
         "recorded": "MSP tarafından kaydedildi — {{method}}"
       },
       "fileType": {
@@ -759,20 +759,20 @@
         "closed": "Reddedilen / iptal edilen / süresi dolan"
       },
       "downloadOriginal": "Orijinal",
-      "certifiedUnavailable": "Bu sözleşme için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi.",
+      "certifiedUnavailable": "Bu anlaşma için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi.",
       "linked": "Bir sözleşmeye bağlı"
     },
     "templateEditor": {
-      "usage": "{{quotes}} fiyat teklifinde · {{signed}} imzalı anlaşmada kullanılıyor",
+      "usage": "{{quotes}} teklifte · {{signed}} imzalı anlaşmada kullanılıyor",
       "usageUnavailable": "Kullanım bilgisi yok",
       "backToTemplates": "Anlaşma şablonlarına dön",
       "oneOrganization": "Tek kuruluş",
       "archiveConfirm": {
         "title": "Bu anlaşma şablonu arşivlensin mi?",
         "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Daha önce gönderilmiş teklifler ve imza istekleri onu korur. Taslak bir teklifte anlaşma bloğu artık düzenlenemez. Şablonu daha sonra geri yükleyebilirsiniz.",
-        "usageReading": "Bu şablonu nelerin kullandığı denetleniyor…",
+        "usageReading": "Bu şablonu nelerin kullandığı kontrol ediliyor…",
         "usageNotCounted": "İmza bekleyen anlaşma istekleri sayılmaz.",
-        "usageUnknown": "Bu şablonun nerede kullanıldığı denetlenemedi.",
+        "usageUnknown": "Bu şablonun nerede kullanıldığı kontrol edilemedi.",
         "confirm": "Şablonu arşivle"
       },
       "publishConfirm": {
@@ -809,7 +809,7 @@
     },
     "contractPill": {
       "under": "{{template}} v{{n}} kapsamında",
-      "fromQuote": "{{number}} numaralı fiyat teklifinden"
+      "fromQuote": "{{number}} numaralı tekliften"
     },
     "recordSigned": {
       "title": "İmzalı anlaşmayı kaydet",
@@ -826,7 +826,7 @@
       "contractNone": "Bir sözleşmeye bağlı değil",
       "method": "Nasıl onaylandı",
       "reference": "Referans",
-      "referenceHelp": "Bir denetçinin imzalı anlaşmayı nerede bulacağı — bir sipariş numarası, tarihli bir e-posta ya da bir kayıt.",
+      "referenceHelp": "İnceleyen kişinin imzalı anlaşmayı nerede bulacağı — bir sipariş numarası, bir e-posta ve tarihi ya da bir bilet.",
       "signerName": "Onayı veren kişi",
       "signerEmail": "E-posta adresi (isteğe bağlı)",
       "signedAt": "İmza tarihi",
@@ -837,7 +837,7 @@
       "fileWrongType": "Bir PDF, PNG veya JPEG dosyası ekleyin.",
       "variables": "Anlaşma bilgileri",
       "unresolved": "Şunlar için bir değer girin: {{names}}",
-      "needsSignedCopy": "Breeze, teklif olmadan {{names}} alanını dolduramaz. Bu sözleşmeyi kaydetmek için imzalı kopyayı ekleyin.",
+      "needsSignedCopy": "Breeze, teklif olmadan {{names}} alanını dolduramaz. Bu anlaşmayı kaydetmek için imzalı kopyayı ekleyin.",
       "consequence": "Bu işlem {{org}} için imzalı bir anlaşma kaydeder. Sonradan silinemez.",
       "submit": "İmzalı anlaşmayı kaydet",
       "success": "İmzalı anlaşma kaydedildi.",
@@ -849,7 +849,7 @@
         "organization": "Kuruluş",
         "recipients": "Alıcılar",
         "sent": "Gönderildi",
-        "expires": "Bitiş",
+        "expires": "Bitiş tarihi",
         "status": "Durum"
       },
       "object": "anlaşma isteği",
@@ -928,12 +928,12 @@
       "recipientsTooMany": "En fazla 50 alıcı.",
       "cover": "Eşlik eden mesaj (isteğe bağlı)",
       "expiry": "Bağlantının bitiş tarihi",
-      "expiryPast": "Gelecekte bir son geçerlilik tarihi seçin.",
+      "expiryPast": "Gelecekte bir bitiş tarihi seçin.",
       "expiryDefaultHint_one": "Varsayılan: {{count}} gün, Faturalandırma ayarları → Anlaşmalar bölümünden.",
       "expiryDefaultHint_other": "Varsayılan: {{count}} gün, Faturalandırma ayarları → Anlaşmalar bölümünden.",
       "autoReminderHint_one": "Otomatik hatırlatmalar her gün gönderilir, toplamda en fazla {{max}}.",
       "autoReminderHint_other": "Otomatik hatırlatmalar her {{count}} günde bir gönderilir, toplamda en fazla {{max}}.",
-      "expiryDefaultUnavailable": "Faturalandırma ayarlarındaki varsayılan son kullanma tarihi yüklenemedi. Tarihi boş bırakırsanız anlaşma oluşturulurken varsayılanınız uygulanır.",
+      "expiryDefaultUnavailable": "Faturalandırma ayarlarındaki varsayılan bitiş süresi yüklenemedi. Tarihi boş bırakırsanız anlaşma oluşturulurken varsayılanınız uygulanır.",
       "expiryBlankHint": "Faturalandırma ayarları → Anlaşmalar bölümündeki varsayılanı kullanmak için boş bırakın.",
       "label": "Etiket (isteğe bağlı)",
       "labelHint": "Yalnızca dahili. Müşteriler şablon adını görür.",
@@ -958,8 +958,8 @@
       "check": {
         "sent": "Anlaşma imzaya gönderildi. E-postanın alıcılara ulaşıp ulaşmadığı bilinmiyor.",
         "stillDraft": "Yanıt gelmedi ve anlaşma hâlâ taslak. Yeniden gönderebilirsiniz: aynı istek olarak kalır.",
-        "unknown": "Anlaşmanın gönderilip gönderilmediği bilinmiyor. Başka bir şey yapmadan önce yeniden denetleyin. Yeniden göndermek aynı isteği ilgilendirir; istek yalnızca bir kez gönderilir.",
-        "again": "Yeniden denetle"
+        "unknown": "Anlaşmanın gönderilip gönderilmediği bilinmiyor. Başka bir şey yapmadan önce yeniden kontrol edin. Yeniden göndermek aynı isteği ilgilendirir; istek yalnızca bir kez gönderilir.",
+        "again": "Yeniden kontrol et"
       },
       "discardError": "Taslak silinemedi; hâlâ İmza bekleyen altında listeleniyor, oradan silebilirsiniz.",
       "sent_one": "Anlaşma {{count}} alıcıya gönderildi",
@@ -974,23 +974,23 @@
   "quotes": {
     "deviceSet": {
       "roleNoun": {
-        "workstation": "iş istasyonları",
-        "server": "sunucular",
-        "printer": "yazıcılar",
-        "router": "yönlendiriciler",
-        "switch": "ağ anahtarları",
-        "firewall": "güvenlik duvarları",
-        "access_point": "erişim noktaları",
-        "phone": "telefonlar",
-        "iot": "IoT cihazları",
-        "camera": "kameralar",
-        "nas": "NAS cihazları"
+        "workstation": "iş istasyonu",
+        "server": "sunucu",
+        "printer": "yazıcı",
+        "router": "yönlendirici",
+        "switch": "ağ anahtarı",
+        "firewall": "güvenlik duvarı",
+        "access_point": "erişim noktası",
+        "phone": "telefon",
+        "iot": "IoT cihazı",
+        "camera": "kamera",
+        "nas": "NAS cihazı"
       }
     },
     "editor": {
       "deviceSet": {
-        "toggle": "Cihaz grubuna göre faturala",
-        "typeLabel": "Cihaz grubu",
+        "toggle": "Cihaz kümesine göre faturala",
+        "typeLabel": "Cihaz kümesi",
         "types": {
           "per_device": "Cihaz başına",
           "per_device_role": "Cihaz rolü başına",
@@ -999,16 +999,16 @@
         },
         "rolesLabel": "Cihaz rolleri",
         "groupLabel": "Cihaz grubu",
-        "siteLabel": "Konum (isteğe bağlı)",
-        "allSites": "Tüm konumlar",
+        "siteLabel": "Site (isteğe bağlı)",
+        "allSites": "Tüm siteler",
         "quantityAuto": "Miktar otomatik olarak sayılır",
         "autoSummary": "Otomatik miktar · {{count}} {{set}} · tahmini",
         "driftChip": "sayı değişti: {{stored}} → {{live}}",
         "refresh": "Sayıları yenile",
-        "estimateError": "Güncel cihaz sayısı denetlenemedi.",
+        "estimateError": "Güncel cihaz sayısı kontrol edilemedi.",
         "groupDeleted": "“{{name}}” cihaz grubu silindi — başka bir tane seçin",
-        "siteDeleted": "“{{name}}” konumu silindi — başka bir tane seçin",
-        "typeLocked": "Cihaz grubu, satır oluşturulduktan sonra değiştirilemez — satırı kaldırıp yeniden ekleyin.",
+        "siteDeleted": "“{{name}}” sitesi silindi — başka bir tane seçin",
+        "typeLocked": "Cihaz kümesi, satır oluşturulduktan sonra değiştirilemez — satırı kaldırıp yeniden ekleyin.",
         "allowanceGroupLabel": "Miktar limiti",
         "allowanceToggle": "Sabit bir miktar dahil et, fazlasını ayrıca yönet",
         "includedLabel": "Dahil miktar",
@@ -1017,8 +1017,8 @@
         "overageFlag": "İnceleme için raporla",
         "overagePriceLabel": "Aşım fiyatı",
         "driftToast": "{{count}} satır artık güncel cihaz sayısıyla eşleşmiyor: {{lines}}",
-        "retargetToast": "{{count}} satır için bu kuruluşa ait cihaz grubu veya konum yeniden seçilmeli",
-        "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz.",
+        "retargetToast": "{{count}} satır için bu kuruluşa ait cihaz grubu veya site yeniden seçilmeli",
+        "sitesUnread": "Siteler okunamadı. Okunduktan sonra seçim yapabilirsiniz.",
         "groupsUnread": "Cihaz grupları okunamadı. Okunduktan sonra seçim yapabilirsiniz."
       },
       "actions": {
@@ -1037,11 +1037,11 @@
         "fromUrl": "URL'den",
         "hideCostMargin": "Maliyeti ve marjı gizle",
         "imageFromUrl": "URL'den resim ekle…",
-        "lineActions": "Hat işlemleri",
+        "lineActions": "Satır eylemleri",
         "moveLineDown": "Satırı aşağı taşı",
         "moveLineTo": "Satırı şuraya taşı:",
-        "moveLineToAnotherTable": "Satırı başka bir fiyatlandırma tablosuna taşıyın",
-        "moveLineUp": "Sırayı yukarı taşı",
+        "moveLineToAnotherTable": "Satırı başka bir fiyatlandırma tablosuna taşı",
+        "moveLineUp": "Satırı yukarı taşı",
         "moveSectionDown": "Bölümü aşağı taşı",
         "moveSectionUp": "Bölümü yukarı taşı",
         "moveTo": "Şuraya taşı:",
@@ -1050,23 +1050,23 @@
         "removeLine": "Satırı kaldır",
         "removeSection": "Bölümü kaldır",
         "replaceImage": "Resmi değiştir",
-        "sectionActions": "Bölüm işlemleri",
+        "sectionActions": "Bölüm eylemleri",
         "showCostMargin": "Maliyeti ve marjı göster",
-        "tidyAllDescriptions": "Tüm açıklamaları düzenleyin",
-        "uploadAddImage": "Resim yükleyin ve ekleyin",
+        "tidyAllDescriptions": "Tüm açıklamaları toparla",
+        "uploadAddImage": "Resim yükle ve ekle",
         "uploading": "Yükleniyor…"
       },
       "addLine": {
         "addFromCatalog": "Katalogdan ekle",
-        "aiLookupAction": "AI araması",
+        "aiLookupAction": "Yapay zeka araması",
         "catalogItem": "Katalog öğesi",
-        "manualLine": "Manuel hat",
+        "manualLine": "Manuel satır",
         "moreDetails": "Daha fazla ayrıntı",
-        "searchDistributor": "Distribütör arayın",
-        "searchPax8": "Pax8'i arayın"
+        "searchDistributor": "Distribütörde ara",
+        "searchPax8": "Pax8'de ara"
       },
       "addSection": {
-        "captionPlaceholder": "Altyazı (isteğe bağlı)",
+        "captionPlaceholder": "Resim yazısı (isteğe bağlı)",
         "headingPlaceholder": "Başlık metni",
         "imageHelp": "PNG veya JPEG, 5 MB'a kadar.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
@@ -1078,18 +1078,18 @@
       "autoFill": {
         "filledDescription": "açıklama",
         "filledEstimatedCost": "tahmini maliyet {{amount}}",
-        "filledName": "isim",
-        "filledPriceWithDefaultMarkup": "fiyat {{amount}} (varsayılan {{markup}}% kâr)",
+        "filledName": "ad",
+        "filledPriceWithDefaultMarkup": "fiyat {{amount}} (varsayılan %{{markup}} kâr payı)",
         "filledTaxableOff": "vergiye tabi: kapalı",
         "filledTaxableOn": "vergiye tabi: açık",
         "help": "Web'de arama yapar ve adı, açıklamayı, vergiyi ve tahmini maliyeti doldurur. Fiyatı siz belirlersiniz.",
-        "helpWithDefaultMarkup": "Web'de arama yapar, adı, açıklamayı ve vergiyi doldurur, maliyetinizi tahmin eder ve satırı varsayılan %{{markup}} kâr marjınıza göre fiyatlandırır.",
+        "helpWithDefaultMarkup": "Web'de arama yapar, adı, açıklamayı ve vergiyi doldurur, maliyetinizi tahmin eder ve satırı varsayılan %{{markup}} kâr payınıza göre fiyatlandırır.",
         "label": "Otomatik doldurulmuş:",
         "review": "Eklemeden önce inceleyin ve ayarlayın."
       },
       "autosaveHint": "Değişiklikler otomatik olarak kaydedilir. Sarı renkli bir çerçeve, kaydedilmemiş bir düzenlemeyi işaret eder.",
       "block": {
-        "imageSectionPdf": "Resim bölümü (PDF'de oluşturulmuştur).",
+        "imageSectionPdf": "Resim bölümü (PDF'de gösterilir).",
         "richTextContentAria": "Zengin metin içeriği",
         "tableEmpty": "Boş tablo.",
         "calloutEmpty": "Boş çağrı kutusu.",
@@ -1114,73 +1114,73 @@
         "bodyAria": "Çağrı kutusu metni"
       },
       "bulk": {
-        "applied_one": "{{count}} hattı güncellendi.",
+        "applied_one": "{{count}} satır güncellendi.",
         "applied_other": "{{count}} satır güncellendi.",
-        "apply": "Başvuru",
+        "apply": "Uygula",
         "barAria": "Seçili satırları toplu düzenleme",
         "clearSelection": "Seçimi temizle",
         "invalidMarkup": "Geçerli bir kâr payı yüzdesi girin.",
-        "markupHint": "Ücretli seçili hatlar için geçerlidir.",
+        "markupHint": "Maliyeti olan seçili satırlara uygulanır.",
         "partialFailure": "{{failed}} / {{total}} satır güncellenemedi.",
         "selectAllAria": "{{label}} içindeki tüm satırları seç",
-        "selectLineAria": "{{name}} seçeneğini seçin",
-        "selectedCount_one": "{{count}} satırı seçildi",
+        "selectLineAria": "{{name}} öğesini seç",
+        "selectedCount_one": "{{count}} satır seçildi",
         "selectedCount_other": "{{count}} satır seçildi",
         "setCost": "Maliyeti ayarla",
-        "setMarkup": "İşaretleme yüzdesini ayarla",
-        "skippedNoCost_one": "{{count}} hattını ücretsiz olarak atladı.",
-        "skippedNoCost_other": "Hiçbir ücret ödemeden {{count}} satır atlandı.",
-        "taxableOff": "Vergiye tabidir",
+        "setMarkup": "Kâr payı yüzdesini ayarla",
+        "skippedNoCost_one": "Maliyeti olmayan {{count}} satır atlandı.",
+        "skippedNoCost_other": "Maliyeti olmayan {{count}} satır atlandı.",
+        "taxableOff": "Vergiye tabi değil",
         "taxableOn": "Vergiye tabi"
       },
       "catalog": {
-        "addSome": "Ürün Kataloğuna biraz ekleyin",
+        "addSome": "Ürün Kataloğu'na öğe ekleyin",
         "empty": "Katalog öğesi yok.",
-        "loadError": "Katalog okunamadı. Mevcut kalemleriniz güvende.",
+        "loadError": "Katalog okunamadı. Mevcut öğeleriniz güvende.",
         "searchPlaceholder": "Kataloğu ada veya SKU'ya göre arayın"
       },
       "categories": {
         "hardware": "Donanım",
         "other": "Diğer",
-        "service": "Servis",
+        "service": "Hizmet",
         "software": "Yazılım"
       },
       "confirm": {
-        "removeLineMessage": "Bu, \"{{name}}\" ifadesini alıntıdan kaldırır. Bu geri alınamaz.",
+        "removeLineMessage": "Bu işlem \"{{name}}\" öğesini tekliften kaldırır. Bu geri alınamaz.",
         "removeLineTitle": "Satırı kaldır",
-        "removeSectionMessage": "Bu, bu bölümü kaldırır. Bu geri alınamaz.",
+        "removeSectionMessage": "Bu işlem bu bölümü kaldırır. Bu geri alınamaz.",
         "removeSectionTitle": "Bölümü kaldır",
-        "removeSectionWithLines_one": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğesini kaldırır. Bu geri alınamaz.",
-        "removeSectionWithLines_other": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğelerini kaldırır. Bu geri alınamaz.",
+        "removeSectionWithLines_one": "Bu işlem, fiyatlandırma tablosunu ve içindeki {{count}} satırı kaldırır. Bu geri alınamaz.",
+        "removeSectionWithLines_other": "Bu işlem, fiyatlandırma tablosunu ve içindeki {{count}} satırı kaldırır. Bu geri alınamaz.",
         "thisLine": "bu satır",
         "removeSectionWithLines": "Bu, fiyatlandırma tablosunu ve satırlarını kaldırır. Bu geri alınamaz."
       },
       "customer": {
-        "confirmLabel": "Alıntıyı taşı",
-        "confirmMessage": "Bu alıntı {{name}}'ye taşınsın mı? Bu, site atamasını ve fatura adresini geçersiz kılmayı temizler ve yeni şirketin vergi oranını uygular.",
+        "confirmLabel": "Teklifi taşı",
+        "confirmMessage": "Bu teklif {{name}} müşterisine taşınsın mı? Bu işlem, site atamasını ve fatura adresi geçersiz kılmasını temizler ve yeni şirketin vergi oranını uygular.",
         "confirmTitle": "Müşteri değiştirilsin mi?",
         "help": "Bir taslağın başka bir şirkete taşınması, site atamasını kaldırır ve o şirketin vergi oranını uygular.",
         "label": "Müşteri",
-        "success": "Alıntı {{name}}'ye taşındı."
+        "success": "Teklif {{name}} müşterisine taşındı."
       },
       "deposit": {
-        "due": "Depozito ödenmesi gerekiyor",
-        "dueUpFront": "Ön ödemeli depozito",
-        "eligibleAria": "Para yatırmaya uygun",
-        "label": "Para Yatırma",
+        "due": "Ödenecek depozito",
+        "dueUpFront": "Peşin ödenecek depozito",
+        "eligibleAria": "Depozitoya uygun",
+        "label": "Depozito",
         "none": "Depozito yok",
         "percent": "Yüzde",
         "percentOfDue": "Ödenecek tutarın yüzdesi",
         "selectedLines": "Seçilen satırlar",
-        "selectedLinesHelp": "Her fiyatlandırma tablosunda para yatırmaya uygun tek seferlik hatları kontrol edin.",
-        "selectedLinesStagedHint": "Aşağıdaki tek seferlik en az bir satırı para yatırmaya uygun olarak işaretleyin — mod, bir satır işaretlendiğinde kaydedilir.",
-        "short": "Para Yatırma"
+        "selectedLinesHelp": "Her fiyatlandırma tablosunda depozitoya uygun tek seferlik satırları işaretleyin.",
+        "selectedLinesStagedHint": "Aşağıdaki tek seferlik satırlardan en az birini depozitoya uygun olarak işaretleyin — mod, bir satır işaretlendiğinde kaydedilir.",
+        "short": "Depozito"
       },
       "emptyBlocks": "Henüz içerik yok. Aşağıya bir başlık, zengin metin veya fiyat tablosu ekleyin.",
       "errors": {
         "addCatalogItem": "Katalog öğesi eklenemedi.",
         "addContractSection": "Anlaşma bölümü eklenemedi",
-        "addDistributorItem": "Dağıtıcı öğesi eklenemedi.",
+        "addDistributorItem": "Distribütör öğesi eklenemedi.",
         "addImageSection": "Resim bölümü eklenemedi.",
         "addLine": "Satır eklenemedi.",
         "addPax8Product": "Pax8 ürünü eklenemedi.",
@@ -1209,11 +1209,11 @@
         "saveTitle": "Başlık kaydedilemedi.",
         "unitPriceZeroOrMore": "0 veya daha fazla birim fiyat girin.",
         "updateBlock": "Blok güncellenemedi.",
-        "updateDeposit": "Ödeme güncellenemedi.",
-        "updateLine": "Hat güncellenemedi.",
+        "updateDeposit": "Depozito güncellenemedi.",
+        "updateLine": "Satır güncellenemedi.",
         "updateSection": "Bölüm güncellenemedi.",
         "uploadImage": "Resim yüklenemedi.",
-        "noPriceForCurrency": "Bu öğenin {{currency}} fiyatı yok. Katalogda bir fiyat ekleyin veya manuel bir hat girin.",
+        "noPriceForCurrency": "Bu öğenin {{currency}} fiyatı yok. Katalogda bir fiyat ekleyin veya manuel bir satır girin.",
         "sectionAddedListStale": "Bölüm eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "lineAddedListStale": "Satır eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "saveExpiry": "Son geçerlilik tarihi kaydedilemedi.",
@@ -1221,7 +1221,7 @@
         "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
       },
       "image": {
-        "alt": "Alıntı görseli",
+        "alt": "Teklif görseli",
         "previewUnavailable": "Resim önizlemesi kullanılamıyor."
       },
       "internal": {
@@ -1237,17 +1237,17 @@
         "billing": "Faturalandırma",
         "billingFrequencyAria": "Faturalandırma sıklığı",
         "cost": "Maliyet",
-        "costMissingAria": "Maliyet girilmedi — bu satır kar tahmininden hariç tutulur.",
+        "costMissingAria": "Maliyet girilmedi — bu satır kâr tahmininden hariç tutulur.",
         "descriptionAria": "Satır açıklaması",
         "descriptionOptional": "Açıklama (isteğe bağlı)",
-        "enterCostFirstMarkup": "İşaretleme yüzdesini ayarlamak için önce bir maliyet girin",
-        "enterCostFirstMarkupSentence": "İşaretleme yüzdesini ayarlamak için önce bir maliyet girin.",
+        "enterCostFirstMarkup": "Kâr payı yüzdesini ayarlamak için önce bir maliyet girin",
+        "enterCostFirstMarkupSentence": "Kâr payı yüzdesini ayarlamak için önce bir maliyet girin.",
         "imageUrlAria": "Resim URL'si",
-        "markup": "İşaretleme",
-        "markupPercent": "İşaretleme %'si",
+        "markup": "Kâr payı",
+        "markupPercent": "Kâr payı (%)",
         "nameAria": "Satır adı",
         "namePlaceholder": "Ad",
-        "noCost": "Ücretsiz",
+        "noCost": "Maliyet yok",
         "noCostHelp": "Bu satırı kasıtlı olarak hiçbir maliyeti olmayacak şekilde işaretleyin (örneğin işçilik veya hizmet) — onu eksik maliyet uyarısının dışında bırakır.",
         "partNumberAbbr": "PN",
         "partNumberHelp": "Bu öğenin üreticisinin parça numarası.",
@@ -1259,22 +1259,22 @@
         "saveToCatalog": "Kataloğa kaydet",
         "showLess": "Daha az göster",
         "showMore": "Daha fazlasını göster",
-        "sku": "Ürün Kodu",
+        "sku": "SKU",
         "skuHelp": "Bu ürüne ait katalog veya distribütör stok numaranız.",
         "skuOptional": "SKU (isteğe bağlı)",
-        "tidyWithAi": "AI ile düzenli",
+        "tidyWithAi": "Yapay zeka ile toparla",
         "unitCost": "Birim maliyeti",
         "partNumberRequiredHint": "Parça siparişine dahil etmek için bir parça numarası ekleyin."
       },
       "liveTotals": {
         "annualRecurring": "Yıllık yinelenen",
-        "dueOnAcceptance": "Kabul sırasında vadesi gelecek",
+        "dueOnAcceptance": "Kabulde ödenecek",
         "firstPeriodSubtotal": "İlk dönem ara toplamı",
-        "firstPeriodTotal": "Birinci dönem toplamı (tekrarlananlar dahil)",
-        "monthlyRecurring": "Aylık olarak yinelenen",
-        "oneTime": "Bir kerelik (vergi öncesi)",
-        "srUpdated": "Toplamlar güncellendi. Tek seferlik {{oneTime}}, aylık yinelenen {{monthly}}, yıllık yinelenen {{annual}}, kabul üzerine {{due}}.",
-        "srUpdatedWithTax": "Toplamlar güncellendi. Tek seferlik {{oneTime}}, aylık yinelenen {{monthly}}, yıllık yinelenen {{annual}}, vergi {{tax}}, kabul üzerine {{due}} ödenecektir.",
+        "firstPeriodTotal": "İlk dönem toplamı (yinelenenler dahil)",
+        "monthlyRecurring": "Aylık yinelenen",
+        "oneTime": "Tek seferlik (vergi öncesi)",
+        "srUpdated": "Toplamlar güncellendi. Tek seferlik {{oneTime}}, aylık yinelenen {{monthly}}, yıllık yinelenen {{annual}}, kabulde ödenecek {{due}}.",
+        "srUpdatedWithTax": "Toplamlar güncellendi. Tek seferlik {{oneTime}}, aylık yinelenen {{monthly}}, yıllık yinelenen {{annual}}, vergi {{tax}}, kabulde ödenecek {{due}}.",
         "subtotal": "Ara Toplam",
         "tax": "Vergi",
         "taxRate": "Vergi oranı",
@@ -1283,7 +1283,7 @@
         "total": "Toplam"
       },
       "outline": {
-        "aria": "Alıntı içeriği",
+        "aria": "Teklif içeriği",
         "shortcutHint": "Alt+Down / Alt+Up düzenleme sırasında sonraki veya önceki bölüme atlar.",
         "title": "İçindekiler"
       },
@@ -1299,8 +1299,8 @@
         "imageSectionAdded": "Resim bölümü eklendi",
         "itemAdded": "Öğe eklendi",
         "lineAdded": "Satır eklendi",
-        "lineMoved": "Hat taşındı",
-        "lineRemoved": "Hat kaldırıldı",
+        "lineMoved": "Satır taşındı",
+        "lineRemoved": "Satır kaldırıldı",
         "savedToCatalog": "Kataloğa kaydedildi",
         "sectionAdded": "Bölüm eklendi",
         "sectionRemoved": "Bölüm kaldırıldı",
@@ -1316,7 +1316,7 @@
         "collapsedSummary": "{{count}} satır · {{amount}}",
         "collapsedSummary_one": "{{count}} satır · {{amount}}",
         "collapsedSummary_other": "{{count}} satır · {{amount}}",
-        "emptyLines": "Henüz hat yok. Aşağıya bir katalog öğesi veya kılavuz satırı ekleyin.",
+        "emptyLines": "Henüz satır yok. Aşağıya bir katalog öğesi veya manuel bir satır ekleyin.",
         "fallbackName": "Fiyatlandırma tablosu {{number}}",
         "item": "Öğe",
         "labelAria": "Fiyatlandırma tablosu etiketi",
@@ -1328,7 +1328,7 @@
         "showSubtotal": "Ara toplam satırını göster",
         "tax": "Vergi",
         "taxSuffix": "+ {{amount}} vergi",
-        "taxTitle": "Satır başına vergi. Vergi toplamı başlığı geçerli bir başlıktır ve bir kuruşluk yuvarlama kadar farklılık gösterebilir.",
+        "taxTitle": "Satır başına vergi. Üst bölümdeki Vergi toplamı esas alınır ve yuvarlama nedeniyle bir kuruş farklı olabilir.",
         "taxable": "Vergiye tabi",
         "total": "Toplam",
         "unitPrice": "Birim fiyatı",
@@ -1364,15 +1364,15 @@
         "helper": "Yeniden kullanılabilir hukuki metinler için bir Anlaşma / koşullar bölümü ekleyin; müşteri bunu teklifle birlikte imzalar."
       },
       "tidyAll": {
-        "complete": "{{count}} açıklama(lar)ın incelenmesi tamamlandı.",
-        "noDescriptions": "Bu bölümde düzenlenmesi gereken satır açıklamaları yok."
+        "complete": "{{count}} açıklamanın incelenmesi tamamlandı.",
+        "noDescriptions": "Bu bölümde toparlanacak satır açıklaması yok."
       },
       "undo": {
-        "lineDeleted": "Hat silindi",
+        "lineDeleted": "Satır silindi",
         "sectionDeleted": "Bölüm silindi"
       },
       "title": {
-        "label": "Alıntı başlığı",
+        "label": "Teklif başlığı",
         "placeholder": "ör. Ofis ağını yenileme"
       },
       "units": {
@@ -1384,18 +1384,18 @@
         "templatePlaceholder": "Bir şablon seçin…",
         "noTemplates": "Henüz anlaşma şablonu yok. Sözleşmeler → Anlaşma şablonları altında <templatesLink>bir tane oluşturun</templatesLink>.",
         "noPublishedVersion": "Bu şablonun henüz yayınlanmış bir sürümü yok. Bir teklife eklemeden önce yayınlayın.",
-        "pinnedVersion": "v{{version}}'ye sabitlendi",
-        "autoVariablesTitle": "Alıntıdan otomatik olarak doldurulur",
+        "pinnedVersion": "v{{version}} sürümüne sabitlendi",
+        "autoVariablesTitle": "Tekliften otomatik olarak doldurulur",
         "autoValueBlank": "Boş",
         "autoHint": "Bu değerler, teklif gönderildiğinde tekliften çözümlenir.",
-        "manualVariablesTitle": "Bu teklifi doldurun",
+        "manualVariablesTitle": "Bu teklif için doldurun",
         "labelFieldLabel": "Bölüm etiketi",
         "labelPlaceholder": "İsteğe bağlı etiket (örn. Ana Hizmet Sözleşmesi)",
         "variableRequired": "Bir değer girin",
-        "variableUnresolved": "Bu değişken hala çözümlenmedi",
+        "variableUnresolved": "Bu değişken hâlâ çözümlenmedi",
         "untitledTemplate": "Anlaşma",
         "readOnlyHint": "Şablonu, sürümü veya değişkenleri değiştirmek için bu bölümü kaldırıp yeniden ekleyin.",
-        "updateToVersion": "v{{version}} Güncellemesi",
+        "updateToVersion": "v{{version}} sürümüne güncelle",
         "saveVariables": "Değişkenleri kaydet",
         "unresolvedWarning": "Çözümlenmemiş değişkenler (göndermeyi engelleyecek): {{names}}",
         "placementHint": "Müşteriler bunu toplamlardan sonra, açana kadar daraltılmış olarak görür. PDF’te fiyattan sonra gelir.",
@@ -1409,9 +1409,9 @@
         "summaryOff": "Kapak sayfası yok — teklif içeriğiyle başlar.",
         "titleLabel": "Kapak başlığı",
         "titlePlaceholder": "ör. Yönetilen BT Hizmetleri Teklifi",
-        "preparedForLabel": "için hazırlandı",
+        "preparedForLabel": "Kimin için hazırlandı",
         "preparedForPlaceholder": "Müşteri adını geçersiz kılın",
-        "showPreparedBy": "“Şirketiniz tarafından hazırlanan”ı göster",
+        "showPreparedBy": "“Hazırlayan” bilgisini göster (şirketiniz)",
         "imageLabel": "Kapak resmi",
         "imageHelp": "PNG veya JPEG, 5 MB'a kadar.",
         "removeImage": "Resmi kaldır"
@@ -1452,23 +1452,23 @@
         "companyLabel": "Şirket",
         "confirm": "Klon oluştur",
         "defaultTitle": "{{name}} klonu",
-        "message": "Aynı içeriğe sahip yeni bir taslak oluşturur. Şirketini seçin ve ona bir unvan verin.",
+        "message": "Aynı içeriğe sahip yeni bir taslak oluşturur. Taslağın hangi şirket için olduğunu seçin ve ona bir başlık verin.",
         "retargetHint": "Yeni taslakta bu şirketin fatura ayrıntıları ve vergi oranı kullanılacak; site ataması temizlenir.",
-        "title": "Klon alıntısı",
+        "title": "Teklifi klonla",
         "titleLabel": "Başlık"
       },
-      "cloneError": "Alıntı kopyalanamadı.",
-      "cloneQuote": "Klon alıntısı",
+      "cloneError": "Teklif klonlanamadı.",
+      "cloneQuote": "Teklifi klonla",
       "cloneSavingTitle": "Klonlamadan önce değişikliklerin kaydedilmesinin tamamlanmasını bekleyin.",
       "reviseQuote": "Teklifi revize et",
       "revising": "Revizyon oluşturuluyor…",
       "reviseSuccess": "Revizyon oluşturuldu.",
       "reviseError": "Revizyon oluşturulamadı.",
       "reviseInProgress": "Zaten devam eden bir revizyon var — açılıyor.",
-      "cloneSuccess": "Alıntı kopyalandı.",
+      "cloneSuccess": "Teklif klonlandı.",
       "cloning": "Klonlanıyor…",
       "deleteConfirm": {
-        "message": "Bu, taslak alıntıyı kalıcı olarak siler. Bu geri alınamaz.",
+        "message": "Bu işlem taslak teklifi kalıcı olarak siler. Bu geri alınamaz.",
         "title": "Taslak teklifi sil"
       },
       "deleteDraft": "Taslağı sil",
@@ -1476,7 +1476,7 @@
       "deleteSuccess": "Taslak silindi",
       "downloadPdf": "PDF'yi indir",
       "emptyHint": "Göndermeden önce en az bir öğe ekleyin.",
-      "moreActions": "Diğer işlemler",
+      "moreActions": "Diğer eylemler",
       "savingHint": "Değişiklikler kaydediliyor… Her şey kaydedildiğinde Gönder özelliğinin kilidi açılır.",
       "savingTitle": "Değişiklikleriniz kaydediliyor — Her şey kaydedildiğinde Gönder özelliğinin kilidi açılır.",
       "sendConfirm": {
@@ -1484,12 +1484,12 @@
         "ccToggle": "Bilgi",
         "includePdfLabel": "Teklifin PDF'sini ekleyin",
         "invalidEmail": "Geçersiz e-posta adresi: {{addresses}}",
-        "message": "Bu teklifi {{orgName}} adresine e-postayla göndereceğiz ve kabul edildiğinde {{amount}} olarak Gönderildi olarak işaretleyeceğiz. Onayladıktan sonra geri almak için 30 saniyeniz olacak.",
+        "message": "Bu teklifi {{orgName}} kuruluşuna e-postayla göndereceğiz ve Gönderildi olarak işaretleyeceğiz — kabulde ödenecek tutar: {{amount}}. Onayladıktan sonra geri almak için 30 saniyeniz olacak.",
         "messageLabel": "Kişisel bir mesaj ekleyin (isteğe bağlı)",
         "messagePlaceholder": "Kısa bir not ekleyin — e-postada kabul et bağlantısının üzerinde görünür.",
         "paymentEnabled": "Çevrimiçi ödeme etkinleştirildi — müşteri, kabul ettikten sonra kartla ödeme yapabilir.",
-        "paymentNoteNoStripe": "Müşteri kabul ettiğinde çevrimiçi ödeme seçeneğine sahip olmayacaktır. Bir teklif sunmak için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın.",
-        "paymentWarningDeposit": "Bu teklif bir depozito istiyor ancak müşteriler henüz çevrimiçi ödeme yapamıyor — <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın, böylece depozito kabul edildiğinde tahsil edilebilir.",
+        "paymentNoteNoStripe": "Müşteri kabul ettiğinde çevrimiçi ödeme seçeneğine sahip olmayacaktır. Bu seçeneği sunmak için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'ı bağlayın.",
+        "paymentWarningDeposit": "Bu teklif bir depozito istiyor ancak müşteriler henüz çevrimiçi ödeme yapamıyor — kabul sırasında depozitonun tahsil edilebilmesi için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'ı bağlayın.",
         "recipientRequired": "Gönderilecek en az bir alıcı girin.",
         "signaturePreviewLabel": "İmza (Ayarlar → Markalama bölümünde ayarlanır):",
         "subjectLabel": "Konu",
@@ -1502,15 +1502,15 @@
         "toLabel": "Kime",
         "toPlaceholder": "Alıcı ekle…",
         "tooManyRecipients": "En fazla {{max}} adresi kullanın.",
-        "zeroTotalWarning": "Bu fiyat teklifinin toplamı {{zero}} — göndermeden önce öğelerinin fiyatlandırıldığını kontrol edin.",
-        "noBillingContactHint": "Bu kuruluş için kayıtlı fatura iletişim kişisi yok — bir e-posta girin veya <orgLink>kuruluş ayarları</orgLink>'e bir e-posta ekleyin.",
+        "zeroTotalWarning": "Bu teklifin toplamı {{zero}} — göndermeden önce öğelerinin fiyatlandırıldığını kontrol edin.",
+        "noBillingContactHint": "Bu kuruluş için kayıtlı fatura iletişim kişisi yok — bir e-posta girin veya <orgLink>kuruluş ayarlarına</orgLink> bir kişi ekleyin.",
         "revisionWarning": "Bunu göndermek {{number}} teklifinin yerini alır ve müşterinin mevcut bağlantısını devre dışı bırakır.",
         "noPartNumberWarning_one": "{{count}} ürün satırında parça numarası yok ve parça siparişine eklenmeyecek.",
         "noPartNumberWarning_other": "{{count}} ürün satırında parça numarası yok ve parça siparişine eklenmeyecek.",
         "sendAnyway": "Yine de gönder"
       },
       "sendEmailWarning": {
-        "noBillingContact": "Teklif Gönderildi olarak işaretlendi ancak e-posta teslim edilmedi — {{orgName}}'de fatura iletişim e-postası yok. Kuruluş ayarlarına bir tane ekleyin ve yeniden gönderin.",
+        "noBillingContact": "Teklif Gönderildi olarak işaretlendi ancak e-posta teslim edilmedi — {{orgName}} kuruluşunun fatura iletişim e-postası yok. Kuruluş ayarlarına bir tane ekleyin ve yeniden gönderin.",
         "noEmailService": "Teklif Gönderildi olarak işaretlendi ancak e-posta teslim edilmedi — e-posta bu sunucuda yapılandırılmadı.",
         "pdfRenderFailed": "Teklif Gönderildi olarak işaretlendi, ancak PDF oluşturulamadığı için e-posta teslim edilmedi. Ekteki sözleşme dosyalarını kontrol edin ve yeniden gönderin.",
         "sendFailed": "Teklif Gönderildi olarak işaretlendi, ancak e-posta teslim edilemedi. Adresi kontrol edin ve yeniden gönderin.",
@@ -1519,10 +1519,10 @@
       },
       "sendError": "Teklif gönderilemedi.",
       "sendProposal": "Teklifi gönder",
-      "sendScheduled": "{{orgName}} adresine 30 saniye içinde gönderiliyor — yine de geri alabilirsiniz.",
-      "sendSuccess": "Teklif gönderildi — {{orgName}} açılıp imzalandığında teklifi Görüntülendi ve Kabul Edildi olarak işaretleyeceğiz.",
+      "sendScheduled": "{{orgName}} kuruluşuna 30 saniye içinde gönderilecek — hâlâ geri alabilirsiniz.",
+      "sendSuccess": "Teklif gönderildi — {{orgName}} teklifi açıp imzaladıkça Görüntülendi ve Kabul Edildi olarak işaretleyeceğiz.",
       "sending": "Gönderiliyor…",
-      "sendingIn": "{{seconds}}s içinde gönderiliyor…",
+      "sendingIn": "{{seconds}} sn içinde gönderiliyor…",
       "undoError": "Gönderim iptal edilemedi.",
       "undoSend": "Gönderimi geri al",
       "undoSuccess": "Gönderim iptal edildi — teklif hâlâ taslak halinde.",
@@ -1533,8 +1533,8 @@
       "sendNowAlready": "Zaten yolda — teklif şu anda gönderiliyor.",
       "sendCanceledSaveFailed": "Bir değişiklik kaydedilemediğinden Gönderme iptal edildi. Vurgulanan alanı düzeltip tekrar deneyin.",
       "sendBlockedUnsaved": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor. Orada düzeltin ve ardından Gönderin.",
-      "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Gönderim, kaydedildiğinde kilidi açılır.",
-      "unsavedTitle": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Gönderim, kaydedildiğinde kilidi açılır.",
+      "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde Gönder kullanılabilir olur.",
+      "unsavedTitle": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde Gönder kullanılabilir olur.",
       "resend": "Yeniden gönder",
       "resendError": "Teklif yeniden gönderilemedi.",
       "resendSuccess": "Teklif {{orgName}} kuruluşuna yeniden gönderildi — aynı bağlantı, aynı belge.",
@@ -1571,17 +1571,17 @@
           "other": "Diğer"
         },
         "referenceLabel": "Referans",
-        "referenceHelp": "Bir denetçinin müşterinin onayını nerede bulacağı — bir sipariş numarası, tarihli bir e-posta ya da bir kayıt.",
+        "referenceHelp": "İnceleyen kişinin müşterinin onayını nerede bulacağı — bir sipariş numarası, bir e-posta ve tarihi ya da bir bilet.",
         "signerNameLabel": "Onayı veren kişi",
         "signerEmailLabel": "E-posta adresi (isteğe bağlı)",
-        "consequenceInvoice": "{{amount}} tutarında bir fatura şimdi oluşturulup numaralandırılacak.",
-        "consequenceInvoiceDraft": "Taslak bir fatura oluşturulacak. Henüz düzenlenmedi ve numaralandırılmadı.",
+        "consequenceInvoice": "{{amount}} tutarında bir fatura şimdi kesilip numaralandırılacak.",
+        "consequenceInvoiceDraft": "Taslak bir fatura oluşturulacak. Henüz kesilmez ve numaralandırılmaz.",
         "consequenceContracts": "Yinelenen satırlar, sonradan etkinleştireceğiniz taslak sözleşmelere dönüşür.",
         "consequenceEmail": "Fatura {{recipients}} adresine e-postayla gönderilecek.",
         "consequenceEmailNotConfigured": "Yapılandırılmış bir e-posta hizmeti yok; fatura e-posta ile gönderilmeyecek. Fatura sayfasından paylaşın.",
         "consequenceDraft": "Bu teklif hiç gönderilmedi. Müşterinin onu ilk görüşü fatura olacak.",
-        "submit": "Kabul et ve fatura oluştur",
-        "success": "Teklif kabul edildi. {{number}} numaralı fatura oluşturuldu.",
+        "submit": "Kabul et ve fatura kes",
+        "success": "Teklif kabul edildi. {{number}} numaralı fatura kesildi.",
         "error": "Kabul kaydedilemedi.",
         "successDraftInvoice": "Teklif kabul edildi. Fatura taslak olarak oluşturuldu.",
         "errorContractVariablesUnresolved": "Bu sözleşmede hâlâ şu değerler eksik: {{names}}. Bu iletişim kutusunu kapatın, aşağıda doldurun ve tekrar deneyin.",
@@ -1593,8 +1593,8 @@
         "evidenceAttached": "Kanıt eklendi.",
         "evidenceError": "Kabul kaydedildi, ancak kanıt dosyası eklenemedi. Teklif sayfasından ekleyin.",
         "consequenceEmailNoRecipient": "Bu teklifte kayıtlı alıcı yok; bu nedenle fatura e-postayla gönderilmeyebilir. Gerekirse müşteriye kendiniz gönderin.",
-        "successNoRecipient": "Teklif kabul edildi. {{number}} numaralı fatura düzenlendi. E-postayla gönderilmemiş olabilir: bu teklifte kayıtlı alıcı yok.",
-        "successNoEmailService": "Teklif kabul edildi. {{number}} numaralı fatura düzenlendi. E-postayla gönderilmedi: yapılandırılmış bir e-posta hizmeti yok. Fatura sayfasından paylaşın.",
+        "successNoRecipient": "Teklif kabul edildi. {{number}} numaralı fatura kesildi. E-postayla gönderilmemiş olabilir: bu teklifte kayıtlı alıcı yok.",
+        "successNoEmailService": "Teklif kabul edildi. {{number}} numaralı fatura kesildi. E-postayla gönderilmedi: yapılandırılmış bir e-posta hizmeti yok. Fatura sayfasından paylaşın.",
         "overlap": {
           "title": "Bu kuruluşun aynı sıklıkta bir sözleşmesi zaten var",
           "body": "Kabul işlemi yeni bir taslak sözleşme oluşturdu. Mevcut sözleşmeyle birlikte bunu da etkinleştirirseniz müşteri her ikisi için de ödeme yapar. Herhangi birini etkinleştirmeden önce ikisini de gözden geçirin.",
@@ -1608,25 +1608,25 @@
         "title": "Müşterinin reddini kaydet",
         "methodLabel": "Nasıl reddetti?",
         "referenceLabel": "Referans",
-        "referenceHelp": "Bir denetçinin müşterinin reddini bulacağı yer: bir e-posta ve tarihi, bir görüşme notu veya bir talep.",
+        "referenceHelp": "İnceleyen kişinin müşterinin reddini bulacağı yer: bir e-posta ve tarihi, bir görüşme notu veya bir bilet.",
         "reasonLabel": "Gerekçesi (isteğe bağlı)",
         "consequence": "Teklif reddedildi olarak işaretlenecek ve artık kabul edilemeyecek. Müşteriye yeni bir sürüm göndermek için teklifi revize edin.",
         "submit": "Reddedildi olarak işaretle",
         "success": "Teklif reddedildi olarak işaretlendi.",
         "error": "Ret kaydedilemedi."
       },
-      "staleHint": "Bu teklif yeniden okunana kadar beklemede: müşterisi veya durumu değişmiş ya da zaten gönderilmiş olabilir.",
+      "staleHint": "Bu teklif yeniden okunana kadar askıda: müşterisi veya durumu değişmiş ya da zaten gönderilmiş olabilir.",
       "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
     },
     "detail": {
-      "addContentInEditor": "Editör'e içerik ekleyin",
+      "addContentInEditor": "Düzenleyicide içerik ekleyin",
       "created": "Oluşturuldu",
       "customer": "Müşteri",
-      "empty": "Bu alıntının henüz içeriği yok.",
-      "expires": "Süresi doluyor {{date}}",
+      "empty": "Bu teklifin henüz içeriği yok.",
+      "expires": "Bitiş: {{date}}",
       "from": "Gönderen",
       "imageUnavailable": "Resim kullanılamıyor",
-      "issued": "Verildi",
+      "issued": "Düzenlenme tarihi",
       "lifecycle": {
         "accepted": "Kabul edildi",
         "declined": "Reddedildi",
@@ -1642,12 +1642,12 @@
         "fulfillment": {
           "allocation": {
             "cancelled": "İptal edildi",
-            "eta": "Geliyor {{date}}",
-            "ordered": "Sipariş Edildi {{qty}}",
-            "received": "{{qty}} aldı",
-            "tracking": "Takip {{number}}"
+            "eta": "Tahmini varış: {{date}}",
+            "ordered": "Sipariş edildi: {{qty}}",
+            "received": "{{qty}} alındı",
+            "tracking": "Takip no: {{number}}"
           },
-          "cancel": "Hattı iptal et",
+          "cancel": "Satırı iptal et",
           "cancelError": "Bu sipariş satırı iptal edilemedi.",
           "cancelSuccess": "Sipariş satırı iptal edildi",
           "dialog": {
@@ -1658,17 +1658,17 @@
             "notes": "Notlar",
             "orderRef": "Sipariş referansı",
             "qtyAria": "{{item}} için sipariş edilecek miktar",
-            "submit": "Kayıt sırası",
+            "submit": "Siparişi kaydet",
             "success": "Sipariş kaydedildi",
-            "title": "Sipariş edilen ürünleri işaretleyin",
+            "title": "Öğeleri sipariş edildi olarak işaretle",
             "tracking": "Takip numarası",
-            "vendor": "Satıcı",
+            "vendor": "Tedarikçi",
             "qtyWrong": "{{items}} için 0'dan büyük bir miktar girin.",
             "leftOut_one": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı.",
             "leftOut_other": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı."
           },
-          "markOrdered": "İşaretleme emri verildi",
-          "receive": "İşaret alındı",
+          "markOrdered": "Sipariş edildi olarak işaretle",
+          "receive": "Alındı olarak işaretle",
           "receiveQtyAria": "Alınan miktar",
           "receiveError": "Bu sipariş satırı güncellenemedi.",
           "receiveSuccess": "Alındı olarak işaretlendi",
@@ -1688,31 +1688,31 @@
         "itemCount_one": "{{count}} öğe",
         "itemCount_other": "{{count}} öğe",
         "missingCost_one": "{{count}} öğenin kayıtlı hiçbir maliyeti yok",
-        "missingCost_other": "{{count}} öğelerinin kayıtlı maliyeti yok",
+        "missingCost_other": "{{count}} öğenin kayıtlı maliyeti yok",
         "pax8Badge": {
           "failed": "Pax8 başarısız oldu",
           "ordered": "Pax8 aracılığıyla sipariş edildi",
           "reconcile": "Pax8'in incelenmesi gerekiyor",
-          "staged": "Pax8'de Sahnelendi"
+          "staged": "Pax8'de hazırlandı"
         },
         "table": {
-          "extCost": "Dahili. maliyet",
+          "extCost": "Satır maliyeti",
           "item": "Öğe",
-          "markup": "İşaretleme",
-          "partNumber": "Bölüm #",
+          "markup": "Kâr payı",
+          "partNumber": "Parça no",
           "qty": "Adet",
-          "sku": "Stok Kodu",
+          "sku": "SKU",
           "unitCost": "Birim maliyeti",
-          "vendor": "Satıcı"
+          "vendor": "Tedarikçi"
         },
         "title": "Sipariş edilecek",
-        "unknownVendor": "Diğer / bilinmeyen satıcı",
+        "unknownVendor": "Diğer / bilinmeyen tedarikçi",
         "excluded": "Bu siparişte yok (parça numarası yok): {{names}}",
         "untitledLine": "Başlıksız satır"
       },
       "pax8Order": {
-        "message_one": "Bu alıntı, ön hazırlık ayrıntılarını bekleyen bir Pax8 siparişini ({{count}} öğesi) sahneledi",
-        "message_other": "Bu alıntı, ön hazırlık ayrıntılarını bekleyen bir Pax8 siparişini ({{count}} öğeler) sahneledi",
+        "message_one": "Bu teklif, sağlama ayrıntılarını bekleyen bir Pax8 siparişi ({{count}} öğe) hazırladı",
+        "message_other": "Bu teklif, sağlama ayrıntılarını bekleyen bir Pax8 siparişi ({{count}} öğe) hazırladı",
         "open": "Pax8 siparişini aç"
       },
       "pricing": "Fiyatlandırma",
@@ -1720,7 +1720,7 @@
       "scheduledSendFailed": "Planlanan gönderme başarısız oldu — bu teklif GÖNDERİLMEDİ ve hâlâ taslak halinde. İnceleyin ve tekrar göndermeyi deneyin.",
       "sentTo": "Gönderildi:",
       "table": {
-        "item": "Ürün",
+        "item": "Öğe",
         "noLines": "Bu tabloda satır yok.",
         "qty": "Adet",
         "recurrence": "Faturalandırma",
@@ -1732,9 +1732,9 @@
       "terms": "Şartlar",
       "totals": {
         "annualRecurring": "Yıllık yinelenen",
-        "dueOnAcceptance": "Kabul sırasında vadesi gelecek",
-        "firstPeriod": "Birinci dönem toplamı (tekrarlananlar dahil)",
-        "monthlyRecurring": "Aylık olarak yinelenen",
+        "dueOnAcceptance": "Kabulde ödenecek",
+        "firstPeriod": "İlk dönem toplamı (yinelenenler dahil)",
+        "monthlyRecurring": "Aylık yinelenen",
         "oneTime": "Tek seferlik",
         "tax": "Vergi",
         "title": "Toplamlar"
@@ -1743,7 +1743,7 @@
       "declinedBanner": {
         "title": "{{date}} tarihinde reddedildi",
         "reasonLabel": "Müşterinin notu:",
-        "revise": "Çoğalt ve gözden geçir",
+        "revise": "Çoğalt ve revize et",
         "revising": "Çoğaltılıyor…"
       },
       "lineage": {
@@ -1802,17 +1802,17 @@
       "feedPriceIn": "Akış fiyatı {{feedCurrency}} cinsinden — {{currency}} cinsinden bir fiyat girin",
       "available": "{{count}} mevcut",
       "cost": "maliyet {{currency}} {{amount}}",
-      "endOfLife": "Hayatın sonu",
+      "endOfLife": "Kullanım ömrü sona erdi",
       "importAndAdd": "İçe aktar ve ekle",
-      "inStockOnly": "Yalnızca stokta var",
+      "inStockOnly": "Yalnızca stokta olanlar",
       "lookupFailed": "Arama başarısız oldu.",
-      "mfgPart": "Mfg bölümü {{part}}",
+      "mfgPart": "Üretici parça no: {{part}}",
       "msrp": "MSRP {{amount}}",
       "nightlyHint": "Gece kataloğunda arama yapmak için en az {{count}} karakter yazın.",
-      "nightlyPlaceholder": "Ada, SKU'ya, mfg parça numarasına veya üreticiye göre arayın",
+      "nightlyPlaceholder": "Ada, SKU'ya, üretici parça numarasına veya üreticiye göre arayın",
       "noResults": "Eşleşen ürün yok.",
       "outOfStock": "Stokta yok",
-      "placeholder": "SYNNEX SKU'su veya mfg parçası #",
+      "placeholder": "SYNNEX SKU'su veya üretici parça no",
       "searching": "Aranıyor…",
       "sellPrice": "Satış fiyatı",
       "sku": "SKU {{sku}}",
@@ -1830,9 +1830,9 @@
     },
     "document": {
       "deviceSet": {
-        "setDevices": "cihazlar",
-        "setSeats": "kullanıcılar",
-        "setGroup": "“{{name}}” içindeki cihazlar"
+        "setDevices": "cihaz",
+        "setSeats": "kullanıcı",
+        "setGroup": "“{{name}}” içindeki cihaz"
       },
       "additionalItems": "Ek öğeler",
       "contract": {
@@ -1851,12 +1851,12 @@
       "downloadError": "Teklif PDF'si indirilemedi."
     },
     "page": {
-      "accessDenied": "Alıntıları görüntüleme izniniz yok.",
+      "accessDenied": "Teklifleri görüntüleme izniniz yok.",
       "bulk": {
         "deleteDrafts": "Taslakları sil",
         "deletedVerb": "silindi",
-        "failed": "Toplu {{verb}} başarısız oldu. Tekrar dene.",
-        "limit": "Bir seferde en fazla {{limit}} öğesini seçin.",
+        "failed": "“{{verb}}” toplu işlemi başarısız oldu. Tekrar deneyin.",
+        "limit": "Bir seferde en fazla {{limit}} öğe seçin.",
         "partial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "send": "Gönder",
         "sentVerb": "gönderildi",
@@ -1864,27 +1864,27 @@
         "failedSuffix": ", {{failed}} başarısız oldu"
       },
       "bulkDelete": {
-        "message_one": "Seçilen alıntı silinsin mi? Yalnızca TASLAK teklifleri silinir; bu geri alınamaz.",
-        "message_other": "Seçilen {{count}} alıntı silinsin mi? Yalnızca TASLAK teklifleri silinir; bu geri alınamaz.",
+        "message_one": "Seçilen teklif silinsin mi? Yalnızca TASLAK teklifler silinir; bu geri alınamaz.",
+        "message_other": "Seçilen {{count}} teklif silinsin mi? Yalnızca TASLAK teklifler silinir; bu geri alınamaz.",
         "skippedNotDraft": "Taslak değil (atlandı)",
-        "title": "Taslak alıntıları sil"
+        "title": "Taslak teklifleri sil"
       },
       "bulkSend": {
         "message_one": "Seçilen teklif müşterisine e-postayla gönderilsin mi? Bu geri alınamaz.",
-        "message_other": "Seçilen teklifler müşterilerine {{count}} e-postayla gönderilsin mi? Bu geri alınamaz.",
-        "recipients": "Her teklif, kuruluşunun faturalandırma sorumlusuna e-postayla gönderilir ve Gönderildi olarak işaretlenir.",
+        "message_other": "Seçilen {{count}} teklif müşterilerine e-postayla gönderilsin mi? Bu geri alınamaz.",
+        "recipients": "Her teklif, kuruluşunun fatura iletişim kişisine e-postayla gönderilir ve Gönderildi olarak işaretlenir.",
         "title": "Teklif gönder",
         "unnumbered": "Taslak"
       },
       "create": {
         "description": "Bu teklifin yönelik olduğu müşteriyi seçin. Daha sonra bloklar ve fiyatlandırma ekleyebilirsiniz.",
-        "error": "Taslak fiyat teklifi oluşturulamadı.",
+        "error": "Taslak teklif oluşturulamadı.",
         "genericError": "Teklif oluşturulamadı.",
         "noSpecificSite": "Belirli bir site yok",
         "selectOrganization": "Bir kuruluş seçin…",
         "siteClearedOnClone": "Mevcut bir tekliften başlatıldığında site temizlenir.",
-        "siteOptional": "Sitesi (isteğe bağlı)",
-        "startBlank": "Boş alıntı",
+        "siteOptional": "Site (isteğe bağlı)",
+        "startBlank": "Boş teklif",
         "startFrom": "Başlangıç noktası (isteğe bağlı)",
         "submit": "Taslak oluştur",
         "success": "Taslak teklif oluşturuldu",
@@ -1898,16 +1898,16 @@
         "sourceFailed": "Tekliflerde arama yapılamadı."
       },
       "deposit": {
-        "deposit": "Para Yatırma",
+        "deposit": "Depozito",
         "paid": "Depozito ödendi",
         "unpaid": "Ödenmemiş depozito"
       },
-      "duplicate": "Yinelenen alıntı",
-      "duplicateAria": "Yinelenen alıntı {{quote}}",
-      "duplicateError": "Alıntı kopyalanamadı.",
+      "duplicate": "Teklifi çoğalt",
+      "duplicateAria": "{{quote}} teklifini çoğalt",
+      "duplicateError": "Teklif çoğaltılamadı.",
       "empty": {
         "description": "Başlıklar, zengin metin ve fiyat tablosu içeren bir teklif taslağı hazırlayın ve ardından bunu kabul için gönderin.",
-        "title": "Henüz alıntı yok"
+        "title": "Henüz teklif yok"
       },
       "errors": {
         "loadOrganizations": "Kuruluşlar yüklenemedi.",
@@ -1918,20 +1918,20 @@
       },
       "newQuote": "Yeni teklif",
       "stats": {
-        "awaiting": "{{count}} bekleniyor",
+        "awaiting": "{{count}} teklif bekliyor",
         "drafts": "Taslaklar",
         "notYetSent": "henüz gönderilmedi",
-        "outForSignature": "İmzaya çıktı"
+        "outForSignature": "İmza bekleyenler"
       },
       "subtitle": "Zengin bloklara ve yinelenen fiyatlara sahip teklifler oluşturun ve bunları müşterilere gönderin.",
       "table": {
         "created": "Oluşturuldu",
-        "draftQuote": "Taslak alıntı",
+        "draftQuote": "Taslak teklif",
         "firstPeriodSuffix": "ilk dönem",
         "number": "Numara",
         "total": "Toplam"
       },
-      "title": "Alıntılar"
+      "title": "Teklifler"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Akış fiyatının para birimi bilinmiyor — {{currency}} cinsinden bir fiyat girin",
@@ -1939,7 +1939,7 @@
       "cost": "maliyet {{currency}} {{amount}}",
       "importAndAdd": "İçe aktar ve ekle",
       "option": "Seçenek {{number}}",
-      "placeholder": "Ürün, satıcı veya SKU",
+      "placeholder": "Ürün, üretici veya SKU",
       "searchFailed": "Arama başarısız oldu.",
       "searching": "Aranıyor…",
       "sellPrice": "Satış fiyatı",
@@ -1961,12 +1961,12 @@
       "declined": "Reddedildi",
       "expired": "Süresi Doldu",
       "converted": "Dönüştürüldü",
-      "superseded": "Değiştirildi"
+      "superseded": "Yerini yenisi aldı"
     },
     "workspace": {
-      "backLabel": "Alıntılar",
-      "backToQuotes": "Alıntılara geri dön",
-      "draftTitle": "Taslak alıntı",
+      "backLabel": "Teklifler",
+      "backToQuotes": "Tekliflere geri dön",
+      "draftTitle": "Taslak teklif",
       "unsavedConfirm": "Bu teklifte kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
       "errors": {
         "loadFailed": "Teklif yüklenemedi",
@@ -1974,7 +1974,7 @@
       },
       "object": "teklif",
       "tabs": {
-        "editor": "Editör",
+        "editor": "Düzenleyici",
         "preview": "Önizleme",
         "detail": "Ayrıntılar"
       },
@@ -1988,15 +1988,15 @@
   "billingUi": {
     "margin": {
       "cost": "Maliyet",
-      "missingCost": "Kâr tahmini eksik — {{count}} satırında maliyet eksik.",
-      "missingCost_one": "Kâr tahmini eksik — {{count}} satırında maliyet eksik.",
-      "missingCost_other": "Kâr tahmini eksik — {{count}} satırlarda maliyet eksik.",
+      "missingCost": "Kâr tahmini eksik — {{count}} satırda maliyet eksik.",
+      "missingCost_one": "Kâr tahmini eksik — {{count}} satırda maliyet eksik.",
+      "missingCost_other": "Kâr tahmini eksik — {{count}} satırda maliyet eksik.",
       "profitAnnual": "Kâr (yıllık)",
       "profitMonthly": "Kâr (aylık)",
       "profitOneTime": "Kâr (tek seferlik)",
       "title": "Marj (dahili)"
     },
-    "recurringBillingNote": "Bu teklifin kabul edilmesi artık yalnızca tek seferlik ücretleri faturalandırmaktadır. Yinelenen hatlar (aylık + yıllık) daha sonra kendi programlarına göre faturalandırılır. İlk periyot toplamı, tek seferlik şarjları her yinelenen ritmin ilk periyoduyla birleştirir.",
+    "recurringBillingNote": "Bu teklif kabul edildiğinde şimdi yalnızca tek seferlik ücretler faturalandırılır. Yinelenen satırlar (aylık + yıllık) daha sonra kendi zamanlamalarına göre faturalandırılır. İlk dönem toplamı, tek seferlik ücretleri her yineleme sıklığının ilk dönemiyle birleştirir.",
     "units": {
       "perMonth": "/ay",
       "perYear": "/yıl"
@@ -2007,10 +2007,10 @@
     "orgCombobox": {
       "searchPlaceholder": "Kuruluşları arayın…",
       "noResults": "Eşleşen kuruluş yok.",
-      "capNote": "İlk {{count}} eşleşmeleri gösteriliyor — daraltmak için yazmaya devam edin."
+      "capNote": "İlk {{count}} eşleşme gösteriliyor — daraltmak için yazmaya devam edin."
     },
     "listFilter": {
-      "statusAndDates": "Bu liste bir durum ile bir ilk ve bir son düzenleme tarihi alır.",
+      "statusAndDates": "Bu liste bir durum ile bir ilk ve bir son düzenlenme tarihi alır.",
       "oneStatus": "Bu liste aynı anda yalnızca tek bir duruma göre filtrelenebilir."
     },
     "listObject": {
@@ -2040,10 +2040,10 @@
     "status": {
       "draft": "Taslak",
       "sent": "Gönderildi",
-      "issued": "Verildi",
+      "issued": "Kesildi",
       "partially_paid": "Kısmen ödendi",
       "overdue": "Gecikmiş",
-      "paid": "Ücretli",
+      "paid": "Ödendi",
       "void": "Geçersiz",
       "refunded": "İade edildi"
     }
@@ -2051,16 +2051,16 @@
   "invoiceEditor": {
     "addLine": {
       "add": "Ekle",
-      "addInCatalog": "Ürün Kataloğuna biraz ekleyin",
+      "addInCatalog": "Ürün Kataloğu'na öğe ekleyin",
       "bundle": "Paket",
       "catalogItem": "Katalog öğesi",
       "clearSelection": "Seçimi temizle",
-      "manualLine": "Manuel hat",
+      "manualLine": "Manuel satır",
       "noCatalogItems": "Katalog öğesi yok.",
       "searchCatalog": "Kataloğu ada veya SKU'ya göre arayın",
-      "sourceAria": "Satır kaynağı ekle",
+      "sourceAria": "Satır ekleme kaynağı",
       "catalogLoadFailed": "Katalog yüklenemedi, dolayısıyla hiçbir öğe gösterilemiyor.",
-      "retry": "Tekrar deneyin"
+      "retry": "Yeniden dene"
     },
     "billTo": {
       "addInSettings": "Kuruluş ayarlarından bir tane ekleyin",
@@ -2077,7 +2077,7 @@
       "saveNotes": "Notlar kaydedilemedi.",
       "saveTerms": "Şartlar kaydedilemedi.",
       "updateLine": "Satır güncellenemedi.",
-      "noPriceForCurrency": "Bu öğenin {{currency}} fiyatı yok. Katalogda bir fiyat ekleyin veya manuel bir hat girin.",
+      "noPriceForCurrency": "Bu öğenin {{currency}} fiyatı yok. Katalogda bir fiyat ekleyin veya manuel bir satır girin.",
       "saveLineDetail": "Zaman kayıtlarının nasıl yazdırıldığı güncellenemedi",
       "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
     },
@@ -2108,8 +2108,8 @@
       "termsSaved": "Şartlar kaydedildi"
     },
     "summary": {
-      "noTaxRate": "Hatlar vergiye tabi olarak işaretlenmiştir ancak herhangi bir vergi oranı belirlenmemiştir.",
-      "inheritedTaxRate": "Vergi bu taslakta henüz yok — düzenlediğinizde devralınan {{rate}} oranı uygulanır ve {{tax}} eklenerek toplam {{total}} olur.",
+      "noTaxRate": "Satırlar vergiye tabi olarak işaretlenmiş ancak vergi oranı belirlenmemiş.",
+      "inheritedTaxRate": "Vergi bu taslakta henüz yok — faturayı kestiğinizde devralınan {{rate}} oranı uygulanır ve {{tax}} eklenerek toplam {{total}} olur.",
       "setTaxRate": "Faturalandırma ayarlarında bir tane belirleyin",
       "subtotal": "Ara Toplam",
       "tax": "Vergi",
@@ -2130,18 +2130,18 @@
       "placeholder": "Ödeme koşulları, garanti hükümleri vb.",
       "title": "Şartlar ve Koşullar"
     },
-    "unapprovedTime": "{{count}} satırları onaylanmamış zamana referans veriyor. Yayınlamadan önce inceleyin.",
-    "unapprovedTime_one": "{{count}} satır referansı onaylanmamış zaman. Yayınlamadan önce inceleyin.",
-    "unapprovedTime_other": "{{count}} satırları onaylanmamış zamana referans veriyor. Yayınlamadan önce inceleyin.",
+    "unapprovedTime": "{{count}} satır onaylanmamış süreye dayanıyor. Faturayı kesmeden önce inceleyin.",
+    "unapprovedTime_one": "{{count}} satır onaylanmamış süreye dayanıyor. Faturayı kesmeden önce inceleyin.",
+    "unapprovedTime_other": "{{count}} satır onaylanmamış süreye dayanıyor. Faturayı kesmeden önce inceleyin.",
     "autosaveHint": "Değişiklikler otomatik olarak kaydedilir. Sarı renkli bir çerçeve, kaydedilmemiş bir düzenlemeyi işaret eder.",
     "lastSaved": {
       "saved": "Kaydedildi {{time}}",
       "saving": "Kaydediliyor…"
     },
     "undo": {
-      "lineDeleted": "Hat silindi",
+      "lineDeleted": "Satır silindi",
       "tooLate": "Geri almak için çok geç; bu satır zaten silinmiş.",
-      "partialFlush": "{{applied}} satır silme işlemleri uygulandı; {{failed}} başarısız oldu ve geri yüklendi."
+      "partialFlush": "{{applied}} satır silme işlemi uygulandı; {{failed}} işlem başarısız oldu ve satırlar geri yüklendi."
     },
     "linesScrollAria": "Fatura satırları — daha fazla sütun için yana doğru kaydırın",
     "unsavedField": {
@@ -2149,11 +2149,11 @@
       "lines": "Satır öğeleri"
     },
     "lineDetail": {
-      "default": "Faturalama varsayılanı",
+      "default": "Faturalandırma varsayılanı",
       "grouping": "Düzen",
       "groupingDay": "Güne göre grupla",
       "groupingEntry": "Kayıt başına bir satır",
-      "help": "Faturalama varsayılanını yalnızca bu taslak için geçersiz kılar.",
+      "help": "Faturalandırma varsayılanını yalnızca bu taslak için geçersiz kılar.",
       "hide": "Gizle",
       "show": "Göster",
       "showDate": "Çalışılan tarih",
@@ -2162,9 +2162,9 @@
       "title": "Zaman kaydı satırları"
     },
     "refreshTimeLines": {
-      "billedElsewhere": "{{count}} satır düzenlemeyi engelleyecek: zaman kayıtları başka bir faturada faturalandı. Düzenlemeden önce kaldırın:",
-      "billedElsewhere_one": "{{count}} satır düzenlemeyi engelleyecek: zaman kaydı başka bir faturada faturalandı. Düzenlemeden önce kaldırın:",
-      "billedElsewhere_other": "{{count}} satır düzenlemeyi engelleyecek: zaman kayıtları başka bir faturada faturalandı. Düzenlemeden önce kaldırın:",
+      "billedElsewhere": "{{count}} satır faturanın kesilmesini engelleyecek: zaman kayıtları başka bir faturada faturalandı. Faturayı kesmeden önce bu satırları kaldırın:",
+      "billedElsewhere_one": "{{count}} satır faturanın kesilmesini engelleyecek: zaman kaydı başka bir faturada faturalandı. Faturayı kesmeden önce bu satırı kaldırın:",
+      "billedElsewhere_other": "{{count}} satır faturanın kesilmesini engelleyecek: zaman kayıtları başka bir faturada faturalandı. Faturayı kesmeden önce bu satırları kaldırın:",
       "button": "Zaman kayıtlarından yenile",
       "drifted": "{{count}} satır değiştirilmedi: zaman kayıtlarının faturalanan süresi artık miktarla eşleşmiyor. Miktarı düzenleyin veya yeni bir taslak oluşturun.",
       "drifted_one": "{{count}} satır değiştirilmedi: zaman kaydının faturalanan süresi artık miktarla eşleşmiyor. Miktarı düzenleyin veya yeni bir taslak oluşturun.",
@@ -2203,7 +2203,7 @@
     "copyInvoiceLinkTitle": "Müşterinin görüntüleme ve ödeme bağlantısını kopyalar — oturum açma gerekmez",
     "copyingPaymentLink": "Kopyalanıyor…",
     "deleteConfirm": {
-      "message": "Bu, taslak faturayı kalıcı olarak siler. Bu geri alınamaz.",
+      "message": "Bu işlem taslak faturayı kalıcı olarak siler. Bu geri alınamaz.",
       "title": "Taslak faturayı sil"
     },
     "deleteDraft": "Taslağı sil",
@@ -2211,49 +2211,49 @@
     "deleteSuccess": "Taslak silindi",
     "downloadPdf": "PDF'yi indir",
     "downloadPdfError": "Fatura PDF'si indirilemedi.",
-    "issue": "Sayı",
-    "issueAndSend": "Düzenle ve Gönder",
-    "issueBlockedUnsaved": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor. Orada düzeltin, ardından Sorun.",
-    "issueCanceledSaveFailed": "Bir değişiklik kaydedilemediğinden Sorun iptal edildi. Vurgulanan alanı düzeltip tekrar deneyin.",
-    "issueCanceledStillSaving": "Değişiklikleriniz hâlâ kaydediliyor — Sorun iptal edildi. Her şey kaydedildikten sonra tekrar deneyin.",
-    "issueError": "Fatura düzenlenemedi.",
-    "issueNoEmailWarning": "Fatura düzenlendi — ancak e-posta gönderilmedi (faturalandırmayla ilgili kişi yok / e-posta yapılandırılmadı)",
+    "issue": "Faturayı kes",
+    "issueAndSend": "Faturayı kes ve gönder",
+    "issueBlockedUnsaved": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor. Orada düzeltin, ardından faturayı kesin.",
+    "issueCanceledSaveFailed": "Bir değişiklik kaydedilemediğinden fatura kesme iptal edildi. Vurgulanan alanı düzeltip tekrar deneyin.",
+    "issueCanceledStillSaving": "Değişiklikleriniz hâlâ kaydediliyor — fatura kesme iptal edildi. Her şey kaydedildikten sonra tekrar deneyin.",
+    "issueError": "Fatura kesilemedi.",
+    "issueNoEmailWarning": "Fatura kesildi — ancak e-posta gönderilmedi (fatura iletişim kişisi yok / e-posta yapılandırılmadı)",
     "issueSendConfirm": {
       "customerFallback": "müşteri",
-      "message": "Bu, faturayı düzenler ve {{amount}} için {{customer}} adresine e-postayla gönderir. Bu geri alınamaz.",
-      "title": "Bu fatura düzenlenip gönderilsin mi?"
+      "message": "Bu işlem {{amount}} tutarındaki faturayı keser ve e-postayla gönderir (alıcı: {{customer}}). Bu geri alınamaz.",
+      "title": "Bu fatura kesilip gönderilsin mi?"
     },
     "issueConfirm": {
-      "title": "Bu fatura düzenlensin mi?",
+      "title": "Bu fatura kesilsin mi?",
       "message": "{{customer}} faturası ({{amount}}) numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Bundan sonra yalnızca geçersiz kılınabilir.",
       "beforeTax": "vergi hariç {{amount}}",
-      "taxAtIssue": "Varsa vergi, fatura düzenlenirken hesaplanır.",
+      "taxAtIssue": "Varsa vergi, fatura kesilirken hesaplanır.",
       "confirm": "Faturayı kes"
     },
-    "issueSendError": "Fatura düzenlendi, ancak gönderim başarısız oldu.",
-    "issueSentSuccess": "Fatura düzenlendi ve gönderildi",
-    "issueSuccess": "Fatura düzenlendi",
-    "issuing": "Veriliyor…",
-    "noVisibleLineHint": "Düzenlemeye müşterinin görebileceği en az bir satır ekleyin.",
+    "issueSendError": "Fatura kesildi, ancak gönderim başarısız oldu.",
+    "issueSentSuccess": "Fatura kesildi ve gönderildi",
+    "issueSuccess": "Fatura kesildi",
+    "issuing": "Kesiliyor…",
+    "noVisibleLineHint": "Faturayı kesmek için müşterinin görebileceği en az bir satır ekleyin.",
     "paymentLinkCopyFailed": "Otomatik kopyalanamadı. Ödeme bağlantısı: {{url}}",
     "preparing": "Hazırlanıyor…",
     "resend": "Yeniden gönder",
     "resendConfirm": {
       "title": "Bu fatura yeniden gönderilsin mi?",
-      "message": "{{customer}} adresine {{amount}} tutarında bir kopya daha gönderilir. Faturada hiçbir şey değişmez — aynı numara, aynı tarihler, aynı tutarlar."
+      "message": "{{amount}} tutarındaki faturanın bir kopyası daha e-postayla gönderilir (alıcı: {{customer}}). Faturada hiçbir şey değişmez — aynı numara, aynı tarihler, aynı tutarlar."
     },
     "resendSuccess": "Fatura yeniden gönderildi",
     "resending": "Gönderiliyor…",
-    "savingHint": "Değişiklikler kaydediliyor… Her şey kaydedildiğinde sorunun kilidi açılır.",
-    "savingTitle": "Değişiklikleriniz kaydediliyor — Her şey kaydedildiğinde sorunun kilidi açılır.",
+    "savingHint": "Değişiklikler kaydediliyor… Her şey kaydedildiğinde “Faturayı kes” kullanılabilir olur.",
+    "savingTitle": "Değişiklikleriniz kaydediliyor — Her şey kaydedildiğinde “Faturayı kes” kullanılabilir olur.",
     "sendConfirm": {
       "title": "Bu fatura gönderilsin mi?",
-      "message": "{{amount}} tutarındaki fatura {{customer}} adresine e-postayla gönderilir."
+      "message": "{{amount}} tutarındaki fatura e-postayla gönderilir (alıcı: {{customer}})."
     },
     "sourceHeldForHourBlock": "Bu taslaktaki sürenin bir kısmı bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak. Bu satırları kaldırın, ardından faturayı kesin.",
-    "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde sorunun kilidi açılıyor.",
-    "unsavedTitle": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Sorun kaydedildiğinde kilidi açılıyor.",
-    "staleHint": "Bu fatura yeniden okunana kadar beklemede: zaten düzenlenmiş veya gönderilmiş ya da değişmiş olabilir.",
+    "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde “Faturayı kes” kullanılabilir olur.",
+    "unsavedTitle": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde “Faturayı kes” kullanılabilir olur.",
+    "staleHint": "Bu fatura yeniden okunana kadar askıda: zaten kesilmiş veya gönderilmiş ya da değişmiş olabilir.",
     "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
     "timeChanges": {
       "title": "Bu taslak oluşturulduktan sonra zaman kayıtları değişti",
@@ -2297,14 +2297,14 @@
     },
     "deposit": {
       "duePrefix": "Depozito",
-      "dueSuffix": "ödenmesi gereken — {{total}} tutarından {{paid}} ödendi.",
+      "dueSuffix": "ödenecek — {{total}} tutarından {{paid}} ödendi.",
       "paid": "Depozito ödendi — kalan bakiye {{balance}}."
     },
     "dueDate": {
-      "aria": "Son tarih",
-      "display": "Vadesi {{date}}",
-      "updateError": "Son tarih güncellenemedi.",
-      "updateSuccess": "Son tarih güncellendi"
+      "aria": "Son ödeme tarihi",
+      "display": "Son ödeme tarihi: {{date}}",
+      "updateError": "Son ödeme tarihi güncellenemedi.",
+      "updateSuccess": "Son ödeme tarihi güncellendi"
     },
     "from": "Gönderen",
     "lines": {
@@ -2316,7 +2316,7 @@
       "qty": "Adet",
       "tax": "Vergi",
       "total": "Toplam",
-      "allHidden": "Tüm hatlar yalnızca dahilidir. Bunları görüntülemek için \"Maliyet ve marjı göster\" seçeneğini kullanın."
+      "allHidden": "Tüm satırlar yalnızca dahilidir. Bunları görüntülemek için \"Maliyeti ve marjı göster\" seçeneğini kullanın."
     },
     "devices": {
       "title": "Faturalanan cihazlar",
@@ -2327,7 +2327,7 @@
       "countedAs": "Sayım türü",
       "included": "Dahil",
       "overage": "Aşım",
-      "removed": "Cihaz kaldırıldı",
+      "removed": "Cihaz çıkarıldı",
       "showing": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
       "flaggedHeading": "İşaretlendi, faturalanmadı",
       "empty": "Bu satır için hiçbir cihaz sayılmadı.",
@@ -2336,7 +2336,7 @@
     },
     "paymentMethods": {
       "cash": "Nakit",
-      "check": "Kontrol et",
+      "check": "Çek",
       "bank_transfer": "Banka havalesi",
       "card": "Kart",
       "other": "Diğer",
@@ -2345,10 +2345,10 @@
     "payments": {
       "amount": "Tutar",
       "amountRequired": "Kaydetmek için bir ödeme tutarı girin",
-      "connectStripe": "Çevrimiçi ödemeleri kabul etmek için Stripe bağlanın.",
+      "connectStripe": "Çevrimiçi ödemeleri kabul etmek için Stripe'ı bağlayın.",
       "currencyMismatch": "Bu fatura {{documentCurrency}} cinsinden, ancak Stripe hesabınız {{accountCurrency}} olarak ödeme yapıyor. Stripe müşteriye {{documentCurrency}} gösterecek ve ödeme sırasında dönüştürecek — kur farkı ve varsa dönüştürme ücreti size aittir.",
       "date": "Ödeme tarihi",
-      "draftHint": "Ödemeleri kaydetmek için bu faturayı düzenleyin.",
+      "draftHint": "Ödemeleri kaydetmek için bu faturayı kesin.",
       "empty": "Hiçbir ödeme kaydedilmedi.",
       "linkCopied": "Ödeme bağlantısı panoya kopyalandı",
       "linkError": "Ödeme bağlantısı oluşturulamadı.",
@@ -2356,20 +2356,20 @@
       "method": "Ödeme yöntemi",
       "noLinkReturned": "Ödeme bağlantısı döndürülmedi. Tekrar deneyin.",
       "online": "Çevrimiçi",
-      "record": "Ödemeyi kaydedin",
+      "record": "Ödeme kaydet",
       "recordConfirm": {
         "message": "{{date}} tarihli bir {{amount}} ödemesi ({{method}}) kaydedilsin mi?",
-        "title": "Ödemeyi kaydedin"
+        "title": "Ödeme kaydet"
       },
       "recordError": "Ödeme kaydedilemedi.",
       "recordSuccess": "Ödeme kaydedildi",
       "reference": "Referans",
       "referencePlaceholder": "Referans (isteğe bağlı)",
-      "reverse": "Ters",
-      "reverseAria": "{{amount}} tutarındaki ters ödeme",
+      "reverse": "Geri al",
+      "reverseAria": "{{amount}} tutarındaki ödemeyi geri al",
       "reverseConfirm": {
-        "label": "Ters ödeme",
-        "message": "Bu, {{amount}} {{method}} ödemesini tersine çevirir ve fatura bakiyesinden çıkarır. Bu geri alınamaz.",
+        "label": "Ödemeyi geri al",
+        "message": "Bu işlem {{amount}} tutarındaki ödemeyi ({{method}}) geri alır ve fatura bakiyesinden çıkarır. Bu geri alınamaz.",
         "title": "Bu ödeme geri alınsın mı?"
       },
       "reverseError": "Ödeme geri alınamadı.",
@@ -2377,14 +2377,14 @@
       "sendLink": "Ödeme bağlantısını gönder",
       "setUp": "Kurulum",
       "shareLinkPrompt": "Bu ödeme bağlantısını müşterinizle paylaşın:",
-      "stripeNudge": "Çevrimiçi kart ödemelerini kabul etmek için Stripe bağlanın.",
+      "stripeNudge": "Çevrimiçi kart ödemelerini kabul etmek için Stripe'ı bağlayın.",
       "title": "Ödemeler",
       "viaStripe": "Stripe aracılığıyla",
       "currencyUnknown": "Stripe hesabınızın ödeme para birimi henüz önbelleğe alınmadığından bu {{documentCurrency}} faturayla karşılaştırılamadı. Uyuşmazlık kontrolünü etkinleştirmek için Ayarlar → Entegrasyonlar altından Stripe hesap bilgilerinizi yenileyin.",
       "inProvider": "{{provider}} tarafında",
       "syncingToProvider": "Eşitleniyor…",
       "providerSyncFailed": "{{provider}} eşitlemesi başarısız oldu",
-      "reverseInProviderToo": "Bu ödemeyi {{provider}} tarafında da iptal edin",
+      "reverseInProviderToo": "Bu ödemeyi {{provider}} tarafında da geri alın",
       "overpayment": "Tutar, ödenmesi gereken bakiyeden ({{balance}}) fazla.",
       "fillLabel": "Tutarı doldur",
       "fillDeposit": "Depozito ({{amount}})",
@@ -2395,15 +2395,15 @@
     },
     "requestPayment": {
       "invoiceSent": "Fatura gönderildi",
-      "noEmailWarning": "Hiçbir e-posta gönderilmedi (faturalandırmayla ilgili kişi yok / e-posta yapılandırılmadı)",
+      "noEmailWarning": "Hiçbir e-posta gönderilmedi (fatura iletişim kişisi yok / e-posta yapılandırılmadı)",
       "paymentRequestSent": "Ödeme talebi gönderildi",
       "requestPayment": "Ödeme talep et",
       "sendError": "Fatura gönderilemedi.",
       "sendInvoice": "Faturayı gönder"
     },
     "summary": {
-      "balanceDue": "Bakiyenin ödenmesi gerekiyor",
-      "paid": "Ücretli",
+      "balanceDue": "Ödenecek bakiye",
+      "paid": "Ödenen",
       "subtotal": "Ara Toplam",
       "tax": "Vergi",
       "total": "Toplam",
@@ -2411,18 +2411,18 @@
     },
     "terms": "Şartlar ve Koşullar",
     "void": {
-      "button": "Geçersiz fatura",
+      "button": "Faturayı geçersiz kıl",
       "contractDescription": "Bu fatura bir sözleşmeyi faturalandırır. Geçersiz kılma, içindeki süreleri ve parçaları serbest bırakır, ancak sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz.",
-      "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
+      "description": "Geçersiz kılma, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "error": "Fatura geçersiz kılınamadı.",
       "reason": "Neden",
-      "reissue": "Yeni taslak olarak yeniden yayınlayın",
-      "reissuedSuccess": "Fatura geçersiz kılındı ve taslak olarak yeniden düzenlendi",
+      "reissue": "Yeni taslak olarak yeniden oluştur",
+      "reissuedSuccess": "Fatura geçersiz kılındı ve taslak olarak yeniden oluşturuldu",
       "success": "Fatura geçersiz kılındı",
-      "title": "Geçersiz fatura"
+      "title": "Faturayı geçersiz kıl"
     },
     "empty": "Bu faturada henüz satır yok.",
-    "addContentInEditor": "Editör'e satır ekleme",
+    "addContentInEditor": "Düzenleyicide satır ekleyin",
     "linesScrollAria": "Fatura satırları — daha fazla sütun için yana doğru kaydırın",
     "resetLink": {
       "button": "Müşteri bağlantısını sıfırla",
@@ -2447,7 +2447,7 @@
       "push": "{{provider}} hizmetine gönder",
       "pushed": "Fatura {{provider}} hizmetine gönderildi.",
       "pushFailed": "Fatura {{provider}} hizmetine gönderilemedi.",
-      "voidedHint": "Bu fatura iptal edildi — {{provider}} hizmetine gönderilecek bir şey yok.",
+      "voidedHint": "Bu fatura geçersiz kılındı — {{provider}} hizmetine gönderilecek bir şey yok.",
       "remoteDeletedHint": "Bu fatura {{provider}} tarafında silindi. Yeniden göndermek bir kopya oluşturur — önce {{provider}} tarafında çözün.",
       "question": {
         "title": "Bu fatura {{provider}} içinde zaten var mı?",
@@ -2456,7 +2456,7 @@
         "takenByCustomer": "{{provider}} içindeki {{number}} numaralı fatura başka bir müşteriye ait. Bu fatura orada başka bir numarayla bulunuyor olabilir.",
         "takenByInvoice": "{{provider}} içindeki {{number}} numaralı fatura başka bir fatura. Bu fatura orada başka bir numarayla bulunuyor olabilir.",
         "otherNumber": "{{provider}} içinde {{number}} numaralı fatura yok, ancak bu müşteri için aynı tarih ve tutarda bir fatura var.",
-        "absent": "Breeze bu faturayı {{provider}} içinde bulamadı. Önceki bir gönderim hiç onaylanmadı, bu nedenle fatura yine de orada olabilir.",
+        "absent": "Breeze bu faturayı {{provider}} içinde bulamadı. Önceki bir gönderim hiç doğrulanmadı, bu nedenle fatura yine de orada olabilir.",
         "nothingSent": "Hiçbir şey gönderilmedi.",
         "inBreeze": "Breeze içindeki bu fatura",
         "remoteId": "Kimlik {{id}}",
@@ -2489,7 +2489,7 @@
       "preparing": "Hazırlanıyor…",
       "retry": "Yeniden dene"
     },
-    "ticketHeader": "Talep No. {{number}}"
+    "ticketHeader": "Bilet No. {{number}}"
   },
   "invoiceWorkspace": {
     "backLabel": "Faturalar",
@@ -2502,9 +2502,9 @@
     },
     "object": "fatura",
     "tabs": {
-      "editor": "Editör",
+      "editor": "Düzenleyici",
       "preview": "Önizleme",
-      "detail": "Detay"
+      "detail": "Ayrıntılar"
     },
     "stale": {
       "done": "Değişikliğiniz yapıldı, ancak bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir.",
@@ -2517,13 +2517,13 @@
     "bulk": {
       "deleteDrafts": "Taslakları sil",
       "deletedVerb": "silindi",
-      "failed": "Toplu {{verb}} başarısız oldu. Tekrar dene.",
-      "issue": "Sorun",
-      "issuedVerb": "yayınlandı",
-      "limit": "Bir seferde en fazla {{limit}} öğesini seçin.",
+      "failed": "“{{verb}}” toplu işlemi başarısız oldu. Tekrar deneyin.",
+      "issue": "Faturaları kes",
+      "issuedVerb": "kesildi",
+      "limit": "Bir seferde en fazla {{limit}} öğe seçin.",
       "partial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
       "success": "{{succeeded}} {{verb}}",
-      "void": "Geçersiz",
+      "void": "Geçersiz kıl",
       "voidedVerb": "geçersiz kılındı",
       "pushToProvider": "{{provider}} hizmetine gönder",
       "providerQueued": "{{enqueued}} kayıt {{provider}} kuyruğunda",
@@ -2533,21 +2533,21 @@
       "failedSuffix": ", {{failed}} başarısız oldu"
     },
     "bulkDelete": {
-      "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
+      "message": "Seçilen {{count}} fatura silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
       "title": "Taslak faturaları sil"
     },
     "bulkIssue": {
-      "title": "Seçilen faturalar düzenlensin mi?",
-      "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen fatura atlanır.",
-      "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen faturalar atlanır.",
+      "title": "Seçilen faturalar kesilsin mi?",
+      "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan fatura veya kesilemeyen taslak atlanır.",
+      "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan faturalar ve kesilemeyen taslaklar atlanır.",
       "confirm": "Faturaları kes"
     },
     "bulkVoid": {
       "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
-      "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
+      "description": "Geçersiz kılma, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "reason": "Neden",
-      "submit": "Faturaların geçersiz olması",
-      "title": "Faturaların geçersiz olması"
+      "submit": "Faturaları geçersiz kıl",
+      "title": "Faturaları geçersiz kıl"
     },
     "deposit": {
       "paid": "Depozito ödendi",
@@ -2556,11 +2556,11 @@
     "dialog": {
       "allBlockedByCurrency": "Bu aralıktaki tüm faturalanmamış iş başka bir para biriminde fiyatlandırılmış, bu nedenle hiçbir şey oluşturulamadı. Bunun yerine o para biriminde bir taslak oluşturun:",
       "allSites": "Tüm siteler",
-      "assemble": "Birleştirin",
+      "assemble": "Oluştur",
       "assembleError": "Bu aralık için fatura oluşturulamadı.",
-      "assembleFromWork": "İşten toplanma",
+      "assembleFromWork": "Yapılan işten oluştur",
       "assembleIn": "{{code}} olarak oluştur ({{count}} öğe, {{amount}})",
-      "assembleSuccess": "Taslak fatura toplandı",
+      "assembleSuccess": "Taslak fatura oluşturuldu",
       "blankInvoice": "Boş fatura",
       "blockedByCurrency": "{{code}} ile fiyatlandırılmış {{count}} faturalanmamış öğe dışarıda bırakıldı; bunları faturalandırmak için {{code}} olarak ayrı bir taslak oluşturun.",
       "createDraft": "Taslak oluştur",
@@ -2570,12 +2570,12 @@
       "currency": "Para birimi",
       "currencyOrgDefault": "Kuruluş varsayılanı",
       "description": "Faturalandırılmamış çalışmaları bir taslakta birleştirin veya boş bir fatura başlatın.",
-      "from": "Gönderen",
+      "from": "Başlangıç",
       "selectOrganization": "Bir kuruluş seçin…",
-      "siteOptional": "Sitesi (isteğe bağlı)",
+      "siteOptional": "Site (isteğe bağlı)",
       "sourceAria": "Fatura kaynağı",
       "title": "Yeni fatura",
-      "to": "Kime",
+      "to": "Bitiş",
       "working": "Çalışıyor…",
       "heldForHourBlock_one": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak.",
       "heldForHourBlock_other": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak."
@@ -2594,18 +2594,18 @@
     "newInvoice": "Yeni fatura",
     "stats": {
       "drafts": "Taslaklar",
-      "needsFollowUp": "'nin takip edilmesi gerekiyor",
-      "notYetIssued": "henüz yayınlanmadı",
+      "needsFollowUp": "takip gerekiyor",
+      "notYetIssued": "henüz kesilmedi",
       "open": "{{count}} açık",
       "outstanding": "Ödenmemiş",
       "overdue": "Gecikmiş"
     },
-    "subtitle": "Müşteri faturalarını toplayın, düzenleyin ve takip edin.",
+    "subtitle": "Müşteri faturalarını oluşturun, kesin ve takip edin.",
     "table": {
       "balance": "Bakiye",
       "draftInvoice": "Taslak fatura",
-      "due": "Vadesi geldi",
-      "issued": "Verildi",
+      "due": "Son ödeme tarihi",
+      "issued": "Düzenlenme tarihi",
       "number": "Numara",
       "total": "Toplam"
     },
@@ -2624,21 +2624,21 @@
       "title": "Fatura adresi"
     },
     "contact": {
-      "description": "Fiyat teklifleri ve faturalar varsayılan olarak kuruluşun faturalandırma iletişim kişisine, yani Faturalama rolüne sahip kuruluş düzeyindeki kişiye e-postayla gönderilir. Her gönderimde alıcıları yine de değiştirebilirsiniz.",
+      "description": "Teklifler ve faturalar varsayılan olarak kuruluşun fatura iletişim kişisine, yani Faturalandırma rolüne sahip kuruluş düzeyindeki kişiye e-postayla gönderilir. Her gönderimde alıcıları yine de değiştirebilirsiniz.",
       "manage": "Kişileri yönet",
-      "noEmail": "{{name}} Faturalama rolüne sahip ancak e-posta adresi yok; bir adres eklenene kadar fiyat teklifleri ve faturalar e-postayla gönderilemez.",
-      "none": "Hiçbir kişi Faturalama rolüne sahip değil. Biri bu role sahip olana kadar, bir teklif gönderildiğinde Gönderildi olarak işaretlenir ancak hiçbir şey e-postayla gönderilmez.",
+      "noEmail": "{{name}} Faturalandırma rolüne sahip ancak e-posta adresi yok; bir adres eklenene kadar teklifler ve faturalar e-postayla gönderilemez.",
+      "none": "Hiçbir kişi Faturalandırma rolüne sahip değil. Biri bu role sahip olana kadar, bir teklif gönderildiğinde Gönderildi olarak işaretlenir ancak hiçbir şey e-postayla gönderilmez.",
       "recipientLabel": "Varsayılan alıcı:",
-      "title": "Faturalandırma iletişim kişisi"
+      "title": "Fatura iletişim kişisi"
     },
     "currency": {
       "title": "Para birimi",
       "description": "Bu kuruluş için yeni teklifler, faturalar, sözleşmeler, zaman kayıtları ve parçalar bu para birimiyle damgalanır. Hiçbir mevcut kayıt değiştirilmez.",
-      "label": "Faturalama para birimi",
+      "label": "Faturalandırma para birimi",
       "partnerDefault": "Devralınmaz: her kuruluş kendi faturalandırma para birimini korur. İş ortağı varsayılanı ({{currency}}) yalnızca bundan sonra oluşturulan kuruluşlara uygulanır.",
       "loading": "{{currency}} birimine geçişin neleri etkileyeceği kontrol ediliyor…",
       "error": "Bu değişikliğin etkisi okunamadı. Yeniden deneyin veya etkiyi görmeden para birimini değiştirin.",
-      "panelTitle": "Faturalama para birimi {{currency}} olarak değiştirilsin mi?",
+      "panelTitle": "Faturalandırma para birimi {{currency}} olarak değiştirilsin mi?",
       "none": "Bu kuruluşta başka bir para birimiyle damgalanmış hiçbir kayıt yok.",
       "groupTitle": "{{currency}} ile damgalanmış",
       "counts": {
@@ -2652,23 +2652,23 @@
         "timeEntries": "Faturalanmamış zaman kayıtları",
         "parts": "Faturalanmamış parçalar"
       },
-      "timeDetail": "{{ready}} faturaya hazır, {{running}} devam eden, {{nonBillable}} faturalanamaz, {{missingRate}} ücretsiz",
+      "timeDetail": "{{ready}} faturaya hazır, {{running}} devam eden, {{nonBillable}} faturalanamaz, {{missingRate}} ücreti belirlenmemiş",
       "partsDetail": "{{ready}} faturaya hazır, {{nonBillable}} faturalanamaz",
       "amounts": "İşçilik {{labor}} · Parçalar {{parts}}",
       "warningsTitle": "Geçerliliğini yitirecek yapılandırma",
       "warningRate": "Kuruluşun varsayılan saatlik ücreti {{currency}} cinsindendir ve yeni zaman kayıtlarına artık uygulanmayacak.",
-      "warningCategories": "Başka bir para birimindeki {{count}} talep kategorisi ücreti atlanacak.",
+      "warningCategories": "Başka bir para birimindeki {{count}} bilet kategorisi ücreti atlanacak.",
       "warningOverrides": "Başka bir para birimindeki {{count}} kuruluş katalog fiyatı geçersiz kılması atlanacak.",
       "recovery": "Yukarıdaki {{currency}} kalemlerini faturalamak için {{currency}} cinsinden bir taslak oluşturun.",
       "rateLess": "{{count}} faturalanmamış zaman kaydında saat var ancak saatlik ücret yok. Bir ücret belirleyin — para birimi değişikliği bunları etkilemez.",
       "retention": "Yalnızca gelecekteki belgeler, zaman kayıtları ve parçalar değişir. Hiçbir tutar dönüştürülmez; mevcut taslaklar, sözleşmeler ve faturalanmamış kalemler damgalandıkları para birimini korur.",
       "advisory": "Bu sayılar bir önizlemedir, taahhüt değil — sonrasında oluşturulanlar dahil değildir.",
-      "stale": "Siz incelerken faturalama para birimi {{currency}} olarak değişti. Güncellenen özeti kontrol edip yeniden onaylayın.",
+      "stale": "Siz incelerken faturalandırma para birimi {{currency}} olarak değişti. Güncellenen özeti kontrol edip yeniden onaylayın.",
       "confirm": "Para birimini değiştir",
       "changing": "Değiştiriliyor…",
       "cancel": "İptal",
-      "changeError": "Kuruluşun faturalama para birimi değiştirilemedi.",
-      "changeSuccess": "Kuruluşun faturalama para birimi güncellendi"
+      "changeError": "Kuruluşun faturalandırma para birimi değiştirilemedi.",
+      "changeSuccess": "Kuruluşun faturalandırma para birimi güncellendi"
     },
     "loadError": "Faturalandırma ayarları yüklenemedi.",
     "paymentsError": "Ödeme hatırlatmaları ve otomatik ödeme yüklenemedi veya bunlara erişiminiz yok. Bu sayfadaki diğer ayarlar yine de kaydedilebilir.",
@@ -2684,7 +2684,7 @@
       "title": "Vergi"
     },
     "terms": {
-      "description": "Bu kuruluşun faturalarının düzenlenmesinden vadesine kadar geçen gün sayısı. İş ortağı varsayılanını kullanmak için boş bırakın. Değişiklikler bundan sonra düzenlenen faturalara uygulanır; düzenlenmiş faturalar vade tarihlerini korur.",
+      "description": "Bu kuruluşun faturalarının kesilmesinden son ödeme tarihine kadar geçen gün sayısı. İş ortağı varsayılanını kullanmak için boş bırakın. Değişiklikler bundan sonra kesilen faturalara uygulanır; kesilmiş faturalar son ödeme tarihlerini korur.",
       "invalid": "0 ile 365 arasında tam sayı olarak gün girin.",
       "partnerDefault": "İş ortağı varsayılanı",
       "paymentTermsDays": "Ödeme koşulları (gün)",
@@ -2694,7 +2694,7 @@
   "partnerBillingSettings": {
     "agreements": {
       "title": "Anlaşmalar",
-      "description": "İmza için gönderdiğiniz anlaşmaların varsayılanları. Gönderenler her istekte yine de farklı bir son kullanma tarihi seçebilir.",
+      "description": "İmza için gönderdiğiniz anlaşmaların varsayılanları. Gönderenler her istekte yine de farklı bir bitiş tarihi seçebilir.",
       "expiryDays": "Varsayılan bağlantı geçerlilik süresi (gün)",
       "expiryDaysHelp": "Yeni bir anlaşma isteğinin imza bağlantısı, gönderen başka bir tarih seçmedikçe oluşturulmasından bu kadar gün sonra sona erer.",
       "expiryDaysInvalid": "{{min}} ile {{max}} arasında tam sayı olarak gün girin.",
@@ -2715,7 +2715,7 @@
       "city": "Şehir",
       "country": "Ülke",
       "defaultTerms": "Varsayılan şartlar ve koşullar",
-      "defaultTermsPlaceholder": "Ödeme koşulları, sorumluluk reddi beyanları, garanti dili vb.",
+      "defaultTermsPlaceholder": "Ödeme koşulları, sorumluluk reddi beyanları, garanti ifadeleri vb.",
       "description": "Tekliflerde ve faturalarda satıcı olarak gösterilir.",
       "inheritedFromCompanyDetails": "Şirket bilgileri",
       "name": "Şirket adı",
@@ -2727,22 +2727,22 @@
       "website": "Web sitesi"
     },
     "defaults": {
-      "aiStyle": "AI ürün kopyalama stili",
-      "aiStyleHelp": "\"Web'den otomatik doldurma\" ve \"Yapay zeka ile cilalama\"nın fiyat tekliflerine, faturalara ve katalog öğelerine ürün adlarını ve açıklamalarını nasıl yazacağını şekillendirir. Varsayılan format için boş bırakın.",
+      "aiStyle": "Yapay zeka ürün metni stili",
+      "aiStyleHelp": "\"Web'den otomatik doldurma\" ve \"Yapay zeka ile cilalama\" özelliklerinin tekliflerde, faturalarda ve katalog öğelerinde ürün adlarını ve açıklamalarını nasıl yazacağını şekillendirir. Varsayılan biçim için boş bırakın.",
       "aiStylePlaceholder": "Varsayılan: öğe adı kısa, genel, müşteri dostu bir addır (\"Kablosuz Erişim Noktası\"); Açıklama tam ürün adıyla başlar, ardından siparişi doğrulamaya yetecek kadar kesin olan maddeler halinde spesifikasyonlar belirtilir. Geçersiz kılmak için kendi stilinizi burada tanımlayın.",
-      "autoTaxHardware": "Donanım öğelerini otomatik olarak vergilendirin",
+      "autoTaxHardware": "Donanım öğelerini otomatik olarak vergilendir",
       "autoTaxHardwareHelp": "Yeni içe aktarılan donanım varsayılan olarak vergiye tabidir.",
       "autoEmailInvoice": "Teklif kabul edildiğinde faturayı otomatik olarak e-postayla gönder",
-      "autoEmailInvoiceHelp": "Bir müşteri teklifi kabul ettiğinde, düzenlenen fatura güvenli bir görüntüleme ve ödeme bağlantısıyla hemen e-postayla gönderilir — oturum açma gerekmez.",
+      "autoEmailInvoiceHelp": "Bir müşteri teklifi kabul ettiğinde, kesilen fatura güvenli bir görüntüleme ve ödeme bağlantısıyla hemen e-postayla gönderilir — oturum açma gerekmez.",
       "notifyOnBehalfAcceptance": "Müşteri adına bir kabul kaydettiğinizde müşteriye e-posta gönder",
-      "notifyOnBehalfAcceptanceHelp": "Ekibinizden biri bir müşteri adına teklifi kabul ettiğinde, müşteri kabulü kimin ve ne zaman kaydettiğini belirten kısa bir not alır; bir fatura düzenlendiyse fatura numarası da eklenir. Yanlışsa yanıtlayabilir. Varsayılan olarak kapalı.",
+      "notifyOnBehalfAcceptanceHelp": "Ekibinizden biri bir müşteri adına teklifi kabul ettiğinde, müşteri kabulü kimin ve ne zaman kaydettiğini belirten kısa bir not alır; bir fatura kesildiyse fatura numarası da eklenir. Yanlışsa yanıtlayabilir. Varsayılan olarak kapalı.",
       "currencyCode": "Yeni kuruluşlar için varsayılan para birimi",
       "currencyHelp": "Yeni kuruluşlar bu para birimiyle başlar. Mevcut kuruluşlar kendi para birimlerini korur; değiştirmek için ilgili kuruluşun Faturalandırma sekmesini kullanın.",
-      "defaultMarkup": "Varsayılan işaretleme (%)",
+      "defaultMarkup": "Varsayılan kâr payı (%)",
       "defaultTaxRate": "Varsayılan vergi oranı (%)",
-      "description": "Müşterilerinizin fiyat teklifleri ve faturaları için varsayılanlar. Bir kuruluş kendi vergi oranını ve ödeme koşullarını belirleyebilir. Para birimi buradaki varsayılan para birimiyle başlar ve kuruluşun Faturalandırma sekmesinden değiştirilir.",
+      "description": "Müşterilerinizin teklifleri ve faturaları için varsayılanlar. Bir kuruluş kendi vergi oranını ve ödeme koşullarını belirleyebilir. Para birimi buradaki varsayılan para birimiyle başlar ve kuruluşun Faturalandırma sekmesinden değiştirilir.",
       "deviceAppendix": "Fatura PDF'lerine faturalanan cihazlar ekini dahil et",
-      "deviceAppendixHelp": "Her fatura satırında sayılan tüm cihazları listeleyen bir sayfa ekler. Varsayılan olarak kapalıdır; seçim fatura düzenlendiğinde dondurulur.",
+      "deviceAppendixHelp": "Her fatura satırında sayılan tüm cihazları listeleyen bir sayfa ekler. Varsayılan olarak kapalıdır; seçim fatura kesildiğinde dondurulur.",
       "documentPageSize": "Sayfa boyutu",
       "documentPageSizeA4": "A4",
       "documentPageSizeFromBillingAddress": "Fatura adresinizdeki ülkeye göre: ABD ve Kanada'da Letter, diğer her yerde A4.",
@@ -2754,17 +2754,17 @@
       "documentThemeClassic": "Helvetica",
       "documentThemeCondensed": "Barlow Condensed + DM Sans",
       "invoiceFooter": "Belge altbilgisi",
-      "invoiceFooterHelp": "Fiyat tekliflerinizin ve faturalarınızın her sayfasının altına basılır. Bir kuruluşun kendi altbilgi metni (Portal ayarlarında) o kuruluş için bunun yerine geçer; bir fiyat teklifinin kendi altbilgi satırı ise ikisinin de yerine geçer.",
+      "invoiceFooterHelp": "Tekliflerinizin ve faturalarınızın her sayfasının altına basılır. Bir kuruluşun kendi altbilgi metni (Portal ayarlarında) o kuruluş için bunun yerine geçer; bir teklifin kendi altbilgi satırı ise ikisinin de yerine geçer.",
       "invoiceFooterPlaceholder": "Ödeme talimatları, teşekkür notu vb.",
       "invoiceNumberPrefix": "Fatura numarası öneki",
-      "markupHelp": "Katalog ürünlerini içe aktarırken satış fiyatını önceden doldurmak için kullanılan, distribütör maliyeti üzerinden varsayılan kar marjı. Ortaya çıkan brüt kar marjı siz içe aktardıkça gösterilir.",
+      "markupHelp": "Katalog öğelerini içe aktarırken satış fiyatını önceden doldurmak için kullanılan, distribütör maliyeti üzerine eklenen varsayılan kâr payı. Ortaya çıkan brüt kâr marjı siz içe aktardıkça gösterilir.",
       "paymentTermsDays": "Ödeme koşulları (gün)",
       "prefixInvalid": "1 ile 12 karakter arasında bir ön ek girin.",
       "taxRateInvalid": "0 ile 100 arasında bir vergi oranı girin.",
       "termsDaysInvalid": "0 ile 365 arasında tam sayı olarak gün girin.",
       "title": "Faturalandırma varsayılanları",
       "lineDetailTitle": "Faturalardaki zaman kaydı satırları",
-      "lineDetailHelp": "Müşterilerin zaman kayıtlarında neyi göreceğini seçin. Taslak bir fatura bunu geçersiz kılabilir; seçim fatura düzenlendiğinde sabitlenir.",
+      "lineDetailHelp": "Müşterilerin zaman kayıtlarında neyi göreceğini seçin. Taslak bir fatura bunu geçersiz kılabilir; seçim fatura kesildiğinde sabitlenir.",
       "lineShowDate": "Çalışılan tarihi göster",
       "lineShowNote": "Teknisyen notunu göster",
       "lineShowWorkedTime": "Çalışılan ve faturalanan süreyi göster",
@@ -2817,11 +2817,11 @@
     "inherit": "{{name}} (iş ortağı varsayılanı)",
     "noProfile": "Faturalandırma profili yok",
     "unavailable": "Atanan profil kullanılamıyor",
-    "resolved": "{{name}} tarifeleri",
+    "resolved": "{{name}} ücretleri",
     "allOtherWork": "Diğer tüm işler",
     "billable": "{{rate}}/saat üzerinden faturalandırılır",
     "included": "Dahil",
-    "nonBillable": "Faturalandırılmaz",
+    "nonBillable": "Faturalandırılamaz",
     "noRate": "Faturalandırılabilir — ücret yapılandırılmadı",
     "minimum": "{{outcome}} · en az {{minutes}} dk",
     "rounding": "{{minutes}} dakikaya yuvarla",
@@ -2846,7 +2846,7 @@
     "empty": "İşçilik ücretlerini yapılandırmak için bir faturalandırma profili ekleyin.",
     "profile": "Faturalandırma profili",
     "allOtherWork": "Diğer tüm işler",
-    "actions": "İşlemler",
+    "actions": "Eylemler",
     "default": "Varsayılan",
     "clone": "Faturalandırma profilini kopyala",
     "setDefault": "Varsayılan olarak ayarla",
@@ -2878,16 +2878,16 @@
     "ai": {
       "column": "Yapay zeka kullanımı",
       "sectionTitle": "Yapay zeka kullanımı",
-      "sectionHelp": "Bu faturalandırma profilini kullanan kuruluşların Breeze AI kullanımının nasıl ücretlendirileceği. Breeze maliyetine bir marj ekleyin veya model başına fiyat belirleyin.",
+      "sectionHelp": "Bu faturalandırma profilini kullanan kuruluşların Breeze AI kullanımının nasıl ücretlendirileceği. Breeze maliyetine bir kâr payı ekleyin veya model başına fiyat belirleyin.",
       "coverage": "Yapay zeka kullanımı faturalandırması",
       "coverageBillable": "Faturalandırılabilir",
       "coverageIncluded": "Dahil",
       "coverageNotBilled": "Faturalandırılmaz",
-      "markup": "Maliyete marj (%)",
+      "markup": "Maliyete kâr payı (%)",
       "markupHelp": "Her istek için Breeze'in USD maliyetine eklenir. 25, maliyet artı %25 faturalandırır. Yalnızca fiyat listesindeki modelleri faturalandırmak için boş bırakın.",
       "markupInvalid": "En fazla iki ondalık basamakla 0 ile 1000 arasında bir yüzde girin.",
       "priceListTitle": "Fiyat listesi",
-      "priceListHelp": "Fiyatlar milyon belirteç başına {{currency}} cinsindendir. Listedeki bir model, marj yerine kendi fiyatını kullanır.",
+      "priceListHelp": "Fiyatlar milyon belirteç başına {{currency}} cinsindendir. Listedeki bir model, kâr payı yerine kendi fiyatını kullanır.",
       "priceListEmpty": "Henüz model fiyatı yok.",
       "addRate": "Model fiyatı ekle",
       "removeRate": "Kaldır",
@@ -2900,7 +2900,7 @@
       "rowInvalid": "Bir model kimliği ve dört fiyatın tümünü girin, örneğin 3.00 veya 0.30.",
       "rowDuplicate": "Bu model zaten fiyat listesinde.",
       "choicesUnavailable": "Model önerileri kullanılamıyor. Bunun yerine bir model kimliği yazın.",
-      "usdOnlyWarning": "Marj yalnızca USD profillerine uygulanır; {{currency}} için bir fiyat listesi ekleyin, aksi halde kullanım fiyatsız olarak kaydedilir.",
+      "usdOnlyWarning": "Kâr payı yalnızca USD profillerine uygulanır; {{currency}} için bir fiyat listesi ekleyin, aksi halde kullanım fiyatsız olarak kaydedilir.",
       "summaryBillableMarkup": "Faturalandırılabilir · maliyet +%{{percent}}",
       "summaryBillablePriceList_one": "Faturalandırılabilir · fiyat listesi ({{count}} model)",
       "summaryBillablePriceList_other": "Faturalandırılabilir · fiyat listesi ({{count}} model)",
@@ -2932,8 +2932,8 @@
     "chargeConfirmTitle": "Otomatik ödemeyi onayla",
     "chargeConfirmMessage": "{{invoice}} numaralı fatura için {{method}} kullanılarak işlem ücretleri dahil en fazla {{amount}} tahsil edilsin mi?",
     "noticeQueued": "Otomatik ödeme bildirimi sıraya alındı",
-    "requestDeliveryFailed": "Talep e-postası teslim edilemedi. Talebi yeniden gönderin.",
-    "skipNoContact": "Faturalandırma e-postası bulunamadı. Bir e-posta ekleyin veya alıcı belirtin.",
+    "requestDeliveryFailed": "İstek e-postası teslim edilemedi. İsteği yeniden gönderin.",
+    "skipNoContact": "Fatura iletişim kişisinin e-postası bulunamadı. Bir e-posta ekleyin veya alıcı belirtin.",
     "skipStripeNotReady": "Stripe otomatik ödemeler için hazır değil. Bağlantıyı ve izinleri kontrol edin.",
     "skipAlreadyActive": "Otomatik ödemeler zaten etkin veya duraklatılmış.",
     "title": "Otomatik ödeme",
@@ -2941,7 +2941,7 @@
     "error": "Bu işlem tamamlanamadı. Lütfen tekrar deneyin.",
     "saved": "Otomatik ödeme güncellendi",
     "save": "Kaydet",
-    "offset-days": "Düzenlemeden sonraki gün sayısı",
+    "offset-days": "Faturanın kesilmesinden sonraki gün sayısı",
     "offset-rule": "Son ödeme tarihiyle karşılaştırma",
     "cap-enabled": "Otomatik ödeme sınırı",
     "cap-amount": "En yüksek tutar",
@@ -2976,7 +2976,7 @@
       "needs_attention": "İlgilenilmesi gerekiyor"
     },
     "pending": "Banka doğrulaması bekleniyor. Henüz otomatik ödeme yapılamaz.",
-    "effective": "{{date}} tarihinden sonra düzenlenen faturalar için geçerlidir",
+    "effective": "{{date}} tarihinden sonra kesilen faturalar için geçerlidir",
     "recipient": "İstek için alternatif alıcı (isteğe bağlı)",
     "request": "İstek gönder",
     "resend": "İsteği yeniden gönder",
@@ -2988,12 +2988,12 @@
     "unasked_one": "Henüz istek gönderilmemiş {{count}} kuruluş",
     "unasked_other": "Henüz istek gönderilmemiş {{count}} kuruluş",
     "sendNow": "Şimdi gönder",
-    "dismiss": "Gizle",
+    "dismiss": "Kapat",
     "select": "Seç",
     "client": "Kuruluş",
     "statusLabel": "Durum",
     "method": "Ödeme yöntemi",
-    "selectClient": "{{name}} seç",
+    "selectClient": "{{name}} kuruluşunu seç",
     "empty": "Kuruluş bulunamadı.",
     "requestedCount_one": "{{count}} kuruluşa istek gönderildi.",
     "requestedCount_other": "{{count}} kuruluşa istek gönderildi.",
@@ -3032,11 +3032,11 @@
     },
     "reasons": {
       "not_enrolled": "Kayıtlı değil",
-      "enrolled_after_issue": "Fatura düzenlendikten sonra kaydoldu",
+      "enrolled_after_issue": "Fatura kesildikten sonra kaydoldu",
       "method_not_usable": "Ödeme yöntemi kullanılamıyor",
       "over_cap": "Otomatik ödeme limiti aşıldı",
       "above_authorized_cap": "Müşterinin onayladığı limitin üzerinde",
-      "issued_before_authorization": "Müşterinin güncellenmiş onayından önce düzenlendi: manuel olarak tahsil edin",
+      "issued_before_authorization": "Müşterinin güncellenmiş onayından önce kesildi: manuel olarak tahsil edin",
       "cap_currency_mismatch": "Limit para birimi eşleşmiyor",
       "ach_currency_unsupported": "Banka ödemesi para birimi desteklenmiyor",
       "excluded_contract": "Sözleşme hariç tutuldu",
@@ -3054,7 +3054,7 @@
       "exclude": "Sağlayıcı tarafından hariç tutuldu",
       "stop": "Otomatik ödemeler durduruldu",
       "client_request": "Müşteri tarafından istendi",
-      "no_billing_contact": "Faturalandırma kişisi yok",
+      "no_billing_contact": "Fatura iletişim kişisi yok",
       "delivery_failed": "Bildirim iletilemedi",
       "consent_required": "Ödeme yetkilendirmesi eksik. Güncel bir yetkilendirme isteyin."
     },
@@ -3096,7 +3096,7 @@
       "authorizedCap": "Yetkilendirilen limit: {{accepted}}; yapılandırılan: {{configured}}",
       "noCap": "limit yok",
       "requestAuthorization": "Güncel yetkilendirme iste",
-      "requestFailed": "Güncel yetkilendirme istenemedi. Faturalandırma kişisini ve Stripe hazırlığını kontrol edin.",
+      "requestFailed": "Güncel yetkilendirme istenemedi. Fatura iletişim kişisini ve Stripe hazırlığını kontrol edin.",
       "requested": "Güncel yetkilendirme istendi. Mevcut yetkilendirme geçerliliğini korur.",
       "attestationOnFile": "Kayıtlı beyan: {{name}}, {{date}} tarihinde iki beyanı da onayladı.",
       "attestationOnFileUnknown": "Kayıtlı beyan: İki beyan da {{date}} tarihinde onaylandı.",
@@ -3106,7 +3106,7 @@
       "lowerAuthorizationOrg": "Bu kuruluş yapılandırılan koşullara yetki vermedi. Mevcut yetkilendirmesi, yeni koşulları kabul edene kadar geçerli kalır.",
       "blankPartner": "Boş bırakılırsa Breeze varsayılanı kullanılır (ücret yok). Tek bir kuruluşu muaf tutmak için o kuruluşun Faturalandırma sayfasında ücretini 0 yapın.",
       "blankOrg": "Boş bırakılırsa iş ortağı varsayılanı kullanılır. Bu kuruluşu muaf tutmak için 0 girin.",
-      "inactiveOrg": "Bir iş ortağı yöneticisi, iş ortağı Faturalandırma ayarlarının Payments sekmesinde iki ücret beyanını da onaylayana kadar kart ücretleri uygulanmaz.",
+      "inactiveOrg": "Bir iş ortağı yöneticisi, iş ortağı Faturalandırma ayarlarının Ödemeler sekmesinde iki ücret beyanını da onaylayana kadar kart ücretleri uygulanmaz.",
       "missingAuthorization": "Kayıtlı yetkilendirme yok: {{count}}. Bu kuruluşlar kayıtlı ödeme yöntemlerini yetkilendirene kadar otomatik ödemeyle tahsilat yapılamaz.",
       "missingAuthorizationOrg": "Bu kuruluşun kayıtlı ödeme yöntemi için kayıtlı bir yetkilendirmesi yok. Kuruluş yetkilendirene kadar otomatik ödemeyle tahsilat yapılamaz.",
       "requestMissingAuthorization": "Yetkilendirme iste"
@@ -3127,7 +3127,7 @@
     "chargeOutcome": {
       "succeeded": "Ödeme alındı.",
       "processing": "Ödeme gönderildi. İşleniyor; ödeme tamamlandığında fatura güncellenir.",
-      "requiresAction": "Müşterinin bankası bu ödemeyi onaylamasını istiyor. Kayıtlı bir fatura irtibat kişisi varsa onaylaması için e-postayla bir bağlantı gönderilir.",
+      "requiresAction": "Müşterinin bankası bu ödemeyi onaylamasını istiyor. Kayıtlı bir fatura iletişim kişisi varsa onaylaması için e-postayla bir bağlantı gönderilir.",
       "declined": "Ödeme gerçekleşmedi.",
       "cardDeclined": "Kart reddedildi.",
       "expiredCard": "Kartın süresi dolmuş. Müşteriden ödeme yöntemini güncellemesini isteyin.",
@@ -3156,7 +3156,7 @@
         "autopay_charge_now": "Bu faturayı şimdi tahsil etmek yeni bir ikinci faktör doğrulaması gerektirir.",
         "partner_payment_settings_update": "Ödeme ayarlarını değiştirmek, bu değerler için yeni bir ikinci faktör doğrulaması gerektirir.",
         "org_payment_settings_update": "Bu kuruluşun ödeme ayarlarını değiştirmek, bu değerler için yeni bir ikinci faktör doğrulaması gerektirir.",
-        "autopay_request_recipient": "Yetkilendirme isteğini fatura kişisi dışındaki bir adrese göndermek yeni bir ikinci faktör doğrulaması gerektirir."
+        "autopay_request_recipient": "Yetkilendirme isteğini fatura iletişim kişisi dışındaki bir adrese göndermek yeni bir ikinci faktör doğrulaması gerektirir."
       },
       "code": "Kimlik doğrulayıcı kodu",
       "passkey": "Geçiş anahtarınızla onaylayacaksınız.",
@@ -3188,11 +3188,11 @@
   },
   "reminders": {
     "title": "Ödeme hatırlatmaları",
-    "description": "Ödenmemiş faturalar için kuruluşun faturalandırma yetkilisine hatırlatma gönderin. Hatırlatmalar otomatik ödemeler olmadan da çalışır.",
+    "description": "Ödenmemiş faturalar için kuruluşun fatura iletişim kişisine hatırlatma gönderin. Hatırlatmalar otomatik ödemeler olmadan da çalışır.",
     "enabled": "Ödeme hatırlatmaları gönder",
     "on": "Etkin",
     "off": "Devre dışı",
-    "inherit": "{{source}} kullan: {{value}}",
+    "inherit": "{{source}} kullanılsın: {{value}}",
     "before": "Son ödeme tarihinden kaç gün önce",
     "repeat": "Son ödeme tarihinden önce tekrar aralığı (gün)",
     "overdue": "Son ödeme tarihinden sonra hatırlatma aralığı (gün)",
