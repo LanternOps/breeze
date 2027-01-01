@@ -6045,7 +6045,8 @@
       "network": "Cihaz listesi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin."
     },
     "columns": {
-      "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi"
+      "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi",
+      "factsLimit": "Bu liste, yükleyebileceği en fazla ek veriyi zaten yüklüyor."
     },
     "classes": {
       "sortNotForClass": "Bu cihaz sınıfı gösterilirken bu sütuna göre sıralanamaz."

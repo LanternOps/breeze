@@ -316,7 +316,6 @@
     "notReported": "No reportado",
     "detailsNotListed": "Este dispositivo no está en la página de la lista que abre este enlace.",
     "openDevice": "Abrir el dispositivo",
-    "securityReport": "Informe de seguridad recibido",
     "totalsFailed": "No se pudieron cargar los totales."
   },
   "securityEdrPage": {
@@ -489,10 +488,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Cobertura",
-    "disabled": "Desactivado",
     "unknown": "Desconocido",
-    "unknownFilterChip": "Cortafuegos es Desconocido",
-    "enabled": "Activado",
     "firewall": "Cortafuegos",
     "firewallStatus": "Estado del cortafuegos",
     "linux": "Linux",
@@ -554,8 +550,7 @@
     "totalDevices": "Dispositivos totales",
     "windows": "Windows",
     "details": "Detalles",
-    "unknown": "Desconocido",
-    "unknownFilterChip": "Cumplimiento es Desconocido"
+    "unknown": "Desconocido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "No se pudo actualizar la recomendación.",
