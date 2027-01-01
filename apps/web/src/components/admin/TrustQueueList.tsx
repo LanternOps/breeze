@@ -8,7 +8,7 @@ import { ListCards } from '../shared/list/ListCards';
 import { ListTable, resolveColumns } from '../shared/list/ListTable';
 import { RowActions } from '../shared/list/RowActions';
 import type { ListContext, RowLayout } from '../shared/list/types';
-import { codeLabel, domainStateLabel, trustReasonText } from './serverCodeLabels';
+import { codeLabel, domainStateLabel, ipSourceLabel, trustReasonText } from './serverCodeLabels';
 import type { RecordedPromotionBlockers } from './TrustClassifierBanner';
 import type { TrustAction } from './TrustActionDialog';
 
@@ -75,15 +75,6 @@ export type FraudFlagRestore = {
 };
 
 type T = TFunction<'admin'>;
-
-/** How the stored class of the signup address was found. */
-function ipSourceLabel(t: T, ipClass: string, source: string | null | undefined): string {
-  if (!source) return t('admin.trustQueue.ipSources.notRecorded');
-  if (source === 'offline') return ipClass === 'unknown' ? t('admin.trustQueue.ipSources.nothingFound') : t('admin.trustQueue.ipSources.baseline');
-  if (source === 'offline-partial') return t('admin.trustQueue.ipSources.torOnly');
-  if (source === 'none') return t('admin.trustQueue.ipSources.privateAddress');
-  return source;
-}
 
 function dateText(t: T, value: string | null, missing = t('admin.trustQueue.notAvailable')): string {
   return value ? formatDateTime(value, { fallback: t('admin.trustQueue.notAvailable') }) : missing;

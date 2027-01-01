@@ -31,3 +31,26 @@ export function trustReasonText(t: T, reason: string): string {
   const words = codeLabel(t, 'trustReason', code);
   return words === code ? reason : words;
 }
+
+/** How the class of a sign-up's address was found. */
+export function ipSourceLabel(t: T, ipClass: string, source: string | null | undefined): string {
+  if (!source) return t('admin:admin.trustQueue.ipSources.notRecorded');
+  if (source === 'offline') return ipClass === 'unknown' ? t('admin:admin.trustQueue.ipSources.nothingFound') : t('admin:admin.trustQueue.ipSources.baseline');
+  if (source === 'offline-partial') return t('admin:admin.trustQueue.ipSources.torOnly');
+  if (source === 'none') return t('admin:admin.trustQueue.ipSources.privateAddress');
+  return source;
+}
+
+/** What a suspension could not end. The server says it beside its yes; beside `partial_suspend` it leaves out the remote sessions. */
+export type SuspendLeftovers = { billingCancelFailed?: boolean; billingCheckoutsCloseFailed?: boolean; remoteSessionTeardownFailures?: number };
+
+/** What is left to do after a suspension, in one message. Null when nothing is. */
+export function suspendLeftoversText(t: T, name: string, left: SuspendLeftovers | null | undefined): string | null {
+  const sessions = left?.remoteSessionTeardownFailures ?? 0;
+  const parts = [
+    left?.billingCancelFailed && t('admin:admin.trustQueue.leftovers.subscription'),
+    left?.billingCheckoutsCloseFailed && t('admin:admin.trustQueue.leftovers.checkouts'),
+    sessions > 0 && t('admin:admin.trustQueue.leftovers.sessions', { count: sessions }),
+  ].filter(Boolean);
+  return parts.length > 0 ? t('admin:admin.trustQueue.leftovers.message', { name, rest: parts.join(' ') }) : null;
+}
