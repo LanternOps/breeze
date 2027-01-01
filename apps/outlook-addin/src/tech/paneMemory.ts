@@ -65,9 +65,9 @@ export function updateEmail(
   return { ...memory, [key]: change(memory[key] ?? EMPTY_EMAIL_UI) };
 }
 
-/** Takes one sentence away wherever it is shown. */
-export function dropNotice(memory: PaneMemory, text: string): PaneMemory {
-  const shown = Object.entries(memory).filter(([, ui]) => ui.notice?.text === text);
+/** Takes these sentences away wherever they are shown. */
+export function dropNotice(memory: PaneMemory, texts: readonly string[]): PaneMemory {
+  const shown = Object.entries(memory).filter(([, ui]) => ui.notice && texts.includes(ui.notice.text));
   if (shown.length === 0) return memory;
   return { ...memory, ...Object.fromEntries(shown.map(([key, ui]) => [key, { ...ui, notice: null }])) };
 }

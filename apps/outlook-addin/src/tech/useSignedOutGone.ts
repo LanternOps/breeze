@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
 import { onRequestWorked } from './api';
-import { SIGNED_OUT } from './messages';
+import { SIGN_IN_SENTENCES } from './messages';
 
-/** Takes the "You were signed out" sentence away once a request works again;
+/** Takes "You were signed out" or "There was no connection" away once a request works again;
  *  any other sentence stays. `setText` has to be a state setter. */
 export function useSignedOutGone(setText: (change: (text: string | null) => string | null) => void): void {
   useEffect(
-    () => onRequestWorked(() => setText((text) => (text === SIGNED_OUT ? null : text))),
+    () => onRequestWorked(() => setText((text) => (text && SIGN_IN_SENTENCES.includes(text) ? null : text))),
     [setText],
   );
 }

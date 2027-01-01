@@ -4,24 +4,27 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ApiError, clearSession } from '@breeze/office-addin-core';
+import { __resetSessionForTests, ApiError, clearSession } from '@breeze/office-addin-core';
 import { getOfficeMock } from '../__tests__/officeMock';
 import { createTicketFromEmail, type FromEmailRequest } from './api';
 import { describeError, isOutcomeUnknown } from './messages';
 import { TechPane } from './TechPane';
 
 const SIGNED_OUT = 'You were signed out, so nothing was sent. Sign in again, then repeat.';
+const NO_CONNECTION = 'There was no connection to Breeze, so nothing was sent. Try again.';
 const session = {
   v: 2 as const, persona: 'tech' as const, sessionToken: 'tech-tok', expiresAt: Date.now() + 3_600_000,
   user: { id: 'u-2', email: 'tech@example.com', name: 'Tech User' }, partner: { id: 'p-1' },
 };
-const signIn = () => sessionStorage.setItem('breeze-office-addin-session-v2', JSON.stringify(session));
+const KEY = 'breeze-office-addin-session-v2';
+const signIn = () => sessionStorage.setItem(KEY, JSON.stringify(session));
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** Path fragment -> answer; everything else gets an empty success. */
 let answers: Record<string, () => Response | Promise<Response>>;
 let sent: string[];
 beforeEach(() => {
+  __resetSessionForTests();
   clearSession();
   signIn();
   sent = [];
@@ -33,6 +36,8 @@ beforeEach(() => {
     'time/running': () => json({ running: null }),
     'work-types': () => json({ workTypes: [] }),
     'tickets/draft': () => json({ error: 'ai_unavailable' }, 503),
+    // The silent sign-in is refused, so a screen comes and only the person can sign in again.
+    'auth/exchange': () => json({ error: 'invalid_token' }, 401),
   };
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.stubGlobal('fetch', async (url: string) => {
@@ -99,6 +104,35 @@ describe('signed out', () => {
     fireEvent.click(screen.getByTestId('create-ticket-button')); // asks for the AI draft
     await waitFor(() => expect(screen.queryByTestId('org-search-error')).toBeNull());
     expect(screen.queryByTestId('time-read-error')).toBeNull();
+  });
+
+  it('no connection to renew the sign-in: no screen comes, so it does not speak of signing in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let renewed: unknown = null;
+    answers['auth/exchange'] = () => {
+      if (!renewed) throw new TypeError('Failed to fetch');
+      return json(renewed);
+    };
+    render(<TechPane session={session} />);
+    fireEvent.click(await screen.findByTestId('create-ticket-button'));
+    fireEvent.click(screen.getByTestId('org-change'));
+    await waitFor(() => expect(screen.getByTestId('time-idle')).toBeTruthy());
+
+    clearSession();
+    sessionStorage.setItem(KEY, JSON.stringify({ ...session, expiresAt: 0 }));
+    fireEvent.change(screen.getByTestId('org-search-input'), { target: { value: 'Ex' } });
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(screen.getByTestId('tech-banner').textContent).toContain(NO_CONNECTION));
+    expect(sent.some((url) => url.includes('from-email'))).toBe(false);
+    await waitFor(() => expect(screen.getByTestId('org-search-error').textContent).toBe(NO_CONNECTION));
+
+    // The pane signs in by itself when the connection is back, and the next poll works.
+    answers['orgs/search'] = () => json({ orgs: [] });
+    renewed = { persona: 'tech', accessToken: 'tok-2', expiresInSeconds: 3600, user: session.user, partner: session.partner };
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.queryByTestId('tech-banner')).toBeNull();
+    expect(screen.queryByTestId('time-read-error')).toBeNull();
+    expect(screen.queryByTestId('org-search-error')).toBeNull();
   });
 
   it('another error does not go with a request that works', async () => {

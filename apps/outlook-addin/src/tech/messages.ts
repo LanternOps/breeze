@@ -16,8 +16,14 @@ export interface ActionSentences {
   forbidden?: string;
 }
 
-/** After any 401. The sign-in screen lies over the pane, which keeps its text. */
+/** After a 401. The sign-in screen lies over the pane, which keeps its text. */
 export const SIGNED_OUT = 'You were signed out, so nothing was sent. Sign in again, then repeat.';
+
+/** The sign-in could not be renewed without a connection. No screen comes: it goes on by itself. */
+export const NO_CONNECTION = 'There was no connection to Breeze, so nothing was sent. Try again.';
+
+/** The two sentences that are over as soon as a request works. */
+export const SIGN_IN_SENTENCES: readonly string[] = [SIGNED_OUT, NO_CONNECTION];
 
 /** "Internal note" cannot carry over to a follow-up: the email becomes the
  *  description of a new ticket. */
@@ -81,7 +87,7 @@ function asSentence(text: string): string {
 
 /** The one sentence (or two) for a request that did not succeed. */
 export function describeError(err: unknown, say: ActionSentences): string {
-  if (signInEnded(err)) return SIGNED_OUT;
+  if (signInEnded(err)) return err instanceof ApiError && err.code === 'reconnecting' ? NO_CONNECTION : SIGNED_OUT;
   console.warn(
     `[outlook-addin] ${say.failed}`,
     err instanceof TechApiError ? `${err.status} ${err.code}` : err,

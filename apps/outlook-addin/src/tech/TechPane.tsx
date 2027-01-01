@@ -30,7 +30,7 @@ import { TicketList } from './TicketList';
 import { LinkEmailAction, MessageLinkedElsewhereNotice } from './LinkEmailAction';
 import { CreateTicketForm } from './CreateTicketForm';
 import { TimeWidget } from './TimeWidget';
-import { describeError, SIGNED_OUT, ticketName } from './messages';
+import { describeError, SIGN_IN_SENTENCES, ticketName } from './messages';
 import { PaneNoticeBar } from './PaneNoticeBar';
 import {
   dropNotice,
@@ -234,7 +234,7 @@ export function TechPane({ session: _session }: TechPaneProps) {
     };
   }, []);
 
-  useEffect(() => onRequestWorked(() => setMemory((current) => dropNotice(current, SIGNED_OUT))), []);
+  useEffect(() => onRequestWorked(() => setMemory((current) => dropNotice(current, SIGN_IN_SENTENCES))), []);
 
   /** Reads the lists again for the same email; forms and choices stay. */
   async function refreshContext(identity: EmailIdentity, key: string): Promise<void> {
