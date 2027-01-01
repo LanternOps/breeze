@@ -639,7 +639,7 @@ describe('MonitorEditor (#5289)', () => {
     expect(screen.getByTestId('monitor-editor-test-dirty-hint')).toHaveTextContent('Save to test your changes');
   });
 
-  it('edit mode: PATCHes the monitor on save and refetches (not POST, not the create-mode navigate)', async () => {
+  it('edit mode: PATCHes the monitor on save and goes back to the list (not POST, not the create-mode navigate)', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (input === '/monitor-definitions/m1' && !init) return json({ data: MONITOR_M1_FIXTURE });
       if (input === '/monitor-definitions/m1' && init?.method === 'PATCH') return json({ data: { id: 'm1' } });
@@ -661,9 +661,7 @@ describe('MonitorEditor (#5289)', () => {
     const call = fetchMock.mock.calls.find(([url, init]) => url === '/monitor-definitions/m1' && (init as RequestInit)?.method === 'PATCH');
     const body = JSON.parse((call![1] as RequestInit).body as string);
     expect(body.name).toBe('Disk full (renamed)');
-    expect(navMock).not.toHaveBeenCalled();
-    // Edit-mode save re-fetches the monitor rather than navigating away.
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/monitor-definitions/m1').length).toBeGreaterThanOrEqual(2);
+    await waitFor(() => expect(navMock).toHaveBeenCalledExactlyOnceWith('/alerts/monitors'));
     // Regression: a save that succeeded at the API gave zero feedback in the UI.
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });

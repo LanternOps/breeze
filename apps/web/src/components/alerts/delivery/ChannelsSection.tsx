@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import NotificationChannelList, { type NotificationChannel } from '../NotificationChannelList';
@@ -11,6 +11,10 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { Drawer } from '../../shared/Drawer';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
 import { useRecordForm } from './useDeliveryHash';
+
+/** What the API says about a channel before it is deleted. `orgId` null: owned by the whole partner. */
+type Owned = { id: string; name: string; isDefault?: boolean; orgId?: string | null; orgName?: string | null };
+type ChannelUse = ChannelRoutingImpact & { escalation?: { policies: Owned[]; hidden: number } };
 
 /** PagerDuty takes the key under either name, and uses `routingKey` when both are there. */
 function pagerDutyKeyInUse(config: Record<string, unknown>): 'routingKey' | 'integrationKey' {
@@ -68,7 +72,8 @@ export default function ChannelsSection({ channels, siteLimited = false, current
   const [error, setError] = useState<string>();
   const [channelOwnerScope, setChannelOwnerScope] = useState<'organization' | 'partner'>('organization');
   // 'pending' and 'failed' keep the dialog from deleting silently before the routing check has answered (#12002).
-  const [impact, setImpact] = useState<{ channelId: string; result: ChannelRoutingImpact | 'pending' | 'failed' } | null>(null);
+  const [impact, setImpact] = useState<{ channelId: string; result: ChannelUse | 'pending' | 'failed' } | null>(null);
+  const asked = useRef(0);
   const handleCreate = () => {
     setChannelOwnerScope(defaultOwnerScope);
     setError(undefined);
@@ -84,12 +89,23 @@ export default function ChannelsSection({ channels, siteLimited = false, current
     setError(undefined);
     setDeleting(channel);
     setImpact({ channelId: channel.id, result: 'pending' });
-    void fetchChannelRoutingImpact(channel.id).then((data) => setImpact({ channelId: channel.id, result: data ?? 'failed' }));
+    const question = ++asked.current;
+    void fetchChannelRoutingImpact(channel.id).then((data) => {
+      // The answer to an earlier question must not replace the one on screen.
+      if (question === asked.current) setImpact({ channelId: channel.id, result: data ?? 'failed' });
+    });
   };
-  const ruleNames = (rules: ChannelRoutingImpact['emptied']) =>
-    rules.map((rule) => (rule.isDefault ? t('deliveryPage.routing.everythingElse') : rule.name)).join(', ');
   const impactResult = impact && impact.channelId === deleting?.id ? impact.result : 'pending';
   const shownImpact = typeof impactResult === 'object' ? impactResult : null;
+  const stopped = shownImpact?.escalation?.policies ?? [];
+  const hiddenPolicies = shownImpact?.escalation?.hidden ?? 0;
+  const uses: Owned[] = shownImpact ? [...shownImpact.emptied, ...shownImpact.reduced, ...stopped] : [];
+  const severalOwners = currentOrgId === null || new Set(uses.map((use) => use.orgId)).size > 1;
+  const names = (rows: Owned[]) => rows.map((row) => {
+    const name = row.isDefault ? t('deliveryPage.routing.everythingElse') : row.name;
+    const owner = row.orgId === null ? t('notificationChannelsPage.allOrganizations') : row.orgName;
+    return severalOwners && owner ? `${name} (${owner})` : name;
+  }).join(', ');
 
   const handleTest = async (channel: NotificationChannel) => {
     await runChannelTest(channel, {
@@ -417,7 +433,7 @@ export default function ChannelsSection({ channels, siteLimited = false, current
           {error && <p role="alert" className="text-destructive">{error}</p>}
           {shownImpact && shownImpact.emptied.length > 0 && (
             <p data-testid="channel-delete-emptied-rules" className="font-medium text-warning-ink">
-              {t('notificationChannelsPage.deleteEmptiesRoutingRules', { count: shownImpact.emptied.length, names: ruleNames(shownImpact.emptied) })}
+              {t('notificationChannelsPage.deleteEmptiesRoutingRules', { count: shownImpact.emptied.length, names: names(shownImpact.emptied) })}
             </p>
           )}
           {impactResult === 'failed' && (
@@ -427,7 +443,17 @@ export default function ChannelsSection({ channels, siteLimited = false, current
           )}
           {shownImpact && shownImpact.reduced.length > 0 && (
             <p data-testid="channel-delete-reduced-rules" className="text-muted-foreground">
-              {t('notificationChannelsPage.deleteReducesRoutingRules', { count: shownImpact.reduced.length, names: ruleNames(shownImpact.reduced) })}
+              {t('notificationChannelsPage.deleteReducesRoutingRules', { count: shownImpact.reduced.length, names: names(shownImpact.reduced) })}
+            </p>
+          )}
+          {stopped.length > 0 && (
+            <p data-testid="channel-delete-policies" className="font-medium text-warning-ink">
+              {t('notificationChannelsPage.deleteStopsPolicies', { count: stopped.length, names: names(stopped) })}
+            </p>
+          )}
+          {hiddenPolicies > 0 && (
+            <p data-testid="channel-delete-hidden-policies" className="text-muted-foreground">
+              {t('notificationChannelsPage.deleteHiddenPolicies', { count: hiddenPolicies })}
             </p>
           )}
         </div>}

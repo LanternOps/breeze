@@ -39,6 +39,7 @@ const make = (n: number, over: Record<string, unknown> = {}) => ({
 
 let rows: ReturnType<typeof make>[];
 let tickets: (url: string) => Response | Promise<Response>;
+let psa: () => Response;
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
 
 beforeEach(() => {
@@ -49,8 +50,10 @@ beforeEach(() => {
   h.denied = new Set();
   rows = [make(1), make(2), make(3)];
   tickets = () => json({ data: [] });
+  psa = () => json({ result: 'admitted', data: { createState: 'never_attempted', externalTicketNumber: null } }, 202);
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
+    if (url.endsWith('/psa-ticket')) return psa();
     if (init?.method === 'POST') return json({ updated: 2 });
     if (url.startsWith('/alerts?')) return json({ data: rows, pagination: { total: rows.length } });
     if (url.startsWith('/devices/options?')) return json({ data: [], page: { total: 1 } });
@@ -95,7 +98,8 @@ describe('AlertsPage: create a ticket from the row', () => {
 
   it.each([
     ['without the permission for tickets', 'native', ['tickets:write']],
-    ['when tickets are kept in another system', 'external', []],
+    ['without the permission for tickets kept in another system', 'external', ['tickets:write']],
+    ['when no ticket system is chosen', 'off', []],
   ])('is not offered %s', async (_case, mode, denied) => {
     h.mode = mode;
     h.denied = new Set(denied);
@@ -103,6 +107,55 @@ describe('AlertsPage: create a ticket from the row', () => {
     await openMenu(1);
     expect(screen.getByRole('menuitem', { name: 'Dismiss' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Create ticket' })).toBeNull();
+  });
+});
+
+describe('AlertsPage: tickets kept in the PSA', () => {
+  beforeEach(() => { h.mode = 'external'; });
+
+  // The route answers 200 and requests nothing when the alert had a request before.
+  it.each([
+    ['rejected', null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: Rejected.'],
+    ['failed', null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: Failed.'],
+    ['skipped_no_company', null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: No company link.'],
+    ['never_attempted', null, 'info', 'No new PSA ticket was requested. The earlier request for this alert has the state: Queued.'],
+    ['created', '4711', 'info', 'This alert already has a PSA ticket: 4711.'],
+    ['created', null, 'info', 'No new PSA ticket was requested. The earlier request for this alert has the state: Created.'],
+    [undefined, null, 'warning', 'No new PSA ticket was requested. The earlier request for this alert has the state: Unknown.'],
+  ])('says what became of the earlier request: %s %s', async (createState, externalTicketNumber, type, message) => {
+    psa = () => json({ result: 'exists', data: { createState, externalTicketNumber } });
+    render(<AlertsPage />);
+    await openMenu(2);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith({ type, message }));
+    expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1);
+  });
+
+  it('the row requests the PSA ticket of that alert, as its own page does, and says so', async () => {
+    render(<AlertsPage />);
+    await openMenu(2);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'PSA ticket requested' })));
+    expect(posts().map(([url]) => url)).toEqual([`/alerts/${make(2).id}/psa-ticket`]);
+    // The form is the one for a ticket in Breeze.
+    expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
+  });
+
+  it('for an alert that is no longer open it says why there is no ticket, and sends nothing', async () => {
+    rows = [make(1, { status: 'resolved' })];
+    render(<AlertsPage />);
+    await openMenu(1);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create ticket' }));
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ message: 'A PSA ticket can only be created for an active or acknowledged alert.' })));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('the panel of an alert requests it too', async () => {
+    render(<AlertsPage />);
+    fireEvent.click(await rowEl(1));
+    const drawer = await screen.findByRole('dialog', { name: 'Alert 1' });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create PSA ticket' }));
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual([`/alerts/${make(1).id}/psa-ticket`]));
   });
 });
 

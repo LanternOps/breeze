@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '../../lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -12,6 +12,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn().mockResolvedValue({
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import AlertDetails from './AlertDetails';
+import { fetchWithAuth } from '../../stores/auth';
 import type { Alert } from './AlertList';
 
 const alert: Alert = {
@@ -73,6 +74,42 @@ describe('AlertDetails create-ticket flow (#9624)', () => {
     h.granted.clear();
     render(<AlertDetails alert={alert} isOpen onClose={() => {}} serviceManagementMode="native" linkedTickets={[]} />);
     expect(screen.queryByTestId('alert-create-ticket-button')).toBeNull();
+  });
+});
+
+describe('AlertDetails with tickets kept in the PSA', () => {
+  const panel = (status: Alert['status'] = 'active', mode = 'external') =>
+    render(<AlertDetails alert={{ ...alert, status }} isOpen onClose={() => {}} serviceManagementMode={mode as never} />);
+
+  // POST /alerts/:id/psa-ticket takes only an open alert.
+  it.each([['active', true], ['acknowledged', true], ['suppressed', false], ['resolved', false], ['dismissed', false]] as const)(
+    'an alert that is %s: offered = %s', (status, offered) => {
+      panel(status);
+      expect(screen.queryByTestId('alert-create-psa-ticket-button') !== null).toBe(offered);
+    });
+
+  it('is not offered with tickets in Breeze, and not without the permission for tickets', () => {
+    panel('active', 'native').unmount();
+    expect(screen.queryByTestId('alert-create-psa-ticket-button')).toBeNull();
+    h.granted.clear();
+    panel();
+    expect(screen.queryByTestId('alert-create-psa-ticket-button')).toBeNull();
+  });
+
+  it('is locked while the request is under way, and sends it once', async () => {
+    let answer!: (r: Response) => void;
+    const posts = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => url === '/alerts/a-1/psa-ticket');
+    vi.mocked(fetchWithAuth).mockImplementation((url) => url === '/alerts/a-1/psa-ticket'
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve({ ok: true, json: async () => ({ data: [] }) } as Response));
+    panel();
+    const button = screen.getByTestId('alert-create-psa-ticket-button');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(posts()).toHaveLength(1);
+    await act(async () => answer({ ok: true, status: 202, json: async () => ({ result: 'admitted' }) } as Response));
+    expect(button).toBeEnabled();
   });
 });
 
