@@ -44,6 +44,8 @@ export interface SafetyStepProps {
    *  meaningful there: a brand-new org draft holds no keys and the grant path
    *  it points at (the Graduation panel) is mounted by the drawer alone. */
   editing?: boolean;
+  /** False for a person who may only look: the scripts can still be searched. */
+  mayChange?: boolean;
 }
 
 /**
@@ -88,6 +90,7 @@ export default function SafetyStep({
   policyKeys,
   policyKeysFailed,
   editing = false,
+  mayChange = true,
 }: SafetyStepProps) {
   const { t } = useTranslation('settings');
   const limitsBudgetId = useId();
@@ -146,7 +149,7 @@ export default function SafetyStep({
 
   return (
     <div className="space-y-3" data-testid="agent-step-safety">
-      <fieldset className="space-y-2 rounded-md border p-3">
+      <fieldset disabled={!mayChange} className="space-y-2 rounded-md border p-3">
         <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
           {t('aiAgentsPage.flow.protectedResourcesLegend')}
         </legend>
@@ -159,7 +162,7 @@ export default function SafetyStep({
       </fieldset>
 
       {showPolicyDecide && (
-        <fieldset className="space-y-2 rounded-md border p-3" data-testid="ai-agent-policy-decide">
+        <fieldset disabled={!mayChange} className="space-y-2 rounded-md border p-3" data-testid="ai-agent-policy-decide">
           <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
             {t('aiAgentsPage.sections.policyDecide')}
           </legend>
@@ -209,11 +212,12 @@ export default function SafetyStep({
           ceilingUnavailable={draft.ownerScope === 'organization' && ceilingFailed}
           runScriptAllowed={allowsRunScript(draft.toolAllowlist)}
           selectedIds={draft.scriptIds}
+          mayChange={mayChange}
           onChange={(scriptIds) => patch({ scriptIds })}
         />
       )}
 
-      <fieldset className="space-y-3 rounded-md border p-3">
+      <fieldset disabled={!mayChange} className="space-y-3 rounded-md border p-3">
         <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
           {t('aiAgentsPage.sections.limits')}
         </legend>
@@ -234,14 +238,16 @@ export default function SafetyStep({
         </div>
       </fieldset>
 
-      <RecipientRolesFieldset
-        className="space-y-2 rounded-md border p-3"
-        t={t}
-        roles={roles}
-        rolesFailed={rolesFailed}
-        roleIds={draft.roleIds}
-        onToggleRole={(id) => patch({ roleIds: toggle(draft.roleIds, id) })}
-      />
+      <fieldset disabled={!mayChange} className="contents">
+        <RecipientRolesFieldset
+          className="space-y-2 rounded-md border p-3"
+          t={t}
+          roles={roles}
+          rolesFailed={rolesFailed}
+          roleIds={draft.roleIds}
+          onToggleRole={(id) => patch({ roleIds: toggle(draft.roleIds, id) })}
+        />
+      </fieldset>
     </div>
   );
 }
