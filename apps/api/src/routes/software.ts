@@ -84,6 +84,7 @@ import {
   isImmutableBuiltin,
   nullOrgCatalogBranches,
   platformSchema,
+  claimVersionOrRefuse,
   duplicateVersionRefusal,
   prepareSoftwareVersionCreate,
   prepareSoftwareVersionUpdate,
@@ -929,8 +930,11 @@ softwareRoutes.post(
       }
 
       let versionRecord: Awaited<ReturnType<typeof insertLatestSoftwareVersion>> | null = null;
+      let taken: Awaited<ReturnType<typeof claimVersionOrRefuse>> = null;
       try {
-        versionRecord = await insertLatestSoftwareVersion(catalogId, {
+        // The same version may have been added while the bytes were stored (#13408).
+        taken = await claimVersionOrRefuse(catalogId, version, architecture);
+        if (!taken) versionRecord = await insertLatestSoftwareVersion(catalogId, {
           id: versionId,
           version,
           releaseDate: new Date(),
@@ -956,6 +960,7 @@ softwareRoutes.post(
 
       if (!versionRecord) {
         await deleteObjects([s3Key]).catch((cleanupErr) => captureException(cleanupErr, c));
+        if (taken) return c.json(taken.body, taken.status);
         return c.json({ error: 'Failed to create uploaded software version' }, 500);
       }
 
