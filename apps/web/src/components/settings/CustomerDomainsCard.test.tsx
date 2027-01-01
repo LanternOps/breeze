@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+const opens = vi.hoisted(() => ({ org: true, site: true }));
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => opens }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
@@ -52,7 +54,9 @@ describe('CustomerDomainsCard (read-only summary)', () => {
     expect(within(card).queryByRole('textbox')).toBeNull();
     expect(within(card).queryByRole('checkbox')).toBeNull();
     expect(within(card).queryByRole('combobox')).toBeNull();
-    expect(within(card).queryByRole('button')).toBeNull();
+    // The headers sort; nothing else here is a button.
+    expect(within(card).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? ''))
+      .toEqual(['Sort by Domain', 'Sort by Organization', 'Sort by Status']);
     // Only the list read; never the org picker or a write.
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     expect(fetchWithAuth).toHaveBeenCalledWith('/ticket-config/inbound-domains');
@@ -77,5 +81,47 @@ describe('CustomerDomainsCard (read-only summary)', () => {
     fetchWithAuth.mockResolvedValue(jsonRes({ data: { not: 'an array' } }));
     render(<CustomerDomainsCard />);
     expect(await screen.findByTestId('customer-domains-error')).toBeInTheDocument();
+  });
+
+  const many = (count: number) => Array.from({ length: count }, (_, i) => ({
+    id: `m${i}`, domain: `d${String(count - i).padStart(2, '0')}.example`, orgId: 'o-1', orgName: 'ACME', autoCreateContact: true, isActive: true,
+  }));
+  const domains = () => screen.getAllByTestId(/^customer-domain-row-/).map((row) => row.querySelector('td')?.textContent);
+
+  it('sorts by domain, organization and status from the headers', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: ROWS }));
+    render(<CustomerDomainsCard />);
+    await screen.findByTestId('customer-domain-row-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Domain' }));
+    expect(domains()).toEqual(['acme.co.uk', 'acme.com', 'globex.com']);
+    fireEvent.click(screen.getByTestId('customer-domains-sort-org'));
+    fireEvent.click(screen.getByTestId('customer-domains-sort-org'));
+    expect(domains()[0]).toBe('globex.com');
+    fireEvent.click(screen.getByTestId('customer-domains-sort-status'));
+    expect(domains().at(-1)).toBe('acme.com');
+  });
+
+  it('a long list has pages, and a sort orders all of it', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: many(60) }));
+    render(<CustomerDomainsCard />);
+    await screen.findByTestId('customer-domain-row-m0');
+    expect(domains()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('customer-domains-sort-domain'));
+    expect(domains()[0]).toBe('d01.example');
+    fireEvent.click(screen.getByTestId('customer-domains-pager-next'));
+    expect(domains()).toHaveLength(10);
+    expect(window.location.hash).toBe('');
+  });
+
+  it('the organization opens its record, and is text for a reader who may not open it', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: ROWS.slice(2) }));
+    const { unmount } = render(<CustomerDomainsCard />);
+    expect(await screen.findByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/o-2');
+    unmount();
+    opens.org = false;
+    render(<CustomerDomainsCard />);
+    expect(await screen.findByText('Globex')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Globex' })).toBeNull();
+    opens.org = true;
   });
 });

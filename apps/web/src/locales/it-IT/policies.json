@@ -2610,16 +2610,11 @@
       "serviceNameInvalid": "Inserisci un nome di servizio senza caratteri di controllo e senza \"-\" iniziale (massimo 256 byte)."
     },
     "deviceDrawer": {
-      "failedToFetchDevices": "Impossibile recuperare i dispositivi",
       "devicesWith": "Dispositivi con {{name}}",
       "by": "di {{vendor}}",
       "noDevicesFoundWithThisSoftware": "Nessun dispositivo trovato con questo software.",
-      "hostname": "Nome host",
-      "oS": "OS",
       "version": "Versione",
-      "lastSeen": "Ultimo rilevamento",
-      "deviceTotal_one": "{{count}} dispositivo in totale",
-      "deviceTotal_other": "{{count}} dispositivi in totale"
+      "lastSeen": "Ultimo rilevamento"
     },
     "oppositeRules": {
       "approvedTitle": "Titoli approvati",

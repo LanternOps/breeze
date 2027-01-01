@@ -10,6 +10,7 @@
   "EXPIRED": "Süresi doldu",
   "AGENT_EXECUTION_FAILED": "Cihazın aracısına ulaşılamıyor",
   "DEVICE_UNREACHABLE": "Aracı şu anda bağlı değil",
+  "PAX8_NOT_CONNECTED": "Pax8 bağlı değil. Önce Entegrasyonlar bölümünden bağlayın.",
   "DEVICE_OFFLINE": "Cihaz çevrimdışı",
   "AGENT_TIMEOUT": "Cihaz zamanında yanıt vermedi",
   "PATH_NOT_FOUND": "Yol bulunamadı",

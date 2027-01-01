@@ -610,6 +610,8 @@
     "unavailable": "Esta propuesta ya no está disponible. Puede que ya se haya decidido, haya caducado o pertenezca a otra organización.",
     "loadFailed": "No se pudo cargar esta propuesta. Inténtalo de nuevo en un momento.",
     "title": "Script creado por IA",
+    "openPage": "Abrir la propuesta",
+    "opensInNewTab": "(se abre en una pestaña nueva)",
     "goal": "Objetivo",
     "expectedEffect": "Efecto esperado",
     "verificationClaim": "Cómo se verificará",

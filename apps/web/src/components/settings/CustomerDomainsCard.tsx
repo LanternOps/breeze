@@ -5,6 +5,11 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authNext';
 import { stateBadgeClass, stateLabel } from './orgDomains/labels';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { EntityLink } from '../shared/EntityLink';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from './useSortedPages';
 import { DOMAIN_VERIFICATION_METHODS, orgDomainsHref, type CustomerDomainView, type DomainVerificationMethod } from './orgDomains/types';
 
 /**
@@ -16,7 +21,8 @@ interface DomainRow {
   id: string;
   domain: string;
   orgId: string;
-  orgName: string;
+  /** Null for an organization whose name the read did not find. */
+  orgName: string | null;
   state?: CustomerDomainView['state'];
   method?: DomainVerificationMethod | null;
 }
@@ -64,6 +70,19 @@ export function CustomerDomainsCard() {
     void load();
   }, [load]);
 
+  const opens = useOpensRecords();
+  const list = useSortedPages({
+    rows,
+    testId: 'customer-domains',
+    // The address of Ticketing settings names the open tab and nothing else.
+    inAddress: false,
+    valueOf: {
+      domain: (row) => row.domain,
+      org: (row) => row.orgName,
+      status: (row) => stateLabel(t, rowState(row)),
+    },
+  });
+
   return (
     <section className="rounded-lg border p-4" data-testid="customer-domains-card">
       <h2 className="mb-1 text-sm font-semibold">{t('customerDomainsCard.title')}</h2>
@@ -88,25 +107,28 @@ export function CustomerDomainsCard() {
           </button>
         </p>
       ) : (
+        <>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
-                <th className="px-2 py-2 font-medium">{t('customerDomainsCard.columns.domain')}</th>
-                <th className="px-2 py-2 font-medium">{t('common:labels.organization')}</th>
-                <th className="px-2 py-2 font-medium">{t('customerDomainsCard.columns.status')}</th>
-                <th className="px-2 py-2 font-medium">
+                <SortableTh {...list.column('domain', t('customerDomainsCard.columns.domain'))} className="px-2 py-2" />
+                <SortableTh {...list.column('org', t('common:labels.organization'))} className="px-2 py-2" />
+                <SortableTh {...list.column('status', t('customerDomainsCard.columns.status'))} className="px-2 py-2" />
+                <th className="sticky right-0 bg-background px-2 py-2 font-medium">
                   <span className="sr-only">{t('common:labels.actions')}</span>
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y">
-              {rows.map((row) => {
+              {list.pageRows.map((row) => {
                 const state = rowState(row);
                 return (
                   <tr key={row.id} data-testid={`customer-domain-row-${row.id}`}>
                     <td className="px-2 py-2 font-medium">{row.domain}</td>
-                    <td className="px-2 py-2">{row.orgName}</td>
+                    <td className="px-2 py-2">
+                      <EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName ?? t('common:states.unknown')} tone="muted" />
+                    </td>
                     <td className="px-2 py-2">
                       <span
                         className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${stateBadgeClass(state.state)}`}
@@ -115,7 +137,7 @@ export function CustomerDomainsCard() {
                         {stateLabel(t, state)}
                       </span>
                     </td>
-                    <td className="px-2 py-2 text-right">
+                    <td className="sticky right-0 bg-background px-2 py-2 text-right">
                       <a
                         href={orgDomainsHref(row.orgId)}
                         className="text-primary hover:underline"
@@ -137,6 +159,8 @@ export function CustomerDomainsCard() {
             </tbody>
           </table>
         </div>
+        {list.pager && <ListPager {...list.pager} />}
+        </>
       )}
     </section>
   );

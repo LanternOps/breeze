@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Falta la identificación del contrato",
         "notFound": "Contrato no encontrado.",
-        "loadContract": "No se pudo cargar el contrato",
-        "unavailable": "Contrato no disponible."
+        "loadContract": "No se pudo cargar el contrato"
       },
+      "object": "contrato",
       "backToContracts": "← Contratos",
       "backToContractsText": "Volver a contratos",
       "newContract": "Nuevo contrato",
@@ -354,13 +354,10 @@
       "newContract": "Nuevo contrato",
       "accessDenied": "No tiene permiso para ver contratos.",
       "errors": {
-        "loadOrganizations": "No se pudieron cargar las organizaciones.",
-        "loadContracts": "No se pudieron cargar los contratos"
+        "loadOrganizations": "No se pudieron cargar las organizaciones."
       },
       "filters": {
-        "allStatuses": "Todos los estados",
-        "searchPlaceholder": "Buscar nombre u organización",
-        "searchAria": "Buscar contratos"
+        "searchPlaceholder": "Buscar nombre u organización"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Est. mensual recurrente",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "contrato activo {{count}}",
         "activeContractCount_other": "contratos activos {{count}}"
       },
-      "actions": {
-        "tryAgain": "Intentar otra vez",
-        "clearFilters": "Limpiar filtros"
-      },
       "empty": {
-        "noMatches": "Ningún contrato coincide con estos filtros.",
         "title": "Aún no hay contratos",
         "description": "Los contratos facturan a una organización con una cadencia repetida y generan automáticamente las facturas por usted.",
         "createFirst": "Cree su primer contrato"
       },
       "table": {
-        "selectAllAria": "Seleccionar todos los contratos",
         "startDate": "Fecha de inicio",
         "cadence": "Cadencia",
         "nextBill": "Próxima factura",
-        "estimatedPerPeriod": "Est. / período",
-        "selectContractAria": "Seleccionar contrato {{name}}"
+        "estimatedPerPeriod": "Est. / período"
       },
       "bulk": {
         "deleteDrafts": "Eliminar borradores",
@@ -451,6 +441,8 @@
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} facturas en borrador",
       "blockingDrafts_one": "{{count}} factura en borrador",
+      "blockingDraftsMore_one": "y {{count}} más",
+      "blockingDraftsMore_other": "y {{count}} más",
       "columns": {
         "contract": "Contrato",
         "organization": "Organización",
@@ -1565,6 +1557,8 @@
       "currencyUnknown": "La moneda de liquidación de tu cuenta de Stripe aún no está en caché, así que no se pudo comparar con esta cotización en {{documentCurrency}}. Actualiza los datos de tu cuenta de Stripe en Configuración → Integraciones para habilitar la verificación.",
       "acceptOnBehalf": {
         "button": "Aceptar en nombre del cliente",
+        "savingHint": "Guardando cambios… «Aceptar en nombre del cliente» se desbloqueará cuando todo esté guardado.",
+        "unsavedHint": "«{{field}}» tiene un cambio sin guardar: «Aceptar en nombre del cliente» se desbloqueará cuando se guarde.",
         "emptyDraftTitle": "Agregue al menos un artículo antes de aceptar.",
         "emptySentTitle": "Esta cotización no tiene artículos. Use Revisar cotización para emitir una versión con artículos.",
         "errorQuoteEmpty": "Esta cotización no tiene artículos. Cierre este cuadro de diálogo y agregue un artículo, o use Revisar cotización si ya se envió.",
@@ -1913,21 +1907,15 @@
       "duplicateAria": "Duplicar cotización {{quote}}",
       "duplicateError": "No se pudo duplicar la cotización.",
       "empty": {
-        "clearFilters": "Limpiar filtros",
         "description": "Redacte una propuesta con títulos, texto enriquecido y una tabla de precios, luego envíela para su aceptación.",
-        "filtered": "Ninguna cotización coincide con estos filtros.",
         "title": "Aún no hay cotizaciones"
       },
       "errors": {
         "loadOrganizations": "No se pudieron cargar las organizaciones.",
-        "loadQuotes": "No se pudieron cargar las cotizaciones",
         "loadSites": "No se pudieron cargar los sitios."
       },
       "filters": {
-        "allStatuses": "Todos los estados",
-        "searchAria": "Buscar cotizaciones",
-        "searchPlaceholder": "Buscar número u organización",
-        "statusAria": "Filtrar por estado"
+        "searchPlaceholder": "Buscar número u organización"
       },
       "newQuote": "Nueva cotización",
       "stats": {
@@ -1942,12 +1930,9 @@
         "draftQuote": "Borrador de cotización",
         "firstPeriodSuffix": "primer período",
         "number": "Número",
-        "selectAll": "Seleccionar todas las cotizaciones",
-        "selectQuote": "Seleccionar cotización {{quote}}",
         "total": "Total"
       },
-      "title": "Cotizaciones",
-      "tryAgain": "Intentar otra vez"
+      "title": "Cotizaciones"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Moneda del precio del feed desconocida — ingresa un precio en {{currency}}",
@@ -1985,16 +1970,14 @@
       "draftTitle": "Borrador de cotización",
       "errors": {
         "loadFailed": "No se pudo cargar la cotización",
-        "missingId": "Falta el ID de la cotización",
-        "notFound": "Cita no encontrada.",
-        "unavailable": "Cotización no disponible."
+        "missingId": "Falta el ID de la cotización"
       },
+      "object": "cotización",
       "tabs": {
         "editor": "Editor",
         "preview": "Vista previa",
         "detail": "Detalles"
       },
-      "loading": "Cargando cotización…",
       "revisionBanner": "Esta es una revisión de {{number}}. Al enviarla se reemplazará el original y se desactivará el enlace que el cliente ya tiene.",
       "stale": {
         "done": "El cambio se realizó, pero no se pudo volver a leer esta cotización. Es posible que lo que ve aquí esté desactualizado.",
@@ -2026,6 +2009,16 @@
       "noResults": "No hay organizaciones que coincidan.",
       "capNote": "Se muestran las primeras {{count}} coincidencias: sigue escribiendo para acotar."
     },
+    "listFilter": {
+      "statusAndDates": "Esta lista admite un estado, y una primera y una última fecha de emisión.",
+      "oneStatus": "Esta lista solo se puede filtrar por un estado a la vez."
+    },
+    "listObject": {
+      "invoices": "facturas",
+      "quotes": "cotizaciones",
+      "contracts": "contratos"
+    },
+    "askedRecords": "Registros seleccionados",
     "listFooter": {
       "shown": "Se muestran {{shown}} de {{total}}",
       "shownOnly": "Se muestran {{shown}}",
@@ -2503,10 +2496,9 @@
     "draftTitle": "Borrador de factura",
     "errors": {
       "loadFailed": "No se pudo cargar la factura",
-      "missingId": "Falta el ID de la factura",
-      "notFound": "Factura no encontrada.",
-      "unavailable": "Factura no disponible."
+      "missingId": "Falta el ID de la factura"
     },
+    "object": "factura",
     "tabs": {
       "editor": "Editor",
       "preview": "Vista previa",
@@ -2588,21 +2580,14 @@
     },
     "empty": {
       "description": "Reúna el tiempo y las piezas no facturados en un borrador o inicie una factura en blanco.",
-      "filtered": "Ninguna factura coincide con estos filtros.",
       "title": "Aún no hay facturas"
     },
     "errors": {
-      "loadInvoices": "No se pudieron cargar las facturas",
       "loadOrganizations": "No se pudieron cargar las organizaciones.",
       "loadSites": "No se pudieron cargar los sitios."
     },
     "filters": {
-      "allStatuses": "Todos los estados",
-      "issuedFrom": "Emitido desde",
-      "issuedTo": "Emitido a",
-      "searchAria": "Buscar facturas",
-      "searchPlaceholder": "Buscar número u organización",
-      "statusAria": "Filtrar por estado"
+      "searchPlaceholder": "Buscar número u organización"
     },
     "newInvoice": "Nueva factura",
     "stats": {
@@ -2620,12 +2605,9 @@
       "due": "Pendiente",
       "issued": "Emitido",
       "number": "Número",
-      "selectAll": "Seleccionar todas las facturas",
-      "selectInvoice": "Seleccionar factura {{invoice}}",
       "total": "Total"
     },
     "title": "Facturas",
-    "tryAgain": "Intentar otra vez",
     "exportBillables": "Exportar facturables",
     "exportBillablesDialogTitle": "Exportar facturables"
   },
@@ -2797,9 +2779,6 @@
     "readOnlyNoPartnerWideNotice": "La configuración de facturación se aplica a todas las organizaciones, por lo que modificarla requiere acceso completo a las organizaciones del socio. Tienes acceso de solo lectura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Volver a {{label}}"
-    },
     "sortableTh": {
       "ascending": "Ascendente",
       "descending": "Descendente",

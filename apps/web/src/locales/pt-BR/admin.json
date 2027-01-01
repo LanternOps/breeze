@@ -2,25 +2,16 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Voltar para solicitações de exclusão",
-      "retry": "Tentar novamente",
-      "errors": {
-        "network": "Erro de rede",
-        "requestFailed": "A solicitação falhou ({{status}})"
-      },
+      "object": "solicitação de exclusão de conta",
       "toast": {
-        "emailMismatch": "O e-mail digitado não corresponde.",
-        "rejectNoteRequired": "Uma observação é obrigatória ao rejeitar.",
-        "actionFailed": "A ação falhou ({{status}})",
+        "actionFailed": "A ação falhou",
         "approved": "Solicitação aprovada e colocada na fila para processamento.",
-        "rejected": "Solicitação rejeitada. O usuário foi notificado."
+        "rejected": "Solicitação rejeitada. O usuário foi notificado.",
+        "notWaiting": "Sua decisão não foi salva: esta solicitação não aguarda mais uma decisão. Status: {{status}}.",
+        "gone": "Sua decisão não foi salva: esta solicitação não existe mais."
       },
       "unauthorized": {
-        "title": "Não permitido",
         "description": "Você não tem permissão para revisar esta solicitação."
-      },
-      "notFound": {
-        "title": "Solicitação não encontrada",
-        "description": "Ela pode ter sido removida ou não existir no seu tenant."
       },
       "header": {
         "title": "Solicitação de exclusão de conta",
@@ -35,7 +26,6 @@
       },
       "request": {
         "title": "Detalhes da solicitação",
-        "status": "Status",
         "requested": "Solicitada",
         "processBy": "Processar até",
         "processed": "Processada",
@@ -51,7 +41,8 @@
       },
       "actions": {
         "reject": "Rejeitar",
-        "approveAndQueue": "Aprovar e colocar na fila para processamento"
+        "approveAndQueue": "Aprovar e colocar na fila para processamento",
+        "noUser": "O usuário desta solicitação não existe mais."
       },
       "processedNotice": {
         "processing": "Aprovada e colocada na fila para processamento.",
@@ -62,7 +53,6 @@
       "confirm": {
         "approveTitle": "Aprovar exclusão?",
         "rejectTitle": "Rejeitar exclusão?",
-        "close": "Fechar",
         "approveDescription": "A aprovação coloca esta conta na fila para exclusão. A exclusão real é executada fora da UI; você não poderá desfazer pela interface depois que o processamento começar.",
         "rejectDescription": "A rejeição cancela a solicitação. O usuário receberá um e-mail com sua observação explicando por que a solicitação foi recusada.",
         "emailLabel": "Digite o e-mail do usuário para confirmar",
@@ -70,9 +60,6 @@
         "optionalSuffix": "(opcional)",
         "approvePlaceholder": "Contexto interno opcional para o log de auditoria…",
         "rejectPlaceholder": "Por que você está recusando? Isto será enviado por e-mail ao usuário.",
-        "cancel": "Cancelar",
-        "approving": "Aprovando…",
-        "rejecting": "Rejeitando…",
         "approve": "Aprovar",
         "reject": "Rejeitar"
       }
@@ -134,10 +121,9 @@
         "requestFailed": "A solicitação falhou ({{status}})"
       },
       "toast": {
-        "reasonRequired": "O motivo é obrigatório.",
-        "blockFailed": "O bloqueio falhou ({{status}})",
+        "blockFailed": "O bloqueio falhou",
         "blocked": "{{name}} foi bloqueado para a organização. Os usuários serão desconectados dentro do TTL do token (≤15 min).",
-        "unblockFailed": "O desbloqueio falhou ({{status}})",
+        "unblockFailed": "O desbloqueio falhou",
         "unblocked": "{{name}} foi desbloqueado. Os usuários precisam autorizar novamente antes que tokens sejam emitidos."
       },
       "unauthorized": {
@@ -169,7 +155,6 @@
       },
       "blockDialog": {
         "title": "Bloquear {{name}}?",
-        "close": "Fechar",
         "descriptionPrefix": "Isto bloqueia",
         "descriptionMiddle": "para todos os usuários em",
         "descriptionSuffix": "Todas as concessões ativas e tokens de atualização são revogados imediatamente. Os usuários verão uma saída dentro do TTL do token de acesso (~15 min). Eles não poderão autorizar novamente até você desbloquear.",
@@ -178,26 +163,19 @@
         "authorizedUsers_other": "usuários autorizados atualmente — eles perderão acesso neste app.",
         "reason": "Motivo",
         "reasonPlaceholder": "Revisão de risco do fornecedor, suspeita de comprometimento, mudança de política…",
-        "cancel": "Cancelar",
-        "blocking": "Bloqueando…",
         "blockOrgWide": "Bloquear na organização inteira"
       },
       "unblockDialog": {
         "title": "Desbloquear {{name}}?",
-        "close": "Fechar",
         "descriptionPrefix": "Usuários nesta organização poderão autorizar",
         "descriptionSuffix": "novamente. As concessões existentes continuam revogadas — todos os usuários precisam entrar novamente pelo fluxo OAuth.",
-        "cancel": "Cancelar",
-        "unblocking": "Desbloqueando…",
         "unblock": "Desbloquear"
       }
     },
     "quarantinedDevices": {
       "title": "Dispositivos em quarentena",
       "description": "Dispositivos em quarentena por certificados mTLS expirados ou inválidos. Aprove para reemitir certificados ou negue para descomissionar.",
-      "loading": "Carregando dispositivos em quarentena...",
       "refresh": "Atualizar",
-      "retry": "Tentar novamente",
       "success": {
         "approve": "{{hostname}} aprovado.",
         "approveNoName": "Dispositivo aprovado.",
@@ -205,8 +183,6 @@
         "denyNoName": "Dispositivo negado."
       },
       "errors": {
-        "fetch": "Falha ao buscar dispositivos em quarentena",
-        "generic": "Ocorreu um erro",
         "approve": "Falha ao aprovar dispositivo",
         "deny": "Falha ao negar dispositivo"
       },
@@ -215,20 +191,14 @@
         "description": "Todos os dispositivos têm certificados mTLS válidos. Dispositivos com certificados expirados ou revogados aparecerão aqui para revisão."
       },
       "table": {
-        "hostname": "Nome do host",
         "agentId": "ID do agente",
-        "os": "SO",
         "quarantinedAt": "Em quarentena em",
-        "reason": "Motivo",
-        "actions": "Ações"
+        "reason": "Motivo"
       },
       "actions": {
         "approve": "Aprovar",
         "deny": "Negar"
       },
-      "count": "{{count}} dispositivo em quarentena",
-      "count_one": "{{count}} dispositivo em quarentena",
-      "count_other": "{{count}} dispositivos em quarentena",
       "denyDialog": {
         "title": "Negar dispositivo",
         "descriptionPrefix": "Tem certeza de que deseja negar",
@@ -247,23 +217,28 @@
       "searchPlaceholder": "Pesquisar por nome, fornecedor ou ID do winget…",
       "breezeTestedOnly": "Somente testados pela Breeze",
       "breezeTested": "Testado pela Breeze",
+      "filterUnsupported": "Esta lista só pode ser filtrada por Testado pela Breeze.",
       "dismiss": "Dispensar",
       "loading": "Carregando catálogo…",
       "empty": "Nenhuma entrada do catálogo corresponde aos filtros atuais.",
-      "confirmDelete": "Excluir \"{{name}}\" do catálogo?",
+      "deleteDialog": {
+        "title": "Excluir {{name}} do catálogo?",
+        "message": "{{name}} ({{packageId}}) é removido para todos os clientes deste servidor. Os patches dele perdem o nome e a gravidade que esta entrada fornecia."
+      },
       "errors": {
         "load": "Falha ao carregar catálogo",
-        "queueTestStatus": "Falha ao enfileirar teste ({{status}})",
         "queueTest": "Falha ao enfileirar teste",
-        "deleteEntry": "Falha ao excluir entrada",
-        "delete": "Falha ao excluir"
+        "deleteEntry": "Falha ao excluir entrada"
       },
       "notice": {
         "testComplete": "Teste concluído — {{summary}}",
-        "testQueued": "Teste enfileirado para {{name}}. Consultando resultado…"
+        "testQueued": "Teste enfileirado para {{name}}. Consultando resultado…",
+        "deleted": "{{name}} foi excluído do catálogo."
       },
-      "prompt": {
-        "runSmokeTest": "Em qual versão deseja executar o teste de verificação de {{name}}?"
+      "testDialog": {
+        "title": "Executar o teste de verificação de {{name}}?",
+        "message": "O Breeze instala esta versão de {{packageId}} na máquina de teste e mostra o resultado na coluna do último teste.",
+        "version": "Versão a testar"
       },
       "platformAdmin": {
         "title": "Acesso de administrador da plataforma necessário",
@@ -308,9 +283,9 @@
         "add": "Adicionar entrada ao catálogo"
       },
       "errors": {
-        "saveStatus": "Falha ao salvar ({{status}})",
         "save": "Falha ao salvar"
       },
+      "saved": "{{name}} salvo.",
       "fields": {
         "packageId": "ID do pacote Winget",
         "vendor": "Fornecedor",
@@ -354,8 +329,7 @@
         "network": "Erro de rede"
       },
       "toast": {
-        "reasonRequired": "O motivo é obrigatório.",
-        "blockFailed": "O bloqueio falhou ({{status}})",
+        "blockFailed": "O bloqueio falhou",
         "blocked": "Dispositivo bloqueado. {{name}} não poderá mais aprovar por este dispositivo até parear novamente."
       },
       "unauthorized": {
@@ -386,15 +360,12 @@
       },
       "blockDialog": {
         "title": "Bloquear dispositivo",
-        "close": "Fechar",
         "descriptionPrefix": "Isto bloqueará",
         "descriptionMiddle": "para",
         "descriptionSuffix": "Os tokens push são apagados imediatamente e o usuário precisará parear novamente antes de aprovar qualquer coisa pelo telefone.",
         "reason": "Motivo",
         "reasonPlaceholder": "Telefone perdido, desligamento de funcionário, suspeita de comprometimento…",
         "reasonRequired": "Um motivo é obrigatório para o log de auditoria.",
-        "cancel": "Cancelar",
-        "blocking": "Bloqueando…",
         "blockDevice": "Bloquear dispositivo"
       }
     },
@@ -451,7 +422,10 @@
         "delist": "Remover",
         "verify": "Executar verificação"
       },
-      "confirmDelist": "Remover \"{{name}}\" da listagem? Os parceiros que já o usam continuam funcionando, mas ele desaparece da seleção para novas configurações.",
+      "delistDialog": {
+        "title": "Remover {{name}} da listagem?",
+        "message": "{{name}} desaparece da seleção para todos os parceiros. Para os parceiros que já o usam, a IA para até que escolham outro endpoint."
+      },
       "revision": {
         "baseUrl": "URL base",
         "authMode": "Modo de autenticação",
@@ -518,7 +492,8 @@
         "cancel": "Cancelar",
         "running": "Executando…",
         "passed": "Aprovada",
-        "failed": "Reprovada"
+        "failed": "Reprovada",
+        "revision": "Revisão"
       }
     },
     "aiKillSwitch": {
@@ -553,7 +528,6 @@
         "restoreDescription": "Isso reativa a atividade não supervisionada de agentes de IA para todos os parceiros na Breeze.",
         "reasonLabel": "Motivo (obrigatório, para o registro de auditoria)",
         "reasonPlaceholder": "Descreva o incidente ou o motivo desta alteração…",
-        "cancel": "Cancelar",
         "killSubmit": "Interromper ações de IA",
         "restoreSubmit": "Restaurar ações de IA"
       },

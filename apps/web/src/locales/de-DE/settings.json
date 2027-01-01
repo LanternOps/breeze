@@ -46,8 +46,7 @@
       "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig."
     },
     "detail": {
-      "notFoundDescription": "Dieser Lauf wurde möglicherweise gelöscht, oder der Link ist veraltet.",
-      "pageTitle": "{{agent}} · {{started}} · Lauf | Breeze RMM",
+      "object": "Agent-Lauf",
       "header": {
         "title": "Lauf von {{agent}}",
         "startedLabel": "Gestartet",
@@ -2634,6 +2633,7 @@
     "invitePending": "Einladung ausstehend ({{count}})",
     "inviteUser": "Benutzer einladen",
     "empty": "Noch keine Portalbenutzer.",
+    "refreshFailed": "Die Portalbenutzer konnten nicht aktualisiert werden. Diese Liste ist möglicherweise veraltet, und bis zur Aktualisierung lässt sich darin nichts ändern.",
     "columns": {
       "email": "E-Mail",
       "lastLogin": "Letzter Login"
@@ -2999,7 +2999,9 @@
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
     "noFlaggedSessions": "Keine markierten KI-Sitzungen",
     "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
+    "sessionsTruncatedSorted": "Aufgeführt sind die ersten {{count}} Unterhaltungen in dieser Reihenfolge.",
     "loadOlder": "Ältere laden",
+    "loadMore": "Weitere laden",
     "olderLoadFailed": "Die älteren Unterhaltungen konnten nicht geladen werden.",
     "sessionStatus": {
       "active": "Aktiv",
@@ -3593,11 +3595,8 @@
       "detail": {
         "title": "Laufdetails",
         "back": "Zurück zu den Läufen",
-        "notFound": "Lauf nicht gefunden.",
-        "loading": "Lauf wird geladen…",
         "errors": {
-          "load": "Dieser Lauf konnte nicht geladen werden.",
-          "notFound": "Lauf nicht gefunden."
+          "load": "Dieser Lauf konnte nicht geladen werden."
         },
         "labels": {
           "agent": "Agent",
@@ -6003,7 +6002,6 @@
     "itemRestored": "Artikel wiederhergestellt",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Der Produktkatalog ist nur für Partnerkonten verfügbar.",
     "searchNameOrSKU": "Nach Name oder SKU suchen",
-    "searchCatalog": "Katalog durchsuchen",
     "filterByType": "Nach Typ filtern",
     "activeOrArchived": "Aktiv oder archiviert",
     "importFromTDSYNNEX": "Import aus TD SYNNEX",
@@ -9869,6 +9867,8 @@
     },
     "selectAll": "Alle Anfragen auswählen",
     "selectOne": "Anfrage von {{email}} auswählen",
+    "selectedElsewhere": "Auf anderen Seiten ausgewählt: {{count}}",
+    "failedElsewhere": "Nicht entschieden, auf anderen Seiten: {{people}}",
     "accountExists": "Hat bereits ein Konto — Zum Verwerfen ablehnen",
     "domainUnverified": "Domäne nicht mehr verifiziert",
     "domainUnverifiedReason": "Genehmigen ist nicht möglich: Laden Sie diese Person direkt ein, wenn sie Zugriff erhalten soll.",

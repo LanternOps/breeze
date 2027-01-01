@@ -1,11 +1,12 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import ApiKeyList, { ApiKeyOrganization, apiKeyStatusLabelKeys, type ApiKey, type ApiKeyStatusFilter } from './ApiKeyList';
+import ApiKeyList, { ApiKeyOrganization, apiKeyStatusLabelKeys, type ApiKey, type ApiKeySort, type ApiKeyStatusFilter } from './ApiKeyList';
 import ApiKeyForm, { CreatedKeyModal, type ApiKeyFormValues } from './ApiKeyForm';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { addSortParams } from '@/lib/tableSort';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
@@ -40,9 +41,10 @@ export default function ApiKeysPage() {
   const [total, setTotal] = useState<number>();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<ApiKeyStatusFilter>('all');
+  const [sort, setSort] = useState<ApiKeySort | null>(null);
   // What the rows on screen were asked for. A refetch after a change keeps it,
   // and an answer to an older question is dropped.
-  const filterRef = useRef<{ query: string; status: ApiKeyStatusFilter }>({ query: '', status: 'all' });
+  const filterRef = useRef<{ query: string; status: ApiKeyStatusFilter; sort: ApiKeySort | null }>({ query: '', status: 'all', sort: null });
   const requestRef = useRef(0);
   const requestedPageRef = useRef(1);
   // Whether the rows on screen are the answer to a search or a status.
@@ -64,9 +66,10 @@ export default function ApiKeysPage() {
     const request = ++requestRef.current;
     requestedPageRef.current = page;
     const params = new URLSearchParams({ page: String(page) });
-    const { query: search, status: onlyStatus } = filterRef.current;
+    const { query: search, status: onlyStatus, sort: order } = filterRef.current;
     if (search) params.set('search', search);
     if (onlyStatus !== 'all') params.set('status', onlyStatus);
+    addSortParams(params, order);
     try {
       if (hasLoadedRef.current) setRefreshing(true);
       else setLoading(true);
@@ -115,8 +118,9 @@ export default function ApiKeysPage() {
 
   // The search runs on the server, over every page, once typing pauses.
   useEffect(() => {
-    const next = { query: query.trim(), status };
-    if (next.query === filterRef.current.query && next.status === filterRef.current.status) return;
+    const next = { query: query.trim(), status, sort };
+    const held = filterRef.current;
+    if (next.query === held.query && next.status === held.status && next.sort === held.sort) return;
     const run = () => {
       filterRef.current = next;
       void fetchApiKeys(1);
@@ -127,7 +131,7 @@ export default function ApiKeysPage() {
     }
     const timer = window.setTimeout(run, 300);
     return () => window.clearTimeout(timer);
-  }, [query, status, fetchApiKeys]);
+  }, [query, status, sort, fetchApiKeys]);
 
   useEffect(() => {
     fetchApiKeys();
@@ -368,6 +372,8 @@ export default function ApiKeysPage() {
         status={status}
         onStatusChange={setStatus}
         onClearFilters={() => { setQuery(''); setStatus('all'); }}
+        sort={sort}
+        onSortChange={setSort}
         showOrganization={!currentOrgId}
         onView={handleView}
         canCreate={canManage}

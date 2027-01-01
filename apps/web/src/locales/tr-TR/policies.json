@@ -2610,16 +2610,11 @@
       "serviceNameInvalid": "Kontrol karakteri içermeyen ve başında \"-\" bulunmayan bir hizmet adı girin (en fazla 256 bayt)."
     },
     "deviceDrawer": {
-      "failedToFetchDevices": "Cihazlar getirilemedi",
       "devicesWith": "{{name}} yüklü cihazlar",
       "by": "yayıncı: {{vendor}}",
       "noDevicesFoundWithThisSoftware": "Bu yazılıma sahip cihaz bulunamadı.",
-      "hostname": "Ana Bilgisayar Adı",
-      "oS": "İşletim Sistemi",
       "version": "Sürüm",
-      "lastSeen": "Son Görülme",
-      "deviceTotal_one": "toplam {{count}} cihaz",
-      "deviceTotal_other": "toplam {{count}} cihaz"
+      "lastSeen": "Son Görülme"
     },
     "oppositeRules": {
       "approvedTitle": "Onaylanmış başlıklar",

@@ -20,6 +20,7 @@ import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
+import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
@@ -34,6 +35,9 @@ import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { networkAssetFilterFields } from '../networkAssets/networkAssetFilters';
 import { printerFilterFields } from '../networkAssets/printerFilters';
+import { invoiceFilterFields } from '../billing/invoiceListFilter';
+import { quoteFilterFields } from '../billing/quotes/quoteColumns';
+import { contractFilterFields } from '../contracts/contractColumns';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
@@ -46,6 +50,8 @@ import { factFamilyLabel } from './facts';
 import { factFilterFields } from './facts/factRequest';
 import { SECURITY_FACT_COLUMNS } from './facts/security';
 import { postureFilterFields } from './fleetPostureList';
+import { psaConnectionFilterFields } from '../psa/PsaConnectionList';
+import { psaTicketFilterFields } from '../psa/PsaTicketList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
@@ -82,6 +88,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   recoveryTokenFilterFields: { factory: recoveryTokenFilterFields, ns: 'backup' },
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
   monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
@@ -111,6 +118,9 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
     }, null),
     ns: 'networkAssets',
   },
+  invoiceFilterFields: { factory: invoiceFilterFields, ns: 'billing' },
+  quoteFilterFields: { factory: quoteFilterFields, ns: 'billing' },
+  contractFilterFields: { factory: contractFilterFields, ns: 'billing' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
@@ -120,6 +130,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   patchOperationFilterFields: { factory: patchOperationFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  psaConnectionFilterFields: { factory: psaConnectionFilterFields as Factory, ns: 'common' },
+  psaTicketFilterFields: { factory: psaTicketFilterFields as Factory, ns: 'common' },
   runFilterFields: { factory: runFilterFields, ns: 'settings' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },

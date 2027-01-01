@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
+import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -243,11 +244,12 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
 
   const { tenant } = state;
   const proven = tenant.state === 'proven';
+  const unreadable = t('common:stateParts.missing.unknown');
   const passwordFallback = passwordFallbackOf(tenant);
   const statusText = proven
     ? t('portalAccessPolicy.entraTenant.status.proven', {
       tenantId: tenant.tenantId ?? '',
-      date: tenant.provenAt ? new Date(tenant.provenAt).toLocaleDateString() : '',
+      date: tenant.provenAt ? formatDate(tenant.provenAt, { fallback: unreadable }) : '',
       method: tenant.provenVia ? t(/* i18n-dynamic */ VIA_KEYS[tenant.provenVia] ?? VIA_KEYS.proof_run) : '',
     })
     : tenant.state === 'unproven'
@@ -336,7 +338,7 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
               <CopyField testId={`${ID}-link-url`} label={t('portalAccessPolicy.entraTenant.linkLabel')} value={link.url} />
               <p data-testid={`${ID}-link-expiry`} className="text-xs text-muted-foreground">
                 {t('portalAccessPolicy.entraTenant.linkExpires', {
-                  date: new Date(link.expiresAt).toLocaleString(),
+                  date: formatDateTime(link.expiresAt, { fallback: unreadable }),
                   tenantId: link.expectedTenantId,
                 })}
               </p>

@@ -3,24 +3,43 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { usePermissions } from '../../lib/permissions';
-import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
+import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { StatusPill } from '../billing/shared/StatusPill';
-import { formatDate } from '../billing/invoiceTypes';
+import { formatDate, formatMoney } from '../billing/invoiceTypes';
 import {
   CONTRACT_STATUS_ROLES,
   listContractCurrencyMismatches,
+  type BlockingDraftInvoice,
   type ContractCurrencyMismatch,
   type ContractCurrencyMismatchReport,
 } from '../../lib/api/contracts';
+import { InvoiceNameLink } from './contractLinks';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 const PAGE_SIZE = 50;
+
+/** The drafts behind the number. The server names the newest ones, and none to a person who may not read invoices. */
+function BlockingDrafts({ drafts, count }: { drafts: BlockingDraftInvoice[]; count: number }) {
+  const { t } = useTranslation('billing');
+  if (drafts.length === 0) return null;
+  return (
+    <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+      {drafts.map((draft) => (
+        <li key={draft.id} className="flex flex-wrap gap-x-2">
+          <InvoiceNameLink id={draft.id} number={draft.invoiceNumber} status="draft" />
+          <span>{draft.issueDate ? formatDate(draft.issueDate) : t('contracts.currency.blockerRow.createdOn', { date: formatDate(draft.createdAt) })}</span>
+          <span className="tabular-nums">{formatMoney(draft.total, draft.currencyCode)}</span>
+        </li>
+      ))}
+      {count > drafts.length && <li>{t('contracts.currencyMismatches.blockingDraftsMore', { count: count - drafts.length })}</li>}
+    </ul>
+  );
+}
 
 /**
  * Contract-vs-org currency mismatch report (multi-currency wave 6, #3778,
@@ -39,7 +58,6 @@ const PAGE_SIZE = 50;
  */
 export default function CurrencyMismatchesTab() {
   const { t } = useTranslation('billing');
-  const mayReadInvoices = usePermissions().can('invoices', 'read');
 
   const [items, setItems] = useState<ContractCurrencyMismatch[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -124,7 +142,7 @@ export default function CurrencyMismatchesTab() {
             </thead>
             <tbody>
               {items.map((row) => (
-                <tr key={row.contractId} className="border-t" data-testid={`currency-mismatch-row-${row.contractId}`}>
+                <tr key={row.contractId} className="border-t align-top" data-testid={`currency-mismatch-row-${row.contractId}`}>
                   <td className="px-3 py-3 font-medium">
                     <EntityLink kind="contract" id={row.contractId} name={row.contractName} testId={`currency-mismatch-link-${row.contractId}`} />
                   </td>
@@ -143,7 +161,8 @@ export default function CurrencyMismatchesTab() {
                       orgCurrency: row.orgCurrencyCode,
                     })}
                   </td>
-                  <td className="px-3 py-3">{formatDate(row.nextBillingAt)}</td>
+                  {/* A calendar day, sent as midnight UTC: read as a moment it would be the day before in America. */}
+                  <td className="px-3 py-3">{formatDate(row.nextBillingAt?.slice(0, 10) ?? null)}</td>
                   <td className="px-3 py-3" data-testid={`currency-mismatch-eligibility-${row.contractId}`}>
                     <span className={row.activeChangeEligible ? 'text-success' : 'text-muted-foreground'}>
                       {eligibilityLabel(row)}
@@ -154,16 +173,7 @@ export default function CurrencyMismatchesTab() {
                         {t('contracts.currencyMismatches.blockingDrafts', { count: row.draftMonetaryInvoiceCount })}
                       </span>
                     )}
-                    {/* The report has only the ids of the drafts, so they are told apart by their place here. */}
-                    {mayReadInvoices && row.blockingDraftInvoiceIds.length > 0 && (
-                      <span className="flex flex-wrap gap-x-3 text-xs">
-                        {row.blockingDraftInvoiceIds.map((id, index) => (
-                          <a key={id} href={`/billing/invoices/${encodeURIComponent(id)}`} className={ENTITY_LINK_CLASS}>
-                            {`${t('invoicesPage.table.draftInvoice')} (${index + 1})`}
-                          </a>
-                        ))}
-                      </span>
-                    )}
+                    <BlockingDrafts drafts={row.blockingDraftInvoices ?? []} count={row.draftMonetaryInvoiceCount} />
                   </td>
                 </tr>
               ))}

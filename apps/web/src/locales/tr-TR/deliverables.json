@@ -291,12 +291,10 @@
     "collision": "Hiçbir şey taşınmadı. Bu adlar hedef sözleşmede zaten var: {{names}}"
   },
   "bulk": {
-    "select": "{{name}} seç",
-    "selectAll": "Tüm teslimatları seç",
-    "count_one": "{{count}} seçili",
-    "count_other": "{{count}} seçili",
     "reschedule": "Seçilenleri yeniden planla",
-    "clear": "Temizle",
+    "dialogTitle": "Teslimatları yeniden planla",
+    "explain_one": "Bu teslimatın en eski açık oluşumu yeni son tarihi alır:",
+    "explain_other": "Bu {{count}} teslimatın her birinin en eski açık oluşumu yeni son tarihi alır:",
     "newDate": "Yeni son tarih",
     "done_one": "{{count}} oluşum yeniden planlandı",
     "done_other": "{{count}} oluşum yeniden planlandı",

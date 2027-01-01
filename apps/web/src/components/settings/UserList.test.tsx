@@ -1,8 +1,13 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { i18n } from '@/lib/i18n';
 import UserList, { type User } from './UserList';
+
+const opens = vi.hoisted(() => ({ org: true, site: true }));
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => opens }));
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
 const base: User = {
   id: 'user-1',
@@ -216,5 +221,102 @@ describe('UserList — invitation mail', () => {
   it.each([['sent'], [null], [undefined]] as const)('says nothing for %s', (state) => {
     invited(state);
     expect(screen.queryByTestId('user-invite-mail-user-1')).toBeNull();
+  });
+});
+
+// #15009 — every column sorts over all users, and a long list has pages.
+describe('UserList — sorting and pages', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+  beforeEach(() => {
+    opens.org = true;
+    scrollWithinNearest.mockClear();
+  });
+  afterEach(() => cleanup());
+
+  const shown = () => screen.getAllByTestId(/^user-row-/).map(row => row.getAttribute('data-testid')!.replace('user-row-', ''));
+  const sortBy = (key: string) => fireEvent.click(screen.getByTestId(`users-sort-${key}`));
+  const many = (count: number): User[] =>
+    Array.from({ length: count }, (_, i) => ({ ...base, id: `u${i}`, name: `Person ${String(i).padStart(3, '0')}`, email: `p${i}@example.com` }));
+
+  it('sorts by every column that has an order', () => {
+    render(<UserList
+      organizations={[{ id: 'o1', name: 'Acme' }]}
+      users={[
+        { ...base, id: 'a', name: 'Ada', email: 'z@example.com', role: 'Owner', status: 'invited', orgAccess: 'all', mfaStatus: 'enrolled', lastLogin: '9/2/2026', lastLoginAt: '2026-09-02T00:00:00.000Z' },
+        { ...base, id: 'b', name: 'Bo', email: 'y@example.com', role: 'Technician', status: 'active', orgAccess: 'none', mfaStatus: 'overdue', lastLogin: 'Never', lastLoginAt: null },
+        { ...base, id: 'c', name: 'Cy', email: 'x@example.com', role: 'Billing', status: 'disabled', orgAccess: 'selected', orgIds: ['o1'], mfaStatus: 'not_required', lastLogin: '10/1/2025', lastLoginAt: '2025-10-01T00:00:00.000Z' },
+      ]}
+    />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Name' }));
+    sortBy('name');
+    expect(shown()).toEqual(['c', 'b', 'a']);
+    sortBy('email');
+    expect(shown()).toEqual(['c', 'b', 'a']);
+    sortBy('role');
+    expect(shown()).toEqual(['c', 'a', 'b']);
+    // None, one organization, every organization.
+    sortBy('orgs');
+    expect(shown()).toEqual(['b', 'c', 'a']);
+    // By the word in the column: Active, Disabled, Invited.
+    sortBy('status');
+    expect(shown()).toEqual(['b', 'c', 'a']);
+    // What needs attention first.
+    sortBy('mfa');
+    expect(shown()).toEqual(['b', 'c', 'a']);
+    // By the time, not by the text; who never signed in stands last.
+    sortBy('lastLogin');
+    expect(shown()).toEqual(['c', 'a', 'b']);
+  });
+
+  it('sorts members by how many sites they reach, every site last', () => {
+    render(<UserList users={[
+      { ...base, id: 'a', name: 'Ada', siteIds: null },
+      { ...base, id: 'b', name: 'Bo', siteIds: ['s1', 's2'] },
+      { ...base, id: 'c', name: 'Cy', siteIds: ['s1'] },
+    ]} />);
+    sortBy('sites');
+    expect(shown()).toEqual(['c', 'b', 'a']);
+  });
+
+  it('has pages, and a search starts on the first one', () => {
+    render(<UserList users={many(120)} />);
+    expect(shown()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('users-pager-next'));
+    expect(shown()[0]).toBe('u50');
+    fireEvent.change(screen.getByTestId('user-search'), { target: { value: 'person' } });
+    expect(shown()[0]).toBe('u0');
+  });
+
+  it('a linked user on a later page is brought on screen once, and the pages stay usable', () => {
+    const users = many(120);
+    const { rerender } = render(<UserList users={users} highlightedUserId="u77" />);
+    const row = screen.getByTestId('user-row-u77');
+    expect(row).toHaveAttribute('aria-current', 'true');
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledWith(row, { block: 'center' });
+    fireEvent.click(screen.getByTestId('users-pager-next'));
+    expect(shown()[0]).toBe('u100');
+    rerender(<UserList users={[...users]} highlightedUserId="u77" />);
+    expect(shown()[0]).toBe('u100');
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+  });
+
+  it('the organizations a member reaches open their records, and are text for a viewer who may not open them', () => {
+    const organizations = ['Acme', 'Globex', 'Initech'].map((name, i) => ({ id: `o${i + 1}`, name }));
+    const users: User[] = [
+      { ...base, id: 'a', name: 'Ada', orgAccess: 'selected', orgIds: ['o1', 'o2'] },
+      { ...base, id: 'b', name: 'Bo', orgAccess: 'selected', orgIds: ['o1', 'o2', 'o3', 'gone'] },
+    ];
+    const { rerender } = render(<UserList users={users} organizations={organizations} />);
+    const two = within(screen.getByTestId('user-orgs-a'));
+    expect(two.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/o1');
+    expect(screen.getByTestId('user-orgs-a')).toHaveTextContent('Acme, Globex');
+    expect(within(screen.getByTestId('user-orgs-b')).getByText('Initech').closest('a')).toHaveAttribute('href', '/organizations/o3');
+    opens.org = false;
+    rerender(<UserList users={[...users]} organizations={organizations} />);
+    expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
+    expect(screen.getByTestId('user-orgs-a')).toHaveTextContent('Acme, Globex');
   });
 });

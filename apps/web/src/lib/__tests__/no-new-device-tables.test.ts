@@ -55,11 +55,8 @@ function parseBaseline(): Entry[] {
   });
 }
 
-// Group A and B entries today. A baseline may drop entries from this set; it may not add one.
-const PINNED_AB = [
-  'components/devices/PartnerGroupDetails.tsx',
-  'components/software/DeviceDrawer.tsx',
-];
+// Group A and B entries today: none is left, and the baseline may not add one.
+const PINNED_AB: string[] = [];
 
 describe('no-new-device-tables', () => {
   const entries = parseBaseline();

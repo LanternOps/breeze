@@ -2610,16 +2610,11 @@
       "serviceNameInvalid": "Informe um nome de serviço sem caracteres de controle e sem \"-\" no início (no máximo 256 bytes)."
     },
     "deviceDrawer": {
-      "failedToFetchDevices": "Falha ao buscar dispositivos",
       "devicesWith": "Dispositivos com {{name}}",
       "by": "por {{vendor}}",
       "noDevicesFoundWithThisSoftware": "Nenhum dispositivo encontrado com este software.",
-      "hostname": "Hostname",
-      "oS": "OS",
       "version": "Versão",
-      "lastSeen": "Visto pela última vez",
-      "deviceTotal_one": "{{count}} dispositivo no total",
-      "deviceTotal_other": "{{count}} dispositivos no total"
+      "lastSeen": "Visto pela última vez"
     },
     "oppositeRules": {
       "approvedTitle": "Títulos aprovados",

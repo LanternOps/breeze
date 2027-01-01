@@ -82,7 +82,7 @@ describe('a routing rule', () => {
     render(<DeliveryPage />);
     const row = await screen.findByTestId('routing-row-r-1');
     expect(row).toHaveTextContent('Severities: Critical, High');
-    expect(await within(row).findByRole('link', { name: 'Head office' })).toHaveAttribute('href', '/settings/sites/s-1');
+    expect(await within(row).findByRole('link', { name: 'Head office' })).toHaveAttribute('href', '/sites/s-1');
     expect(row).toHaveTextContent('unknown: 1');
   });
 

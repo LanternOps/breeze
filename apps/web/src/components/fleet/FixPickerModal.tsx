@@ -5,6 +5,9 @@ import { cn } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { handleActionError } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
+import { useListSelection } from '../shared/list/useListSelection';
 import ScriptPickerModal, { type Script } from '../devices/ScriptPickerModal';
 import { RunContextChip, RunContextSelect, type RunContextChoice } from '../common/RunContext';
 import { remediateFinding, runIdFromFailure } from '@/services/fleetFindings';
@@ -29,6 +32,10 @@ const OS_NAME_LABELS: Record<string, string> = {
 function osNameLabel(os: string): string {
   return OS_NAME_LABELS[os] ?? os;
 }
+
+type Member = FleetFindingDetail['members'][number];
+const memberId = (m: Member) => m.deviceId;
+const memberName = (m: Member) => m.displayName || m.hostname;
 
 type Step = 'action' | 'targets' | 'confirm' | 'result';
 
@@ -56,9 +63,6 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
   const [scriptParameters, setScriptParameters] = useState<Record<string, unknown>>({});
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   const [serviceName, setServiceName] = useState('');
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(finding.members.map((m) => m.deviceId))
-  );
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<RemediateResponse | null>(null);
   const mounted = useRef(true);
@@ -70,7 +74,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
 
   const hostnameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const m of finding.members) map.set(m.deviceId, m.displayName || m.hostname);
+    for (const m of finding.members) map.set(m.deviceId, memberName(m));
     return map;
   }, [finding.members]);
 
@@ -94,41 +98,37 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     return { deviceIds, requiredLabel: requiredOsTypes.map(osNameLabel).join(', ') };
   }, [kind, script, finding.members]);
 
-  // Devices pruned by OS incompatibility rather than by the operator. Tracked
-  // separately so the pruning can be undone: previously, switching from a
-  // Windows-only script back to `reboot` cleared `osIncompatibility.deviceIds`,
-  // and the pruned devices rendered as enabled-but-unchecked with no hint they
-  // had ever been selected — so the operator dispatched to fewer devices than
-  // they thought. A system-pruned device is restored the moment it becomes
-  // compatible again; a manually deselected one is never re-added.
-  const autoPrunedIds = useRef<Set<string>>(new Set());
+  const memberIds = useMemo(() => new Set(finding.members.map(memberId)), [finding.members]);
+  // A device the chosen script cannot run on keeps its tick, unseen: it is
+  // neither counted nor sent, and is ticked again as soon as the fix suits it
+  // (a reboot after a Windows-only script). One that the operator unticked is not.
+  const selection = useListSelection<Member>({
+    getRowId: memberId,
+    isSelectable: (m) =>
+      !osIncompatibility.deviceIds.has(m.deviceId)
+      || { reason: t('longTail.fleet.FixPicker.osIncompatibleReason', { os: osIncompatibility.requiredLabel }) },
+    resetKey: finding.id,
+    presentIds: memberIds,
+  });
+  const memberTicks = listRowSelection(selection, { rows: finding.members, getRowId: memberId, rowLabel: memberName });
+  const ticks = {
+    ...memberTicks,
+    isSelected: (id: string) => selection.isSelected(id) && !osIncompatibility.deviceIds.has(id),
+    // "None" is none: the unseen ticks go too, or a reboot chosen next would start with them.
+    onTogglePage: () => (memberTicks.pageState === 'all' ? selection.clear() : memberTicks.onTogglePage()),
+  };
+  // The count, the question and the request all speak of these devices.
+  const chosen = finding.members.filter((m) => ticks.isSelected(m.deviceId));
+  const selectedCount = chosen.length;
 
+  // Every device starts ticked. One that joins the finding later does not.
+  const startedTicked = useRef(false);
+  const { togglePage } = selection;
   useEffect(() => {
-    const incompatible = osIncompatibility.deviceIds;
-
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      let changed = false;
-
-      for (const id of incompatible) {
-        if (next.delete(id)) {
-          autoPrunedIds.current.add(id);
-          changed = true;
-        }
-      }
-
-      // Restore anything we pruned that the current fix kind can reach again.
-      for (const id of [...autoPrunedIds.current]) {
-        if (!incompatible.has(id)) {
-          autoPrunedIds.current.delete(id);
-          next.add(id);
-          changed = true;
-        }
-      }
-
-      return changed ? next : prev;
-    });
-  }, [osIncompatibility.deviceIds]);
+    if (startedTicked.current) return;
+    startedTicked.current = true;
+    togglePage(finding.members);
+  }, [togglePage, finding.members]);
 
   // ── Step gating ───────────────────────────────────────────────────────
   const actionReady =
@@ -136,18 +136,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     (kind === 'script' && script !== null) ||
     (kind === 'restart_service' && serviceName.trim().length > 0);
 
-  const targetsReady = selectedIds.size > 0;
+  const targetsReady = selectedCount > 0;
 
   const canAdvance = step === 'action' ? actionReady : step === 'targets' ? targetsReady : false;
-
-  const toggleTarget = (deviceId: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(deviceId)) next.delete(deviceId);
-      else next.add(deviceId);
-      return next;
-    });
-  };
 
   const handleScriptSelect = useCallback(
     (selected: Script, _runAs: unknown, parameters?: Record<string, unknown>) => {
@@ -171,9 +162,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     // membership can change between the drawer load and the POST, and the
     // operator confirmed THIS list. Never `[]` — the API 400s on it, and
     // `targetsReady` gates confirm on a non-empty selection.
-    const deviceIds = finding.members
-      .map((m) => m.deviceId)
-      .filter((id) => selectedIds.has(id));
+    const deviceIds = chosen.map(memberId);
 
     if (kind === 'script') {
       return {
@@ -203,6 +192,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     return { actionKind: 'command', commandType: 'reboot', parameters: {}, deviceIds };
   };
 
+  // The answer names the run and the devices left out: it is waited for.
+  const close = () => { if (!submitting) onClose(); };
+
   const submit = async () => {
     setSubmitting(true);
     try {
@@ -218,7 +210,8 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
       setStep('result');
     } catch (err) {
       const runId = runIdFromFailure(err);
-      if (runId) {
+      // As above: once this picker is gone, its run opens over nothing else. The failure is still said.
+      if (runId && mounted.current) {
         // 502: the run was committed and then marked failed because dispatch
         // could not be enqueued. Land on it — a toast alone would leave the
         // operator believing nothing happened.
@@ -231,13 +224,11 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     }
   };
 
-  const selectedCount = selectedIds.size;
-
   return (
     <>
       <Dialog
         open
-        onClose={onClose}
+        onClose={close}
         title={t('longTail.fleet.FixPicker.title')}
         maxWidth="2xl"
         className="flex max-h-[85vh] flex-col"
@@ -352,35 +343,15 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                   <h3 className="text-sm font-semibold">
                     {t('longTail.fleet.FixPicker.targetsHeading')}
                   </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      data-testid="fix-picker-select-all"
-                      onClick={() =>
-                        setSelectedIds(
-                          new Set(
-                            finding.members
-                              .filter((m) => !osIncompatibility.deviceIds.has(m.deviceId))
-                              .map((m) => m.deviceId)
-                          )
-                        )
-                      }
-                      className="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-muted"
-                    >
-                      {t('longTail.fleet.FixPicker.selectAll')}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="fix-picker-select-none"
-                      onClick={() => setSelectedIds(new Set())}
-                      className="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-muted"
-                    >
-                      {t('longTail.fleet.FixPicker.selectNone')}
-                    </button>
-                  </div>
+                  <SelectPageBox
+                    selection={ticks}
+                    testId="fix-picker-select-all"
+                    label={t('list.selection.selectAll')}
+                    disabled={finding.members.every((m) => osIncompatibility.deviceIds.has(m.deviceId))}
+                  />
                 </div>
 
-                <p data-testid="fix-picker-target-count" className="text-xs text-muted-foreground">
+                <p role="status" data-testid="fix-picker-target-count" className="text-xs text-muted-foreground">
                   {t('longTail.fleet.FixPicker.selectedCount', {
                     selected: formatNumber(selectedCount),
                     total: formatNumber(finding.members.length),
@@ -410,17 +381,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                         key={m.deviceId}
                         className={cn('flex items-center gap-3 p-2 text-sm', incompatible && 'opacity-60')}
                       >
-                        <input
-                          type="checkbox"
-                          id={`fix-picker-target-${m.deviceId}`}
-                          data-testid={`fix-picker-target-${m.deviceId}`}
-                          checked={selectedIds.has(m.deviceId) && !incompatible}
-                          disabled={incompatible}
-                          onChange={() => { if (!incompatible) toggleTarget(m.deviceId); }}
-                          className="h-4 w-4 rounded border-border disabled:cursor-not-allowed"
-                        />
-                        <label htmlFor={`fix-picker-target-${m.deviceId}`} className="min-w-0 flex-1 truncate">
-                          {m.displayName || m.hostname}
+                        <label className="flex min-w-0 flex-1 select-none items-center gap-3">
+                          <SelectRowBox row={m} id={m.deviceId} selection={ticks} testId={`fix-picker-target-${m.deviceId}`} />
+                          <span className="min-w-0 truncate">{memberName(m)}</span>
                         </label>
                         {incompatible && (
                           <span
@@ -535,8 +498,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
             <button
               type="button"
               data-testid="fix-picker-cancel"
-              onClick={onClose}
-              className="rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted"
+              onClick={close}
+              disabled={submitting}
+              className="rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
             >
               {step === 'result' ? t('actions.close') : t('actions.cancel')}
             </button>
@@ -546,8 +510,9 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                 <button
                   type="button"
                   data-testid="fix-picker-back"
+                  disabled={submitting}
                   onClick={() => setStep(step === 'confirm' ? 'targets' : 'action')}
-                  className="flex items-center gap-1 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted"
+                  className="flex items-center gap-1 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   {t('actions.back')}
