@@ -440,6 +440,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Kann nicht gesperrt werden: {{reasons}}",
+    "errors": {
+      "command": "Der Gerätebefehl konnte nicht gesendet werden",
+      "wake": "Der Aufweckbefehl konnte nicht gesendet werden",
+      "bulkCommand": "Der Befehl konnte nicht an die Geräte gesendet werden",
+      "script": "Das Skript konnte nicht ausgeführt werden",
+      "remove": "Das Gerät konnte nicht entfernt werden",
+      "removalSettings": "Die Einstellungen zum Entfernen konnten nicht geladen werden",
+      "link": "Die Geräte konnten nicht verknüpft werden",
+      "clearSessions": "Die Sitzungen konnten nicht beendet werden",
+      "listSessions": "Die Sitzungen konnten nicht aufgelistet werden",
+      "maintenance": "Der Wartungsmodus konnte nicht aktualisiert werden",
+      "restore": "Die Geräte konnten nicht wiederhergestellt werden",
+      "purgeStart": "Das endgültige Löschen konnte nicht gestartet werden",
+      "purgeRead": "Der Stand des endgültigen Löschens konnte nicht gelesen werden",
+      "forceReboot": "Der Neustart des Geräts konnte nicht erzwungen werden"
+    },
     "moreActions": "Weitere Aktionen",
     "unavailable": {
       "offline": "Gerät ist offline",

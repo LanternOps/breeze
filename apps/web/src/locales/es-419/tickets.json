@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Eliminar la entrada de tiempo de {{duration}} de {{tech}}: {{description}}",
     "noteInvoiceCue": "Los clientes ven esta nota en su factura, a menos que tu configuración de facturación oculte las notas."
   },
+  "timerActions": {
+    "noRunningTimer": "No hay ningún cronómetro en marcha.",
+    "ticketNotFound": "Ese ticket ya no existe.",
+    "approvedImmutable": "Las entradas aprobadas solo pueden ser modificadas por un administrador.",
+    "entryRunning": "Ya hay un cronómetro en marcha: deténgalo primero.",
+    "ticketWrongPartner": "Ese ticket pertenece a otro socio.",
+    "started": "Cronómetro iniciado",
+    "stopFailed": "No se pudo detener el cronómetro",
+    "entrySaved": "Entrada de tiempo guardada"
+  },
   "inboundReviewQueue": {
     "title": "Cola de revisión",
     "description": "Correos electrónicos entrantes fallidos y en cuarentena (remitente desconocido). Convertir en ticket o descartar.",

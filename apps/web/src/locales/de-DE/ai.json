@@ -1391,6 +1391,22 @@
     "tryAgain": "Erneut versuchen",
     "conversationGone": "Diese Unterhaltung ist nicht mehr verfügbar. Starten Sie einen neuen Chat, um fortzufahren."
   },
+  "errors": {
+    "noResponseBody": "Die Antwort war leer",
+    "approval": "Die Genehmigung konnte nicht verarbeitet werden. Möglicherweise ist ihre Zeit abgelaufen.",
+    "planApproval": "Die Genehmigung des Plans konnte nicht verarbeitet werden",
+    "closeSession": "Die Unterhaltung konnte nicht geschlossen werden"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Eine andere Antwort ist noch in Arbeit.",
+      "streamCorrupted": "Die Antwort kam beschädigt an. Bitte versuchen Sie es erneut.",
+      "send": "Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es erneut.",
+      "editorNotReady": "Die Änderungen konnten nicht übernommen werden: Der Skripteditor ist nicht bereit. Bitte versuchen Sie es erneut.",
+      "nothingToApply": "Der Assistent wollte Änderungen übernehmen, hat aber keine geliefert. Bitte versuchen Sie es erneut.",
+      "applyFailed": "Die erzeugten Änderungen konnten nicht in den Editor übernommen werden."
+    }
+  },
   "aiNotifications": {
     "responseReady": "Antwort bereit",
     "needsApproval": "Benötigt Ihre Genehmigung",

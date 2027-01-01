@@ -440,6 +440,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "No se puede bloquear: {{reasons}}",
+    "errors": {
+      "command": "No se pudo enviar el comando al dispositivo",
+      "wake": "No se pudo enviar el comando de activación",
+      "bulkCommand": "No se pudo enviar el comando a los dispositivos",
+      "script": "No se pudo ejecutar el script",
+      "remove": "No se pudo quitar el dispositivo",
+      "removalSettings": "No se pudo cargar la configuración para quitar dispositivos",
+      "link": "No se pudieron vincular los dispositivos",
+      "clearSessions": "No se pudieron borrar las sesiones",
+      "listSessions": "No se pudieron enumerar las sesiones",
+      "maintenance": "No se pudo actualizar el modo de mantenimiento",
+      "restore": "No se pudieron restaurar los dispositivos",
+      "purgeStart": "No se pudo iniciar la eliminación permanente",
+      "purgeRead": "No se pudo leer el estado de la eliminación permanente",
+      "forceReboot": "No se pudo forzar el reinicio del dispositivo"
+    },
     "moreActions": "Más acciones",
     "unavailable": {
       "offline": "El dispositivo está fuera de línea",

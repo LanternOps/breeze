@@ -1391,6 +1391,22 @@
     "tryAgain": "Tekrar dene",
     "conversationGone": "Bu konuşma artık kullanılamıyor. Devam etmek için yeni bir sohbet başlatın."
   },
+  "errors": {
+    "noResponseBody": "Yanıt boştu",
+    "approval": "Onay işlenemedi. Süresi dolmuş olabilir.",
+    "planApproval": "Plan onayı işlenemedi",
+    "closeSession": "Konuşma kapatılamadı"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Başka bir yanıt hâlâ sürüyor.",
+      "streamCorrupted": "Yanıt bozuk geldi. Lütfen tekrar deneyin.",
+      "send": "Mesaj gönderilemedi. Lütfen tekrar deneyin.",
+      "editorNotReady": "Değişiklikler uygulanamadı: komut dosyası düzenleyicisi hazır değil. Lütfen tekrar deneyin.",
+      "nothingToApply": "Asistan uygulama adımını çalıştırdı ancak eklenecek bir değişiklik üretmedi. Lütfen tekrar deneyin.",
+      "applyFailed": "Oluşturulan değişiklikler düzenleyiciye uygulanamadı."
+    }
+  },
   "aiNotifications": {
     "responseReady": "Yanıt hazır",
     "needsApproval": "Onayınız gerekiyor",

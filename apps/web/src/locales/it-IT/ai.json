@@ -1391,6 +1391,22 @@
     "tryAgain": "Riprova",
     "conversationGone": "Questa conversazione non è più disponibile. Avvia una nuova chat per continuare."
   },
+  "errors": {
+    "noResponseBody": "La risposta era vuota",
+    "approval": "Impossibile elaborare l’approvazione. Potrebbe essere scaduta.",
+    "planApproval": "Impossibile elaborare l’approvazione del piano",
+    "closeSession": "Impossibile chiudere la conversazione"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Un’altra risposta è ancora in corso.",
+      "streamCorrupted": "La risposta è arrivata danneggiata. Riprova.",
+      "send": "Impossibile inviare il messaggio. Riprova.",
+      "editorNotReady": "Impossibile applicare le modifiche: l’editor di script non è pronto. Riprova.",
+      "nothingToApply": "L’assistente ha avviato l’applicazione delle modifiche ma non ne ha prodotta nessuna. Riprova.",
+      "applyFailed": "Impossibile applicare all’editor le modifiche generate."
+    }
+  },
   "aiNotifications": {
     "responseReady": "Risposta pronta",
     "needsApproval": "Serve la tua approvazione",

@@ -1391,6 +1391,22 @@
     "tryAgain": "Tentar novamente",
     "conversationGone": "Esta conversa não está mais disponível. Inicie um novo chat para continuar."
   },
+  "errors": {
+    "noResponseBody": "A resposta estava vazia",
+    "approval": "Falha ao processar a aprovação. Ela pode ter expirado.",
+    "planApproval": "Falha ao processar a aprovação do plano",
+    "closeSession": "Falha ao encerrar a conversa"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Outra resposta ainda está em andamento.",
+      "streamCorrupted": "A resposta chegou corrompida. Tente novamente.",
+      "send": "Não foi possível enviar a mensagem. Tente novamente.",
+      "editorNotReady": "Não foi possível aplicar as alterações: o editor de scripts não está pronto. Tente novamente.",
+      "nothingToApply": "O assistente executou a etapa de aplicação, mas não produziu alterações para inserir. Tente novamente.",
+      "applyFailed": "Falha ao aplicar no editor as alterações geradas."
+    }
+  },
   "aiNotifications": {
     "responseReady": "Resposta pronta",
     "needsApproval": "Precisa da sua aprovação",

@@ -440,6 +440,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Impossibile bloccare: {{reasons}}",
+    "errors": {
+      "command": "Impossibile inviare il comando al dispositivo",
+      "wake": "Impossibile inviare il comando di riattivazione",
+      "bulkCommand": "Impossibile inviare il comando ai dispositivi",
+      "script": "Impossibile eseguire lo script",
+      "remove": "Impossibile rimuovere il dispositivo",
+      "removalSettings": "Impossibile caricare le impostazioni di rimozione",
+      "link": "Impossibile collegare i dispositivi",
+      "clearSessions": "Impossibile cancellare le sessioni",
+      "listSessions": "Impossibile elencare le sessioni",
+      "maintenance": "Impossibile aggiornare la modalità di manutenzione",
+      "restore": "Impossibile ripristinare i dispositivi",
+      "purgeStart": "Impossibile avviare l’eliminazione definitiva",
+      "purgeRead": "Impossibile leggere lo stato dell’eliminazione definitiva",
+      "forceReboot": "Impossibile forzare il riavvio del dispositivo"
+    },
     "moreActions": "Altre azioni",
     "unavailable": {
       "offline": "Il dispositivo è offline",

@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Delete {{duration}} time entry by {{tech}}: {{description}}",
     "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes."
   },
+  "timerActions": {
+    "noRunningTimer": "No timer is currently running.",
+    "ticketNotFound": "That ticket no longer exists.",
+    "approvedImmutable": "Approved entries can only be changed by an admin.",
+    "entryRunning": "A timer is already running — stop it first.",
+    "ticketWrongPartner": "That ticket belongs to a different partner.",
+    "started": "Timer started",
+    "stopFailed": "Failed to stop timer",
+    "entrySaved": "Time entry saved"
+  },
   "inboundReviewQueue": {
     "title": "Review queue",
     "description": "Quarantined (unknown sender) and failed inbound emails. Convert to a ticket or dismiss.",

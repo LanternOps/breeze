@@ -3,6 +3,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
 import { fetchWithAuth } from '../stores/auth';
+import { i18n } from './i18n';
 
 /**
  * Mint an operation-bound, single-use step-up grant (RMM-QA-176 D10).
@@ -61,7 +62,7 @@ async function postOrThrow(
   try {
     return await response.json();
   } catch {
-    throw new StepUpMintError('unavailable', 'Unexpected server response.', response.status);
+    throw new StepUpMintError('unavailable', i18n.t('common:stepUp.errors.unexpectedResponse'), response.status);
   }
 }
 
@@ -79,7 +80,7 @@ export async function mintStepUpGrant(opts: {
     const challengeData = await postOrThrow(
       '/auth/mfa/step-up/options',
       undefined,
-      'Could not start passkey verification.',
+      i18n.t('common:stepUp.errors.passkeyStart'),
     );
     const optionsJSON: PublicKeyCredentialRequestOptionsJSON =
       challengeData.options ?? challengeData.optionsJSON ?? (challengeData as never);
@@ -90,8 +91,8 @@ export async function mintStepUpGrant(opts: {
   // is not in RESOURCE_BOUND_OPERATIONS (routes/auth/mfa.ts).
   if (opts.resource !== undefined) body.resource = opts.resource;
 
-  const data = await postOrThrow('/auth/mfa/step-up', body, 'Verification failed.');
-  if (!data?.stepUpGrantId) throw new StepUpMintError('unavailable', 'Verification failed.');
+  const data = await postOrThrow('/auth/mfa/step-up', body, i18n.t('common:stepUp.errors.failed'));
+  if (!data?.stepUpGrantId) throw new StepUpMintError('unavailable', i18n.t('common:stepUp.errors.failed'));
   return data.stepUpGrantId as string;
 }
 
@@ -106,7 +107,7 @@ export async function sendStepUpSmsCode(): Promise<void> {
     const data = await response.json().catch(() => null);
     throw new StepUpMintError(
       'unavailable',
-      (data as { error?: string } | null)?.error ?? 'Could not send a code.',
+      (data as { error?: string } | null)?.error ?? i18n.t('common:stepUp.errors.codeSend'),
       response.status,
       typeof data?.code === 'string' ? data.code : undefined,
     );

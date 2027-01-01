@@ -2032,6 +2032,15 @@
       "failedHttp": "{{step}} non riuscito (HTTP {{status}})",
       "failedReason": "{{step}} non riuscito: {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Una parte del file è stata confermata con una risposta imprevista (atteso bytesReceived); il caricamento non può continuare",
+        "otherInstance": "Il caricamento non può continuare: è stato avviato su un’altra istanza del server API (l’API è stata riavviata oppure le richieste sono distribuite tra più repliche senza affinità di sessione). Abilita le sessioni permanenti per l’API, oppure esegui una sola replica, quindi avvia di nuovo il caricamento.",
+        "noUploadId": "Il server non ha restituito un uploadId per il caricamento",
+        "stalledResyncs": "Il caricamento non è avanzato dopo ripetute risincronizzazioni; riprova",
+        "stalled": "Il caricamento non è avanzato; riprova"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Impossibile creare il pacchetto",
       "addPackageError": "Impossibile aggiungere il pacchetto",

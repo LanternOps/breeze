@@ -440,6 +440,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Verrouillage impossible : {{reasons}}",
+    "errors": {
+      "command": "Impossible d’envoyer la commande à l’appareil",
+      "wake": "Impossible d’envoyer la commande de réveil",
+      "bulkCommand": "Impossible d’envoyer la commande aux appareils",
+      "script": "Impossible d’exécuter le script",
+      "remove": "Impossible de retirer l’appareil",
+      "removalSettings": "Impossible de charger les paramètres de retrait",
+      "link": "Impossible d’associer les appareils",
+      "clearSessions": "Impossible d’effacer les sessions",
+      "listSessions": "Impossible de lister les sessions",
+      "maintenance": "Impossible de mettre à jour le mode maintenance",
+      "restore": "Impossible de restaurer les appareils",
+      "purgeStart": "Impossible de lancer la suppression définitive",
+      "purgeRead": "Impossible de lire l’état de la suppression définitive",
+      "forceReboot": "Impossible de forcer le redémarrage de l’appareil"
+    },
     "moreActions": "Plus d'actions",
     "unavailable": {
       "offline": "L’appareil est hors ligne",
