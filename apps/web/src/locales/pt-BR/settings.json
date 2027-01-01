@@ -8395,6 +8395,8 @@
       "label": "Rótulo",
       "notes": "Notas"
     },
+    "object": "convidados conhecidos",
+    "search": "Pesquisar por endereço MAC, rótulo ou notas",
     "empty": "Nenhum convidado conhecido ainda.",
     "removeConfirm": {
       "title": "Remover convidado conhecido?",

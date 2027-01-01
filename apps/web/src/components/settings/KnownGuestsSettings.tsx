@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Trash2 } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
 import ReadFailed from '../shared/ReadFailed';
+import { CardActions, CardField, DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
 import { SortableTh } from '../shared/SortableTh';
-import { MissingValue } from '../shared/states';
+import { EmptyState, ErrorState, LoadingState, MissingValue, NoMatchState, StateRegion } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useSortedPages } from './useSortedPages';
@@ -23,6 +27,9 @@ type KnownGuest = {
 
 const macRegex = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
 const NONE: KnownGuest[] = [];
+const COLUMNS = ['mac', 'label', 'notes'] as const;
+const matches = (guest: KnownGuest, wanted: string) =>
+  [guest.macAddress, guest.label, guest.notes ?? ''].some((text) => text.toLowerCase().includes(wanted));
 /** An empty list that may be old is not known: nobody may read "there are none" from it. */
 const unlessEmpty = (guests: KnownGuest[] | null) => (guests?.length ? guests : null);
 const toLogin = () => { void navigateTo('/login', { replace: true }); };
@@ -31,9 +38,14 @@ const toLogin = () => { void navigateTo('/login', { replace: true }); };
  * Partner-wide known guests (MAC list). List kind (spec §3.1): each row's add
  * and remove save on their own through runAction, which toasts the outcome.
  * Remove asks first (#9950): a removed MAC stops auto-approving at every org.
+ *
+ * `useSortedPages`, not `ObjectList`: the address of Partner settings names the
+ * open tab and nothing else, so a list that writes its state there would lose the tab.
  */
 export default function KnownGuestsSettings() {
   const { t } = useTranslation('settings');
+  const { can } = usePermissions();
+  const canWrite = can('organizations', 'write');
   /** Null until the list was read once; it stays on screen while it is read again. */
   const [guests, setGuests] = useState<KnownGuest[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -62,8 +74,11 @@ export default function KnownGuestsSettings() {
     }
   }, []);
 
+  const [search, setSearch] = useState('');
+  const wanted = search.trim().toLowerCase();
+  const found = useMemo(() => (wanted ? (guests ?? NONE).filter((guest) => matches(guest, wanted)) : guests ?? NONE), [guests, wanted]);
   const list = useSortedPages({
-    rows: guests ?? NONE,
+    rows: found,
     testId: 'known-guests',
     // The address of Partner settings names the open tab and nothing else.
     inAddress: false,
@@ -123,6 +138,16 @@ export default function KnownGuestsSettings() {
     }
   };
 
+  const columnLabel: Record<(typeof COLUMNS)[number], string> = {
+    mac: t('knownGuestsSettings.columns.macAddress'),
+    label: t('knownGuestsSettings.columns.label'),
+    notes: t('knownGuestsSettings.columns.notes'),
+  };
+  const find = (next: string) => {
+    setSearch(next);
+    list.resetPage();
+  };
+
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <p className="max-w-prose text-sm text-muted-foreground">
@@ -133,7 +158,7 @@ export default function KnownGuestsSettings() {
         <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
       )}
 
-      <form onSubmit={(e) => void handleAdd(e)} className="mt-4 flex flex-wrap gap-3">
+      {canWrite && <form onSubmit={(e) => void handleAdd(e)} className="mt-4 flex flex-wrap gap-3">
         <input
           type="text"
           aria-label={t('knownGuestsSettings.columns.macAddress')}
@@ -169,57 +194,94 @@ export default function KnownGuestsSettings() {
           <Plus className="h-4 w-4" />
           {t('common:actions.add')}
         </button>
-      </form>
+      </form>}
 
-      {loadFailed && (
-        <div className="mt-4">
-          <ReadFailed
-            variant={guests ? 'warning' : 'inline'}
-            message={guests ? t('common:stateParts.error.refreshFailed') : t('knownGuestsSettings.errors.load')}
-            onRetry={fetchGuests}
-          />
-        </div>
-      )}
-
-      <div className="mt-4 rounded-md border">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs text-muted-foreground">
-              <SortableTh {...list.column('mac', t('knownGuestsSettings.columns.macAddress'))} className="px-4 py-3" />
-              <SortableTh {...list.column('label', t('knownGuestsSettings.columns.label'))} className="px-4 py-3" />
-              <SortableTh {...list.column('notes', t('knownGuestsSettings.columns.notes'))} className="px-4 py-3" />
-              <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {guests === null ? (
-              !loadFailed && <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('common:states.loading')}</td></tr>
-            ) : guests.length === 0 ? (
-              <tr><td colSpan={4} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('knownGuestsSettings.empty')}</td></tr>
-            ) : list.pageRows.map(guest => (
-              <tr key={guest.id} className="hover:bg-muted/40" data-testid={`known-guests-row-${guest.macAddress}`}>
-                <td className="px-4 py-3 font-mono text-sm">{guest.macAddress}</td>
-                <td className="px-4 py-3 text-sm">{guest.label}</td>
-                <td className="px-4 py-3 text-sm text-muted-foreground">{guest.notes ?? <MissingValue reason="none" />}</td>
-                <td className="sticky right-0 bg-card px-4 py-3 text-right">
-                  <button
-                    type="button"
-                    onClick={() => setPendingRemove(guest)}
-                    data-testid={`known-guests-remove-${guest.macAddress}`}
-                    className="flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10 ml-auto"
-                    title={t('common:actions.remove')}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {list.pager && <ListPager {...list.pager} />}
-      </div>
+      <StateRegion label={t('knownGuestsSettings.title')} className="mt-4 space-y-4">
+        {loadFailed && guests && (
+          <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={fetchGuests} testId="known-guests-stale" />
+        )}
+        {guests === null ? (
+          loadFailed
+            ? <ErrorState title={t('knownGuestsSettings.errors.load')} onRetry={() => void fetchGuests()} testId="known-guests-error" />
+            : <LoadingState layout="rows" columns={4} testId="known-guests-loading" />
+        ) : guests.length === 0 ? (
+          <EmptyState title={t('knownGuestsSettings.empty')} variant="plain" size="sm" testId="known-guests-empty" />
+        ) : (
+          <>
+            <SearchBox framed wait={false} value={search} onChange={find} scope={t('knownGuestsSettings.search')} className="sm:w-96" testId="known-guests-search" />
+            {found.length === 0 ? (
+              <NoMatchState object={t('knownGuestsSettings.object')} size="sm" onClearFilters={() => find('')} testId="known-guests-no-match" />
+            ) : (
+              <ResponsiveTable
+                table={(
+                  <table className="min-w-full divide-y">
+                    <thead className="bg-muted/40">
+                      <tr className="text-left text-xs text-muted-foreground">
+                        {COLUMNS.map((key) => <SortableTh key={key} {...list.column(key, columnLabel[key])} className="px-4 py-3" />)}
+                        {canWrite && <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {list.pageRows.map((guest) => (
+                        <tr key={guest.id} className="hover:bg-muted/40" data-testid={`known-guests-row-${guest.macAddress}`}>
+                          <td className="px-4 py-3 font-mono text-sm">{guest.macAddress}</td>
+                          <td className="px-4 py-3 text-sm">{guest.label}</td>
+                          <td className="px-4 py-3 text-sm text-muted-foreground">{guest.notes ?? <MissingValue reason="none" />}</td>
+                          {canWrite && (
+                            <td className="sticky right-0 bg-card px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setPendingRemove(guest)}
+                                data-testid={`known-guests-remove-${guest.macAddress}`}
+                                className="ml-auto flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10"
+                                title={t('common:actions.remove')}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                cards={(
+                  <>
+                    {found.length > 1 && (
+                      <ListSortSelect {...list.sortSelect} options={COLUMNS.map((key) => ({ key, label: columnLabel[key] }))} />
+                    )}
+                    {list.pageRows.map((guest) => (
+                      <div key={guest.id} data-testid={`known-guests-card-${guest.macAddress}`}>
+                        <DataCard>
+                          <p className="break-words font-medium">{guest.label}</p>
+                          <p className="font-mono text-xs text-muted-foreground">{guest.macAddress}</p>
+                          <div className="mt-2">
+                            <CardField label={columnLabel.notes}>{guest.notes ?? <MissingValue reason="none" />}</CardField>
+                          </div>
+                          {canWrite && (
+                            <CardActions className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => setPendingRemove(guest)}
+                                data-testid={`known-guests-card-remove-${guest.macAddress}`}
+                                className="inline-flex items-center gap-2 rounded-md border border-destructive/30 px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                {t('common:actions.remove')}
+                              </button>
+                            </CardActions>
+                          )}
+                        </DataCard>
+                      </div>
+                    ))}
+                  </>
+                )}
+              />
+            )}
+            {list.pager && <ListPager {...list.pager} />}
+          </>
+        )}
+      </StateRegion>
 
       <ConfirmDialog
         open={pendingRemove !== null}

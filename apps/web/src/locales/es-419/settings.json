@@ -8329,6 +8329,8 @@
       "label": "Etiqueta",
       "notes": "Notas"
     },
+    "object": "invitados conocidos",
+    "search": "Buscar por dirección MAC, etiqueta o notas",
     "empty": "Aún no hay invitados conocidos.",
     "removeConfirm": {
       "title": "¿Eliminar invitado conocido?",

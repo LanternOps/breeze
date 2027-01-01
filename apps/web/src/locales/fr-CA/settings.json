@@ -8385,6 +8385,8 @@
       "label": "Libellé",
       "notes": "Notes"
     },
+    "object": "invités connus",
+    "search": "Rechercher par adresse MAC, libellé ou notes",
     "empty": "Aucun invité connu pour l’instant.",
     "removeConfirm": {
       "title": "Retirer l’invité connu?",

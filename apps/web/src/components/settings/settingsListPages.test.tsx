@@ -77,18 +77,22 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
+// A list with cards for a phone draws each text twice: these look at its table.
+const inTable = (text: string) => within(screen.getByRole('table')).getByText(text);
+const notInTable = (text: string) => within(screen.getByRole('table')).queryByText(text);
+
 describe.each(PAGES)('the list of $name', ({ Page, answer, testId, column, first, last, inAddress }) => {
   it('stands on pages, and sorts every row, not only those of the page', async () => {
     serve(answer(60));
     render(<Page />);
-    await screen.findByText(first);
+    await screen.findAllByText(first);
     expect(bodyRows()).toHaveLength(50);
     expect(screen.getByTestId(`${testId}-pager-range`)).toHaveTextContent('1–50 of 60');
-    expect(screen.queryByText(last)).toBeNull();
+    expect(notInTable(last)).toBeNull();
 
     fireEvent.click(screen.getByTestId(`${testId}-pager-next`));
     expect(bodyRows()).toHaveLength(10);
-    expect(screen.getByText(last)).toBeInTheDocument();
+    expect(inTable(last)).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId(`${testId}-sort-${column}`));
     fireEvent.click(screen.getByTestId(`${testId}-sort-${column}`));
@@ -100,7 +104,7 @@ describe.each(PAGES)('the list of $name', ({ Page, answer, testId, column, first
   it('has no pager for a short list', async () => {
     serve(answer(3));
     render(<Page />);
-    await screen.findByText(first);
+    await screen.findAllByText(first);
     expect(screen.queryByTestId(`${testId}-pager-range`)).toBeNull();
   });
 
@@ -109,7 +113,7 @@ describe.each(PAGES)('the list of $name', ({ Page, answer, testId, column, first
       window.history.replaceState(null, '', `/#sort=-${column}&page=2`);
       serve(answer(60));
       render(<Page />);
-      await screen.findByText(first);
+      await screen.findAllByText(first);
       expect(bodyRows()).toHaveLength(10);
     });
   }
@@ -190,7 +194,7 @@ describe('reading again', () => {
     fetchMock.mockImplementation((_url, init) => (init?.method ? Promise.resolve(json({})) : new Promise((resolve) => { finish = resolve; })));
     fireEvent.click(await screen.findByTestId('known-guests-remove-confirm'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    expect(screen.getByText('Guest 002')).toBeInTheDocument();
+    expect(inTable('Guest 002')).toBeInTheDocument();
     finish(json({}, 500));
     await screen.findByRole('button', { name: 'Retry' });
     expect(screen.queryByText('Guest 001')).toBeNull();

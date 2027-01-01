@@ -8390,6 +8390,8 @@
       "label": "Label",
       "notes": "Notes"
     },
+    "object": "known guests",
+    "search": "Search MAC address, label or notes",
     "empty": "No known guests yet.",
     "removeConfirm": {
       "title": "Remove known guest?",

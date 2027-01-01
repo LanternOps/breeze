@@ -8395,6 +8395,8 @@
       "label": "Etiket",
       "notes": "Notlar"
     },
+    "object": "bilinen konuk",
+    "search": "MAC adresi, etiket veya notlarda ara",
     "empty": "Henüz bilinen misafir yok.",
     "removeConfirm": {
       "title": "Bilinen misafir kaldırılsın mı?",

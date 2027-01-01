@@ -8329,6 +8329,8 @@
       "label": "Etikett",
       "notes": "Notizen"
     },
+    "object": "bekannte Gäste",
+    "search": "MAC-Adresse, Etikett oder Notizen suchen",
     "empty": "Noch keine bekannten Gäste.",
     "removeConfirm": {
       "title": "Bekanntes Gastgerät entfernen?",
