@@ -98,7 +98,7 @@ The **Test connection** button is available when you edit an existing connection
 
 ## Managing Connections
 
-The PSA tab lists every connection with its provider, name, and status. You can search connections by name or provider and filter by status. Each row offers these actions:
+The PSA tab lists every connection with its provider, name, and status. You can search connections by name or provider, filter by status and sort the columns. Each row shows **Edit**; the other actions are in the menu at the end of the row:
 
 | Action | What it does |
 |--------|--------------|
@@ -123,11 +123,11 @@ Connection status is one of:
 
 Bring a PSA's company list into Breeze as organizations, one connection at a time. For alert tickets, these company links determine which customer receives each ticket.
 
-On the PSA tab, each connection for a provider with a company/account object shows an **Import companies** button. ConnectWise, Autotask, Freshservice, ServiceNow, and Zendesk support this; Jira does not, because it has no company object to map onto an organization, so the button is not shown for a Jira connection.
+On the PSA tab, each connection for a provider with a company/account object offers **Import companies** in the menu at the end of its row. ConnectWise, Autotask, Freshservice, ServiceNow, and Zendesk support this; Jira does not, because it has no company object to map onto an organization, so the button is not shown for a Jira connection.
 
 <Steps>
 
-1. Click **Import companies** on the connection you want to pull from.
+1. Open the row menu of the connection you want to pull from and click **Import companies**.
 
 2. Click **Fetch** to pull the company list from the PSA. This is a live request — up to 1,000 companies are fetched per import, and nothing is created yet.
 

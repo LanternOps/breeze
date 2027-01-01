@@ -4,7 +4,7 @@ import PsaConnectionForm, {
   type PsaConnectionFormValues,
   type PsaCredentialField
 } from './PsaConnectionForm';
-import PsaTickets from './PsaTickets';
+import PsaTicketList from './PsaTicketList';
 import PsaCompanyImport from './PsaCompanyImport';
 import PsaAlertTicketingCard from './PsaAlertTicketingCard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -15,6 +15,8 @@ import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { isCount } from '../shared/list/usePagedRead';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { PageHeader } from '../shared/PageHeader';
 import { useTranslation } from 'react-i18next';
 import { Plug, Plus } from 'lucide-react';
@@ -193,9 +195,12 @@ function ConnectionTestResult({ result }: { result: TestResult }) {
 }
 
 export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsPageProps = {}) {
+  usePageHistory();
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [connections, setConnections] = useState<PsaConnection[]>([]);
+  // All of them, also the ones beyond the page the server sent.
+  const [connectionTotal, setConnectionTotal] = useState<number>();
   // Goes up after an action: the tickets and the alert ticketing cards are read again.
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -255,6 +260,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       const data = await response.json();
       if (request !== listRequestRef.current) return;
       setConnections(data.data ?? []);
+      setConnectionTotal(isCount(data.pagination?.total) ? data.pagination.total : undefined);
     } catch (err) {
       if (request !== listRequestRef.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.psa.PsaConnectionsPage.errors.generic'));
@@ -550,6 +556,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
       <PsaConnectionList
         connections={connections}
+        total={connectionTotal}
         onEdit={canManage ? handleEdit : undefined}
         onToggleStatus={canManage ? handleToggleStatus : undefined}
         onDelete={canManage ? handleDelete : undefined}
@@ -574,7 +581,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
           <PsaAlertTicketingCard key={`${c.id}:${revision}`} connectionId={c.id} connectionName={c.name} />
         ))}
 
-      <PsaTickets connections={connections} refresh={revision} />
+      <PsaTicketList connections={connections} refresh={revision} />
 
       {(modalMode === 'add' || modalMode === 'edit') && (
         // PsaConnectionForm draws its own card, so the dialog panel stays

@@ -1420,29 +1420,23 @@
         "actions": {
           "pause": "Pause",
           "resume": "Resume",
-          "syncNow": "Sync now",
           "importCompanies": "Import companies"
         },
-        "connectionCount": "{{filtered}} of {{total}} connections",
         "empty": {
           "noConnections": "Connect a PSA provider to test it and import its companies.",
-          "noMatches": "No connections match your search or filters.",
           "title": "No PSA connections configured"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "connection": "Connection",
-          "lastSync": "Last Sync",
           "provider": "Provider"
         },
-        "never": "Never",
+        "object": "PSA connections",
+        "cut": "Showing the first {{shown}} of {{total}} connections. Search and filters look only at these.",
+        "sortCut": "The list does not hold all connections, so it cannot be sorted.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search connections",
         "status": {
-          "paused": "Paused",
-          "syncing": "Syncing"
+          "paused": "Paused"
         },
         "title": "PSA Connections",
         "allOrgs": "All orgs",
@@ -1504,26 +1498,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "No tickets match your search or filters.",
           "noMatchesOnPage": "No ticket on this page matches your search. Tickets on other pages are not searched.",
           "noTickets": "No alert tickets yet. Enable alert ticketing on the bound ConnectWise Manage connection to get started.",
           "title": "No PSA tickets"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "linkedAlert": "Linked Alert",
           "ticket": "Ticket",
           "updated": "Updated"
         },
+        "sortNotHere": "The tickets with the newest changes come first. This list cannot be put in another order yet.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search tickets",
         "searchPagePlaceholder": "Search this page",
         "ticketCount": "{{filtered}} of {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} of {{shown}} tickets on this page",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} tickets",
         "title": "Alert tickets",
         "unlinked": "Unlinked",
         "notCreated": "Not created",

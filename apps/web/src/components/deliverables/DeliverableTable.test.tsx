@@ -3,9 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeliverableTable from './DeliverableTable';
 import type { Deliverable } from '../../lib/api/serviceDeliverables';
+import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const signIn = (...actions: string[]) => useAuthStore.setState({
+  user: { id: 'u1', permissions: actions.map((action) => ({ resource: 'contracts', action })) } as never,
+});
 
 const jsonResp = (status: number, payload: unknown): Response =>
   ({
@@ -79,6 +84,7 @@ function makeFetcher(rows: Deliverable[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  signIn('read', 'write');
 });
 
 describe('DeliverableTable', () => {
@@ -196,8 +202,9 @@ describe('DeliverableTable', () => {
     async function selectThreeAndSubmit(fetcher: ReturnType<typeof bulkFetcher>) {
       render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
       for (const id of ['d-1', 'd-2', 'd-3']) fireEvent.click(await screen.findByTestId(`deliverable-select-${id}`));
+      fireEvent.click(screen.getByTestId('deliverables-bulk-action-reschedule'));
       fireEvent.change(screen.getByTestId('deliverables-bulk-date'), { target: { value: '2026-11-30' } });
-      fireEvent.click(screen.getByTestId('deliverables-bulk-reschedule'));
+      fireEvent.click(screen.getByTestId('deliverables-bulk-confirm'));
     }
     const bulkCalls = (fetcher: ReturnType<typeof bulkFetcher>) =>
       fetcher.mock.calls.filter(([p, i]) => i?.method === 'POST' && p === '/orgs/org-1/deliverables/occurrences/reschedule');
@@ -240,8 +247,9 @@ describe('DeliverableTable', () => {
       });
       render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
       fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+      fireEvent.click(screen.getByTestId('deliverables-bulk-action-reschedule'));
       fireEvent.change(screen.getByTestId('deliverables-bulk-date'), { target: { value: '2026-11-30' } });
-      fireEvent.click(screen.getByTestId('deliverables-bulk-reschedule'));
+      fireEvent.click(screen.getByTestId('deliverables-bulk-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
       expect(fetcher.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(false);
     });
@@ -255,10 +263,85 @@ describe('DeliverableTable', () => {
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: '2 rescheduled, 1 could not be moved' })));
     });
 
-    it('the action stays disabled until a date is chosen', async () => {
-      render(<DeliverableTable fetcher={bulkFetcher()} orgId="org-1" selectable />);
+    it('asks for the date in a window that names the deliverables, and sends nothing without one', async () => {
+      const fetcher = bulkFetcher();
+      render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
       fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
-      expect(screen.getByTestId('deliverables-bulk-reschedule')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('deliverable-select-d-2'));
+      const reads = fetcher.mock.calls.length;
+      fireEvent.click(screen.getByTestId('deliverables-bulk-action-reschedule'));
+      const dialog = screen.getByRole('dialog', { name: 'Reschedule deliverables' });
+      expect(dialog).toHaveTextContent('each of these 2 deliverables');
+      expect(within(dialog).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Monthly executive report', 'Quarterly business review']);
+      expect(screen.getByTestId('deliverables-bulk-confirm')).toBeDisabled();
+      expect(fetcher.mock.calls).toHaveLength(reads);
     });
+
+    it('unticks the deliverables it moved and closes', async () => {
+      const results = ['d-1-old', 'd-2-old', 'd-3-old'].map((occurrenceId) => ({ occurrenceId, ok: true }));
+      await selectThreeAndSubmit(bulkFetcher({ bulk: () => jsonResp(200, { data: { results } }) }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(await screen.findByTestId('deliverable-select-d-1')).not.toBeChecked();
+      expect(screen.queryByTestId('deliverables-bulk')).toBeNull();
+    });
+
+    it('keeps the date and the ticks when the request failed', async () => {
+      await selectThreeAndSubmit(bulkFetcher({ bulk: () => jsonResp(500, { error: 'boom' }) }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      await waitFor(() => expect(screen.getByTestId('deliverables-bulk-confirm')).toBeEnabled());
+      expect(screen.getByTestId('deliverables-bulk-date')).toHaveValue('2026-11-30');
+      expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('3 selected');
+    });
+  });
+
+  describe('ticking rows', () => {
+    const third: Deliverable = { ...base, id: 'd-3', name: 'Third' };
+    const many = (count: number) => Array.from({ length: count }, (_, i): Deliverable => ({ ...base, id: `d-${i}`, name: `Deliverable ${i}` }));
+
+    it('with Shift ticks the range in the order of the groups, and the box above ticks all', async () => {
+      // Drawn: the two of the contract first, the one without a contract last.
+      render(<DeliverableTable fetcher={makeFetcher([standalone, base, third])} orgId="org-1" groupByContract selectable />);
+      fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+      fireEvent.click(screen.getByTestId('deliverable-select-d-3'), { shiftKey: true });
+      expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('2 selected');
+      expect(screen.getByTestId('deliverable-select-d-2')).not.toBeChecked();
+      fireEvent.click(screen.getByTestId('deliverables-select-all'));
+      expect(screen.getByTestId('deliverables-bulk-count')).toHaveTextContent('3 selected');
+      fireEvent.click(screen.getByTestId('deliverables-bulk-clear'));
+      expect(screen.queryByTestId('deliverables-bulk')).toBeNull();
+    });
+
+    it('drops the ticks when the list is of another organization', async () => {
+      const fetcher = vi.fn(async () => jsonResp(200, { data: [base] }));
+      const { rerender } = render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
+      fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
+      rerender(<DeliverableTable fetcher={fetcher} orgId="org-2" selectable />);
+      await waitFor(() => expect(screen.getByTestId('deliverable-select-d-1')).not.toBeChecked());
+      expect(screen.queryByTestId('deliverables-bulk')).toBeNull();
+    });
+
+    it('offers each action up to the number its request takes, and says so', async () => {
+      render(<DeliverableTable fetcher={makeFetcher(many(101))} orgId="org-1" selectable />);
+      await screen.findByTestId('deliverable-row-d-0');
+      fireEvent.click(screen.getByTestId('deliverables-select-all'));
+      expect(screen.getByTestId('deliverables-bulk-action-reschedule')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('deliverables-bulk-disabled-reason')).toHaveTextContent('100');
+      expect(screen.getByTestId('deliverables-bulk-action-move')).not.toHaveAttribute('aria-disabled');
+    });
+  });
+
+  it('shows the deliverables without a control to change them to a person who may only read contracts', async () => {
+    signIn('read');
+    const onSelect = vi.fn();
+    render(<DeliverableTable fetcher={makeFetcher([base])} orgId="org-1" selectable onSelect={onSelect} />);
+    const row = await screen.findByTestId('deliverable-row-d-1');
+    for (const id of ['deliverable-select-d-1', 'deliverables-select-all', 'deliverable-edit-d-1', 'deliverable-deactivate-d-1']) {
+      expect(screen.queryByTestId(id), id).toBeNull();
+    }
+    // Whether the customer sees it stays readable.
+    expect(within(row).getByTestId('deliverable-portal-toggle-d-1')).toBeDisabled();
+    expect(within(row).getByTestId('deliverable-portal-toggle-d-1')).toBeChecked();
+    fireEvent.click(within(row).getByTestId('deliverable-name-d-1'));
+    expect(onSelect).toHaveBeenCalled();
   });
 });

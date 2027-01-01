@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeliverableTable from './DeliverableTable';
 import { MoveHereDialog } from './MoveDeliverablesDialogs';
 import type { Deliverable } from '../../lib/api/serviceDeliverables';
+import { useAuthStore } from '../../stores/auth';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -39,7 +40,10 @@ function makeFetcher(moveResponse: () => Response = () => jsonResp(200, { data: 
 const moveCalls = (f: ReturnType<typeof makeFetcher>) =>
   f.mock.calls.filter(([p, i]) => p === '/orgs/org-1/deliverables/move' && i?.method === 'POST');
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'contracts', action: 'write' }] } as never });
+});
 
 describe('bulk move from the table (#9302)', () => {
   it('multi-selects rows, picks a non-cancelled target and POSTs one batch', async () => {
@@ -47,7 +51,7 @@ describe('bulk move from the table (#9302)', () => {
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" groupByContract selectable />);
     fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
     fireEvent.click(screen.getByTestId('deliverable-select-d-2'));
-    fireEvent.click(screen.getByTestId('deliverables-move-open'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     const target = (await screen.findByTestId('move-to-target')) as HTMLSelectElement;
     await waitFor(() => expect(target).not.toBeDisabled());
     expect(Array.from(target.options).map((o) => o.value)).toEqual(['', 'ct-2']); // cancelled + the shared source contract excluded
@@ -67,7 +71,7 @@ describe('bulk move from the table (#9302)', () => {
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" groupByContract selectable />);
     fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
     fireEvent.click(screen.getByTestId('deliverable-select-d-3'));
-    fireEvent.click(screen.getByTestId('deliverables-move-open'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     const target = (await screen.findByTestId('move-to-target')) as HTMLSelectElement;
     await waitFor(() => expect(target).not.toBeDisabled());
     expect(Array.from(target.options).map((o) => o.value)).toEqual(['', 'ct-1', 'ct-2']);
@@ -78,7 +82,7 @@ describe('bulk move from the table (#9302)', () => {
       jsonResp(409, { error: 'dup', code: 'DUPLICATE_NAME', details: { names: ['Patching'] } }));
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);
     fireEvent.click(await screen.findByTestId('deliverable-select-d-1'));
-    fireEvent.click(screen.getByTestId('deliverables-move-open'));
+    fireEvent.click(screen.getByTestId('deliverables-bulk-action-move'));
     await waitFor(() => expect(screen.getByTestId('move-to-target')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('move-to-confirm'));
     expect((await screen.findByTestId('move-error')).textContent).toContain('Patching');

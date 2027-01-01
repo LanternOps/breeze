@@ -21,3 +21,9 @@ export function psaRowAction(row: HTMLElement, name: string): HTMLElement | null
 /** Whether the action can be used now. */
 export const isOff = (control: HTMLElement | null) =>
   control !== null && ((control as HTMLButtonElement).disabled || control.getAttribute('aria-disabled') === 'true');
+
+/** The Edit button of the n-th connection. */
+export async function psaEdit(n = 0): Promise<HTMLElement> {
+  const table = await screen.findByTestId('psa-connections-table');
+  return within(table).getAllByRole('button', { name: 'Edit' })[n]!;
+}

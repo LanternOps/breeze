@@ -8,7 +8,6 @@ components/callerVerification/VerificationStatus.tsx
 components/devices/CustomFieldImportPreviewTable.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceWarrantyCard.tsx
-components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx

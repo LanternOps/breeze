@@ -8,6 +8,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PsaConnectionsPage from './PsaConnectionsPage';
 import { useAuthStore } from '@/stores/auth';
+import { psaEdit, psaRow, psaRowAction } from './psaListTestKit';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -20,7 +21,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 const signIn = (permissions: readonly string[] | undefined) => useAuthStore.setState({
   user: { id: 'u-1', permissions: permissions?.map((key) => ({ resource: key.split(':')[0], action: key.split(':')[1] })) } as never,
 });
-const WRITES = ['psa-connection-edit', 'psa-connection-toggle', 'psa-connection-delete'];
+const WRITES = ['Edit', 'Pause', 'Delete'];
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -40,12 +41,12 @@ describe.each([['standalone', false], ['embedded', true]] as const)('PSA connect
   ] as const)('%s', async (_name, permissions, write, importing) => {
     signIn(permissions);
     render(<PsaConnectionsPage embedded={embedded} />);
-    const row = (await screen.findByText('Service desk')).closest('tr')!;
+    const row = await psaRow('Service desk');
     expect(screen.queryByRole('button', { name: 'Add connection' }) !== null).toBe(write);
-    for (const id of WRITES) expect(screen.queryByTestId(id) !== null, id).toBe(write);
-    expect(screen.queryByTestId('psa-connection-import-companies') !== null).toBe(importing);
+    for (const name of WRITES) expect(psaRowAction(row, name) !== null, name).toBe(write);
+    expect(psaRowAction(row, 'Import companies') !== null).toBe(importing);
     // A column of actions without one goes away; the row stays.
-    expect(within(row.closest('table')!).queryByRole('columnheader', { name: 'Actions' }) !== null).toBe(write);
+    expect(within(row.closest('table')!).queryByRole('columnheader', { name: /actions/i }) !== null).toBe(write);
     expect(row).toHaveTextContent('ConnectWise');
     expect(row).toHaveTextContent('Active');
   });
@@ -54,6 +55,6 @@ describe.each([['standalone', false], ['embedded', true]] as const)('PSA connect
 it('Test connection is reached through Edit, with organizations:write', async () => {
   signIn(['organizations:read', 'organizations:write']);
   render(<PsaConnectionsPage />);
-  fireEvent.click(await screen.findByTestId('psa-connection-edit'));
+  fireEvent.click(await psaEdit());
   expect(await screen.findByTestId('psa-test-connection')).toBeInTheDocument();
 });
