@@ -109,6 +109,16 @@ describe('no answer that refuses: no sign-in screen, and it tries again by itsel
     expect(types()).toEqual(['reconnecting', 'signed_in']);
   });
 
+  it('online again right after a failed try: soon, not after the whole pause', async () => {
+    answer = offline;
+    await tryOnce();
+    answer = () => json(200, OK);
+    await wait(500);
+    await tryOnce({ early: true });
+    await wait(600); // 1.1 s after the failure; the pause would be 2 s
+    expect(getSessionToken()).toBe('new');
+  });
+
   it('the pause grows and is random', async () => {
     answer = offline;
     await tryOnce();
@@ -159,6 +169,23 @@ describe('no answer that refuses: no sign-in screen, and it tries again by itsel
   });
 });
 
+describe('429 without Retry-After', () => {
+  it('leaves the server alone for its window of 5 minutes, and longer each time', async () => {
+    answer = () => json(429, { error: 'rate_limited' });
+    vi.mocked(Math.random).mockReturnValue(0.5);
+    await tryOnce();
+    await wait(299_000);
+    await tryOnce({ early: true });
+    expect(exchanges()).toBe(1);
+    await wait(151_500); // 300 s + half of 300 s
+    expect(exchanges()).toBe(2);
+    await wait(590_000); // now 300 s + half of 600 s
+    expect(exchanges()).toBe(2);
+    await wait(15_000);
+    expect(exchanges()).toBe(3);
+  });
+});
+
 describe('429 with Retry-After', () => {
   it.each([
     ['seconds', () => '90'],
@@ -179,7 +206,7 @@ describe('429 with Retry-After', () => {
     answer = () => json(429, { error: 'rate_limited' }, { 'Retry-After': 'soon' });
     await tryOnce();
     answer = () => json(200, OK);
-    await wait(5_000);
+    await wait(600_000);
     expect(getSessionToken()).toBe('new');
   });
 });
@@ -232,5 +259,33 @@ it('a sign-out ends the tries', async () => {
   const before = exchanges();
   await wait(600_000);
   expect(exchanges()).toBe(before);
+  expect(getSessionToken()).toBeNull();
+});
+
+it('a sign-out while it looks for the connection wins', async () => {
+  token = vi.fn(() => Promise.reject({ code: 13001 }));
+  let found!: (r: Response) => void;
+  answer = () => new Promise<Response>((r) => (found = r));
+  const pending = tryOnce();
+  await wait(0);
+  signOut();
+  found(json(200, {}));
+  await pending;
+  await wait(600_000);
+  expect(token).toHaveBeenCalledTimes(1);
+  expect(types()).toEqual([]);
+});
+
+it('a try that hung and answers after a later refusal opens nothing', async () => {
+  let late!: (r: Response) => void;
+  answer = () => new Promise<Response>((r) => (late = r));
+  const pending = tryOnce();
+  await wait(45_000);
+  expect(await pending).toBeInstanceOf(ReconnectingError);
+  answer = () => json(403, { error: 'disabled' });
+  await wait(5_000);
+  late(json(200, OK));
+  await wait(0);
+  expect(types()).toEqual(['reconnecting', 'sign_in_needed']);
   expect(getSessionToken()).toBeNull();
 });

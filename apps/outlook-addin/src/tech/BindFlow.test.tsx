@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { getEntraTokenChooseAccount, getEntraTokenInteractive, getEntraTokenSilent } from '@breeze/office-addin-core';
+import { holdEntraAccount, getEntraTokenChooseAccount, getEntraTokenInteractive, getEntraTokenSilent } from '@breeze/office-addin-core';
 import { BindFlow } from './BindFlow';
 import * as api from './api';
 import { TechApiError } from './api';
 
 /** A Microsoft token as far as the form reads it: only its middle part counts. */
-const { jwt } = vi.hoisted(() => ({
+const { jwt, putBack } = vi.hoisted(() => ({
+  putBack: vi.fn(),
   jwt: (claims: object): string => {
     const bytes = new TextEncoder().encode(JSON.stringify(claims));
     return `h.${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.s`;
@@ -18,6 +19,7 @@ vi.mock('@breeze/office-addin-core', async (importOriginal) => ({
   getEntraTokenSilent: vi.fn(async () => 'entra-tok'),
   getEntraTokenInteractive: vi.fn(async () => 'entra-tok'),
   getEntraTokenChooseAccount: vi.fn(async () => 'entra-tok'),
+  holdEntraAccount: vi.fn(() => putBack),
 }));
 
 afterEach(() => {
@@ -259,6 +261,31 @@ describe('BindFlow', () => {
       fireEvent.click(screen.getByTestId('bind-submit'));
       await waitFor(() => expect(bind).toHaveBeenCalled());
       expect(bind.mock.calls[0]![0]).toMatchObject({ accessToken: other, email: 'tech@example.com' });
+    });
+
+    it('"Back" puts the former account back, also when the window answers later', async () => {
+      let chosen!: (t: string) => void;
+      vi.mocked(getEntraTokenChooseAccount).mockReturnValueOnce(new Promise((r) => (chosen = r)));
+      putBack.mockClear();
+      const { unmount } = render(<BindFlow onBound={vi.fn()} onBack={vi.fn()} />);
+      await waitForFormReady();
+      expect(holdEntraAccount).toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('bind-another-account'));
+      unmount();
+      expect(putBack).toHaveBeenCalledTimes(1);
+      chosen('late');
+      await waitFor(() => expect(putBack).toHaveBeenCalledTimes(2));
+    });
+
+    it('after the link the account stays', async () => {
+      vi.spyOn(api, 'bindTechnician').mockResolvedValue({ bound: true });
+      putBack.mockClear();
+      const onBound = vi.fn();
+      const { unmount } = render(<BindFlow onBound={onBound} onBack={vi.fn()} />);
+      await fillAndSubmit();
+      await waitFor(() => expect(onBound).toHaveBeenCalled());
+      unmount();
+      expect(putBack).not.toHaveBeenCalled();
     });
 
     it('a cancelled choice keeps the account and says so', async () => {

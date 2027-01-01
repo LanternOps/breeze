@@ -11,7 +11,7 @@ const pca = {
   setActiveAccount: vi.fn(),
   acquireTokenSilent: vi.fn(async (r: { account: typeof A }) => ({ accessToken: `silent-${r.account.homeAccountId}` })),
   acquireTokenPopup: vi.fn(async (_r: unknown) => ({ accessToken: 'popup-b', account: B })),
-  clearCache: vi.fn(async () => {}),
+  clearCache: vi.fn(async (_r?: unknown) => {}),
 };
 vi.mock('@azure/msal-browser', () => ({
   PublicClientApplication: class {
@@ -110,5 +110,19 @@ describe('entraFailureMessage', () => {
     const err = Object.assign(new Error('https://login.example.com/#code=secret'), { errorCode: 'hash_empty_error' });
     expect(JSON.stringify(m.entraErrorForLog(err))).toContain('hash_empty_error');
     expect(JSON.stringify(m.entraErrorForLog(err))).not.toContain('secret');
+  });
+
+  it('a choice that is taken back leaves the former account, and no trace of the chosen one', async () => {
+    const m = await load();
+    sessionStorage.clear();
+    pca.getAllAccounts.mockReturnValueOnce([A]);
+    const putBack = m.holdEntraAccount();
+    await m.getEntraTokenChooseAccount();
+    pca.getAllAccounts.mockReturnValueOnce([A, B]);
+    await putBack();
+    expect(pca.clearCache).toHaveBeenCalledWith({ account: B });
+    expect(pca.clearCache).toHaveBeenCalledTimes(1);
+    expect(pca.getActiveAccount()).toBeNull();
+    await expect(m.getEntraTokenSilent()).resolves.toBe('sso-a'); // the Office account again
   });
 });

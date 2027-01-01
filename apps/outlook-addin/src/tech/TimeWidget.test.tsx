@@ -499,8 +499,9 @@ describe('TimeWidget work-type picker (#4628 W04)', () => {
     const props = baseProps();
     render(<TimeWidget {...props} />);
     await waitFor(() => expect(timer).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByTestId('time-idle')).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 0));
     expect(props.onBanner).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('time-idle')).toBeNull(); // it does not know whether a timer runs
   });
 
   it('a partner with no work types gets no select at all', async () => {

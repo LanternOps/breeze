@@ -20,6 +20,8 @@ import {
   getEntraTokenChooseAccount,
   getEntraTokenInteractive,
   getEntraTokenSilent,
+  getSessionToken,
+  holdEntraAccount,
 } from '@breeze/office-addin-core';
 import { bindTechnician, TechApiError } from './api';
 
@@ -69,10 +71,17 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const mounted = useRef(true);
+  const linked = useRef(false);
+  /** An account chosen for the link must not stay when nothing was linked: the
+   *  next person who signs in here would silently become that one. */
+  const putBackAccount = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     mounted.current = true;
+    putBackAccount.current = holdEntraAccount();
     return () => {
       mounted.current = false;
+      // With a session somebody signed in beside the form, and that account stays.
+      if (!linked.current && !getSessionToken()) void putBackAccount.current();
     };
   }, []);
 
@@ -91,6 +100,7 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
       })
       .then((token) => {
         if (!cancelled) setTokenState({ status: 'ready', token });
+        else if (!mounted.current) void putBackAccount.current(); // the window answered after "Back"
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -118,7 +128,10 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
     setError(null);
     try {
       const token = await getEntraTokenChooseAccount();
-      if (!mounted.current) return;
+      if (!mounted.current) {
+        void putBackAccount.current();
+        return;
+      }
       setConfirmedToken(null);
       setTokenState({ status: 'ready', token });
     } catch (err) {
@@ -150,6 +163,7 @@ export function BindFlow({ onBound, onBack }: BindFlowProps) {
     setError(null);
     try {
       await bindTechnician({ accessToken: tokenState.token, email, password, mfaCode });
+      linked.current = true;
       if (mounted.current) await onBound();
     } catch (err) {
       if (err instanceof TechApiError && err.code === 'invalid_token') {

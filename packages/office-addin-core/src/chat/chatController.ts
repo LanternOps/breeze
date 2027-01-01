@@ -177,6 +177,8 @@ export class ChatController {
   };
   private listeners = new Set<() => void>();
   private sessionId: string | null = null;
+  /** Counts the conversations of this pane, so a late failure knows whether its own is still open. */
+  private conversation = 0;
   private stream: StreamHandle | null = null;
   // Resolves when the current stream is confirmed open (server subscriber
   // registered). The first send() awaits this so the opening turn never streams
@@ -362,6 +364,7 @@ export class ChatController {
 
   /** "New chat" — tear down the current session/stream and reset the thread. */
   startNewSession(): void {
+    this.conversation += 1;
     this.stream?.stop();
     this.stream = null;
     this.sessionId = null;
@@ -383,6 +386,7 @@ export class ChatController {
    * live SSE stream so new turns flow.
    */
   async resumeSession(sessionId: string): Promise<void> {
+    this.conversation += 1;
     this.stream?.stop();
     this.stream = null;
     this.sessionId = sessionId;
@@ -407,6 +411,7 @@ export class ChatController {
     }
     if (sessionOwner() !== owner) return; // another person signed in while it read the document
     const questionId = this.nextId++;
+    const conversation = this.conversation;
     this.update({
       thread: [
         ...this.state.thread,
@@ -426,6 +431,7 @@ export class ChatController {
       if (accepted?.writeApproval) this.applyWriteApproval(accepted.writeApproval);
     } catch (err) {
       if (err instanceof AuthBlockedError || (err instanceof ApiError && err.status === 401)) {
+        if (conversation !== this.conversation) return;
         // Not sent: back into the field. The sign-in screen is over the pane, or there is no connection.
         const reconnecting = err instanceof ApiError && err.code === 'reconnecting';
         this.update({

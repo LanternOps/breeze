@@ -135,6 +135,32 @@ async function msalSilentToken(): Promise<string> {
   return silent.accessToken;
 }
 
+/** Notes which account is in use. The function it returns puts that back and
+ *  drops accounts that came since: for a form that was left without a result. */
+export function holdEntraAccount(): () => Promise<void> {
+  const used = usesPopupAccount();
+  const before = getMsalInstance()
+    .then((pca) => ({
+      pca,
+      active: pca.getActiveAccount(),
+      known: new Set(pca.getAllAccounts().map((a) => a.homeAccountId)),
+    }))
+    .catch(() => null); // never loaded, so nobody was chosen either
+  return async () => {
+    setUsesPopupAccount(used);
+    const state = await before;
+    if (!state) return;
+    try {
+      state.pca.setActiveAccount(state.active);
+      for (const account of state.pca.getAllAccounts()) {
+        if (!state.known.has(account.homeAccountId)) await state.pca.clearCache({ account });
+      }
+    } catch (err) {
+      console.warn('[breeze] could not put the Microsoft account back', entraErrorForLog(err));
+    }
+  };
+}
+
 /** Sign-out: drop the popup's accounts and tokens from this pane. Never rejects. */
 export async function forgetEntraAccounts(): Promise<void> {
   const used = usesPopupAccount() || msalInstancePromise !== null;

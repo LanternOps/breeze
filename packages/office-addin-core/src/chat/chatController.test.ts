@@ -1056,6 +1056,18 @@ describe('ChatController — nobody is signed in any more', () => {
     expect(controller.getState().draft).toBe('first\n\nsecond');
   });
 
+  it('a question that fails after "New chat" does not come into the new one', async () => {
+    let fail!: (e: unknown) => void;
+    const sendMessage = vi.fn(() => new Promise<undefined>((_, reject) => (fail = reject)));
+    const controller = new ChatController(deps(stubApi({ sendMessage }), async () => undefined));
+    const sending = controller.send('old question');
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    controller.startNewSession();
+    fail(new ApiError(401, 'reconnecting', 'x'));
+    await sending;
+    expect(controller.getState()).toMatchObject({ draft: '', thread: [], banner: null });
+  });
+
   it("shows the server's own sentence for a code it does not know", async () => {
     const controller = await sendFails(new ApiError(409, 'locked', 'This conversation is closed.'));
     expect(controller.getState().banner?.text).toBe('This conversation is closed.');
@@ -1088,6 +1100,7 @@ describe('ChatController — nobody is signed in any more', () => {
       read(undefined);
       await sending;
       expect(api.createSession).not.toHaveBeenCalled();
+      expect(controller.getState()).toMatchObject({ thread: [], busy: false, banner: null });
       expect(api.sendMessage).not.toHaveBeenCalled();
       __resetSessionForTests();
       sessionStorage.clear();

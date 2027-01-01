@@ -56,7 +56,7 @@ export class AuthBlockedError extends Error {
     public kind: AuthBlockKind,
     public errorCode: string,
     /** Set when the answer was no refusal (429, 5xx): the same question can succeed later. */
-    public temporary: { retryAfterMs: number } | null = null,
+    public temporary: { retryAfterMs: number; windowMs?: number } | null = null,
   ) {
     super(`client-ai auth blocked: ${errorCode}`);
     this.name = 'AuthBlockedError';
@@ -91,7 +91,11 @@ class NoConnectionError extends Error {
 
 /** The silent try got no answer that refuses. The next one comes by itself. */
 export class ReconnectingError extends Error {
-  constructor(public retryAfterMs = 0) {
+  constructor(
+    public retryAfterMs = 0,
+    /** The server limits how often it is asked: the pauses grow from this length. */
+    public windowMs = 0,
+  ) {
     super('The connection is being restored');
     this.name = 'ReconnectingError';
   }
@@ -279,6 +283,7 @@ export function clearSession(): void {
 
 function askForSignIn(reason: unknown): void {
   stopRestoring();
+  oldestValidTicket = lastTicket + 1; // a try that hung does not overrule this answer
   noSilentTry = { reason };
   emit({ type: 'sign_in_needed', kind: reason instanceof AuthBlockedError ? reason.kind : null });
 }
@@ -436,6 +441,10 @@ function exchangePathForSession(session: PersonaSession | null): string {
   return session?.persona === 'tech' ? TECH_EXCHANGE_PATH : DEFAULT_EXCHANGE_PATH;
 }
 
+/** The exchange counts calls per address of an office, refused ones included,
+ *  over 5 minutes. Many panes that asked more often would keep everybody out,
+ *  also those who click. Used when a 429 does not say how long to wait. */
+const RATE_LIMIT_WINDOW_MS = 300_000;
 const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** Retry-After, in seconds or as a date; 0 when absent or not readable. */
@@ -480,7 +489,9 @@ async function exchangeOnce(
   }
   const kind = BLOCK_KINDS[code] ?? 'retryable';
   const refused = kind !== 'retryable' || res.status === 403;
-  throw new AuthBlockedError(kind, code, refused ? null : { retryAfterMs: retryAfterMs(res) });
+  const asked = retryAfterMs(res);
+  const windowMs = res.status === 429 && !asked ? RATE_LIMIT_WINDOW_MS : 0;
+  throw new AuthBlockedError(kind, code, refused ? null : { retryAfterMs: asked || windowMs, windowMs });
 }
 
 export type SignInDeps = { entra?: EntraTokenDeps; fetchImpl?: typeof fetch };
@@ -523,6 +534,7 @@ let reExchangeInFlight: Promise<PersonaSession> | null = null;
 const TRY_TIMEOUT_MS = 45_000;
 const FIRST_PAUSE_MS = 2_000;
 const LONGEST_PAUSE_MS = 120_000;
+const LONGEST_RATE_LIMIT_PAUSE_MS = 3_600_000;
 /** Signals come in groups: the focus and the visibility of a pane change together. */
 const SIGNAL_GAP_MS = 1_000;
 
@@ -541,7 +553,7 @@ async function silentTry(exchangePath: string, deps: SignInDeps): Promise<Person
   const attempt = (): Promise<PersonaSession> =>
     signIn({ interactive: false, exchangePath }, deps).catch((err: unknown) => {
       if (err instanceof AuthBlockedError) {
-        throw err.temporary ? new ReconnectingError(err.temporary.retryAfterMs) : err;
+        throw err.temporary ? new ReconnectingError(err.temporary.retryAfterMs, err.temporary.windowMs) : err;
       }
       if (err instanceof NoConnectionError || err instanceof MalformedExchangeResponseError) {
         throw new ReconnectingError();
@@ -576,12 +588,14 @@ function withTimeout(attempt: Promise<PersonaSession>): Promise<PersonaSession> 
 }
 
 /** Plans the next try: after what the server asked for, plus a random and growing pause. */
-function tryAgainLater(serverPauseMs: number, deps: SignInDeps): void {
+function tryAgainLater({ retryAfterMs: serverPauseMs, windowMs }: ReconnectingError, deps: SignInDeps): void {
   const tries = restoring?.tries ?? 0;
   const first = restoring === null;
   stopRestoring();
-  const longest = Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** tries);
-  const pause = serverPauseMs + longest * (0.5 + Math.random() / 2);
+  const growing = windowMs
+    ? Math.min(LONGEST_RATE_LIMIT_PAUSE_MS, windowMs * 2 ** tries) * Math.random()
+    : Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** tries) * (0.5 + Math.random() / 2);
+  const pause = serverPauseMs + growing;
   const now = Date.now();
   restoring = {
     tries: tries + 1,
@@ -602,7 +616,7 @@ function startTry(deps: SignInDeps): Promise<PersonaSession> {
       const newer = getStoredSession();
       if (newer) return newer;
       if (!noSilentTry) {
-        if (err instanceof ReconnectingError) tryAgainLater(err.retryAfterMs, deps);
+        if (err instanceof ReconnectingError) tryAgainLater(err, deps);
         else askForSignIn(err);
       }
       throw err;
@@ -631,8 +645,13 @@ export function reExchange(
   if (noSilentTry) return Promise.reject(noSilentTry.reason);
   if (restoring && !reExchangeInFlight) {
     const now = Date.now();
-    const wait = !early || now < restoring.notBefore || now - restoring.failedAt < SIGNAL_GAP_MS;
-    if (wait) return Promise.reject(new ReconnectingError());
+    if (!early || now < restoring.notBefore) return Promise.reject(new ReconnectingError());
+    const gap = restoring.failedAt + SIGNAL_GAP_MS - now;
+    if (gap > 0) {
+      clearTimeout(restoring.timer);
+      restoring.timer = setTimeout(() => void startTry(deps).catch(() => {}), gap);
+      return Promise.reject(new ReconnectingError());
+    }
   }
   return startTry(deps);
 }

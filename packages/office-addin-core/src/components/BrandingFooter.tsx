@@ -20,7 +20,7 @@ export function AccountRow() {
     <div className="px-3 py-1 text-[11px] text-gray-500">
       {/* Always there, so that a screen reader hears it change. */}
       <p role="status" data-testid="reconnecting">
-        {account.reconnecting ? 'Restoring the connection to Breeze… You can go on typing.' : ''}
+        {account.reconnecting ? 'Restoring the connection to Breeze…' : ''}
       </p>
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate" title={who} data-testid="signed-in-as">
