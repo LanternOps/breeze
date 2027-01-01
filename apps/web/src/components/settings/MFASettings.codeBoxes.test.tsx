@@ -36,7 +36,9 @@ describe('MFASettings: the boxes for the code by keyboard', () => {
     const user = userEvent.setup();
     render(<Page />);
     await user.click(screen.getByTestId('mfa-setup-start'));
+    await user.tab();
     await user.keyboard('Secret1x{Enter}');
+    await user.tab();
     expect(box(1)).toHaveFocus();
     await user.paste('123456');
     await user.tab();
@@ -53,6 +55,7 @@ describe('MFASettings: the boxes for the code by keyboard', () => {
     const user = userEvent.setup();
     render(<Page enabled mfaMethod="totp" totpEnrolled />);
     await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await user.tab();
     await user.keyboard('123456');
     await user.type(screen.getByLabelText('Current password'), 'Secret1x');
     screen.getByRole('button', { name: 'Disable MFA' }).focus();

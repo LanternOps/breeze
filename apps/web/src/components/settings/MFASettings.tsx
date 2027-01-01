@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import type { ReactNode } from 'react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { MfaMethod } from '../../stores/auth';
 import CodeBoxes, { CODE_LENGTH, emptyCode, type CodeBoxesHandle } from '../auth/CodeBoxes';
 import { FormError } from '../auth/FormMessage';
@@ -225,11 +225,15 @@ export default function MFASettings({
   const [removePassword, setRemovePassword] = useState('');
   /** The boxes of the view that is open; there is never more than one set. */
   const boxesRef = useRef<CodeBoxesHandle>(null);
+  /** The card of the view that is open, and its heading. */
+  const cardRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const phoneFieldId = useId();
   const codeHelpId = useId();
   const errorId = useId();
 
-  const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
+  /** Under way, here or in the page. What was pressed stays focusable then, and its handler does nothing. */
+  const isLoading = Boolean(loading) || isSubmitting;
   const code = digits.join('');
   const phoneCode = phoneDigits.join('');
   const currentMethod = mfaMethod || (enabled ? 'totp' : null);
@@ -277,6 +281,16 @@ export default function MFASettings({
     }
   }, [recoveryCodes, view, currentMethod]);
 
+  // One rule for every step that opens another view: its heading takes the focus,
+  // because what was pressed is gone. Not when the person is elsewhere by then.
+  const shownView = useRef(view);
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    const active = document.activeElement;
+    if (!active || active === document.body || cardRef.current?.contains(active)) headingRef.current?.focus();
+  }, [view]);
+
   const resetDigits = () => {
     setDigits(emptyCode());
   };
@@ -286,7 +300,7 @@ export default function MFASettings({
   };
 
   const handleConfirmPasswordSetup = async () => {
-    if (!currentPassword || isLoading || isSubmitting) return;
+    if (!currentPassword || isLoading) return;
     try {
       setIsSubmitting(true);
       const result = await onRequestSetup?.(currentPassword);
@@ -310,7 +324,7 @@ export default function MFASettings({
     // But a passwordless account with NO grant left has no proof at all, and
     // firing the request anyway just buys a rejection on a screen with nothing
     // to retry with. Refuse to issue it; the view offers re-verification instead.
-    if (isLoading || isSubmitting || code.length !== CODE_LENGTH
+    if (isLoading || code.length !== CODE_LENGTH
       || needsSsoReVerify
       || (!isPasswordless && !currentPassword)) {
       return;
@@ -364,7 +378,7 @@ export default function MFASettings({
   const handleDisableSubmit = async () => {
     // #4045: a passwordless account proves itself with the SSO grant the parent
     // holds, not a password; without one there is nothing to submit.
-    if (isLoading || isSubmitting || code.length !== CODE_LENGTH
+    if (isLoading || code.length !== CODE_LENGTH
       || (isPasswordless ? needsSsoReVerify : !disablePassword)) {
       return;
     }
@@ -395,6 +409,7 @@ export default function MFASettings({
   };
 
   const openRemoveTotp = () => {
+    if (isLoading) return;
     resetRemoveTotpView();
     setLocalError(undefined);
     setLocalSuccess(undefined);
@@ -404,7 +419,7 @@ export default function MFASettings({
   const removeProofReady = removeProofMethod === 'passkey' || removeCode.length === CODE_LENGTH;
 
   const handleRemoveTotpSubmit = async () => {
-    if (isLoading || isSubmitting || !removeProofReady
+    if (isLoading || !removeProofReady
       || (isPasswordless ? needsSsoReVerify : !removePassword)) {
       return;
     }
@@ -471,12 +486,13 @@ export default function MFASettings({
       type="button"
       data-testid={recoveryUsesTotp ? 'mfa-recovery-use-passkey' : 'mfa-recovery-use-totp'}
       onClick={() => {
+        if (isLoading) return;
         setRecoveryUsesTotp(!recoveryUsesTotp);
         setRecoveryFactorCode('');
         setLocalError(undefined);
       }}
-      disabled={isLoading}
-      className="text-sm text-primary underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-60"
+      aria-disabled={isLoading || undefined}
+      className="text-sm text-primary underline underline-offset-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
     >
       {recoveryUsesTotp ? t('stepUpPrompt.usePasskeyInstead') : t('stepUpPrompt.switchToAuthenticatorCode')}
     </button>
@@ -498,7 +514,7 @@ export default function MFASettings({
   };
 
   const handleSendPhoneCode = async () => {
-    if (isLoading || isSubmitting || !phoneInput || !currentPassword || !onVerifyPhone) return;
+    if (isLoading || !phoneInput || !currentPassword || !onVerifyPhone) return;
     setIsSubmitting(true);
     setLocalError(undefined);
     const result = await onVerifyPhone(phoneInput, currentPassword);
@@ -512,7 +528,7 @@ export default function MFASettings({
   };
 
   const handleConfirmPhone = async () => {
-    if (isLoading || isSubmitting || phoneCode.length !== CODE_LENGTH || !currentPassword || !onConfirmPhone) return;
+    if (isLoading || phoneCode.length !== CODE_LENGTH || !currentPassword || !onConfirmPhone) return;
     setIsSubmitting(true);
     setLocalError(undefined);
     const result = await onConfirmPhone(phoneInput, phoneCode, currentPassword);
@@ -534,7 +550,7 @@ export default function MFASettings({
   };
 
   const handleEnableSms = async () => {
-    if (!currentPassword || !onEnableSmsMfa) return;
+    if (isLoading || !currentPassword || !onEnableSmsMfa) return;
     setIsSubmitting(true);
     setLocalError(undefined);
     const result = await onEnableSmsMfa(currentPassword);
@@ -550,12 +566,13 @@ export default function MFASettings({
 
   /** A code that is sent again makes the one in the boxes worthless, but not what was typed meanwhile. */
   const handleSendDisableCode = async () => {
+    if (isLoading) return;
     const before = digits;
     const sent = await onSendRecoveryStepUpCode?.();
     if (sent !== false) setDigits((now) => (now === before ? emptyCode() : now));
   };
 
-  const renderCodeBoxes = (value: string[], onChange: (digits: string[]) => void) => (
+  const renderCodeBoxes = (value: string[], onChange: (digits: string[]) => void, autoFocus = false) => (
     <CodeBoxes
       ref={boxesRef}
       label={t('mFASettings.verificationCode')}
@@ -563,7 +580,7 @@ export default function MFASettings({
       onChange={onChange}
       busy={isLoading}
       describedBy={`${codeHelpId} ${errorId}`}
-      autoFocus
+      autoFocus={autoFocus}
     />
   );
 
@@ -585,10 +602,10 @@ export default function MFASettings({
   // Phone verify view
   if (view === 'phone-verify') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         {children}
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{t('mFASettings.verifyYourPhoneNumber')}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{t('mFASettings.verifyYourPhoneNumber')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('mFASettings.enterYourPhoneNumberInE164FormatToReceiveAVerificationCo')}</p>
         </div>
@@ -616,7 +633,7 @@ export default function MFASettings({
             value={currentPassword}
             onChange={e => setCurrentPassword(e.target.value)}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-            disabled={isLoading}
+            readOnly={isLoading}
           />
         </div>
 
@@ -634,7 +651,7 @@ export default function MFASettings({
 
         {phoneCodeSent && (
           <div className="space-y-2">
-            {renderCodeBoxes(phoneDigits, setPhoneDigits)}
+            {renderCodeBoxes(phoneDigits, setPhoneDigits, true)}
             <p id={codeHelpId} className="text-xs text-muted-foreground">
               {t('mFASettings.enterThe6DigitCodeSentToYourPhone')}</p>
           </div>
@@ -677,10 +694,10 @@ export default function MFASettings({
   // SMS setup confirmation view
   if (view === 'sms-setup') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         {children}
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{t('mFASettings.enableSMSMFA')}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{t('mFASettings.enableSMSMFA')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('mFASettings.enableSMSBasedMultiFactorAuthenticationForYourAccount')}</p>
         </div>
@@ -709,7 +726,7 @@ export default function MFASettings({
             value={currentPassword}
             onChange={e => setCurrentPassword(e.target.value)}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-            disabled={isLoading}
+            readOnly={isLoading}
           />
         </div>
 
@@ -729,8 +746,9 @@ export default function MFASettings({
           <button
             type="button"
             onClick={handleEnableSms}
-            disabled={isLoading || !currentPassword}
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            aria-disabled={isLoading || undefined}
+            disabled={!currentPassword}
+            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {isLoading ? t('mFASettings.enabling') : t('mFASettings.enableSMSMFA')}
           </button>
@@ -743,9 +761,9 @@ export default function MFASettings({
   if (view === 'status' || typeof view === 'object') {
     return (
       // `gap`, not `space-y`: the message regions stand last, and take no room while they are empty.
-      <div className="flex flex-col gap-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="flex flex-col gap-6 rounded-lg border bg-card p-6 shadow-xs">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{t('mFASettings.multiFactorAuthentication')}</h2>
+          <h2 ref={view === 'status' ? headingRef : undefined} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{t('mFASettings.multiFactorAuthentication')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('mFASettings.addAnExtraLayerOfSecurityToYourAccount')}</p>
         </div>
@@ -787,8 +805,8 @@ export default function MFASettings({
               type="button"
               data-testid={hasTotpBackup ? 'mfa-totp-backup-remove-start' : 'mfa-totp-remove-start'}
               onClick={openRemoveTotp}
-              disabled={isLoading}
-              className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-disabled={isLoading || undefined}
+              className="h-9 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('common:actions.remove')}</button>
           ) : canAddTotpBackup ? (
@@ -797,14 +815,15 @@ export default function MFASettings({
                 type="button"
                 data-testid="mfa-totp-backup-start"
                 onClick={() => {
+                  if (isLoading) return;
                   setCurrentPassword('');
                   setLocalError(undefined);
                   setLocalSuccess(undefined);
                   setEnrollCodeRejected(false);
                   setView('confirm-password-setup');
                 }}
-                disabled={isLoading}
-                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                aria-disabled={isLoading || undefined}
+                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 {t('mFASettings.addBackup')}</button>
             )
@@ -825,14 +844,15 @@ export default function MFASettings({
               type="button"
               data-testid="mfa-setup-start"
               onClick={() => {
+                if (isLoading) return;
                 setCurrentPassword('');
                 setLocalError(undefined);
                 setLocalSuccess(undefined);
                 setEnrollCodeRejected(false);
                 setView('confirm-password-setup');
               }}
-              disabled={isLoading}
-              className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-disabled={isLoading || undefined}
+              className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('mFASettings.enable')}</button>
           ) : null}
@@ -890,6 +910,7 @@ export default function MFASettings({
               <button
                 type="button"
                 onClick={() => {
+                  if (isLoading) return;
                   setLocalError(undefined);
                   setLocalSuccess(undefined);
                   if (localPhoneVerified) {
@@ -900,8 +921,8 @@ export default function MFASettings({
                     setView('phone-verify');
                   }
                 }}
-                disabled={isLoading}
-                className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+                aria-disabled={isLoading || undefined}
+                className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 {localPhoneVerified ? t('mFASettings.enable') : t('mFASettings.verifyPhone')}
               </button>
@@ -941,6 +962,7 @@ export default function MFASettings({
           <Dialog open onClose={() => {}} title={t('mFASettings.saveRecoveryCodes', { defaultValue: 'Save your recovery codes' })} className="p-6">
             <IssuedRecoveryCodes
               modal
+              headingRef={headingRef}
               codes={view.codes ?? recoveryCodes}
               onDone={() => {
                 if (view.codes === undefined) acknowledgedCodesRef.current = recoveryCodes;
@@ -972,9 +994,9 @@ export default function MFASettings({
     <button
       type="button"
       data-testid={testId}
-      onClick={() => { void onSsoReauthManage?.(intent); }}
-      disabled={isLoading || isSubmitting}
-      className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+      onClick={() => { if (!isLoading) void onSsoReauthManage?.(intent); }}
+      aria-disabled={isLoading || undefined}
+      className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
     >
       {t('mFASettings.verifyWithYourIdentityProvider')}
     </button>
@@ -985,10 +1007,10 @@ export default function MFASettings({
   // it for the subsequent /mfa/enable call without re-prompting.
   if (view === 'confirm-password-setup') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         {children}
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">
+          <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">
             {isPasswordless
               ? t('mFASettings.verifyYourIdentity')
               : t('mFASettings.confirmYourPassword')}
@@ -1011,16 +1033,15 @@ export default function MFASettings({
               data-testid="mfa-current-password"
               type="password"
               autoComplete="current-password"
-              autoFocus
               value={currentPassword}
               onChange={e => setCurrentPassword(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Enter' && currentPassword && !isLoading && !isSubmitting) {
+                if (e.key === 'Enter' && currentPassword && !isLoading) {
                   handleConfirmPasswordSetup();
                 }
               }}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              disabled={isLoading || isSubmitting}
+              readOnly={isLoading}
             />
           </div>
         )}
@@ -1042,9 +1063,9 @@ export default function MFASettings({
             <button
               type="button"
               data-testid="mfa-sso-reauth"
-              onClick={() => { void onSsoReauth?.(); }}
-              disabled={isLoading || isSubmitting}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={() => { if (!isLoading) void onSsoReauth?.(); }}
+              aria-disabled={isLoading || undefined}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('mFASettings.verifyWithYourIdentityProvider')}
             </button>
@@ -1052,8 +1073,9 @@ export default function MFASettings({
             <button
               type="button"
               onClick={handleConfirmPasswordSetup}
-              disabled={isLoading || isSubmitting || !currentPassword}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-disabled={isLoading || undefined}
+              disabled={!currentPassword}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.verifying') : t('mFASettings.continue')}
             </button>
@@ -1066,10 +1088,10 @@ export default function MFASettings({
   // Setup view - QR code and verification (TOTP)
   if (view === 'setup') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         {children}
         <div className="space-y-3">
-          <h2 className="text-lg font-semibold">{t('mFASettings.setUpAuthenticator')}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{t('mFASettings.setUpAuthenticator')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('mFASettings.scanThisQRCodeWithYourAuthenticatorAppThenEnterThe6Digit')}</p>
           <div className="flex items-center justify-center rounded-md border bg-muted p-4">
@@ -1191,9 +1213,9 @@ export default function MFASettings({
             <button
               type="button"
               data-testid="mfa-sso-reauth-retry"
-              onClick={() => { void onSsoReauth?.(); }}
-              disabled={isLoading || isSubmitting}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={() => { if (!isLoading) void onSsoReauth?.(); }}
+              aria-disabled={isLoading || undefined}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('mFASettings.verifyWithYourIdentityProvider')}
             </button>
@@ -1218,10 +1240,10 @@ export default function MFASettings({
   // Disable view - requires verification
   if (view === 'disable') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         {children}
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{t('mFASettings.disableMFA')}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{t('mFASettings.disableMFA')}</h2>
           <p className="text-sm text-muted-foreground">
             {currentMethod === 'sms'
               ? t('mFASettings.enterAVerificationCodeSentToYourPhoneToDisableMFA')
@@ -1242,8 +1264,8 @@ export default function MFASettings({
               type="button"
               data-testid="mfa-disable-send-sms"
               onClick={() => { void handleSendDisableCode(); }}
-              disabled={isLoading}
-              className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              aria-disabled={isLoading || undefined}
+              className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('mFASettings.sendVerificationCode', { defaultValue: 'Send verification code' })}
             </button>
@@ -1261,7 +1283,7 @@ export default function MFASettings({
               value={disablePassword}
               onChange={e => setDisablePassword(e.target.value)}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              disabled={isLoading}
+              readOnly={isLoading}
             />
             <p className="text-xs text-muted-foreground">
               {t('mFASettings.reEnterYourAccountPasswordToConfirmThisChange')}</p>
@@ -1305,10 +1327,10 @@ export default function MFASettings({
   // authenticator itself for the user whose passkey is the thing they lost.
   if (view === 'remove-totp') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         {children}
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{t('mFASettings.removeTotpTitle')}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{t('mFASettings.removeTotpTitle')}</h2>
           <p className="text-sm text-muted-foreground">
             {hasTotpBackup
               ? t('mFASettings.removeTotpBackupDescription')
@@ -1335,7 +1357,7 @@ export default function MFASettings({
                 value={removeCode}
                 onChange={e => setRemoveCode(e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                disabled={isLoading}
+                readOnly={isLoading}
               />
             </>
           )}
@@ -1343,12 +1365,13 @@ export default function MFASettings({
             type="button"
             data-testid={removeProofMethod === 'passkey' ? 'mfa-totp-remove-use-code' : 'mfa-totp-remove-use-passkey'}
             onClick={() => {
+              if (isLoading) return;
               setRemoveProofMethod(removeProofMethod === 'passkey' ? 'totp' : 'passkey');
               setRemoveCode('');
               setLocalError(undefined);
             }}
-            disabled={isLoading}
-            className="block text-sm text-primary underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-60"
+            aria-disabled={isLoading || undefined}
+            className="block text-sm text-primary underline underline-offset-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {removeProofMethod === 'passkey'
               ? t('stepUpPrompt.switchToAuthenticatorCode')
@@ -1368,7 +1391,7 @@ export default function MFASettings({
               value={removePassword}
               onChange={e => setRemovePassword(e.target.value)}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              disabled={isLoading}
+              readOnly={isLoading}
             />
           </div>
         )}
@@ -1391,8 +1414,9 @@ export default function MFASettings({
               type="button"
               data-testid="mfa-totp-remove-submit"
               onClick={() => { void handleRemoveTotpSubmit(); }}
-              disabled={isLoading || !removeProofReady || (!isPasswordless && !removePassword)}
-              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-disabled={isLoading || undefined}
+              disabled={!removeProofReady || (!isPasswordless && !removePassword)}
+              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.removing') : t('mFASettings.removeTotpTitle')}
             </button>
@@ -1404,9 +1428,9 @@ export default function MFASettings({
 
   if (view === 'recovery') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={cardRef} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         {children}
-        <h2 className="text-lg font-semibold">{t('mFASettings.recoveryGenerationTitle')}</h2>
+        <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{t('mFASettings.recoveryGenerationTitle')}</h2>
 
         <div className="space-y-2">
           <label className="text-sm font-medium" htmlFor="mfa-recovery-factor-code">
@@ -1426,16 +1450,16 @@ export default function MFASettings({
               value={recoveryFactorCode}
               onChange={e => setRecoveryFactorCode(e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              disabled={isLoading}
+              readOnly={isLoading}
             />
           )}
           {currentMethod === 'sms' && (
             <button
               type="button"
               data-testid="mfa-recovery-send-sms"
-              onClick={() => { void onSendRecoveryStepUpCode?.(); }}
-              disabled={isLoading}
-              className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={() => { if (!isLoading) void onSendRecoveryStepUpCode?.(); }}
+              aria-disabled={isLoading || undefined}
+              className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('mFASettings.sendVerificationCode', { defaultValue: 'Send verification code' })}
             </button>
@@ -1454,7 +1478,7 @@ export default function MFASettings({
               value={recoveryPassword}
               onChange={e => setRecoveryPassword(e.target.value)}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              disabled={isLoading}
+              readOnly={isLoading}
             />
           </div>
         )}
@@ -1484,11 +1508,12 @@ export default function MFASettings({
             <button
               type="button"
               data-testid="mfa-recovery-regenerate"
-              onClick={() => setConfirmRegenerateOpen(true)}
-              disabled={isLoading || (!isPasswordless && !recoveryPassword) || (
+              onClick={() => { if (!isLoading) setConfirmRegenerateOpen(true); }}
+              aria-disabled={isLoading || undefined}
+              disabled={(!isPasswordless && !recoveryPassword) || (
                 recoveryNeedsCode && recoveryFactorCode.length !== CODE_LENGTH
               )}
-              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 bg-destructive/10 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {isLoading ? t('mFASettings.generating') : t('mFASettings.regenerateRecoveryCodes')}
             </button>
@@ -1513,12 +1538,13 @@ export default function MFASettings({
   return null;
 }
 
-export function IssuedRecoveryCodes({ codes, success, onDone, passkey = false, modal = false }: {
+export function IssuedRecoveryCodes({ codes, success, onDone, passkey = false, modal = false, headingRef }: {
   codes?: readonly string[];
   success?: string;
   onDone: () => void;
   passkey?: boolean;
   modal?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useTranslation('settings');
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -1542,7 +1568,7 @@ export function IssuedRecoveryCodes({ codes, success, onDone, passkey = false, m
     <div className={passkey || modal ? 'space-y-6' : 'space-y-6 rounded-lg border bg-card p-6 shadow-xs'}>
       <div className="space-y-1">
         {passkey && <p className="text-sm text-emerald-600">{t('profilePage.passkeyAdded')}</p>}
-        <h2 id={passkey ? 'passkey-recovery-title' : undefined} className="text-lg font-semibold">{passkey || modal ? t('mFASettings.saveRecoveryCodes', { defaultValue: 'Save your recovery codes' }) : t('mFASettings.recoveryCodes')}</h2>
+        <h2 ref={headingRef} tabIndex={-1} id={passkey ? 'passkey-recovery-title' : undefined} className="text-lg font-semibold focus:outline-hidden">{passkey || modal ? t('mFASettings.saveRecoveryCodes', { defaultValue: 'Save your recovery codes' }) : t('mFASettings.recoveryCodes')}</h2>
         <p className="text-sm text-muted-foreground">
           {passkey ? t('mFASettings.saveRecoveryCodesDescription', { defaultValue: 'Store these somewhere safe. Each code can be used once if you lose access to your sign-in factor. These codes cannot be shown again.' }) : t('mFASettings.saveGeneratedRecoveryCodes')}
         </p>
