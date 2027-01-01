@@ -332,7 +332,7 @@ Groups can be nested, allowing expressions like `(A AND B) OR (C AND D)`. A filt
 | `lastUser` | Last User | `string` | same as `hostname` |
 | `isHeadless` | Headless | `boolean` | `equals`, `notEquals`, `isNull`, `isNotNull` |
 | `uptimeSeconds` | Uptime (seconds) | `number` | `equals`, `notEquals`, `greaterThan`, `greaterThanOrEquals`, `lessThan`, `lessThanOrEquals`, `between`, `isNull`, `isNotNull` |
-| `watchdogStatus` | Watchdog Status | `enum` | `equals`, `notEquals`, `in`, `notIn` -- values: `connected`, `failover`, `offline` |
+| `watchdogStatus` | Watchdog Status | `enum` | `equals`, `notEquals`, `in`, `notIn` -- values: `connected`, `failover`. The API also accepts `offline`, which no device has |
 | `quarantinedAt` | Quarantined At | `datetime` | same as `enrolledAt` |
 
 Four additional core fields are yes/no checks -- they don't read a single column directly, but test a derived condition:

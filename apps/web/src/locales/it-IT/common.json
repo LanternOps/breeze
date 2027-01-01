@@ -2607,7 +2607,8 @@
           "timeout": "Scaduto dopo 30 minuti",
           "dispatchEnqueueFailed": "Mai inviato: accodamento non riuscito",
           "notSentInTime": "Non inviato in tempo: riavvialo se serve ancora",
-          "maintenanceWindow": "Il dispositivo è in una finestra di manutenzione"
+          "maintenanceWindow": "Il dispositivo è in una finestra di manutenzione",
+          "unreachable": "Il dispositivo non era online"
         },
         "viewProgress": "Vedi avanzamento",
         "errors": {
