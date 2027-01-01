@@ -37,7 +37,10 @@ const CUSTOMERS = [
 ];
 
 const grant = (permissions: Array<{ resource: string; action: string }>) =>
-  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions } } as never);
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions },
+    tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` },
+  } as never);
 
 function serve() {
   return serveDeviceList(

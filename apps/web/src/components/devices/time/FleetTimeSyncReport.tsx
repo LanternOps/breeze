@@ -406,7 +406,7 @@ export default function FleetTimeSyncReport() {
         <label className="text-sm">
           {t('timeFleet.site')}
           <select
-            className="ml-2 rounded border border-border bg-background p-2"
+            className="ml-2 max-w-72 rounded border border-border bg-background p-2"
             value={state.siteId}
             data-testid="time-filter-site"
             onChange={(e) => change({ siteId: e.target.value, page: 1 })}

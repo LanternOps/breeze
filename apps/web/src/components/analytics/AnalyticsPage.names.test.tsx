@@ -1,5 +1,5 @@
 import { i18n, loadLocale } from '@/lib/i18n';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] }));
@@ -12,7 +12,7 @@ vi.mock('../../stores/auth', () => ({
 const orgState = vi.hoisted(() => ({
   currentOrgId: null as string | null,
   allOrgs: true,
-  organizations: [{ id: 'org-1', name: 'First Org' }],
+  organizations: [{ id: 'org-1', name: 'First Org' }, { id: 'org-2', name: 'Second Org' }],
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: Object.assign((select: (s: typeof orgState) => unknown) => select(orgState), { getState: () => orgState }),
@@ -56,6 +56,27 @@ describe('the card of the only agreement', () => {
     session.permissions = [{ resource: 'analytics', action: 'read' }];
     render(<AnalyticsPage />);
     expect((await card()).getByText('First Org').closest('a')).toBeNull();
+  });
+
+  it('names the organization of the figures on screen while those of another agreement are read', async () => {
+    let answer!: (response: Response) => void;
+    vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
+      const path = String(input).split('?')[0]!;
+      if (path === '/analytics/sla') {
+        return respond({ data: [{ id: 'sla-1', name: 'Gold', orgId: 'org-1' }, { id: 'sla-2', name: 'Silver', orgId: 'org-2' }], pagination: { total: 2 } });
+      }
+      if (path === '/analytics/sla/sla-2/compliance') return new Promise<Response>((resolve) => { answer = resolve; });
+      return respond(routes[path] ?? {});
+    });
+    render(<AnalyticsPage />);
+    expect((await card()).getByText('First Org')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('analytics-sla-select'), { target: { value: 'sla-2' } });
+    await waitFor(() => expect(answer).toBeDefined());
+    expect((await card()).getByText('Gold')).toBeInTheDocument();
+    expect((await card()).getByText('First Org')).toBeInTheDocument();
+    answer(respond({ liveUptime: 97, uptimeTarget: 95 }));
+    await waitFor(async () => expect((await card()).getByText('Second Org')).toBeInTheDocument());
+    expect((await card()).getByText('Silver')).toBeInTheDocument();
   });
 
   it('does not repeat the organization that the header names', async () => {

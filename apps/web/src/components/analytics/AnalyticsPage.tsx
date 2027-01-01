@@ -132,6 +132,8 @@ type SlaSummary = {
   target?: number;
   /** Name of the SLA definition the figures belong to. */
   name?: string;
+  /** Whose definition it is. */
+  orgId?: string;
   exclusions?: SlaExclusions;
 };
 
@@ -714,7 +716,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       failure = loadErrorFromThrown(err) ?? UNREAD;
     }
     if (seq !== slaSeq.current) return true;
-    setSlaSummary(summary);
+    setSlaSummary(summary && { ...summary, orgId: agreement.orgId });
     setSlaFailure(summary === null ? failure : null);
     setSlaLoading(false);
     return summary !== null;
@@ -1293,8 +1295,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     if (agreement) void loadSlaFigure(agreement);
   };
 
-  const slaOrgId = allOrgs ? slaAgreements.find(entry => entry.id === selectedSlaId)?.orgId : undefined;
-  const slaOrg = organizations.find(entry => entry.id === slaOrgId);
+  const slaOrg = allOrgs ? organizations.find(entry => entry.id === slaSummary?.orgId) : undefined;
 
   const slaFigure = slaSummary ? (
     <SLAComplianceCard

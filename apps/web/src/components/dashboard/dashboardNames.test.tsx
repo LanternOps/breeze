@@ -88,6 +88,21 @@ describe('recent activity', () => {
     expect(screen.getByRole('link', { name: 'T-1' })).toHaveAttribute('href', `/tickets/${DEVICE}`);
   });
 
+  it('cuts a long name short and keeps the whole of it in the title, so that the other columns stay in view', () => {
+    const long = 'The backup of the file server has failed for the third time in a row';
+    show({ resource: { type: 'alert', id: DEVICE, name: long } });
+    const cell = screen.getByRole('link', { name: long }).closest('[title]')!;
+    expect(cell).toHaveAttribute('title', long);
+    expect(cell.className).toMatch(/max-w-/);
+  });
+
+  it('names an organization as text to a person who signed in to one organization', () => {
+    signIn(['*:*'], 'organization');
+    show({ resource: { type: 'organization', id: ORG, name: 'First Org' } });
+    expect(screen.getByText('First Org')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'First Org' })).toBeNull();
+  });
+
   it('shows plain names to a person who may open neither', () => {
     signIn(['audit:read']);
     show();

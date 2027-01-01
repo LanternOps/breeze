@@ -145,7 +145,7 @@ export default function RecentActivity({
                     key={entry.id}
                     className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/30"
                   >
-                    <td className="py-3 pr-3 text-sm">
+                    <td className="max-w-36 truncate py-3 pr-3 text-sm sm:max-w-56" title={userName}>
                       {/* Only a person has a row in Users; an agent or an API key acts under an id of its own. */}
                       <UserLink id={entry.user?.role === 'user' ? entry.user.id : null} name={userName} />
                     </td>
@@ -162,10 +162,10 @@ export default function RecentActivity({
                       )}
                       {entry.corrects && <AuditCorrectsNote corrects={entry.corrects} className="mt-0.5 pr-3" />}
                     </td>
-                    <td className="py-3">
-                      <div className="flex items-center gap-2 text-sm">
-                        <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                        {opensTarget ? <EntityLink kind={link.kind} id={link.id} name={target} /> : <span>{target}</span>}
+                    <td className="max-w-44 py-3 pr-3 sm:max-w-80" title={target}>
+                      <div className="flex min-w-0 items-center gap-2 text-sm">
+                        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        {opensTarget ? <EntityLink kind={link.kind} id={link.id} name={target} /> : <span className="min-w-0 truncate">{target}</span>}
                       </div>
                     </td>
                     <td className="py-3 text-sm tabular-nums text-muted-foreground">
