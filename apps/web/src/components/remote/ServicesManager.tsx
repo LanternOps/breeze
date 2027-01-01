@@ -14,6 +14,7 @@ import {
 import { cn } from '@/lib/utils';
 import { SortableTh } from '../shared/SortableTh';
 import { useListFocus } from '../shared/list/useListFocus';
+import { useRetrying } from './useRetrying';
 import { keepFocus, useBusyRows, useDeviceQuestion } from './useDeviceQuestion';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -285,6 +286,7 @@ export default function ServicesManager({
   };
 
   const refresh = () => { if (!loading) onRefresh?.(); };
+  const { retrying, startRetry } = useRetrying(loading);
 
   const sortHead = { activeSort: sortField, direction: sortDirection, onSort: handleSort, namespace: 'common', className: 'px-4' };
 
@@ -351,6 +353,8 @@ export default function ServicesManager({
             type="button"
             onClick={refresh}
             aria-disabled={loading || undefined}
+            // Its text is not drawn on a phone.
+            aria-label={t('common:actions.refresh')}
             className="flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
@@ -614,7 +618,7 @@ export default function ServicesManager({
           {loadError && (
             <div className="flex flex-col items-center gap-2 px-4 pt-12 text-center">
               <AlertCircle className="h-8 w-8 text-destructive" aria-hidden="true" />
-              <p className="text-sm text-destructive">{loadError}</p>
+              <p className={cn('text-sm', retrying ? 'text-muted-foreground' : 'text-destructive')}>{retrying ? t('common:states.loading') : loadError}</p>
             </div>
           )}
         </div>
@@ -622,7 +626,7 @@ export default function ServicesManager({
           <div className="flex justify-center px-4 pb-12 pt-2">
             <button
               type="button"
-              onClick={refresh}
+              onClick={() => { startRetry(); refresh(); }}
               aria-disabled={loading || undefined}
               className="text-xs text-primary hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >

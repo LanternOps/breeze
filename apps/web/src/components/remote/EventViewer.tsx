@@ -25,6 +25,7 @@ import { Drawer } from '../shared/Drawer';
 import { formatDate as formatUserDate, formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { ErrorState } from '@/components/shared/states';
 import { useListFocus } from '@/components/shared/list/useListFocus';
+import { useRetrying } from './useRetrying';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
@@ -281,7 +282,9 @@ export default function EventViewer({
   const logs = propLogs || defaultLogs;
   // State
   const [selectedLog, setSelectedLog] = useState<string>(initialSelectedLog || (isMacOS ? 'security' : 'System'));
-  const [events, setEvents] = useState<EventLogEntry[]>(initialEvents || []);
+  const [loadedEvents, setEvents] = useState<EventLogEntry[]>(initialEvents || []);
+  /** The filter those events are the answer to; null while none were asked for. */
+  const [eventsOf, setEventsOf] = useState<string | null>(null);
   const [querying, setQuerying] = useState<'all' | 'older' | null>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const loading = externalLoading || querying === 'all';
@@ -324,6 +327,14 @@ export default function EventViewer({
     return filter;
   }, [levelFilters, sourceFilter, askedEventId, dateRangeFilter]);
 
+  // The same filter asked again is the same key: the range, not the time it starts at.
+  const filterKey = JSON.stringify([Array.from(levelFilters).sort(), sourceFilter, askedEventId, dateRangeFilter]);
+  // Events of another filter never show as the answer to this one.
+  const events = useMemo(
+    () => (eventsOf === null || eventsOf === filterKey ? loadedEvents : []),
+    [eventsOf, filterKey, loadedEvents],
+  );
+
   // Ask once the typing stops, not for every digit.
   useEffect(() => {
     const timer = setTimeout(() => setAskedEventId(eventIdFilter), eventIdFilter ? 400 : 0);
@@ -344,6 +355,7 @@ export default function EventViewer({
       const result = await onQueryEvents(selectedLog, { ...deviceFilter(), ...older });
       if (seq !== querySeq.current) return;
       setEvents((loaded) => (older ? [...loaded, ...result.events] : result.events));
+      setEventsOf(filterKey);
       if (!older) setFetchError(null);
       setHasMore(result.hasMore);
       setFilterApplied(result.filterApplied);
@@ -367,17 +379,18 @@ export default function EventViewer({
     } finally {
       if (seq === querySeq.current) setQuerying(null);
     }
-  }, [onQueryEvents, selectedLog, deviceFilter, t]);
+  }, [onQueryEvents, selectedLog, deviceFilter, filterKey, t]);
 
   const handleRefresh = useCallback(() => readEvents(), [readEvents]);
 
-  // The events stay while the same log is read again; only an answer replaces them.
+  // The events stay while the same question is asked again; only an answer replaces them.
   const failure = loadError || fetchError;
   const firstRead = loading && !failure && events.length === 0;
   const title = isMacOS
     ? t('eventViewer.eventsTitle', { name: selectedLog.charAt(0).toUpperCase() + selectedLog.slice(1) })
     : t('eventViewer.logTitle', { name: selectedLog });
   useListFocus(mainRef, title);
+  const { retrying, startRetry } = useRetrying(loading);
 
   const handleLoadOlder = () => {
     const last = events[events.length - 1];
@@ -387,6 +400,7 @@ export default function EventViewer({
   // Retry reads what failed: the list of logs, the events, or both.
   const handleRetry = () => {
     if (loading) return;
+    startRetry();
     if (loadError) onReloadLogs?.();
     void readEvents();
   };
@@ -423,12 +437,13 @@ export default function EventViewer({
       setFilterApplied(true);
       setKnownSources(new Set());
       setSourceFilter('');
+      // The same log is not read again by this, so its failure stands.
+      setFetchError(null);
     }
     setSelectedLog(logName);
     setCurrentPage(1);
     setSelectedEvent(null);
     setDetailPanelOpen(false);
-    setFetchError(null);
     onSelectLog?.(logName);
 
     if (!onQueryEvents) {
@@ -832,7 +847,7 @@ export default function EventViewer({
             {failure && (
               <div className="flex flex-col items-center gap-2 px-4 pt-12 text-center">
                 <XCircle className="h-8 w-8 text-destructive" aria-hidden="true" />
-                <p className="text-sm text-destructive">{failure}</p>
+                <p className={cn('text-sm', retrying ? 'text-muted-foreground' : 'text-destructive')}>{retrying ? t('common:states.loading') : failure}</p>
               </div>
             )}
           </div>

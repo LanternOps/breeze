@@ -516,6 +516,7 @@
     "newValue": "Nuovo valore",
     "noMatchingValues": "Nessun valore corrispondente",
     "noValues": "Nessun valore",
+    "numberBase": "Base numerica",
     "parentPath": "Percorso padre",
     "root": "Root",
     "searchPlaceholder": "Cerca valori...",

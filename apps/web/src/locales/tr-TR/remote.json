@@ -516,6 +516,7 @@
     "newValue": "Yeni Değer",
     "noMatchingValues": "Eşleşen Değer Yok",
     "noValues": "Değer Yok",
+    "numberBase": "Sayı tabanı",
     "parentPath": "Ana Yol",
     "root": "Kök",
     "searchPlaceholder": "Değer ara...",

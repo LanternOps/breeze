@@ -71,6 +71,8 @@ describe('the event log without a mouse', () => {
     retry.focus();
     await userEvent.keyboard('{Enter}{Enter}');
     expect(query).toHaveBeenCalledTimes(2);
+    expect(region).toHaveTextContent('Loading…');
+    expect(region).not.toHaveTextContent('offline');
     expect(retry).toHaveFocus();
     await act(async () => { again.resolve(page([event('9')])); });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'System Log' })).toHaveFocus());
@@ -81,6 +83,25 @@ describe('the event log without a mouse', () => {
     await screen.findByText('event 9');
     await userEvent.click(screen.getByRole('button', { name: 'Setup' }));
     expect(screen.queryByText('event 9')).toBeNull();
+  });
+
+  it('events of one filter never show as the answer to another', async () => {
+    const answer = Promise.withResolvers<EventPage>();
+    show(vi.fn().mockResolvedValueOnce(page([event('9')])).mockReturnValue(answer.promise));
+    await screen.findByText('event 9');
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Error' }));
+    expect(screen.queryByText('event 9')).toBeNull();
+    expect(screen.queryByTestId('events-coverage')).toBeNull();
+    await act(async () => { answer.resolve(page([event('7')])); });
+    expect(await screen.findByText('event 7')).toBeInTheDocument();
+  });
+
+  it('the log that is open already, chosen again, keeps its failure', async () => {
+    show(vi.fn().mockRejectedValue(new Error('The device is offline.')));
+    await screen.findByText('The device is offline.');
+    await userEvent.click(screen.getByRole('button', { name: 'System' }));
+    expect(screen.getByRole('status')).toHaveTextContent('The device is offline.');
   });
 
   it('the page buttons have names and keep the focus at the last page', async () => {

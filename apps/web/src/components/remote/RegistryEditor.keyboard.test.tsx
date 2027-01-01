@@ -103,6 +103,14 @@ describe('a changed value that is not saved', () => {
     expect(await dialog('Discard unsaved changes?')).toBeInTheDocument();
   });
 
+  it('a click beside the window does nothing', async () => {
+    show();
+    const { window } = await editShell();
+    await userEvent.type(within(window).getByLabelText('Value Data'), '!');
+    await userEvent.click(window.closest<HTMLElement>('[class*="inset-0"]')!);
+    expect(screen.getAllByRole('dialog')).toEqual([window]);
+  });
+
   it('a number in the other base is not a change', async () => {
     show({ onGetValues: vi.fn(async () => listed<RegistryValue>([{ name: 'V', type: 'REG_DWORD', data: 255, exact: true }])) });
     await openWith(await button('Edit: V'));
@@ -133,9 +141,41 @@ describe('the focus while the registry saves and reads again', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(edit).toBeInTheDocument();
     expect(edit).toHaveFocus();
+    // The row still shows the old value: neither changing nor deleting that may start.
+    await userEvent.keyboard('{Enter}');
+    await openWith(await button('Delete: Shell'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    edit.focus();
+    expect(edit).toHaveAttribute('aria-disabled', 'true');
     await act(async () => { read.resolve(listed([text('Shell', 'new'), text('Theme', 'dark')])); });
     expect(await screen.findByText('new')).toBeInTheDocument();
     expect(await button('Edit: Shell')).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(within(await dialog('Edit Value')).getByLabelText('Value Data')).toHaveValue('new');
+  });
+
+  it('what is wrong with the input is said at its field, which has the focus, each time', async () => {
+    show({ onGetValues: vi.fn(async () => listed<RegistryValue>([{ name: 'V', type: 'REG_DWORD', data: 5, exact: true }])) });
+    await openWith(await button('Edit: V'));
+    const window = await dialog('Edit Value');
+    expect(within(window).getByRole('radiogroup', { name: 'Number base' })).toBeInTheDocument();
+    const field = within(window).getByLabelText('Value Data');
+    await userEvent.type(field, 'zz');
+    for (let i = 0; i < 2; i += 1) {
+      await openWith(within(window).getByRole('button', { name: 'Save' }));
+      expect(field).toHaveFocus();
+      expect(field).toBeInvalid();
+      expect(field).toHaveAccessibleDescription(/32/);
+    }
+  });
+
+  it('a new key without a name: the focus goes to the field', async () => {
+    show();
+    await openWith(await screen.findByTestId('registry-new-key'));
+    const window = await dialog('New Key');
+    await openWith(within(window).getByRole('button', { name: 'Create' }));
+    expect(within(window).getByLabelText('Key Name')).toHaveFocus();
+    expect(within(window).getByLabelText('Key Name')).toBeInvalid();
   });
 
   it('a refusal is shown in the window, and the focus stays on Save', async () => {

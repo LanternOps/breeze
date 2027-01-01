@@ -14,6 +14,7 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { SortableTh } from '../shared/SortableTh';
 import { useListFocus } from '../shared/list/useListFocus';
+import { useRetrying } from './useRetrying';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { useDeviceQuestion } from './useDeviceQuestion';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -213,7 +214,10 @@ export default function ProcessManager({
       if (onGetProcess && !processDetails[key]) {
         setDetailLoading(key);
         onGetProcess(proc.pid)
-          .then(detail => setProcessDetails(prev => ({ ...prev, [key]: detail })))
+          .then(detail => {
+            // The device goes by the number alone, which another process may have by now.
+            if (detail.name === proc.name) setProcessDetails(prev => ({ ...prev, [key]: detail }));
+          })
           .catch((err) => {
             console.error(`Failed to fetch process details for PID ${proc.pid}:`, err);
           })
@@ -225,6 +229,7 @@ export default function ProcessManager({
   }, [expanded, onGetProcess, processDetails]);
 
   const refresh = () => { if (!loading) void handleRefresh(); };
+  const { retrying, startRetry } = useRetrying(loading);
 
   const sortHead = { activeSort: sortField, direction: sortOrder, onSort: handleSort, namespace: 'common', className: 'px-4' };
 
@@ -496,7 +501,7 @@ export default function ProcessManager({
             {loadError && (
               <div className="flex flex-col items-center gap-2 px-4 pt-8 text-center">
                 <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-                <p className="text-sm text-destructive">{loadError}</p>
+                <p className={cn('text-sm', retrying ? 'text-muted-foreground' : 'text-destructive')}>{retrying ? t('common:states.loading') : loadError}</p>
               </div>
             )}
           </div>
@@ -504,7 +509,7 @@ export default function ProcessManager({
             <div className="flex justify-center px-4 pb-8 pt-2">
               <button
                 type="button"
-                onClick={refresh}
+                onClick={() => { startRetry(); refresh(); }}
                 aria-disabled={loading || undefined}
                 className="text-xs text-primary hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >

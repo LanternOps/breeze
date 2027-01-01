@@ -516,6 +516,7 @@
     "newValue": "Neuer Wert",
     "noMatchingValues": "Keine passenden Werte",
     "noValues": "Keine Werte",
+    "numberBase": "Zahlensystem",
     "parentPath": "Übergeordneter Pfad",
     "root": "Wurzel",
     "searchPlaceholder": "Werte suchen...",

@@ -91,6 +91,15 @@ describe('processes without a mouse', () => {
     expect(screen.getByRole('link', { name: 'Monitor this: beta (PID 2)' })).toBeInTheDocument();
   });
 
+  it('details of another process that has the number by now do not show under this name', async () => {
+    const onGetProcess = vi.fn(async () => ({ ...process(1, 'other', 5), commandLine: 'run other --secret' }));
+    render(<ProcessManager deviceId="d" processes={list} onGetProcess={onGetProcess} />);
+    await press(screen.getByRole('button', { name: 'alpha' }), '{Enter}');
+    await waitFor(() => expect(screen.queryByText('Loading Details')).toBeNull());
+    expect(onGetProcess).toHaveBeenCalledTimes(1);
+    expect(details()).toBe('run alpha');
+  });
+
   it('the answer for one process does not end the waiting for the next', async () => {
     const answers: Array<(detail: Process) => void> = [];
     render(<ProcessManager deviceId="d" processes={list} onGetProcess={() => new Promise((resolve) => { answers.push(resolve); })} />);
@@ -118,21 +127,27 @@ describe.each([
     expect(refresh).toHaveFocus();
   });
 
-  it('a failure is said once, and Retry keeps the focus until the rows are there', async () => {
+  it('a failure is said once for each answer, and Retry keeps the focus until the rows are there', async () => {
     const onRefresh = vi.fn();
     const { rerender } = render(list({ loading: true }));
     const region = screen.getByRole('status');
     expect(region).toBeEmptyDOMElement();
     rerender(list({ onRefresh, loadError: 'The device is offline.' }));
     expect(region).toHaveTextContent('The device is offline.');
-    const said = region.firstChild;
     const retry = screen.getByRole('button', { name: 'Retry' });
     await press(retry, '{Enter}');
     rerender(list({ onRefresh, loadError: 'The device is offline.', loading: true }));
     await userEvent.keyboard('{Enter}');
     expect(onRefresh).toHaveBeenCalledTimes(1);
-    expect(region.firstChild).toBe(said);
+    // Gone while it reads, so that the same error again is read out again.
+    expect(region).toHaveTextContent('Loading…');
+    expect(region).not.toHaveTextContent('offline');
     expect(retry).toHaveFocus();
+    rerender(list({ onRefresh, loadError: 'The device is offline.' }));
+    expect(region).toHaveTextContent('The device is offline.');
+    // A list that reads itself says nothing in between.
+    rerender(list({ onRefresh, loadError: 'The device is offline.', loading: true }));
+    expect(region).toHaveTextContent('The device is offline.');
     rerender(list({ onRefresh, ...rows }));
     await waitFor(() => expect(screen.getByRole('heading', { name: title })).toHaveFocus());
   });
