@@ -93,6 +93,18 @@ describe('OrgSettingsPage for a person who may read but not change', () => {
     for (const el of await screen.findAllByTestId(control)) expect(el).toBeEnabled();
   });
 
+  it('general: says so once, above the first card that is locked', async () => {
+    await open('general');
+    const defaults = await screen.findByTestId('defaults');
+    const note = screen.getAllByText('You can view these settings but not change them.');
+    expect(note).toHaveLength(1);
+    for (const locked of [screen.getByTestId('org-name-input'), defaults]) {
+      // One look for all that is locked here.
+      expect(locked.closest('.locked-fields')).not.toBeNull();
+      expect(note[0]!.compareDocumentPosition(locked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
   it('a platform administrator changes an organization in the system scope only', async () => {
     useAuthStore.setState({ user: { id: 'u-1', isPlatformAdmin: true, permissions: [{ resource: 'organizations', action: 'read' }] } as never });
     await open('branding');

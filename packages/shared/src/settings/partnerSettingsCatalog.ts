@@ -165,6 +165,8 @@ export interface InheritanceOrgPageDto {
   field: string;
   rows: InheritanceOrgRowDto[];
   nextCursor: string | null;
+  /** How many organizations the list has over all pages, for its search. Absent from an older server, which does not search either. */
+  total?: number;
 }
 
 // ---------------------------------------------------------------------------

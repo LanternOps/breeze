@@ -669,7 +669,9 @@ export default function AiAgentsPage() {
       <Drawer
         open={editing !== null}
         onClose={closeEditor}
-        title={editing?.agent ? t('aiAgentsPage.editor.editTitle') : t('aiAgentsPage.editor.newTitle')}
+        title={editing?.agent
+          ? (mayChangeAgent(editing.agent) ? t('aiAgentsPage.editor.editTitle') : t('aiAgentsPage.editor.viewTitle'))
+          : t('aiAgentsPage.editor.newTitle')}
         width="max-w-3xl"
         dataTestId="ai-agent-editor-drawer"
         // The unsaved-work guard belongs HERE, not inside the form: the drawer

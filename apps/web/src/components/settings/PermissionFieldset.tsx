@@ -56,6 +56,9 @@ export function ReadOnlyNote({ allowed, className = 'mb-4' }: { allowed: boolean
   );
 }
 
+/** Around fields that are locked for good, not only while something is saved: they look so (`globals.css`). */
+export const lockedFields = (allowed: boolean) => (allowed ? '' : 'locked-fields');
+
 /**
  * A form that a person without the right to save it can read, but not change.
  * The children stay mounted when the answer arrives, so no typed text is lost.
@@ -70,7 +73,7 @@ export default function PermissionFieldset({ allowed, note = true, className = '
   return (
     <>
       {note && <ReadOnlyNote allowed={allowed} />}
-      <fieldset disabled={!allowed} className={`m-0 min-w-0 border-0 p-0 ${className}`}>{children}</fieldset>
+      <fieldset disabled={!allowed} className={`m-0 min-w-0 border-0 p-0 ${lockedFields(allowed)} ${className}`}>{children}</fieldset>
     </>
   );
 }

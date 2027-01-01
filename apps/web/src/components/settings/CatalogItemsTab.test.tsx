@@ -283,6 +283,28 @@ describe('CatalogItemsTab', () => {
     expect(desc[desc.length - 1]).toContain('No Euro Price');
   });
 
+  it.each(['type', 'sku', 'cost'])('a press on the header %s orders the whole catalog on the server, in both directions', async (key) => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=asc`));
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=desc`));
+  });
+
+  it('an older server that refuses the order by cost leaves the list by name, and the header stops offering it', async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, opts) => (/sort=(type|sku|cost)&/.test(String(url))
+      ? Promise.resolve(jsonResponse({ error: 'Invalid option' }, 400)) : answer(url, opts)));
+    window.location.hash = '#sort=cost.desc';
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    expect(catalogCalls().at(-1)).toContain('sort=name&dir=asc');
+    expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+    for (const key of ['type', 'sku', 'cost']) expect(screen.queryByTestId(`catalog-table-sort-${key}`)).toBeNull();
+    expect(screen.getByTestId('catalog-table-sort-unitPrice')).toBeInTheDocument();
+  });
+
   it('margin is unknown with the "cost in X" title when the cost currency differs from the partner currency', async () => {
     seed([WIDGET, CAD_COST]);
     render(<CatalogItemsTab />);

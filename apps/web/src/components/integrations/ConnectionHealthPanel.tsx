@@ -197,7 +197,7 @@ export default function ConnectionHealthPanel({
           )}
 
           {state.open.truncated ? (
-            <p className="mt-2 text-xs text-muted-foreground">
+            <p data-testid="connection-health-open-truncated" className="mt-2 text-xs text-muted-foreground">
               {t("connectionHealthPanel.truncated", { count: 500 })}
             </p>
           ) : null}
@@ -220,6 +220,11 @@ export default function ConnectionHealthPanel({
                   count: state.recent.data.length,
                 })}
               </button>
+              {state.recent.truncated ? (
+                <p data-testid="connection-health-recent-truncated" className="mt-1 text-xs text-muted-foreground">
+                  {t("connectionHealthPanel.truncated", { count: 500 })}
+                </p>
+              ) : null}
               {showRecent ? (
                 <ul className="mt-2 space-y-1">
                   {state.recent.data.map((inc) => (

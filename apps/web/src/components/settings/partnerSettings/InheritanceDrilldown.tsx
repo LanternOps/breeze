@@ -5,36 +5,43 @@ import type { TFunction } from 'i18next';
 import { CATALOG_BY_ID, type CatalogEntry, type InheritanceOrgRowDto, type InheritanceOwnValueDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchFieldOrgs, type InheritanceBucket } from '@/lib/api/partnerSettingsInheritance';
+import { formatNumber } from '@/lib/i18n/format';
 import { formatInheritanceValue } from './formatInheritanceValue';
 import { useOrgStore } from '@/stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { EntityLink } from '../../shared/EntityLink';
+import { SearchBox } from '../../shared/filter/SearchBox';
 
 const K = 'partnerSettingsPage.inheritance.drill';
 
 type PageState = {
   rows: InheritanceOrgRowDto[];
   nextCursor: string | null;
+  /** Of the whole list, for its search. Absent from an older server, which does not search either. */
+  total?: number;
   status: 'loading' | 'ready' | 'error';
 };
 
-/** Pages of the orgs behind one count; a new field or bucket starts over and drops late pages. */
-function useFieldOrgs(fieldId: string, bucket: InheritanceBucket) {
+/** Pages of the orgs behind one count; a new field, bucket or search starts over and drops late pages. */
+function useFieldOrgs(fieldId: string, bucket: InheritanceBucket, search: string) {
   const [state, setState] = useState<PageState>({ rows: [], nextCursor: null, status: 'loading' });
+  // Whether the list without a search has more than one page, on a server that can search it.
+  const [searchable, setSearchable] = useState(false);
   const generation = useRef(0);
 
   const load = useCallback(async (cursor: string | null, gen: number) => {
     setState(s => ({ ...s, status: 'loading' }));
     try {
-      const page = await fetchFieldOrgs(fieldId, cursor, bucket);
+      const page = await fetchFieldOrgs(fieldId, cursor, bucket, search);
       if (generation.current !== gen) return;
-      setState(s => ({ rows: cursor ? [...s.rows, ...page.rows] : page.rows, nextCursor: page.nextCursor, status: 'ready' }));
+      setState(s => ({ rows: cursor ? [...s.rows, ...page.rows] : page.rows, nextCursor: page.nextCursor, total: page.total, status: 'ready' }));
+      if (!cursor && !search) setSearchable(page.nextCursor !== null && page.total !== undefined);
     } catch (err) {
       if (generation.current !== gen) return;
       console.warn(`[partner-settings] drill-down for ${fieldId} (${bucket}) failed`, err);
       setState(s => ({ ...s, status: 'error' }));
     }
-  }, [fieldId, bucket]);
+  }, [fieldId, bucket, search]);
 
   useEffect(() => {
     const gen = ++generation.current;
@@ -46,7 +53,7 @@ function useFieldOrgs(fieldId: string, bucket: InheritanceBucket) {
   const retry = useCallback(() => { void load(state.rows.length ? state.nextCursor : null, generation.current); }, [load, state.rows.length, state.nextCursor]);
   const loadMore = useCallback(() => { if (state.nextCursor) void load(state.nextCursor, generation.current); }, [load, state.nextCursor]);
 
-  return { ...state, retry, loadMore };
+  return { ...state, searchable: searchable || search !== '', retry, loadMore };
 }
 
 /** An org's own value as display text: the projection, or Set / Not set. A sealed field is presence-only, always. */
@@ -73,12 +80,30 @@ export default function InheritanceDrilldown({ fieldId, bucket }: { fieldId: str
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const mayOpenChannels = usePermissions().can('alerts', 'read');
   const entry = CATALOG_BY_ID[fieldId];
-  const { rows, nextCursor, status, retry, loadMore } = useFieldOrgs(fieldId, bucket);
+  const [typed, setTyped] = useState('');
+  const search = typed.trim();
+  const { rows, nextCursor, total, searchable, status, retry, loadMore } = useFieldOrgs(fieldId, bucket, search);
   if (!entry) return null;
 
   return (
     <div data-testid="partner-settings-drilldown" className="space-y-3">
       <p className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `${K}.readOnly`)}</p>
+      {searchable && (
+        <SearchBox
+          framed
+          className="sm:w-full"
+          value={typed}
+          onChange={setTyped}
+          scope={t('common:longTail.partner.PartnerDashboard.searchOrganizations')}
+          maxLength={200}
+          testId="partner-settings-drilldown-search"
+        />
+      )}
+      {rows.length > 0 && total !== undefined && (
+        <p role="status" data-testid="partner-settings-drilldown-shown" className="text-xs text-muted-foreground">
+          {t(/* i18n-dynamic */ `${K}.shown`, { shown: formatNumber(rows.length), total: formatNumber(total), count: total })}
+        </p>
+      )}
       {rows.length > 0 && (
         <ul className="divide-y rounded-md border">
           {rows.map(row => (
@@ -111,7 +136,7 @@ export default function InheritanceDrilldown({ fieldId, bucket }: { fieldId: str
         </ul>
       )}
       {status === 'ready' && rows.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `${K}.empty`)}</p>
+        <p role="status" className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `${K}.${search ? 'noMatch' : 'empty'}`)}</p>
       )}
       {status === 'loading' && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">

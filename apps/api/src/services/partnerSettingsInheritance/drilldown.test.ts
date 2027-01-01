@@ -64,19 +64,44 @@ describe('listFieldOrgs', () => {
       { id: id(1), name: 'Alpha', sort_name: 'alpha', present: true, value: false },
       { id: id(2), name: 'beta', sort_name: 'beta', present: true, value: false },
       { id: id(3), name: 'Gamma', sort_name: 'gamma', present: true, value: true },
-    ]];
+    ], [{ total: 3 }]];
     const page = await listFieldOrgs('security.requireMfa', ctx, { bucket: 'ownValue', cursor: null, limit: 2 });
     expect(page.rows.map((r) => r.orgId)).toEqual([id(1), id(2)]);
     expect(page.nextCursor).not.toBeNull();
     expect(decodeCursor(page.nextCursor!)).toEqual(['beta', id(2)]);
+    expect(page.total).toBe(3);
 
-    state.executeResults = [[{ id: id(3), name: 'Gamma', sort_name: 'gamma', present: true, value: true }]];
+    state.executeResults = [[{ id: id(3), name: 'Gamma', sort_name: 'gamma', present: true, value: true }], [{ total: 3 }]];
     const next = await listFieldOrgs('security.requireMfa', ctx, { bucket: 'ownValue', cursor: page.nextCursor, limit: 2 });
     expect(next.nextCursor).toBeNull();
-    const { sql: text, params } = compile(state.executeCalls[1]);
+    // A later page counts the whole list, not what is left of it.
+    expect(next.total).toBe(3);
+    expect(compile(state.executeCalls[3]).params).not.toContain('beta');
+    const { sql: text, params } = compile(state.executeCalls[2]);
     expect(text).toMatch(/\(lower\("organizations"\."name"\), "organizations"\."id"\) > \(\$\d+, \$\d+::uuid\)/);
     expect(params).toContain('beta');
     expect(params).toContain(id(2));
+  });
+
+  it('searches by name with the typed wildcards taken literally, and counts the same', async () => {
+    state.executeResults = [[
+      { id: id(1), name: '50%_a', sort_name: '50%_a', present: true, value: false },
+      { id: id(2), name: '50%_b', sort_name: '50%_b', present: true, value: false },
+    ], [{ total: 2 }]];
+    const page = await listFieldOrgs('security.requireMfa', ctx, { bucket: 'ownValue', cursor: null, search: '50%_', limit: 1 });
+    expect(page.total).toBe(2);
+    for (const call of state.executeCalls.slice(0, 2)) {
+      const { sql: text, params } = compile(call);
+      expect(text).toMatch(/"organizations"\."name" ILIKE/);
+      expect(params).toContain('%50\\%\\_%');
+    }
+  });
+
+  it('a list that fits its first page is counted without another read', async () => {
+    state.executeResults = [[{ id: id(1), name: 'Alpha', sort_name: 'alpha', present: true, value: false }]];
+    const page = await listFieldOrgs('security.requireMfa', ctx, { bucket: 'ownValue', cursor: null, limit: 50 });
+    expect(page.total).toBe(1);
+    expect(state.executeCalls).toHaveLength(1);
   });
 
   it('labels rows with the classifier and projects only allowlisted values', async () => {

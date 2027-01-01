@@ -1525,6 +1525,9 @@
         "loading": "Loading organizations…",
         "error": "Couldn't load the organizations.",
         "empty": "No organizations in this list.",
+        "noMatch": "No organization in this list matches the search.",
+        "shown_one": "{{shown}} of {{total}} organization",
+        "shown_other": "{{shown}} of {{total}} organizations",
         "loadMore": "Load more",
         "set": "Set",
         "notSet": "Not set",
@@ -3240,6 +3243,7 @@
     "editor": {
       "newTitle": "New agent",
       "editTitle": "Edit agent",
+      "viewTitle": "View agent",
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "(partner-wide baseline)",

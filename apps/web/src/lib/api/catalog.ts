@@ -181,8 +181,8 @@ export interface ListCatalogQuery {
   dir?: 'asc' | 'desc';
 }
 
-/** `unitPrice` and `margin` are in the partner's currency. */
-export type CatalogSortKey = 'name' | 'unitPrice' | 'margin';
+/** `unitPrice`, `cost` and `margin` are in the partner's currency. */
+export type CatalogSortKey = 'name' | 'type' | 'sku' | 'unitPrice' | 'cost' | 'margin';
 
 /** Server caps a single page at 200 rows (listCatalogQuerySchema). */
 export const CATALOG_PAGE_LIMIT = 200;

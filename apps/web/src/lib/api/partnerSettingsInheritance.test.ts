@@ -67,6 +67,12 @@ describe('fetchFieldOrgs', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/partners/me/settings-inheritance/orgs?field=eventLogs&bucket=ownValue', expect.objectContaining({ skipOrgIdInjection: true, signal: expect.any(AbortSignal) }));
   });
 
+  it('sends the search with the cursor of its own pages', async () => {
+    fetchWithAuth.mockResolvedValue(res({ data: { field: 'eventLogs', rows: [], nextCursor: null, total: 0 } }));
+    await fetchFieldOrgs('eventLogs', 'abc', 'ownValue', 'R&D 50%');
+    expect(String(fetchWithAuth.mock.calls[0]![0])).toBe('/orgs/partners/me/settings-inheritance/orgs?field=eventLogs&bucket=ownValue&cursor=abc&search=R%26D+50%25');
+  });
+
   it('throws on failure so the drill-down can offer a retry', async () => {
     fetchWithAuth.mockResolvedValue(res({ error: 'bad' }, 400));
     await expect(fetchFieldOrgs('eventLogs', null)).rejects.toThrow('inheritance_orgs_failed_400');

@@ -51,6 +51,8 @@ const orgsQuerySchema = z.object({
     .refine((value) => Object.hasOwn(CATALOG_BY_ID, value), { message: 'Unknown setting' }),
   bucket: z.enum(BUCKETS as unknown as ['ownValue', 'overrides', 'shadowed', 'clamped']).default('ownValue'),
   cursor: z.string().max(2048).regex(/^[A-Za-z0-9_-]+$/, 'Invalid cursor').optional(),
+  /** Part of an organization's name. PostgreSQL takes no NUL in a text parameter. */
+  search: z.string().trim().max(200).refine((value) => !value.includes('\u0000'), 'Invalid search').optional(),
   limit: z.coerce.number().int().min(1).max(DRILLDOWN_MAX_LIMIT).default(DRILLDOWN_MAX_LIMIT),
 });
 
@@ -90,9 +92,9 @@ partnerSettingsInheritanceRoutes.get(
   requirePartnerWideRead,
   zValidator('query', orgsQuerySchema),
   async (c) => {
-    const { field, bucket, cursor, limit } = c.req.valid('query');
+    const { field, bucket, cursor, search, limit } = c.req.valid('query');
     try {
-      return c.json({ data: await listFieldOrgs(field, contextOf(c), { bucket, cursor: cursor ?? null, limit }) });
+      return c.json({ data: await listFieldOrgs(field, contextOf(c), { bucket, cursor: cursor ?? null, search, limit }) });
     } catch (err) {
       return mapKnownError(c, err);
     }

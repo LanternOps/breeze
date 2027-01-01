@@ -39,7 +39,7 @@ import {
   draftFrom,
   toolCapabilitiesChosenToSend,
 } from './aiAgents/agentDraft';
-import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { ReadOnlyNote, lockedFields, useMayChange } from './PermissionFieldset';
 
 export type { AiAgentDto };
 export type { Draft } from './aiAgents/agentDraft';
@@ -362,7 +362,7 @@ export default function AiAgentForm({
         )}
 
         <ReadOnlyNote allowed={mayChange} className="" />
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className={`grid gap-3 md:grid-cols-2 ${lockedFields(mayChange)}`}>
           {/* One fieldset per run of fields: the evidence and the schedules between them have rules of their own. */}
           <fieldset disabled={!mayChange} className="contents">
           {!isResearch && !isTroubleshoot && modeChoice}
@@ -593,7 +593,7 @@ export default function AiAgentForm({
             className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
             data-testid="ai-agent-cancel"
           >
-            {t('aiAgentsPage.actions.cancel')}
+            {mayChange ? t('aiAgentsPage.actions.cancel') : t('common:actions.close')}
           </button>
           {agent && mayChange && (
             <button
