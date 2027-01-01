@@ -184,3 +184,137 @@ Review run: in-session reviewer subagent. It read the whole diff and ran nothing
 ## Refused calls
 
 None.
+
+## Round 2
+
+Four points from the independent review, on the same branch. `main` was not merged, no pull request was opened.
+
+| point | result | what changed |
+|---|---|---|
+| 1. Issue and Send wait for the read after the last save | fixed | `shared/useStaleRead.ts` knows the read that follows a saved edit (`readingSaved`): from its start until it, or a later one, has answered or failed. Both workspaces add it to the gate. `QuoteEditor.tsx` reports a read that it has put off (up to 300 ms) as pending, until the workspace counts it. The fields follow their own save only, as before. A failed read leads to "may be old", which holds the action. |
+| 2. Accept on behalf waits for saves | fixed | `QuoteActions.tsx`: disabled while a save is pending or a field is not saved, with the hint under the buttons; `AcceptOnBehalfDialog.tsx` asks again at the confirmation, sends nothing if held, says why and keeps the text. Send now is unchanged. |
+| 3. Focus under the pinned header | it did happen, fixed | `RecordPage.tsx`: the part that scrolls gets a `scroll-padding-top` of the measured height of the header plus 8 px, kept up to date when the header grows, and taken back when the page goes. |
+| 4. Connect window on a low screen | fixed | `ProxyConnectPopover.tsx`: no higher than the space beside its button; its content scrolls. |
+
+**Also fixed on the way**
+- A read of the quote behind the open Accept window cleared what was typed in it. Its fields are now filled only when it opens.
+- A change of currency on the Detail tab of a draft is read back under the same gate.
+
+**Deviations**
+- Accept on behalf is held like Duplicate (disabled), not queued like Send: it issues an invoice. A click does not cut the undo time short.
+- The hint is the one of Send for a person who may send. For a person who may accept and not send it names Accept on behalf: 2 new keys, in all 8 languages.
+- 8 px more than the height of the header: without them some fields stayed about 5 px under its edge, and the focus ring was cut.
+- Duplicate and Revise use the same signal, so they too wait for the read after a save.
+
+**Seen in Chromium (mocked API)**
+
+| state | before | after |
+|---|---|---|
+| quote draft, 120 steps back with Shift+Tab, stops under the header | 93 at 390 px, 66 at 1280 px | 0 and 0 |
+| quote draft, Alt+Down to the next block at 1280 px | block starts at 64, header ends at 288 | block at 296 |
+| quote draft, the same at 390 px | 79, header ends at 384 | 392 |
+| invoice draft, 108 steps back | not measured | 0 and 0 |
+| network asset at 740 x 360, panel of Open Web UI (from, to) | -223, 190: its upper part was out of reach | 8, 190, Connect can be clicked |
+
+**Seen red first:** 21 cases. Invoice 4 (`InvoiceWorkspace.saveRead.test.tsx`), quote 5 (`QuoteWorkspace.saveRead.test.tsx`), Accept on behalf 7, pinned header 2, panel 3.
+
+**Checks**
+- The tests asked for (`components/billing`, `components/devices/networkDevice`, `components/shared/record`, `NetworkDevice*`, the locales): 265 files of 265, 3836 tests passed.
+- The other web tests that read the source from disk: 152 of 152 files, 3492 tests passed, 1 todo. Together with the run above: 200 of 200.
+- `npx tsc --noEmit` (web): exit 0.
+- `pnpm pre-pr`, after the last code change: 61 passed, 0 failed, 0 skipped.
+- Left to CI: the rest of the web suite. Playwright specs were not run.
+- No second reviewer subagent ran in this round; the diff was read once more in the session.
+
+**To know**
+- At 740 x 360 the pinned header of a quote draft takes 274 px, which leaves little of the document in view. Not part of this round; it belongs to decision 1 above (pin only the tabs on small screens).
+- The panel of a port in the table "Open ports" is not fixed to the window: it scrolls with the page, and Connect was reachable at 740 x 360.
+- The bar with the totals at the lower edge of a quote on a phone can still cover what gets the focus when stepping forwards. Not checked step by step.
+- If the read after a save hangs for 10 seconds, a waiting Issue or Send is canceled with the existing text, which says that the changes are still being saved.
+
+**In a browser:** change a quantity in a draft and click Issue or Send at once: the window shows the new total. Remove a line of a draft quote: Accept on behalf is held, with the reason below, until the undo time is over and the quote was read again. In a long draft, step back with Shift+Tab at 390 px. Open a network asset at 740 x 360 and press Open Web UI.
+
+**Pull request text:** it changed. This one replaces the text above; the title stays `refactor(web): invoice, quote, contract and network asset use the shared record page`.
+
+````markdown
+## Summary
+
+- The pages of an invoice, a quote, a contract and a network asset draw their frame with the shared `RecordPage`: breadcrumbs, title with status, whose it is, actions, key facts, tabs, and the states loading, gone, no access and failed.
+- "Was not found", "no access" and "could not be read" are three answers now, each with a way on. A failed refresh keeps what is on the page and says so there.
+- Each page starts fresh for each id: an older answer, or a save of the record before it that ends late, never reaches the next one.
+- Issue, Send and Accept on behalf wait until a saved edit is on the page, not only until it is saved: the question shows the total after the edit. Accept on behalf also waits while a removed line can still be brought back, says why under the buttons, and asks once more when it is confirmed. A read of the quote no longer clears what was typed in its window.
+- What gets the focus with the keyboard stays below the pinned header of an invoice and a quote.
+- The panel behind "Open Web UI" and "Other port" stays inside the window at 390 px and on a low screen (its content scrolls), and clear of the navigation at 1024 px.
+- `DocumentWorkspace`, `NetworkDeviceHeader` and `NetworkDeviceSkeleton` are gone; nothing used them any more.
+
+Requests, the actions offered per state and permission, the words of the questions before an action, the guards for unsaved work, the keys in the address and the anchors are unchanged. They were written down first, as tests that were green on the old pages (first commit).
+
+The shared layout gained small options, each off by default: `pinned` (header and tabs stay in view over a long document), `keepMounted` (a tab whose panel stays mounted, for an editor), and `className` and `title` of the status.
+
+## Linked Issues
+
+Refs #14987, #14905
+
+Four of the ten record pages that were left. Six stay in the baseline.
+
+## Merge Danger
+
+**Door:** two-way (revert the PR; web only, no data, no API)
+
+**Blast radius:** partner billing (the pages of invoices, quotes and contracts) and the page of a network asset
+
+## Type of Change
+
+- [ ] Bug fix
+- [ ] New feature
+- [x] Refactor (no behavior change, apart from the states and the fixes named above)
+- [ ] Documentation
+- [ ] CI / build / tooling
+
+## UI coherence statement
+
+- Page type: record (rule 13), four existing pages, no new one. The contract is a variant without tabs (`recordRoots.ts`).
+- Shared parts: `RecordPage`, its header, tab strip, states and refresh notice.
+- Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. Removed: 2 tab strips, 4 page headers, 1 loading skeleton.
+- New nouns in the copy: none. The network asset is called a network asset.
+
+## Testing
+
+- [ ] Existing tests pass (`pnpm test` / `make test`): the suites below, the rest is left to CI
+- [x] Added new tests
+- [x] Manual testing (below)
+
+On the last code:
+
+- `pnpm pre-pr`, complete: 61 passed, 0 failed, 0 skipped. It includes ESLint and `astro check` of the web app.
+- `npx vitest run` over `components/billing`, `components/shared/record`, `components/devices/networkDevice`, `NetworkDevice*`, `src/locales` and `src/lib/i18n`: 265 files of 265, 3836 tests passed.
+- The other web tests that read the source from disk: 152 files of 152, 3492 tests passed, 1 todo. With the run above, 200 of 200 such files ran.
+- `npx tsc --noEmit` in `apps/web`: clean.
+
+Before the last round of changes, and not repeated in full after it: all of `components/devices`, `components/shared` (541 files, 9178 tests) and `components/contracts`: passed.
+
+- Docs search in `apps/docs/src/content/docs` for the controls that moved: no text was wrong, nothing changed.
+- No API check: nothing under `apps/api` or `packages/` changed.
+
+Seen red first: the layout guard for each of the four pages after its baseline line was taken out; the new cases for gone, no access, not read, the frame and late answers on the old pages (invoice 5, quote 7, contract 5, network asset 4); the 9 cases that the review led to; the 2 cases for the place of the web page panel; 16 cases for the wait after a save and for Accept on behalf; 2 for the focus under the header; 3 for the height of the panel.
+
+Looked at in Chromium with a mocked API. Stepping back with Shift+Tab through the drafts of an invoice and a quote at 390 and 1280 px: no stop is under the header (quote before: 93 and 66 of 120). The web page panel at 740 x 360: inside the window, Connect reachable. At 390, 1024 and 1280 px, before the last round: invoice draft, sent and gone; quote draft and sent; contract draft and active; network asset. Nothing pushes the page sideways and no control of the header is out of view. A long customer name and a wide table in the details of a quote did that before and no longer do.
+
+**Not verified**
+- No real API and no real data: the browser check used made-up answers.
+- Playwright specs were not run. None of them uses a control that changed its test id or its place.
+- The whole web suite is left to CI, as is everything outside `apps/web`.
+- Print output was not printed: the preview tabs and their components are unchanged.
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [ ] I have tested on the relevant platforms (see "Not verified")
+- [x] No secrets, credentials, or personal data included
+- [x] UI coherence statement: see above
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01JTrnXCuJMjG9AHGbT4hC6N
+````
