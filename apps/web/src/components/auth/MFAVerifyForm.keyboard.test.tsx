@@ -41,7 +41,7 @@ function Page({ check, send, start = 'totp', methods = ['totp', 'sms', 'passkey'
       onSendSmsCode={async () => {
         setSmsSending(true);
         const ok = await send!();
-        setSmsSent(ok);
+        if (ok) setSmsSent(true);
         setSmsSending(false);
         return ok;
       }}
@@ -94,6 +94,63 @@ describe('MFAVerifyForm by keyboard', () => {
     expect(box(1)).toHaveFocus();
     await user.keyboard('654321');
     expect(typed()).toBe('654321');
+  });
+
+  it.each(['129870', '123456'])('takes %s after 123456 was refused: the boxes are empty, and every key moves on', async (next) => {
+    const user = userEvent.setup();
+    const check = vi.fn(async (_code: string) => 'Invalid MFA code');
+    render(<Page check={check} />);
+    await user.keyboard('123456{Enter}');
+    expect(typed()).toBe('');
+    expect(box(1)).toHaveFocus();
+    expect(screen.getByTestId('mfa-submit')).toBeDisabled();
+    await user.keyboard(`${next}{Enter}`);
+    expect(check.mock.calls).toEqual([['123456'], [next]]);
+  });
+
+  it('moves on when a box already holds the digit that is typed', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await user.keyboard('123456');
+    await user.click(box(1));
+    await user.keyboard('129870');
+    expect(typed()).toBe('129870');
+    await user.click(box(1));
+    await user.keyboard('1');
+    expect(box(2)).toHaveFocus();
+  });
+
+  it('empties the boxes when a code was sent again, and keeps what was typed while it was sent', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const answers = [later<boolean>(), later<boolean>()];
+      const send = vi.fn(async () => true);
+      render(<Page start="sms" send={send} />);
+      await screen.findByRole('group', { name: 'Verification code' });
+      const resend = async (n: number) => {
+        // One second at a time: each render starts the next one.
+        for (let i = 0; i < 61; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+        send.mockImplementationOnce(() => answers[n].promise);
+        await user.click(screen.getByRole('button', { name: 'Resend code' }));
+      };
+      await user.keyboard('123456');
+      await resend(0);
+      await answers[0].answer(false);
+      expect(typed()).toBe('123456');
+      await user.click(screen.getByRole('button', { name: 'Resend code' }));
+      await act(async () => {});
+      expect(typed()).toBe('');
+      expect(box(1)).toHaveFocus();
+      await resend(1);
+      await user.click(box(1));
+      await user.keyboard('98');
+      await answers[1].answer(true);
+      expect(typed()).toBe('98');
+      expect(box(3)).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('starts again in the first box when Verify was pressed by keyboard', async () => {

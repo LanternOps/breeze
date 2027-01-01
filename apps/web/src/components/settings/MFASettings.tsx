@@ -519,6 +519,7 @@ export default function MFASettings({
     if (!result.success) {
       setLocalError(result.error);
       boxesRef.current?.focusFirst();
+      resetPhoneDigits();
     } else {
       setLocalPhoneVerified(true);
       setLocalPhoneLast4(phoneInput.slice(-4));
@@ -545,6 +546,13 @@ export default function MFASettings({
       setCurrentPassword('');
     }
     setIsSubmitting(false);
+  };
+
+  /** A code that is sent again makes the one in the boxes worthless, but not what was typed meanwhile. */
+  const handleSendDisableCode = async () => {
+    const before = digits;
+    const sent = await onSendRecoveryStepUpCode?.();
+    if (sent !== false) setDigits((now) => (now === before ? emptyCode() : now));
   };
 
   const renderCodeBoxes = (value: string[], onChange: (digits: string[]) => void) => (
@@ -1233,7 +1241,7 @@ export default function MFASettings({
             <button
               type="button"
               data-testid="mfa-disable-send-sms"
-              onClick={() => { void onSendRecoveryStepUpCode?.(); }}
+              onClick={() => { void handleSendDisableCode(); }}
               disabled={isLoading}
               className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >

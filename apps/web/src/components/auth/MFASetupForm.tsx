@@ -58,10 +58,12 @@ export default function MFASetupForm({
   };
   const code = digits.join('');
 
-  // After a wrong code the next one starts in the first box. Only the answer moves
-  // the focus, not a text that comes later.
+  // After a wrong code the boxes are empty and the next one starts in the first.
+  // Only the answer does that, not a text that comes later.
   useEffect(() => {
-    if (answers > 0 && errorMessage) boxesRef.current?.focusFirst();
+    if (answers === 0 || !errorMessage) return;
+    boxesRef.current?.focusFirst();
+    setDigits(emptyCode());
   }, [answers]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {

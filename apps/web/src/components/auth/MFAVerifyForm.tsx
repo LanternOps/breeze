@@ -107,10 +107,12 @@ export default function MFAVerifyForm({
     if (!document.activeElement || document.activeElement === document.body) headingRef.current?.focus();
   }, []);
 
-  // After a wrong code the next one starts in the first box. Only the answer moves
-  // the focus, not a text that comes later.
+  // After a wrong code the boxes are empty and the next one starts in the first.
+  // Only the answer does that, not a text that comes later.
   useEffect(() => {
-    if (answers > 0 && errorMessage) boxesRef.current?.focusFirst();
+    if (answers === 0 || !errorMessage) return;
+    boxesRef.current?.focusFirst();
+    setDigits(emptyCode());
   }, [answers]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -131,9 +133,13 @@ export default function MFAVerifyForm({
   const handleSendSms = async () => {
     if (smsSending) return;
     const pressed = document.activeElement;
+    const before = digits;
     const sent = await onSendSmsCode?.();
     if (sent === false) return;
     setResendCooldown(60);
+    // The code before this one is worth nothing now. What was typed in the
+    // meantime is the new one.
+    setDigits((now) => (now === before ? emptyCode() : now));
     // The code goes into the boxes, and the button for another one waits now.
     // Not when the person went on in the meantime.
     if (document.activeElement === pressed) boxesRef.current?.focusFirst();

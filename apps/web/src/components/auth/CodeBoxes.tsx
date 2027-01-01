@@ -53,7 +53,15 @@ const CodeBoxes = forwardRef<CodeBoxesHandle, CodeBoxesProps>(function CodeBoxes
     focusBox(Math.min(index + typed.length, CODE_LENGTH - 1));
   };
 
+  /** React reports no change when the box holds that digit already; the person goes on all the same. */
+  const handleSameDigit = (index: number, value: string) => {
+    if (!busy && value !== '' && value === digits[index]) focusBox(Math.min(index + 1, CODE_LENGTH - 1));
+  };
+
   const handleKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
+    // A digit takes the place of the one in the box, wherever the cursor stands:
+    // a full box would swallow it.
+    if (!busy && /^\d$/.test(event.key)) event.currentTarget.select();
     if (busy || event.key !== 'Backspace' || digits[index] !== '' || index === 0) return;
     clear(index - 1);
     focusBox(index - 1);
@@ -81,6 +89,7 @@ const CodeBoxes = forwardRef<CodeBoxesHandle, CodeBoxesProps>(function CodeBoxes
             maxLength={1}
             value={digit}
             onChange={(event) => fill(index, event.target.value)}
+            onInput={(event) => handleSameDigit(index, event.currentTarget.value)}
             onKeyDown={(event) => handleKeyDown(index, event)}
             onPaste={(event) => handlePaste(index, event)}
             readOnly={busy}
