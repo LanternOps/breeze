@@ -1,20 +1,18 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Loader2,
   Pause,
   Play,
-  Plus,
   Power,
   Save,
   Square,
-  Trash2,
-  RotateCcw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import HypervCheckpointControls, { useCheckpointChoices } from './HypervCheckpointControls';
 import type { HypervCheckpoint } from './HypervDashboard';
 import type { VmState } from './hypervVmFilter';
 import {
@@ -50,7 +48,7 @@ type HypervVMActionsProps = {
   /** Asks for the state of the host again. */
   onCheckHost?: () => void;
   currentState: VmState;
-  /** From the last discovery; gives the checkpoint to apply its time. */
+  /** From the last discovery: the checkpoints to choose from, with their times. */
   checkpoints?: HypervCheckpoint[];
   /** The action of this VM that has no answer yet. Kept by the page, so it survives closing the row. */
   pendingAction: VmActionKey | null;
@@ -135,6 +133,13 @@ export default function HypervVMActions({
   const actionLabel = useVmActionLabel();
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [checkpointName, setCheckpointName] = useState('');
+  const choices = useCheckpointChoices(checkpoints);
+  const [chosenCheckpoint, setChosenCheckpoint] = useState('');
+  const chosenName = choices.some(({ name, count }) => name === chosenCheckpoint && count === 1) ? chosenCheckpoint : '';
+  // For good: a later discovery that lists the name again can mean another checkpoint.
+  useEffect(() => {
+    if (chosenCheckpoint !== chosenName) setChosenCheckpoint('');
+  }, [chosenCheckpoint, chosenName]);
 
   const visiblePowerActions = (Object.keys(powerActionVisibility) as PowerAction[]).filter(
     (action) => powerActionVisibility[action].includes(currentState)
@@ -146,13 +151,14 @@ export default function HypervVMActions({
     const known = key === 'checkpoint-create' && name !== undefined && !unknownActions.some((action) => action.key === key)
       ? flattenCheckpoints(checkpoints)?.filter(isCheckpointNamed(name)).map(({ id }) => id)
       : undefined;
+    const setField = key === 'checkpoint-create' || choices.length === 0 ? setCheckpointName : setChosenCheckpoint;
     void onAction(
       {
         vmId, deviceId, vmName, hostName, key, hostVmId,
         ...(name !== undefined ? { checkpointName: name } : {}),
         ...(known ? { knownCheckpointIds: known } : {}),
       },
-      name !== undefined ? () => setCheckpointName((typed) => (typed === name ? '' : typed)) : undefined,
+      name !== undefined ? () => setField((current) => (current === name ? '' : current)) : undefined,
     );
   };
 
@@ -163,7 +169,9 @@ export default function HypervVMActions({
 
   const handleCheckpointAction = (action: CheckpointAction) => request({
     key: `checkpoint-${action}`,
-    checkpointName: checkpointName || (action === 'create' ? `${vmName}-checkpoint` : ''),
+    checkpointName: action === 'create'
+      ? checkpointName || `${vmName}-checkpoint`
+      : choices.length > 0 ? chosenName : checkpointName,
   });
 
   const handleConfirm = () => {
@@ -283,54 +291,17 @@ export default function HypervVMActions({
       <div>
         <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {t('hypervVMActions.checkpointControls')} </h4>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="flex-1 min-w-[180px]">
-            <label htmlFor={`cp-name-${vmId}`} className="sr-only">{t('hypervVMActions.checkpointName')}</label>
-            <input
-              id={`cp-name-${vmId}`}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-xs"
-              placeholder={t('hypervVMActions.checkpointName2')}
-              value={checkpointName}
-              onChange={(e) => setCheckpointName(e.target.value)}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => handleCheckpointAction('create')}
-            disabled={isOff('checkpoint-create')}
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-          >
-            {pendingAction === 'checkpoint-create' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Plus className="h-3.5 w-3.5" />
-            )}
-            {t('hypervVMActions.create')} </button>
-          <button
-            type="button"
-            onClick={() => handleCheckpointAction('apply')}
-            disabled={isOff('checkpoint-apply') || !checkpointName}
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-          >
-            {pendingAction === 'checkpoint-apply' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RotateCcw className="h-3.5 w-3.5" />
-            )}
-            {t('hypervVMActions.apply')} </button>
-          <button
-            type="button"
-            onClick={() => handleCheckpointAction('delete')}
-            disabled={isOff('checkpoint-delete') || !checkpointName}
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
-          >
-            {pendingAction === 'checkpoint-delete' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="h-3.5 w-3.5" />
-            )}
-            {t('hypervVMActions.delete')} </button>
-        </div>
+        <HypervCheckpointControls
+          vmId={vmId}
+          choices={choices}
+          typedName={checkpointName}
+          onTypedName={setCheckpointName}
+          chosenName={chosenName}
+          onChosenName={setChosenCheckpoint}
+          isOff={isOff}
+          pendingAction={pendingAction}
+          onAction={handleCheckpointAction}
+        />
       </div>
 
       {unknownActions.length > 0 && (

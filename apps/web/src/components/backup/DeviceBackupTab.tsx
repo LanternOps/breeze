@@ -40,6 +40,9 @@ import {
   type BackupJobDataAccounting,
 } from '@breeze/shared';
 import DeviceBackupActiveJobs from './DeviceBackupActiveJobs';
+import DeviceJobHistoryLimit from './DeviceJobHistoryLimit';
+import { useDeviceJobStop } from './useDeviceJobStop';
+import { mayReadTab } from './backupTabAccess';
 import { usePermissions } from '@/lib/permissions';
 import { SeedSeriesRow, type SeedSeries } from './SeedSeriesRow';
 import { type JobPhaseFields, phaseWithWait, checkPassBytes, translateSeedLog } from './backupJobProgress';
@@ -101,6 +104,7 @@ type BackupJob = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   autoRefusal?: string | null;
   id: string;
   deviceId: string;
+  deviceName?: string | null;
   type: string;
   status: BackupJobStatus;
   startedAt: string;
@@ -146,6 +150,8 @@ type Snapshot = {
   coverageKind?: string | null;
   id: string;
   deviceId: string;
+  deviceName?: string | null;
+  backupType?: string | null;
   label: string | null;
   /** From GET /backup/snapshots; absent on an older API. */
   integrityStatus?: string | null;
@@ -286,11 +292,11 @@ function normalizeVssState(state: string | null | undefined): keyof typeof vssSt
 
 type BackupRead = 'status' | 'jobs' | 'snapshots' | 'series';
 const ALL_READS: readonly BackupRead[] = ['status', 'jobs', 'snapshots', 'series'];
-/** How many of the device's newest jobs the Job History table reads and draws. */
+/** How many of the device's newest jobs the Job History table draws. It reads one more, to know whether there are older ones. */
 const JOB_HISTORY_ROWS = 20;
 const readUrl = (name: BackupRead, deviceId: string): string => ({
   status: `/backup/status/${deviceId}`,
-  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS}`,
+  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS + 1}`,
   snapshots: `/backup/snapshots?deviceId=${deviceId}`,
   series: `/backup/seed-series?deviceId=${deviceId}`,
 })[name];
@@ -507,34 +513,15 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     return () => clearInterval(timer);
   }, [hasActiveJobs, idleSeries, poll]);
 
-  // Same cancel route and runAction handling as BackupJobList.handleCancel.
-  const [stoppingId, setStoppingId] = useState<string | null>(null);
-  const stoppingRef = useRef(false);
-  const handleStopJob = useCallback(async (jobId: string) => {
-    if (stoppingRef.current) return;
-    stoppingRef.current = true;
-    setStoppingId(jobId);
-    try {
-      // The cancel route answers HTTP 200 with a `warning` when the job was
-      // marked cancelled but the stop signal could not reach the agent — a
-      // partial success runAction treats as success, so surface it here.
-      const result = await runAction<{ warning?: string } | null>({
-        request: () => fetchWithAuth(`/backup/jobs/${jobId}/cancel`, { method: 'POST' }),
-        errorFallback: t('deviceBackupTab.cancelJobFailed'),
-        onUnauthorized: UNAUTHORIZED,
-      });
-      const warning = result && typeof result === 'object' ? result.warning : undefined;
-      if (typeof warning === 'string' && warning.length > 0) {
-        showToast({ message: warning, type: 'warning' });
-      }
-      await fetchData();
-    } catch (err) {
-      handleActionError(err, t('deviceBackupTab.cancelJobFailed'));
-    } finally {
-      stoppingRef.current = false;
-      setStoppingId(null);
-    }
-  }, [fetchData]);
+  // The rows name the device; the status does not.
+  const deviceName = jobs.find((job) => job.deviceName)?.deviceName ?? snapshots.find((point) => point.deviceName)?.deviceName ?? null;
+  const jobStop = useDeviceJobStop({
+    activeIds: activeJobs.map((job) => job.id),
+    deviceName,
+    allowed: can('devices', 'execute'),
+    request: fetchWithAuth,
+    onStopped: fetchData,
+  });
 
   useEffect(() => {
     if (!selectedSnapshotId && snapshots.length > 0) {
@@ -871,9 +858,10 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
 
       <DeviceBackupActiveJobs
         jobs={activeJobs}
-        onStop={(jobId) => void handleStopJob(jobId)}
-        stoppingId={stoppingId}
+        onStop={jobStop.ask}
+        stoppingId={jobStop.stoppingId}
       />
+      {jobStop.question}
 
       {/* Job History */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
@@ -1028,6 +1016,9 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               </tbody>
             </table>
           </div>
+        )}
+        {jobs.length > JOB_HISTORY_ROWS && (
+          <DeviceJobHistoryLimit shown={JOB_HISTORY_ROWS} deviceName={mayReadTab('overview', can) ? deviceName : null} />
         )}
         </StateRegion>
       </div>
@@ -1409,6 +1400,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               chosenId={selectedSnapshot?.id ?? null}
               onChoose={setSelectedSnapshotId}
               timezone={effectiveZone}
+              mayBrowse={can('backup', 'read')}
+              mayRestore={can('backup', 'read') && can('devices', 'execute')}
             />
           </div>
         </div>
