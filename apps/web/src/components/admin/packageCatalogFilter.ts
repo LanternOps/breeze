@@ -17,9 +17,9 @@ export function testedOf(filter: FilterConditionGroup | null): boolean | undefin
 export function packageCatalogFilterFields(t: TFunction<'admin'>): FilterFieldDefinition[] {
   return [{
     key: TESTED_FIELD,
-    label: t('admin.thirdPartyCatalog.breezeTested'),
+    label: t('admin:admin.thirdPartyCatalog.breezeTested'),
     category: 'catalogEntry',
-    categoryLabel: t('admin.thirdPartyCatalog.title'),
+    categoryLabel: t('admin:admin.thirdPartyCatalog.title'),
     type: 'boolean',
     operators: ['equals'],
   }];
