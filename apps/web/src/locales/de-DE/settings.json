@@ -1,5 +1,24 @@
 {
   "aiAgentsRuns": {
+    "filters": {
+      "category": "Lauf",
+      "queued": "In Warteschlange seit",
+      "last24Hours": "Letzte 24 Stunden",
+      "last7Days": "Letzte 7 Tage",
+      "last30Days": "Letzte 30 Tage",
+      "unlistedAgent": "ein Agent, der nicht in der Liste steht",
+      "unknownDevice": "ein Gerät, das nicht angezeigt werden kann",
+      "counted": {
+        "ticketsTriaged": "Läufe, die ein Ticket sortiert haben, {{from}} bis {{to}}",
+        "narrativesDelivered": "Läufe, die einen Wochenbericht geliefert haben, {{from}} bis {{to}}",
+        "fleetDesignsDelivered": "Läufe, die ein Flottendesign geliefert haben, {{from}} bis {{to}}"
+      },
+      "refused": {
+        "notHere": "Die Liste der Läufe kann danach nicht gefiltert werden",
+        "twice": "Die Liste nimmt eine Bedingung für dieses Feld an",
+        "timeRange": "Dieser Zeitraum kann nicht verwendet werden"
+      }
+    },
     "live": {
       "label": "Wird live aktualisiert"
     },
@@ -1695,6 +1714,8 @@
     "genericError": "Es ist ein Fehler aufgetreten",
     "createFailed": "Der Registrierungsschlüssel konnte nicht erstellt werden",
     "expiresAtPast": "Das Ablaufdatum muss in der Zukunft liegen.",
+    "expiresAtTooLate": "Das Ablaufdatum darf höchstens {{duration}} in der Zukunft liegen.",
+    "expiresAtLimit": "Höchstens {{duration}} ab jetzt.",
     "deleteFailed": "Der Registrierungsschlüssel konnte nicht gelöscht werden",
     "deleted": "Registrierungsschlüssel „{{name}}“ gelöscht",
     "rotateFailed": "Der Registrierungsschlüssel konnte nicht rotiert werden",
@@ -3283,9 +3304,7 @@
       "description": "Alle Ausführungen in Ihren zugänglichen Organisationen, neueste zuerst.",
       "filters": {
         "agent": "Agent",
-        "allAgents": "Alle Agenten",
-        "status": "Status",
-        "allStatuses": "Alle Status"
+        "status": "Status"
       },
       "columns": {
         "agent": "Agent",
@@ -3734,6 +3753,7 @@
         "alertsJudged": "Bewertete Warnmeldungen",
         "noiseFlagged": "Als Rauschen markiert",
         "ticketsTriaged": "Sortierte Tickets",
+        "ticketsTriagedNote": "„Sortierte Tickets“ wird einmal am Tag gezählt. Die Liste, die sich dahinter öffnet, wird jetzt gelesen und kann daher Läufe zeigen, die noch nicht gezählt sind.",
         "draftsSent": "Gesendete Entwürfe",
         "fixesExecuted": "Ausgeführte Behebungen",
         "promoteEligible": "Für Freigabe geeignete Vorgänge",
@@ -6019,6 +6039,13 @@
     "emptyHint": "Wenn jemand einen MCP-Client (Claude.ai, ChatGPT, Cursor, …) für den Zugriff auf die Daten Ihres Partners autorisiert, wird er hier angezeigt, sodass Sie den Zugriff jederzeit widerrufen können.",
     "app": "App",
     "registered": "Registriert",
+    "authorizedBy": "Autorisiert von",
+    "nobody": "Wird von niemandem mehr verwendet",
+    "showMorePeople_one": "{{count}} weitere Person anzeigen",
+    "showMorePeople_other": "{{count}} weitere Personen anzeigen",
+    "showFewerPeople": "Weniger anzeigen",
+    "peopleNotNamed_one": "und {{count}} weitere Person",
+    "peopleNotNamed_other": "und {{count}} weitere Personen",
     "lastUsed": "Zuletzt verwendet",
     "never": "Nie",
     "actions": "Aktionen",
@@ -6026,9 +6053,17 @@
     "notEnabledTitle": "Verbundene Apps sind auf diesem Server nicht aktiviert",
     "notEnabledBody": "MCP OAuth ist auf diesem Server deaktiviert. Setzen Sie MCP_OAUTH_ENABLED=true und starten Sie die API neu, um verbundene Apps zuzulassen.",
     "revokeConfirm": "Zugriff für {{name}} entziehen? Ihr Zugriffstoken wird innerhalb von 10 Minuten nicht mehr funktionieren.",
+    "revokeConfirmPeople_one": "Zugriff für {{name}} widerrufen? Die App wird verwendet von: {{people}}. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss diese Person sie erneut autorisieren.",
+    "revokeConfirmPeople_other": "Zugriff für {{name}} widerrufen? Die App wird verwendet von: {{people}}. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss sie jede dieser Personen erneut autorisieren.",
+    "revokeConfirmCount_one": "Zugriff für {{name}} widerrufen? {{count}} Person verwendet die App. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss diese Person sie erneut autorisieren.",
+    "revokeConfirmCount_other": "Zugriff für {{name}} widerrufen? {{count}} Personen verwenden die App. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss sie jede dieser Personen erneut autorisieren.",
+    "revokeConfirmNobody": "Zugriff für {{name}} widerrufen? Niemand verwendet diese App mehr, daher verliert niemand den Zugriff.",
     "revokeFailed": "Widerruf fehlgeschlagen ({{status}})",
     "revokeTitle": "Verbundene App widerrufen",
     "revokeSuccess": "Zugriff für {{name}} wurde widerrufen",
+    "revokeSuccessPeople_one": "Zugriff für {{name}} wurde widerrufen. {{count}} Person muss die App zur weiteren Nutzung erneut autorisieren.",
+    "revokeSuccessPeople_other": "Zugriff für {{name}} wurde widerrufen. {{count}} Personen müssen die App zur weiteren Nutzung erneut autorisieren.",
+    "revokeSuccessNobody": "Zugriff für {{name}} wurde widerrufen. Niemand hat die App mehr verwendet.",
     "revokeFailedGeneric": "Widerruf fehlgeschlagen",
     "networkError": "Netzwerkfehler",
     "networkErrorDuringRevoke": "Netzwerkfehler beim Widerrufen",

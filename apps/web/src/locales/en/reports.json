@@ -29,6 +29,16 @@
         "failedToLoadAnalytics": "Failed to load analytics data",
         "unableToLoad": "Unable to load: {{sources}}"
       },
+      "sources": {
+        "metrics": "Key figures",
+        "analytics": "Trends",
+        "performance": "Performance history",
+        "os": "Operating systems",
+        "alerts": "Alerts",
+        "compliance": "Compliance",
+        "sla": "Service levels",
+        "devices": "Devices"
+      },
       "lastUpdated": "Updated {{time}}",
       "nothingToMeasure": "No enrolled device to measure",
       "subtitle": "Insights across your fleet and services",
@@ -966,7 +976,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "last 30 days",
       "previewAlt": "{{name}} preview",
       "reportTypes": {
         "ai_fleet_design": "Fleet Design",
@@ -1088,6 +1097,8 @@
       "title": "Report Templates",
       "useTemplate": "Use template",
       "useTemplateTitle": "Use {{name}}",
+      "savedReport": "Saved report",
+      "linkGone": "The template in this link could not be opened. It may have been deleted, belong to another organization, or not be available to you.",
       "groups": {
         "business": "Business",
         "general": "General",

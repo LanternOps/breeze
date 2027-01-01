@@ -1111,6 +1111,7 @@
         "enableProxy": "Ağ proxy'si",
         "clipboardHostToViewer": "Cihazdan pano",
         "clipboardViewerToHost": "Cihaza pano",
+        "blankWallpaper": "Duvar kağıdını karart",
         "sessionPromptMode": "Oturum istemi",
         "consentUnavailableBehavior": "Kimse yanıt vermezse",
         "requireSignedReleaseToken": "İmzalı serbest bırakma belirteci gerekli",
@@ -1535,6 +1536,12 @@
     "reportUsageMore": "ve {{count}} tane daha",
     "reportUsageNextRun": "Yine de silebilirsiniz. Başka bir grup seçilene kadar bunların her biri bir sonraki çalıştırmasında başarısız olur.",
     "reportUsageUnavailable": "Bu grubu hangi raporların kullandığı kontrol edilemedi.",
+    "policiesUsingGroup": "Bu gruba atanmış ilkeler ({{count}}):",
+    "automationsUsingGroup": "Bu grubu kullanan otomasyonlar ({{count}}):",
+    "groupRulesUsingGroup": "Kuralında bu grubu kullanan diğer gruplar ({{count}}):",
+    "usagePolicyRemoved": "Grubu silmek onu bu ilkelerden kaldırır.",
+    "usageKeepsGroup": "Otomasyonlar ve grup kuralları, siz değiştirene kadar silinen grubu göstermeye devam eder.",
+    "usageUnavailable": "Bu grubu hangi ilkelerin, otomasyonların ve grupların kullandığı kontrol edilemedi.",
     "failedToRunScriptOnGroups": "Komut dosyası gruplarda çalıştırılamadı",
     "bulkScriptNoDevices": "Seçilen gruplarda komut dosyası çalıştırabileceğiniz cihaz yok.",
     "bulkScriptTooManyDevices": "Seçilen gruplar {{count}} cihaz içeriyor; bir komut dosyası aynı anda en fazla {{max}} cihazda çalıştırılabilir. Daha az grup seçin.",
@@ -2296,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Yayın tarihi: {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} hariç tutuldu",
+      "excluded_other": "{{count}} hariç tutuldu",
+      "excludedHidden_one": "{{count}} hariç tutuldu (gizlendi)",
+      "excludedHidden_other": "{{count}} hariç tutuldu (gizlendi)",
       "compliant": "{{percent}}% uyumlu",
       "description": "Bekleyen ve yüklü güncellemeler",
       "installed": "{{count}} kuruldu",
@@ -2316,6 +2327,7 @@
       "message_other": "{{count}} yamanın bu cihaza yüklenmesi kuyruğa alınsın mı? Yeniden başlatma gerekebilir."
     },
     "controls": {
+      "hideExcluded": "Hariç tutulanları gizle",
       "description": "Bu cihaz için taramaları ve yüklemeleri sıraya alın",
       "installOsPatches": "Bekleyen işletim sistemi yamalarını yükleyin ({{count}})",
       "installThirdPartyPatches": "3. taraf yamaları yükleyin ({{count}})",
@@ -5926,9 +5938,9 @@
     "listShowsGroup": "Liste bir grubu gösteriyor. Ondan yeni bir grup oluşturmak için önce grubun kuralını düzenleyin.",
     "waitForList": "Liste bu filtreyi gösterene kadar bekleyin, ardından bir gruba kaydedin.",
     "notSaved": {
-      "search": "Arama metni",
+      "maintenance": "Bakım: grup, bu listenin bakımda gösterdiği cihazları da içerebilir",
+      "acknowledgedAlerts": "Onaylanan kritik uyarılar: grup yalnızca etkin olanları sayar",
       "vpn": "VPN filtresi",
-      "deviceClass": "Cihaz sınıfı",
       "sort": "Sıralama düzeni",
       "columns": "Sütun seçimi",
       "pageSize": "Sayfa boyutu"
@@ -5952,7 +5964,11 @@
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
     "updateFailed": "Grup güncellenemedi",
-    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz"
+    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz",
+    "saveAsGroupPageFilter": "Bu sayfanın kendi filtresi “{{name}}” bir gruba kaydedilemez.",
+    "saveAsGroupSearch": "Bu filtreyi grup olarak kaydetmek için arama metnini kaldırın.",
+    "saveAsGroupClass": "Bir grup yalnızca temsilcili cihazları içerir. Bu filtreyi grup olarak kaydetmek için cihaz sınıfını “{{name}}” yerine Temsilci veya Hepsi yapın.",
+    "updateGroupPageFilter": "Bu sayfa ayrıca “{{name}}” ile filtreliyor. Yeni bir grup kaydedin veya grubun kuralını Cihazlar sayfasında güncelleyin."
   },
   "deviceListV2": {
     "label": "Cihazlar",

@@ -335,7 +335,7 @@ export default function AutomationsPage() {
     // By address, not by state: the toast outlives this page when the person moves on.
     const openRuns = (runId: string | null) => void navigateTo(`/jobs#${runsHash({ automationId: automation.id, runId })}`);
     try {
-      const answer = await runAction<{ run?: { id?: string } } | null>({
+      const answer = await runAction<{ run?: { id?: string; status?: string } } | null>({
         request: () =>
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
@@ -350,9 +350,12 @@ export default function AutomationsPage() {
           : conversionErrorMessage(code)),
         suppressErrorToast: (status, _code, body) => !neverSent && gaveNoAnswer(status, body),
       });
+      const nothingToRun = answer?.run?.status === 'skipped';
       showToast({
-        type: 'success',
-        message: t('automationsPage.run.started', { name: automation.name }),
+        type: nothingToRun ? 'warning' : 'success',
+        message: nothingToRun
+          ? t('automationsPage.run.noDevices', { name: automation.name })
+          : t('automationsPage.run.started', { name: automation.name }),
         action: { label: t('automationsPage.run.view'), onClick: () => openRuns(answer?.run?.id ?? null) },
         duration: RUN_TOAST_MS,
       });

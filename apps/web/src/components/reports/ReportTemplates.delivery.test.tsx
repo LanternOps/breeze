@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: Record<string, unknown>) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: Record<string, unknown>) => unknown) => 
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -47,6 +48,7 @@ async function useTemplate(name: string) {
 
 describe('ReportTemplates — template dialogs ask for recipients (#8796)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     recipientResponse = () => ok({ id: 'r-1' }, 201);
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
