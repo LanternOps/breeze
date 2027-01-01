@@ -505,7 +505,6 @@
       "noVersions": "Henüz sürüm yok",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Arşiv",
-      "loadError": "Anlaşma şablonları yüklenemedi",
       "createError": "Şablon oluşturulamadı",
       "created": "Şablon oluşturuldu",
       "archiveError": "Şablon arşivlenemedi",
@@ -549,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "İmzalı anlaşmalar",
-      "description": "Henüz bir sözleşmeye bağlanmamış imzalı anlaşmalar. Her birini, ilgili olduğu sözleşmede görünmesi için bağlayın.",
-      "empty": {
-        "title": "Bağlanmamış imzalı anlaşma yok",
-        "description": "İmzalı anlaşmalar bir sözleşmeye bağlanana kadar burada görünür."
-      },
-      "loadError": "İmzalı anlaşmalar yüklenemedi.",
       "columns": {
         "template": "Şablon",
         "signer": "İmzalayan",
@@ -734,6 +726,8 @@
       "title": "İmzalı anlaşmalar",
       "description": "Müşterilerinizin imzaladığı tüm anlaşmalar. Bir anlaşmayı, ilgili olduğu sözleşmede görünmesi için o sözleşmeye bağlayın.",
       "unlinkedOnly": "Yalnızca bağlanmamışlar",
+      "object": "imzalı anlaşma",
+      "search": "Şablon, kuruluş, teklif veya sözleşmeye göre arayın",
       "empty": {
         "title": "Henüz imzalı anlaşma yok",
         "description": "Bir müşteri, anlaşma içeren bir fiyat teklifini kabul ettiğinde anlaşma imzalanmış olur."

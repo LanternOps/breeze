@@ -164,14 +164,12 @@ test.describe('standalone agreement signing', () => {
     await page.goto(`/contracts/${s.contractId}`);
     await page.getByTestId('contract-detail').waitFor({ timeout: 20_000 });
     await waitForHydration(page, 'contract-detail');
-    const row = page.getByTestId('contract-document-row').filter({ hasText: s.templateName });
+    const row = page.locator('tr[data-testid^="contract-documents-table-row-"]').filter({ hasText: s.templateName });
     await expect(row).toHaveCount(1, { timeout: 20_000 });
     await expect(row.getByTestId('signed-agreement-signer')).toHaveText('Jordan Rivers');
 
     // Default download = the certified copy (agreement + signature certificate).
-    const certifiedBtn = row.locator(
-      '[data-testid^="contract-document-download-"]:not([data-testid^="contract-document-download-original-"])',
-    );
+    const certifiedBtn = row.locator('[data-testid^="contract-documents-inline-download-"]');
     const [certified] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'GET' && /\/contracts\/contract-documents\/[^/]+\/pdf$/.test(new URL(r.url()).pathname)),
       certifiedBtn.click(),
@@ -180,9 +178,10 @@ test.describe('standalone agreement signing', () => {
     expect(certified.headers()['content-type']).toContain('application/pdf');
     expect(certified.headers()['x-agreement-copy']).toBe('certified');
 
+    await row.locator('[data-testid^="contract-documents-menu-"]').click();
     const [original] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'GET' && /\/contracts\/contract-documents\/[^/]+\/pdf$/.test(new URL(r.url()).pathname)),
-      row.locator('[data-testid^="contract-document-download-original-"]').click(),
+      page.locator('[data-testid^="contract-documents-action-original-"]').click(),
     ]);
     expect(original.status()).toBe(200);
     expect(original.headers()['x-agreement-copy']).toBe('original');
@@ -219,7 +218,8 @@ test.describe('standalone agreement signing', () => {
     expect(recorded.status()).toBe(201);
     const { data } = (await recorded.json()) as { data: { signedAgreementId: string } };
 
-    const certifiedBtn = page.getByTestId(`contract-document-download-${data.signedAgreementId}`);
+    const recordedRow = page.getByTestId(`contract-documents-table-row-${data.signedAgreementId}`);
+    const certifiedBtn = recordedRow.getByTestId(`contract-documents-inline-download-${data.signedAgreementId}`);
     await certifiedBtn.waitFor({ timeout: 20_000 });
     const [certified] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/contract-documents/${data.signedAgreementId}/pdf`)),
@@ -228,9 +228,10 @@ test.describe('standalone agreement signing', () => {
     expect(certified.status()).toBe(200);
     // A PNG scan's certified copy is a PDF (image page + certificate page)…
     expect(certified.headers()['content-type']).toContain('application/pdf');
+    await recordedRow.getByTestId(`contract-documents-menu-${data.signedAgreementId}`).click();
     const [original] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/contract-documents/${data.signedAgreementId}/pdf`)),
-      page.getByTestId(`contract-document-download-original-${data.signedAgreementId}`).click(),
+      page.getByTestId(`contract-documents-action-original-${data.signedAgreementId}`).click(),
     ]);
     // …while the original is the stored image, byte for byte.
     expect(original.headers()['content-type']).toContain('image/png');

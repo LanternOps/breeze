@@ -101,3 +101,16 @@ describe.each(['active', 'draft'])('agreements in the page of a %s contract', (s
     await waitFor(() => expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true'));
   });
 });
+
+it('the editor of an active contract stays open when the list behind "Under agreement" is sorted', async () => {
+  show('active');
+  window.location.hash = '#edit=1';
+  render(<ContractWorkspace contractId="ct-1" />);
+  await screen.findByTestId('contract-editor');
+  fireEvent.click(await screen.findByTestId('contract-under-agreement-pill'));
+  await waitFor(() => expect(window.location.hash).toBe('#signed-agreements'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Sort by Signer/ }));
+  expect(window.location.hash).toBe('#signed-agreements&agreements.sort=signer.asc');
+  act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  expect(screen.getByTestId('contract-editor')).toBeInTheDocument();
+});

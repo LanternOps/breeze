@@ -505,7 +505,6 @@
       "noVersions": "Aún sin versiones",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivar",
-      "loadError": "No se pudieron cargar las plantillas de acuerdo",
       "createError": "No se pudo crear la plantilla",
       "created": "Plantilla creada",
       "archiveError": "No se pudo archivar la plantilla",
@@ -549,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "Acuerdos firmados",
-      "description": "Acuerdos firmados que aún no están vinculados a un contrato. Vincula cada uno para que aparezca en el contrato que rige.",
-      "empty": {
-        "title": "No hay acuerdos firmados sin vincular",
-        "description": "Los acuerdos firmados aparecen aquí hasta que se vinculan a un contrato."
-      },
-      "loadError": "No se pudieron cargar los acuerdos firmados.",
       "columns": {
         "template": "Plantilla",
         "signer": "Firmante",
@@ -734,6 +726,8 @@
       "title": "Acuerdos firmados",
       "description": "Todos los acuerdos que tus clientes han firmado. Vincula uno a un contrato para que aparezca en el contrato que rige.",
       "unlinkedOnly": "Solo sin vincular",
+      "object": "acuerdos firmados",
+      "search": "Buscar por plantilla, organización, cotización o contrato",
       "empty": {
         "title": "Aún no hay acuerdos firmados",
         "description": "Un acuerdo se firma cuando el cliente acepta una cotización que lo incluye."

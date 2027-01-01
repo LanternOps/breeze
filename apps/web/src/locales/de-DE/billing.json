@@ -505,7 +505,6 @@
       "noVersions": "Noch keine Versionen",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivieren",
-      "loadError": "Vereinbarungsvorlagen konnten nicht geladen werden",
       "createError": "Vorlage konnte nicht erstellt werden",
       "created": "Vorlage erstellt",
       "archiveError": "Vorlage konnte nicht archiviert werden",
@@ -549,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "Unterzeichnete Vereinbarungen",
-      "description": "Unterzeichnete Vereinbarungen, die noch keinem Vertrag zugeordnet sind. Ordnen Sie jede zu, damit sie beim zugehörigen Vertrag erscheint.",
-      "empty": {
-        "title": "Keine nicht zugeordneten unterzeichneten Vereinbarungen",
-        "description": "Unterzeichnete Vereinbarungen erscheinen hier, bis sie einem Vertrag zugeordnet werden."
-      },
-      "loadError": "Unterzeichnete Vereinbarungen konnten nicht geladen werden.",
       "columns": {
         "template": "Vorlage",
         "signer": "Unterzeichner",
@@ -734,6 +726,8 @@
       "title": "Unterzeichnete Vereinbarungen",
       "description": "Alle Vereinbarungen, die Ihre Kunden unterzeichnet haben. Ordnen Sie eine einem Vertrag zu, damit sie bei dem Vertrag erscheint, den sie regelt.",
       "unlinkedOnly": "Nur nicht zugeordnete",
+      "object": "unterzeichnete Vereinbarungen",
+      "search": "Nach Vorlage, Organisation, Angebot oder Vertrag suchen",
       "empty": {
         "title": "Noch keine unterzeichneten Vereinbarungen",
         "description": "Eine Vereinbarung gilt als unterzeichnet, sobald ein Kunde ein Angebot annimmt, das sie enthält."

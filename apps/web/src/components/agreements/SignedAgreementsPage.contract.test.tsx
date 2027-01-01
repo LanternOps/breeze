@@ -33,7 +33,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const requests = () => fetchWithAuth.mock.calls.map(([url, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${String(url)}`);
 const listReads = () => requests().filter((r) => r.startsWith(`GET ${DOCS}?`) || r.startsWith(`GET ${REQUESTS}?`)).map((r) => r.slice(4));
 const signIn = (...grants: string[]) => useAuthStore.setState({
-  user: { id: 'u1', permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) } as never, preferencesUnread: false,
+  user: { id: 'u1', permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) } as never, preferencesUnread: false, tokens: { accessToken: 'token' } as never,
 });
 const at = (path: string) => window.history.replaceState(null, '', path);
 

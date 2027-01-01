@@ -505,7 +505,6 @@
       "noVersions": "Aucune version pour l’instant",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archiver",
-      "loadError": "Échec du chargement des modèles de convention",
       "createError": "Échec de la création du modèle",
       "created": "Modèle créé",
       "archiveError": "Échec de l’archivage du modèle",
@@ -549,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "Conventions signées",
-      "description": "Conventions signées qui ne sont pas encore liées à un contrat. Liez chacune d’elles pour qu’elle apparaisse sur le contrat qu’elle régit.",
-      "empty": {
-        "title": "Aucune convention signée non liée",
-        "description": "Les conventions signées apparaissent ici jusqu'à ce qu'elles soient liées à un contrat."
-      },
-      "loadError": "Impossible de charger les conventions signées.",
       "columns": {
         "template": "Modèle",
         "signer": "Signataire",
@@ -734,6 +726,8 @@
       "title": "Conventions signées",
       "description": "Toutes les conventions que vos clients ont signées. Liez-en une à un contrat pour qu’elle apparaisse sur le contrat qu’elle régit.",
       "unlinkedOnly": "Non liées uniquement",
+      "object": "conventions signées",
+      "search": "Rechercher par modèle, organisation, devis ou contrat",
       "empty": {
         "title": "Aucune convention signée pour l’instant",
         "description": "Une convention est signée lorsqu’un client accepte un devis qui en comporte une."

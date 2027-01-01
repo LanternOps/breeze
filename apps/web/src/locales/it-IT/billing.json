@@ -505,7 +505,6 @@
       "noVersions": "Nessuna versione",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivia",
-      "loadError": "Impossibile caricare i modelli di accordo",
       "createError": "Impossibile creare il modello",
       "created": "Modello creato",
       "archiveError": "Impossibile archiviare il modello",
@@ -549,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "Accordi firmati",
-      "description": "Accordi firmati non ancora collegati a un contratto. Collega ciascuno perché compaia sul contratto che regola.",
-      "empty": {
-        "title": "Nessun accordo firmato non collegato",
-        "description": "Gli accordi firmati vengono mostrati qui finché non sono collegati a un contratto."
-      },
-      "loadError": "Impossibile caricare gli accordi firmati.",
       "columns": {
         "template": "Modello",
         "signer": "Firmatario",
@@ -734,6 +726,8 @@
       "title": "Accordi firmati",
       "description": "Tutti gli accordi firmati dai tuoi clienti. Collegane uno a un contratto perché compaia sul contratto che regola.",
       "unlinkedOnly": "Solo non collegati",
+      "object": "accordi firmati",
+      "search": "Cerca per modello, organizzazione, preventivo o contratto",
       "empty": {
         "title": "Nessun accordo firmato per ora",
         "description": "Un accordo è firmato quando un cliente accetta un preventivo che lo contiene."

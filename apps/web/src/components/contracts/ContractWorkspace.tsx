@@ -10,6 +10,7 @@ import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
 import { usePermissions } from '../../lib/permissions';
 import type { StatusView } from '../agreements/SignedAgreementsPage';
+import { isSignedAgreementsAnchor } from '../agreements/signedAgreementsAnchor';
 import RecordSignedAgreementDialog from '../agreements/RecordSignedAgreementDialog';
 import SendAgreementDialog from '../agreements/SendAgreementDialog';
 import {
@@ -77,7 +78,7 @@ function ContractRecord({ contractId }: Props) {
   // (`#signed-agreements`) is no change of state: the editor stays as it is.
   const editingRef = useRef(false);
   const [editing, setEditing] = useHashState(false, (hash) => (
-    hash === 'signed-agreements' ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
+    isSignedAgreementsAnchor(hash) ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
   ));
   editingRef.current = editing;
   const toggleEditing = () => {

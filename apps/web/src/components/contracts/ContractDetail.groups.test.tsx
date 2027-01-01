@@ -6,6 +6,7 @@ import * as contractsApi from '../../lib/api/contracts';
 import type { ContractDetail as ContractDetailData, ContractEstimate } from '../../lib/api/contracts';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Array<{ resource: string; action: string }> } }) => unknown) =>

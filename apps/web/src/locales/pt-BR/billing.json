@@ -505,7 +505,6 @@
       "noVersions": "Ainda sem versões",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Arquivar",
-      "loadError": "Falha ao carregar os modelos de acordo",
       "createError": "Falha ao criar o modelo",
       "created": "Modelo criado",
       "archiveError": "Falha ao arquivar o modelo",
@@ -549,13 +548,6 @@
       }
     },
     "documentsTab": {
-      "title": "Acordos assinados",
-      "description": "Acordos assinados ainda não vinculados a um contrato. Vincule cada um para que apareça no contrato que ele rege.",
-      "empty": {
-        "title": "Nenhum acordo assinado sem vínculo",
-        "description": "Os acordos assinados aparecem aqui até serem vinculados a um contrato."
-      },
-      "loadError": "Não foi possível carregar os acordos assinados.",
       "columns": {
         "template": "Modelo",
         "signer": "Signatário",
@@ -734,6 +726,8 @@
       "title": "Acordos assinados",
       "description": "Todos os acordos que seus clientes assinaram. Vincule um a um contrato para que apareça no contrato que ele rege.",
       "unlinkedOnly": "Somente sem vínculo",
+      "object": "acordos assinados",
+      "search": "Pesquisar por modelo, organização, orçamento ou contrato",
       "empty": {
         "title": "Nenhum acordo assinado ainda",
         "description": "Um acordo é assinado quando o cliente aceita um orçamento que o contém."
