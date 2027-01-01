@@ -32,7 +32,9 @@ function activityStatusText(status: TicketStatus, updatedAt: string | null, answ
     case 'open':
       return 'A technician is on this. Updates appear here.';
     case 'pending':
-      if (answered) return 'We have your reply. Your IT team will look at it.';
+      // The team can also ask by phone, which this page cannot see, so it says
+      // what arrived and leaves the door open instead of telling them to wait.
+      if (answered) return 'Your last message reached your IT team. If they asked you for something another way, answer here.';
       return 'We need something from you to keep going — see the latest reply below.';
     case 'on_hold':
       return `This request is on hold.${when}`;
@@ -393,7 +395,7 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
         </div>
         <div className="flex items-center gap-4 pt-1.5">
           <StatusMark tone={answered ? 'primary' : ticketStatusTone(ticket.status)}>
-            {answered ? 'Reply received' : ticketStatusLabel(ticket.status)}
+            {answered ? 'You replied' : ticketStatusLabel(ticket.status)}
           </StatusMark>
           {ticketSlaLabel(ticket.sla.status) && (
             <TicketSlaBadge sla={ticket.sla} testId="portal-ticket-sla-badge" />

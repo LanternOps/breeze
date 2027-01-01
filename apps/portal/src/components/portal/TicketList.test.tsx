@@ -92,7 +92,7 @@ describe('TicketList — every API status renders (SSR must never throw)', () =>
 });
 
 it.each([
-  ['breached', 'Reply time missed'],
+  ['breached', 'Later than planned'],
   ['at_risk', 'Due soon'],
   ['paused', 'Time paused'],
   ['on_track', 'On time'],

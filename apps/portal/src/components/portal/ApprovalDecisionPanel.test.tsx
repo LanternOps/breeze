@@ -34,9 +34,9 @@ const make = (over: Partial<PortalApproval> = {}): PortalApproval => ({
   ...over,
 });
 
-const ok = (status: 'approved' | 'denied') => ({
+const ok = (status: 'approved' | 'denied', stillHeldEntryCount = 0) => ({
   statusCode: 200,
-  data: { data: { status, releasedEntryCount: 2, stillHeldEntryCount: 0 } },
+  data: { data: { status, releasedEntryCount: 2, stillHeldEntryCount } },
 });
 const fail = (statusCode: number, code: string, error = 'nope') => ({ statusCode, code, error });
 
@@ -152,10 +152,11 @@ describe('ApprovalDecisionPanel — the second look', () => {
   });
 
   it.each([
-    ['with an amount', money, 'Thank you. The work is approved and your IT team carries on. What it costs appears on an invoice.'],
-    ['without an amount', noMoney, 'Thank you. The work is approved and your IT team carries on.'],
-  ])('says what happens now, %s', async (_name, ask, sentence) => {
-    approveApproval.mockResolvedValue(ok('approved'));
+    ['with an amount', money, 0, 'Thank you. Your approval is saved and your IT team can see it. Any cost appears on your invoice.'],
+    ['without an amount', noMoney, 0, 'Thank you. Your approval is saved and your IT team can see it. Any cost appears on your invoice.'],
+    ['when part of the work is held again', money, 1, 'Your approval is saved. Part of this work needs another approval. Any cost appears on your invoice.'],
+  ])('says what happens now, %s', async (_name, ask, stillHeld, sentence) => {
+    approveApproval.mockResolvedValue(ok('approved', stillHeld));
     render(<ApprovalDecisionPanel approval={make({ ask })} onChanged={vi.fn()} />);
     typeName();
     press('Approve');
@@ -167,6 +168,16 @@ describe('ApprovalDecisionPanel — the second look', () => {
     // The pressed button is gone; the focus goes to the answer, not to the page top.
     await waitFor(() => expect(document.activeElement?.contains(outcome)).toBe(true));
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('does not speak of another approval after declining, where all the work stays held', async () => {
+    denyApproval.mockResolvedValue(ok('denied', 2));
+    render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
+    typeName();
+    press('Decline');
+    press('Yes, decline');
+    expect((await screen.findByTestId('approval-outcome')).textContent)
+      .toBe('You declined this request. Your IT team can see your answer.');
   });
 
   it('asks again from the start when the request changed meanwhile', async () => {
@@ -191,7 +202,7 @@ describe('ApprovalDecisionPanel — the second look', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Network error');
     expect(document.activeElement).not.toBe(document.body);
     press('Yes, approve');
-    expect(await screen.findByText(/The work is approved/)).toBeTruthy();
+    expect(await screen.findByText(/Your approval is saved/)).toBeTruthy();
   });
 });
 
