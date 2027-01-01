@@ -851,6 +851,10 @@
         "suppressed": "Übersprungen",
         "denied": "Abgelehnt"
       },
+      "judged": {
+        "excluded": "Der Server hat dieses Gerät vom Lauf ausgenommen",
+        "suppressed": "Der Server hat dieses Gerät übersprungen"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Gerät nicht gefunden oder nicht zugänglich",
         "site_access_denied": "Sie haben keinen Zugriff auf den Standort dieses Geräts",

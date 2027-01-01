@@ -859,6 +859,10 @@
         "suppressed": "Skipped",
         "denied": "Refused"
       },
+      "judged": {
+        "excluded": "The server left this device out of the run",
+        "suppressed": "The server skipped this device"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Device not found or not accessible",
         "site_access_denied": "You don't have access to this device's site",
