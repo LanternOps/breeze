@@ -16,6 +16,7 @@ describe('endOfRow', () => {
     ['queued', row(closed(null, { status: 'pending' }), { silent: true })],
     ['handed over, in time', row(closed(null, { status: 'sent', handedOver: true }))],
     ['no command, in time', row(null)],
+    ['ended with nothing stored, in time', row(closed(null, { status: 'completed', handedOver: true }))],
     ['not processed, in time', row(closed({ status: 'result_processing_failed' }, { handedOver: true }), { silent: true })],
   ])('leaves a row whose clock still runs: %s', (_name, swept) => {
     expect(endOfRow(swept)).toEqual({ kind: 'leave' });
@@ -24,6 +25,7 @@ describe('endOfRow', () => {
   it.each([
     ['handed over and silent', row(closed(null, { status: 'sent', handedOver: true }), { silent: true }), DEVICE_DID_NOT_ANSWER],
     ['the same after a cancel', row(closed(null, { status: 'sent', handedOver: true }), { silent: true, cancelRequested: true }), CANCELLED_TOO_LATE],
+    ['ended with nothing stored', row(closed(null, { status: 'completed', handedOver: true }), { silent: true }), DEVICE_DID_NOT_ANSWER],
     ['no command', row(null, { silent: true }), OUTCOME_UNKNOWN],
     ['not processed', row(closed({ status: 'result_processing_failed' }), { notSentAgain: true }), ANSWER_NOT_PROCESSED],
     ['refused', row(closed(givenUp({ clock: 'delivery', reason: 'delivery_refused', error: 'no licence' }))), 'no licence'],
@@ -53,6 +55,16 @@ describe('endOfRow', () => {
     for (const [status, stored] of [['completed', 'completed'], ['failed', 'failed']] as const) {
       expect(endOfRow(row(closed({ status: stored }, { status, handedOver: true })))).toEqual({ kind: 'answer' });
     }
+  });
+
+  it('gives a row back when the device says that its window had passed, and only then', () => {
+    const passed = { status: 'failed', errorCode: 'window_passed' };
+    expect(endOfRow(row(closed(passed, { handedOver: true })))).toEqual({ kind: 'return' });
+    for (const command of [
+      closed({ ...passed, errorCode: 'another' }, { handedOver: true }),
+      closed({ status: 'failed', error: 'window_passed' }, { handedOver: true }),
+      closed({ ...passed, status: 'completed' }, { status: 'completed', handedOver: true }),
+    ]) expect(endOfRow(row(command))).toEqual({ kind: 'answer' });
   });
 
   it('does not read a message', () => {

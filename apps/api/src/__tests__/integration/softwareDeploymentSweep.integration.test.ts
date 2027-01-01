@@ -36,7 +36,8 @@ vi.mock('../../services/softwareInstallRowLock', async (importOriginal) => {
       const before = args[2]?.skipLocked ? stops.beforeRowIsTaken : undefined;
       if (before) {
         stops.beforeRowIsTaken = undefined;
-        await before();
+        // On connections of its own, as another process would.
+        await runOutsideDbContext(before);
       }
       return actual.lockInstallRowsWhere(...args);
     },
@@ -75,7 +76,7 @@ vi.mock('../../services/softwareDeploymentWaiting', async (importOriginal) => {
   };
 });
 
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { deploymentResults, deviceCommands, softwareDeployments } from '../../db/schema';
 import { DEVICE_DID_NOT_ANSWER, OUTCOME_UNKNOWN, ANSWER_NOT_PROCESSED, CANCELLED_TOO_LATE, rowsToSweep, sweepPolicyWindowRows } from '../../jobs/policyWindowRowSweep';
 import { REAPER_DOMAINS, runStaleCommandReaperCycle } from '../../jobs/staleCommandReaper';
@@ -86,7 +87,7 @@ import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '.
 import { metricsRegistry } from '../../services/metricsRegistry';
 import { AGENT_INSTALLED_AGAIN, NOT_STARTED_IN_ITS_WINDOWS } from '../../services/softwareDeploymentWaiting';
 import { deviceAgentId } from './db-utils';
-import { commandOf, endOpenPaths, endsWhileHeld, endsWithoutWaiting, holdOpen, rowOf, started, startUntilItWaits } from './helpers/heldLocks';
+import { commandOf, endOpenPaths, endsWhileHeld, endsWithoutWaiting, holdOpen, isHeld, rowOf, started, startUntilItWaits } from './helpers/heldLocks';
 import {
   createPolicyWindowDeployment, seedWindowOrganizations, type PolicyWindowRow, type PolicyWindowRowState, type WindowOrganization,
 } from './policyWindowDeployment.fixtures';
@@ -453,12 +454,21 @@ describe('a row whose command has ended or is gone', () => {
 
   runDb('an end that says nothing that is known: outcome unknown, never a new wait', async () => {
     const rows = await installs(['queued', 'queued', 'queued', 'queued']);
-    await close(rows[0]!, 'failed', null);
+    await close(rows[0]!, 'failed', {});
     await close(rows[1]!, 'failed', SERVER_TIMEOUT);
     await close(rows[2]!, 'failed', { ...SERVER_TIMEOUT, clock: 'delivery', reason: 'a_later_reason' });
     await close(rows[3]!, 'failed', { ...SERVER_TIMEOUT, clock: 'delivery', reason: 'not_delivered_before_deadline' }, { executedAt: new Date() });
     await reapRows();
     for (const row of rows) await expectEnds(row, 'failed', OUTCOME_UNKNOWN);
+  });
+
+  runDb('an end with nothing stored: no answer, as soon as the timeout is over', async () => {
+    const install = await installOf('handed_over');
+    await close(install, 'completed', null);
+    await expectStays(install);
+    await pass(TIMEOUT);
+    await reapRows();
+    await expectEnds(install, 'failed', DEVICE_DID_NOT_ANSWER);
   });
 
   const parked = (install: Install) => close(install, 'failed', {
@@ -493,6 +503,14 @@ describe('a row whose command has ended or is gone', () => {
       expect(stops.settled).not.toContain(good.resultId);
     });
 
+    runDb(`an answer without a row update ends the row at the time of the answer (${transport})`, async () => {
+      const install = await installOf('handed_over');
+      await answerWithoutRow(install, FAILURE, transport);
+      await pass(HOUR);
+      await reapRows();
+      expect((await result(install.resultId)).completedAt!.getTime()).toBe((await command(install.commandId)).completedAt!.getTime());
+    });
+
     runDb(`a stored window_passed says that the device changed nothing: the row waits again (${transport})`, async () => {
       const [passed, withoutCode] = await installs(['handed_over', 'handed_over']) as [Install, Install];
       await answerWithoutRow(passed, WINDOW_PASSED, transport);
@@ -500,6 +518,22 @@ describe('a row whose command has ended or is gone', () => {
       await reapRows();
       await expectWaitsAgain(passed);
       await expectEnds(withoutCode, 'failed', 'the window is over');
+    });
+  }
+
+  for (const days of [-40, 40]) {
+    runDb(`a stored window_passed is measured by the clock of the database, not by this process (${days} days)`, async () => {
+      const [passed, over] = await installs(['handed_over', 'handed_over']) as [Install, Install];
+      for (const install of [passed, over]) await answerWithoutRow(install, WINDOW_PASSED);
+      await setRow(over.resultId, { windowWaitUntil: new Date(Date.now() - MINUTE) });
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + days * DAY });
+      try {
+        expect(await sweep()).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+      await expectWaitsAgain(passed);
+      await expectEnds(over, 'failed', NOT_STARTED_IN_ITS_WINDOWS);
     });
   }
 
@@ -530,7 +564,12 @@ describe('a row whose command has ended or is gone', () => {
     await closedWithoutReturn(...rows);
     const failing = [...rows].sort((a, b) => (a.resultId < b.resultId ? -1 : 1))[1]!;
     stops.failReturnOf = new Set([failing.resultId]);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(await sweep()).toBe(3);
+    const lines = logged.mock.calls.filter(([line]) => String(line).includes('[PolicyWindowRowSweep]'));
+    logged.mockRestore();
+    // One line for the run, with the code of the database (division by zero) and never its statement.
+    expect(lines).toEqual([[expect.stringMatching(new RegExp(`1 deployment results .*\\(22012\\): ${failing.resultId}$`))]]);
     for (const install of rows.filter((row) => row !== failing)) await expectWaitsAgain(install);
     expect(await result(failing.resultId)).toMatchObject({ status: 'pending', retryCount: 0, windowNextCheckAt: null });
     stops.failReturnOf.clear();
@@ -551,14 +590,16 @@ describe('a row whose command has ended or is gone', () => {
   });
 });
 
+/** What the counter of the last limit holds, by state. */
+const pastLimitCounts = async (): Promise<Record<string, number>> => {
+  const metric = metricsRegistry.getSingleMetric('breeze_policy_window_rows_past_limit_total');
+  const { values } = await metric!.get();
+  return Object.fromEntries(values.map(({ labels, value }) => [labels.state, value]));
+};
+
 // ── The last limit ──────────────────────────────────────────────────────────
 
 describe('a day after the end of the wait', () => {
-  const counted = async (): Promise<Record<string, number>> => {
-    const metric = metricsRegistry.getSingleMetric('breeze_policy_window_rows_past_limit_total');
-    const { values } = await metric!.get();
-    return Object.fromEntries(values.map(({ labels, value }) => [labels.state, value]));
-  };
   const overSince = (ms: number) => ({ windowWaitUntil: new Date(Date.now() - ms) });
 
   for (const [name, state, label, prepare] of [
@@ -576,13 +617,13 @@ describe('a day after the end of the wait', () => {
       await setRow(install.resultId, overSince(23 * HOUR));
       await expectStays(install);
       await setRow(install.resultId, overSince(25 * HOUR));
-      const before = await counted();
+      const before = await pastLimitCounts();
       const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       await reapRows();
       const lines = warned.mock.calls.map((line) => line.join(' ')).filter((line) => line.includes('[PolicyWindowRowSweep]'));
       warned.mockRestore();
       await expectEnds(install, 'failed', OUTCOME_UNKNOWN);
-      expect((await counted())[label]).toBe((before[label] ?? 0) + 1);
+      expect((await pastLimitCounts())[label]).toBe((before[label] ?? 0) + 1);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain(`${label}=1`);
       for (const secret of [install.deviceId, org.orgId, install.deploymentId, 'window fixture']) expect(lines[0]).not.toContain(secret);
@@ -660,6 +701,18 @@ describe('both arrivals', () => {
       await expectEnds(busy, 'failed', DEVICE_DID_NOT_ANSWER);
     });
   }
+
+  runDb('what a run leaves it gives back at once, not when the run ends', async () => {
+    const [busy, free] = await installs(['handed_over', 'handed_over']) as [Install, Install];
+    await pass(TIMEOUT);
+    // One transaction holds the command, the sweep takes the row, sees that, and its own transaction stays open.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`${commandOf(busy.commandId)} FOR UPDATE`);
+      expect((await heldSweep()).value).toBe(1);
+    });
+    expect(await isHeld(rowOf(free.resultId))).toBe(true);
+    expect(await isHeld(rowOf(busy.resultId))).toBe(false);
+  });
 
   /** An answer that has written everything and holds its locks until the returned function runs. */
   async function answerHeldOpen(install: Install, frame: Frame): Promise<() => Promise<void>> {
@@ -793,57 +846,75 @@ describe('both arrivals', () => {
 
 // ── Every state ─────────────────────────────────────────────────────────────
 
-/** Every state that an open row can be in; HANDOFF and the pull request hold the same table. */
-const OPEN_STATES: Array<[string, PolicyWindowRowState, (install: Install) => Promise<unknown>]> = [
-  ['waits, no command yet', 'waiting', async () => {}],
+type End = [status: 'completed' | 'failed' | 'cancelled', message: unknown];
+const NOT_STARTED: End = ['failed', NOT_STARTED_IN_ITS_WINDOWS];
+const UNKNOWN: End = ['failed', OUTCOME_UNKNOWN];
+const CANCELLED: End = ['cancelled', null];
+const TOO_LATE: End = ['failed', CANCELLED_TOO_LATE];
+const BEFORE_RECEIPT: End = ['cancelled', 'Cancelled before the device received it'];
+const NEVER_TAKEN = { ...SERVER_TIMEOUT, clock: 'delivery', reason: 'not_delivered_before_deadline' };
+
+/** Every state that an open row can be in, and its end 37 days later: without a cancel, and when one was asked for. */
+const OPEN_STATES: Array<[name: string, state: PolicyWindowRowState, prepare: (install: Install) => Promise<unknown>, end: End, afterCancel?: End]> = [
+  ['waits, no command yet', 'waiting', async () => {}, UNKNOWN],
   ['waits after an install that nobody took', 'queued', async (install) => {
-    await close(install, 'failed', { ...SERVER_TIMEOUT, clock: 'delivery', reason: 'not_delivered_before_deadline' });
+    await close(install, 'failed', NEVER_TAKEN);
     await setRow(install.resultId, { retryCount: 1, windowNextCheckAt: new Date() });
-  }],
-  ['queued', 'queued', async () => {}],
-  ['queued, deferred', 'queued', (install) => setCommand(install.commandId, { result: { deliveryDeferred: 'busy' } })],
-  ['queued, refused', 'queued', (install) => setCommand(install.commandId, { result: { deliveryRefusal: 'no licence' }, deliverBy: new Date() })],
-  ['sent once and given back', 'sent_once', async () => {}],
-  ['handed over', 'handed_over', async () => {}],
-  ['handed over, without a time', 'handed_over', (install) => setCommand(install.commandId, { executedAt: null })],
-  ['no command linked', 'queued', (install) => setRow(install.resultId, { deviceCommandId: null })],
-  ['command missing', 'handed_over', (install) => dropCommand(install.commandId)],
-  ['names the queued command of an earlier attempt', 'queued', (install) => setRow(install.resultId, { retryCount: 1 })],
-  ['closed: completed', 'handed_over', (install) => close(install, 'completed', { status: 'completed', exitCode: 0 })],
-  ['closed: failed', 'handed_over', (install) => close(install, 'failed', { status: 'failed', exitCode: 1 })],
-  ['closed: window_passed', 'handed_over', (install) => close(install, 'failed', { status: 'failed', errorCode: 'window_passed' })],
-  ['closed: not processed', 'handed_over', (install) => close(install, 'failed', { status: 'result_processing_failed', processingFailedAt: 'x' })],
-  ['closed: no answer', 'handed_over', (install) => close(install, 'failed', SERVER_TIMEOUT)],
-  ['closed: never taken', 'queued', (install) => close(install, 'failed', { ...SERVER_TIMEOUT, clock: 'delivery', reason: 'not_delivered_before_deadline' })],
-  ['closed: sent once, never taken', 'queued', (install) => close(install, 'failed', { ...SERVER_TIMEOUT, clock: 'delivery', reason: 'not_delivered_before_deadline', sentOnce: true })],
-  ['closed: refused', 'queued', (install) => close(install, 'failed', { ...SERVER_TIMEOUT, clock: 'delivery', reason: 'delivery_refused' })],
-  ['closed: cancelled', 'queued', (install) => close(install, 'cancelled', CANCEL)],
-  ['closed: cancelled after it was sent once', 'queued', (install) => close(install, 'failed', { ...SERVER_TIMEOUT, reason: 'cancelled_by_user' })],
-  ['closed: cancelled while the device had it', 'handed_over', (install) => close(install, 'cancelled', CANCEL)],
-  ['closed: nothing stored', 'handed_over', (install) => close(install, 'failed', null)],
-  ['closed: a state of a later version', 'handed_over', (install) => close(install, 'a_later_state', null)],
+  }, UNKNOWN],
+  ['queued', 'queued', async () => {}, NOT_STARTED, CANCELLED],
+  ['queued, deferred', 'queued', (install) => setCommand(install.commandId, { result: { deliveryDeferred: 'busy' } }), NOT_STARTED, CANCELLED],
+  ['queued, refused', 'queued', (install) => setCommand(install.commandId, { result: { deliveryRefusal: 'no licence' }, deliverBy: new Date() }),
+    ['failed', 'Command was not delivered: no licence']],
+  ['sent once and given back', 'sent_once', async () => {}, NOT_STARTED, CANCELLED],
+  ['handed over', 'handed_over', async () => {}, ['failed', expect.stringMatching(/^Server-side timeout: no response from agent/)], TOO_LATE],
+  ['handed over, without a time', 'handed_over', (install) => setCommand(install.commandId, { executedAt: null }),
+    ['failed', expect.stringMatching(/^Command expired: agent never received/)], TOO_LATE],
+  ['no command linked', 'queued', (install) => setRow(install.resultId, { deviceCommandId: null }), UNKNOWN],
+  ['command missing', 'handed_over', (install) => dropCommand(install.commandId), UNKNOWN],
+  ['names the queued command of an earlier attempt', 'queued', (install) => setRow(install.resultId, { retryCount: 1 }), UNKNOWN],
+  ['closed: completed', 'handed_over', (install) => close(install, 'completed', { status: 'completed', exitCode: 0 }), ['completed', null]],
+  ['closed: failed', 'handed_over', (install) => close(install, 'failed', { status: 'failed', exitCode: 1, error: 'installer failed' }), ['failed', 'installer failed']],
+  ['closed: window_passed', 'handed_over', (install) => close(install, 'failed', { status: 'failed', errorCode: 'window_passed' }), NOT_STARTED, CANCELLED],
+  ['closed: not processed', 'handed_over', (install) => close(install, 'failed', { status: 'result_processing_failed', processingFailedAt: 'x' }), ['failed', ANSWER_NOT_PROCESSED]],
+  ['closed: no answer', 'handed_over', (install) => close(install, 'failed', SERVER_TIMEOUT), ['failed', 'no answer'], TOO_LATE],
+  ['closed: never taken', 'queued', (install) => close(install, 'failed', NEVER_TAKEN), NOT_STARTED, CANCELLED],
+  ['closed: sent once, never taken', 'queued', (install) => close(install, 'failed', { ...NEVER_TAKEN, sentOnce: true }), UNKNOWN, CANCELLED],
+  ['closed: refused', 'queued', (install) => close(install, 'failed', { ...NEVER_TAKEN, reason: 'delivery_refused' }), ['failed', 'no answer']],
+  ['closed: cancelled', 'queued', (install) => close(install, 'cancelled', CANCEL), BEFORE_RECEIPT],
+  ['closed: cancelled after it was sent once', 'queued', (install) => close(install, 'failed', { ...SERVER_TIMEOUT, reason: 'cancelled_by_user' }), BEFORE_RECEIPT],
+  ['closed: cancelled while the device had it', 'handed_over', (install) => close(install, 'cancelled', CANCEL), UNKNOWN],
+  ['closed: nothing stored', 'handed_over', (install) => close(install, 'failed', null), ['failed', DEVICE_DID_NOT_ANSWER], TOO_LATE],
+  ['closed: a state of a later version', 'handed_over', (install) => close(install, 'a_later_state', { status: 'later' }), UNKNOWN],
 ];
 
 describe('every wait ends', () => {
-  runDb('a row in every state, 37 days later, has ended after two runs of the reaper', async () => {
+  runDb('a row in every state, 37 days later, has ended after two runs of the reaper, each with its own text', async () => {
     const wanted = OPEN_STATES.flatMap((state) => [[state, false], [state, true]] as const);
     const rows = await installs(wanted.map(([[, state]]) => state));
     for (const [index, [[, , prepare], cancelRequested]] of wanted.entries()) {
       await prepare(rows[index]!);
       if (cancelRequested) await setRow(rows[index]!.resultId, { cancelRequestedAt: new Date() });
     }
-    const open = async () => {
-      const ended = new Map((await getTestDb().select().from(deploymentResults)).map((row) => [row.id, row]));
-      return wanted.filter((_, index) => ended.get(rows[index]!.resultId)!.status === 'pending')
-        .map(([[name], cancelRequested]) => `${name}${cancelRequested ? ', cancel asked for' : ''}`);
+    const all = async () => {
+      const found = new Map((await getTestDb().select().from(deploymentResults)).map((row) => [row.id, row]));
+      return Object.fromEntries(wanted.map(([[name], cancelRequested], index) => {
+        const row = found.get(rows[index]!.resultId)!;
+        return [`${name}${cancelRequested ? ', cancel asked for' : ''}`, [row.status, row.errorMessage, row.completedAt !== null]];
+      }));
     };
-    expect(await open()).toHaveLength(wanted.length);
+    expect(Object.values(await all()).filter(([status]) => status === 'pending')).toHaveLength(wanted.length);
     await pass(37 * DAY);
+    const before = await pastLimitCounts();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await runStaleCommandReaperCycle();
     await runStaleCommandReaperCycle();
     vi.restoreAllMocks();
-    expect(await open()).toEqual([]);
+    expect(await all()).toEqual(Object.fromEntries(wanted.map(([[name, , , end, afterCancel], cancelRequested]) =>
+      [`${name}${cancelRequested ? ', cancel asked for' : ''}`, [...(cancelRequested ? afterCancel ?? end : end), true]])));
+    // Every other state has an end of its own, also when its last limit is over as well.
+    const after = await pastLimitCounts();
+    expect(Object.fromEntries(Object.entries(after).map(([state, count]) => [state, count - (before[state] ?? 0)]).filter(([, rise]) => rise !== 0)))
+      .toEqual({ waiting: 4 });
     // Nothing is left that a device could still be given.
     const left = await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands).where(eq(deviceCommands.status, 'pending'));
     expect(left).toEqual([]);
