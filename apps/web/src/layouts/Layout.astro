@@ -6,13 +6,11 @@ import { tServer } from '../lib/i18n/server';
 interface Props {
   title?: string;
   titleKey?: string;
+  /** What stands in the slot draws the <main> itself. There is one on a page. */
+  ownMain?: boolean;
 }
 
-// The browser desktop page draws its own <main>, and every state of it does.
-const OWN_MAIN = new Set(['titles.remoteDesktopDevice']);
-
-const { title, titleKey } = Astro.props;
-const ownMain = titleKey !== undefined && OWN_MAIN.has(titleKey);
+const { title, titleKey, ownMain = false } = Astro.props;
 const pageTitle = titleKey ? tServer(Astro.locals.locale, titleKey) : title;
 const metaDescription = tServer(Astro.locals.locale, 'layout.metaDescription');
 ---

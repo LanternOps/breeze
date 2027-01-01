@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const src = join(process.cwd(), 'src');
@@ -43,16 +43,60 @@ describe('the layouts of the sign-in and set-up pages', () => {
   });
 });
 
-describe('Layout.astro', () => {
-  const withOwnMain = () => pagesOf('Layout ').filter((page) => {
-    const islands = [...page.matchAll(/import \w+ from '[./]*(components\/[^']+)'/g)].map((m) => join(src, `${m[1]}.tsx`));
-    return /<main\b/.test(page) || islands.some((path) => existsSync(path) && /<main\b/.test(readFileSync(path, 'utf8')));
-  }).map((page) => page.match(/titleKey="([^"]+)"/)![1]).sort();
+describe('the main part of every page', () => {
+  /** Without comments: several of them speak of `<main>`. */
+  const code = (path: string) => readFileSync(path, 'utf8').replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  const drawsMain = (path: string) => (code(path).match(/<main\b/g) ?? []).length;
+  const files = (dir: string, end: string): string[] => readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    return statSync(path).isDirectory() ? files(path, end) : path.endsWith(end) && !/\.test\./.test(path) ? [path] : [];
+  });
+  const imported = (path: string) => [...code(path).matchAll(/import (\w+) from '(\.[^']+)'/g)]
+    .map(([, name, from]) => ({ name, path: [from, `${from}.tsx`].map((end) => join(dirname(path), end)).find((file) => /\.(astro|tsx)$/.test(file) && existsSync(file)) }))
+    .filter((found): found is { name: string; path: string } => found.path !== undefined);
 
-  it('puts the page into one main part, but for a page that draws its own', () => {
+  /** How many a page, or a layout, sends with everything that it is built on. */
+  const mains = (path: string): number => imported(path).reduce((sum, { name, path: part }) => {
+    const use = code(path).match(new RegExp(`<${name}\\b[^>]*>`))?.[0];
+    if (use === undefined) return sum;
+    // The one in Layout.astro is there unless who uses it draws its own.
+    if (part === join(src, 'layouts/Layout.astro')) return sum + (/\sownMain\b/.test(use) ? 0 : 1);
+    // A component that draws one draws it in each of its states, so it counts once.
+    return sum + (part.endsWith('.tsx') ? Math.min(drawsMain(part), 1) : mains(part));
+  }, drawsMain(path));
+
+  const page = (name: string) => join(src, 'pages', name);
+
+  it('Layout.astro draws it unless it is told not to', () => {
     expect(markup('Layout.astro')).toMatch(/\{ownMain \? <slot \/> : <main><slot \/><\/main>\}/);
-    const own = [...layout('Layout.astro').match(/OWN_MAIN = new Set\(\[([^\]]*)\]\)/)![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
-    expect(own).toEqual(withOwnMain());
-    expect(own).toEqual(['titles.remoteDesktopDevice']);
+    expect(layout('Layout.astro')).toMatch(/const \{[^}]*\bownMain = false\b[^}]*\} = Astro\.props;/);
+  });
+
+  it.each([
+    ['a dashboard page', 'index.astro'],
+    ['a settings page', 'settings/profile.astro'],
+    ['an account page', 'account/delete.astro'],
+    ['the browser desktop page', 'remote/desktop/[deviceId].astro'],
+    ['a sign-in page', 'login.astro'],
+  ])('%s has exactly one', (_what, name) => {
+    expect(mains(page(name))).toBe(1);
+  });
+
+  it('every layout that is built on Layout.astro leaves exactly one', () => {
+    const built = files(join(src, 'layouts'), '.astro').filter((path) => imported(path).some((part) => part.path === join(src, 'layouts/Layout.astro')));
+    expect(built.map((path) => basename(path))).toContain('DashboardLayout.astro');
+    expect(built.filter((path) => mains(path) !== 1)).toEqual([]);
+  });
+
+  it('so does every page that is drawn with a layout', () => {
+    const drawn = files(join(src, 'pages'), '.astro').filter((path) => imported(path).some((part) => part.path.startsWith(join(src, 'layouts')) && basename(part.path) !== 'RedirectLayout.astro'));
+    expect(drawn.length).toBeGreaterThan(100);
+    expect(drawn.filter((path) => mains(path) !== 1).map((path) => relative(src, path))).toEqual([]);
+  });
+
+  // `mains` reads what a page imports itself. A <main> further down would go unseen.
+  it('only the browser desktop page draws one in a component', () => {
+    expect(files(join(src, 'components'), '.tsx').filter(drawsMain).map((path) => relative(join(src, 'components'), path)).sort())
+      .toEqual(['remote/desktop/BrowserDesktopPage.tsx', 'remote/desktop/StateCard.tsx']);
   });
 });
