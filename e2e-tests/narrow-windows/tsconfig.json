@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["**/*.ts", "../playwright.narrow-windows.config.ts"],
+  "exclude": []
+}
