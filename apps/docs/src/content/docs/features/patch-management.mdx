@@ -93,6 +93,8 @@ The **Approval** column on a device's **Patches** tab shows what the next schedu
 | **Deferred until *date*** | A technician deferred the patch. No scheduled run installs it before that date. **Deferred until somebody decides** means the deferral has no date. |
 | **Pending Approval** | Nothing approves the patch. The ring does not cover it, or no valid ring applies to the device. Approve it by hand to install it. |
 | **Excluded by policy** | The patch policy's sources, the ring's category filter, or an app block or pin rule keeps the patch out of scheduled runs. |
+| **Held** or **Held until *date*** | The version is [held](#holding-a-version), so no scheduled run installs it. The line under the badge says why. |
+| **Breeze advisory** or **Breeze advisory until *date*** | Breeze advises against the version, so no scheduled run installs it. The date is when the advisory expires. |
 
 Excluded patches do not count as pending: the total and the number beside each list show them on their own, for example **12 pending, 8 excluded**. A failed install and an update that waits for a restart always count. Turn on **Hide excluded** above the lists to see only what is still pending; the page keeps showing how many patches are hidden. If Breeze cannot evaluate the ring, every patch counts and nothing can be hidden.
 
@@ -301,7 +303,7 @@ The hold applies to every organization under your partner account, in patch jobs
   In v0.134.0, agents refuse every version of the package while one version of it is held, also a newer one. Release the hold when a good version is out.
 </Aside>
 
-To install a held version on one device all the same, install it from the device's **Patches** tab and choose **Install anyway**.
+To install a held version on one device all the same, install it from the device's **Patches** tab and choose **Install anyway**. On the device's **Software** tab, choose **Update** and then **Update anyway**.
 
 Everyone who can read devices sees the list. Holding and releasing need the permission to run actions on devices (`devices:execute`), access to all organizations, and a session signed in with two-factor authentication.
 
