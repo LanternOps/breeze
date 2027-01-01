@@ -216,10 +216,12 @@ Which path sends the mail is unchanged. A connected Microsoft 365 support mailbo
 
 The built-in text of the public-reply, resolved-ticket, merged-ticket and ticket-received mails asks the customer to answer by email only where the answer reaches Breeze:
 
-- **Enable email-to-ticket** is off: no mail asks for an answer. Anything sent back would be discarded.
-- It is on and Breeze has an [inbound address](#your-inbound-address) for you: every mail asks, and the answer goes to that address.
-- It is on, there is no inbound address, and a [Microsoft 365 mailbox](#connecting-a-microsoft-365-support-mailbox) is connected: the mails that leave from that mailbox ask. The merged-ticket mail never leaves from it, so it does not ask.
-- It is on, there is no inbound address, and only a [Google Workspace mailbox](#connecting-a-google-workspace-support-mailbox) is connected: no mail asks, because the mails don't leave from that mailbox.
+- **Enable email-to-ticket** is off: no mail asks for an answer, because an answer would not reach the ticket.
+- It is on and a [Microsoft 365 mailbox](#connecting-a-microsoft-365-support-mailbox) is connected: the mails leave from that mailbox and ask, and the answer goes to it. The merged-ticket mail never leaves from the mailbox, so it asks only if you also have an inbound address.
+- It is on, no Microsoft 365 mailbox is connected, and you have an [inbound address](#your-inbound-address): the mails ask, and the answer goes to that address.
+- It is on, and there is neither: no mail asks. A [Google Workspace mailbox](#connecting-a-google-workspace-support-mailbox) alone does not change that, because the mails don't leave from it.
+
+The resolved-ticket mail asks only requesters without a portal login; the others get the button to the ticket in the portal.
 
 If you wrote the text of a mail yourself under **Settings → Partner → Email templates**, your words stay as they are, also where they ask for an answer. Use `{{reply_hint}}` in place of your own sentence to get the built-in one, which is left out where no answer arrives. It is available in the public-reply, merged-ticket and ticket-received mails. In the public-reply, resolved-ticket and merged-ticket mails, `{{email_only_hint}}` follows the same rule and is for requesters without a portal login.
 
@@ -397,7 +399,7 @@ The address's local part (the bit before the `@`) is editable on the Inbound ema
 
 An optional **autoresponder** sends customers a one-time acknowledgement when their email is received, so they know the ticket was created. It's rate-limited to avoid mail loops and is switched per partner with **Send an autoresponse acknowledging new email tickets** on the Inbound email card.
 
-Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}` (the T-number), `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, `{{partner_name}}`, and `{{reply_hint}}` (the sentence that [asks for an answer](#when-a-mail-asks-for-an-answer)). Leave it on the default to keep the built-in wording. This mail has no portal button; the customer replies to the email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
+Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}` (the T-number), `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, `{{partner_name}}`, and `{{reply_hint}}` (the sentence that [asks for an answer](#when-a-mail-asks-for-an-answer)). Leave it on the default to keep the built-in wording. This mail has no portal button; the customer answers by email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
 
 ### Review queue
 

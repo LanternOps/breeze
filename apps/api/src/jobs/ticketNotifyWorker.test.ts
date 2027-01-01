@@ -978,6 +978,7 @@ describe('a mail to the requester asks for an answer only where one arrives', ()
     { way: 'on without an address', enabled: true, domain: false, m365: false, asks: false, replyTo: undefined },
     { way: 'on with the address of Breeze', enabled: true, domain: true, m365: false, asks: true, replyTo: BREEZE },
     { way: 'Microsoft 365 mailbox, no address', enabled: true, domain: false, m365: true, asks: 'from the mailbox', replyTo: undefined },
+    { way: 'Microsoft 365 mailbox and the address of Breeze', enabled: true, domain: true, m365: true, asks: true, replyTo: 'not from the mailbox' },
     { way: 'Google mailbox, no address', enabled: true, domain: false, m365: false, asks: false, replyTo: undefined },
     { way: 'Google mailbox and the address of Breeze', enabled: true, domain: true, m365: false, asks: true, replyTo: BREEZE },
   ] as const;
@@ -988,7 +989,7 @@ describe('a mail to the requester asks for an answer only where one arrives', ()
       vi.mocked(resolveOutboundMailbox).mockImplementation(async () => (m365 ? MAILBOX : null));
       const sent = await send(mail, { ticketing: { inbound: { enabled } } });
       expect(ASKS.test(sent.html)).toBe(asks === 'from the mailbox' ? mail !== 'ticket_merged' : asks);
-      expect(sent.replyTo).toBe(replyTo);
+      expect(sent.replyTo).toBe(replyTo === 'not from the mailbox' ? (mail === 'ticket_merged' ? BREEZE : undefined) : replyTo);
       expect(sent.html).not.toMatch(/\{\{|<p[^>]*>\s*<\/p>/);
     });
   });
