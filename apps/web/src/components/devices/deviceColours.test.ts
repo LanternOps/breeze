@@ -133,4 +133,14 @@ const coloured = MEASURED.flatMap((file) =>
 describe('status text of the cleaned files clears 4.5:1 in both themes', () => {
   it.each(coloured)('%s: %s', (file, classes) =>
     expectReadable(file, classes, [], file.startsWith('list/') ? QUEUE_BASES : PANE_BASES));
+
+  // A tint behind the text comes from the banner here, so the sweep above cannot see it.
+  it('the texts of the held power action are readable on its banner', () => {
+    const classes = classesOf('DeviceQueuedActions.tsx');
+    const banner = classes.filter((c) => c.includes('bg-warning/10'));
+    const texts = classes.slice(classes.indexOf(banner[0]!)).filter((c) => /(?:^|\s)text-xs(?:\s|$)/.test(c)).slice(0, 2);
+    expect(banner).toHaveLength(1);
+    expect(texts[1]).toContain('border');
+    for (const text of texts) expectReadable('held power action', text, banner, PANE_BASES);
+  });
 });
