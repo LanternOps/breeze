@@ -153,7 +153,7 @@ test.describe('Sites reachability', () => {
       await page.goto('/');
       await expect(sites.navSites()).toBeVisible({ timeout: 20_000 });
       await sites.navSites().click();
-      await page.waitForURL(/\/settings\/sites(#|$)/);
+      await page.waitForURL((url) => url.pathname === '/sites');
       await expect(sites.root()).toBeVisible({ timeout: 15_000 });
       await expect(sites.row(seed.siteAId)).toBeVisible();
       await expect(sites.addButton()).toBeVisible();
@@ -222,17 +222,27 @@ test.describe('Sites reachability', () => {
     });
 
     test('the site opens as a record on Overview, and a reload on #details keeps the Details tab', async () => {
-      await page.goto(`/settings/sites/${seed.siteAId}`);
+      await page.goto(`/sites/${seed.siteAId}`);
       await expect(page.getByTestId('site-record-header')).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId('site-overview-facts')).toBeVisible();
       // The jump-off strip: the organization's tickets are labelled with the organization.
       await expect(page.getByTestId('record-jump-offs')).toBeVisible();
 
-      await page.goto(`/settings/sites/${seed.siteAId}#details`);
+      await page.goto(`/sites/${seed.siteAId}#details`);
       await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
       await page.reload();
       await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
       expect(new URL(page.url()).hash).toBe('#details');
+    });
+
+    test('the former addresses arrive at the list and at the record, with query and tab', async () => {
+      await page.goto('/settings/sites');
+      await page.waitForURL((url) => url.pathname === '/sites');
+      await expect(new SitesPage(page).root()).toBeVisible({ timeout: 15_000 });
+
+      await page.goto(`/settings/sites/${seed.siteAId}?from=bookmark#details`);
+      await page.waitForURL((url) => url.pathname === `/sites/${seed.siteAId}` && url.search === '?from=bookmark' && url.hash === '#details');
+      await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
     });
   });
 

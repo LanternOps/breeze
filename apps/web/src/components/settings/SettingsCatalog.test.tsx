@@ -38,6 +38,13 @@ import { useFeaturesStore } from '../../stores/featuresStore';
 const hrefs = (c: HTMLElement) => [...c.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'));
 
 describe('SettingsCatalog', () => {
+  it('a search for "sites" still finds the list of sites, at its own address', () => {
+    state.perms = [{ resource: 'sites', action: 'read' }];
+    const { container } = render(<SettingsCatalog />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sites' } });
+    expect(hrefs(container)).toContain('/sites');
+  });
+
   beforeEach(() => {
     state.perms = [{ resource: '*', action: '*' }];
     state.scope = 'partner';

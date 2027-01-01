@@ -73,9 +73,7 @@ type View = Pick<ReturnType<typeof useBaselineListView>, 'search' | 'setSearch' 
 export function BaselineListTools({ view, scope, testId, children }: { view: View; scope: string; testId: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex h-10 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-        <SearchBox value={view.search} onChange={view.setSearch} scope={scope} testId={testId} />
-      </div>
+      <SearchBox framed value={view.search} onChange={view.setSearch} scope={scope} testId={testId} />
       {children}
     </div>
   );
