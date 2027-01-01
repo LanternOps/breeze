@@ -25,7 +25,7 @@ Platform administrators bypass the partner allowlist as a break-glass path, and 
 
 ## Security Status
 
-The agent reports a `SecurityStatus` payload every 5 minutes. On Windows it reads disk encryption and password policy again at most every 30 minutes. The payload includes the detected AV provider, real-time protection state, definition freshness, firewall status, disk encryption status, local admin accounts, and password policy configuration.
+The agent reports a `SecurityStatus` payload every 5 minutes. On Windows these reports read disk encryption and password policy again at most every 30 minutes, or after 10 minutes if the last read failed. The payload includes the detected AV provider, real-time protection state, definition freshness, firewall status, disk encryption status, local admin accounts, and password policy configuration.
 
 ### Collected Fields
 

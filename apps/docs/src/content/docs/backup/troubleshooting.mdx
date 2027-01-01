@@ -210,16 +210,6 @@ A backup is also stopped and marked failed if the device moves to another organi
 
 ---
 
-## Restore includes more files than I selected
-
-**Symptom:** A selective restore of one file also restores other, unrelated files that happen to share the start of the same name or path (for example, restoring `report.txt` also restores `report.txt.bak` and `report.txt2`).
-
-**Cause:** Selective restore currently matches a selected path as a text prefix rather than an exact path, so any file whose path starts with a selected path is included.
-
-**Fix:** This is a known issue with no workaround yet. For an in-place restore, avoid selecting individual files that have similarly-named siblings — restore to an alternate path instead and copy back only the file you intended.
-
----
-
 ## Selective restore returns 503 `index_query_timeout`
 
 **Symptom:** Starting a selective restore fails with `503` and the code `index_query_timeout` ("Resolving the selected files took too long").

@@ -353,7 +353,7 @@ The Breeze agent detects peripherals using platform-native APIs and evaluates th
 
 ### Event Submission
 
-Agents submit peripheral events in batches of up to 1,000 events per request. Events are deduplicated on the server using the `eventId` field of the event (stored as `sourceEventId`) -- if an event with the same ID already exists for the device, the duplicate is silently dropped.
+Agents submit peripheral events in batches of up to 1,000 events per request. Events are deduplicated on the server using the `eventId` field of the event (stored as `sourceEventId`) -- if an event with the same ID already exists for the device, the duplicate is not stored and the answer counts it in `deduplicatedCount`. Events without an `eventId` are not deduplicated.
 
 When a `blocked` event is received, the API publishes a high-priority `peripheral.blocked` event through the event bus for real-time alerting.
 
