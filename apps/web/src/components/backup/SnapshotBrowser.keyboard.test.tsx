@@ -158,6 +158,21 @@ describe('Refresh', () => {
   });
 });
 
+it('a result is put into a region that was there before it', async () => {
+  render(<SnapshotBrowser />);
+  await screen.findByText(/Protection Controls/i);
+  const region = screen.getByTestId('snapshot-results');
+  expect(region).toHaveAttribute('role', 'status');
+  expect(region).toBeEmptyDOMElement();
+  fireEvent.click(screen.getByRole('button', { name: 'Apply legal hold' }));
+  await waitFor(() => expect(region).toHaveTextContent(/reason/i));
+  fireEvent.change(screen.getByLabelText(/^Reason/i), { target: { value: 'Audit' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply legal hold' }));
+  await act(async () => change.answer(json({ ...snapshot, legalHold: true })));
+  await waitFor(() => expect(region).toHaveTextContent(/legal hold/i));
+  expect(screen.getByTestId('snapshot-results')).toBe(region);
+});
+
 describe('a folder opened from the table', () => {
   const path = () => screen.getByTestId('snapshot-path');
   const open = (index = -1) => {

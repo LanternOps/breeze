@@ -460,16 +460,19 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
-          {message}
-        </div>
-      )}
+      {/* There before its text, or a screen reader may miss it. */}
+      <div role="status" className="space-y-6 empty:sr-only" data-testid="hyperv-results">
+        {error && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+            {error}
+          </div>
+        )}
+        {message && (
+          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
+            {message}
+          </div>
+        )}
+      </div>
 
       {linkNotice}
       {staleHosts.length > 0 && (

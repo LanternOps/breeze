@@ -873,16 +873,19 @@ export default function SnapshotBrowser() {
       </div>
 
       <div className="rounded-lg border bg-card p-5 shadow-xs space-y-4">
-        {(error || actionError) && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-            {actionError ?? error}
-          </div>
-        )}
-        {actionMessage && (
-          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
-            {actionMessage}
-          </div>
-        )}
+        {/* There before its text, or a screen reader may miss it. */}
+        <div role="status" className="space-y-4 empty:sr-only" data-testid="snapshot-results">
+          {(error || actionError) && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+              {actionError ?? error}
+            </div>
+          )}
+          {actionMessage && (
+            <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
+              {actionMessage}
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap items-end justify-between gap-3">
           {snapshots.length > 0 && (
             <SnapshotPicker

@@ -757,6 +757,21 @@ describe('HypervDashboard: the focus stays while a host is asked', () => {
     expect(screen.getByRole('heading', { name: 'Hyper-V Backup' })).toHaveFocus();
   });
 
+  it('a result is put into a region that was there before it', async () => {
+    const button = await press(/Discover VMs/);
+    const region = screen.getByTestId('hyperv-results');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    await act(async () => answer.answer(stored()));
+    await waitFor(() => expect(region).toHaveTextContent('Hyper-V discovery completed.'));
+    hosts = () => json({}, 500);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(region).toHaveTextContent('could not load Hyper-V discovery targets'));
+    warn.mockRestore();
+    expect(button).toBeInTheDocument();
+  });
+
   it('leaves a person alone who went on meanwhile', async () => {
     await press(/Discover VMs/);
     const refresh = screen.getByRole('button', { name: 'Refresh' });

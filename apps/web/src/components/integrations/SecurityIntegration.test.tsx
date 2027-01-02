@@ -856,4 +856,26 @@ describe("SecurityIntegration: the connection's buttons keep the focus while the
     expect(sync).toHaveFocus();
     expect(posts("/s1/sync")).toHaveLength(1);
   });
+
+  it("the results of Save and Sync are put into regions that were there before them", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    const save = await screen.findByTestId("s1-save");
+    const saved = screen.getByTestId("s1-save-message");
+    const synced = screen.getByTestId("s1-sync-message");
+    for (const region of [saved, synced]) {
+      expect(region).toHaveAttribute("role", "status");
+      expect(region).toBeEmptyDOMElement();
+    }
+    const release = hold("/s1/integration");
+    fireEvent.click(save);
+    await act(async () => release(jsonResponse({ error: "No access" }, 400)));
+    await waitFor(() => expect(saved).toHaveTextContent("No access"));
+    const answer = hold("/s1/sync");
+    fireEvent.click(screen.getByTestId("s1-sync"));
+    await act(async () => answer(jsonResponse({ error: "Not now" }, 400)));
+    await waitFor(() => expect(synced).toHaveTextContent("Not now"));
+    expect(saved).toBeInTheDocument();
+    expect(synced).toBeInTheDocument();
+  });
 });

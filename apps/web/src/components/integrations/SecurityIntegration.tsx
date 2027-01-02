@@ -820,23 +820,21 @@ export default function SecurityIntegration() {
                 {t("securityIntegration.disconnect")}
               </button>
             )}
-            {saveState.message && (
-              <span
-                className={`text-sm ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
-                data-testid="s1-save-message"
-              >
-                {saveState.message}
-              </span>
-            )}
-            {syncState.message && (
-              <span
-                role="status"
-                className={`min-w-0 break-words text-sm ${SYNC_MESSAGE_CLASS[syncState.status]}`}
-                data-testid="s1-sync-message"
-              >
-                {syncState.message}
-              </span>
-            )}
+            {/* There before its text, or a screen reader may miss it. */}
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              data-testid="s1-save-message"
+            >
+              {saveState.message}
+            </span>
+            <span
+              role="status"
+              className={`min-w-0 break-words text-sm empty:sr-only ${SYNC_MESSAGE_CLASS[syncState.status]}`}
+              data-testid="s1-sync-message"
+            >
+              {syncState.message}
+            </span>
           </div>
           </fieldset>
         </div>
