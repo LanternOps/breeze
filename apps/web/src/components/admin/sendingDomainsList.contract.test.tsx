@@ -46,6 +46,13 @@ describe('the page of the sending domains', () => {
     expect(columnNames()).toEqual(['Partner', 'Domain', 'Status', '7-day messages', 'Bounce rate', 'Complaints']);
   });
 
+  it('keeps a domain whole where there is room, and does not break it at any letter', async () => {
+    render(<SendingDomainsAdmin />);
+    const domain = within(await adminRow('mail.acme.test')).getByText('mail.acme.test');
+    expect(domain).toHaveClass('break-words', 'min-w-48');
+    expect(domain).not.toHaveClass('break-all');
+  });
+
   it('offers Suspend or Unsuspend by the state, and always Force release', async () => {
     render(<SendingDomainsAdmin />);
     const running = await adminRow('mail.acme.test');

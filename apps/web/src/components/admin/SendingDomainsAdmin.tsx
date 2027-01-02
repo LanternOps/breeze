@@ -129,7 +129,7 @@ function columnsOf(t: T, older: boolean): ListColumn<AdminSendingDomain>[] {
     { id: 'partner', label: t('admin.sendingDomainsAdmin.columns.partner'), ...sortable('partner'), cell: (row) => <span className="break-words">{row.partnerName}</span> },
     {
       id: 'domain', label: t('admin.sendingDomainsAdmin.columns.domain'), ...sortable('domain'), locked: true, card: 'title',
-      cell: (row) => <span className="break-all font-medium">{row.domain}</span>,
+      cell: (row) => <span className="block min-w-48 break-words font-medium">{row.domain}</span>,
     },
     {
       id: 'status', label: t('admin.sendingDomainsAdmin.columns.status'), ...sortable('status'),
