@@ -54,15 +54,16 @@ export function useLostInvite({ readUsers, onFound, onUnknown }: {
     onUnknown();
   }), [beginLook, readUsers, onFound, onUnknown, t]);
 
-  const errorMessage = lost.state === 'reading' ? t('usersPage.lostInvite.reading')
-    : lost.state === 'unread' ? t('usersPage.lostInvite.unread')
+  const reading = lost.state === 'checking' || lost.state === 'retrying';
+  const errorMessage = reading ? t('usersPage.lostInvite.reading')
+    : lost.state === 'unread' || lost.state === 'open' ? t('usersPage.lostInvite.unread')
     : lost.state === 'absent' ? (notByThis.current ? t('usersPage.lostInvite.wasListed') : t('usersPage.lostInvite.absent'))
     : undefined;
   const errorAction: ReactNode = lost.state && (
     <button
       type="button"
       // Not `disabled`, which would drop focus.
-      aria-disabled={lost.state === 'reading' || undefined}
+      aria-disabled={reading || undefined}
       onClick={lost.lookAgain}
       data-testid="invite-look-again"
       className="ml-1 font-medium underline hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"

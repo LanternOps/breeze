@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { HELD_BUTTON, LostAnswerFields, LostAnswerNotice, heldBy } from '../components/shared/LostAnswerNotice';
+import { runLogoutHooks } from '../stores/logoutHooks';
+import { ReadRefusedError } from './outcomeCheck';
 import { ActionError } from './runAction';
 import { isLostAnswer, useLostAnswer, type LookForIt } from './useLostAnswer';
 
@@ -198,6 +200,17 @@ describe('useLostAnswer', () => {
       expect(closed).toHaveBeenCalledTimes(1);
     });
 
+    it('by a sign-out: nothing is read or said, it is not for the next person', async () => {
+      look.mockRejectedValue(new Error('offline'));
+      const { unmount } = await loseIt();
+      look.mockClear();
+      runLogoutHooks();
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      unmount();
+      expect(look).not.toHaveBeenCalled();
+      expect(closed).not.toHaveBeenCalled();
+    });
+
     it('once it is known: nothing is said', async () => {
       look.mockResolvedValue(null);
       const { unmount } = await loseIt();
@@ -238,6 +251,18 @@ describe('useLostAnswer', () => {
       render(<Press />);
       fireEvent.click(save());
       expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('a list that may not be read holds the button no longer, and the next press sends', async () => {
+      look.mockRejectedValue(new ReadRefusedError('403'));
+      render(<Press />);
+      fireEvent.click(screen.getByText('Lose'));
+      await settle();
+      expect(save()).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(save());
+      await settle();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(look).toHaveBeenCalledTimes(1);
     });
 
     it('looks once more first, and sends when it is still not there', async () => {

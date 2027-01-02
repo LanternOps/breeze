@@ -1,15 +1,10 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import type { LostAnswer, LostAnswerState } from '../../lib/useLostAnswer';
+import type { LostAnswer } from '../../lib/useLostAnswer';
 import ReadFailed from './ReadFailed';
 
-/** What a button that waits for `lost` takes: reachable, with the notice as its reason. */
-export const heldBy = (lost: LostAnswer, noticeId: string) =>
-  (lost.waiting ? { 'aria-disabled': true, 'aria-describedby': noticeId } : {});
-
-/** The look of a button that waits. */
-export const HELD_BUTTON = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+export { HELD_BUTTON, heldBy } from './OutcomeNotice';
 
 /**
  * The fields of the form. They are locked while it waits: what is typed then
@@ -52,23 +47,20 @@ export function LostAnswerNotice({ lost, id, messages, testId = 'lost-answer' }:
   lost: LostAnswer;
   id: string;
   /** Where the general words do not fit. */
-  messages?: Partial<Record<LostAnswerState, string>>;
+  messages?: Partial<Record<'reading' | 'unread' | 'absent', string>>;
   testId?: string;
 }) {
   const { t } = useTranslation('common');
   if (!lost.state) return null;
-  const general: Record<LostAnswerState, string> = {
-    reading: t('lostAnswer.reading'),
-    unread: t('lostAnswer.unread'),
-    absent: t('lostAnswer.absent'),
-  };
+  const line = lost.state === 'absent' ? 'absent' : lost.state === 'unread' || lost.state === 'open' ? 'unread' : 'reading';
+  const general = { reading: t('lostAnswer.reading'), unread: t('lostAnswer.unread'), absent: t('lostAnswer.absent') };
   return (
     <div id={id}>
       <ReadFailed
         variant="warning"
-        message={messages?.[lost.state] ?? general[lost.state]}
+        message={messages?.[line] ?? general[line]}
         onRetry={lost.lookAgain}
-        retrying={lost.state === 'reading'}
+        retrying={line === 'reading'}
         testId={testId}
         retryTestId={`${testId}-retry`}
       />

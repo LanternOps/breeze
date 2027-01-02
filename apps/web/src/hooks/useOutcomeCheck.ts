@@ -138,21 +138,22 @@ export function useOutcomeCheck() {
     else if (looks.current.length > 0) void seek(undefined, true);
   }, [seek]);
 
-  /** The form is closed, or what it made is known. */
-  const clear = useCallback((how: 'gone' | 'stopped' = 'stopped') => {
+  const leave = useCallback((how: 'gone' | 'stopped') => {
     const unknown = looks.current.length > 0 && (isWaiting(shown.current) || shown.current === 'open');
     looks.current = [];
     stop(how);
     if (unknown && closed.current.signOuts === signOuts) closed.current.say?.();
   }, [stop]);
+  /** The form is closed, or what it made is known. */
+  const clear = useCallback(() => leave('stopped'), [leave]);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      clear('gone');
+      leave('gone');
     };
-  }, [clear]);
+  }, [leave]);
 
   return { state, waiting: isWaiting(state), check, retry, stop, leaveOpen, begin, press, lookAgain, clear };
 }
