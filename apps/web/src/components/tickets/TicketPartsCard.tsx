@@ -47,10 +47,11 @@ interface Props {
    *  `null` while the list of this ticket has not been read. */
   onCountChange?: (count: number | null) => void;
   ticketId: string;
-  /** The ticket org's currency (ISO 4217). Drives the catalog prefill (#3775):
-   *  unit price comes from the item's price-book row in THIS currency (blank
-   *  when the book has no row), cost only when the item's cost is denominated
-   *  in it. Ticket parts themselves are still single-currency — wave-4 boundary. */
+  /** The organization of the ticket. Without it no price comes from the catalog. */
+  orgId?: string | null;
+  /** The ticket org's currency (ISO 4217). as the page knows it. It can be
+   *  older than a change, so it only decides whether the currency of an edited part
+   *  is worth showing; no price is taken by it. */
   currencyCode?: string;
   /** #10073: the ticket is a merged tombstone. Every part write on it answers
    *  409 TICKET_MERGED, so the list stays visible and nothing that writes is
@@ -60,7 +61,17 @@ interface Props {
   canWrite?: boolean;
 }
 
-export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merged = false, canWrite = true, embedded = false, onCountChange }: Props) {
+/** Price-book row in the currency of the part, or blank — never another currency's row. */
+function priceIn(item: CatalogItem, currency: string | undefined): string {
+  const price = priceFor(item, currency);
+  return price != null ? String(Number(price)) : '';
+}
+function costIn(item: CatalogItem, currency: string | undefined): string {
+  const usable = item.costBasis != null && !!currency && item.costCurrency?.toUpperCase() === currency.toUpperCase();
+  return usable ? String(Number(item.costBasis)) : '';
+}
+
+export default function TicketPartsCard({ ticketId, orgId, currencyCode, readOnly: merged = false, canWrite = true, embedded = false, onCountChange }: Props) {
   const readOnly = merged || !canWrite;
   const { t } = useTranslation('tickets');
   const runAction = useTicketAction();
@@ -100,6 +111,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // The part being edited is already invoiced: the pricing fields are locked
   // (disabled in the form, omitted from the PATCH body) — #3776 review #5.
   const [editingBilled, setEditingBilled] = useState(false);
+  /** The currency of the part being edited: the API never changes it, also when the organization has another by now. */
+  const [editingCurrency, setEditingCurrency] = useState('');
   const [description, setDescription] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
@@ -122,6 +135,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   const [catalogItemId, setCatalogItemId] = useState<string | null>(null);
   // The picker searches the whole catalog, so a pick need not be in `catalog`.
   const [pickedItem, setPickedItem] = useState<CatalogItem | null>(null);
+  /** Goes up with each opening for a new part, which reads the currency again. */
+  const [opening, setOpening] = useState(0);
+  /** An item picked before the currency was read, with the fields that nobody has typed in since. */
+  const waiting = useRef<{ item: CatalogItem; price: boolean; cost: boolean } | null>(null);
 
   const showParts = useCallback((rows: PartRow[]) => {
     readAt.current = Date.now();
@@ -159,20 +176,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // the choice. The link is optional, so a failed read is said in the form and
   // leaves parts free-text.
   const [catalogRead, setCatalogRead] = useState<'not yet' | 'reading' | 'read' | 'failed'>('not yet');
-  // Not read again, the currency may be the one before a change: no price is taken
-  // by it, and the person types the price.
-  const [currencyRead, setCurrencyRead] = useState(false);
-  const priceCurrency = currencyRead ? currencyCode : undefined;
   const loadCatalog = useCallback(async () => {
-    const [body, organizationsRead] = await Promise.all([
-      listCatalog({ isActive: true, isBundle: false, limit: 200 })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-      // A pick takes its price by `currencyCode`, which the host has from the list of the
-      // organization switcher. That one can be from before the currency was changed.
-      readOrganizationsAgain(),
-    ]);
-    setCurrencyRead(organizationsRead);
+    const body = await listCatalog({ isActive: true, isBundle: false, limit: 200 })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
     if (!Array.isArray(body?.data)) { setCatalogRead('failed'); return; }
     setCatalog(body.data as CatalogItem[]);
     setCatalogRead('read');
@@ -183,6 +190,28 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setCatalogRead('reading');
     void loadCatalog();
   }, [mayChoose, catalogRead, loadCatalog]);
+
+  // What the page knows of the currency can be from before a change, so a new part
+  // takes its price only by an answer that has the organization of this ticket.
+  const [readCurrency, setReadCurrency] = useState<string | 'reading' | 'failed'>('reading');
+  const needsCurrency = showForm && !editingId && !orgScope && mayReadCatalog;
+  useEffect(() => {
+    if (!needsCurrency) return;
+    let current = true;
+    setReadCurrency('reading');
+    void readOrganizationsAgain().then((rows) => {
+      if (!current) return;
+      const code = orgId ? rows?.find((o) => o.id === orgId)?.currencyCode : undefined;
+      setReadCurrency(code ?? 'failed');
+      const picked = waiting.current;
+      waiting.current = null;
+      if (!picked || !code) return;
+      if (picked.price) setUnitPrice(priceIn(picked.item, code));
+      if (picked.cost) setCostBasis(costIn(picked.item, code));
+    });
+    return () => { current = false; };
+  }, [needsCurrency, opening, orgId]);
+  const priceCurrency = editingId ? editingCurrency : readCurrency === 'reading' || readCurrency === 'failed' ? undefined : readCurrency;
 
   const linkedItem = catalogItemId
     ? (pickedItem?.id === catalogItemId ? pickedItem : catalog.find((c) => c.id === catalogItemId) ?? null)
@@ -195,7 +224,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     let current = true;
     void getCatalogItem(unnamedLink)
       .then((r) => (r.ok ? r.json() : null))
-      .then((body) => { if (current && body?.data?.item?.id === unnamedLink) setPickedItem(body.data.item as CatalogItem); })
+      .then((body) => { if (current && body?.data?.item?.id === unnamedLink) setPickedItem({ ...body.data.item, prices: body.data.prices ?? [] } as CatalogItem); })
       .catch(() => { /* the link keeps its neutral label */ });
     return () => { current = false; };
   }, [unnamedLink]);
@@ -204,14 +233,13 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setCatalogItemId(it.id);
     setPickedItem(it);
     setDescription(it.name);
-    // Price-book row in the org currency, or blank — never another currency's row.
-    const price = priceFor(it, priceCurrency);
-    setUnitPrice(price != null ? String(Number(price)) : '');
-    const costUsable = it.costBasis != null && !!priceCurrency && it.costCurrency?.toUpperCase() === priceCurrency.toUpperCase();
-    setCostBasis(costUsable ? String(Number(it.costBasis)) : '');
+    setUnitPrice(priceIn(it, priceCurrency));
+    setCostBasis(costIn(it, priceCurrency));
+    waiting.current = needsCurrency && readCurrency === 'reading' ? { item: it, price: true, cost: true } : null;
   };
 
-  // Reset form and list state when ticketId changes (mirror TicketTimeBilling)
+  // Reset form and list state when ticketId changes (mirror TicketTimeBilling), and when the
+  // ticket moves: what the form holds is priced in the currency of the former organization.
   useEffect(() => {
     setFormOpen(false);
     setEditingId(null);
@@ -223,9 +251,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setBillable(true);
     setPendingDelete(null);
     setCatalogItemId(null);
+    waiting.current = null;
     setAsked(false);
     return () => stopCheck('gone');
-  }, [ticketId, stopCheck]);
+  }, [ticketId, orgId, stopCheck]);
 
   const resetForm = () => {
     stopCheck();
@@ -237,24 +266,35 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setCostBasis('');
     setBillable(true);
     setCatalogItemId(null);
+    waiting.current = null;
     setAsked(false);
   };
 
-  const openAdd = () => { resetForm(); setFormOpen(true); };
+  const openAdd = () => { resetForm(); setOpening((n) => n + 1); setFormOpen(true); };
 
   const openEdit = (part: PartRow) => {
     stopCheck();
     setEditingId(part.id);
     setEditingBilled(part.billingStatus === 'billed');
+    setEditingCurrency(part.currencyCode);
     setDescription(part.description);
     setQuantity(String(Number(part.quantity)));
     setUnitPrice(String(Number(part.unitPrice)));
     setCostBasis(part.costBasis != null ? String(Number(part.costBasis)) : '');
     setBillable(part.isBillable);
     setCatalogItemId(part.catalogItemId ?? null);
+    waiting.current = null;
     setAsked(false);
     setFormOpen(true);
   };
+
+  const otherCurrency = editingId !== null && editingCurrency !== currencyCode;
+  const unpriced = linkedItem !== null && !locked && priceCurrency && unitPrice.trim() === '' && priceFor(linkedItem, priceCurrency) === null;
+  /** A picked item still gives its price or cost. Each field sets its own state as it clears its flag. */
+  const filling = needsCurrency && readCurrency === 'reading' && Boolean(waiting.current?.price || waiting.current?.cost);
+  const priceNote = needsCurrency && readCurrency === 'failed' ? t('ticketPartsCard.currencyUnread')
+    : filling ? t('common:states.loading')
+      : unpriced ? t('common:longTail.catalog.CatalogItemPicker.noPriceInCurrency', { currency: priceCurrency }) : null;
 
   const qty = Number(quantity);
   const price = Number(unitPrice);
@@ -268,7 +308,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   };
 
   const submitForm = async () => {
-    if (sending.current) return;
+    if (sending.current || filling) return;
     setAsked(true);
     if (Object.values(problems).some(Boolean)) return;
 
@@ -537,7 +577,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                 </span>
                 <button
                   type="button"
-                  onClick={() => setCatalogItemId(null)}
+                  onClick={() => { waiting.current = null; setCatalogItemId(null); }}
                   className="shrink-0 rounded px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                   data-testid="ticket-parts-form-unlink"
                 >
@@ -584,27 +624,36 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
             data-testid="ticket-parts-form-quantity"
           />
           {asked && problems.quantity && <p id="ticket-parts-form-quantity-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-quantity-problem">{problems.quantity}</p>}
+          <div className="flex items-center gap-2">
           <input
             type="number"
             min={0}
             step={0.01}
             value={unitPrice}
-            onChange={(e) => setUnitPrice(e.target.value)}
+            onChange={(e) => { if (waiting.current) waiting.current.price = false; setUnitPrice(e.target.value); }}
             placeholder={t('ticketPartsCard.unitPrice')}
             aria-label={t('ticketPartsCard.unitPrice')}
-            className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            className="w-full min-w-0 rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
             aria-invalid={asked && problems.unitPrice ? true : undefined}
-            aria-describedby={asked && problems.unitPrice ? 'ticket-parts-form-unit-price-problem' : undefined}
+            aria-describedby={[
+              otherCurrency && 'ticket-parts-form-currency',
+              priceNote && 'ticket-parts-form-price-note',
+              asked && problems.unitPrice && 'ticket-parts-form-unit-price-problem',
+            ].filter(Boolean).join(' ') || undefined}
             data-testid="ticket-parts-form-unit-price"
           />
+          {otherCurrency && <span id="ticket-parts-form-currency" className="shrink-0 text-xs text-muted-foreground" data-testid="ticket-parts-form-currency">{editingCurrency}</span>}
+          </div>
+          {/* Mounted before it has words, so that they are announced. */}
+          <p id="ticket-parts-form-price-note" role="status" className="text-xs text-muted-foreground empty:sr-only" data-testid="ticket-parts-form-price-note">{priceNote}</p>
           {asked && problems.unitPrice && <p id="ticket-parts-form-unit-price-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-unit-price-problem">{problems.unitPrice}</p>}
           <input
             type="number"
             min={0}
             step={0.01}
             value={costBasis}
-            onChange={(e) => setCostBasis(e.target.value)}
+            onChange={(e) => { if (waiting.current) waiting.current.cost = false; setCostBasis(e.target.value); }}
             placeholder={t('ticketPartsCard.costPlaceholder')}
             aria-label={t('ticketPartsCard.cost')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
@@ -641,7 +690,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
               type="button"
               onClick={() => void submitForm()}
               // Not `disabled`, which would drop the focus of whoever pressed it.
-              aria-disabled={busy || undefined}
+              aria-disabled={busy || filling || undefined}
               aria-describedby={lostAnswer.state ? 'ticket-parts-not-known' : undefined}
               className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="ticket-parts-form-submit"

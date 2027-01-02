@@ -291,7 +291,8 @@
       "deleteFailedSentence": "Teil konnte nicht gelöscht werden."
     },
     "linkedUnnamed": "verknüpfter Artikel",
-    "catalogUnread": "Der Katalog konnte nicht gelesen werden. Sie können das Teil weiterhin von Hand eingeben."
+    "catalogUnread": "Der Katalog konnte nicht gelesen werden. Sie können das Teil weiterhin von Hand eingeben.",
+    "currencyUnread": "Die Währung konnte nicht gelesen werden, geben Sie den Preis daher von Hand ein."
   },
   "ticketTimeBilling": {
     "title": "Zeit und Abrechnung",

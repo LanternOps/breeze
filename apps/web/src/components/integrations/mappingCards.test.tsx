@@ -35,7 +35,7 @@ const mapped = (row: number) => (row === 1 ? { mappedOrgId: "o-1", mappedOrgName
 
 const VENDORS = [
   {
-    vendor: "Huntress", Card: HuntressIntegration, prefix: "huntress-org", map: "/huntress/organizations/map", fields: ["Agents", "Incidents", "Status"],
+    vendor: "Huntress", Card: HuntressIntegration, prefix: "huntress-org", said: "huntress-mapping-said", above: "huntress-mapping-error", map: "/huntress/organizations/map", fields: ["Agents", "Incidents", "Status"],
     answers: {
       "/huntress/integration": { data: { ...connection, accountId: null, apiBaseUrl: "https://api.example.com", hasWebhookSecret: false } },
       "/huntress/status": { coverage: { totalAgents: 0, mappedAgents: 0, unmappedAgents: 0, offlineAgents: 0 }, incidents: { open: 0, bySeverity: [], byStatus: [] } },
@@ -43,7 +43,7 @@ const VENDORS = [
     } as Record<string, unknown>,
   },
   {
-    vendor: "SentinelOne", Card: SecurityIntegration, prefix: "s1-site", map: "/s1/organizations/map", fields: ["Agents", "Status"],
+    vendor: "SentinelOne", Card: SecurityIntegration, prefix: "s1-site", said: "s1-mapping-said", above: "s1-mapping-error", map: "/s1/organizations/map", fields: ["Agents", "Status"],
     answers: {
       "/s1/integration": { data: { ...connection, managementUrl: "https://console.example.com" } },
       "/s1/status": { mapped: true, summary: null },
@@ -52,7 +52,7 @@ const VENDORS = [
   },
 ];
 
-describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefix, map, fields, answers }) => {
+describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefix, said, above, map, fields, answers }) => {
   const card = (n: number) => within(screen.getByTestId(`${prefix}-card-v-${n}`));
   const open = async () => {
     render(<Card />);
@@ -76,7 +76,7 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     h.fetchWithAuth.mockReset();
     h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method) return json({ data: {} });
-      if (url.startsWith("/orgs/organizations")) return json({ data: [{ id: "o-1", name: "Contoso" }, { id: "o-2", name: "Fabrikam" }] });
+      if (url.startsWith("/orgs/organizations")) return json({ data: [{ id: "o-1", name: "Contoso" }, { id: "o-2", name: "Fabrikam" }, { id: "o-3", name: "Globex" }] });
       return json(answers[url] ?? { data: [] });
     });
   });
@@ -123,11 +123,55 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     await mapSecond();
     await refuse();
     // The same row is drawn in the table and as a card; a browser shows one of them.
-    const alerts = await screen.findAllByRole("alert");
-    expect(alerts).toHaveLength(2);
-    expect(within(screen.getByRole("table")).getByRole("alert")).toHaveTextContent("Not allowed here");
-    expect(card(2).getByRole("alert")).toHaveTextContent("Not allowed here");
+    expect(within(screen.getByRole("table")).getByText("Not allowed here")).toBeInTheDocument();
+    expect(card(2).getByText("Not allowed here")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(card(2).getByRole("combobox")).toHaveValue("o-2");
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("says it only while the refused organization is the choice", async () => {
+    const refuse = refusedLater();
+    await open();
+    await mapSecond();
+    await refuse();
+    fireEvent.change(card(2).getByRole("combobox"), { target: { value: "o-3" } });
+    expect(screen.queryByText(/Not allowed here/)).toBeNull();
+    fireEvent.change(card(2).getByRole("combobox"), { target: { value: "o-2" } });
+    expect(card(2).getByText("Not allowed here")).toBeInTheDocument();
+    fireEvent.click(card(2).getByRole("button", { name: /^discard/i }));
+    expect(screen.queryByText(/Not allowed here/)).toBeNull();
+  });
+
+  it("is read out once: another order, a search or page draws it again and says nothing", async () => {
+    const refuse = refusedLater();
+    await open();
+    const region = screen.getByTestId(said);
+    expect(region).toHaveAttribute("role", "status");
+    expect(region).toBeEmptyDOMElement();
+    await mapSecond();
+    await refuse();
+    expect(region).toHaveTextContent("Vendor 2: Not allowed here");
+    const changes: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changes.push(...records));
+    watch.observe(region, { childList: true, characterData: true, subtree: true });
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:desc" } });
+    await act(async () => {});
+    watch.disconnect();
+    expect(changes).toHaveLength(0);
+    expect(screen.getByTestId(said)).toBe(region);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("stands in its row while the question is about another one", async () => {
+    const refuse = refusedLater();
+    await open();
+    await mapSecond();
+    fireEvent.change(card(1).getByRole("combobox"), { target: { value: "o-2" } });
+    fireEvent.click(card(1).getByRole("button", { name: /^save/i }));
+    expect(await screen.findByTestId(`${prefix}-move`)).toBeInTheDocument();
+    await refuse();
+    expect(card(2).getByText("Not allowed here")).toBeInTheDocument();
     expect(showToast).not.toHaveBeenCalled();
   });
 
@@ -147,13 +191,14 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:desc" } });
     expect(screen.queryByTestId(`${prefix}-card-v-2`)).toBeNull();
     await refuse();
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(screen.getByRole("alert")).toHaveTextContent("Vendor 1: Not allowed here");
+    expect(screen.getByTestId(above)).toHaveTextContent("Vendor 1: Not allowed here");
+    expect(screen.queryByRole("alert")).toBeNull();
     h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url === map ? json({ data: {} }) : base(url, init)));
     fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:asc" } });
-    expect(card(2).getByRole("alert")).toBeInTheDocument();
+    expect(card(2).getByText("Not allowed here")).toBeInTheDocument();
+    expect(screen.queryByTestId(above)).toBeNull();
     fireEvent.click(card(2).getByRole("button", { name: /^save/i }));
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Not allowed here/)).toBeNull());
   });
 
   it("says nothing of a failure when the list says that it was mapped after all", async () => {
@@ -184,9 +229,9 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     fireEvent.click(await screen.findByTestId(`${prefix}-move-confirm`));
     await waitFor(() => expect(h.fetchWithAuth).toHaveBeenCalledWith(map, expect.anything()));
     await refuse();
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not allowed here" })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Vendor 1: Not allowed here" })));
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Not allowed here")).toBeNull();
+    expect(screen.queryByText(/Not allowed here/)).toBeNull();
     expect(screen.getByTestId(`${prefix}-move`)).toBeInTheDocument();
   });
 
@@ -198,6 +243,6 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     unmount();
     await refuse();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not allowed here" }));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Vendor 2: Not allowed here" }));
   });
 });

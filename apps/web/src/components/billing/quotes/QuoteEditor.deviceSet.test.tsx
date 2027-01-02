@@ -81,6 +81,7 @@ describe('QuoteEditor device-set lines', () => {
     fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b1'));
     fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
     fireEvent.change(screen.getByTestId('quote-manual-name-b1'), { target: { value: 'Managed devices' } });
+    fireEvent.change(screen.getByTestId('quote-manual-price-b1'), { target: { value: '5' } });
     fireEvent.change(screen.getByTestId('quote-manual-recurrence-b1'), { target: { value: 'monthly' } });
     fireEvent.click(screen.getByTestId('quote-manual-device-set-toggle-b1'));
     expect(screen.queryByTestId('quote-manual-qty-b1')).toBeNull();
@@ -101,6 +102,7 @@ describe('QuoteEditor device-set lines', () => {
     fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b1'));
     fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
     await user.type(screen.getByTestId('quote-manual-name-b1'), 'Managed devices');
+    fireEvent.change(screen.getByTestId('quote-manual-price-b1'), { target: { value: '5' } });
     await user.type(screen.getByTestId('quote-manual-cost-b1'), '4');
     await user.selectOptions(screen.getByTestId('quote-manual-recurrence-b1'), 'monthly');
     await user.click(screen.getByTestId('quote-manual-device-set-toggle-b1'));
@@ -158,6 +160,7 @@ describe('QuoteEditor device-set lines', () => {
     fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
     const name = screen.getByTestId('quote-manual-name-b1');
     fireEvent.change(name, { target: { value: 'servers' } });
+    fireEvent.change(screen.getByTestId('quote-manual-price-b1'), { target: { value: '5' } });
     fireEvent.change(screen.getByTestId('catalog-enrich-input-quote-b1'), { target: { value: 'UPS' } });
     fireEvent.click(screen.getByTestId('catalog-enrich-btn-quote-b1'));
     fireEvent.click(screen.getByTestId('polish-btn-quote-manual-b1'));
@@ -187,6 +190,7 @@ describe('QuoteEditor device-set lines', () => {
     fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
     const name = screen.getByTestId('quote-manual-name-b1');
     fireEvent.change(name, { target: { value: 'servers' } });
+    fireEvent.change(screen.getByTestId('quote-manual-price-b1'), { target: { value: '5' } });
     fireEvent.change(screen.getByTestId('catalog-enrich-input-quote-b1'), { target: { value: 'UPS' } });
     fireEvent.click(screen.getByTestId('catalog-enrich-btn-quote-b1'));
     fireEvent.click(screen.getByTestId('quote-manual-add-b1'));
@@ -214,6 +218,7 @@ describe('QuoteEditor device-set lines', () => {
     fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
     const name = screen.getByTestId('quote-manual-name-b1');
     fireEvent.change(name, { target: { value: 'servers' } });
+    fireEvent.change(screen.getByTestId('quote-manual-price-b1'), { target: { value: '5' } });
     fireEvent.change(screen.getByTestId('catalog-enrich-input-quote-b1'), { target: { value: 'UPS' } });
     fireEvent.click(screen.getByTestId('catalog-enrich-btn-quote-b1'));
     fireEvent.click(screen.getByTestId('quote-manual-add-b1'));
@@ -329,6 +334,7 @@ describe('QuoteEditor device-set lines', () => {
       fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b1'));
       fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
       fireEvent.change(screen.getByTestId('quote-manual-name-b1'), { target: { value: 'Managed devices' } });
+      fireEvent.change(screen.getByTestId('quote-manual-price-b1'), { target: { value: '5' } });
       fireEvent.change(screen.getByTestId('quote-manual-recurrence-b1'), { target: { value: 'monthly' } });
       fireEvent.click(screen.getByTestId('quote-manual-device-set-toggle-b1'));
       fireEvent.change(screen.getByTestId('quote-manual-device-set-type-b1'), { target: { value: type } });

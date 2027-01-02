@@ -215,6 +215,31 @@ describe('QuoteEditor: a refused value says why', () => {
     }
   });
 
+  it('an empty price of that form is missing and not zero; it starts empty, and a typed 0 stays allowed', async () => {
+    vi.mocked(addManualLine).mockClear();
+    vi.mocked(addManualLine).mockResolvedValue(json(200));
+    const user = userEvent.setup();
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    await user.click(await screen.findByTestId('quote-block-add-line-toggle-blk-1'));
+    await user.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
+    const price = screen.getByTestId('quote-manual-price-blk-1');
+    expect(price).toHaveValue(null);
+    await user.type(screen.getByTestId('quote-manual-name-blk-1'), 'Dock');
+    const before = regions();
+    await user.click(screen.getByTestId('quote-manual-add-blk-1'));
+    expectRefused(price, before, 'Enter a unit price of 0 or more.');
+    expect(price).toHaveFocus();
+    await user.type(price, '5');
+    await user.clear(price);
+    await user.click(screen.getByTestId('quote-manual-add-blk-1'));
+    expect(addManualLine).not.toHaveBeenCalled();
+    await user.type(price, '0');
+    await user.click(screen.getByTestId('quote-manual-add-blk-1'));
+    await waitFor(() => expect(addManualLine).toHaveBeenCalledWith('q-1', expect.objectContaining({ unitPrice: 0 })));
+    // The next line starts without a price as well.
+    await waitFor(() => expect(price).toHaveValue(null));
+  });
+
   it('keeps the focus on "Add" in that form while it saves, then starts the next line', async () => {
     const answer = held<Response>();
     vi.mocked(addManualLine).mockReturnValue(answer.promise);
@@ -223,6 +248,7 @@ describe('QuoteEditor: a refused value says why', () => {
     await user.click(await screen.findByTestId('quote-block-add-line-toggle-blk-1'));
     await user.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
     await user.type(screen.getByTestId('quote-manual-name-blk-1'), 'Dock');
+    await user.type(screen.getByTestId('quote-manual-price-blk-1'), '5');
     const add = screen.getByTestId('quote-manual-add-blk-1');
     act(() => add.focus());
     await user.keyboard('{Enter}');

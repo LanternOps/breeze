@@ -291,7 +291,8 @@
       "deleteFailedSentence": "Impossible de supprimer la pièce."
     },
     "linkedUnnamed": "article lié",
-    "catalogUnread": "Le catalogue n'a pas pu être lu. Vous pouvez toujours saisir la pièce à la main."
+    "catalogUnread": "Le catalogue n'a pas pu être lu. Vous pouvez toujours saisir la pièce à la main.",
+    "currencyUnread": "La devise n'a pas pu être lue, saisissez donc le prix à la main."
   },
   "ticketTimeBilling": {
     "title": "Temps et facturation",

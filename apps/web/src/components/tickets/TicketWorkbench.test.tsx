@@ -31,9 +31,9 @@ vi.mock('../../stores/auth', () => ({
 
 // Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.
 // Capture the props the rail hands the parts card (#3775: the ticket org's currency).
-const partsCardProps = vi.hoisted(() => ({ last: null as null | { ticketId: string; currencyCode?: string; readOnly?: boolean } }));
+const partsCardProps = vi.hoisted(() => ({ last: null as null | { ticketId: string; orgId?: string | null; currencyCode?: string; readOnly?: boolean } }));
 vi.mock('./TicketPartsCard', () => ({
-  default: (p: { ticketId: string; currencyCode?: string; readOnly?: boolean }) => { partsCardProps.last = p; return <div data-testid="ticket-parts-card-stub" />; },
+  default: (p: { ticketId: string; orgId?: string | null; currencyCode?: string; readOnly?: boolean }) => { partsCardProps.last = p; return <div data-testid="ticket-parts-card-stub" />; },
 }));
 
 // Stubbed for the same reason TicketPartsCard is: this suite is not testing the
@@ -3589,7 +3589,7 @@ describe('TicketWorkbench → TicketPartsCard currency (#3775)', () => {
   it('passes the ticket org\'s currencyCode from the list that the organization switcher has read', async () => {
     useOrgStore.setState({ organizations: [USD, EUR] as Organization[], organizationsLoaded: true });
     await openTicket([]);
-    expect(partsCardProps.last).toMatchObject({ currencyCode: 'EUR', ticketId: 'tk-1' });
+    expect(partsCardProps.last).toMatchObject({ currencyCode: 'EUR', ticketId: 'tk-1', orgId: 'org-2' });
     expect(askedOrgs()).toBe(0);
     // The switcher reads again: the new answer counts.
     act(() => useOrgStore.setState({ organizations: [USD, { ...EUR, currencyCode: 'GBP' }] as Organization[] }));

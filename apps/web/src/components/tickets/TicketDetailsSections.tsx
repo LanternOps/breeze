@@ -279,7 +279,7 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, canWrit
         fact={partCount === null ? null : t('ticketFocus.details.partCount', { count: partCount })}
         hidden={orgScope}
       >
-        <TicketPartsCard ticketId={ticket.id} currencyCode={currencyCode} readOnly={merged} canWrite={canWrite} embedded onCountChange={setPartCount} />
+        <TicketPartsCard ticketId={ticket.id} orgId={ticket.orgId} currencyCode={currencyCode} readOnly={merged} canWrite={canWrite} embedded onCountChange={setPartCount} />
       </DetailsSection>
 
       <DetailsSection
