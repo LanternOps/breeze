@@ -309,6 +309,24 @@ describe('CatalogItemPicker with the keyboard', () => {
     expect(screen.queryByTestId('catalog-picker-list')).toBeNull();
   });
 
+  it('opens again with a click after a pick, once the host has saved', async () => {
+    const { onSelect, rerender } = show();
+    const host = (disabled: boolean) => <><CatalogItemPicker items={two} onSelect={onSelect} currencyCode="EUR" disabled={disabled} /><button type="button">Next</button></>;
+    await userEvent.click(input());
+    await userEvent.click(screen.getByTestId('catalog-picker-option-cat-1'));
+    rerender(host(true));
+    await userEvent.click(input());
+    expect(screen.queryByTestId('catalog-picker-list')).toBeNull();
+    rerender(host(false));
+    // What was pressed while it saved does not open it by itself.
+    expect(screen.queryByTestId('catalog-picker-list')).toBeNull();
+    expect(input()).toHaveFocus();
+    await userEvent.click(input());
+    expect(screen.getByTestId('catalog-picker-list')).toBeInTheDocument();
+    await userEvent.click(input());
+    expect(screen.getByTestId('catalog-picker-list')).toBeInTheDocument();
+  });
+
   it('says in a region that was there before what the search found', async () => {
     serverItems = [];
     show();
