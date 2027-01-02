@@ -1698,7 +1698,8 @@
         "signers": "Signatários",
         "signersHelp": "Um signatário Authenticode (CN do assunto) por linha; correspondência sem diferenciar maiúsculas/minúsculas.",
         "signerPlaceholder": "ex.: Microsoft Corporation",
-        "signerNumber": "Signatário {{number}}"
+        "signerNumber": "Signatário {{number}}",
+        "fixedEntry": "Uma entrada criada pela API pode fixar a impressão digital de um certificado; por isso, aqui ela só pode ser removida. Ao salvar, ela permanece como está."
       },
       "actions": {
         "removeSigner": "Remover signatário",
@@ -3570,5 +3571,35 @@
     "epss": "Probabilidade de exploração nos próximos 30 dias (EPSS do FIRST.org).",
     "kev": "Consta no catálogo Known Exploited Vulnerabilities da CISA: explorada ativamente em ataques reais.",
     "patch": "Pronta: há uma correção gerenciada pendente no dispositivo e aprovada; Remediar a instala. Atualizar para a versão mais recente: o fornecedor tem uma solução, mas não há correção gerenciada aprovada pendente; atualize o software diretamente. —: ainda não há solução conhecida."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Pendente",
+      "approved": "Aprovada",
+      "auto_approved": "Aprovada automaticamente",
+      "denied": "Negada",
+      "expired": "Expirada",
+      "revoked": "Revogada",
+      "actuating": "Em aplicação",
+      "withdrawn": "Retirada"
+    },
+    "flow": {
+      "uac_intercept": "Interceptação de UAC",
+      "tech_jit_admin": "Administrador JIT",
+      "ai_tool_action": "Ação de ferramenta de IA"
+    },
+    "verdict": {
+      "auto_approve": "Aprovação automática",
+      "auto_deny": "Negação automática",
+      "require_approval": "Exigir aprovação",
+      "ignore": "Ignorar"
+    },
+    "decided": {
+      "by": "por {{name}}",
+      "policy": "Política · {{name}}",
+      "rule": "Regra · {{name}}",
+      "somePolicy": "Política de software",
+      "someRule": "Regra PAM"
+    }
   }
 }

@@ -1698,7 +1698,8 @@
         "signers": "Unterzeichner",
         "signersHelp": "Ein Authenticode-Unterzeichner (Betreff CN) pro Zeile; ohne Berücksichtigung der Groß- und Kleinschreibung abgeglichen.",
         "signerPlaceholder": "z.B. Microsoft Corporation",
-        "signerNumber": "Unterzeichner {{number}}"
+        "signerNumber": "Unterzeichner {{number}}",
+        "fixedEntry": "Ein über die API angelegter Eintrag kann an den Fingerabdruck eines Zertifikats gebunden sein. Er lässt sich hier deshalb nur entfernen. Beim Speichern bleibt er unverändert."
       },
       "actions": {
         "removeSigner": "Unterzeichner entfernen",
@@ -3570,5 +3571,35 @@
     "epss": "Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen (EPSS von FIRST.org).",
     "kev": "Steht im Katalog Known Exploited Vulnerabilities der CISA: wird in echten Angriffen aktiv ausgenutzt.",
     "patch": "Bereit: Ein verwalteter Patch steht auf dem Gerät aus und ist freigegeben; „Abhilfe schaffen“ installiert ihn. Auf die neueste Version aktualisieren: Der Hersteller hat eine Lösung, aber es steht kein freigegebener verwalteter Patch aus; aktualisieren Sie die Software direkt. —: Es ist noch keine Lösung bekannt."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Ausstehend",
+      "approved": "Genehmigt",
+      "auto_approved": "Autom. genehmigt",
+      "denied": "Abgelehnt",
+      "expired": "Abgelaufen",
+      "revoked": "Widerrufen",
+      "actuating": "Wird umgesetzt",
+      "withdrawn": "Zurückgezogen"
+    },
+    "flow": {
+      "uac_intercept": "UAC-Abfrage",
+      "tech_jit_admin": "JIT-Adminrechte",
+      "ai_tool_action": "KI-Tool-Aktion"
+    },
+    "verdict": {
+      "auto_approve": "Automatische Genehmigung",
+      "auto_deny": "Automatische Ablehnung",
+      "require_approval": "Genehmigung erforderlich",
+      "ignore": "Ignorieren"
+    },
+    "decided": {
+      "by": "von {{name}}",
+      "policy": "Richtlinie · {{name}}",
+      "rule": "Regel · {{name}}",
+      "somePolicy": "Softwarerichtlinie",
+      "someRule": "PAM-Regel"
+    }
   }
 }

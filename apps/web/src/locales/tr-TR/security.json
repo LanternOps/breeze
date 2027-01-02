@@ -1698,7 +1698,8 @@
         "signers": "İmzalayanlar",
         "signersHelp": "Satır başına bir Authenticode imzalayan (konu CN); büyük/küçük harfe duyarlı olmadan eşleşir.",
         "signerPlaceholder": "ör. Microsoft Şirketi",
-        "signerNumber": "İmzalayan {{number}}"
+        "signerNumber": "İmzalayan {{number}}",
+        "fixedEntry": "API üzerinden oluşturulan bir kayıt, bir sertifika parmak izine bağlı olabilir; bu nedenle burada yalnızca kaldırılabilir. Kaydettiğinizde olduğu gibi kalır."
       },
       "actions": {
         "removeSigner": "İmzalayanı kaldır",
@@ -3570,5 +3571,35 @@
     "epss": "Önümüzdeki 30 gün içinde istismar edilme olasılığı (FIRST.org EPSS).",
     "kev": "CISA’nın Known Exploited Vulnerabilities kataloğunda yer alıyor: gerçek saldırılarda etkin olarak istismar ediliyor.",
     "patch": "Hazır: yönetilen bir yama cihazda bekliyor ve onaylandı; Düzelt bunu yükler. En son sürüme güncelle: üreticinin bir çözümü var ancak bekleyen onaylı bir yönetilen yama yok; yazılımı doğrudan güncelleyin. —: henüz bilinen bir çözüm yok."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Beklemede",
+      "approved": "Onaylandı",
+      "auto_approved": "Otomatik onaylandı",
+      "denied": "Reddedildi",
+      "expired": "Süresi doldu",
+      "revoked": "İptal edildi",
+      "actuating": "Uygulanıyor",
+      "withdrawn": "Geri çekildi"
+    },
+    "flow": {
+      "uac_intercept": "UAC yakalama",
+      "tech_jit_admin": "JIT yöneticisi",
+      "ai_tool_action": "Yapay zekâ aracı eylemi"
+    },
+    "verdict": {
+      "auto_approve": "Otomatik onayla",
+      "auto_deny": "Otomatik reddet",
+      "require_approval": "Onay gerektir",
+      "ignore": "Yok say"
+    },
+    "decided": {
+      "by": "Kararı veren: {{name}}",
+      "policy": "Politika · {{name}}",
+      "rule": "Kural · {{name}}",
+      "somePolicy": "Yazılım politikası",
+      "someRule": "PAM kuralı"
+    }
   }
 }

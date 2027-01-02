@@ -22,7 +22,7 @@ import { useLiveRead, type OnRead } from './useLiveRead';
 import RuleCriteria, { NamedById, type Names } from './RuleCriteria';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import PamRuleModal from './PamRuleModal';
-import { type PamRule, type PamUnmatchedVerdict, VERDICT_LABELS } from './types';
+import { type PamRule, type PamUnmatchedVerdict, VERDICT_KEYS } from './types';
 import {
   EmptyState,
   Switch,
@@ -156,7 +156,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         }),
         successMessage: t('pamPamRulesTab.toasts.defaultVerdictSet', {
           defaultValue: 'Default verdict set to {{verdict}}',
-          verdict: VERDICT_LABELS[next],
+          verdict: t(/* i18n-dynamic */ VERDICT_KEYS[next]),
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
@@ -559,7 +559,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
                     <div className="flex items-center gap-1.5">
-                      <span>{VERDICT_LABELS[rule.verdict]}</span>
+                      <span>{t(/* i18n-dynamic */ VERDICT_KEYS[rule.verdict])}</span>
                       {rule.suspendedVerdict && (
                         <span
                           data-testid={`pam-rule-suspended-badge-${rule.id}`}
@@ -585,6 +585,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                         testId={`pam-rule-toggle-${rule.id}`}
                         ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
                         disabled={!canManage}
+                        ariaDisabled={waiting.has(`toggle:${rule.id}`)}
                         title={whyLocked}
                       />
                       {rule.suspendedVerdict && canManage && (

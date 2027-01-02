@@ -1698,7 +1698,8 @@
         "signers": "Signataires",
         "signersHelp": "Un signataire Authenticode (sujet CN) par rangée ; correspondu à la casserie.",
         "signerPlaceholder": "par exemple Microsoft Corporation",
-        "signerNumber": "Signataire {{number}}"
+        "signerNumber": "Signataire {{number}}",
+        "fixedEntry": "Une entrée créée au moyen de l’API peut être liée à l’empreinte d’un certificat; elle peut donc seulement être supprimée ici. L’enregistrement la conserve telle quelle."
       },
       "actions": {
         "removeSigner": "Supprimer le signataire",
@@ -3570,5 +3571,35 @@
     "epss": "Probabilité d’exploitation dans les 30 prochains jours (EPSS de FIRST.org).",
     "kev": "Figure au catalogue Known Exploited Vulnerabilities de la CISA : activement exploitée dans des attaques réelles.",
     "patch": "Prêt : un correctif géré est en attente sur l’appareil et approuvé; Corriger l’installe. Mettre à jour vers la dernière version : l’éditeur propose une solution, mais aucun correctif géré approuvé n’est en attente; mettez le logiciel à jour directement. — : aucune solution n’est encore connue."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "En attente",
+      "approved": "Approuvée",
+      "auto_approved": "Approuvée automatiquement",
+      "denied": "Refusée",
+      "expired": "Expirée",
+      "revoked": "Révoquée",
+      "actuating": "En cours d’application",
+      "withdrawn": "Retirée"
+    },
+    "flow": {
+      "uac_intercept": "Interception UAC",
+      "tech_jit_admin": "Administrateur JIT",
+      "ai_tool_action": "Action d’un outil d’IA"
+    },
+    "verdict": {
+      "auto_approve": "Approbation automatique",
+      "auto_deny": "Refus automatique",
+      "require_approval": "Besoin d’approbation",
+      "ignore": "Ignorer"
+    },
+    "decided": {
+      "by": "par {{name}}",
+      "policy": "Politique · {{name}}",
+      "rule": "Règle · {{name}}",
+      "somePolicy": "Politique logicielle",
+      "someRule": "Règle PAM"
+    }
   }
 }

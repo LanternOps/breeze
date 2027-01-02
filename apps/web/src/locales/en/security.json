@@ -1698,7 +1698,8 @@
         "signers": "Signers",
         "signersHelp": "One Authenticode signer (subject CN) per row; matched case-insensitively.",
         "signerPlaceholder": "e.g. Microsoft Corporation",
-        "signerNumber": "Signer {{number}}"
+        "signerNumber": "Signer {{number}}",
+        "fixedEntry": "An entry set up through the API can pin a certificate thumbprint, so it can only be removed here. Saving keeps it as it is."
       },
       "actions": {
         "removeSigner": "Remove signer",
@@ -3570,5 +3571,35 @@
     "epss": "Likelihood of exploitation in the next 30 days (FIRST.org EPSS).",
     "kev": "On CISA's Known Exploited Vulnerabilities catalog — actively exploited in the wild.",
     "patch": "Ready: a managed patch is pending on the device and approved — Remediate installs it. Update to latest: the vendor has a fix but no approved managed patch is pending; update the software directly. —: no fix is known yet."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "auto_approved": "Auto-approved",
+      "denied": "Denied",
+      "expired": "Expired",
+      "revoked": "Revoked",
+      "actuating": "Actuating",
+      "withdrawn": "Withdrawn"
+    },
+    "flow": {
+      "uac_intercept": "UAC intercept",
+      "tech_jit_admin": "Tech JIT admin",
+      "ai_tool_action": "AI tool action"
+    },
+    "verdict": {
+      "auto_approve": "Auto-approve",
+      "auto_deny": "Auto-deny",
+      "require_approval": "Require approval",
+      "ignore": "Ignore"
+    },
+    "decided": {
+      "by": "by {{name}}",
+      "policy": "Policy · {{name}}",
+      "rule": "Rule · {{name}}",
+      "somePolicy": "Software policy",
+      "someRule": "PAM rule"
+    }
   }
 }
