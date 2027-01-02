@@ -114,7 +114,6 @@ test.describe('Sites reachability', () => {
     let page: Page;
     let token = '';
     let newSiteId = '';
-    let siteACountBefore = -1;
 
     test.beforeAll(async ({ browser }, workerInfo) => {
       const baseURL = (workerInfo.project.use.baseURL as string | undefined) ?? process.env.E2E_BASE_URL ?? 'http://localhost:4321';
@@ -164,8 +163,7 @@ test.describe('Sites reachability', () => {
       await expect(sites.root()).toBeVisible({ timeout: 15_000 });
       await expect(sites.row(seed.siteAId)).toBeVisible();
       await expect(sites.addButton()).toBeVisible();
-      siteACountBefore = await sites.deviceCount(seed.siteAId);
-      expect(siteACountBefore).toBeGreaterThanOrEqual(1);
+      expect(await sites.deviceCount(seed.siteAId), 'the movable device and the offline one').toBe(2);
     });
 
     test('creates a site (no org picker for an org-scoped user)', async () => {
@@ -217,7 +215,7 @@ test.describe('Sites reachability', () => {
       expect(href).toContain(`orgId=${seed.orgAId}`);
       expect(href).toContain('class=agent');
       expect(href).toContain('filters=');
-      expect(await sites.deviceCount(seed.siteAId), 'Default Site count after the move').toBe(siteACountBefore - 1);
+      expect(await sites.deviceCount(seed.siteAId), 'the count of its home site after the move').toBe(1);
 
       await sites.deviceCountLink(newSiteId).click();
       await expect(devices.heading()).toBeVisible({ timeout: 15_000 });

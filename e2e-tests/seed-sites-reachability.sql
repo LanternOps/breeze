@@ -1,7 +1,9 @@
 -- E2E fixture for tests/sites-reachability.spec.ts (#9791 wave E).
 --
 -- In the Default Partner it creates:
---   * DEVICE_A  — a movable agent device in the Default Organization's Default Site
+--   * SITE_A    — a site of its own in the Default Organization. Other specs add devices to the
+--                 Default Site at any time, and this spec counts the devices of a site.
+--   * DEVICE_A  — a movable agent device in SITE_A, beside an offline one
 --   * an org-scoped user (e2e-w06-orgadmin@breeze.local): organization_users row
 --     with the system Org Admin role and NO partner_users row, so login resolves
 --     to scope 'organization'. Same password as admin@breeze.local (hash copied).
@@ -60,7 +62,7 @@ DO $$
 DECLARE
   v_partner uuid;
   v_org_a   uuid;
-  v_site_a  uuid;
+  v_site_a  uuid := 'e2e60000-0000-4000-8000-000000000003';
   v_hash    text;
   v_role    uuid;
   v_user    uuid := 'e2e60000-0000-4000-8000-000000000010';
@@ -75,10 +77,9 @@ BEGIN
   IF v_org_a IS NULL THEN
     RAISE EXCEPTION 'seed: Default Organization not found';
   END IF;
-  SELECT id INTO v_site_a FROM sites WHERE org_id = v_org_a AND name = 'Default Site' LIMIT 1;
-  IF v_site_a IS NULL THEN
-    RAISE EXCEPTION 'seed: Default Site not found';
-  END IF;
+  INSERT INTO sites (id, org_id, name, timezone)
+  VALUES (v_site_a, v_org_a, 'E2E W06 Home', 'UTC')
+  ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
   SELECT id INTO v_role FROM roles
    WHERE name = 'Org Admin' AND is_system AND partner_id IS NULL AND org_id IS NULL LIMIT 1;
   IF v_role IS NULL THEN
@@ -129,9 +130,7 @@ END $$;
 
 SELECT 'ORG_A_ID=' || o.id FROM organizations o
  WHERE o.name = 'Default Organization' AND o.partner_id = (SELECT partner_id FROM users WHERE email = 'admin@breeze.local') LIMIT 1;
-SELECT 'SITE_A_ID=' || s.id FROM sites s JOIN organizations o ON o.id = s.org_id
- WHERE o.name = 'Default Organization' AND s.name = 'Default Site'
-   AND o.partner_id = (SELECT partner_id FROM users WHERE email = 'admin@breeze.local') LIMIT 1;
+SELECT 'SITE_A_ID=e2e60000-0000-4000-8000-000000000003';
 SELECT 'DEVICE_A_ID=e2e60000-0000-4000-8000-000000000001';
 SELECT 'ORG_B_ID=e2e60000-0000-4000-8000-000000000020';
 SELECT 'SITE_B_ID=e2e60000-0000-4000-8000-000000000022';
