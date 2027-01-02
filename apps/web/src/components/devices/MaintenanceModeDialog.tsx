@@ -12,6 +12,7 @@ import { notBefore } from '../../lib/findMade';
 import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import {
   canonicalMaintenanceResource,
@@ -46,6 +47,8 @@ export interface MaintenanceModeDialogProps {
   totpEnrolled?: boolean;
   onClose: () => void;
   onCompleted: (result: unknown) => void;
+  /** Closed before it was known whether maintenance was started: read the devices again. The dialog says it. */
+  onUnknown?: () => void;
 }
 
 type Phase = 'form' | 'stepUp';
@@ -94,6 +97,7 @@ export default function MaintenanceModeDialog({
   totpEnrolled,
   onClose,
   onCompleted,
+  onUnknown,
 }: MaintenanceModeDialogProps) {
   const { t } = useTranslation('devices');
   // A scope change can unmount this dialog while step-up proof is pending.
@@ -229,7 +233,10 @@ export default function MaintenanceModeDialog({
                 : { success: true });
               onClose();
             }
-          : null));
+          : null), () => {
+          showToast({ type: 'warning', message: t('maintenanceModeDialog.lost.closed') });
+          onUnknown?.();
+        });
         return;
       }
       setError(
@@ -237,7 +244,7 @@ export default function MaintenanceModeDialog({
           t('maintenanceModeDialog.genericError'),
       );
     }
-  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, t, beginLostStart]);
+  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, onUnknown, t, beginLostStart]);
 
   const handleSubmit = useCallback(() => {
     if (submitting) return;

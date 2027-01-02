@@ -114,6 +114,16 @@ describe('UsersPage: an invitation without an answer', () => {
     expect(screen.queryByTestId('invite-user-modal')).toBeNull();
   });
 
+  it('closed while it is not known: says so once, and reads the list again', async () => {
+    invite = async () => { listFails = true; throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    await screen.findByText(/the list could not be read/);
+    const reads = calls('/users');
+    fireEvent.click(screen.getByTestId('invite-cancel'));
+    expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether the invitation to new\.person@example\.com was sent/) }]]);
+    await waitFor(() => expect(calls('/users')).toBe(reads + 1));
+  });
+
   it('a refusal stays as it was: its reason, and no second read', async () => {
     invite = async () => json({ error: 'User already exists in this scope' }, 409);
     await sendInvite();

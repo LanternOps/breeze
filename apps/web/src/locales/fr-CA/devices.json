@@ -3600,7 +3600,8 @@
       "reading": "Aucune réponse n'est revenue : on ne sait donc pas si la maintenance a démarré. Les appareils sont en cours de lecture pour le vérifier.",
       "unread": "Aucune réponse n'est revenue : on ne sait donc pas si la maintenance a démarré, et les appareils n'ont pas pu être lus. Ils seront relus dès le retour de la connexion.",
       "absent": "Aucune réponse n'est revenue, et l'appareil n'affiche pas encore cette fenêtre de maintenance. Votre saisie est toujours là : démarrez-la à nouveau, ou vérifiez encore avec Réessayer.",
-      "absentMany": "Aucune réponse n'est revenue, et certains appareils n'affichent pas encore cette fenêtre de maintenance. Votre saisie est toujours là : démarrez-la à nouveau pour tous, ou vérifiez encore avec Réessayer."
+      "absentMany": "Aucune réponse n'est revenue, et certains appareils n'affichent pas encore cette fenêtre de maintenance. Votre saisie est toujours là : démarrez-la à nouveau pour tous, ou vérifiez encore avec Réessayer.",
+      "closed": "Aucune réponse n'est revenue : on ne sait pas si la maintenance a démarré. Vérifiez les appareils avant de la démarrer à nouveau."
     }
   },
   "forceRebootDialog": {

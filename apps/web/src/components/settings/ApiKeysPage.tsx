@@ -155,6 +155,9 @@ export default function ApiKeysPage() {
             showToast({ type: 'warning', message: t('apiKeysPage.lostKeyFound', { name: made.name }), duration: 0 });
             readAgain();
           });
+        }, () => {
+          showToast({ type: 'warning', message: tc('lostAnswer.closed', { name: values.name }) });
+          readAgain();
         });
         return;
       }

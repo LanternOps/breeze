@@ -3600,7 +3600,8 @@
       "reading": "Non è arrivata alcuna risposta, quindi non è noto se la manutenzione sia stata avviata. I dispositivi vengono letti per verificarlo.",
       "unread": "Non è arrivata alcuna risposta, quindi non è noto se la manutenzione sia stata avviata, e non è stato possibile leggere i dispositivi. Verranno riletti quando la connessione sarà ripristinata.",
       "absent": "Non è arrivata alcuna risposta e il dispositivo non mostra ancora questa finestra di manutenzione. I dati inseriti sono ancora qui: avviala di nuovo, oppure controlla ancora con Riprova.",
-      "absentMany": "Non è arrivata alcuna risposta e non tutti i dispositivi mostrano ancora questa finestra di manutenzione. I dati inseriti sono ancora qui: avviala di nuovo per tutti, oppure controlla ancora con Riprova."
+      "absentMany": "Non è arrivata alcuna risposta e non tutti i dispositivi mostrano ancora questa finestra di manutenzione. I dati inseriti sono ancora qui: avviala di nuovo per tutti, oppure controlla ancora con Riprova.",
+      "closed": "Non è arrivata alcuna risposta, quindi non si sa se la manutenzione sia stata avviata. Controlla i dispositivi prima di avviarla di nuovo."
     }
   },
   "forceRebootDialog": {

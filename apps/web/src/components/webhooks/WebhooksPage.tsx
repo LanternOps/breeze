@@ -436,11 +436,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     } catch (err) {
       if (modalMode === 'create' && isLostAnswer(err)) {
         // The form was closed meanwhile: nothing waits for the answer, but the person has to know.
-        if (seq !== openSeq.current) {
+        const closed = () => {
           showToast({ type: 'warning', message: t('lostAnswer.closed', { name: values.name }) });
           void fetchWebhooks({ quiet: true });
-          return;
-        }
+        };
+        if (seq !== openSeq.current) return closed();
         lostHook.begin(async () => {
           const made = await findMade<Webhook & { createdAt?: string }>({
             pressedAt,
@@ -453,7 +453,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             showToast({ type: 'success', message: t('lostAnswer.found', { name: made.name }) });
             void fetchWebhooks({ quiet: true });
           });
-        });
+        }, closed);
         return;
       }
       // runAction toasted the failure; also keep the inline message inside the

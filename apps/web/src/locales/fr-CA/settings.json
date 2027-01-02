@@ -8727,7 +8727,8 @@
       "foundPending": "Aucune réponse n’est revenue, mais {{email}} est dans la liste et le courriel d’invitation est en route.",
       "foundNotSent": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais le courriel d’invitation n’a pas été envoyé. Renvoyez l’invitation depuis la liste.",
       "foundUnknown": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais on ne sait pas si un courriel d’invitation a été envoyé.",
-      "wasListed": "Aucune réponse n'est revenue. Cette personne était déjà dans la liste, et une personne de la liste ne peut pas être invitée une seconde fois. Modifiez son rôle ou renvoyez l'invitation depuis la liste."
+      "wasListed": "Aucune réponse n'est revenue. Cette personne était déjà dans la liste, et une personne de la liste ne peut pas être invitée une seconde fois. Modifiez son rôle ou renvoyez l'invitation depuis la liste.",
+      "closed": "Aucune réponse n’est revenue : on ne sait pas si l’invitation à {{email}} a été envoyée. Consultez la liste avant d’inviter à nouveau cette personne."
     }
   },
   "moveUserToOrg": {

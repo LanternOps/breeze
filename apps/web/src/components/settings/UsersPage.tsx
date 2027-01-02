@@ -336,8 +336,12 @@ export default function UsersPage() {
       showInviteDelivery(t, 'invite', values.email, body);
       void fetchUsers(true);
     } catch (err) {
-      if (isLostAnswer(err)) lostInvite.begin(() => lookForInvited(values.email));
-      else handleActionError(err, t('usersPage.errors.sendInvite'));
+      if (isLostAnswer(err)) {
+        lostInvite.begin(() => lookForInvited(values.email), () => {
+          showToast({ type: 'warning', message: t('usersPage.lostInvite.closed', { email: values.email }) });
+          void fetchUsers(true);
+        });
+      } else handleActionError(err, t('usersPage.errors.sendInvite'));
     } finally {
       setSubmitting(false);
     }

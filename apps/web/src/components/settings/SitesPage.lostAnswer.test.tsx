@@ -112,6 +112,17 @@ describe('SitesPage: a new site without an answer', () => {
     expect(screen.queryByTestId('site-form-lost')).toBeNull();
   });
 
+  it('closed while it is not known: says so once, and reads the list again', async () => {
+    create = async () => { listFails = true; throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/and the list could not be read/);
+    const reads = () => fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith('/orgs/sites?') && !init?.method).length;
+    const before = reads();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether "Branch" was saved/) }]]));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
   it('a refusal stays as it was', async () => {
     create = async () => json({ error: 'Site limit reached' }, 403);
     await send();

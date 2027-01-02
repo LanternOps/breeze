@@ -383,6 +383,9 @@ export default function EnrollmentKeyManager() {
             showToast({ type: 'warning', message: t('enrollmentKeys.lostKeyFound', { name: made.name }), duration: 0 });
             readAgain();
           });
+        }, () => {
+          showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name: formName }) });
+          readAgain();
         });
         return;
       }

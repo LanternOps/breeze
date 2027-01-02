@@ -366,6 +366,9 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
               fits: (site) => site.name.trim() === name,
             });
             return made && (() => showAdded(made, t('common:lostAnswer.found', { name: made.name })));
+          }, () => {
+            showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name }) });
+            void latest.current.refresh();
           });
           return;
         }

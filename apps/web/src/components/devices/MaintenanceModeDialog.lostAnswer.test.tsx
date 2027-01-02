@@ -8,6 +8,8 @@ vi.mock('../../stores/auth', async (importActual) => ({
   ...(await importActual<typeof import('../../stores/auth')>()),
   fetchWithAuth: held.fetch,
 }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+import { showToast } from '../shared/Toast';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -22,13 +24,16 @@ let start: () => Promise<Response>;
 const posts = () => held.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').length;
 const onCompleted = vi.fn();
 const onClose = vi.fn();
+const onUnknown = vi.fn();
 const press = () => fireEvent.click(screen.getByTestId('maintenance-submit'));
 
 async function send(devices = ONE) {
-  render(<MaintenanceModeDialog open devices={devices} onClose={onClose} onCompleted={onCompleted} />);
+  const props = { devices, onClose, onCompleted, onUnknown };
+  const view = render(<MaintenanceModeDialog open {...props} />);
   fireEvent.change(screen.getByTestId('maintenance-reason'), { target: { value: 'Replacing the disks' } });
   press();
   await waitFor(() => expect(posts()).toBe(1));
+  return { close: () => view.rerender(<MaintenanceModeDialog open={false} {...props} />), unmount: view.unmount };
 }
 
 describe('MaintenanceModeDialog: a start without an answer', () => {
@@ -95,6 +100,16 @@ describe('MaintenanceModeDialog: a start without an answer', () => {
     readFails = false;
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+  });
+
+  it.each(['close', 'unmount'] as const)('gone while it is not known (%s): says so once, and has the devices read again', async (leave) => {
+    start = async () => { readFails = true; throw new TypeError('Failed to fetch'); };
+    const view = await send();
+    await screen.findByText(/the devices could not be read/);
+    view[leave]();
+    expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether maintenance was started/) }]]);
+    expect(onUnknown).toHaveBeenCalledTimes(1);
+    expect(onCompleted).not.toHaveBeenCalled();
   });
 
   it('a refusal stays as it was', async () => {

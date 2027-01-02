@@ -666,6 +666,9 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
               showToast({ type: 'success', message: t('common:lostAnswer.found', { name: made.name }) });
               onClose();
             });
+          }, () => {
+            showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name: body.name }) });
+            onSaved();
           });
           return null;
         });

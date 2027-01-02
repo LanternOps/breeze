@@ -8737,7 +8737,8 @@
       "foundPending": "Yanıt gelmedi ama {{email}} listede ve davet e-postası yolda.",
       "foundNotSent": "Yanıt gelmedi. {{email}} listede ama davet e-postası gönderilmedi. Daveti listeden yeniden gönderin.",
       "foundUnknown": "Yanıt gelmedi. {{email}} listede ama davet e-postasının gönderilip gönderilmediği bilinmiyor.",
-      "wasListed": "Yanıt gelmedi. Bu kişi zaten listedeydi ve listedeki bir kişi ikinci kez davet edilemez. Rolü değiştirin veya daveti listeden yeniden gönderin."
+      "wasListed": "Yanıt gelmedi. Bu kişi zaten listedeydi ve listedeki bir kişi ikinci kez davet edilemez. Rolü değiştirin veya daveti listeden yeniden gönderin.",
+      "closed": "Yanıt gelmedi, bu nedenle {{email}} adresine davetin gönderilip gönderilmediği bilinmiyor. Bu kişiyi yeniden davet etmeden önce listeye bakın."
     }
   },
   "moveUserToOrg": {

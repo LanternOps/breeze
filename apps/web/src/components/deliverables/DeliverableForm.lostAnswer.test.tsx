@@ -20,10 +20,11 @@ const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
 });
 const posts = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST').length;
 const onSaved = vi.fn();
+const onUnknown = vi.fn();
 const save = () => fireEvent.click(screen.getByTestId('deliverable-form-save'));
 
 async function send() {
-  const view = render(<DeliverableForm fetcher={fetcher} orgId="org-1" contractId="ct-1" onSaved={onSaved} onCancel={vi.fn()} />);
+  const view = render(<DeliverableForm fetcher={fetcher} orgId="org-1" contractId="ct-1" onSaved={onSaved} onUnknown={onUnknown} onCancel={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Monthly report' } });
   save();
   await waitFor(() => expect(posts()).toBe(1));
@@ -95,6 +96,16 @@ describe('DeliverableForm: a save without an answer', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/not known whether "Monthly report" was saved/) }));
     expect(toast).toHaveBeenCalledTimes(1);
     expect(onSaved).not.toHaveBeenCalled();
+    expect(onUnknown).toHaveBeenCalledTimes(1);
+  });
+
+  it('closed while it is not known: says so once, and has the list read again', async () => {
+    create = async () => { listFails = true; throw new TypeError('Failed to fetch'); };
+    const { unmount } = await send();
+    await screen.findByText(/and the list could not be read/);
+    unmount();
+    expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether "Monthly report" was saved/) }]]);
+    expect(onUnknown).toHaveBeenCalledTimes(1);
   });
 
   it('a refusal stays as it was', async () => {

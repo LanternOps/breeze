@@ -102,6 +102,17 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(toast).toHaveBeenCalledTimes(1);
   });
 
+  it('closed while it is not known: says so once, and reads the list again', async () => {
+    server.losesAfter(made(), () => { server.listFails = true; });
+    await send();
+    await screen.findByText(/and the list could not be read/);
+    const reads = server.fetch.mock.calls.filter(([path]) => path.startsWith('/webhooks?')).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/not known whether "Relay" was saved/) }));
+    expect(toast).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(server.fetch.mock.calls.filter(([path]) => path.startsWith('/webhooks?')).length).toBe(reads + 1));
+  });
+
   it('a refusal stays as it was', async () => {
     server.create = async () => server.json({ error: 'URL not allowed' }, 400);
     await send();

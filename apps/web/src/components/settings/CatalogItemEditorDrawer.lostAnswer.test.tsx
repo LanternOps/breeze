@@ -27,13 +27,14 @@ const onClose = vi.fn();
 const save = () => fireEvent.click(screen.getByTestId('catalog-form-save'));
 
 async function send({ bundle = false, name = 'Support' } = {}) {
-  render(<CatalogItemEditorDrawer open item={null} onSaved={onSaved} onClose={onClose} />);
+  const view = render(<CatalogItemEditorDrawer open item={null} onSaved={onSaved} onClose={onClose} />);
   fireEvent.change(await screen.findByTestId('catalog-form-price-0'), { target: { value: '65' } });
   fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: name } });
   if (bundle) fireEvent.click(screen.getByTestId('catalog-form-bundle'));
   await waitFor(() => expect(screen.getByTestId('catalog-form-save')).toBeEnabled());
   save();
   await waitFor(() => expect(server.posts()).toBe(1));
+  return view;
 }
 
 describe('CatalogItemEditorDrawer: a new item without an answer', () => {
@@ -110,6 +111,15 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     server.listFails = false;
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('closed while it is not known: says so once, and has the list read again', async () => {
+    server.losesAfter(made(), () => { server.listFails = true; });
+    const view = await send();
+    await screen.findByText(/and the list could not be read/);
+    view.rerender(<CatalogItemEditorDrawer open={false} item={null} onSaved={onSaved} onClose={onClose} />);
+    await waitFor(() => expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether "Support" was saved/) }]]));
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
   it('a refusal stays as it was', async () => {

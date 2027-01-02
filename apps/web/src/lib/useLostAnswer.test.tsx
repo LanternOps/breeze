@@ -124,6 +124,51 @@ describe('useLostAnswer', () => {
     });
   });
 
+  describe('a form that is closed', () => {
+    const closed = vi.fn();
+    function Closing() {
+      const lost = useLostAnswer();
+      return (
+        <>
+          <LostAnswerNotice lost={lost} id="notice" />
+          <button type="button" onClick={() => lost.begin(look, closed)}>Lose</button>
+          <button type="button" onClick={lost.clear}>Close</button>
+        </>
+      );
+    }
+    const close = () => fireEvent.click(screen.getByText('Close'));
+    const loseIt = async () => { const view = render(<Closing />); fireEvent.click(screen.getByText('Lose')); await settle(); return view; };
+
+    it('while the list is read or could not be read: the page is told, once', async () => {
+      look.mockRejectedValue(new Error('offline'));
+      const { unmount } = await loseIt();
+      close();
+      close();
+      unmount();
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it('by leaving the page: the page is told as well', async () => {
+      look.mockReturnValue(new Promise(() => {}));
+      const { unmount } = await loseIt();
+      unmount();
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it('once it is known: nothing is said', async () => {
+      look.mockResolvedValue(null);
+      const { unmount } = await loseIt();
+      await waitFor(() => expect(notice()).toHaveTextContent(/is not in the list/));
+      close();
+      unmount();
+      look.mockResolvedValue(found);
+      await loseIt();
+      await waitFor(() => expect(found).toHaveBeenCalled());
+      close();
+      expect(closed).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a press once it was not in the list', () => {
     const send = vi.fn();
     let current: LookForIt = look;

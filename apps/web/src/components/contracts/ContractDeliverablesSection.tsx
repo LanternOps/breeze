@@ -97,6 +97,7 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
               setAdding(false);
               refresh();
             }}
+            onUnknown={refresh}
             onCancel={() => setAdding(false)}
           />
         )}

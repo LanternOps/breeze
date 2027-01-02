@@ -75,6 +75,8 @@ export interface DeliverableFormProps {
   /** Present in edit mode; cadence and anchor date become read-only. */
   initial?: Deliverable;
   onSaved: (d: Deliverable) => void;
+  /** Closed before it was known whether a new one was saved: read the list again. The form says it. */
+  onUnknown?: () => void;
   onCancel: () => void;
 }
 
@@ -177,6 +179,7 @@ export default function DeliverableForm({
   contractsState,
   initial,
   onSaved,
+  onUnknown,
   onCancel,
 }: DeliverableFormProps) {
   const { t } = useTranslation('deliverables');
@@ -361,7 +364,7 @@ export default function DeliverableForm({
         return;
       }
       if (!initial && err instanceof ActionError && isLost(err.status, err.code, err.body)) {
-        const looks = lostAnswer.begin(async () => {
+        lostAnswer.begin(async () => {
           const made = await findMade<Deliverable>({
             pressedAt,
             // The whole list: this route has no pages.
@@ -372,9 +375,10 @@ export default function DeliverableForm({
             showToast({ type: 'success', message: tCommon('lostAnswer.found', { name: made.name }) });
             onSaved(made);
           });
+        }, () => {
+          showToast({ type: 'warning', message: tCommon('lostAnswer.closed', { name: sent.name }) });
+          onUnknown?.();
         });
-        // The window was closed meanwhile.
-        if (!looks) showToast({ type: 'warning', message: tCommon('lostAnswer.closed', { name: sent.name }) });
         return;
       }
       if (err instanceof ActionError && err.status !== 401) setError(err.message);
