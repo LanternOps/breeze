@@ -56,6 +56,15 @@ const webhookFormAuthType = (webhook: Webhook): 'hmac' | 'bearer' =>
 const isSameOwner = (row: Webhook, values: WebhookFormValues) =>
   (row.ownerScope === 'partner') === (values.ownerScope === 'partner');
 
+/** The address as the list answers it: without login, query, fragment and final slash (`redactUrlForLogs` of the API). */
+const listedUrl = (raw: string): string => {
+  try {
+    const url = new URL(raw);
+    url.username = ''; url.password = ''; url.search = ''; url.hash = '';
+    return url.toString().replace(/\/$/, '');
+  } catch { return raw; }
+};
+
 // Reading webhooks requires webhooks:read (GET /webhooks and the delivery
 // history). Without it the page shows the permission-denied state and makes no
 // request. UX only — every route re-checks server-side.
@@ -456,7 +465,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             read: (page, limit) => fetchWithAuth(`/webhooks?page=${page}&limit=${limit}`),
             fits: (row) => row.name === values.name
               && madeBy(row, useAuthStore.getState().user?.id)
-              && holds(row, { url: values.url, events: values.events })
+              && holds(row, { url: listedUrl(values.url), events: values.events })
               && isSameOwner(row, values) && (row.ownerScope === 'partner' || !currentOrgId || row.orgId === currentOrgId),
             newestFirst: true,
           });

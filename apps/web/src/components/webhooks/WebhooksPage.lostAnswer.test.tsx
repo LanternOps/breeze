@@ -24,13 +24,13 @@ const made = () => ({ ...hook('new', new Date().toISOString()), ownerScope: 'org
 let server: ReturnType<typeof makerServer>;
 const save = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create Webhook' }));
 
-async function send() {
+async function send(url = 'https://hooks.example.com/a') {
   render(<WebhooksPage />);
   await screen.findAllByText('Relay');
   fireEvent.click(screen.getByRole('button', { name: /new webhook|add webhook/i }));
   const dialog = await screen.findByRole('dialog');
   fireEvent.change(dialog.querySelector('#webhook-name')!, { target: { value: 'Relay' } });
-  fireEvent.change(dialog.querySelector('#webhook-url')!, { target: { value: 'https://hooks.example.com/a' } });
+  fireEvent.change(dialog.querySelector('#webhook-url')!, { target: { value: url } });
   fireEvent.change(dialog.querySelector('#webhook-secret')!, { target: { value: 'a-long-enough-secret' } });
   const event = within(dialog).getAllByRole('checkbox')[0]! as HTMLInputElement;
   if (!event.checked) fireEvent.click(event);
@@ -57,6 +57,26 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(toast).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(server.posts()).toBe(1);
+  });
+
+  // The list answers an address without what can be a secret: apps/api notificationSenders/webhookSender.ts, redactUrlForLogs.
+  it.each([
+    ['a query', 'https://x.example.com/workflows/1/run?api-version=1', 'https://x.example.com/workflows/1/run'],
+    ['a final slash', 'https://hooks.example.com/', 'https://hooks.example.com'],
+    ['capital letters in the host', 'https://Hooks.example.com/a', 'https://hooks.example.com/a'],
+    ['the usual port', 'https://hooks.example.com:443/a', 'https://hooks.example.com/a'],
+    ['a login and a fragment', 'https://user:word@hooks.example.com/a/#part', 'https://hooks.example.com/a'],
+  ])('an address with %s is found as the list answers it', async (_name, sent, listed) => {
+    server.losesAfter({ ...made(), url: listed });
+    await send(sent);
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'success', message: expect.stringMatching(/it was saved/) }));
+    expect(server.posts()).toBe(1);
+  });
+
+  it('another path is another address', async () => {
+    server.losesAfter({ ...made(), url: 'https://hooks.example.com/b' });
+    await send('https://hooks.example.com/a?b');
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
   });
 
   it('lost before the server: an older webhook of that name proves nothing, and the person decides', async () => {
