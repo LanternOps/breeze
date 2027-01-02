@@ -180,7 +180,8 @@ function deliverableColumns({ t, byContract, canWrite, canOpenContract, busyId, 
 }
 
 const CONTRACT_ORDER = { key: 'contract', dir: 'asc' as const };
-const DEFAULT_COLUMNS = ['name', 'contract', 'cadence', 'nextDue', 'lastDelivered', 'status', 'portal'];
+/** What fits at 1280 px; "Last delivered" and "Portal" wait under "Columns". */
+const DEFAULT_COLUMNS = ['name', 'contract', 'cadence', 'nextDue', 'status'];
 
 /**
  * The service deliverables of one organization, or of one contract. The route

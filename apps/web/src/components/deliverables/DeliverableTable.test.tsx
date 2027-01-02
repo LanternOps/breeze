@@ -91,11 +91,32 @@ const listReads = (fetcher: { mock: { calls: unknown[][] } }) => fetcher.mock.ca
 beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
+  window.localStorage.clear();
   signIn('read', 'write');
 });
 
+/** What this person chose under "Columns" stands in the browser; here every column. */
+const showEveryColumn = (listId: string) => window.localStorage.setItem(`breeze.list.u1.${listId}`, JSON.stringify({
+  v: 1, pageSize: 50, columns: ['name', 'contract', 'cadence', 'nextDue', 'lastDelivered', 'status', 'portal'].map((id) => ({ id, visible: true })),
+}));
+const shownColumns = () => within(screen.getByTestId('deliverables-table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
+
 describe('DeliverableTable', () => {
+  it('starts with the columns that fit, and keeps the two others under "Columns"', async () => {
+    render(<DeliverableTable fetcher={makeFetcher([base])} orgId="org-1" groupByContract />);
+    await screen.findByTestId('deliverables-table-row-d-1');
+    expect(shownColumns()).toEqual(['Deliverable', 'Contract', 'Cadence', 'Next due', 'Status', 'Row actions']);
+  });
+
+  it('leaves the columns that a person chose before', async () => {
+    showEveryColumn('org.deliverables');
+    render(<DeliverableTable fetcher={makeFetcher([base])} orgId="org-1" groupByContract />);
+    await screen.findByTestId('deliverables-table-row-d-1');
+    expect(shownColumns()).toEqual(expect.arrayContaining(['Last delivered', 'Portal']));
+  });
+
   it('renders one row per deliverable with cadence, dates, late pill and status pill', async () => {
+    showEveryColumn('contract.deliverables');
     const fetcher = makeFetcher([base, standalone]);
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" contractId="ct-1" />);
 
@@ -143,6 +164,7 @@ describe('DeliverableTable', () => {
   });
 
   it('toggles portal visibility with a PATCH through runAction and keeps the row summary intact', async () => {
+    showEveryColumn('org.deliverables');
     const fetcher = makeFetcher([base, standalone]);
     render(<DeliverableTable fetcher={fetcher} orgId="org-1" groupByContract />);
     const toggle = await inRow('d-1', 'deliverable-portal-toggle-d-1');
@@ -558,6 +580,7 @@ describe('DeliverableTable', () => {
   });
 
   it('shows the deliverables without a control to change them to a person who may only read contracts', async () => {
+    showEveryColumn('contract.deliverables');
     signIn('read');
     const onSelect = vi.fn();
     render(<DeliverableTable fetcher={makeFetcher([base])} orgId="org-1" selectable onSelect={onSelect} />);
