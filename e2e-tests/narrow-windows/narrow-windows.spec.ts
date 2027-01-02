@@ -3,8 +3,8 @@ import type { Page } from '@playwright/test';
 import { KNOWN_TOO_WIDE } from './knownTooWide';
 import { measure } from './measure';
 import type { Width } from './measure';
-import { COMPOUND } from './names';
-import { PAGES } from './pages';
+import { COMPOUND, ID } from './names';
+import { PAGES, panelOf } from './pages';
 import type { PageUnderTest } from './pages';
 import { setStage } from './stage';
 import type { Stage } from './stage';
@@ -82,13 +82,20 @@ for (const size of WINDOWS) {
   test.describe(`${size.width} px`, () => {
     test.use({ viewport: size });
     for (const target of PAGES) {
-      test(target.path, async ({ page }, testInfo) => {
+      test(target.path, async ({ page }) => {
         const stage = await open(page, target);
-        const found = await measure(page);
+        let found!: Awaited<ReturnType<typeof measure>>;
+        // A part that asks late is measured too, and its address is in the list of `unanswered`.
+        await expect.poll(async () => {
+          const asked = stage.asked();
+          found = await measure(page);
+          const state = await asking(page, stage, target);
+          return state === 'ready' && stage.asked() !== asked ? 'asked for more' : state;
+        }, { message: `${target.path} is still ready after it was measured`, intervals: [50, 100, 200] }).toBe('ready');
         expect(new URL(page.url()).pathname, `${target.path} is still the page that was measured`).toBe(destination(target));
-        for (const address of stage.unanswered) testInfo.annotations.push({ type: 'no made-up answer for', description: address });
-
         expect.soft(stage.errors, 'the page threw nothing').toEqual([]);
+        // An empty answer leaves a part of the page out, and nobody would know that it was not measured.
+        expect.soft([...stage.unanswered], 'every address that the page asked has a made-up answer (answers/)').toEqual([]);
         const known = KNOWN_TOO_WIDE.find((entry) => entry.path === target.path && entry.width === size.width);
         const where = `${target.path} at ${size.width} px`;
         fits(`${where}: the page`, found.page, known?.px);
@@ -119,6 +126,27 @@ test('a page that a style makes too wide is found, with the element', async ({ p
   const found = (await measure(page)).page;
   expect(found.px).toBeGreaterThan(100);
   expect(found.element).toMatch(/^\[data-testid="settings-search"\]/);
+});
+
+// A strip of tabs moves its open tab into view, and the first tab is then outside. Nothing is cut off.
+test('a strip that shows its last tab is not a cut button, a strip that is pushed out is', async ({ page }) => {
+  await page.setViewportSize(WINDOWS[0]);
+  await open(page, { path: '/alerts/delivery', shows: [COMPOUND] });
+  const strip = page.locator('nav:has([data-testid="alerts-tab-alerts"])');
+  await strip.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  expect(await strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(50);
+  expect((await measure(page)).head).toEqual([]);
+  await strip.evaluate((el) => { el.scrollLeft = 0; el.style.transform = 'translateX(-60px)'; });
+  await expect.poll(async () => (await measure(page)).head.join()).toContain('the first button reaches from -');
+});
+
+// The panel of one tab can hold the words of another one, and the path is the same for both.
+test('a tab that is measured while another one is open is found', async ({ page }) => {
+  const device = `/devices/${ID.device}`, shows = ['12.4.1'];
+  const software = { path: `${device}#software`, shows, within: panelOf('software') };
+  const stage = await open(page, software);
+  expect(await asking(page, stage, software)).toBe('ready');
+  expect(await asking(page, stage, { path: `${device}#scripts`, shows, within: panelOf('scripts') })).toBe('does not show "12.4.1"');
 });
 
 // The sign-in page shows the name of the partner too, so the words alone would take it for the page.

@@ -235,7 +235,7 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
                   </div>
                 </div>
                 {d && (
-                  <div className="space-y-1">
+                  <div className="space-y-1 break-words">
                     <p className="whitespace-pre-wrap">{d.statement}</p>
                     <p className="text-xs text-muted-foreground">
                       {expired

@@ -60,6 +60,17 @@ describe('RemoteToolSettings (#3389)', () => {
     expect(options.join()).not.toContain('Retired Tool');
   });
 
+  // The field is no wider than the card, so a long name is cut in it.
+  it('has the whole name of the chosen tool as its title', async () => {
+    respondWith(DIRECTORY);
+    render(<RemoteToolSettings preferences={{}} />);
+    const select = await screen.findByLabelText('Preferred remote tool');
+    expect(select.parentElement).toHaveAttribute('title', 'Use organization default (MeshCentral)');
+    expect(select).not.toHaveAttribute('title');
+    await userEvent.selectOptions(select, 'rust');
+    expect(select.parentElement).toHaveAttribute('title', 'RustDesk');
+  });
+
   it('is translated: a German page shows no English text', async () => {
     respondWith(DIRECTORY);
     await loadLocale('de-DE');

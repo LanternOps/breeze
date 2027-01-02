@@ -208,6 +208,30 @@ describe('EntityLink: a name that is cut', () => {
     expect(screen.queryByTitle(NAME)).toBeNull();
   });
 
+  // Below `sm` a clamp cuts it: below the line, and no longer beside it.
+  it('can be read in full as well where a clamp cuts it', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    const text = screen.getByText(NAME);
+    const height = (words: number, room: number) => {
+      Object.defineProperty(text, 'scrollHeight', { configurable: true, value: words });
+      Object.defineProperty(text, 'clientHeight', { configurable: true, value: room });
+    };
+    height(40, 20);
+    fireEvent.pointerEnter(text);
+    expect(screen.getByTitle(NAME)).toBe(text);
+    height(20, 20);
+    fireEvent.pointerEnter(text);
+    expect(screen.queryByTitle(NAME)).toBeNull();
+  });
+
+  // A column of a table that scrolls sideways would shrink to one letter.
+  it('is cut by a clamp on a phone only outside a table', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    const clamps = [...screen.getByText(NAME).classList].filter((name) => /line-clamp|break-all|whitespace-normal/.test(name));
+    expect(clamps).toHaveLength(3);
+    for (const name of clamps) expect(name).toMatch(/^max-sm:not-in-\[td\]:/);
+  });
+
   it('is not read twice: the link itself gets no title, so no description', () => {
     render(<EntityLink kind="script" id="s1" name={NAME} />);
     measured(screen.getByText(NAME), 400, 280);

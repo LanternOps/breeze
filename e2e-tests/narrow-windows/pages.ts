@@ -16,8 +16,10 @@ export type PageUnderTest = {
 };
 
 const pages = (shows: string[], ...paths: string[]): PageUnderTest[] => paths.map((path) => ({ path, shows }));
+/** The panel of this very tab (overflowPanelId in OverflowTabs.tsx), not one that is still open. */
+export const panelOf = (name: string): string => `main [role="tabpanel"][id$="-${name}-panel"]`;
 const tabs = (record: string, shows: string[], ...names: string[]): PageUnderTest[] =>
-  names.map((name) => ({ path: `${record}#${name}`, shows, within: 'main [role="tabpanel"]' }));
+  names.map((name) => ({ path: `${record}#${name}`, shows, within: panelOf(name) }));
 
 const device = `/devices/${ID.device}`, organization = `/organizations/${ID.org}`;
 

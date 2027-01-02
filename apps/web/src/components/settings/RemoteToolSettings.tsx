@@ -89,6 +89,9 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
   const defaultName = directory?.defaultProviderId
     ? directory.providers.find((p) => p.id === directory.defaultProviderId)?.name
     : undefined;
+  const defaultLabel = defaultName
+    ? t('remoteToolSettings.useDefaultNamed', { name: defaultName })
+    : t('remoteToolSettings.useDefault');
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="remote-tool-settings">
@@ -113,22 +116,23 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
       ) : (
         <>
           <label htmlFor="remote-tool-preference" className="sr-only">{t('remoteToolSettings.title')}</label>
-          <select
-            id="remote-tool-preference"
-            className="rounded-md border bg-background px-3 py-1.5 text-sm"
-            value={selected}
-            disabled={isSaving}
-            onChange={(e) => void handleChange(e.target.value)}
-          >
-            <option value={USE_DEFAULT}>
-              {defaultName
-                ? t('remoteToolSettings.useDefaultNamed', { name: defaultName })
-                : t('remoteToolSettings.useDefault')}
-            </option>
-            {enabled.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+          {/* The title is not on the field: a screen reader would read the chosen name twice. */}
+          <span className="inline-block max-w-full" title={selected === USE_DEFAULT ? defaultLabel : enabled.find((p) => p.id === selected)?.name}>
+            <select
+              id="remote-tool-preference"
+              className="max-w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+              value={selected}
+              disabled={isSaving}
+              onChange={(e) => void handleChange(e.target.value)}
+            >
+              <option value={USE_DEFAULT}>
+                {defaultLabel}
+              </option>
+              {enabled.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </span>
           {/* A preference naming a provider that is no longer enabled would
               otherwise vanish from the select with no explanation. */}
           {selected !== USE_DEFAULT && !enabled.some((p) => p.id === selected) && (

@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import type { ListColumn } from '../shared/list';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states/MissingValue';
+import { titleWhileCut } from '../shared/titleWhileCut';
 import { invoiceStateLabel } from './invoiceListFilter';
 import { type InvoiceSummary, STATUS_ROLES, formatDate, formatMoney } from './invoiceTypes';
 import { ROW_LINK_CLASS } from './shared/listChrome';
@@ -39,9 +40,11 @@ export function invoiceColumns(t: TFunction<'billing'>, orgName: (id: string) =>
           <a
             href={`/billing/invoices/${inv.id}`}
             data-testid={`invoices-row-link-${inv.id}`}
-            className={cn(ROW_LINK_CLASS, 'whitespace-nowrap')}
+            className={cn(ROW_LINK_CLASS, 'min-w-0')}
           >
-            {inv.invoiceNumber ?? t('billing:invoicesPage.table.draftInvoice')}
+            <span className="block truncate" onPointerEnter={titleWhileCut}>
+              {inv.invoiceNumber ?? t('billing:invoicesPage.table.draftInvoice')}
+            </span>
           </a>
         </span>
       ),
