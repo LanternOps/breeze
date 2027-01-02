@@ -1590,6 +1590,7 @@
       "enabled": "aktiviert"
     },
     "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Das erste Spiel entscheidet.",
+    "requiresManagePolicy": "Nur Benutzer mit der Berechtigung pam.manage_policy können die Regeln und das Standardurteil ändern.",
     "actions": {
       "addRule": "Regel hinzufügen",
       "reapprove": "Erneut genehmigen"

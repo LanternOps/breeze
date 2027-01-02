@@ -12,6 +12,7 @@ import { mayHaveHappened, runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { useListFocus } from '../shared/list/useListFocus';
+import { useMayChange } from '../settings/PermissionFieldset';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
@@ -67,6 +68,8 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   const { t } = useTranslation('security');
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
+  // Only once it is known that the permission is missing.
+  const whyLocked = useMayChange('pam', 'manage_policy') ? undefined : t('pamPamRulesTab.requiresManagePolicy');
   const showOrg = useSeveralOrganizations();
   // The default verdict holds for the whole organization; a rule can hold for one site.
   const siteLimited = useSiteLimit() === 'limited';
@@ -323,6 +326,12 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         )}
       </div>
 
+      {whyLocked && (
+        <p className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground" data-testid="pam-rules-read-only">
+          {whyLocked}
+        </p>
+      )}
+
       {orgRequired ? (
         <OrgRequiredState description={t('pamPamRulesTab.defaultVerdict.orgRequired')} />
       ) : (
@@ -553,6 +562,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                         testId={`pam-rule-toggle-${rule.id}`}
                         ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
                         disabled={!canManage}
+                        title={whyLocked}
                       />
                       {rule.suspendedVerdict && canManage && (
                         <button

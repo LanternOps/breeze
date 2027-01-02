@@ -1590,6 +1590,7 @@
       "enabled": "activado"
     },
     "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); el primer partido decide.",
+    "requiresManagePolicy": "Solo los usuarios con el permiso pam.manage_policy pueden cambiar las reglas y el veredicto predeterminado.",
     "actions": {
       "addRule": "Agregar regla",
       "reapprove": "Volver a aprobar"

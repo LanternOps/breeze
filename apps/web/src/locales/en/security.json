@@ -1590,6 +1590,7 @@
       "enabled": "enabled"
     },
     "description": "Software policies are evaluated first — an allowlist/blocklist match decides before these rules. Rules then run in priority order (lowest first); the first match decides.",
+    "requiresManagePolicy": "Only users with the pam.manage_policy permission can change the rules and the default verdict.",
     "actions": {
       "addRule": "Add rule",
       "reapprove": "Re-approve"

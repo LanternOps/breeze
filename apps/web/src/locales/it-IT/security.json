@@ -1590,6 +1590,7 @@
       "enabled": "abilitata"
     },
     "description": "I criteri software vengono valutati per primi: una corrispondenza in allowlist/blocklist decide prima di queste regole. Le regole vengono poi eseguite in ordine di priorità (prima la più bassa); la prima corrispondenza decide.",
+    "requiresManagePolicy": "Solo gli utenti con l’autorizzazione pam.manage_policy possono modificare le regole e il verdetto predefinito.",
     "actions": {
       "addRule": "Aggiungi regola",
       "reapprove": "Riapprova"

@@ -1590,6 +1590,7 @@
       "enabled": "etkin"
     },
     "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk maç belirler.",
+    "requiresManagePolicy": "Kuralları ve varsayılan kararı yalnızca pam.manage_policy iznine sahip kullanıcılar değiştirebilir.",
     "actions": {
       "addRule": "Kural ekle",
       "reapprove": "Yeniden onayla"
