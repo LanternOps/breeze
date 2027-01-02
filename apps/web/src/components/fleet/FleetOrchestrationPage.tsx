@@ -313,6 +313,14 @@ export default function FleetOrchestrationPage() {
     }
   };
 
+  // One Refresh for the figures and the findings.
+  const [refreshes, setRefreshes] = useState(0);
+  const [readingFindings, setReadingFindings] = useState(false);
+  const refresh = () => {
+    setRefreshes((n) => n + 1);
+    void loadStats();
+  };
+
   // Loads once the switcher has resolved, and again on every switch and when
   // the permissions turn out to close or open a part of it. The
   // requests take the switcher's organization from fetchWithAuth.
@@ -350,10 +358,11 @@ export default function FleetOrchestrationPage() {
         actions={
           <button
             type="button"
-            onClick={loadStats}
+            onClick={refresh}
+            data-testid="fleet-refresh"
             className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted transition-colors"
           >
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw className={cn('h-4 w-4', (isLoading || readingFindings) && 'animate-spin')} />
             {t('common:actions.refresh')}
           </button>
         }
@@ -462,7 +471,7 @@ export default function FleetOrchestrationPage() {
       )}
 
       {/* Findings feed — the primary content of this page. */}
-      <FindingsFeed onRemediate={setRemediationTarget} onOpenRun={openRun} runsRevision={runsRevision} />
+      <FindingsFeed onRemediate={setRemediationTarget} onOpenRun={openRun} runsRevision={runsRevision} refreshes={refreshes} onReading={setReadingFindings} />
 
       {remediationTarget && (
         <FixPickerModal

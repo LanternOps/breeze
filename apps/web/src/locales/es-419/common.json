@@ -2442,7 +2442,6 @@
       },
       "FindingsFeed": {
         "title": "Hallazgos de la flota",
-        "description": "Patrones entre dispositivos que ameritan una sola acción en lugar de muchas",
         "kinds": {
           "metricAnomalyPattern": "Anomalía de métrica",
           "logCorrelation": "Correlación de registros",
