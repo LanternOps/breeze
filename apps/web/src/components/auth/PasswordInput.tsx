@@ -22,6 +22,8 @@ const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(function 
       />
       <button
         type="button"
+        // A press with the mouse is no leaving of the field: its rule would appear while the person still types.
+        onMouseDown={(event) => event.preventDefault()}
         onClick={() => setVisible((v) => !v)}
         aria-pressed={visible}
         aria-label={

@@ -331,7 +331,8 @@ export default function PartnerRegisterForm({
 
       <p className="text-center text-sm text-muted-foreground">
         {t('common.alreadyHaveAccount', { defaultValue: 'Already have an account?' })}{' '}
-        <a href={`/login?next=${encodeURIComponent(`/billing/plans?${signupIntentHandoffQuery(signupIntent)}`)}`} className="font-medium text-primary hover:underline">
+        {/* The field keeps the focus: its message would push the link from under the pointer, and the click would be lost. */}
+        <a href={`/login?next=${encodeURIComponent(`/billing/plans?${signupIntentHandoffQuery(signupIntent)}`)}`} onMouseDown={(event) => event.preventDefault()} className="font-medium text-primary hover:underline">
           {t('common.signIn', { defaultValue: 'Sign in' })}
         </a>
       </p>
