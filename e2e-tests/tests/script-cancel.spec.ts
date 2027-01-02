@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { ScriptsPage } from '../pages/ScriptsPage';
 
@@ -55,6 +56,8 @@ async function apiJson<T>(
 type ScriptAdmissionResult = {
   targets: Array<{ requestedDeviceId: string; admission: string; executionId?: string }>;
 };
+
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Stop a running script execution (#4767)', () => {
   // There is no fake/live agent in the e2e stack (only postgres + redis are

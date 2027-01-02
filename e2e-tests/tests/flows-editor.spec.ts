@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import type { APIRequestContext, Frame, Page, Request } from '@playwright/test';
 import { sql } from '../helpers/devicesListPreview';
 import { FlowEditorPage } from '../pages/FlowEditorPage';
@@ -112,6 +113,8 @@ async function createSavedFlow(page: Page, editor: FlowEditorPage): Promise<stri
   expect(id).toBeTruthy();
   return id!;
 }
+
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Flows editor', () => {
   // An enabled flow would run its script on every device at its next time: none stays, also after a failure.

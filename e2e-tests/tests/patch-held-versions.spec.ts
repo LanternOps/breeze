@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,6 +22,8 @@ function pgContainer(): string {
 }
 
 test.describe.configure({ mode: 'serial' });
+
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Held versions and ring outcome switches', () => {
   test.beforeAll(() => {

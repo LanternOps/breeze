@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { NetworkDevicePage } from '../pages/NetworkDevicePage';
 
@@ -17,6 +18,7 @@ import { NetworkDevicePage } from '../pages/NetworkDevicePage';
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 /** Creates a network asset via the real UI and returns its id. */
 async function createAsset(

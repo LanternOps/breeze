@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { PrintersPage } from '../pages/PrintersPage';
 
 /**
@@ -32,6 +33,8 @@ function write(statement: string): void {
 }
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Printers page', () => {
   const assetId = randomUUID();

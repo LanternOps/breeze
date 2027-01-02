@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
+import { pinTemplateOrg } from '../helpers/devicesListPreview';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -87,6 +89,8 @@ async function showHundredPerPage(page: Page) {
   await page.getByTestId('software-titles-pager-size').selectOption('100');
 }
 
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
+
 test.describe('Software Inventory bulk approve', () => {
   test.beforeAll(() => {
     psql(`
@@ -125,22 +129,10 @@ test.describe('Software Inventory bulk approve', () => {
     expect(orgId, 'the seeded Windows device belongs to an organization').toBeTruthy();
 
     await test.step('choose one organization (bulk actions are off in the all-organizations view)', async () => {
+      // Set before the page loads: a switch through the switcher loads the content again after it shows the name.
+      await pinTemplateOrg(page);
       await page.goto('/software-inventory');
-      const trigger = page.getByTestId('org-switcher-trigger');
-      await expect(trigger).toBeVisible({ timeout: 15_000 });
-      // With one organization the session may already be scoped to it.
-      const alreadyThere = await expect(trigger)
-        .toHaveAttribute('data-scope', 'org', { timeout: 5_000 })
-        .then(() => expect(page.getByTestId('org-switcher-label')).toHaveText(orgName!, { timeout: 2_000 }))
-        .then(() => true, () => false);
-      if (!alreadyThere) {
-        await trigger.click();
-        const search = page.getByTestId('org-switcher-search');
-        if (await search.isVisible().catch(() => false)) await search.fill(orgName!);
-        // A recently used organization is listed under its own test id.
-        await page.getByTestId(`org-option-${orgId}`).or(page.getByTestId(`org-recent-${orgId}`)).first().click();
-      }
-      await expect(trigger).toHaveAttribute('data-scope', 'org');
+      await expect(page.getByTestId('org-switcher-trigger')).toHaveAttribute('data-scope', 'org', { timeout: 15_000 });
       await expect(page.getByTestId('org-switcher-label')).toHaveText(orgName!);
     });
 

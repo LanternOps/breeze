@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
+import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import {
   DEVICES_LIST_TESTID as LIST,
@@ -10,7 +11,7 @@ import {
   waitForDevicesList,
 } from '../helpers/devicesListPreview';
 
-// Devices list v2 (#13852 W2c; the default list since W3a4): /devices mounts the shared ObjectList
+// Devices list v2 (#13852 W2c): /devices mounts the shared ObjectList
 // (testId `devices-list-v2`). Filter, sort, page and search live in window.location.hash (C8: filters,
 // q, sort, page, size; unprefixed on /devices) and survive a reload. data-testid selectors only.
 
@@ -44,7 +45,9 @@ async function openDevices(page: Page, hash = ''): Promise<void> {
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Devices list v2 (default list)', () => {
+test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
+
+test.describe('Devices list v2', () => {
   test.beforeAll(() => {
     seed();
   });
@@ -59,9 +62,6 @@ test.describe('Devices list v2 (default list)', () => {
 
   test('filter, sort, page and search are in the hash and survive a reload', async ({ authedPage: page }) => {
     await waitForDevicesList(page);
-
-    // The old list is not mounted by default.
-    await expect(page.getByTestId('device-list-table-card')).toHaveCount(0);
 
     // Search: narrows to the seeded rows.
     await page.getByTestId('device-filter-search').fill(SEED_PREFIX);
@@ -105,6 +105,5 @@ test.describe('Devices list v2 (default list)', () => {
     await expect(page.getByTestId('quick-add-offline')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId(`${LIST}-pager-size`)).toHaveValue('10');
     await expect(firstRow(page)).toContainText(`${SEED_PREFIX}${SEED_COUNT - 10}`);
-    await expect(page.getByTestId('device-list-table-card')).toHaveCount(0);
   });
 });
