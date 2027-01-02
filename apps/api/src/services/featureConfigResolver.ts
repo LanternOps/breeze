@@ -798,8 +798,8 @@ export async function resolveDeviceTimezones(
   return new Map(deviceIds.map((id) => [id, deviceTimezoneFrom(rowById.get(id), partnerTz)]));
 }
 
-/** The row-to-timezone step, shared so the single and bulk reads cannot drift. */
-function deviceTimezoneFrom(
+/** The row-to-timezone step, shared so the single, bulk and per-organization reads cannot drift. */
+export function deviceTimezoneFrom(
   row: { siteTimezone: string | null; orgSettings: unknown } | undefined,
   partnerTz: string | null,
 ): string {

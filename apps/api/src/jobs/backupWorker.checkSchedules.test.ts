@@ -63,6 +63,13 @@ vi.mock('../services/featureConfigResolver', () => ({
     resolveAllBackupAssignedDevicesMock(...(args as [])),
 }));
 
+// Every organization is on UTC; backupDueFirst.integration.test.ts reads real zones.
+const loadOrgTimezonesMock = vi.fn(async (orgIds: string[]) =>
+  new Map(orgIds.map((id) => [id, { partnerId: null, zones: new Set(['UTC']) }])));
+vi.mock('../services/orgTimezones', () => ({
+  loadOrgTimezones: (orgIds: string[]) => loadOrgTimezonesMock(orgIds),
+}));
+
 const createScheduledBackupJobIfAbsentMock = vi.fn();
 vi.mock('../services/backupJobCreation', () => ({
   createScheduledBackupJobIfAbsent: (...args: unknown[]) =>
@@ -89,11 +96,13 @@ const PROFILE_ID = '55555555-5555-4555-8555-555555555555';
 
 const SCHEDULE = { frequency: 'daily' as const, time: '01:00' };
 
-function primeOrgLookup() {
+function primeOrgLookup(schedule: unknown = SCHEDULE) {
   // 1. distinct orgs with active backup policies
   selectDistinctMock.mockReturnValueOnce(makeChain([{ orgId: ORG_ID }]));
   // 2. distinct partner-wide (org_id NULL) backup policies — none
   selectDistinctMock.mockReturnValueOnce(makeChain([]));
+  // 3. the schedules the due check reads
+  selectMock.mockReturnValueOnce(makeChain([{ orgId: ORG_ID, partnerId: null, schedule }]));
 }
 
 describe('processCheckSchedules — backup profile fan-out', () => {
@@ -113,9 +122,9 @@ describe('processCheckSchedules — backup profile fan-out', () => {
   });
 
   it('keeps an ordinary scheduled job due in lookback even after the window closes', async () => {
-    primeOrgLookup();
-    selectMock.mockReturnValueOnce(makeChain([])); // no waiting catch-ups
     const schedule = { ...SCHEDULE, time: '00:59', windowStart: '23:00', windowEnd: '01:00' };
+    primeOrgLookup(schedule);
+    selectMock.mockReturnValueOnce(makeChain([])); // no waiting catch-ups
     resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{
       deviceId: DEVICE_ID, featureLinkId: LINK_ID, configId: CONFIG_ID,
       settings: { schedule, backupProfileId: null, backupMode: 'file' },
@@ -337,6 +346,7 @@ describe('processCheckSchedules — backup profile fan-out', () => {
     const ORG_2 = '66666666-6666-4666-8666-666666666666';
     selectDistinctMock.mockReturnValueOnce(makeChain([{ orgId: ORG_ID }, { orgId: ORG_2 }]));
     selectDistinctMock.mockReturnValueOnce(makeChain([]));
+    selectMock.mockReturnValueOnce(makeChain([ORG_ID, ORG_2].map((orgId) => ({ orgId, partnerId: null, schedule: SCHEDULE }))));
     const legacyEntry = {
       deviceId: DEVICE_ID,
       featureLinkId: LINK_ID,
@@ -397,6 +407,57 @@ describe('processCheckSchedules — backup profile fan-out', () => {
     // scheduler expiring catch-ups the new jobs superseded, #11013.)
     expect(updateSetMock.mock.calls.filter(([values]) => String((values as { errorLog?: string }).errorLog).startsWith('Failed to enqueue'))).toHaveLength(1);
     errorSpy.mockRestore();
+  });
+});
+
+describe('processCheckSchedules — due check', () => {
+  const NOT_DUE = { ...SCHEDULE, time: '13:00' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-13T01:00:30Z'));
+    resolveAllBackupAssignedDevicesMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resolveAllBackupAssignedDevicesMock.mockReset();
+  });
+
+  it('does not resolve the devices of an organization with nothing due', async () => {
+    primeOrgLookup(NOT_DUE);
+    expect(await __testOnly.processCheckSchedules()).toEqual({ enqueued: 0 });
+    expect(loadOrgTimezonesMock).toHaveBeenCalledWith([ORG_ID]);
+    expect(resolveAllBackupAssignedDevicesMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['time is a number', { ...NOT_DUE, time: 1300 }],
+    ['window is a number', { ...NOT_DUE, windowStart: 600, windowEnd: '05:00' }],
+    ['own zone is a number', { ...NOT_DUE, timezone: 7 }],
+    ['own zone does not exist', { ...NOT_DUE, timezone: 'Not/AZone' }],
+  ])('resolves them when the schedule %s', async (_what, schedule) => {
+    primeOrgLookup(schedule);
+    await __testOnly.processCheckSchedules();
+    expect(resolveAllBackupAssignedDevicesMock.mock.calls).toEqual([[ORG_ID]]);
+  });
+
+  it('resolves them when the zones of the organization are unknown', async () => {
+    primeOrgLookup(NOT_DUE);
+    loadOrgTimezonesMock.mockResolvedValueOnce(new Map());
+    await __testOnly.processCheckSchedules();
+    expect(resolveAllBackupAssignedDevicesMock.mock.calls).toEqual([[ORG_ID]]);
+  });
+
+  it('resolves them, and says so, when the zones cannot be read', async () => {
+    primeOrgLookup(NOT_DUE);
+    loadOrgTimezonesMock.mockRejectedValueOnce(new Error('read failed'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await __testOnly.processCheckSchedules();
+    expect(resolveAllBackupAssignedDevicesMock.mock.calls).toEqual([[ORG_ID]]);
+    expect(String(error.mock.calls[0]?.[0])).toContain('checking all of them');
+    error.mockRestore();
   });
 });
 

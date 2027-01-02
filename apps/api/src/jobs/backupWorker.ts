@@ -16,6 +16,7 @@ import {
   hypervStagingDirSchema,
   mergeAppCacheExclusions,
   skipsAppCaches,
+  isValidIanaTimezone,
   type BackupFullRunReason,
 } from '@breeze/shared';
 import * as dbModule from '../db';
@@ -37,6 +38,7 @@ import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { eq, ne, and, or, desc, gt, gte, sql, isNotNull, isNull, lt, inArray, type SQL } from 'drizzle-orm';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../services/featureConfigResolver';
+import { loadOrgTimezones } from '../services/orgTimezones';
 import { hypervMethodFromTargets, hypervMethodPayload } from '../services/hypervBackupMethod';
 import { getBullMQConnection } from '../services/redis';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
@@ -283,6 +285,76 @@ async function loadScheduledBackupOrgIds(): Promise<Set<string>> {
   return orgIds;
 }
 
+/**
+ * Whether any schedule that could reach an organization is due now, in any zone
+ * its devices could resolve to. False only when that is certain: a schedule or
+ * zone that cannot be evaluated answers true, and the full path decides.
+ *
+ * It answers for the whole organization, never for one policy: the resolver has
+ * to see every policy to pick the closest one, due or not.
+ */
+async function loadOrgCouldBeDue(orgIds: Set<string>, now: Date): Promise<(orgId: string) => boolean> {
+  const rows = await db
+    .select({
+      orgId: configurationPolicies.orgId,
+      partnerId: configurationPolicies.partnerId,
+      schedule: configPolicyBackupSettings.schedule,
+    })
+    .from(configPolicyEffectiveFeatureLinks)
+    .innerJoin(
+      configurationPolicies,
+      and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+        eq(configurationPolicies.status, 'active')
+      )
+    )
+    .innerJoin(
+      configPolicyBackupSettings,
+      eq(configPolicyBackupSettings.featureLinkId, configPolicyEffectiveFeatureLinks.id)
+    )
+    .where(eq(configPolicyEffectiveFeatureLinks.featureType, 'backup'));
+  const timezonesByOrg = await loadOrgTimezones([...orgIds]);
+
+  const schedulesByOwner = new Map<string, PolicySchedule[]>();
+  for (const row of rows) {
+    const schedule = row.schedule as PolicySchedule | null;
+    const owner = row.orgId ?? row.partnerId;
+    // The same two fields createDueScheduledBackupJobs needs.
+    if (!owner || !schedule?.frequency || !schedule.time) continue;
+    const owned = schedulesByOwner.get(owner);
+    if (owned) owned.push(schedule);
+    else schedulesByOwner.set(owner, [schedule]);
+  }
+
+  // Many policies share one schedule and most organizations share a few zones.
+  const answers = new Map<string, boolean>();
+  const couldBeDue = (schedule: PolicySchedule, zone: string): boolean => {
+    const key = JSON.stringify([zone, schedule]);
+    let answer = answers.get(key);
+    if (answer === undefined) {
+      try {
+        const ownZone = schedule.timezone?.trim();
+        answer = (!!ownZone && !isValidIanaTimezone(ownZone))
+          || getDueOccurrenceKey(schedule as never, now, zone, SCHEDULE_LOOKBACK_MINUTES) !== null;
+      } catch {
+        answer = true;
+      }
+      answers.set(key, answer);
+    }
+    return answer;
+  };
+
+  return (orgId) => {
+    const org = timezonesByOrg.get(orgId);
+    if (!org) return true;
+    const schedules = [
+      ...(schedulesByOwner.get(orgId) ?? []),
+      ...(org.partnerId ? schedulesByOwner.get(org.partnerId) ?? [] : []),
+    ];
+    return schedules.some((schedule) => [...org.zones].some((zone) => couldBeDue(schedule, zone)));
+  };
+}
+
 interface ScheduledBackupJobToDispatch {
   jobId: string;
   configId: string;
@@ -452,11 +524,22 @@ async function processDueSchedules(): Promise<{ enqueued: number }> {
   const orgIds = await runWithSystemDbAccess(() => loadScheduledBackupOrgIds());
   if (orgIds.size === 0) return { enqueued: 0 };
 
+  // Only saves work, so a failed read means every organization takes the full
+  // path. It has a context of its own, and the catch is outside it.
+  let couldBeDue: (orgId: string) => boolean = () => true;
+  try {
+    couldBeDue = await runWithSystemDbAccess(() => loadOrgCouldBeDue(orgIds, now));
+  } catch (err) {
+    console.error('[BackupWorker] Failed to check which organizations have a backup due; checking all of them:', err);
+    captureException(err, undefined, { backup_dispatch_issue: 'due-check-failed' });
+  }
+
   let enqueued = 0;
 
   // 2. For each org, resolve all backup-assigned devices via config policy
   // hierarchy and create the due jobs, then enqueue them once committed.
   for (const orgId of orgIds) {
+    if (!couldBeDue(orgId)) continue;
     let due: ScheduledBackupJobToDispatch[];
     try {
       due = await runWithSystemDbAccess(() => createDueScheduledBackupJobs(orgId, now));

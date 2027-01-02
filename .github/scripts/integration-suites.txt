@@ -187,6 +187,7 @@ suite backup sources apps/api/src/services/alertConditions/handlers/backupContin
 suite backup sources apps/api/src/services/deviceDeletion.ts
 suite backup sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite backup sources apps/api/src/services/orgMerge.ts
+suite backup sources apps/api/src/services/orgTimezones.ts
 suite backup sources apps/api/src/services/portal/backupReadModel.ts
 suite backup sources apps/api/src/services/portal/deviceReadModel.ts
 
