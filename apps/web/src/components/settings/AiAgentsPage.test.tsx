@@ -269,6 +269,19 @@ describe('AiAgentsPage — patch agent next occurrence and Run now', () => {
     expect(button).toHaveAttribute('title');
   });
 
+  // jsdom measures nothing: this holds what puts the buttons below the text on a phone.
+  it('keeps the three buttons of a row together, below a text that needs the width, and lets the organization be cut', async () => {
+    mockEndpoints([{ ...PATCH_AGENT, orgId: 'org-1', partnerId: null, ownerScope: 'organization', allOrgs: false }]);
+    render(<AiAgentsPage />);
+
+    const buttons = (await screen.findByTestId('ai-agent-run-now-p-agent')).parentElement!;
+    expect(buttons).toHaveClass('flex', 'flex-wrap');
+    expect(buttons).toContainElement(screen.getByTestId('ai-agent-runs-link-p-agent'));
+    expect(buttons).toContainElement(screen.getByTestId('ai-agent-edit-p-agent'));
+    expect(buttons.previousElementSibling).toHaveClass('min-w-0', 'flex-1', 'basis-64');
+    expect(screen.getByTestId('ai-agent-org-p-agent').parentElement).toHaveClass('min-w-0', 'max-w-full');
+  });
+
   it.each([null, 'org-1'])('runs an agent of one organization for that organization, with %s selected', async (selected) => {
     mockEndpoints([{ ...PATCH_AGENT, orgId: 'org-2', partnerId: null, ownerScope: 'organization', allOrgs: false }]);
     selectOrg(selected);

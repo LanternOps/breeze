@@ -861,7 +861,7 @@ export default function AiAgentsPage() {
               }`}
               data-testid={`ai-agent-row-${agent.id}`}
             >
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-64">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{agent.name}</span>
                   {/* One badge idiom per row. This used to be a bespoke
@@ -878,7 +878,10 @@ export default function AiAgentsPage() {
                   {kindReportLink(agent.kind) && (
                     <span className="text-xs">{kindReportLink(agent.kind)}</span>
                   )}
-                  <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
+                  {/* The box holds a long name to the width of the row. */}
+                  <span className="min-w-0 max-w-full empty:hidden">
+                    <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
+                  </span>
                   {agent.allOrgs && (
                     // `title=` alone is invisible to touch and to keyboard
                     // users, so the explanation is a real described-by node.
@@ -985,24 +988,27 @@ export default function AiAgentsPage() {
                   </p>
                 )}
               </div>
-              {/* A real navigation, not a fragment on this page — a plain
-                  anchor, so cmd-click and the browser's own affordances work. */}
-              <a
-                href={`/ai-agents/runs#agent=${agent.id}`}
-                className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-                data-testid={`ai-agent-runs-link-${agent.id}`}
-              >
-                {t('aiAgentsPage.actions.runs')}
-              </a>
-              {runNowButton(agent)}
-              <button
-                type="button"
-                onClick={() => openEditor({ agent })}
-                className="rounded-md border px-3 py-1.5 text-sm font-medium"
-                data-testid={`ai-agent-edit-${agent.id}`}
-              >
-                {mayChangeAgent(agent) ? t('aiAgentsPage.actions.edit') : t('common:actions.view')}
-              </button>
+              {/* Together, so that on a phone they go below the text and do not press on it. */}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* A real navigation, not a fragment on this page — a plain
+                    anchor, so cmd-click and the browser's own affordances work. */}
+                <a
+                  href={`/ai-agents/runs#agent=${agent.id}`}
+                  className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+                  data-testid={`ai-agent-runs-link-${agent.id}`}
+                >
+                  {t('aiAgentsPage.actions.runs')}
+                </a>
+                {runNowButton(agent)}
+                <button
+                  type="button"
+                  onClick={() => openEditor({ agent })}
+                  className="rounded-md border px-3 py-1.5 text-sm font-medium"
+                  data-testid={`ai-agent-edit-${agent.id}`}
+                >
+                  {mayChangeAgent(agent) ? t('aiAgentsPage.actions.edit') : t('common:actions.view')}
+                </button>
+              </div>
             </li>
           ))}
         </ul>
