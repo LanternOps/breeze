@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseListHash } from '@/components/shared/list/useListHashState';
 import { parseAlertsHash } from '@/components/alerts/alertsHash';
+import { statusOrder } from '@/components/alerts/alertConfig';
+import { withRemovedInHash } from '@/components/devices/list/removedDevices';
 import { parseQueueHash } from '@/components/tickets/ticketsPageHash';
 
 const { applyOrgSwitch } = vi.hoisted(() => ({ applyOrgSwitch: vi.fn(async (..._args: unknown[]) => {}) }));
@@ -28,7 +30,22 @@ describe('listWithSearch', () => {
   it('opens the alerts with the search', () => {
     const href = listWithSearch('alerts', TEXT)!;
     expect(href.split('#')[0]).toBe('/alerts');
-    expect(parseAlertsHash(hashOf(href))).toMatchObject({ search: TEXT, filter: null, site: null });
+    expect(parseAlertsHash(hashOf(href))).toMatchObject({ search: TEXT, site: null, unreadable: false });
+  });
+
+  // The search finds removed devices and dismissed alerts; the lists leave both out unless asked.
+  it('asks each list for everything that the search looks at', () => {
+    const devices = hashOf(listWithSearch('devices', TEXT)!);
+    const parts = (hash: string) => hash.slice(1).split('&').sort();
+    expect(parts(withRemovedInHash(devices, true))).toEqual(parts(devices));
+    const { filter } = parseAlertsHash(hashOf(listWithSearch('alerts', TEXT)!));
+    expect(filter?.conditions).toEqual([{ field: 'status', operator: 'in', value: statusOrder }]);
+  });
+
+  it('opens no device list for one character, which that list does not search for', () => {
+    expect(listWithSearch('devices', 'a')).toBeNull();
+    expect(listWithSearch('devices', 'ab')).not.toBeNull();
+    expect(listWithSearch('scripts', 'a')).not.toBeNull();
   });
 
   it('opens the open tickets with the search, whatever tab was used last', () => {

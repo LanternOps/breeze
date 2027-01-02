@@ -65,7 +65,7 @@ describe('CommandPalette: more of a kind than it shows', () => {
     const devices = await section('devices');
     expect(titles(devices)).toEqual(['FRONTDESK-01', 'FRONTDESK-01', 'All devices matching "frontdesk"']);
     fireEvent.click(within(devices).getByText('All devices matching "frontdesk"'));
-    expect(navigateToMock).toHaveBeenCalledWith('/devices#q=frontdesk');
+    expect(navigateToMock).toHaveBeenCalledWith('/devices#removed=1&q=frontdesk');
     expect(openInAllOrganizationsMock).not.toHaveBeenCalled();
   });
 
@@ -85,7 +85,7 @@ describe('CommandPalette: more of a kind than it shows', () => {
     expect(marked).toHaveTextContent('All devices matching "frontdesk"');
     expect(screen.getByRole('searchbox')).toHaveAttribute('aria-activedescendant', marked.id);
     fireEvent.keyDown(window, { key: 'Enter' });
-    expect(navigateToMock).toHaveBeenCalledWith('/devices#q=frontdesk');
+    expect(navigateToMock).toHaveBeenCalledWith('/devices#removed=1&q=frontdesk');
   });
 
   // The list shows the organization of the header; the search covered all of them.
@@ -96,7 +96,7 @@ describe('CommandPalette: more of a kind than it shows', () => {
     const row = within(await section('devices')).getByText('All devices matching "frontdesk"').closest('button')!;
     expect(row).toHaveTextContent('All organizations');
     fireEvent.click(row);
-    expect(openInAllOrganizationsMock).toHaveBeenCalledExactlyOnceWith('/devices#q=frontdesk', 'Showing all organizations');
+    expect(openInAllOrganizationsMock).toHaveBeenCalledExactlyOnceWith('/devices#removed=1&q=frontdesk', 'Showing all organizations');
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
@@ -106,7 +106,7 @@ describe('CommandPalette: more of a kind than it shows', () => {
     searchFor('frontdesk');
     fireEvent.click(screen.getByTestId('palette-this-customer-only'));
     fireEvent.click(await screen.findByText('All devices matching "frontdesk"'));
-    expect(navigateToMock).toHaveBeenCalledWith('/devices#q=frontdesk');
+    expect(navigateToMock).toHaveBeenCalledWith('/devices#removed=1&q=frontdesk');
     expect(openInAllOrganizationsMock).not.toHaveBeenCalled();
   });
 
