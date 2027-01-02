@@ -12,12 +12,13 @@ import {
   Play,
 } from "lucide-react";
 import { scrollWithinNearest } from "../../lib/scrollWithin";
-import { formatRelativeTime, formatToolName } from "../../lib/utils";
+import { formatRelativeTime } from "../../lib/utils";
 import { CHIP_TONE } from "../shared/chipTones";
 import type { ActionRequest, ToolExecution } from "./AiRiskDashboard";
 import { ConversationName, type ConversationOf } from "./useConversations";
 import { useTempPasswordOutcomeText, useTempPasswordReveal, type TempPasswordReveal } from "./TempPasswordWindow";
 import { useExecutionErrorText } from "./useExecutionErrorText";
+import { useToolName } from "./useToolName";
 export type ApprovalStatusFilter = "all" | "pending" | "approved" | "rejected";
 const STATUS_BADGE: Record<
   string,
@@ -130,13 +131,14 @@ function StatusBadge({ status }: { status: string }) {
 function RequestRow({ request }: { request: ActionRequest }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
+  const toolName = useToolName();
   return (
     <div className="rounded-lg border bg-card p-4 pl-11 shadow-xs" data-entry={request.id} data-testid={`ai-risk-request-${request.id}`}>
       <div className="flex items-center gap-2">
         <span className="min-w-0 break-words text-sm font-medium" data-testid="ai-risk-request-title">{request.actionLabel}</span>
         <StatusBadge status={request.status} />
       </div>
-      <p className="mt-0.5 break-words text-xs text-muted-foreground">{formatToolName(request.toolName)}</p>
+      <p className="mt-0.5 break-words text-xs text-muted-foreground">{toolName(request.toolName)}</p>
       {request.errorMessage && <p className="mt-0.5 break-words text-xs text-destructive-ink">{errorText(request.errorMessage)}</p>}
       <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
         <span>{formatRelativeTime(new Date(request.createdAt))}</span>
@@ -188,6 +190,7 @@ function ApprovalList({
 }: ApprovalHistoryFeedProps & { tempPassword: TempPasswordReveal }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
+  const toolName = useToolName();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const entries = useMemo(
     () =>
@@ -269,7 +272,7 @@ function ApprovalList({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">
-                      {formatToolName(exec.toolName)}
+                      {toolName(exec.toolName)}
                     </span>
                     <StatusBadge status={exec.status} />
                   </div>

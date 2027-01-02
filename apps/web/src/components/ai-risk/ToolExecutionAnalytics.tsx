@@ -13,7 +13,7 @@ import {
   Cell,
   Legend,
 } from "recharts";
-import { formatToolName } from "../../lib/utils";
+import { useToolName } from "./useToolName";
 import type { ToolExecData } from "./AiRiskDashboard";
 interface Props {
   data: ToolExecData | null;
@@ -30,6 +30,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 export function ToolExecutionAnalytics({ data, loading }: Props) {
   const { t } = useTranslation("security");
+  const toolName = useToolName();
   if (loading || !data) {
     return (
       <div>
@@ -62,12 +63,12 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
       value: count,
     }),
   );
-  const topTools = summary.byTool.slice(0, 10);
+  const topTools = summary.byTool.slice(0, 10).map((t) => ({ ...t, name: toolName(t.toolName) }));
   const durationData = summary.byTool
     .filter((t) => t.avgDurationMs !== null)
     .slice(0, 10)
     .map((t) => ({
-      name: formatToolName(t.toolName),
+      name: toolName(t.toolName),
       avgMs: t.avgDurationMs,
     }));
   const isEmpty = summary.total === 0;
@@ -154,11 +155,10 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
                   />
                   <YAxis
                     type="category"
-                    dataKey="toolName"
+                    dataKey="name"
                     width={120}
                     tick={{ fontSize: 10 }}
                     className="text-muted-foreground"
-                    tickFormatter={formatToolName}
                   />
                   <Tooltip wrapperClassName="chart-tooltip" />
                   <Bar

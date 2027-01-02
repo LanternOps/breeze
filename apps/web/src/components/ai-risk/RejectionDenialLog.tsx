@@ -2,12 +2,13 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useState, useMemo } from "react";
 import { XCircle, AlertTriangle } from "lucide-react";
-import { formatRelativeTime, formatToolName } from "../../lib/utils";
+import { formatRelativeTime } from "../../lib/utils";
 import { CHIP_TONE } from "../shared/chipTones";
 import { SearchBox } from "../shared/filter/SearchBox";
 import type { ActionRequest, ToolExecution, SecurityEvent } from "./AiRiskDashboard";
 import { ConversationName, type ConversationOf } from "./useConversations";
 import { useExecutionErrorText } from "./useExecutionErrorText";
+import { useToolName } from "./useToolName";
 interface Props {
   executions: ToolExecution[];
   /** Action requests that no tool execution stands for. */
@@ -59,6 +60,7 @@ export function RejectionDenialLog({
 }: Props) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
+  const toolName = useToolName();
   const [search, setSearch] = useState("");
   const entries = useMemo(() => {
     const result: LogEntry[] = [];
@@ -127,7 +129,7 @@ export function RejectionDenialLog({
         (e) =>
           e.tool.toLowerCase().includes(q) ||
           // The row shows the name in words.
-          formatToolName(e.tool).toLowerCase().includes(q) ||
+          toolName(e.tool).toLowerCase().includes(q) ||
           e.errorMessage?.toLowerCase().includes(q) ||
           (e.errorMessage && errorText(e.errorMessage).toLowerCase().includes(q)) ||
           e.sessionId?.toLowerCase().includes(q) ||
@@ -135,7 +137,7 @@ export function RejectionDenialLog({
       );
     }
     return result;
-  }, [entries, statusFilter, search, errorText, conversationOf]);
+  }, [entries, statusFilter, search, errorText, toolName, conversationOf]);
   // #10198: `rejected` is a person's Deny on an AI action (label "Denied");
   // `denied` is a guardrail or permission stop (label "Blocked").
   const statusLabel: Record<LogEntry["status"], string> = {
@@ -246,7 +248,7 @@ export function RejectionDenialLog({
                     {formatRelativeTime(new Date(entry.timestamp))}
                   </td>
                   <td className="px-4 py-2.5 text-xs font-medium">
-                    {formatToolName(entry.tool)}
+                    {toolName(entry.tool)}
                   </td>
                   <td className="px-4 py-2.5">
                     <span

@@ -8,7 +8,9 @@ vi.mock('recharts', () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ResponsiveContainer: Box,
-    BarChart: Box,
+    BarChart: ({ data, children }: { data: Array<Record<string, unknown>>; children?: ReactNode }) => (
+      <div>{data.map((entry, n) => <i key={n} data-testid="category">{String(entry.name ?? entry.date)}</i>)}{children}</div>
+    ),
     PieChart: Box,
     CartesianGrid: () => null,
     XAxis: () => null,
@@ -69,6 +71,8 @@ describe('ToolExecutionAnalytics decision vocabulary (#10198)', () => {
     await act(async () => { await i18n.changeLanguage('de-DE'); });
     rerender(<ToolExecutionAnalytics data={stopped} loading={false} />);
     await waitFor(() => expect(words()[1]).toBe('Gestoppt'));
+    // Both charts of the tools name them in German too.
+    expect(screen.getAllByTestId('category').map((el) => el.textContent)).toEqual(['2026-10-25', 'Skript ausführen', 'Skript ausführen']);
     expect(words()[0]).toContain('Gestoppt');
     await act(async () => { await i18n.changeLanguage('en'); });
   });

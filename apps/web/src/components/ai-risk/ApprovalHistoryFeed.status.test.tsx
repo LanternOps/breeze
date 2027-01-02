@@ -1,11 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
+import { i18n, loadLocale } from '@/lib/i18n';
 import ApprovalHistoryFeed from './ApprovalHistoryFeed';
-import type { ToolExecution } from './AiRiskDashboard';
+import type { ActionRequest, ToolExecution } from './AiRiskDashboard';
 
 const execution = (status: string): ToolExecution => ({
   id: `exec-${status}`, sessionId: 'sess-1', toolName: 'run_script', status, toolInput: {}, approvedBy: null, approvedAt: null,
@@ -18,6 +19,23 @@ const badge = (status: string) => {
   unmount();
   return seen;
 };
+
+describe('ApprovalHistoryFeed in German', () => {
+  it('names the tool of an execution and of a request in German', async () => {
+    await loadLocale('de-DE');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    try {
+      const request = {
+        id: 'r1', toolName: 'manage_patches', status: 'completed', errorMessage: null, createdAt: '2026-12-20T00:00:00Z',
+      } as unknown as ActionRequest;
+      render(<ApprovalHistoryFeed executions={[{ ...execution('completed'), toolName: 'query_devices' }]} requests={[request]} />);
+      expect(screen.getByText('Patches verwalten')).toBeInTheDocument();
+      expect(screen.getByText('Geräte abfragen')).toBeInTheDocument();
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+});
 
 describe('ApprovalHistoryFeed status', () => {
   it('shows an action that is still running as running, not as one that waits', () => {
