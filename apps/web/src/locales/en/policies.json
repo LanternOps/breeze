@@ -2162,6 +2162,11 @@
       "uploading": "Uploading…",
       "creating": "Creating…",
       "retryAddingVersion": "Retry adding version",
+      "discardVersion": {
+        "title": "Close without the first version?",
+        "message": "The package is already in the library, but its first version could not be added. Closing the window discards what you entered for that version.",
+        "confirm": "Discard version"
+      },
       "createPackage": "Create package",
       "packageManager": "Package manager",
       "packageManagerIntro": "Search winget (Windows) and Homebrew (macOS), or enter a package ID by hand. Breeze installs and updates the package with its native package manager.",

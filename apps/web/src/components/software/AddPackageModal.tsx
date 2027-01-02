@@ -678,6 +678,14 @@ export default function AddPackageModal({
     dirty: open && changed,
     busy: saving,
     onClose: handleClose,
+    // The package is saved; only its first version is not.
+    question: createdCatalogId.current
+      ? {
+          title: i18n.t("policies:software.addPackageModal.discardVersion.title"),
+          message: i18n.t("policies:software.addPackageModal.discardVersion.message"),
+          confirmLabel: i18n.t("policies:software.addPackageModal.discardVersion.confirm"),
+        }
+      : undefined,
   });
   const labelCls = "text-xs font-semibold uppercase text-muted-foreground";
   const inputCls =

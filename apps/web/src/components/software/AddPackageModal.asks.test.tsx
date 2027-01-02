@@ -29,6 +29,9 @@ it('each way out asks before the form is lost, and the page is held', async () =
   await act(async () => {});
   expectClosesFreely(win);
   set('Name', 'Browser');
+  fireEvent.click(win.cancel());
+  expect(screen.getByTestId('settings-discard-dialog')).toHaveTextContent('What you entered has not been saved.');
+  fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
   await expectAsks(win);
   set('Name', '');
   expectClosesFreely(win);
@@ -51,6 +54,13 @@ it('stays while it saves and after a refusal, and asks nothing once the package 
   await act(async () => answer(res({ error: 'no' }, 500)));
   expect(screen.getByLabelText('Name')).toHaveValue('Browser');
   expect(pageAsks()).toBe(true);
+  // The package itself is saved: the question says so, and names only the version as lost.
+  fireEvent.click(win.cancel());
+  const question = screen.getByTestId('settings-discard-dialog');
+  expect(question).toHaveTextContent('The package is already in the library');
+  expect(question).not.toHaveTextContent('has not been saved');
+  expect(screen.getByTestId('settings-discard-confirm')).toHaveTextContent('Discard version');
+  fireEvent.keyDown(question, { key: 'Escape' });
   // The library puts the name of the new package into its address.
   onCreated.mockImplementation(() => { expect(pageAsks()).toBe(false); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry adding version' })); });

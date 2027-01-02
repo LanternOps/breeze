@@ -2162,6 +2162,11 @@
       "uploading": "Hochladen…",
       "creating": "Erstellen…",
       "retryAddingVersion": "Versuchen Sie erneut, die Version hinzuzufügen",
+      "discardVersion": {
+        "title": "Ohne die erste Version schließen?",
+        "message": "Das Paket ist bereits in der Bibliothek, aber seine erste Version konnte nicht hinzugefügt werden. Beim Schließen des Fensters werden Ihre Eingaben zu dieser Version verworfen.",
+        "confirm": "Version verwerfen"
+      },
       "createPackage": "Paket erstellen",
       "packageManager": "Paketmanager",
       "packageManagerIntro": "Durchsuchen Sie winget (Windows) und Homebrew (macOS) oder geben Sie eine Paket-ID manuell ein. Breeze installiert und aktualisiert das Paket mit dem nativen Paketmanager.",

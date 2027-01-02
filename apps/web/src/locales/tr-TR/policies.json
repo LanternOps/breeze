@@ -2162,6 +2162,11 @@
       "uploading": "Yükleniyor…",
       "creating": "Oluşturuluyor…",
       "retryAddingVersion": "Sürüm eklemeyi yeniden deneyin",
+      "discardVersion": {
+        "title": "İlk sürüm olmadan kapatılsın mı?",
+        "message": "Paket zaten kitaplıkta, ancak ilk sürümü eklenemedi. Pencereyi kapatmak, bu sürüm için girdiklerinizi atar.",
+        "confirm": "Sürümü at"
+      },
       "createPackage": "Paket oluştur",
       "packageManager": "Paket yöneticisi",
       "packageManagerIntro": "winget (Windows) ve Homebrew (macOS) üzerinde arama yapın veya bir paket kimliğini elle girin. Breeze, paketi cihazın kendi paket yöneticisiyle yükler ve günceller.",
