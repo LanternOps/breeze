@@ -300,6 +300,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const lostCopy = useLostDraft<Quote>(userId);
+  const windowOpen = useRef(false);
+  windowOpen.current = createOpen || asked !== null;
   const duplicateQuote = useCallback(async (qt: Quote) => {
     if (duplicatingId || lostCopy.waiting) return;
     const asOf = visit.current;
@@ -310,6 +312,16 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       if (visit.current !== asOf) {
         // The person went elsewhere meanwhile: the draft is there, and they stay where they are.
         showToast({ type: 'success', message: t('quotes.page.create.success') });
+        refreshRef.current();
+        return;
+      }
+      if (newId && windowOpen.current) {
+        // Going there would ask about text that the person did not want to leave: they go when they choose.
+        showToast({
+          type: 'success',
+          message: t('quotes.page.create.success'),
+          action: { label: t('workOnDraft.open'), onClick: () => void navigateTo(`/billing/quotes/${newId}`) },
+        });
         refreshRef.current();
         return;
       }

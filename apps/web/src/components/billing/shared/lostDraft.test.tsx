@@ -324,3 +324,47 @@ it('waits three seconds before it looks again', async () => {
   const { SECOND_LOOK_MS } = await vi.importActual<typeof import('./secondLook')>('./secondLook');
   expect(SECOND_LOOK_MS).toBe(3_000);
 });
+
+describe('Duplicate, while "New quote" is open', () => {
+  type Linked = { message: string; action?: { label: string; onClick: () => void } };
+  const typeInNew = async () => {
+    fireEvent.click(screen.getByTestId('quotes-create-open'));
+    fireEvent.change(await screen.findByTestId('quotes-create-title'), { target: { value: 'Something else' } });
+  };
+  const staysAndSaysSo = async () => {
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    const [said] = messages() as Linked[];
+    expect(said).toMatchObject({ type: 'success', message: 'Draft quote created', action: { label: 'Open the draft' } });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(screen.getByTestId('quotes-create-title')).toHaveValue('Something else');
+    said!.action!.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/new-1');
+  };
+
+  it('a copy found when the browser is online again: a message with a link, and the list is read again', async () => {
+    answers = ['lost after'];
+    await surfaces[1]!.open();
+    listWorks = false;
+    fireEvent.click(within(screen.getByTestId('quotes-table')).getByTestId('quotes-duplicate-old-1'));
+    await waitFor(() => expect(within(screen.getByTestId('quotes-duplicate-lost')).getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-disabled'));
+    await typeInNew();
+    listWorks = true;
+    const reads = () => fetchMock.mock.calls.filter(([u]) => u.startsWith('/quotes?') && !u.includes('status=draft')).length;
+    const before = reads();
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await staysAndSaysSo();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(posts).toBe(1);
+  });
+
+  it('a slow answer that arrives then does the same', async () => {
+    answers = ['slow'];
+    await surfaces[1]!.open();
+    fireEvent.click(within(screen.getByTestId('quotes-table')).getByTestId('quotes-duplicate-old-1'));
+    await waitFor(() => expect(finish).not.toBeNull());
+    await typeInNew();
+    await act(async () => finish!());
+    await staysAndSaysSo();
+  });
+});
