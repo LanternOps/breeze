@@ -244,6 +244,7 @@
     "title": "Bir kişinin ayrılış işlemlerini yap",
     "close": "Kapat",
     "notAllowed": "Rolünüz bu tarifi başlatmaya izin vermiyor.",
+    "missingPermissions": "Eksik izinler: {{permissions}}.",
     "unnamedContact": "Adsız kişi",
     "unnamedSite": "Adsız site",
     "person": {

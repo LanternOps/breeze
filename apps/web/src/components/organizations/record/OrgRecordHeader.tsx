@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import type { RecordAction, RecordHeaderSpec } from '@/components/shared/record';
 import HashLink from '@/components/shared/HashLink';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
-import type { usePermissions } from '@/lib/permissions';
+import { useMayChangeOrganization } from '@/components/settings/PermissionFieldset';
+import { usePermissions } from '@/lib/permissions';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatAddress } from '@/lib/formatAddress';
@@ -61,6 +62,7 @@ export function orgHeader(
     lifecycle.push({
       id: 'archive',
       label: t('orgRecord.actions.archive'),
+      permission: 'organizations:write',
       appliesTo: () => true,
       run: async () => onArchive(),
       surfaces: ['record'],
@@ -75,6 +77,7 @@ export function orgHeader(
     lifecycle.push({
       id: 'merge',
       label: t('orgRecord.actions.merge'),
+      permission: 'organizations:write',
       appliesTo: () => true,
       run: async () => onMerge(),
       surfaces: ['record'],
@@ -143,8 +146,15 @@ function OrgLines({
   mismatchedScopeOrgName,
   workingHere = false,
   partnerCountry = null,
+  can,
 }: { org: OrgRecordOrg } & OrgHeaderOptions) {
   const { t } = useTranslation('organizations');
+  // What a contact and the billing address are saved with; without it the lines only state what is missing.
+  const mayChange = can('organizations', 'write');
+  // The organization itself is also changed by a platform administrator without that grant.
+  const { permissions } = usePermissions();
+  const mayChangeOrganization = useMayChangeOrganization();
+  const mayChangeBilling = permissions !== undefined && mayChangeOrganization;
   const primary = summary?.contacts?.primary ?? null;
   const sitePrimaries = summary?.contacts?.sitePrimaries ?? [];
   const sitePrimary = sitePrimaries[0];
@@ -225,19 +235,25 @@ function OrgLines({
               {t('orgRecord.header.moreSitePrimaries', { count: sitePrimaries.length - 1 })}
             </span>
           )}
-          <HashLink hash="contacts" data-testid="org-record-primary-contact-link" className="text-primary hover:underline">
-            {t('orgRecord.header.setOrgPrimaryLink')}
-          </HashLink>
+          {mayChange && (
+            <HashLink hash="contacts" data-testid="org-record-primary-contact-link" className="text-primary hover:underline">
+              {t('orgRecord.header.setOrgPrimaryLink')}
+            </HashLink>
+          )}
         </div>
       ) : (
         summary && (
           // #9024: the same "missing · fix it" shape as the billing line below.
           <p data-testid="org-record-no-primary-contact" className="mt-1 text-sm text-muted-foreground">
             {t('orgRecord.header.noPrimaryContact')}
-            <span aria-hidden="true"> · </span>
-            <HashLink hash="contacts" data-testid="org-record-primary-contact-link" className="text-primary hover:underline">
-              {t('orgRecord.header.addContactLink')}
-            </HashLink>
+            {mayChange && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <HashLink hash="contacts" data-testid="org-record-primary-contact-link" className="text-primary hover:underline">
+                  {t('orgRecord.header.addContactLink')}
+                </HashLink>
+              </>
+            )}
           </p>
         )
       )}
@@ -253,14 +269,18 @@ function OrgLines({
       ) : (
         <p data-testid="org-record-no-billing-address" className="mt-1 text-sm text-muted-foreground">
           {t('orgRecord.header.noBillingAddress')}
-          <span aria-hidden="true"> · </span>
-          <a
-            data-testid="org-record-billing-address-link"
-            href={`/settings/organizations/${org.id}#billing`}
-            className="text-primary hover:underline"
-          >
-            {t('orgRecord.header.billingSettingsLink')}
-          </a>
+          {mayChangeBilling && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <a
+                data-testid="org-record-billing-address-link"
+                href={`/settings/organizations/${org.id}#billing`}
+                className="text-primary hover:underline"
+              >
+                {t('orgRecord.header.billingSettingsLink')}
+              </a>
+            </>
+          )}
         </p>
       )}
     </div>

@@ -177,6 +177,7 @@
     "newConversation": "Nouvelle conversation",
     "unflagConversation": "Retirer le signalement de la conversation",
     "flagConversation": "Signaler la conversation pour examen",
+    "flaggedLocked": "Signalée pour examen. Seul votre fournisseur de services peut retirer le signalement.",
     "closeShortcut": "Fermeture (Cmd+Shift+A)",
     "searchPlaceholder": "Rechercher des conversations...",
     "noResults": "Aucun résultat trouvé",

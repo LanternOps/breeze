@@ -244,6 +244,7 @@
     "title": "Dar de baja a una persona",
     "close": "Cerrar",
     "notAllowed": "Su rol no permite iniciar esta receta.",
+    "missingPermissions": "Permisos faltantes: {{permissions}}.",
     "unnamedContact": "Contacto sin nombre",
     "unnamedSite": "Sitio sin nombre",
     "person": {

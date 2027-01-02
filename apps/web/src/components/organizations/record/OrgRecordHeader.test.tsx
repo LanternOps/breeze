@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
@@ -21,6 +21,7 @@ vi.mock('@/components/wisp/WispTalkButton', () => ({
 import { useTranslation } from 'react-i18next';
 import { RecordHeader } from '@/components/shared/record';
 import { usePermissions } from '@/lib/permissions';
+import { useAuthStore } from '@/stores/auth';
 import { orgHeader, type OrgHeaderOptions } from './OrgRecordHeader';
 import { installAstroClientRouterStandIn } from '../../../__tests__/astroClientRouterStandIn';
 import type { OrgRecordOrg, OrgSummary } from './orgRecordFetch';
@@ -63,6 +64,68 @@ function renderHeader(props: Partial<React.ComponentProps<typeof OrgRecordHeader
     />,
   );
 }
+
+// What a Partner Viewer lacks; the tests of a reader take it away again.
+beforeEach(() => {
+  granted.clear();
+  granted.add('organizations:write');
+});
+
+describe('OrgRecordHeader for a person who may not change organizations', () => {
+  const NO_CONTACT: OrgSummary = { ...SUMMARY, contacts: { count: 0, primary: null } };
+  const SITE_CONTACT: OrgSummary = {
+    ...SUMMARY,
+    contacts: { count: 1, primary: null, sitePrimaries: [{ id: 'a', name: 'Sam Site', email: null, phone: null, siteId: 's-a', siteName: 'HQ' }] },
+  };
+
+  it.each([['nothing', []], ['organizations:read', ['organizations:read']]] as const)('has neither Archive nor Merge with %s', (_, grants) => {
+    granted.clear();
+    grants.forEach((grant) => granted.add(grant));
+    renderHeader();
+    expect(screen.queryByTestId('org-record-more')).toBeNull();
+    expect(screen.queryByTestId('org-record-archive')).toBeNull();
+    expect(screen.queryByTestId('org-record-merge')).toBeNull();
+    // What leads to something to read stays.
+    expect(screen.getByTestId('org-record-settings')).toBeInTheDocument();
+    expect(screen.getByTestId('org-record-work-here')).toBeInTheDocument();
+  });
+
+  it('both are there with organizations:write', async () => {
+    renderHeader();
+    await userEvent.click(screen.getByTestId('org-record-more'));
+    expect(screen.getByTestId('org-record-archive')).toBeInTheDocument();
+    expect(screen.getByTestId('org-record-merge')).toBeInTheDocument();
+  });
+
+  it('states that a contact and a billing address are missing, without a link to add them', () => {
+    granted.clear();
+    renderHeader({ summary: NO_CONTACT });
+    expect(screen.getByTestId('org-record-no-primary-contact').textContent).toBe('No primary contact');
+    expect(screen.getByTestId('org-record-no-billing-address').textContent).toBe('No billing address');
+    expect(screen.queryByTestId('org-record-primary-contact-link')).toBeNull();
+    expect(screen.queryByTestId('org-record-billing-address-link')).toBeNull();
+  });
+
+  it('a platform administrator of the system scope changes the billing address without the grant', () => {
+    granted.clear();
+    const user = useAuthStore.getState();
+    const token = `x.${btoa(JSON.stringify({ scope: 'system' }))}.x`;
+    useAuthStore.setState({ user: { id: 'u-1', isPlatformAdmin: true } as never, tokens: { accessToken: token } as never });
+    try {
+      renderHeader();
+      expect(screen.getByTestId('org-record-billing-address-link')).toBeInTheDocument();
+    } finally {
+      useAuthStore.setState({ user: user.user, tokens: user.tokens });
+    }
+  });
+
+  it('shows the contact of a site, without a link to set one for the organization', () => {
+    granted.clear();
+    renderHeader({ summary: SITE_CONTACT });
+    expect(screen.getByTestId('org-record-site-primary-contact')).toHaveTextContent('Sam Site');
+    expect(screen.queryByTestId('org-record-primary-contact-link')).toBeNull();
+  });
+});
 
 describe('OrgRecordHeader', () => {
   it('always states the status, including "active" (unlike the exception-only list pill)', () => {
@@ -276,7 +339,7 @@ describe('OrgRecordHeader', () => {
   });
 
   it('gives every header action the same h-9 height', () => {
-    granted.add('endpoint_messages:send');
+    granted.add('endpoint_messages:send').add('organizations:write');
     renderHeader({ onSendMessage: vi.fn() });
     for (const id of ['org-record-work-here', 'org-record-send-message', 'org-record-settings', 'org-record-more']) {
       expect(screen.getByTestId(id).className, id).toMatch(/\bh-9\b/);
@@ -318,7 +381,7 @@ describe('OrgRecordHeader - Send message is gated on endpoint_messages:send', ()
 
   it('shows the button with the permission', () => {
     granted.clear();
-    granted.add('endpoint_messages:send');
+    granted.add('endpoint_messages:send').add('organizations:write');
     renderHeader({ onSendMessage: vi.fn() });
     expect(screen.getByTestId('org-record-send-message')).toBeTruthy();
   });
@@ -329,7 +392,7 @@ describe('OrgRecordHeader - Send message is gated on endpoint_messages:send', ()
     flags.ENABLE_ENDPOINT_MESSAGING = false;
     try {
       granted.clear();
-      granted.add('endpoint_messages:send');
+      granted.add('endpoint_messages:send').add('organizations:write');
       renderHeader({ onSendMessage: vi.fn() });
       expect(screen.queryByTestId('org-record-send-message')).toBeNull();
     } finally {
@@ -405,7 +468,7 @@ describe('OrgRecordHeader - Send message is gated on endpoint_messages:send', ()
 describe('OrgRecordHeader - on the shared record layout', () => {
   it('Work in this organization is the one filled button, and the last one before More', () => {
     granted.clear();
-    granted.add('endpoint_messages:send');
+    granted.add('endpoint_messages:send').add('organizations:write');
     renderHeader({ onSendMessage: vi.fn() });
     const controls = [...screen.getByTestId('org-record-actions').querySelectorAll('button, a')];
     expect(controls.filter((el) => /(^| )bg-primary( |$)/.test(el.className))).toEqual([screen.getByTestId('org-record-work-here')]);

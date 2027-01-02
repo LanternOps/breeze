@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../ai/useMayFlagConversation', () => ({ useMayFlagConversation: () => 'none' }));
 vi.mock('@/stores/orgStore', () => ({ useOrgStore: { getState: () => ({ currentOrgId: null }) } }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/wispCheckInsApi', () => ({ listWispCheckIns: vi.fn(async () => []), cancelWispCheckIn: vi.fn() }));

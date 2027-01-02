@@ -177,6 +177,7 @@
     "newConversation": "Nova conversa",
     "unflagConversation": "Remover sinalização da conversa",
     "flagConversation": "Sinalizar conversa para revisão",
+    "flaggedLocked": "Sinalizada para revisão. Só o seu provedor de serviços pode remover a sinalização.",
     "closeShortcut": "Fechar (Cmd+Shift+A)",
     "searchPlaceholder": "Pesquisar conversas...",
     "noResults": "Nenhum resultado encontrado",

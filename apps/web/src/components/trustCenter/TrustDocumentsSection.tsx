@@ -6,6 +6,7 @@ import HashLink from '@/components/shared/HashLink';
 import type { OrgFetch } from '@/components/organizations/record/orgRecordFetch';
 import { listOrgDocuments, type OrgDocument } from '@/lib/api/orgDocuments';
 import { getTrustPage, updateTrustDocuments, type TrustLinkedDocument } from '@/lib/api/trustPage';
+import { usePermissions } from '@/lib/permissions';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { changedFields, openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
 import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
@@ -90,6 +91,11 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
     (key: string, vars?: Record<string, unknown>) => t(/* i18n-dynamic */ `orgRecord.trust.${key}`, vars ?? {}),
     [t],
   );
+  // The library has permissions of its own, apart from those of this page: it is not
+  // asked for, and not drawn, without them. What the page links comes with the page.
+  const { can } = usePermissions();
+  const mayReadLibrary = can('documents', 'read');
+  const mayUpload = mayReadLibrary && can('documents', 'write');
   const [library, setLibrary] = useState<OrgDocument[] | null>(null);
   const [libraryFailed, setLibraryFailed] = useState(false);
   const { t: tc } = useTranslation('trustCenter');
@@ -112,6 +118,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!mayReadLibrary) return;
     let cancelled = false;
     listOrgDocuments(orgFetch, orgId, { includeSuperseded: false })
       .then((docs) => { if (!cancelled) setLibrary(docs); })
@@ -120,7 +127,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
         if (!cancelled) setLibraryFailed(true);
       });
     return () => { cancelled = true; };
-  }, [orgFetch, orgId]);
+  }, [orgFetch, orgId, mayReadLibrary]);
 
   const libraryById = useMemo(() => new Map((library ?? []).map((d) => [d.id, d])), [library]);
   // Superseded or deleted is a fact about the document, not part of the list the person edits.
@@ -250,9 +257,11 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
           <h3 className="text-base font-semibold">{tr('sections.documentsHeading')}</h3>
           <p className="mt-1 text-sm text-muted-foreground">{tr('documents.description')}</p>
         </div>
-        <HashLink hash="documents" className="text-sm text-primary underline" data-testid="trust-docs-upload-link">
-          {tr('documents.upload')}
-        </HashLink>
+        {mayUpload && (
+          <HashLink hash="documents" className="text-sm text-primary underline" data-testid="trust-docs-upload-link">
+            {tr('documents.upload')}
+          </HashLink>
+        )}
       </div>
 
       {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm [overflow-wrap:anywhere]" role="alert" data-testid="trust-docs-error">{error}</p>}
@@ -270,8 +279,8 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
         />
       )}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div>
+      <div className={`grid grid-cols-1 gap-4 ${mayReadLibrary ? 'md:grid-cols-2' : ''}`}>
+        {mayReadLibrary && <div data-testid="trust-docs-library">
           <h4 className="mb-2 text-sm font-semibold">{tr('documents.library')}</h4>
           {libraryFailed ? (
             <p className="text-sm text-destructive" role="alert">{tr('documents.libraryFailed')}</p>
@@ -300,7 +309,7 @@ export default function TrustDocumentsSection({ orgId, orgFetch, canWrite, docum
               ))}
             </ul>
           )}
-        </div>
+        </div>}
 
         <div>
           <h4 ref={heading} tabIndex={-1} className="mb-2 text-sm font-semibold">{tr('documents.linked', { count: links.length, max: TRUST_DOCUMENTS_MAX })}</h4>

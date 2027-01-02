@@ -244,6 +244,7 @@
     "title": "Gestire l'uscita di una persona",
     "close": "Chiudi",
     "notAllowed": "Il tuo ruolo non consente di avviare questa ricetta.",
+    "missingPermissions": "Autorizzazioni mancanti: {{permissions}}.",
     "unnamedContact": "Contatto senza nome",
     "unnamedSite": "Sito senza nome",
     "person": {
