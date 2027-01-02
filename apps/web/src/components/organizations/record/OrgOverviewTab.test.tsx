@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
@@ -18,7 +18,8 @@ import type { ServiceManagementMode } from './orgRecordTabs';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
-const granted = new Set<string>(['devices:read', 'topology:read']);
+const FEED_GRANTS = ['audit:read', 'alerts:read', 'contracts:read'];
+const granted = new Set<string>(['devices:read', 'topology:read', ...FEED_GRANTS]);
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
 }));
@@ -67,6 +68,7 @@ function renderTab(
 }
 
 beforeEach(() => {
+  FEED_GRANTS.forEach((grant) => granted.add(grant));
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -739,6 +741,7 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
 
   beforeEach(() => {
     granted.clear();
+    FEED_GRANTS.forEach((grant) => granted.add(grant));
     granted.add('devices:read');
     granted.add('topology:read');
     granted.add('backup:read');
@@ -952,6 +955,42 @@ describe('OrgOverviewTab — recent activity names what it links', () => {
     expect(section.getByText('Agent (FRONT-DESK)')).toBeTruthy();
     expect(section.queryByTestId('user-record-link')).toBeNull();
     expect(section.queryByTestId('device-record-link')).toBeNull();
+  });
+});
+
+describe('OrgOverviewTab — what the person may not read is neither asked for nor shown', () => {
+  const PARTS = [
+    ['audit:read', 'org-overview-activity', '/audit-logs'],
+    ['alerts:read', 'org-overview-critical-alerts', '/alerts'],
+    ['contracts:read', 'org-key-dates', '/key-dates'],
+  ] as const;
+  const asked = (orgFetch: OrgFetch, path: string) => vi.mocked(orgFetch).mock.calls.some(([url]) => url.includes(path));
+  const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+
+  it.each(PARTS)('without %s only that part is missing', async (grant, testId, path) => {
+    granted.delete(grant);
+    const orgFetch = fetchFor({});
+    renderTab(BASE_SUMMARY, orgFetch);
+    await settle();
+    expect(screen.queryByTestId(testId)).toBeNull();
+    expect(asked(orgFetch, path)).toBe(false);
+    for (const [other, otherId, otherPath] of PARTS) {
+      if (other === grant) continue;
+      expect(screen.getByTestId(otherId)).toBeInTheDocument();
+      expect(asked(orgFetch, otherPath)).toBe(true);
+    }
+  });
+
+  it('with none of the three nothing of them is left, also no error', async () => {
+    FEED_GRANTS.forEach((grant) => granted.delete(grant));
+    const orgFetch = fetchFor({});
+    renderTab(BASE_SUMMARY, orgFetch);
+    await settle();
+    for (const [, testId, path] of PARTS) {
+      expect(screen.queryByTestId(testId)).toBeNull();
+      expect(asked(orgFetch, path)).toBe(false);
+    }
+    expect(screen.queryByTestId('org-overview-activity-failed')).toBeNull();
   });
 });
 
