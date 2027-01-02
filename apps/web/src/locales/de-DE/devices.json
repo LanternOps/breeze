@@ -3813,6 +3813,7 @@
     "unlink": "Verknüpfung aufheben",
     "unlinking": "Verknüpfung wird aufgehoben…",
     "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil es manuell getrennt wurde. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
+    "autoLinkSuppressedRead": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil es manuell getrennt wurde.",
     "linkManually": "Manuell verknüpfen…",
     "linkManuallySelectDevice": "Gerät auswählen",
     "linkManuallyLinking": "Wird verknüpft…",

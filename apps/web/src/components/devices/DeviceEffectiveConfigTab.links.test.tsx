@@ -181,6 +181,13 @@ describe('DeviceEffectiveConfigTab, where a policy is assigned', () => {
     logged.mockRestore();
   });
 
+  it('leads to the policies of the organization of the device, whatever the header stands on', async () => {
+    const org = '00000000-0000-4000-8000-000000000901';
+    serve({});
+    render(<RecordOrgProvider value={org}><DeviceEffectiveConfigTab deviceId="dev-1" /></RecordOrgProvider>);
+    expect(await screen.findByRole('link', { name: /go to config policies/i })).toHaveAttribute('href', `/configuration-policies#org=${org}`);
+  });
+
   it('keeps the level alone when a name cannot be read', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     serve(body, { '/orgs/sites/site-1': json({}, 403), '/device-groups/grp-1': json({}, 404) });

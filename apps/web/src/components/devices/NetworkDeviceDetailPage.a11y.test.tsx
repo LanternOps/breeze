@@ -88,7 +88,7 @@ async function renderLoaded(assetOverrides: Record<string, unknown> = {}) {
       return Promise.resolve(makeJsonResponse({ collection: {
         templateId: 'tpl-1', lastPolledAt: new Date(Date.now() - 120_000).toISOString(), pollingInterval: 300,
         status: 'ok', consecutiveFailures: 0, oids: [],
-      }, snmpDevice: null }));
+      }, snmpDevice: { lastError: null, lastErrorAt: null } }));
     }
     return Promise.resolve(makeJsonResponse({ data: [] }));
   });

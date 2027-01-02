@@ -3813,6 +3813,7 @@
     "unlink": "Bağlantıyı kaldır",
     "unlinking": "Bağlantı kaldırılıyor…",
     "autoLinkSuppressed": "Birisi bağlantısını kaldırdığı için bu varlık için otomatik bağlama kapalı. Tekrar açmak için manuel olarak bağlayın.",
+    "autoLinkSuppressedRead": "Birisi bağlantısını kaldırdığı için bu varlık için otomatik bağlama kapalı.",
     "linkManually": "Manuel olarak bağlantı kurun…",
     "linkManuallySelectDevice": "Bir cihaz seçin",
     "linkManuallyLinking": "Bağlanıyor…",

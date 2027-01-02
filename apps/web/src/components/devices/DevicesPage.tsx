@@ -158,7 +158,7 @@ function shortenDeviceNames(names: string[], t: TFunction<'devices'>): string {
 const CONFIRM_REQUIRED_ACTIONS = new Set(['reboot', 'reboot_safe_mode', 'shutdown', 'decommission', 'permanent-delete', 'delete-manual']);
 
 /** Asked about one device by its name, also when the list or its bulk bar starts them. */
-const ASKED_BY_NAME: ReadonlySet<string> = new Set(['shutdown', 'decommission', 'permanent-delete']);
+const ASKED_BY_NAME: ReadonlySet<string> = new Set(['shutdown', 'decommission', 'permanent-delete', 'delete-manual']);
 
 // ConfirmDialog encodes severity by SHAPE as well as colour (stop-octagon vs
 // caution-triangle), so the grading has to match the detail page rather than
@@ -679,13 +679,17 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
 
   // A list row lacks fields the edit dialog saves (notes, purchase date, contact),
   // so the dialog opens on the asset's full record, never on the row (#14531).
+  // Only the newest question opens it: a late answer neither replaces nor reopens the form.
+  const manualAssetOpening = useRef(0);
   const openManualAsset = async (device: Device) => {
+    const opening = ++manualAssetOpening.current;
     let full: Partial<Device> | null = null;
     try {
       full = await fetchManualAssetForEdit(device);
     } catch (err) {
       console.error('[DevicesPage] manual asset read failed:', err);
     }
+    if (opening !== manualAssetOpening.current) return;
     if (!full) {
       showToast({ type: 'error', message: t('deviceCompare.failedToLoadDeviceDetails') });
       return;
@@ -2024,6 +2028,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   for (const id of ['connect', 'connect-with', 'terminal', 'edit-details'] as const) {
     listV2Handlers[id] = ([row]) => handleDeviceAction(id, deviceRowToLegacyDevice(row));
   }
+  // Edit of a manual row and View of a network row open what the row's name opens.
+  for (const id of ['edit', 'view'] as const) {
+    listV2Handlers[id] = ([row]) => handleSelectDevice(deviceRowToLegacyDevice(row));
+  }
   // "All matching" on the new list: the server resolved and the user confirmed
   // the ids, so they go to this page's handlers as rows. A device on a page the
   // list never showed is described only by what the resolution guarantees: its
@@ -2217,7 +2225,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             <AddAssetMenu
               testIdPrefix="devices-page-add-menu"
               onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
-              onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
+              onAddManualAsset={() => { manualAssetOpening.current += 1; setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
               onAddNetworkAsset={() => {
                 setDevicesDialogHash('add-network-asset');
                 setShowAddNetworkAsset(true);
@@ -2301,7 +2309,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               <AddAssetMenu
                 testIdPrefix="devices-list-v2-empty-add-menu"
                 onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
-                onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
+                onAddManualAsset={() => { manualAssetOpening.current += 1; setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
                 onAddNetworkAsset={() => {
                   setDevicesDialogHash('add-network-asset');
                   setShowAddNetworkAsset(true);
@@ -2324,6 +2332,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       <ManualAssetModal
         isOpen={(showAddManualAsset && canWriteDevices && !inHost) || editingManualAsset != null}
         onClose={() => {
+          manualAssetOpening.current += 1;
           setShowAddManualAsset(false);
           setEditingManualAsset(null);
           if (dialogInHash(window.location.hash) === 'add-manual-asset') setDevicesDialogHash(null);
@@ -2537,7 +2546,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         // #14905: a reboot asks the question of the device's status now, with the text of its own page.
         const { action, device } = pendingDeviceAction;
         const confirmKey = action === 'reboot' ? REBOOT_QUESTION[timingOf(device)] : confirmKeyFor(action);
-        const hostname = action === 'permanent-delete' ? removalName(device)
+        const hostname = action === 'permanent-delete' || action === 'delete-manual' ? removalName(device)
           : action === 'reboot' && confirmKey !== 'reboot' ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
         return (
         <ConfirmDialog

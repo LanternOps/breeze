@@ -449,7 +449,7 @@ Fields are organized by category. Each field supports a specific set of operator
 |---|---|---|---|
 | `software.installed` | Has Software Installed | string or string array | `contains`, `notContains`, `equals`, `in`, `hasAny`, `hasAll` |
 | `software.notInstalled` | Missing Software | string or string array | `contains`, `equals`, `in`, `hasAny` |
-| `software.version` | Software Version | object (`name`, `version`) | `below`, `atLeast`, `equals` |
+| `software.version` | Software Version | object (`name`, `version`) | `equals`, `atLeast`, `below` |
 | `software.vendor` | Software Vendor | string | `contains`, `equals` |
 | `daysSinceLastSeen` | Days Since Last Seen | number | `greaterThan`, `lessThan` |
 | `daysSinceEnrolled` | Days Since Enrolled | number | `greaterThan`, `lessThan` |

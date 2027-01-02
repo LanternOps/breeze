@@ -108,7 +108,7 @@ export function LinkSection({
           <p>{t('networkDeviceDetailPage.notLinked')}</p>
           {extras.autoLinkSuppressedAt && (
             <p className="text-xs text-muted-foreground" data-testid="network-settings-link-suppressed">
-              {t('networkDeviceDetailPage.autoLinkSuppressed')}
+              {mayChange ? t('networkDeviceDetailPage.autoLinkSuppressed') : t('networkDeviceDetailPage.autoLinkSuppressedRead')}
             </p>
           )}
           {/* Site-scoped on purpose: the link route requires same-org AND

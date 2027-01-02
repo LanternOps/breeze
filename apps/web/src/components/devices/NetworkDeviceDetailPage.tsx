@@ -230,7 +230,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
             <div className="min-w-0">
               <ReachabilityCard
                 reachability={extras.reachability ?? null}
-                collection={collection}
+                collection={!snmpDevice && collection?.oids.length === 0 ? null : collection}
                 timezone={timezone}
                 bridgeDeviceId={bridgeDeviceId}
                 bridgeDeviceName={bridgeDeviceName}
@@ -258,7 +258,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
 
             {!asset.linkedDeviceId && extras.autoLinkSuppressedAt && (
               <p className="text-xs text-muted-foreground" data-testid="network-detail-suppressed">
-                {t('networkDeviceDetailPage.autoLinkSuppressed')}
+                {mayChange ? t('networkDeviceDetailPage.autoLinkSuppressed') : t('networkDeviceDetailPage.autoLinkSuppressedRead')}
               </p>
             )}
             {mayChange && <button

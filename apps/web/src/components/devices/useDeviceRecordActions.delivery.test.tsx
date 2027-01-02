@@ -59,6 +59,12 @@ describe('Run script on the device page', () => {
     expect(onScriptQueued).toHaveBeenCalledWith('run-1');
   });
 
+  it('says that an offline device runs it when it is back in time', async () => {
+    expect(await run('queued_offline')).toEqual({
+      type: 'success', message: 'Script "Cleanup" queued for edge-01 — runs if the device reconnects before the run expires',
+    });
+  });
+
   it.each([['delivered'], [undefined]])('says queued for delivery %s', async (delivery) => {
     expect(await run(delivery)).toEqual({ type: 'success', message: 'Script "Cleanup" queued for edge-01' });
   });

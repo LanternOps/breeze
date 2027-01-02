@@ -95,6 +95,17 @@ describe('the overview', () => {
     expect(screen.queryByText(/permission/i)).toBeNull();
   });
 
+  it.each([['', 'network-detail-suppressed'], ['#overview/settings/link', 'network-settings-link-suppressed']])('an unlinked asset (%s): "Link it manually" only for a person who may', async (hash, line) => {
+    const given = { asset: { linkedDeviceId: null, autoLinkSuppressedAt: '2026-09-01T00:00:00.000Z' } };
+    signIn(READER);
+    const view = await open(hash, given);
+    expect(await screen.findByTestId(line)).toHaveTextContent(/because someone unlinked it\.$/);
+    view.unmount();
+    signIn(WRITER);
+    await open(hash, given);
+    expect(await screen.findByTestId(line)).toHaveTextContent(/Link it manually to turn it back on\.$/);
+  });
+
   it('says what a port is where the button for its web page would be', async () => {
     signIn(READER);
     await open('', { asset: { openPorts: [{ port: 902, service: 'esxi' }], webPages: { state: 'found', pages: [{ port: 902, scheme: 'https', confirmed: true }] } } });

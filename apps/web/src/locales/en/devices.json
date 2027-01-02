@@ -4035,6 +4035,7 @@
     "unlink": "Unlink",
     "unlinking": "Unlinking…",
     "autoLinkSuppressed": "Auto-linking is off for this asset because someone unlinked it. Link it manually to turn it back on.",
+    "autoLinkSuppressedRead": "Auto-linking is off for this asset because someone unlinked it.",
     "linkManually": "Link manually…",
     "linkManuallySelectDevice": "Select a device",
     "linkManuallyLinking": "Linking…",

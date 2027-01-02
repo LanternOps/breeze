@@ -29,15 +29,16 @@ export type ScriptTarget = Pick<Device, 'id' | 'hostname' | 'os' | 'orgId'>
  * its organization and name are read on the press, so a flow is never made for
  * an organization that nobody saw the device in.
  */
-const toScheduleTarget = (devices: ScriptTarget[]): ScheduleTarget => ({
+const toScheduleTarget = (devices: ScriptTarget[]): Extract<ScheduleTarget, { type: 'devices' }> => ({
   type: 'devices',
-  devices: devices.map(({ id, hostname, displayName, orgId, siteId }) => (hostname === id
+  devices: devices.map(({ id, hostname, displayName, orgId, siteId, os }) => (hostname === id
     ? { id, name: id }
     : {
         id,
         name: deviceDisplayLabel(displayName, hostname, id),
         orgId: orgId || undefined,
         siteId: siteId || undefined,
+        os: os || undefined,
       })),
 });
 
@@ -139,7 +140,7 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
     setPending({ script, runAs, parameters, devices: picking });
   };
 
-  const handleSchedule = async (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
+  const handleSchedule = async (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, leaveOut: string[] = []) => {
     const devices = picking;
     if (!devices) return;
     const isOpen = () => onScreen.current.devices === devices;
@@ -152,7 +153,7 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
       console.warn('[useScriptRun] the list did not give its selection', err);
     }
     const left = mayAct() && await scheduling.schedule(
-      { script, runAs, parameters, target: scheduleTarget },
+      { script, runAs, parameters, target: { ...scheduleTarget, devices: scheduleTarget.devices.filter(({ id }) => !leaveOut.includes(id)) } },
       { isCurrent: () => isOpen() && mayAct(), listSelection, keepKey: leaving?.keepKey },
     );
     // Back shows the page without the dialog. It also closes, as for a run, when
@@ -244,6 +245,10 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
         deviceCount={picking?.length}
         deviceOs={os}
         schedule={scheduling.available ? {
+          chosen: {
+            devices: scheduleTarget.devices,
+            onScheduleWithout: (leaveOut, script, runAs, parameters) => void handleSchedule(script, runAs, parameters, leaveOut),
+          },
           blockFor: (script) => scheduling.blockFor(script, scheduleTarget),
           onSchedule: (...choice) => void handleSchedule(...choice),
           busy: scheduling.busy,

@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 
 // #5213 W02/W03 — hand-enter a network asset. A manual asset IS a
 // discovered_assets row (source='manual'), so this form posts the same
@@ -60,6 +61,7 @@ interface AddNetworkAssetModalProps {
 
 export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defaultSiteId }: AddNetworkAssetModalProps) {
   const { t } = useTranslation('devices');
+  const mayAddCheck = usePermissions().can('alerts', 'write');
   const { currentOrgId, sites, fetchSites } = useOrgStore();
   const orgSites = sites.filter((s) => s.orgId === currentOrgId);
 
@@ -159,8 +161,9 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
         errorFallback: t('addNetworkAssetModal.toasts.createFailed'),
       });
       onCreated?.(result.id);
-      if (urlRequired) {
-        // Website/service: offer the HTTP-check hand-off instead of closing.
+      if (urlRequired && mayAddCheck) {
+        // Website/service: offer the HTTP-check hand-off instead of closing, to
+        // people who may create a monitor.
         // The list has already been refreshed via onCreated above.
         setCreatedAsset({ id: result.id, url: payload.url ?? '' });
       } else {

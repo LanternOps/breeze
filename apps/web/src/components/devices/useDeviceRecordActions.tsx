@@ -499,7 +499,9 @@ export function useDeviceRecordActions({
           action: { label: t("devicesPage.toasts.openScriptRuns"), onClick: () => void navigateTo(scriptExecutionsHref(script.id)) },
         } : {
           type: "success",
-          message: t("devicesPage.toasts.scriptQueuedOne", { script: script.name, hostname: named(device) }),
+          message: target.delivery === "queued_offline"
+            ? t("devicesPage.toasts.scriptQueuedOneOffline", { script: script.name, hostname: named(device) })
+            : t("devicesPage.toasts.scriptQueuedOne", { script: script.name, hostname: named(device) }),
         });
         if (isShown(device)) {
           onScriptQueued?.(target.executionId);

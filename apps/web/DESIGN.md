@@ -379,7 +379,7 @@ The shell is a full-height, three-zone frame (`layouts/DashboardLayout.astro`). 
 
 **Density (signature, user preference):** `<html data-density>` takes `comfortable` (the default, with no overrides at all), `compact` (about 25–35% tighter), or `dense` (about 40–55% tighter). The rules retune the standard padding, gap, space-y, and margin utilities inside `main` only, tighten the menu rows (`[data-nav-row]`), and shrink the header and the brand band beside it to 56px or 48px. They never touch the rest of the sidebar, floating UI, or `[data-document-root]` paper (`densityIsolation.test.ts`).
 
-**Layers:** page content, then in-page sticky elements (z-10 to z-20), then chrome overlays such as the popped-out sidebar and right-dock panels (z-30 to z-40), then modals, menus, and toasts (z-50), then the onboarding tour highlight (z-61). Toasts stack bottom-right, 24px in, lifting to 96px at `lg:` when a page stamps `data-toast-rail` for a sticky right rail.
+**Layers:** page content, then in-page sticky elements (z-10 to z-20), then chrome overlays such as the popped-out sidebar and right-dock panels (z-30 to z-40), then modals and menus (z-50), then the onboarding tour highlight (z-61), then toasts (z-70). While a menu is open, the toast stack lies under it, except while the keyboard is in a toast. Toasts stack bottom-right, 24px in, lifting to 96px at `lg:` when a page stamps `data-toast-rail` for a sticky right rail.
 
 ### Named Rules
 **The Wayfinding Strip Rule.** The domain strip is the only place a status hue names a place rather than a state. It stays 2px, full-bleed, `aria-hidden`, and textless, and a new area picks its colour in `getAccentClass`, never in the page.

@@ -19,6 +19,9 @@ vi.mock('../shared/Toast', () => ({
   showToast: vi.fn(),
 }));
 
+const access = vi.hoisted(() => ({ monitors: true }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => access.monitors }) }));
+
 import { navigateTo } from '@/lib/navigation';
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -63,6 +66,7 @@ async function waitForDialogFocus() {
 
 describe('AddNetworkAssetModal', () => {
   beforeEach(() => {
+    access.monitors = true;
     vi.clearAllMocks();
     setOrgStore();
   });
@@ -235,6 +239,24 @@ describe('AddNetworkAssetModal', () => {
 
       await userEvent.click(screen.getByTestId('asset-post-create-done'));
       expect(onClose).toHaveBeenCalled();
+    });
+
+    it('closes after the save for a person who may not create a monitor', async () => {
+      access.monitors = false;
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({ id: 'web-3', assetType, url: 'https://shop.example', source: 'manual' }),
+      );
+      const onClose = vi.fn();
+      render(<AddNetworkAssetModal isOpen onClose={onClose} onCreated={vi.fn()} />);
+      await waitForDialogFocus();
+
+      await userEvent.type(screen.getByTestId('asset-label'), 'Shop');
+      await userEvent.selectOptions(screen.getByTestId('asset-type'), assetType);
+      await userEvent.type(screen.getByTestId('asset-url'), 'https://shop.example');
+      await userEvent.click(screen.getByTestId('asset-submit'));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('asset-post-create')).not.toBeInTheDocument();
     });
 
     it('hands off the asset, HTTP type and URL to the monitor editor', async () => {
