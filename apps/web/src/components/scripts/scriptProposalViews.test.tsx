@@ -126,7 +126,7 @@ describe.each(VIEWS)('the %s of a script proposal', (view, element) => {
       findings: [{ severity: 'catastrophic', text: 'Wipes the disk', lineRef: 2 }, { severity: undefined, text: 'Came without a severity' }],
     } as unknown as Dto['review'];
     await show(proposal({ riskTier: 'extreme' as never }, { review }));
-    const warns = /bg-amber|text-amber/;
+    const warns = /text-warning-ink/;
     expect(screen.getByTestId('script-proposal-risk-extreme')).toHaveTextContent(/^Risk tier: extreme$/);
     expect(screen.getByTestId('script-proposal-risk-extreme').className).toMatch(warns);
     expect(screen.getByTestId('script-proposal-review-verdict')).toHaveTextContent('Reviewer recommends: escalate');
