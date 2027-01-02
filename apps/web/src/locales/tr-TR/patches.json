@@ -729,8 +729,8 @@
       "noDeadline": "Son tarih yok"
     },
     "help": {
-      "rolloutOrder": "Yalnızca halkanın listedeki yerini belirler. Bir halkanın diğerinden daha uzun beklemesi için ona yayından sonra daha uzun bir bekletme süresi verin.",
-      "deadlineDays": "Bekletme süresi bittikten, bekletme yoksa yayından sonraki gün sayısı. Bundan sonra hâlâ eksik olan onaylı bir yama, yama uyumluluğunda gecikmiş sayılır. Değer yoksa bekletme süresi biter bitmez sayılır. Günler dolduğunda hiçbir şey kendiliğinden yüklenmez.",
+      "rolloutOrder": "Yalnızca halkanın listedeki yerini belirler. Bir halkanın diğerinden daha uzun beklemesi için “Otomatik onaylama” seçeneğini açın ve “Yayından sonra bekletme süresi” alanına daha fazla gün girin.",
+      "deadlineDays": "“Yayından sonra bekletme süresi” bittikten, bekletme yoksa yayından sonraki gün sayısı. Bundan sonra hâlâ eksik olan onaylı bir yama, yama uyumluluğunda gecikmiş sayılır. Değer yoksa bekletme süresi biter bitmez sayılır. Yayın tarihi yoksa (örneğin Linux, winget, Homebrew) yamanın cihazda ilk kez beklemede olduğu gün yayın günü sayılır. Günler dolduğunda hiçbir şey kendiliğinden yüklenmez.",
       "rebootGraceHours": "Halkayla birlikte kaydedilir ancak henüz kullanılmaz. Bir kullanıcının yeniden başlatmayı ne kadar erteleyebileceği, yapılandırma politikasının yama ayarlarında belirlenir."
     },
     "installEnforcement": {

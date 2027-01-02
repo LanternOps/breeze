@@ -8,7 +8,9 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
-import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
+import type { TicketPriority } from '../tickets/ticketConfig';
+import { PRIORITY_OPTIONS, translatedPriorityLabel, type TFunction } from '../tickets/ticketWorkbenchTypes';
+import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { parseSlaMinutes } from './slaMinutes';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
@@ -100,9 +102,9 @@ export function moveWithinSiblings(cats: Category[], id: string, dir: -1 | 1): s
   return order;
 }
 
-function defaultsSummary(c: Category): string {
+function defaultsSummary(c: Category, config: TicketConfig | null, t: TFunction): string {
   const parts: string[] = [];
-  if (c.defaultPriority) parts.push(priorityConfig[c.defaultPriority as TicketPriority]?.label ?? c.defaultPriority);
+  if (c.defaultPriority) parts.push(translatedPriorityLabel(config, c.defaultPriority as TicketPriority, t));
   if (c.responseSlaMinutes != null) parts.push(i18n.t('settings:ticketCategoriesPage.responseMinutes', { count: c.responseSlaMinutes }));
   if (c.resolutionSlaMinutes != null) parts.push(i18n.t('settings:ticketCategoriesPage.resolveMinutes', { count: c.resolutionSlaMinutes }));
   return parts.length > 0 ? parts.join(' · ') : '—';
@@ -118,6 +120,8 @@ export default function TicketCategoriesPage() {
   const mayChange = useMayChange('tickets', 'write', { partnerWide: true }) && !ofOneOrganization;
   const [categories, setCategories] = useState<Category[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
+  /** The partner's own names of the priorities; null falls back to the general words. */
+  const [config, setConfig] = useState<TicketConfig | null>(null);
   // False until the first answer: a list that is read again stays, also an empty one.
   const [everRead, setEverRead] = useState(false);
   // Counts the reads that failed since the last good one: each is said anew.
@@ -219,6 +223,12 @@ export default function TicketCategoriesPage() {
       const body = await res.json();
       if (!cancelled) setWorkTypes(body.workTypes ?? []);
     }).catch(() => { /* The active picker reports its own load failures. */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchTicketConfig().then((read) => { if (!cancelled) setConfig(read); });
     return () => { cancelled = true; };
   }, []);
 
@@ -458,7 +468,7 @@ export default function TicketCategoriesPage() {
                     {c.name}
                   </div>
                 </td>
-                <td className="px-4 py-2 text-sm text-muted-foreground">{defaultsSummary(c)}</td>
+                <td className="px-4 py-2 text-sm text-muted-foreground">{defaultsSummary(c, config, t)}</td>
                 <td className="px-4 py-2 text-sm">{c.isActive ? t('ticketCategoriesPage.active') : t('ticketCategoriesPage.inactive')}</td>
                 <td className="px-4 py-2 text-right space-x-2">
                   {mayChange && <>
@@ -555,8 +565,8 @@ export default function TicketCategoriesPage() {
                           data-testid="ticket-category-edit-priority"
                         >
                           <option value="">{t('ticketCategoriesPage.none')}</option>
-                          {(Object.keys(priorityConfig) as TicketPriority[]).map((p) => (
-                            <option key={p} value={p}>{priorityConfig[p].label}</option>
+                          {PRIORITY_OPTIONS.map((p) => (
+                            <option key={p} value={p}>{translatedPriorityLabel(config, p, t)}</option>
                           ))}
                         </select>
                       </div>

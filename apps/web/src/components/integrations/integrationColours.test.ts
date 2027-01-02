@@ -12,6 +12,8 @@ const FILES = [
   'AccountingConnectionPanel.tsx',
   'AccountingCustomerImport.tsx',
   'AccountingMappingWorkbench.tsx',
+  'AccountingSettingsStep.tsx',
+  'AccountingTenantPicker.tsx',
   'BackupProviderConnectionCard.tsx',
   'BackupProvidersIntegration.tsx',
   'EdrProviderConnectionCard.tsx',

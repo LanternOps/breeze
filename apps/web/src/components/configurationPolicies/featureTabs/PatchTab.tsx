@@ -711,13 +711,6 @@ export default function PatchTab({
                 ? i18n.t("common:labels.none")
                 : `${selectedRing.deadlineDays}d`}
             </span>
-            <span>
-              {i18n.t(
-                "policies:configurationPolicies.featureTabs.patchTab.rebootGrace",
-              )}
-              {selectedRing.gracePeriodHours}
-              {i18n.t("policies:configurationPolicies.featureTabs.patchTab.h")}
-            </span>
           </div>
         )}
       </div>

@@ -758,6 +758,23 @@ describe('PatchTab', () => {
       });
     });
 
+    it('shows the hold and the deadline of the ring, not a restart value that nothing uses', async () => {
+      const ring = { id: 'ring-1', name: 'Pilot', description: null, enabled: true, ringOrder: 1, deferralDays: 3, deadlineDays: 7, gracePeriodHours: 4, categoryRules: [] };
+      fetchMock.mockResolvedValue({
+        ok: true, status: 200, json: vi.fn().mockResolvedValue({ data: [ring] }),
+      } as unknown as Response);
+      render(
+        <PatchTab
+          {...baseProps}
+          existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: { sources: ['os'] } }}
+        />
+      );
+      const summary = (await screen.findByText(/^Hold:/)).parentElement!;
+      expect(summary).toHaveTextContent('3d');
+      expect(summary).toHaveTextContent('7d');
+      expect(summary).not.toHaveTextContent(/reboot/i);
+    });
+
     it('surfaces an error when inline ring create fails', async () => {
       fetchMock.mockImplementation((_url: any, opts: any) => {
         if (opts?.method === 'POST') {

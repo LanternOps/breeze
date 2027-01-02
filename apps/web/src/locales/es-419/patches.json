@@ -729,8 +729,8 @@
       "noDeadline": "Sin fecha límite"
     },
     "help": {
-      "rolloutOrder": "Solo define el lugar del anillo en la lista. Para que un anillo espere más que otro, asígnele una espera más larga después del lanzamiento.",
-      "deadlineDays": "Días después de que termina la espera o, si no hay espera, después del lanzamiento. Luego, un parche aprobado que aún falta cuenta como vencido en el cumplimiento de parches. Sin un valor, cuenta en cuanto termina la espera. Nada se instala por sí solo cuando pasan los días.",
+      "rolloutOrder": "Solo define el lugar del anillo en la lista. Para que un anillo espere más que otro, active «Aprobar automáticamente» y asígnele más días en «Espera después del lanzamiento».",
+      "deadlineDays": "Días después de que termina el tiempo de «Espera después del lanzamiento» o, si no hay espera, después del lanzamiento. Luego, un parche aprobado que aún falta cuenta como vencido en el cumplimiento de parches. Sin un valor, cuenta en cuanto termina la espera. Sin fecha de lanzamiento (por ejemplo, Linux, winget, Homebrew), el día en que el dispositivo tuvo el parche pendiente por primera vez cuenta como lanzamiento. Nada se instala por sí solo cuando pasan los días.",
       "rebootGraceHours": "Se guarda con el anillo, pero aún no se usa. Cuánto tiempo puede un usuario posponer un reinicio se define en la configuración de parches de la política de configuración."
     },
     "installEnforcement": {

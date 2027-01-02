@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError, handleActionError } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, isMfaError, type AccountingProviderId } from "../../lib/accountingProviders";
 import { useUnsavedForm } from "../settings/unsavedForms";
 
@@ -121,7 +122,7 @@ export default function AccountingSettingsStep({ provider, values, paymentPushOn
       {options && (
         <>
           {allUnset && (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" data-testid={`${provider}-settings-unset`}>
+            <p className={`rounded-md border px-3 py-2 text-sm ${CHIP_TONE.warning}`} data-testid={`${provider}-settings-unset`}>
               {t("accountingConnection.settingsStep.pickDefaults", { provider: providerName })}
             </p>
           )}
@@ -129,7 +130,7 @@ export default function AccountingSettingsStep({ provider, values, paymentPushOn
             <span className="text-muted-foreground">{t("accountingConnection.settingsStep.organisation")}: </span>
             <span className="font-medium" data-testid={`${provider}-organisation-name`}>{options.organisation.name ?? "—"}</span>
             {options.organisation.isDemoCompany === true && (
-              <span className="ml-2 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800" data-testid={`${provider}-demo-badge`}>
+              <span className={`ml-2 inline-flex rounded-full border px-2 py-0.5 text-xs ${CHIP_TONE.warning}`} data-testid={`${provider}-demo-badge`}>
                 {t("accountingConnection.settingsStep.demoBadge")}
               </span>
             )}
@@ -162,12 +163,12 @@ export default function AccountingSettingsStep({ provider, values, paymentPushOn
             })}
           </div>
           {paymentPushOn && !draft.defaultPaymentAccountRef && (
-            <p role="status" className="text-sm text-amber-700" data-testid={`${provider}-payment-account-warning`}>
+            <p role="status" className="text-sm text-warning-ink" data-testid={`${provider}-payment-account-warning`}>
               {t("accountingConnection.settingsStep.paymentAccountMissing", { provider: providerName })}
             </p>
           )}
           {mfaRequired && (
-            <p role="alert" className="text-sm text-amber-700" data-testid={`${provider}-settings-mfa`}>
+            <p role="alert" className="text-sm text-warning-ink" data-testid={`${provider}-settings-mfa`}>
               {t("accountingConnection.mfaRequiredHint", { provider: providerName })}
             </p>
           )}

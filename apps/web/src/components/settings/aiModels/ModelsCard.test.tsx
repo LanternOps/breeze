@@ -306,4 +306,13 @@ describe('a saved model, before the list was read again', () => {
     await waitFor(() => expect(screen.getByTestId('ai-offering-disable-confirm-submit')).toHaveAttribute('aria-disabled', 'false'));
     expect(onChanged).not.toHaveBeenCalled();
   });
+
+  // jsdom has no layout: the classes stand for it.
+  it('a long name of a model or of a connection breaks instead of making the page wider', () => {
+    const long = 'example/a-very-long-name-of-a-model-without-a-place-to-break'.repeat(2);
+    const snapshot = { ...snap([row({ id: OFF, connectionId: GW, displayName: long })]), connections: [{ ...GATEWAY_CONNECTION, name: `${long}-gateway` }] };
+    render(<ModelsCard snapshot={snapshot} onChanged={vi.fn()} />);
+    expect(screen.getByText(long)).toHaveClass('min-w-0', 'break-words');
+    expect(screen.getByRole('heading', { name: `${long}-gateway` })).toHaveClass('min-w-0', 'break-words');
+  });
 });

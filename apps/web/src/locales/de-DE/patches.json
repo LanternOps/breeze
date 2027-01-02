@@ -729,8 +729,8 @@
       "noDeadline": "Keine Frist"
     },
     "help": {
-      "rolloutOrder": "Legt nur den Platz des Rings in der Liste fest. Soll ein Ring länger warten als ein anderer, geben Sie ihm eine längere Wartezeit nach der Veröffentlichung.",
-      "deadlineDays": "Tage nach dem Ende der Wartezeit oder, ohne Wartezeit, nach der Veröffentlichung. Danach zählt ein freigegebener Patch, der noch fehlt, in der Patch-Compliance als überfällig. Ohne Wert zählt er, sobald die Wartezeit endet. Nach Ablauf der Tage wird nichts von selbst installiert.",
+      "rolloutOrder": "Legt nur den Platz des Rings in der Liste fest. Soll ein Ring länger warten als ein anderer, schalten Sie „Automatisch freigeben“ ein und geben Sie ihm unter „Nach Veröffentlichung zurückhalten“ mehr Tage.",
+      "deadlineDays": "Tage nach dem Ende der Zeit unter „Nach Veröffentlichung zurückhalten“ oder, wenn nichts zurückgehalten wird, nach der Veröffentlichung. Danach zählt ein freigegebener Patch, der noch fehlt, in der Patch-Compliance als überfällig. Ohne Wert zählt er, sobald er nicht mehr zurückgehalten wird. Ohne Veröffentlichungsdatum (zum Beispiel Linux, winget, Homebrew) gilt der Tag, an dem der Patch auf dem Gerät zum ersten Mal ausstand, als Veröffentlichung. Nach Ablauf der Tage wird nichts von selbst installiert.",
       "rebootGraceHours": "Wird mit dem Ring gespeichert, aber noch nicht verwendet. Wie lange Benutzer einen Neustart zurückstellen können, legen Sie in den Patch-Einstellungen der Konfigurationsrichtlinie fest."
     },
     "installEnforcement": {

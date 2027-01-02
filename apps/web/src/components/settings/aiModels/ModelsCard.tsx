@@ -176,11 +176,11 @@ export default function ModelsCard({
       {groups.map((g) => (
         <div key={g.key} data-testid={`ai-models-group-${g.key}`} className="space-y-1">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.name}</h4>
+            <h4 className="min-w-0 break-words text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.name}</h4>
             {g.manualConnectionId !== null && (
               <button type="button" data-testid={`ai-models-add-manual-${g.manualConnectionId}`}
                 onClick={() => openAfterRead(null, () => setAddingManualTo(g.manualConnectionId))}
-                className="rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted">
+                className="shrink-0 rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted">
                 {t('aiModels.models.manual.add')}
               </button>
             )}
@@ -197,7 +197,7 @@ export default function ModelsCard({
                 <li key={key} data-testid={`ai-offering-row-${key}`} className="flex flex-wrap items-start justify-between gap-3 p-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium">{o.displayName}</span>
+                      <span className="min-w-0 break-words text-sm font-medium">{o.displayName}</span>
                       {o.verification && (
                         <span data-testid={`ai-model-verification-${key}`} className={`rounded-full px-2 py-0.5 text-xs ${VERIFICATION_CLASS[o.verification.state]}`}>
                           {verificationLabel(o.verification, t)}

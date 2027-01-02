@@ -729,8 +729,8 @@
       "noDeadline": "Sem prazo"
     },
     "help": {
-      "rolloutOrder": "Define apenas a posição do anel na lista. Para que um anel espere mais do que outro, dê a ele uma espera maior após o lançamento.",
-      "deadlineDays": "Dias após o fim da espera ou, se não houver espera, após o lançamento. Depois disso, um patch aprovado que ainda falta conta como atrasado na conformidade de patches. Sem um valor, ele conta assim que a espera termina. Nada é instalado sozinho quando os dias passam.",
+      "rolloutOrder": "Define apenas a posição do anel na lista. Para que um anel espere mais do que outro, ative “Aprovar automaticamente” e dê a ele mais dias em “Reter após o lançamento”.",
+      "deadlineDays": "Dias após o fim do período em “Reter após o lançamento” ou, se o patch não for retido, após o lançamento. Depois disso, um patch aprovado que ainda falta conta como atrasado na conformidade de patches. Sem um valor, ele conta assim que deixa de ser retido. Sem data de lançamento (por exemplo, Linux, winget, Homebrew), o dia em que o patch ficou pendente no dispositivo pela primeira vez conta como lançamento. Nada é instalado sozinho quando os dias passam.",
       "rebootGraceHours": "Salvo com o anel, mas ainda não usado. Por quanto tempo um usuário pode adiar uma reinicialização é definido nas configurações de patches da política de configuração."
     },
     "installEnforcement": {

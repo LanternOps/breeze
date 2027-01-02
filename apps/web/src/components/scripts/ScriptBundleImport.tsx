@@ -637,12 +637,12 @@ export function ScriptBundleImportModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
           <button
             type="button"
             onClick={handleClose}
             disabled={busy}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
           >
             {result ? t('common:actions.done') : t('common:actions.cancel')}
           </button>
@@ -654,7 +654,7 @@ export function ScriptBundleImportModal({
                 handleClose();
                 void navigateTo(`/scripts/${only.scriptId}`);
               }}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
               data-testid="bundle-import-open-script"
             >
               <ExternalLink className="h-4 w-4" />
@@ -666,7 +666,7 @@ export function ScriptBundleImportModal({
               type="button"
               onClick={handleImport}
               disabled={!bundle || !preview || busy}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               data-testid="bundle-import-submit"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
