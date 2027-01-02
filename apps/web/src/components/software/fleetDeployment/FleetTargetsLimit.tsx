@@ -38,8 +38,9 @@ export function FleetTargetsLimit({ body }: { body: FleetRequestBody | null }) {
   }, [groups]);
 
   return (
-    // Always there, so that the text is read out when it appears.
-    <div role="status">
+    // Always there, so that the text is read out when it appears. A long list of groups does
+    // not push it out of view: it stays above the wizard's bar with Next.
+    <div role="status" className="sticky bottom-[3.25rem] z-10 rounded-md bg-background">
       {over !== null && over.groups === groups && (
         <p data-testid="deployment-fleet-over-limit" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {t('software.fleetDeployment.targetsOverLimit', { count: over.count, formatted: formatNumber(over.count), max: formatNumber(MAX_FLEET_DEPLOYMENT_DEVICES) })}
