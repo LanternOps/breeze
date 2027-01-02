@@ -9,6 +9,9 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
+import { useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import RecommendationsPage from './RecommendationsPage';
 
 const TOTAL = 120;
@@ -33,6 +36,8 @@ const reads = (page: number) =>
   fetchWithAuth.mock.calls.filter(([url]) => isList(String(url)) && pageAsked(String(url)) === page).length;
 
 beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } } as never);
+  act(() => useOrgStore.setState({ currentOrgId: null, organizations: [{ id: 'org-a', name: 'Alpha' }, { id: 'org-b', name: 'Beta' }] } as never));
   window.history.replaceState(null, '', '/');
   vi.spyOn(console, 'error').mockImplementation(() => {});
   fetchWithAuth.mockReset();
@@ -131,5 +136,107 @@ describe('RecommendationsPage by keyboard', () => {
     expect(button('Refresh')).toHaveFocus();
     watch.disconnect();
     expect(changes).not.toHaveBeenCalled();
+  });
+});
+
+describe('The actions of a recommendation by keyboard', () => {
+  type Status = 'open' | 'completed' | 'dismissed';
+  const rec = (id: string, title: string, orgs: Array<[string, Status]>) => ({
+    id, title, description: 'd', priority: 'low', category: 'firewall', status: 'open', impact: 'low', effort: 'low', affectedDevices: 1, steps: [],
+    orgs: orgs.map(([orgId, status]) => ({ orgId, status, affectedDevices: 1 })),
+  });
+  const posts = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST').map(([url]) => String(url));
+  /** Serves `list()`, and `post` for each action. */
+  const serve = (list: () => unknown[] | Promise<unknown[]>, post: () => Response | Promise<Response>) =>
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return post();
+      return answer({ data: isList(url) || url.includes('limit=50') ? await list() : [], summary: null });
+    });
+  const wait = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+
+  it('each names its recommendation, and the organization when several are in view', async () => {
+    serve(() => [rec('r1', 'Enable firewall', [['org-a', 'open'], ['org-b', 'completed']]), rec('r2', 'Encrypt disks', [['org-a', 'open']])], () => answer({}));
+    render(<RecommendationsPage />);
+    await screen.findByText('Enable firewall');
+    const names = () => screen.getAllByRole('button', { name: /^(Mark Complete|Dismiss|Reopen)(:|$)/ }).map((el) => el.getAttribute('aria-label'));
+    expect(names()).toEqual([
+      'Mark Complete: “Enable firewall” for Alpha', 'Dismiss: “Enable firewall” for Alpha', 'Reopen: “Enable firewall” for Beta',
+      'Mark Complete: “Encrypt disks” for Alpha', 'Dismiss: “Encrypt disks” for Alpha',
+    ]);
+    act(() => useOrgStore.setState({ currentOrgId: 'org-a' } as never));
+    await screen.findByText('Encrypt disks');
+    expect(names().slice(3)).toEqual(['Mark Complete: “Encrypt disks”', 'Dismiss: “Encrypt disks”']);
+  });
+
+  it('a second press sends nothing until the list shows what the first one did; another card is free', async () => {
+    const post = held<Response>();
+    const again = held<unknown[]>();
+    let status: Status = 'open';
+    const list = () => [rec('r1', 'One', [['org-a', status]]), rec('r2', 'Two', [['org-a', 'open']])];
+    serve(() => (status === 'open' ? list() : again.promise), () => post.promise);
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    const complete = await screen.findByRole('button', { name: /^Mark Complete: “One”/ });
+    complete.focus();
+    await user.keyboard('{Enter}');
+    expectWaiting(complete);
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: /^Dismiss: “One”/ }));
+    expect(posts()).toEqual(['/security/recommendations/r1/complete']);
+    expectReady(screen.getByRole('button', { name: /^Mark Complete: “Two”/ }));
+
+    // Done, and the list is still being read.
+    complete.focus();
+    status = 'completed';
+    await act(async () => post.answer(answer({ data: {} })));
+    await user.keyboard('{Enter}');
+    expect(posts()).toHaveLength(1);
+    await act(async () => again.answer(list()));
+    expectReady(await screen.findByRole('button', { name: /^Reopen: “One”/ }));
+  });
+
+  it('after a failure the button has its focus and can be pressed again', async () => {
+    serve(() => [rec('r1', 'One', [['org-a', 'open']])], () => answer({ error: 'x' }, 500));
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    const dismiss = await screen.findByRole('button', { name: /^Dismiss:/ });
+    dismiss.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expectReady(dismiss));
+    expect(dismiss).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(posts()).toHaveLength(2));
+  });
+
+  it('the focus goes from a card that left the list to the next card, and from the last one to the heading', async () => {
+    let list = [rec('r1', 'One', [['org-a', 'open']]), rec('r2', 'Two', [['org-a', 'open']]), rec('r3', 'Three', [['org-a', 'open']])];
+    serve(() => list, () => { list = list.slice(1); return answer({ data: {} }); });
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    (await screen.findByRole('button', { name: /^Mark Complete: “One”/ })).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByText('One')).toBeNull());
+    await waitFor(() => expect(screen.getByText('Two')).toHaveFocus());
+    // Not on a button: one more Enter would act on the next recommendation.
+    await user.keyboard('{Enter}');
+    expect(posts()).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: /^Dismiss: “Two”/ }));
+    await waitFor(() => expect(screen.getByText('Three')).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: /^Dismiss: “Three”/ }));
+    const none = within(await screen.findByTestId('recommendations-none')).getByRole('heading');
+    await waitFor(() => expect(none).toHaveFocus());
+  });
+
+  it('a card that stays keeps the focus in it, and never on the button of another organization', async () => {
+    let first: Status = 'open';
+    serve(() => [rec('r1', 'One', [['org-a', 'open'], ['org-b', first]])], () => { first = 'completed'; return answer({ data: {} }); });
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    (await screen.findByRole('button', { name: 'Mark Complete: “One” for Beta' })).focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('button', { name: 'Reopen: “One” for Beta' });
+    await wait();
+    expect(screen.getByText('One')).toHaveFocus();
   });
 });

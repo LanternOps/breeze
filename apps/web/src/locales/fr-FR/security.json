@@ -576,6 +576,8 @@
     "impact": "Impact : {{value}}",
     "markComplete": "Marque Complète",
     "reopen": "Rouvrir",
+    "actionNamed": "{{action}} : « {{title}} »",
+    "actionNamedOrg": "{{action}} : « {{title}} » pour {{org}}",
     "reopenDone": "« {{title}} » est de nouveau ouverte pour {{org}}.",
     "reopensOnReading": "Une recommandation terminée se rouvre lorsqu’un relevé ultérieur montre encore le problème. Une recommandation ignorée le reste jusqu’à ce que vous la rouvriez.",
     "loadFailed": "Impossible de charger les recommandations",

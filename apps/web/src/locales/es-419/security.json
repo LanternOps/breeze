@@ -576,6 +576,8 @@
     "impact": "Impacto: {{value}}",
     "markComplete": "Marcar completo",
     "reopen": "Reabrir",
+    "actionNamed": "{{action}}: «{{title}}»",
+    "actionNamedOrg": "{{action}}: «{{title}}» para {{org}}",
     "reopenDone": "«{{title}}» está abierta de nuevo para {{org}}.",
     "reopensOnReading": "Una recomendación completada se vuelve a abrir cuando una lectura posterior aún muestra el problema. Una descartada sigue así hasta que la reabra.",
     "loadFailed": "No se pudieron cargar las recomendaciones",

@@ -576,6 +576,8 @@
     "impact": "Etki: {{value}}",
     "markComplete": "Tamamlandı Olarak İşaretle",
     "reopen": "Yeniden aç",
+    "actionNamed": "{{action}}: “{{title}}”",
+    "actionNamedOrg": "{{action}}: “{{title}}” ({{org}})",
     "reopenDone": "\"{{title}}\", {{org}} için yeniden açık.",
     "reopensOnReading": "Tamamlanan bir öneri, sonraki bir okuma sorunu hâlâ gösterdiğinde yeniden açılır. Kapatılan öneri, siz yeniden açana kadar kapalı kalır.",
     "loadFailed": "Öneriler yüklenemedi",

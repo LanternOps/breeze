@@ -576,6 +576,8 @@
     "impact": "Impact: {{value}}",
     "markComplete": "Mark Complete",
     "reopen": "Reopen",
+    "actionNamed": "{{action}}: “{{title}}”",
+    "actionNamedOrg": "{{action}}: “{{title}}” for {{org}}",
     "reopenDone": "\"{{title}}\" is open again for {{org}}.",
     "reopensOnReading": "A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.",
     "loadFailed": "The recommendations could not be loaded",
