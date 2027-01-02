@@ -8,6 +8,7 @@ import { navigateTo } from '@/lib/navigation';
 import ConnectionsCard from './ConnectionsCard';
 import ModelsCard from './ModelsCard';
 import FeatureDefaultsCard from './FeatureDefaultsCard';
+import { useOpenAfterRead } from '../useOpenAfterRead';
 import FormCard from '../partnerSettings/FormCard';
 
 /** Snapshot loader shared by the cards; refetch after every mutation (the server computes eligibility). */
@@ -55,6 +56,8 @@ export function useAiModelsSnapshot() {
 export default function PartnerAiModelsTab() {
   const { t } = useTranslation('settings');
   const { snapshot, loading, error, reload, poll } = useAiModelsSnapshot();
+  // Retry is a read that a saved row waits for, like the one after the save, which failed.
+  const opening = useOpenAfterRead();
 
   if (loading) {
     return (
@@ -72,7 +75,7 @@ export default function PartnerAiModelsTab() {
         <button
           type="button"
           data-testid="ai-models-retry"
-          onClick={() => { void reload(); }}
+          onClick={() => { void opening.savedThenRead(null, reload()); }}
           className="rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted"
         >
           {t('common:actions.retry')}
@@ -86,9 +89,9 @@ export default function PartnerAiModelsTab() {
       {error && loadError}
       <p className="max-w-prose text-sm text-muted-foreground">{t('aiModels.subtitle')}</p>
       <ConnectionsCard snapshot={snapshot} onChanged={reload} onPoll={poll} />
-      <ModelsCard snapshot={snapshot} onChanged={reload} onPoll={poll} />
+      <ModelsCard snapshot={snapshot} onChanged={reload} onPoll={poll} opening={opening} />
       {/* The tab's form card: the partner settings header Save sends its draft. */}
-      <FormCard className=""><FeatureDefaultsCard snapshot={snapshot} onSaved={async () => { await reload(); }} /></FormCard>
+      <FormCard className=""><FeatureDefaultsCard snapshot={snapshot} onSaved={() => opening.savedThenRead(null, reload())} /></FormCard>
       <p className="text-xs text-muted-foreground">{t('aiModels.workspaceNote')}</p>
     </div>
   );

@@ -91,12 +91,15 @@ export default function ModelsCard({
   snapshot,
   onChanged,
   onPoll,
+  opening,
 }: {
   snapshot: AiModelsSnapshotDto;
   /** Reads the snapshot again. `false`: it failed, which the page says. */
   onChanged: () => void | Promise<void | boolean>;
   /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
   onPoll?: () => void | Promise<void>;
+  /** What the tab's Retry goes through as well, so that a saved row waits for it. Its own without one. */
+  opening?: ReturnType<typeof useOpenAfterRead>;
 }) {
   const { t } = useTranslation('settings');
   const readAgain = async () => { await onChanged(); };
@@ -106,7 +109,8 @@ export default function ModelsCard({
   const [confirm, setConfirm] = useState<{ offering: AiOfferingDto; inUse: DefaultFor } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addingManualTo, setAddingManualTo] = useState<string | null>(null);
-  const { savedThenRead, openAfterRead } = useOpenAfterRead();
+  const own = useOpenAfterRead();
+  const { savedThenRead, openAfterRead } = opening ?? own;
   const editing = editingId ? snapshot.offerings.find((o) => o.id === editingId) ?? null : null;
   const baseFriendly = registryFriendly(t);
 
