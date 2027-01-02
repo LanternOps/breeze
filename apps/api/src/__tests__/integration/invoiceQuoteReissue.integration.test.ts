@@ -29,11 +29,13 @@ import { stripeConnectAccounts } from '../../db/schema/stripePayments';
 import { dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { invoiceCrudRoutes } from '../../routes/invoices/invoices';
 import { invoiceLifecycleRoutes } from '../../routes/invoices/lifecycle';
+import { quotesPublicRoutes } from '../../routes/quotesPublic';
 import { quoteCrudRoutes } from '../../routes/quotes/quotes';
 import {
   addManualLine as addInvoiceLine, changeInvoiceCurrency, createManualInvoice, getInvoice, issueInvoice, updateLine, voidInvoice,
 } from '../../services/invoiceService';
 import { acceptQuote } from '../../services/quoteAcceptService';
+import { createQuoteAcceptToken, revokeQuoteAcceptJti } from '../../services/quoteAcceptToken';
 import { sendQuote } from '../../services/quoteLifecycle';
 import { createQuotePayLink } from '../../services/quotePay';
 import { addManualLine, createQuote, updateQuote } from '../../services/quoteService';
@@ -55,6 +57,8 @@ app.use('*', async (c, next) => {
 app.route('/quotes', quoteCrudRoutes);
 app.route('/invoices', invoiceCrudRoutes);
 app.route('/invoices', invoiceLifecycleRoutes);
+// The customer's side: no sign-in and no database context of the request.
+const customer = new Hono().route('/quotes/public', quotesPublicRoutes);
 const signIn = (f: GateOrgFixture, grants = [{ resource: '*', action: '*' }]) => { who.auth = authOf(f); who.grants = grants; };
 const get = async (path: string) => (await (await app.request(path)).json() as { data: Record<string, any> }).data;
 
@@ -79,12 +83,15 @@ async function accepted(currency: string, price: number, over: { deposit?: boole
     termsAndConditions: over.terms === undefined ? 'Signed terms' : over.terms,
   } as never, actor));
   await sys(() => sendQuote(quote.id, actor));
-  await sys(() => acceptQuote({ quoteId: quote.id, signerName: 'Signer' }));
+  // As the public page does it: the link is used up, and stays good for the payment.
+  const { token, jti } = await createQuoteAcceptToken({ quoteId: quote.id, orgId: f.orgId, partnerId: f.partnerId });
+  await sys(() => acceptQuote({ quoteId: quote.id, signerName: 'Signer', acceptanceTokenJti: jti }));
+  await revokeQuoteAcceptJti(jti);
   const [{ convertedInvoiceId }] = await sys(() => db.execute(
     `select converted_invoice_id as "convertedInvoiceId" from quotes where id = '${quote.id}'` as never)) as unknown as [{ convertedInvoiceId: string }];
   await setRate(f, '0.20000');
   await sys(() => db.update(partners).set({ billingTermsAndConditions: 'Terms of today', invoiceFooter: 'Footer of today' }).where(eq(partners.id, f.partnerId)));
-  return { f, actor, quoteId: quote.id, invoiceId: convertedInvoiceId };
+  return { f, actor, quoteId: quote.id, invoiceId: convertedInvoiceId, token };
 }
 type Made = Awaited<ReturnType<typeof accepted>>;
 const reissue = async (m: Made, id: string) => (await as(m.f, () => voidInvoice(id, 'Typing mistake', { reissue: true }, m.f.actor))).invoice.id;
@@ -92,8 +99,8 @@ const issue = (m: Made, id: string) => as(m.f, () => issueInvoice(id, m.f.actor)
 
 describe('reissuing the invoice of an accepted quote', () => {
   describe.each([
-    { currency: 'USD', price: 1000, subtotal: '1000.00', tax: '100.00', total: '1100.00', deposit: '550.00', more: { price: 200, tax: '120.00', total: '1320.00' }, minor: 55000 },
-    { currency: 'JPY', price: 10000, subtotal: '10000.00', tax: '1000.00', total: '11000.00', deposit: '5500.00', more: { price: 2000, tax: '1200.00', total: '13200.00' }, minor: 5500 },
+    { currency: 'USD', price: 1000, subtotal: '1000.00', tax: '100.00', total: '1100.00', deposit: '550.00', more: { price: 200, tax: '120.00', total: '1320.00' } },
+    { currency: 'JPY', price: 10000, subtotal: '10000.00', tax: '1000.00', total: '11000.00', deposit: '5500.00', more: { price: 2000, tax: '1200.00', total: '13200.00' } },
   ])('in $currency', ({ currency, price, subtotal, tax, total, deposit, more }) => {
     runDb('keeps deposit, tax rate and terms on the draft, when issued, and when it is reissued once more', async () => {
       const m = await accepted(currency, price);
@@ -243,6 +250,38 @@ describe('what leads to the invoice that counts now', () => {
     await expect(createQuotePayLink(m.quoteId, m.f.actor)).resolves.toMatchObject({ url: 'https://checkout.example.com/pay' });
     expect(stripe.create.mock.calls[0]![0].line_items[0].price_data.unit_amount).toBe(55000);
     expect(stripe.create.mock.calls[0]![0].metadata).toMatchObject({ invoice_id: draftId });
+  });
+
+  runDb.each([
+    { currency: 'USD', price: 1000, deposit: '550.00', minor: 55000 },
+    { currency: 'JPY', price: 10000, deposit: '5500.00', minor: 5500 },
+  ])('the customer pays on the link of the quote: the old invoice, nothing while the new one is a draft, then the new one ($currency)', async ({ currency, price, deposit, minor }) => {
+    const m = await accepted(currency, price);
+    stripe.account = `acct_${Math.random().toString(36).slice(2, 12)}`;
+    await sys(() => db.insert(stripeConnectAccounts).values({ partnerId: m.f.partnerId, stripeAccountId: stripe.account, apiKey: 'enc:synthetic', keyLast4: 'test', livemode: false }));
+    const payment = async () => {
+      const res = await customer.request(`/quotes/public/${m.token}/payment`);
+      expect(res.status).toBe(200);
+      return (await res.json() as { data: { payment: unknown } }).data.payment;
+    };
+    const pay = async () => {
+      const res = await customer.request(`/quotes/public/${m.token}/pay`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      return { status: res.status, body: await res.json() };
+    };
+    expect(await payment()).toMatchObject({ amount: deposit, currencyCode: currency, isDeposit: true, invoiceNumber: (await row(m.invoiceId)).invoiceNumber });
+
+    const draftId = await reissue(m, m.invoiceId);
+    expect(await payment()).toBeNull();
+    expect(await pay()).toMatchObject({ status: 409, body: { code: 'NOT_PAYABLE' } });
+    expect(stripe.create).not.toHaveBeenCalled();
+
+    await issue(m, draftId);
+    expect(await payment()).toMatchObject({ amount: deposit, currencyCode: currency, isDeposit: true, invoiceNumber: (await row(draftId)).invoiceNumber });
+    expect(await pay()).toEqual({ status: 200, body: { data: { url: 'https://checkout.example.com/pay' } } });
+    expect(stripe.create).toHaveBeenCalledTimes(1);
+    expect(stripe.create.mock.calls[0]![0]).toMatchObject({
+      metadata: { invoice_id: draftId }, line_items: [{ price_data: { unit_amount: minor, currency: currency.toLowerCase() } }],
+    });
   });
 
   runDb('the quote names the live invoice, and both invoices name each other and the quote', async () => {
