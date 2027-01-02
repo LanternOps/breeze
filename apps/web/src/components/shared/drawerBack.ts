@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { URL_CHANGE_EVENT, markHistoryEntry, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { claimSamePageHistory } from '@/lib/samePageHistory';
+import { ownStepEnds, ownStepStarts } from '@/lib/unsavedWork';
 
 /**
  * Below Tailwind's `sm` a drawer covers the whole page, and a person presses
@@ -64,12 +65,16 @@ let leaving = false;
 
 function stepBack(steps: number, then = () => {}): void {
   arrival = new Promise((done) => {
-    const arrived = () => { clearTimeout(timer); then(); done(); };
+    const arrived = () => { clearTimeout(timer); ownStepEnds(); then(); done(); };
     const timer = setTimeout(() => {
-      if (stepping === arrived) stepping = null;
+      if (stepping === arrived) {
+        stepping = null;
+        ownStepEnds();
+      }
       done();
     }, STEP_MS);
     stepping = arrived;
+    ownStepStarts();
     history.go(-steps);
   });
 }

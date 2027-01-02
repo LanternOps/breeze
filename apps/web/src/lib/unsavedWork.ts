@@ -155,11 +155,22 @@ let takenBack: string | null = null;
 /** A hash that was written plainly: the browser says so at once with a `popstate`, and with the `hashchange` later. */
 let written: string | null = null;
 
+/** The step under way is one of a drawer (`shared/drawerBack.ts`), which came after an answer or loses nothing: from this address. */
+let ownStepFrom: string | null = null;
+/** The address that such a step came to; its `hashchange` is still to come. */
+let ownStepTo: string | null = null;
+export function ownStepStarts(): void { ownStepFrom = location.href; }
+export function ownStepEnds(): void {
+  ownStepTo = ownStepFrom !== null && overHash.length > 0 && hashOf(ownStepFrom) !== hashOf(location.href) ? location.href : null;
+  ownStepFrom = null;
+}
+
 /** True: the step was taken back, and the topmost window asks. The ones below it are not asked. */
 function takeBack(from: string, to: string, entry?: HistoryEntry): boolean {
   const next = hashOf(to);
   const current = hashOf(from);
-  if (next === current || next === passing) return false;
+  // The person chose Leave: what the page does on its way out is not another question.
+  if (leaving || next === current || next === passing) return false;
   const losing = overHash.filter((work) => work.loses(next, current));
   const top = losing.at(-1);
   if (!top) return false;
@@ -192,6 +203,11 @@ function onHashChange(event: HashChangeEvent): boolean {
   // A list that wrote its own filter says so with an event of its own, which names no address.
   if (!event.oldURL) return false;
   written = null;
+  if (ownStepTo !== null && ownStepTo === event.newURL) {
+    ownStepTo = null;
+    return false;
+  }
+  ownStepTo = null;
   if (takenBack !== null && takenBack === event.newURL) {
     takenBack = null;
     return true;
@@ -242,6 +258,7 @@ export function guardHashChange(work: HashWork, { below = false } = {}): () => v
     passing = null;
     takenBack = null;
     written = null;
+    ownStepTo = null;
     stepping = false;
   };
 }
@@ -258,6 +275,10 @@ function onPopState(): boolean {
       history.go(returning);
       return true;
     }
+  }
+  if (ownStepFrom !== null) {
+    page = to;
+    return false;
   }
   if (!page || samePage(page.href, to.href)) {
     // Some pages show another record here already, before the `hashchange`. An entry
