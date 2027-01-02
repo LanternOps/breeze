@@ -93,20 +93,25 @@ describe('ScriptList offers changes only for scripts the person may change', () 
     expect(inMenu(await draw(ALL, [own, script], user), 's2')).toEqual(['duplicate']);
   });
 
-  it.each(LOCKED.filter(([, , script]) => script !== builtIn))('%s: ticked alone, the bulk bar says why; with another one, only that is asked about', async (_who, scope, script, user, reason) => {
+  // Change category and Delete are all that the bar offers, and the server refuses both.
+  it.each(LOCKED)('%s: cannot be ticked, says why, and "all" leaves it out', async (_who, scope, script, user, reason) => {
     session(scope);
     const table = await draw(ALL, [own, script], user);
-    fireEvent.click(table.getByTestId('script-table-select-s2'));
-    for (const id of ['changeCategory', 'bulkDelete']) {
-      const button = screen.getByTestId(`script-bulk-action-${id}`);
-      expect(button).toHaveAttribute('aria-disabled', 'true');
-      expect(button).toHaveAccessibleDescription(reason);
-    }
-    fireEvent.click(table.getByTestId('script-table-select-s1'));
+    const tick = table.getByTestId('script-table-select-s2');
+    expect(tick).toBeDisabled();
+    expect(tick).toHaveAccessibleDescription(reason);
+    expect(screen.queryByTestId('script-bulk-action-bulkDelete')).toBeNull();
+    fireEvent.click(table.getByRole('checkbox', { name: 'Select all on this page' }));
     fireEvent.click(screen.getByTestId('script-bulk-action-bulkDelete'));
     const question = await screen.findByTestId('script-bulk-delete-dialog');
     expect(question).toHaveTextContent('Delete “Disk cleanup”?');
     expect(question).not.toHaveTextContent('Log rotation');
+  });
+
+  it('a built-in script cannot be ticked by the system either', async () => {
+    session('system');
+    const tick = (await draw(ALL, [own, builtIn])).getByTestId('script-table-select-s2');
+    expect(tick).toHaveAccessibleDescription('System scripts are read-only');
   });
 
   it.each([
