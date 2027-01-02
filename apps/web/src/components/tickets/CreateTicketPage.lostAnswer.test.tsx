@@ -25,9 +25,12 @@ secondLook.afterMs = 0;
 
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 const lost = (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
-const row = (over = {}) => ({ id: 'tk-9', internalNumber: 'T-9', subject: 'Printer', orgId: 'org-a', createdAt: new Date().toISOString(), ...over });
+const row = (over = {}) => ({ id: 'tk-9', internalNumber: 'T-9', subject: 'Printer', orgId: 'org-a', source: 'manual', createdAt: new Date().toISOString(), ...over });
 const list = (...rows: unknown[]) => async () => json({ data: rows });
 let post: () => Promise<Response>;
+/** What a found ticket has as its description. */
+let stored: string | null;
+let fields: unknown[];
 let read: () => Promise<Response>;
 const LIST = '/tickets?orgId=org-a&sort=newest&limit=100';
 const posts = () => vi.mocked(fetchWithAuth).mock.calls.filter(([u, init]) => u === '/tickets' && init?.method === 'POST').length;
@@ -39,21 +42,25 @@ beforeEach(() => {
   vi.clearAllMocks();
   post = lost;
   read = list();
+  stored = null;
+  fields = [];
   vi.mocked(fetchWithAuth).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url === '/tickets' && init?.method === 'POST') return post();
     if (url === LIST) return read();
+    if (url === '/tickets/tk-9') return json({ data: { ...row(), description: stored } });
     if (url.startsWith('/orgs/organizations?')) return json({ data: [{ id: 'org-a', name: 'Org A' }] });
-    if (url.startsWith('/ticket-forms/available')) return json({ data: [{ id: 'form-1', name: 'Onboarding', description: null, categoryId: null, fields: [], defaultPriority: null, titleTemplate: null }] });
+    if (url.startsWith('/ticket-forms/available')) return json({ data: [{ id: 'form-1', name: 'Onboarding', description: null, categoryId: null, fields, defaultPriority: null, titleTemplate: null }] });
     return json({ data: [] });
   });
 });
 
-async function press(text = 'Printer') {
+async function press(text = 'Printer', description = '') {
   render(<CreateTicketPage />);
   await screen.findByRole('option', { name: 'Onboarding' });
   if (text) fireEvent.change(subject(), { target: { value: text } });
   else fireEvent.change(screen.getByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
+  if (description) fireEvent.change(screen.getByTestId('create-ticket-description-input'), { target: { value: description } });
   await waitFor(() => expect(button()).toBeEnabled());
   fireEvent.click(button());
 }
@@ -71,6 +78,7 @@ describe('a new ticket without an answer', () => {
     ['nothing', []],
     ['one with this subject from before', [row({ createdAt: new Date(Date.now() - 60_000).toISOString() })]],
     ['one of another organization', [row({ orgId: 'org-b' })]],
+    ['one that came by email', [row({ source: 'email' })]],
     ['one with another subject', [row({ subject: 'Printer 2' })]],
   ])('the list has %s: it was not created, the form stays and can be sent', async (_name, rows) => {
     read = list(...rows);
@@ -83,6 +91,77 @@ describe('a new ticket without an answer', () => {
     fireEvent.click(button());
     expect(screen.queryByTestId('create-ticket-outcome')).toBeNull();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-9'));
+  });
+
+  it.each([
+    ['the same words', 'It jams\nat noon ', 'It jams\nat noon'],
+    ['the same words with markup', 'It jams & stops\nat noon', '<p>It <b>jams</b> &amp; stops</p><p>at noon</p>'],
+  ])('a ticket with %s as its description is the one', async (_name, typed, has) => {
+    read = list(row());
+    stored = has;
+    await press('Printer', typed);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-9'));
+  });
+
+  it.each([
+    ['other words', 'It jams', 'Out of ink'],
+    ['none, and some were typed', 'It jams', null],
+    ['some, and none were typed', '', 'Out of ink'],
+    ['none, and only a tag was typed', '<printer>', null],
+  ])('a colleague made one with this subject whose description is %s: not found, and what was typed stays', async (_name, typed, has) => {
+    read = list(row());
+    stored = has;
+    await press('Printer', typed);
+    expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('the ticket is not in the list');
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('create-ticket-description-input')).toHaveValue(typed);
+  });
+
+  it('the found ticket cannot be read: not decided, and Retry reads it again', async () => {
+    read = list(row());
+    const before = vi.mocked(fetchWithAuth).getMockImplementation()!;
+    let broken = true;
+    vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => (url === '/tickets/tk-9' && broken ? lost() : before(url, init)));
+    await press();
+    await screen.findByTestId('create-ticket-not-known');
+    expect(navigateTo).not.toHaveBeenCalled();
+    broken = false;
+    fireEvent.click(await screen.findByTestId('create-ticket-check-again'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-9'));
+  });
+
+  describe('from a form', () => {
+    const NOTE = 'It jams';
+    const withForm = async (subjectText: string) => {
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Onboarding' });
+      fireEvent.change(screen.getByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
+      if (subjectText) fireEvent.change(subject(), { target: { value: subjectText } });
+      fireEvent.change(screen.getByTestId('create-ticket-description-input'), { target: { value: NOTE } });
+      await waitFor(() => expect(button()).toBeEnabled());
+      fireEvent.click(button());
+    };
+    beforeEach(() => { read = list(row()); });
+
+    it('the words and the answers stand in the description: the one', async () => {
+      stored = `${NOTE}\n\n**Onboarding** (form)`;
+      await withForm('Printer');
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-9'));
+    });
+
+    it('something between them, which this page does not know: the person decides', async () => {
+      stored = `${NOTE}\n\nFor new people.\n\n**Onboarding** (form)`;
+      await withForm('Printer');
+      expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('Check whether it is yours');
+      expect(navigateTo).not.toHaveBeenCalled();
+    });
+
+    it('other words: not found', async () => {
+      stored = 'Out of ink\n\n**Onboarding** (form)';
+      await withForm('');
+      expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('not in the list');
+    });
   });
 
   it('a refusal is said as before, and no list is read', async () => {
@@ -127,6 +206,7 @@ describe('a new ticket without an answer', () => {
   // The server makes the subject from the form, so the page does not know it.
   it('from a form without a subject: names the ticket that came since, and the person decides', async () => {
     read = list(row({ subject: 'Onboarding' }));
+    stored = '**Onboarding** (form)';
     await press('');
     expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('Ticket T-9 “Onboarding” was created in this organization meanwhile. Check whether it is yours before you create it again.');
     expect(navigateTo).not.toHaveBeenCalled();
