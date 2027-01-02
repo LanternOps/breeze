@@ -1492,7 +1492,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               role="tabpanel"
               aria-labelledby={overflowTabId('capacity', TAB_PREFIX)}
               tabIndex={0}
-              className="grid items-start gap-6 lg:grid-cols-3"
+              className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3"
             >
               <div className="lg:col-span-3">
                 <StorageRunway refreshToken={runwayRefreshToken} />
