@@ -201,7 +201,7 @@ test('reader map scan: every docs path a test reads by literal path is declared'
         const literal = match[2];
         if (exemptions[file]?.includes(literal)) continue;
         const candidates = [literal];
-        if (/^\.\.?\//u.test(literal)) candidates.push(normalize(join(dirname(file), literal)));
+        if (/^\.\.?\//u.test(literal)) candidates.push(normalize(join(dirname(file), literal)).replace(/\/$/u, ''));
         for (const path of candidates) {
           if (!trackedSet.has(path) && !directories.has(path)) continue;
           const out = cachedClassify(path);
@@ -227,7 +227,7 @@ test('classifier: mapped docs name their sorted readers; unmapped docs and code 
   assert.equal(out.code, 'false');
   assert.equal(out.docs, 'true');
   assert.equal(out.path_readers, 'true');
-  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
+  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/api/src/services/aiToolsDocs.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts packages/shared/src/utils/docsMapping.test.ts');
   for (const file of ['docs/guide.md', 'apps/api/src/index.ts']) {
     const other = classify([file]);
     assert.equal(other.path_readers, 'false');
