@@ -24,7 +24,10 @@
  *     system database context it runs in could not be opened at all (no pool
  *     slot in time, BEGIN or the RLS setup queries failed or timed out): see
  *     isSignalRecordingFailure. Any other error is a reaper bug, not an
- *     outage, and leaves the window alone.
+ *     outage, and leaves the window alone;
+ *   - an API process turned an agent signal away (services/agentSignalRefusals.ts,
+ *     #15963) while the reaper's own queries went through. The window then
+ *     starts at the last refusal.
  *
  * A pool or setup timeout under ordinary load closes the window too, because
  * the reaper cannot tell it from an outage. So a run of closures is never
@@ -46,9 +49,9 @@
  * an outage's cycles is unlikely but possible once several processes share the
  * queue.
  *
- * Known gap: under the worker split, an outage of the API alone (agent signals
- * not received, database healthy) is not seen by the worker, so silence during
- * it is still counted.
+ * Known gap: under the worker split, an API that is down (agent signals not
+ * received, database healthy) is not seen by the worker, so silence during it
+ * is still counted. An API that is up and refuses them is seen.
  */
 import {
   DbAccessContextPrologueAbortedError,
@@ -72,6 +75,8 @@ export const SIGNAL_WINDOW_RESET_REPORT_INTERVAL_MS = 60 * 60 * 1000;
 
 let windowStartMs: number | null = null;
 let lastResetReportMs: number | null = null;
+// The newest refusal already counted: a later closure must not make it count again.
+let lastRefusalMs = 0;
 let readOnlyEpisode = false;
 let probeUnreadableReported = false;
 let consecutiveResets = 0;
@@ -90,6 +95,19 @@ export function noteSignalRecordingHealthy(nowMs: number): number {
   if (windowStartMs === null) windowStartMs = nowMs;
   else if (nowMs - windowStartMs > BACKUP_STALL_TIMEOUT_MS) consecutiveResets = 0;
   return windowStartMs;
+}
+
+/**
+ * Record the last time an API process turned an agent signal away, null when
+ * none did. Silence up to then is not counted.
+ */
+export function noteSignalsRefused(atMs: number | null): void {
+  if (atMs === null || atMs <= lastRefusalMs) return;
+  lastRefusalMs = atMs;
+  // With no window open, or one that opened later, the silence before it is left out already.
+  if (windowStartMs === null || atMs <= windowStartMs) return;
+  closeWindow('agent signals refused by the API');
+  windowStartMs = atMs;
 }
 
 function closeWindow(cause: string): void {
@@ -220,6 +238,7 @@ export function isSignalRecordingFailure(err: unknown): boolean {
  */
 export function resetSignalRecordingWindowForTests(startMs: number | null): void {
   windowStartMs = startMs;
+  lastRefusalMs = 0;
   readOnlyEpisode = false;
   probeUnreadableReported = false;
   consecutiveResets = 0;

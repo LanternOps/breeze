@@ -54,7 +54,9 @@ import {
   noteReadOnlyProbeUnreadable,
   noteSignalRecordingFailure,
   noteSignalRecordingHealthy,
+  noteSignalsRefused,
 } from './backupSignalRecording';
+import { readLastAgentSignalRefusal } from '../services/agentSignalRefusals';
 import { queueBackupStopCommand, CommandTypes } from '../services/commandQueue';
 import { envInt } from '../utils/envInt';
 import { lockExpiredMessage } from '../services/deviceLock';
@@ -1817,7 +1819,8 @@ async function failBackupJobForTimedOutCommand(
  * Silence is counted only inside the signal-recording window (#11766, see
  * backupSignalRecording.ts): the A, B, D and pending-liveness clocks start at
  * the later of the recorded signal and the window start, because a signal the
- * server could not write (database read-only or unreachable, API down) is not
+ * server could not write (database read-only or unreachable, API down or
+ * refusing it for want of a database connection) is not
  * evidence the agent stopped. Each rule still needs its full limit inside the
  * window (15 min for A and pending, 10 min for B, the no-transfer window for
  * D). C is a total-duration cap, not a silence clock, and is unchanged.
@@ -2284,6 +2287,8 @@ export async function runStaleCommandReaperCycle(): Promise<Record<string, numbe
   // doesn't abort the Postgres transaction for the others.
   for (const [name, fn] of domains) {
     try {
+      // Before the transaction opens: a Redis read must not hold a database connection.
+      if (name === 'backupJobs') noteSignalsRefused(await readLastAgentSignalRefusal());
       results[name] = await (SELF_CONTEXTED_DOMAINS.has(name) ? fn() : runWithSystemDbAccess(fn));
     } catch (err) {
       // #11766: when the database is unreachable, the system context (pool
