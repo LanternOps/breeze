@@ -121,6 +121,40 @@ describe('PsaAlertTicketingActivity', () => {
     await userEvent.click(next);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+  it('a page that cannot be read leaves the rows and the pager of the last one, with Retry above them', async () => {
+    let fails = true;
+    fetchMock.mockImplementation(async (url) => {
+      const page = Number(new URL(url, 'https://example.test').searchParams.get('page'));
+      if (page === 2 && fails) return json({}, 503);
+      return json({ data: [rows[page - 1]], counts: { failed: 23 }, pagination: { total: 23, page, limit: 20 } });
+    });
+    render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
+    const next = await screen.findByTestId('psa-ticketing-next');
+    await userEvent.click(next);
+    expect(await screen.findByTestId('psa-ticketing-load-failed')).toHaveTextContent('Page 2 could not be loaded. Page 1 is still shown.');
+    expect(screen.getByText('Outcome uncertain')).toBeInTheDocument();
+    expect(screen.getByTestId('psa-ticketing-next')).toBe(next);
+    expect(next).toHaveFocus();
+    expect(screen.getByText(/1 of 2/)).toBeInTheDocument();
+    // Next reads the same page once more, and so does Retry.
+    await userEvent.click(next);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(next).not.toHaveAttribute('aria-disabled'));
+    expect(next).toHaveFocus();
+    fails = false;
+    await userEvent.click(screen.getByTestId('psa-ticketing-retry'));
+    expect(await screen.findByText('Deadline elapsed')).toBeInTheDocument();
+    expect(screen.queryByTestId('psa-ticketing-load-failed')).toBeNull();
+    expect(document.body).not.toHaveFocus();
+  });
+  it('a refusal takes the rows away', async () => {
+    fetchMock.mockImplementation(async (url) => (url.includes('page=2') ? json({}, 403)
+      : json({ data: rows, counts: {}, pagination: { total: 23, page: 1, limit: 20 } })));
+    render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
+    await userEvent.click(await screen.findByTestId('psa-ticketing-next'));
+    await screen.findByTestId('psa-ticketing-load-failed');
+    expect(screen.queryByText('Outcome uncertain')).toBeNull();
+  });
   it('shows nothing of a connection while another one is read', async () => {
     const { rerender } = render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
     await screen.findByText('Outcome uncertain');

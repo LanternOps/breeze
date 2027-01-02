@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "Delete {{count}} expired enrollment keys?",
     "deleteExpiredCountAll_one": "Delete {{count}} expired enrollment key?",
     "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?",
-    "newKeyLabel": "New key, shown once"
+    "newKeyLabel": "New key, shown once",
+    "lostKeyFound": "No answer came back, but the key \"{{name}}\" was created. Its value was never shown and cannot be read again: rotate the key for a new value, or delete it."
   },
   "emailTemplates": {
     "title": "Email templates",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Rotate Key",
     "revoking": "Revoking...",
     "revokeKey": "Revoke Key",
-    "revokedToast": "API key \"{{name}}\" revoked"
+    "revokedToast": "API key \"{{name}}\" revoked",
+    "lostKeyFound": "No answer came back, but the key \"{{name}}\" was created. Its value was never shown and cannot be read again: rotate the key for a new value, or revoke it."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "This device can now approve requests",
@@ -6118,7 +6120,8 @@
     "itemDetails": "Item details",
     "detailNotRead": "This item's prices per organization and bundle contents could not be read",
     "orgPricesUnknown": "Not known: the prices per organization could not be read.",
-    "choicesNotRead": "The items you can add could not be read"
+    "choicesNotRead": "The items you can add could not be read",
+    "lostBundleFound": "No answer came back, but \"{{name}}\" is in the catalog. Its bundle components are not saved yet: save again to add them."
   },
   "catalogItemsTab": {
     "viewArchived": "Archived",
@@ -8724,6 +8727,16 @@
       "title": "Reset MFA?",
       "message": "This removes the second factor for {{name}} ({{email}}). They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
+    },
+    "lostInvite": {
+      "reading": "No answer came back, so it is not known whether the invitation was sent. The list is being read to find out.",
+      "unread": "No answer came back, so it is not known whether the invitation was sent, and the list could not be read. It is read again when the connection is back.",
+      "absent": "No answer came back, and this person is not in the list. What you entered is still here: send the invitation again, or look in the list once more with Retry.",
+      "foundSent": "No answer came back, but {{email}} is in the list, and the invitation email was sent.",
+      "foundPending": "No answer came back, but {{email}} is in the list, and the invitation email is on its way.",
+      "foundNotSent": "No answer came back. {{email}} is in the list, but the invitation email was not sent. Resend the invitation from the list.",
+      "foundUnknown": "No answer came back. {{email}} is in the list, but it is not known whether an invitation email was sent.",
+      "wasListed": "No answer came back. This person was in the list already, and a person who is in the list cannot be invited a second time. Change the role or resend the invitation from the list."
     }
   },
   "moveUserToOrg": {

@@ -1,0 +1,104 @@
+import '@/lib/i18n';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { makerServer } from './lostAnswer.testkit';
+
+const held = vi.hoisted(() => ({ fetch: (..._args: never[]): unknown => undefined }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...args: never[]) => held.fetch(...args),
+  handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: null }) => unknown) => selector({ user: null }), { getState: () => ({ user: null }) }),
+}));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector: (s: object) => unknown) =>
+    selector({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, error: null, organizations: [] }),
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+import ApiKeysPage from './ApiKeysPage';
+import { showToast } from '../shared/Toast';
+
+const toast = vi.mocked(showToast);
+const row = (id: string, createdAt: string) => ({ id, orgId: 'org-1', name: 'CI key', keyPrefix: 'brz_a', scopes: ['devices:read'], status: 'active', createdAt, lastUsedAt: null, expiresAt: null, rateLimit: null });
+// An older key of the same name does not prove that the new one was made.
+const OLD = row('old', '2026-01-01T00:00:00Z');
+const made = () => row('new', new Date().toISOString());
+let server: ReturnType<typeof makerServer>;
+
+async function send() {
+  render(<ApiKeysPage />);
+  await screen.findAllByText('CI key');
+  fireEvent.click(screen.getAllByRole('button', { name: /create key/i })[0]!);
+  fireEvent.change(await screen.findByLabelText(/^Name/), { target: { value: 'CI key' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /devices: read|read devices|devices read/i }));
+  fireEvent.submit(screen.getByLabelText(/^Name/).closest('form')!);
+  await waitFor(() => expect(server.posts()).toBe(1));
+}
+
+describe('ApiKeysPage: a new key without an answer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/settings/api-keys');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    server = makerServer('/api-keys', (path) => path.startsWith('/api-keys?'));
+    server.list = [OLD];
+    held.fetch = server.fetch as never;
+  });
+
+  it('lost after the server: says that the key is there, and that its value is lost', async () => {
+    server.losesAfter(made());
+    await send();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', duration: 0, message: expect.stringMatching(/"CI key" was created.*rotate the key/) }));
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText(/^Name/)).toBeNull();
+    expect(server.posts()).toBe(1);
+  });
+
+  it('lost before the server: an older key of that name proves nothing, and the person decides', async () => {
+    server.losesBefore();
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('CI key');
+    server.create = async () => server.json({ key: 'brz_secret' }, 201);
+    fireEvent.submit(screen.getByLabelText(/^Name/).closest('form')!);
+    expect(await screen.findByDisplayValue('brz_secret')).toBeInTheDocument();
+  });
+
+  it('holds the button, with the reason, until the list could be read', async () => {
+    server.losesAfter(made(), () => { server.listFails = true; });
+    await send();
+    const notice = await screen.findByText(/and the list could not be read/);
+    const button = notice.closest('form')!.querySelector('button[type=submit]')!;
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription(/No answer came back/);
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(server.posts()).toBe(1);
+    server.listFails = false;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+  });
+
+  it('a refusal stays as it was', async () => {
+    server.create = async () => server.json({ error: 'Scope not allowed' }, 403);
+    await send();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Scope not allowed' })));
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('api-key-form-lost')).toBeNull();
+  });
+
+  it('a slow answer is waited for, and the window stays', async () => {
+    let answer!: (response: Response) => void;
+    server.create = () => new Promise((resolve) => { answer = resolve; });
+    await send();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.queryByTestId('api-key-form-lost')).toBeNull();
+    await act(async () => answer(server.json({ key: 'brz_secret' }, 201)));
+    expect(await screen.findByDisplayValue('brz_secret')).toBeInTheDocument();
+  });
+});

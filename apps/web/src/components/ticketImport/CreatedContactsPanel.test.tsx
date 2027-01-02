@@ -30,12 +30,12 @@ describe('CreatedContactsPanel (#8313 W6)', () => {
     expect(screen.queryByTestId('ticket-import-contacts-more')).toBeNull();
   });
 
-  it('a long address breaks before its @ first, and inside a word only where nothing else helps', async () => {
+  it('a long address breaks before its @ and its dots, and inside a word only where nothing else helps', async () => {
     fetchMock.mockResolvedValue(json(200, { data: [contact('firstname.lastname')], next: null }));
     render(<CreatedContactsPanel source={sourceDetail()} nameOfOrg={() => 'Acme'} runActive={false} />);
     const cell = (await screen.findByText(/@example\.com/)).closest('td')!;
     expect(cell).toHaveTextContent('firstname.lastname@example.com');
-    expect(cell.innerHTML).toBe('firstname.lastname<wbr>@example.com');
+    expect(cell.innerHTML).toBe('firstname<wbr>.lastname<wbr>@example<wbr>.com');
     expect(cell).not.toHaveClass('break-all');
   });
 

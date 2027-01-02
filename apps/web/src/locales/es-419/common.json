@@ -3657,7 +3657,8 @@
       "timeoutHint": "Vuelva a intentarlo en un momento.",
       "retry": "Reintentar",
       "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado.",
-      "permissions": "No se pudieron cargar sus permisos"
+      "permissions": "No se pudieron cargar sus permisos",
+      "pageNotRead": "No se pudo cargar la página {{page}}. Se sigue mostrando la página {{shown}}."
     },
     "noMatch": {
       "titleFor": "Sin coincidencias: {{object}}",
@@ -3845,5 +3846,12 @@
     "get_operator_task": "Obtener tarea de IA",
     "create_operator_task": "Crear tarea de IA",
     "operator_recipe": "Tarea de IA"
+  },
+  "lostAnswer": {
+    "reading": "No llegó respuesta, por lo que no se sabe si esto se guardó. Se está leyendo la lista para averiguarlo.",
+    "unread": "No llegó respuesta, por lo que no se sabe si esto se guardó, y no se pudo leer la lista. Se leerá de nuevo cuando vuelva la conexión.",
+    "absent": "No llegó respuesta y la nueva entrada no está en la lista. Lo que ingresó sigue aquí: guárdelo de nuevo o revise la lista otra vez con Reintentar.",
+    "found": "No llegó respuesta, pero \"{{name}}\" está en la lista: se guardó.",
+    "closed": "No llegó respuesta, por lo que no se sabe si \"{{name}}\" se guardó. Revise la lista antes de crearlo de nuevo."
   }
 }

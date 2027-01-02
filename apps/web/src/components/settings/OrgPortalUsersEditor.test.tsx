@@ -66,13 +66,13 @@ beforeEach(() => {
 });
 
 describe('OrgPortalUsersEditor', () => {
-  it('a long address breaks before its @ first, and inside a word only where nothing else helps', async () => {
+  it('a long address breaks before its @ and its dots, and inside a word only where nothing else helps', async () => {
     fetchWithAuth.mockResolvedValue(ok({ data: [
       { id: 'pu-1', email: 'firstname.lastname@example.com', name: 'A', status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null, browserAccess: 'none', identityProviders: [] },
     ] }));
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     const address = await screen.findByText('firstname.lastname@example.com');
-    expect(address.innerHTML).toBe('firstname.lastname<wbr>@example.com');
+    expect(address.innerHTML).toBe('firstname<wbr>.lastname<wbr>@example<wbr>.com');
     expect(address).not.toHaveClass('break-all');
   });
 

@@ -3657,7 +3657,8 @@
       "timeoutHint": "Tente novamente em instantes.",
       "retry": "Tentar novamente",
       "refreshFailed": "Não foi possível atualizar este conteúdo. O que é mostrado pode estar desatualizado.",
-      "permissions": "Não foi possível carregar suas permissões"
+      "permissions": "Não foi possível carregar suas permissões",
+      "pageNotRead": "Não foi possível carregar a página {{page}}. A página {{shown}} continua sendo mostrada."
     },
     "noMatch": {
       "titleFor": "Nenhuma correspondência: {{object}}",
@@ -3845,5 +3846,12 @@
     "get_operator_task": "Obter tarefa de IA",
     "create_operator_task": "Criar tarefa de IA",
     "operator_recipe": "Tarefa de IA"
+  },
+  "lostAnswer": {
+    "reading": "Nenhuma resposta chegou, por isso não se sabe se isto foi salvo. A lista está sendo lida para verificar.",
+    "unread": "Nenhuma resposta chegou, por isso não se sabe se isto foi salvo, e não foi possível ler a lista. Ela será lida novamente quando a conexão voltar.",
+    "absent": "Nenhuma resposta chegou e o novo item não está na lista. O que você digitou continua aqui: salve novamente ou consulte a lista mais uma vez com Tentar novamente.",
+    "found": "Nenhuma resposta chegou, mas \"{{name}}\" está na lista: foi salvo.",
+    "closed": "Nenhuma resposta chegou, por isso não se sabe se \"{{name}}\" foi salvo. Confira a lista antes de criar novamente."
   }
 }

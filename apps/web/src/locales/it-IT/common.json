@@ -3657,7 +3657,8 @@
       "timeoutHint": "Riprova tra un momento.",
       "retry": "Riprova",
       "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati.",
-      "permissions": "Impossibile caricare le tue autorizzazioni"
+      "permissions": "Impossibile caricare le tue autorizzazioni",
+      "pageNotRead": "Impossibile caricare la pagina {{page}}. È ancora mostrata la pagina {{shown}}."
     },
     "noMatch": {
       "titleFor": "Nessuna corrispondenza: {{object}}",
@@ -3845,5 +3846,12 @@
     "get_operator_task": "Ottieni attività IA",
     "create_operator_task": "Crea attività IA",
     "operator_recipe": "Attività IA"
+  },
+  "lostAnswer": {
+    "reading": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto. L'elenco viene letto per verificarlo.",
+    "unread": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto, e non è stato possibile leggere l'elenco. Verrà riletto quando la connessione sarà ripristinata.",
+    "absent": "Non è arrivata alcuna risposta e la nuova voce non è nell'elenco. I dati inseriti sono ancora qui: salvali di nuovo, oppure controlla ancora l'elenco con Riprova.",
+    "found": "Non è arrivata alcuna risposta, ma \"{{name}}\" è nell'elenco: il salvataggio è avvenuto.",
+    "closed": "Non è arrivata alcuna risposta, quindi non è noto se \"{{name}}\" sia stato salvato. Controlla l'elenco prima di crearlo di nuovo."
   }
 }

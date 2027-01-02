@@ -8,6 +8,9 @@ import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { findMade } from '@/lib/findMade';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
@@ -76,7 +79,10 @@ export default function ApiKeysPage() {
     setModalMode('revoke');
   };
 
+  /** A new key whose answer, and with it its value, never came. */
+  const lostKey = useLostAnswer();
   const handleCloseModal = () => {
+    lostKey.clear();
     setModalMode('closed');
     setSelectedKey(null);
   };
@@ -112,9 +118,14 @@ export default function ApiKeysPage() {
       showToast({ type: 'error', message: t('apiKeysPage.noOrganizationSelected') });
       return;
     }
+    if (lostKey.waiting) return;
+    lostKey.clear();
     setSubmitting(true);
+    const pressedAt = Date.now();
     try {
       const data = await runAction<{ key?: string }>({
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         request: () =>
           fetchWithAuth('/api-keys', {
             method: 'POST',
@@ -129,6 +140,22 @@ export default function ApiKeysPage() {
       handleCloseModal();
       readAgain();
     } catch (err) {
+      if (isLostAnswer(err)) {
+        lostKey.begin(async () => {
+          const made = await findMade<ApiKey>({
+            pressedAt,
+            read: (page, limit) => fetchWithAuth(`/api-keys?${new URLSearchParams({ orgId: targetOrgId, search: values.name, page: String(page), limit: String(limit) })}`),
+            fits: (key) => key.name === values.name,
+            newestFirst: true,
+          });
+          return made && (() => {
+            handleCloseModal();
+            showToast({ type: 'warning', message: t('apiKeysPage.lostKeyFound', { name: made.name }), duration: 0 });
+            readAgain();
+          });
+        });
+        return;
+      }
       handleActionError(err, t('apiKeysPage.failedToCreateAPIKey'));
     } finally {
       setSubmitting(false);
@@ -256,6 +283,7 @@ export default function ApiKeysPage() {
           onSubmit={handleCreateSubmit}
           onCancel={handleCloseModal}
           loading={submitting}
+          lost={lostKey}
           title={t('apiKeysPage.createAPIKey')}
           description={t('apiKeysPage.createANewAPIKeyWithSpecificPermissions')}
           isAdmin={isAdmin}

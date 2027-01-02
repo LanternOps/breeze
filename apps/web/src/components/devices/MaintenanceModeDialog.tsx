@@ -8,6 +8,11 @@ import { discoverReauthTier } from '../../lib/reauthTier';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
 import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import { submitOnEnter } from '../../lib/submitOnEnter';
+import { notBefore } from '../../lib/findMade';
+import { isUnknownOutcome } from '../../lib/unknownOutcome';
+import { useLostAnswer } from '../../lib/useLostAnswer';
+import { fetchWithAuth } from '../../stores/auth';
+import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import {
   canonicalMaintenanceResource,
   MAINTENANCE_DURATION_OPTIONS,
@@ -46,6 +51,30 @@ export interface MaintenanceModeDialogProps {
 type Phase = 'form' | 'stepUp';
 
 const DEFAULT_DURATION_HOURS = 4;
+const LOST_ID = 'maintenance-lost';
+/** The ids stand in the address of the request. */
+const IDS_PER_READ = 100;
+
+/**
+ * Every device holds the window that was asked for at `pressedAt`. Each start
+ * sets the end anew, `durationHours` from then: an earlier or a later end is of
+ * another window.
+ * Throws when the devices cannot be read.
+ */
+async function allInMaintenance(deviceIds: readonly string[], durationHours: number, pressedAt: number): Promise<boolean> {
+  for (let from = 0; from < deviceIds.length; from += IDS_PER_READ) {
+    const ids = deviceIds.slice(from, from + IDS_PER_READ);
+    const response = await fetchWithAuth(`/devices/options?limit=1&includeIds=${ids.join(',')}`, { skipOrgIdInjection: true });
+    const body = (await response.json().catch(() => null)) as { data?: Array<{ id: string; maintenanceUntil: string | null }> } | null;
+    if (!response.ok || !Array.isArray(body?.data)) throw new Error(`the devices answered ${response.status}`);
+    const until = new Map(body.data.map((device) => [device.id, device.maintenanceUntil]));
+    const length = durationHours * 3_600_000;
+    const isThis = (end: string | null | undefined) =>
+      notBefore(end, pressedAt + length, response) && !notBefore(end, Date.now() + length + 60_000, response);
+    if (!ids.every((id) => isThis(until.get(id)))) return false;
+  }
+  return true;
+}
 
 /**
  * Enter (or extend) manual maintenance mode — RMM-QA-176 D10.
@@ -82,10 +111,13 @@ export default function MaintenanceModeDialog({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [discoveredTier, setDiscoveredTier] = useState<ReauthTier | null>(null);
+  const lostStart = useLostAnswer();
+  const { clear: clearLostStart, begin: beginLostStart } = lostStart;
 
   // Reset when the dialog is reopened for a different selection: a stale reason
   // would otherwise be minted into a grant for the wrong devices.
   useEffect(() => {
+    clearLostStart();
     if (!open) return;
     setReason('');
     setDurationHours(DEFAULT_DURATION_HOURS);
@@ -94,7 +126,7 @@ export default function MaintenanceModeDialog({
     setError(null);
     setSubmitting(false);
     setDiscoveredTier(null);
-  }, [open]);
+  }, [open, clearLostStart]);
 
   // See the props doc: the tier is decidable only when the caller actually
   // knows both halves.
@@ -143,6 +175,9 @@ export default function MaintenanceModeDialog({
     }
 
     if (!live.current) return;
+    setError(null);
+    clearLostStart();
+    const pressedAt = Date.now();
 
     const body = {
       reason: resource.reason,
@@ -183,18 +218,33 @@ export default function MaintenanceModeDialog({
         setError(t('maintenanceModeDialog.mfaRequired'));
         return;
       }
+      // Without a status no answer came at all.
+      if (isUnknownOutcome(status ?? 0, errCode, null)) {
+        // A code works once.
+        setCode('');
+        beginLostStart(async () => (await allInMaintenance(resource.deviceIds, resource.durationHours, pressedAt)
+          ? () => {
+              // As after an answer; the page behind says it.
+              onCompleted(isBulk
+                ? { succeeded: resource.deviceIds.map((deviceId) => ({ deviceId })), failed: [] }
+                : { success: true });
+              onClose();
+            }
+          : null));
+        return;
+      }
       setError(
         (err as { message?: string } | null)?.message ??
           t('maintenanceModeDialog.genericError'),
       );
     }
-  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, t]);
+  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, t, clearLostStart, beginLostStart]);
 
   const handleSubmit = useCallback(() => {
-    if (submitting) return;
+    if (submitting || lostStart.waiting) return;
     setSubmitting(true);
     void submit().finally(() => setSubmitting(false));
-  }, [submit, submitting]);
+  }, [submit, submitting, lostStart.waiting]);
 
   const title = isBulk
     ? t('maintenanceModeDialog.titleMany', { deviceCount: devices.length })
@@ -328,6 +378,21 @@ export default function MaintenanceModeDialog({
         </p>
       )}
 
+      {lostStart.state && (
+        <div className="mt-4">
+          <LostAnswerNotice
+            lost={lostStart}
+            id={LOST_ID}
+            testId="maintenance-lost"
+            messages={{
+              reading: t('maintenanceModeDialog.lost.reading'),
+              unread: t('maintenanceModeDialog.lost.unread'),
+              absent: isBulk ? t('maintenanceModeDialog.lost.absentMany') : t('maintenanceModeDialog.lost.absent'),
+            }}
+          />
+        </div>
+      )}
+
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
@@ -341,9 +406,10 @@ export default function MaintenanceModeDialog({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={!canSubmit}
+            disabled={!canSubmit && !lostStart.waiting}
+            {...heldBy(lostStart, LOST_ID)}
             data-testid="maintenance-submit"
-            className="rounded-md bg-warning px-4 py-2 text-sm font-medium text-warning-foreground hover:bg-warning/90 transition-colors disabled:opacity-50"
+            className={`rounded-md bg-warning px-4 py-2 text-sm font-medium text-warning-foreground hover:bg-warning/90 transition-colors disabled:opacity-50 ${HELD_BUTTON}`}
           >
             {submitting
               ? t('maintenanceModeDialog.submitting')

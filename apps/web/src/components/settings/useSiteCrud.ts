@@ -3,6 +3,9 @@ import type { TFunction } from 'i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { runAction, ActionError } from '@/lib/runAction';
+import { findMade } from '@/lib/findMade';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { isLostAnswer, useLostAnswer, type LostAnswer } from '@/lib/useLostAnswer';
 import { showToast } from '../shared/Toast';
 import { loadErrorFromThrown } from '../shared/states/loadError';
 import type { Site } from './SiteList';
@@ -82,6 +85,8 @@ export interface UseSiteCrud {
    */
   sitesListed: boolean;
   siteSubmitting: boolean;
+  /** After an add without an answer: what the list shows of it. For `SiteModals`. */
+  lostAdd: LostAnswer;
   siteModalMode: SiteModalMode;
   selectedSite: Site | null;
   guidingFirstSite: boolean;
@@ -140,6 +145,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
   const [selectedSite, setSelectedSite] = useState<Site | null>(null);
   const [siteSubmitting, setSiteSubmitting] = useState(false);
   const [guidingFirstSite, setGuidingFirstSite] = useState(false);
+  const lostAdd = useLostAnswer();
+  const { clear: clearLostAdd, begin: beginLostAdd } = lostAdd;
   const [writeOrgId, setWriteOrgId] = useState<string | null>(null);
   // The org whose listing last loaded successfully: an empty `sites` only means
   // "no sites yet" once that org's list has actually come back.
@@ -250,11 +257,12 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
   );
 
   const close = useCallback(() => {
+    clearLostAdd();
     setSiteModalMode('closed');
     setSelectedSite(null);
     setWriteOrgId(null);
     setGuidingFirstSite(false);
-  }, []);
+  }, [clearLostAdd]);
 
   const surfaceUnexpectedError = useCallback(
     (err: unknown) => {
@@ -282,13 +290,28 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
       // The org captured when the modal opened — never the bound org at submit
       // time, which an org switch may have moved since.
       const targetOrgId = writeOrgId;
+      if (lostAdd.waiting) return;
       if (!targetOrgId) {
         // Fleet-view add is stopped earlier by the dialog's org picker; this
         // only trips on a row that carries no org — refuse visibly.
         refuseNoOrg();
         return;
       }
+      clearLostAdd();
       setSiteSubmitting(true);
+      const pressedAt = Date.now();
+      const edited = siteModalMode === 'edit' ? selectedSite : null;
+      /** The window goes, the row shows what was saved, then the message; the list is read behind them. */
+      const showAdded = (added: Partial<Site> | null, message: string) => {
+        close();
+        if (added?.id && (!latest.current.orgId || latest.current.orgId === targetOrgId)) {
+          const created = { deviceCount: 0, ...added } as Site;
+          setSites((shown) => [...shown.filter((site) => site.id !== created.id), created]);
+        }
+        showToast({ type: 'success', message });
+        onChanged?.();
+        void latest.current.refresh();
+      };
       try {
         const payload = {
           orgId: targetOrgId,
@@ -309,7 +332,6 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
           },
         };
 
-        const edited = siteModalMode === 'edit' ? selectedSite : null;
         const url = edited ? `/orgs/sites/${edited.id}` : '/orgs/sites';
         const method = siteModalMode === 'edit' ? 'PATCH' : 'POST';
 
@@ -320,33 +342,41 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
           // existing status-free sibling, present in all 8 locales.
           errorFallback: t('settings:siteDetailPage.errors.saveSite'),
           onUnauthorized,
+          ...(edited ? {} : { suppressErrorToast: isUnknownOutcome, parseSuccess: (data) => requireApiAnswer(data) as Partial<Site> }),
         });
 
-        // The window goes, the row shows what was saved, then the message; the list is read behind them.
-        close();
-        if (edited) {
-          setSites((shown) => shown.map((site) => (site.id === edited.id ? { ...site, ...(payload as Partial<Site>), ...saved } : site)));
-        } else if (saved?.id && (!latest.current.orgId || latest.current.orgId === targetOrgId)) {
-          const created = { deviceCount: 0, ...saved } as Site;
-          setSites((shown) => [...shown.filter((site) => site.id !== created.id), created]);
-        }
         // #10084: confirm the write — the modal closing alone read as nothing happening.
-        showToast({
-          type: 'success',
-          message:
-            method === 'POST'
-              ? t('settings:sites.toasts.created', { name: values.name })
-              : t('settings:sites.toasts.saved', { name: values.name }),
-        });
+        if (!edited) {
+          showAdded(saved, t('settings:sites.toasts.created', { name: values.name }));
+          return;
+        }
+        close();
+        setSites((shown) => shown.map((site) => (site.id === edited.id ? { ...site, ...(payload as Partial<Site>), ...saved } : site)));
+        showToast({ type: 'success', message: t('settings:sites.toasts.saved', { name: values.name }) });
         onChanged?.();
         void latest.current.refresh();
       } catch (err) {
+        if (!edited && isLostAnswer(err)) {
+          const name = String(values.name ?? '').trim();
+          beginLostAdd(async () => {
+            const made = await findMade<Site & { createdAt?: string }>({
+              pressedAt,
+              read: (page, limit) => fetchWithAuth(
+                `/orgs/sites?organizationId=${targetOrgId}&page=${page}&limit=${limit}`,
+                { orgIdOverride: targetOrgId },
+              ),
+              fits: (site) => site.name.trim() === name,
+            });
+            return made && (() => showAdded(made, t('common:lostAnswer.found', { name: made.name })));
+          });
+          return;
+        }
         surfaceUnexpectedError(err);
       } finally {
         setSiteSubmitting(false);
       }
     },
-    [writeOrgId, siteModalMode, selectedSite, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged],
+    [writeOrgId, siteModalMode, selectedSite, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged, lostAdd.waiting, clearLostAdd, beginLostAdd],
   );
 
   const confirmDelete = useCallback(async () => {
@@ -401,6 +431,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     // An empty list does not stay beside a failure: it would say that there are no sites.
     sitesListed: listedOrgId !== undefined && listedOrgId === orgId && !(sitesFailed && sites.length === 0),
     siteSubmitting,
+    lostAdd,
     siteModalMode,
     selectedSite,
     guidingFirstSite,

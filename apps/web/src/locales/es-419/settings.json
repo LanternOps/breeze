@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "¿Eliminar {{count}} claves de inscripción caducadas?",
     "deleteExpiredCountAll_one": "¿Eliminar {{count}} clave de inscripción caducada?",
     "deleteExpiredCountAll_other": "¿Eliminar {{count}} claves de inscripción caducadas?",
-    "newKeyLabel": "Clave nueva, se muestra una sola vez"
+    "newKeyLabel": "Clave nueva, se muestra una sola vez",
+    "lostKeyFound": "No llegó respuesta, pero la clave \"{{name}}\" se creó. Su valor nunca se mostró y ya no se puede leer: rote la clave para obtener un valor nuevo o elimínela."
   },
   "emailTemplates": {
     "title": "Plantillas de correo",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Rotar clave",
     "revoking": "Revocando...",
     "revokeKey": "Revocar clave",
-    "revokedToast": "Se revocó la clave API \"{{name}}\""
+    "revokedToast": "Se revocó la clave API \"{{name}}\"",
+    "lostKeyFound": "No llegó respuesta, pero la clave \"{{name}}\" se creó. Su valor nunca se mostró y ya no se puede leer: rote la clave para obtener un valor nuevo o revóquela."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Este dispositivo ahora puede aprobar solicitudes",
@@ -6118,7 +6120,8 @@
     "itemDetails": "Detalles del artículo",
     "detailNotRead": "No se pudieron leer los precios por organización ni el contenido del paquete de este artículo",
     "orgPricesUnknown": "Se desconoce: no se pudieron leer los precios por organización.",
-    "choicesNotRead": "No se pudieron leer los artículos que puede agregar"
+    "choicesNotRead": "No se pudieron leer los artículos que puede agregar",
+    "lostBundleFound": "No llegó respuesta, pero \"{{name}}\" está en el catálogo. Los componentes del paquete aún no se guardaron: guarde de nuevo para agregarlos."
   },
   "catalogItemsTab": {
     "viewArchived": "Archivados",
@@ -8663,6 +8666,16 @@
       "title": "¿Restablecer MFA?",
       "message": "Esto elimina el segundo factor de {{name}} ({{email}}). Iniciará sesión solo con su contraseña, se le pedirá configurar MFA de nuevo y se cerrarán las sesiones activas.",
       "confirm": "Restablecer MFA"
+    },
+    "lostInvite": {
+      "reading": "No llegó respuesta, por lo que no se sabe si se envió la invitación. Se está leyendo la lista para averiguarlo.",
+      "unread": "No llegó respuesta, por lo que no se sabe si se envió la invitación, y no se pudo leer la lista. Se leerá de nuevo cuando vuelva la conexión.",
+      "absent": "No llegó respuesta y esta persona no está en la lista. Lo que ingresó sigue aquí: envíe la invitación de nuevo o revise la lista otra vez con Reintentar.",
+      "foundSent": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación se envió.",
+      "foundPending": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación está en camino.",
+      "foundNotSent": "No llegó respuesta. {{email}} está en la lista, pero el correo de invitación no se envió. Reenvíe la invitación desde la lista.",
+      "foundUnknown": "No llegó respuesta. {{email}} está en la lista, pero no se sabe si se envió un correo de invitación.",
+      "wasListed": "No llegó respuesta. Esta persona ya estaba en la lista, y quien está en la lista no puede ser invitado otra vez. Cambie el rol o reenvíe la invitación desde la lista."
     }
   },
   "moveUserToOrg": {

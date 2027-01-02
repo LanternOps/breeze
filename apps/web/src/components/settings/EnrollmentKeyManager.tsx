@@ -15,6 +15,10 @@ import { ObjectList, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
+import { findMade } from '../../lib/findMade';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
+import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
+import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -253,7 +257,10 @@ export default function EnrollmentKeyManager() {
     setModalMode('delete');
   };
 
+  /** A new key whose answer, and with it its value, never came. */
+  const lostKey = useLostAnswer();
   const handleCloseModal = () => {
+    lostKey.clear();
     setModalMode('closed');
     setSelectedKey(null);
   };
@@ -288,8 +295,10 @@ export default function EnrollmentKeyManager() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formSiteId || expiryInPast || expiryTooLate) return;
+    if (submitting || lostKey.waiting || !formSiteId || expiryInPast || expiryTooLate) return;
+    lostKey.clear();
     setSubmitting(true);
+    const pressedAt = Date.now();
     try {
       const body: Record<string, unknown> = { name: formName, siteId: formSiteId };
 
@@ -337,6 +346,8 @@ export default function EnrollmentKeyManager() {
             body: JSON.stringify(body)
           }),
         errorFallback: t('enrollmentKeys.createFailed'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: (data) => requireApiAnswer(data) as Record<string, unknown>,
         onUnauthorized: handleSessionExpired,
       });
       if (created && typeof created.key === 'string' && created.key.length > 0) {
@@ -355,6 +366,23 @@ export default function EnrollmentKeyManager() {
       handleCloseModal();
       readAgain();
     } catch (err) {
+      if (isLostAnswer(err)) {
+        const orgId = formOrgId || currentOrgId;
+        lostKey.begin(async () => {
+          const made = await findMade<EnrollmentKey>({
+            pressedAt,
+            read: (page, limit) => fetchWithAuth(`/enrollment-keys?page=${page}&limit=${limit}${orgId ? `&orgId=${orgId}` : ''}`),
+            fits: (key) => key.name === formName && key.siteId === formSiteId,
+            newestFirst: true,
+          });
+          return made && (() => {
+            handleCloseModal();
+            showToast({ type: 'warning', message: t('enrollmentKeys.lostKeyFound', { name: made.name }), duration: 0 });
+            readAgain();
+          });
+        });
+        return;
+      }
       // runAction toasted; the create modal stays open for a retry (#3531).
       reportActionFailure(err, t('enrollmentKeys.createFailed'));
     } finally {
@@ -878,6 +906,7 @@ export default function EnrollmentKeyManager() {
                   </p>
                 )}
               </div>
+              <LostAnswerNotice lost={lostKey} id={`${formId}-lost`} testId="enrollment-key-lost" />
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -890,7 +919,8 @@ export default function EnrollmentKeyManager() {
                 <button
                   type="submit"
                   disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast || expiryTooLate}
-                  className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                  {...heldBy(lostKey, `${formId}-lost`)}
+                  className={`inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 ${HELD_BUTTON}`}
                 >
                   {submitting ? t('enrollmentKeys.creating') : t('enrollmentKeys.createKey')}
                 </button>

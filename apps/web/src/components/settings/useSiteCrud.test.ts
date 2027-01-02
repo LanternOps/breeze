@@ -265,7 +265,7 @@ describe('useSiteCrud', () => {
   });
 
   it('a non-401 submit failure leaves the modal open and surfaces a toast (via runAction, not a thrown rejection)', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ error: 'boom' }, false, 500));
+    fetchMock.mockResolvedValue(jsonResponse({ error: 'boom' }, false, 422));
     const { result } = renderHook(() => useSiteCrud(ORG_ID, { onUnauthorized, t }));
 
     act(() => result.current.openAdd());

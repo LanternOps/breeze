@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
     "deleteExpiredCountAll_one": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
     "deleteExpiredCountAll_other": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
-    "newKeyLabel": "Yeni anahtar, yalnızca bir kez gösterilir"
+    "newKeyLabel": "Yeni anahtar, yalnızca bir kez gösterilir",
+    "lostKeyFound": "Yanıt gelmedi, ancak \"{{name}}\" anahtarı oluşturuldu. Değeri hiç gösterilmedi ve yeniden okunamaz: yeni bir değer için anahtarı döndürün veya silin."
   },
   "emailTemplates": {
     "title": "E-posta şablonları",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Döndürme Tuşu",
     "revoking": "İptal ediliyor...",
     "revokeKey": "Anahtarı İptal Et",
-    "revokedToast": "\"{{name}}\" API anahtarı iptal edildi"
+    "revokedToast": "\"{{name}}\" API anahtarı iptal edildi",
+    "lostKeyFound": "Yanıt gelmedi, ancak \"{{name}}\" anahtarı oluşturuldu. Değeri hiç gösterilmedi ve yeniden okunamaz: yeni bir değer için anahtarı döndürün veya iptal edin."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Bu cihaz artık istekleri onaylayabilir",
@@ -6118,7 +6120,8 @@
     "itemDetails": "Öğe ayrıntıları",
     "detailNotRead": "Bu öğenin kuruluş başına fiyatları ve paket içeriği okunamadı",
     "orgPricesUnknown": "Bilinmiyor: kuruluş başına fiyatlar okunamadı.",
-    "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı"
+    "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı",
+    "lostBundleFound": "Yanıt gelmedi, ancak \"{{name}}\" katalogda. Paket bileşenleri henüz kaydedilmedi: eklemek için yeniden kaydedin."
   },
   "catalogItemsTab": {
     "viewArchived": "Arşivlenmiş",
@@ -8729,6 +8732,16 @@
       "title": "MFA sıfırlansın mı?",
       "message": "Bu, {{name}} ({{email}}) için ikinci faktörü kaldırır. Yalnızca parolasıyla oturum açar, MFA'yı yeniden kurması istenir ve etkin oturumları kapatılır.",
       "confirm": "MFA'yı sıfırla"
+    },
+    "lostInvite": {
+      "reading": "Yanıt gelmediği için davetin gönderilip gönderilmediği bilinmiyor. Öğrenmek için liste okunuyor.",
+      "unread": "Yanıt gelmediği için davetin gönderilip gönderilmediği bilinmiyor ve liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",
+      "absent": "Yanıt gelmedi ve bu kişi listede yok. Girdikleriniz hâlâ burada: daveti yeniden gönderin veya Tekrar dene ile listeye bir kez daha bakın.",
+      "foundSent": "Yanıt gelmedi ama {{email}} listede ve davet e-postası gönderildi.",
+      "foundPending": "Yanıt gelmedi ama {{email}} listede ve davet e-postası yolda.",
+      "foundNotSent": "Yanıt gelmedi. {{email}} listede ama davet e-postası gönderilmedi. Daveti listeden yeniden gönderin.",
+      "foundUnknown": "Yanıt gelmedi. {{email}} listede ama davet e-postasının gönderilip gönderilmediği bilinmiyor.",
+      "wasListed": "Yanıt gelmedi. Bu kişi zaten listedeydi ve listedeki bir kişi ikinci kez davet edilemez. Rolü değiştirin veya daveti listeden yeniden gönderin."
     }
   },
   "moveUserToOrg": {

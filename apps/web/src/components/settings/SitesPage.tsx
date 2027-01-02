@@ -152,6 +152,7 @@ export default function SitesPage() {
         guidingFirstSite={siteCrud.guidingFirstSite}
         orgName={siteCrud.writeOrgId ? orgNameById.get(siteCrud.writeOrgId) : undefined}
         submitting={siteCrud.siteSubmitting}
+        lostAdd={siteCrud.lostAdd}
         onSubmit={siteCrud.submit}
         // The list stays usable while a save runs: closing now would let its answer close the next dialog.
         onClose={siteCrud.siteSubmitting ? () => {} : siteCrud.close}

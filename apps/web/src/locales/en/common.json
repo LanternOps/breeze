@@ -3657,7 +3657,8 @@
       "timeoutHint": "Try again in a moment.",
       "retry": "Retry",
       "refreshFailed": "This could not be refreshed. What is shown may be out of date.",
-      "permissions": "Your permissions could not be loaded"
+      "permissions": "Your permissions could not be loaded",
+      "pageNotRead": "Page {{page}} could not be loaded. Page {{shown}} is still shown."
     },
     "noMatch": {
       "titleFor": "No {{object}} match",
@@ -3845,5 +3846,12 @@
     "get_operator_task": "Get AI Task",
     "create_operator_task": "Create AI Task",
     "operator_recipe": "AI Task"
+  },
+  "lostAnswer": {
+    "reading": "No answer came back, so it is not known whether this was saved. The list is being read to find out.",
+    "unread": "No answer came back, so it is not known whether this was saved, and the list could not be read. It is read again when the connection is back.",
+    "absent": "No answer came back, and the new entry is not in the list. What you entered is still here: save it again, or look in the list once more with Retry.",
+    "found": "No answer came back, but \"{{name}}\" is in the list: it was saved.",
+    "closed": "No answer came back, so it is not known whether \"{{name}}\" was saved. Look in the list before you make it again."
   }
 }

@@ -2,6 +2,10 @@ import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runAction, handleActionError } from '../../lib/runAction';
+import { findMade } from '../../lib/findMade';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
+import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
+import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
@@ -115,6 +119,9 @@ async function listComponentChoices(): Promise<ComponentChoices> {
   items.sort((a, b) => a.name.localeCompare(b.name));
   return { items, error: null, unauthorized: false };
 }
+
+/** The most characters the catalog searches by; a name can be longer. */
+const MAX_SEARCH = 200;
 
 export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }: Props) {
   const { t } = useTranslation('settings');
@@ -251,8 +258,13 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     }
   }, []);
 
+  /** A new item whose save got no answer: a second one would be a copy in every picker. */
+  const lostItem = useLostAnswer();
+  const { clear: clearLostItem, begin: beginLostItem } = lostItem;
+
   // ---- hydrate form when opened -------------------------------------------
   useEffect(() => {
+    clearLostItem();
     if (!open) return;
     taxableTouched.current = false;
     itemSaved.current = false;
@@ -549,7 +561,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   const canSave = !saving && name.trim() !== '' && pricesValid && !!partnerCurrency && !(isBundle && (detailLoadFailed || detailLoading));
 
   const save = useCallback(async () => {
-    if (saving) return;
+    if (saving || lostItem.waiting) return;
     if (!name.trim()) { showToast({ message: t('catalogItemEditorDrawer.enterAnItemName'), type: 'error' }); return; }
     if (!partnerCurrency) { showToast({ message: t('catalogItemEditorDrawer.partnerCurrencyUnavailable'), type: 'error' }); return; }
     if (priceRows.length === 0) { showToast({ message: t('catalogItemEditorDrawer.noPricesYet'), type: 'error' }); return; }
@@ -607,9 +619,21 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     };
 
     setSaving(true);
+    clearLostItem();
     let moreSaved = false;
+    const targetId = effectiveId;
+    const pressedAt = Date.now();
+    /** The item is stored now, whatever becomes of its prices and components. */
+    const noteStored = (id: string) => {
+      // Remember the id so a component-step retry edits rather than re-creates.
+      if (!editId) setCommittedId(id);
+      setBaseTaxable(taxable);
+      itemSaved.current = true;
+      onSaved();
+    };
+    /** A create carries its whole price book. */
+    const notePrices = () => setBasePrices(prices.map((p) => ({ currencyCode: p.currencyCode, unitPrice: p.unitPrice.toFixed(2) })));
     try {
-      const targetId = effectiveId;
       // Create carries the whole price book in the POST (no deprecated
       // unitPrice); edit PATCHes the non-price fields and diffs the rows below.
       const saved = await runAction<{ data: CatalogItem }>({
@@ -618,14 +642,35 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
           ? t('catalogItemEditorDrawer.updateFailedRetry')
           : t('catalogItemEditorDrawer.itemCreationFailedRetry'),
         onUnauthorized: UNAUTHORIZED,
+        ...(targetId ? {} : {
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: (data) => requireApiAnswer(data) as { data: CatalogItem },
+        }),
+      }).catch((err: unknown) => {
+        if (targetId || !isLostAnswer(err)) throw err;
+        beginLostItem(async () => {
+          const made = await findMade<CatalogItem>({
+            pressedAt,
+            read: (page, limit) => listCatalog({ search: body.name.slice(0, MAX_SEARCH), limit, page }),
+            fits: (row) => row.name === body.name,
+          });
+          return made && (() => {
+            noteStored(made.id);
+            notePrices();
+            // The components go in a request of their own, which was never sent.
+            if (isBundle) {
+              showToast({ type: 'warning', message: t('catalogItemEditorDrawer.lostBundleFound', { name: made.name }) });
+              return;
+            }
+            showToast({ type: 'success', message: t('common:lostAnswer.found', { name: made.name }) });
+            onClose();
+          });
+        });
+        return null;
       });
+      if (!saved) return;
       const savedId = saved.data.id;
-      // Remember the id so a component-step retry edits rather than re-creates.
-      if (!editId) setCommittedId(savedId);
-      setBaseTaxable(taxable);
-      itemSaved.current = true;
-      // The item is stored now, whatever becomes of its prices and components.
-      onSaved();
+      noteStored(savedId);
 
       if (targetId) {
         // Upserts first, removals last, so the item never transiently loses its
@@ -658,7 +703,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
           setBasePrices((cur) => cur.filter((p) => p.currencyCode !== base.currencyCode));
         }
       } else {
-        setBasePrices(prices.map((p) => ({ currencyCode: p.currencyCode, unitPrice: p.unitPrice.toFixed(2) })));
+        notePrices();
       }
 
       if (isBundle) {
@@ -688,7 +733,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     } finally {
       setSaving(false);
     }
-  }, [saving, name, description, pricesValid, priceRows, basePrices, partnerCurrency, isBundle, taxable, baseTaxable, detailLoadFailed, components, itemType, billingType, billingFrequency, commitmentTermMonths, sku, costBasis, costCurrency, enrichment, effectiveId, editId, onSaved, onClose]);
+  }, [saving, name, description, pricesValid, priceRows, basePrices, partnerCurrency, isBundle, taxable, baseTaxable, detailLoadFailed, components, itemType, billingType, billingFrequency, commitmentTermMonths, sku, costBasis, costCurrency, enrichment, effectiveId, editId, onSaved, onClose, lostItem.waiting, clearLostItem, beginLostItem]);
 
   // Auto-fill a NEW item from the web: fill the fields this form actually edits
   // (name + type) and stash provenance. Price is never auto-set — the button shows
@@ -1288,6 +1333,11 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
           )}
         </StateRegion>
 
+        {lostItem.state && (
+          <div className="border-t px-5 pt-4">
+            <LostAnswerNotice lost={lostItem} id="catalog-form-lost" testId="catalog-form-lost" />
+          </div>
+        )}
         {/* Footer (sticky) */}
         <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
           <button
@@ -1303,7 +1353,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
               type="button"
               onClick={() => void save()}
               disabled={!canSave}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+              {...heldBy(lostItem, 'catalog-form-lost')}
+              className={`rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 ${HELD_BUTTON}`}
               data-testid="catalog-form-save"
             >
               {saving ? t('catalogItemEditorDrawer.saving') : editId ? t('catalogItemEditorDrawer.saveChanges') : t('catalogItemEditorDrawer.createItem')}

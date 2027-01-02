@@ -52,7 +52,7 @@ describe('the mail address of a deletion request', () => {
     serve({ count: 1 });
     render(<AccountDeletionRequestsList />);
     const mail = within(await adminRow('Member 1')).getByText('u1@example.test');
-    expect(mail.innerHTML).toBe('u1<wbr>@example.test');
+    expect(mail.innerHTML).toBe('u1<wbr>@example<wbr>.test');
     expect(mail).toHaveClass('break-words');
     expect(mail).not.toHaveClass('break-all');
   });

@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "Supprimer {{count}} clés d’inscription expirées ?",
     "deleteExpiredCountAll_one": "Supprimer {{count}} clé d’inscription expirée ?",
     "deleteExpiredCountAll_other": "Supprimer {{count}} clés d’inscription expirées ?",
-    "newKeyLabel": "Nouvelle clé, affichée une seule fois"
+    "newKeyLabel": "Nouvelle clé, affichée une seule fois",
+    "lostKeyFound": "Aucune réponse n'est revenue, mais la clé « {{name}} » a été créée. Sa valeur n'a jamais été affichée et ne peut plus être lue : renouvelez la clé pour obtenir une nouvelle valeur, ou supprimez-la."
   },
   "emailTemplates": {
     "title": "Modèles de courriel",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Renouveler la clé",
     "revoking": "Révoque...",
     "revokeKey": "Révoquer la clé",
-    "revokedToast": "Clé API \"{{name}}\" révoquée"
+    "revokedToast": "Clé API \"{{name}}\" révoquée",
+    "lostKeyFound": "Aucune réponse n'est revenue, mais la clé « {{name}} » a été créée. Sa valeur n'a jamais été affichée et ne peut plus être lue : renouvelez la clé pour obtenir une nouvelle valeur, ou révoquez-la."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Cet appareil peut désormais approuver les requêtes",
@@ -6108,7 +6110,8 @@
     "itemDetails": "Détails de l'article",
     "detailNotRead": "Les prix par organisation et le contenu du lot de cet article n'ont pas pu être lus",
     "orgPricesUnknown": "Inconnu : les prix par organisation n'ont pas pu être lus.",
-    "choicesNotRead": "Les articles que vous pouvez ajouter n'ont pas pu être lus"
+    "choicesNotRead": "Les articles que vous pouvez ajouter n'ont pas pu être lus",
+    "lostBundleFound": "Aucune réponse n'est revenue, mais « {{name}} » est dans le catalogue. Les composants du bundle ne sont pas encore enregistrés : enregistrez à nouveau pour les ajouter."
   },
   "catalogItemsTab": {
     "viewArchived": "Archivés",
@@ -8719,6 +8722,16 @@
       "title": "Réinitialiser MFA ?",
       "message": "Cela supprime le deuxième facteur de {{name}} ({{email}}). Cette personne se connectera avec son seul mot de passe, sera invitée à reconfigurer MFA, et ses sessions actives seront déconnectées.",
       "confirm": "Réinitialiser MFA"
+    },
+    "lostInvite": {
+      "reading": "Aucune réponse n’est revenue : on ne sait donc pas si l’invitation a été envoyée. La liste est en cours de lecture pour le vérifier.",
+      "unread": "Aucune réponse n’est revenue : on ne sait donc pas si l’invitation a été envoyée, et la liste n’a pas pu être lue. Elle sera relue dès le retour de la connexion.",
+      "absent": "Aucune réponse n’est revenue, et cette personne n’est pas dans la liste. Votre saisie est toujours là : envoyez de nouveau l’invitation, ou consultez encore la liste avec « Réessayer ».",
+      "foundSent": "Aucune réponse n’est revenue, mais {{email}} est dans la liste et le courriel d’invitation a été envoyé.",
+      "foundPending": "Aucune réponse n’est revenue, mais {{email}} est dans la liste et le courriel d’invitation est en route.",
+      "foundNotSent": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais le courriel d’invitation n’a pas été envoyé. Renvoyez l’invitation depuis la liste.",
+      "foundUnknown": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais on ne sait pas si un courriel d’invitation a été envoyé.",
+      "wasListed": "Aucune réponse n'est revenue. Cette personne était déjà dans la liste, et une personne de la liste ne peut pas être invitée une seconde fois. Modifiez son rôle ou renvoyez l'invitation depuis la liste."
     }
   },
   "moveUserToOrg": {

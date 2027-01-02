@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
     "deleteExpiredCountAll_one": "{{count}} abgelaufenen Registrierungsschlüssel löschen?",
     "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
-    "newKeyLabel": "Neuer Schlüssel, wird nur einmal angezeigt"
+    "newKeyLabel": "Neuer Schlüssel, wird nur einmal angezeigt",
+    "lostKeyFound": "Es kam keine Antwort, aber der Schlüssel „{{name}}“ wurde erstellt. Sein Wert wurde nie angezeigt und kann nicht mehr gelesen werden: Rotieren Sie den Schlüssel für einen neuen Wert, oder löschen Sie ihn."
   },
   "emailTemplates": {
     "title": "E-Mail-Vorlagen",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Schlüssel rotieren",
     "revoking": "Widerrufen...",
     "revokeKey": "Schlüssel widerrufen",
-    "revokedToast": "API-Schlüssel \"{{name}}\" widerrufen"
+    "revokedToast": "API-Schlüssel \"{{name}}\" widerrufen",
+    "lostKeyFound": "Es kam keine Antwort, aber der Schlüssel „{{name}}“ wurde erstellt. Sein Wert wurde nie angezeigt und kann nicht mehr gelesen werden: Rotieren Sie den Schlüssel für einen neuen Wert, oder widerrufen Sie ihn."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Dieses Gerät kann jetzt Anfragen genehmigen",
@@ -6118,7 +6120,8 @@
     "itemDetails": "Artikeldetails",
     "detailNotRead": "Die Preise je Organisation und der Paketinhalt dieses Artikels konnten nicht gelesen werden",
     "orgPricesUnknown": "Nicht bekannt: Die Preise je Organisation konnten nicht gelesen werden.",
-    "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden"
+    "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden",
+    "lostBundleFound": "Es kam keine Antwort, aber „{{name}}“ ist im Katalog. Die Bundle-Komponenten sind noch nicht gespeichert: Speichern Sie erneut, um sie hinzuzufügen."
   },
   "catalogItemsTab": {
     "viewArchived": "Archiviert",
@@ -8663,6 +8666,16 @@
       "title": "MFA zurücksetzen?",
       "message": "Dies entfernt den zweiten Faktor für {{name}} ({{email}}). Die Anmeldung erfolgt dann nur mit dem Passwort, MFA muss erneut eingerichtet werden, und aktive Sitzungen werden abgemeldet.",
       "confirm": "MFA zurücksetzen"
+    },
+    "lostInvite": {
+      "reading": "Es kam keine Antwort, daher ist nicht bekannt, ob die Einladung gesendet wurde. Die Liste wird gelesen, um es herauszufinden.",
+      "unread": "Es kam keine Antwort, daher ist nicht bekannt, ob die Einladung gesendet wurde, und die Liste konnte nicht gelesen werden. Sie wird wieder gelesen, sobald die Verbindung zurück ist.",
+      "absent": "Es kam keine Antwort, und diese Person steht nicht in der Liste. Ihre Eingaben sind noch da: Senden Sie die Einladung erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal in der Liste nach.",
+      "foundSent": "Es kam keine Antwort, aber {{email}} steht in der Liste, und die Einladungs-E-Mail wurde gesendet.",
+      "foundPending": "Es kam keine Antwort, aber {{email}} steht in der Liste, und die Einladungs-E-Mail ist unterwegs.",
+      "foundNotSent": "Es kam keine Antwort. {{email}} steht in der Liste, aber die Einladungs-E-Mail wurde nicht gesendet. Senden Sie die Einladung aus der Liste erneut.",
+      "foundUnknown": "Es kam keine Antwort. {{email}} steht in der Liste, aber es ist nicht bekannt, ob eine Einladungs-E-Mail gesendet wurde.",
+      "wasListed": "Es kam keine Antwort. Diese Person war bereits in der Liste, und wer in der Liste ist, kann nicht noch einmal eingeladen werden. Ändern Sie die Rolle oder senden Sie die Einladung aus der Liste erneut."
     }
   },
   "moveUserToOrg": {

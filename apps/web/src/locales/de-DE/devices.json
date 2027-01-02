@@ -3602,7 +3602,13 @@
     "submitStepUp": "Bestätigen und starten",
     "submitting": "Wird ausgeführt…",
     "cancel": "Abbrechen",
-    "genericError": "Wartungsmodus konnte nicht gestartet werden."
+    "genericError": "Wartungsmodus konnte nicht gestartet werden.",
+    "lost": {
+      "reading": "Es kam keine Antwort, daher ist nicht bekannt, ob die Wartung gestartet wurde. Die Geräte werden gelesen, um es herauszufinden.",
+      "unread": "Es kam keine Antwort, daher ist nicht bekannt, ob die Wartung gestartet wurde, und die Geräte konnten nicht gelesen werden. Sie werden wieder gelesen, sobald die Verbindung zurück ist.",
+      "absent": "Es kam keine Antwort, und das Gerät zeigt dieses Wartungsfenster nicht. Ihre Eingaben sind noch da: Starten Sie es erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal nach.",
+      "absentMany": "Es kam keine Antwort, und nicht jedes Gerät zeigt dieses Wartungsfenster. Ihre Eingaben sind noch da: Starten Sie es für alle erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal nach."
+    }
   },
   "forceRebootDialog": {
     "title": "Jetzt erzwungen neu starten",

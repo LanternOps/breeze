@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { PAGER_BUTTON_OFF, pagerButton } from '../shared/pagerButton';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 
 // What the list shows: every state in which a ticket stopped short and a person
 // has to look. The server takes a human action only on the first three.
@@ -28,7 +30,8 @@ const pagerClass = `${buttonClass} ${PAGER_BUTTON_OFF}`;
 
 export default function PsaAlertTicketingActivity({ connectionId, canManage }: { connectionId: string; canManage: boolean }) {
   const { t } = useTranslation('common');
-  const [activity, setActivity] = useState<Activity | null>(null);
+  /** `readPage`: the page that the rows are from. */
+  const [activity, setActivity] = useState<(Activity & { readPage: number }) | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -37,13 +40,16 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
   const generation = useRef(0);
   const mutationPending = useRef(false);
 
-  const load = useCallback(async () => {
+  /** `again`: a Retry. The notice stays until the answer. */
+  const load = useCallback(async (again = false) => {
     const request = ++generation.current;
     setLoading(true);
-    setLoadFailed(false);
+    if (!again) setLoadFailed(false);
+    let refused = false;
     try {
       const query = new URLSearchParams({ connectionId, createState: LISTED_STATES.join(','), includeCounts: 'true', page: String(page), limit: '20' });
       const response = await fetchWithAuth(`/psa/tickets?${query}`);
+      refused = response.status === 403 || response.status === 404;
       if (!response.ok) throw new Error('Activity unavailable');
       const result = await response.json() as Activity;
       if (!Array.isArray(result.data) || !result.counts || !result.pagination) throw new Error('Invalid activity');
@@ -52,10 +58,12 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
         // A human action can remove the last row on this page. Refetch the
         // nearest available page before hiding pagination or showing empty.
         if (page > lastPage) { setPage(lastPage); return; }
-        setActivity(result);
+        setActivity({ ...result, readPage: page });
+        setLoadFailed(false);
       }
     } catch {
-      if (request === generation.current) { setActivity(null); setLoadFailed(true); }
+      // The rows of the last page that was read stay, unless the server takes them away.
+      if (request === generation.current) { if (refused) setActivity(null); setLoadFailed(true); }
     } finally {
       if (request === generation.current) setLoading(false);
     }
@@ -91,6 +99,9 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
     }
   };
 
+  const shownPage = loadFailed && activity ? activity.readPage : page;
+  // After a failure the page asked for is the one that failed: to go there is to read it again.
+  const goTo = (next: number) => (next === page ? void load(true) : setPage(next));
   const totalPages = Math.max(1, Math.ceil((activity?.pagination.total ?? 0) / 20));
   return (
     <div className="mt-6 border-t pt-5" data-testid="psa-ticketing-activity" aria-busy={loading || busy}>
@@ -102,7 +113,19 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
         </div>
       </div>
       {loading && <p role="status" className="mt-3 text-sm text-muted-foreground">{t(/* i18n-dynamic */ `${PREFIX}.loading`)}</p>}
-      {loadFailed && <p role="alert" className="mt-3 text-sm text-destructive">{t(/* i18n-dynamic */ `${PREFIX}.loadFailed`)}</p>}
+      <StateRegion label={t(/* i18n-dynamic */ `${PREFIX}.title`)}>
+      {loadFailed && <div className="mt-3">
+        <ReadFailed
+          variant={activity ? 'warning' : 'inline'}
+          message={!activity ? t(/* i18n-dynamic */ `${PREFIX}.loadFailed`)
+            : activity.readPage === page ? t('stateParts.error.refreshFailed')
+            : t('stateParts.error.pageNotRead', { page, shown: activity.readPage })}
+          onRetry={() => load(true)}
+          retrying={loading}
+          testId="psa-ticketing-load-failed"
+          retryTestId="psa-ticketing-retry"
+        />
+      </div>}
       {activity && <>
         <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
           {Object.entries(activity.counts).map(([state, count]) => <div key={state} className="flex gap-2" data-testid={`psa-ticketing-count-${state}`}>
@@ -136,11 +159,12 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
             </li>)}
           </ul>}
         {totalPages > 1 && <div className="mt-3 flex flex-wrap items-center justify-end gap-3 text-sm">
-          <button type="button" className={pagerClass} {...pagerButton(page <= 1 || loading || busy, () => setPage(value => value - 1))} data-testid="psa-ticketing-previous">{t(/* i18n-dynamic */ `${PREFIX}.previous`)}</button>
-          <span>{t(/* i18n-dynamic */ `${PREFIX}.page`, { page, total: totalPages })}</span>
-          <button type="button" className={pagerClass} {...pagerButton(page >= totalPages || loading || busy, () => setPage(value => value + 1))} data-testid="psa-ticketing-next">{t(/* i18n-dynamic */ `${PREFIX}.next`)}</button>
+          <button type="button" className={pagerClass} {...pagerButton(shownPage <= 1 || loading || busy, () => goTo(shownPage - 1))} data-testid="psa-ticketing-previous">{t(/* i18n-dynamic */ `${PREFIX}.previous`)}</button>
+          <span>{t(/* i18n-dynamic */ `${PREFIX}.page`, { page: shownPage, total: totalPages })}</span>
+          <button type="button" className={pagerClass} {...pagerButton(shownPage >= totalPages || loading || busy, () => goTo(shownPage + 1))} data-testid="psa-ticketing-next">{t(/* i18n-dynamic */ `${PREFIX}.next`)}</button>
         </div>}
       </>}
+      </StateRegion>
     </div>
   );
 }

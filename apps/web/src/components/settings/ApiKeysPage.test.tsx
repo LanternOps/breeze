@@ -156,7 +156,7 @@ describe('ApiKeysPage destructive confirmations (#3531)', () => {
   });
 
   it('create failure: toasts, keeps the form open, does not refetch', async () => {
-    routeFetch({ status: 500, payload: { error: 'Create blew up' } });
+    routeFetch({ status: 422, payload: { error: 'Create blew up' } });
     await renderPage();
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Key' }));

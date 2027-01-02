@@ -70,7 +70,7 @@ describe('PortalAccessRequestsList', () => {
     mockApi([[req('a', { email: 'firstname.lastname@example.com' })]]);
     render(<PortalAccessRequestsList orgId={ORG} />);
     const mail = await screen.findByText('firstname.lastname@example.com');
-    expect(mail.innerHTML).toBe('firstname.lastname<wbr>@example.com');
+    expect(mail.innerHTML).toBe('firstname<wbr>.lastname<wbr>@example<wbr>.com');
     expect(mail).toHaveClass('break-words');
   });
 

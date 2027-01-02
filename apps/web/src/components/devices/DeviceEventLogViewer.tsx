@@ -2,6 +2,7 @@ import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { LoadingState } from "../shared/states/LoadingState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { readBody, useRead } from "../shared/states/useRead";
+import ReadFailed from "../shared/ReadFailed";
 import { useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -246,13 +247,24 @@ export default function DeviceEventLogViewer({
   if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
   if (resultFilter) params.set("result", resultFilter);
   const list = `${deviceId}?${params}`;
-  const read = useRead(`/devices/${deviceId}/events?page=${page}&${params}`, readActivities);
-  const { activities, timezone: siteTimezone } = read.data ?? NOTHING_READ;
+  const url = `/devices/${deviceId}/events?page=${page}&${params}`;
+  const read = useRead(url, readActivities);
   // While another page of the same list is read the pager stays: the pressed button keeps the focus.
-  const lastRead = useRef<{ list: string; pagination: typeof NOTHING_READ.pagination } | null>(null);
-  if (read.data) lastRead.current = { list, pagination: read.data.pagination };
-  const sameList = lastRead.current?.list === list ? lastRead.current.pagination : null;
-  const pagination = sameList ?? NOTHING_READ.pagination;
+  const lastRead = useRef<{ list: string; page: number; data: ActivityPage } | null>(null);
+  if (read.data) lastRead.current = { list, page, data: read.data };
+  const sameList = lastRead.current?.list === list ? lastRead.current : null;
+  const pagination = sameList?.data.pagination ?? NOTHING_READ.pagination;
+  // A page that cannot be read leaves the rows of the last one, also while it is read
+  // once more. A refusal leaves nothing.
+  const failedUrl = useRef<string | null>(null);
+  if (read.data) failedUrl.current = null;
+  else if (read.error) failedUrl.current = read.error.retryable ? url : null;
+  const kept = failedUrl.current === url ? sameList : null;
+  const shown = read.data ?? kept?.data ?? null;
+  const { activities, timezone: siteTimezone } = shown ?? NOTHING_READ;
+  const shownPage = kept?.page ?? page;
+  // The address names the page that failed already: to go there is to read it again.
+  const goTo = (next: number) => (next === page ? read.reload() : setPage(next));
 
   const effectiveTimezone =
     timezone ??
@@ -297,7 +309,7 @@ export default function DeviceEventLogViewer({
             <h3 className="text-lg font-semibold">
               {t("deviceEventLogViewer.activities")}
             </h3>
-            {read.data && (
+            {shown && (
               <span
                 className="ml-1 text-sm text-muted-foreground"
                 data-testid="event-log-total"
@@ -380,7 +392,19 @@ export default function DeviceEventLogViewer({
       {/* The filters stay above it, so that one the server refuses can be taken back. */}
       <div className="rounded-lg border bg-card shadow-xs" data-testid="device-activities-list">
         <StateRegion label={t("deviceEventLogViewer.activities")}>
-        {read.error ? (
+        {kept && (
+          <div className="border-b p-4">
+            <ReadFailed
+              variant="warning"
+              message={t("common:stateParts.error.pageNotRead", { page, shown: kept.page })}
+              onRetry={read.reload}
+              retrying={read.loading}
+              testId="device-activities-page-error"
+              retryTestId="device-activities-page-retry"
+            />
+          </div>
+        )}
+        {read.error && !kept ? (
           <div className="p-4">
             <LoadErrorState
               error={read.error}
@@ -389,7 +413,7 @@ export default function DeviceEventLogViewer({
               testId="device-activities-error"
             />
           </div>
-        ) : !read.data ? (
+        ) : !shown ? (
           <LoadingState
             layout="rows"
             label={t("deviceEventLogViewer.loadingActivities")}
@@ -672,7 +696,7 @@ export default function DeviceEventLogViewer({
         </StateRegion>
 
         {/* Pagination */}
-        {(read.data || (read.loading && sameList)) && (pagination.total > pagination.limit || page > 1) && (
+        {(shown || (read.loading && sameList)) && (pagination.total > pagination.limit || page > 1) && (
           <div className="flex items-center justify-between border-t px-4 py-3">
             <p
               className="text-xs text-muted-foreground"
@@ -683,14 +707,14 @@ export default function DeviceEventLogViewer({
                   comes back empty. Compute the range from the rows actually
                   returned rather than from `limit`, or the trailing page
                   renders an inverted "10051–10050" range. */}
-              {!read.data ? null : activities.length === 0 ? (
+              {!shown ? null : activities.length === 0 ? (
                 t("deviceEventLogViewer.noMoreActivity")
               ) : (
                 <>
                   {t("deviceEventLogViewer.showing")}{" "}
-                  {(page - 1) * pagination.limit + 1}
+                  {(shownPage - 1) * pagination.limit + 1}
                   {t("deviceEventLogViewer.text")}
-                  {(page - 1) * pagination.limit + activities.length}{" "}
+                  {(shownPage - 1) * pagination.limit + activities.length}{" "}
                   {t("deviceEventLogViewer.of")} {formattedTotal}
                 </>
               )}
@@ -699,19 +723,19 @@ export default function DeviceEventLogViewer({
               <button
                 type="button"
                 // An address can name a page past the end; a total that is only a lower bound does not tell the end.
-                {...pagerButton(!read.data || page <= 1, () => setPage(pagination.totalIsLowerBound ? page - 1 : Math.min(page - 1, totalPages)))}
+                {...pagerButton(read.loading || shownPage <= 1, () => goTo(pagination.totalIsLowerBound ? shownPage - 1 : Math.min(shownPage - 1, totalPages)))}
                 aria-label={t("common:actions.previousPage")}
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted ${PAGER_BUTTON_OFF}`}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <span className="px-2 text-xs text-muted-foreground">
-                {page} / {Math.max(totalPages, page)}
+                {shownPage} / {Math.max(totalPages, shownPage)}
               </span>
               <button
                 type="button"
                 data-testid="event-log-next-page"
-                {...pagerButton(!canGoNext, () => setPage(page + 1))}
+                {...pagerButton(read.loading || !canGoNext, () => goTo(shownPage + 1))}
                 aria-label={t("common:actions.nextPage")}
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted ${PAGER_BUTTON_OFF}`}
               >

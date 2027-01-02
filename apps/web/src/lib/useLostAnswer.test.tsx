@@ -1,0 +1,107 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import { HELD_BUTTON, LostAnswerNotice, heldBy } from '../components/shared/LostAnswerNotice';
+import { ActionError } from './runAction';
+import { isLostAnswer, useLostAnswer, type LookForIt } from './useLostAnswer';
+
+vi.mock('./lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
+
+const look = vi.fn<LookForIt>();
+const found = vi.fn();
+
+function Form() {
+  const lost = useLostAnswer();
+  return (
+    <>
+      <LostAnswerNotice lost={lost} id="notice" />
+      <button type="button" className={HELD_BUTTON} {...heldBy(lost, 'notice')} onClick={() => { if (!lost.waiting) lost.begin(look); }}>Save</button>
+      <button type="button" onClick={lost.clear}>Close</button>
+    </>
+  );
+}
+const save = () => screen.getByRole('button', { name: 'Save' });
+const notice = () => screen.queryByTestId('lost-answer');
+const settle = () => act(async () => {});
+
+describe('useLostAnswer', () => {
+  beforeEach(() => { vi.resetAllMocks(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+
+  it('holds the button while the list is read, says why, and gives it back when it is not there', async () => {
+    let answer!: (value: null) => void;
+    look.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<Form />);
+    await userEvent.click(save());
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    expect(save()).toBeEnabled();
+    expect(save()).toHaveAccessibleDescription(/not known whether this was saved/);
+    await userEvent.click(save());
+    expect(look).toHaveBeenCalledTimes(1);
+    look.mockResolvedValue(null);
+    await act(async () => answer(null));
+    await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled'));
+    expect(save()).not.toHaveAttribute('aria-disabled');
+    expect(notice()).toHaveTextContent(/is not in the list/);
+  });
+
+  it('does what is to be done when it is there, and says nothing itself', async () => {
+    look.mockResolvedValue(found);
+    render(<Form />);
+    await userEvent.click(save());
+    await settle();
+    expect(found).toHaveBeenCalledTimes(1);
+    expect(notice()).toBeNull();
+  });
+
+  it.each([
+    ['the browser is online again', () => window.dispatchEvent(new Event('online'))],
+    ['the person comes back to the window', () => window.dispatchEvent(new Event('focus'))],
+    ['Retry is pressed', () => screen.getByTestId('lost-answer-retry').click()],
+  ])('a read that failed holds the button, and is repeated when %s', async (_when, happens) => {
+    look.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(found);
+    render(<Form />);
+    await userEvent.click(save());
+    await settle();
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    expect(notice()).toHaveTextContent(/could not be read/);
+    await act(async () => { happens(); });
+    expect(look).toHaveBeenCalledTimes(2);
+    expect(found).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing by itself once the person decides', async () => {
+    look.mockResolvedValue(null);
+    render(<Form />);
+    await userEvent.click(save());
+    await waitFor(() => expect(notice()).toHaveTextContent(/is not in the list/));
+    look.mockClear();
+    await act(async () => { window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus')); });
+    expect(look).not.toHaveBeenCalled();
+  });
+
+  it('looks a second time before it says "not there": a slow server writes the row after the first look', async () => {
+    look.mockResolvedValueOnce(null).mockResolvedValue(found);
+    render(<Form />);
+    await userEvent.click(save());
+    await waitFor(() => expect(found).toHaveBeenCalledTimes(1));
+    expect(look).toHaveBeenCalledTimes(2);
+    expect(notice()).toBeNull();
+  });
+
+  it('an answer that arrives after the form was closed does nothing', async () => {
+    let answer!: (value: () => void) => void;
+    look.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<Form />);
+    await userEvent.click(save());
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await act(async () => answer(found));
+    expect(found).not.toHaveBeenCalled();
+    expect(notice()).toBeNull();
+  });
+
+  it('tells a lost answer from a refusal', () => {
+    expect([0, 502, 500].map((status) => isLostAnswer(new ActionError('x', status)))).toEqual([true, true, true]);
+    expect([400, 401, 409].map((status) => isLostAnswer(new ActionError('x', status)))).toEqual([false, false, false]);
+  });
+});

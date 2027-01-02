@@ -93,6 +93,30 @@ describe('DeviceLogsTab', () => {
     },
   );
 
+  it('Next waits after a change of a filter until the answer that counts the new list', async () => {
+    const user = userEvent.setup();
+    let answer!: (response: Response) => void;
+    fetchWithAuthMock.mockImplementation(async (url) => (String(url).includes('level=error')
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : makeResponse({ data: [], pagination: { total: 160 } })));
+    render(<DeviceLogsTab deviceId="device-1" />);
+    await user.selectOptions(screen.getByTestId('device-logs-level-select'), 'error');
+    await waitFor(() => expect(answer).toBeDefined());
+    const next = screen.getByRole('button', { name: 'Next page' });
+    await user.click(next);
+    expect(next).toHaveFocus();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    expect(fetchWithAuthMock.mock.calls.some(([url]) => /page=2/.test(String(url)))).toBe(false);
+
+    answer(makeResponse({ data: [], pagination: { total: 160 } }));
+    await waitFor(() => expect(next).not.toHaveAttribute('aria-disabled'));
+    // Within one list it does not wait for the page before.
+    fetchWithAuthMock.mockImplementation(() => new Promise<Response>(() => {}));
+    await user.click(next);
+    await user.click(next);
+    expect(fetchWithAuthMock.mock.calls.some(([url]) => /page=3/.test(String(url)))).toBe(true);
+  });
+
   it('Next on the last page keeps the focus, looks switched off and does nothing', async () => {
     window.location.hash = '#eventlog';
     fetchWithAuthMock.mockImplementation(async () => makeResponse({ data: [], pagination: { total: 60 } }));
@@ -109,6 +133,57 @@ describe('DeviceLogsTab', () => {
     await userEvent.click(next);
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(reads);
     window.location.hash = '';
+  });
+
+  describe('a page that cannot be read', () => {
+    const row = (id: string) => ({
+      id, deviceId: 'device-1', timestamp: '2026-10-21T08:00:00Z', level: 'error', category: 'system',
+      source: 'disk', eventId: null, message: `Entry ${id}`, details: null, createdAt: '2026-10-21T08:00:00Z',
+    });
+    beforeEach(() => { window.location.hash = '#eventlog'; });
+
+    it('leaves the rows and the pager of the last one, with Retry above them', async () => {
+      let fails = true;
+      fetchWithAuthMock.mockImplementation(async (url) => {
+        const page = new URL(String(url), 'http://x').searchParams.get('page');
+        if (page === '2' && fails) return makeResponse({}, false);
+        return makeResponse({ data: [row(`of page ${page}`)], pagination: { total: 120 } });
+      });
+      render(<DeviceLogsTab deviceId="device-1" />);
+      const next = await screen.findByRole('button', { name: 'Next page' });
+      await userEvent.click(next);
+      expect(await screen.findByTestId('device-logs-page-error')).toHaveTextContent('Page 2 could not be loaded. Page 1 is still shown.');
+      expect(screen.getByText('Entry of page 1')).toBeInTheDocument();
+      expect(screen.getByText('1 / 3')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Next page' })).toBe(next);
+      expect(next).toHaveFocus();
+      const reads = fetchWithAuthMock.mock.calls.length;
+      await userEvent.click(next);
+      await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(reads + 1));
+      await waitFor(() => expect(next).not.toHaveAttribute('aria-disabled'));
+      expect(next).toHaveFocus();
+      fails = false;
+      await userEvent.click(screen.getByTestId('device-logs-page-retry'));
+      expect(await screen.findByText('Entry of page 2')).toBeInTheDocument();
+      expect(screen.queryByTestId('device-logs-page-error')).toBeNull();
+      expect(document.body).not.toHaveFocus();
+    });
+
+    it('takes the rows away when the server refuses it, or when the filter is another one', async () => {
+      let status = 403;
+      fetchWithAuthMock.mockImplementation(async (url) => (/page=2|level=error/.test(String(url))
+        ? { ok: false, status, json: async () => ({}) } as unknown as Response
+        : makeResponse({ data: [row('a')], pagination: { total: 120 } })));
+      render(<DeviceLogsTab deviceId="device-1" />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+      await screen.findByTestId('device-logs-error');
+      expect(screen.queryByText('Entry a')).toBeNull();
+      status = 500;
+      fireEvent.change(screen.getByTestId('device-logs-level-select'), { target: { value: 'error' } });
+      await screen.findByTestId('device-logs-error');
+      expect(screen.queryByText('Entry a')).toBeNull();
+      expect(screen.queryByTestId('device-logs-page-error')).toBeNull();
+    });
   });
 
   describe('the time fields of a device in another time zone', () => {

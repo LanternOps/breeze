@@ -3657,7 +3657,8 @@
       "timeoutHint": "Versuchen Sie es gleich noch einmal.",
       "retry": "Erneut versuchen",
       "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet.",
-      "permissions": "Ihre Berechtigungen konnten nicht geladen werden"
+      "permissions": "Ihre Berechtigungen konnten nicht geladen werden",
+      "pageNotRead": "Seite {{page}} konnte nicht geladen werden. Angezeigt wird weiterhin Seite {{shown}}."
     },
     "noMatch": {
       "titleFor": "Keine Treffer: {{object}}",
@@ -3845,5 +3846,12 @@
     "get_operator_task": "KI-Aufgabe abrufen",
     "create_operator_task": "KI-Aufgabe erstellen",
     "operator_recipe": "KI-Aufgabe"
+  },
+  "lostAnswer": {
+    "reading": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Die Liste wird gelesen, um es herauszufinden.",
+    "unread": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde, und die Liste konnte nicht gelesen werden. Sie wird wieder gelesen, sobald die Verbindung zurück ist.",
+    "absent": "Es kam keine Antwort, und der neue Eintrag steht nicht in der Liste. Ihre Eingaben sind noch da: Speichern Sie erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal in der Liste nach.",
+    "found": "Es kam keine Antwort, aber „{{name}}“ steht in der Liste: Der Eintrag wurde gespeichert.",
+    "closed": "Es kam keine Antwort, daher ist nicht bekannt, ob „{{name}}“ gespeichert wurde. Sehen Sie in der Liste nach, bevor Sie es erneut anlegen."
   }
 }

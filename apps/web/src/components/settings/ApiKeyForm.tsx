@@ -10,6 +10,8 @@ import { STATUS_CHIP } from './statusChip';
 import { useDiscardGuard } from './useDiscardGuard';
 import McpDomainPicker, { isMcpDomainSelectionValid } from '../shared/McpDomainPicker';
 import McpToolListModeField from '../shared/McpToolListModeField';
+import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import type { LostAnswer } from '@/lib/useLostAnswer';
 
 export type ApiKeyScope = {
   id: string;
@@ -65,6 +67,8 @@ type ApiKeyFormProps = {
   onSubmit: (values: ApiKeyFormValues) => Promise<void>;
   onCancel: () => void;
   loading?: boolean;
+  /** A save got no answer: says what is known, above the buttons. */
+  lost?: LostAnswer;
   title?: string;
   description?: string;
   initialValues?: Partial<ApiKeyFormValues>;
@@ -237,6 +241,7 @@ export default function ApiKeyForm({
   onSubmit,
   onCancel,
   loading = false,
+  lost,
   title: givenTitle,
   description: givenDescription,
   initialValues,
@@ -354,7 +359,7 @@ export default function ApiKeyForm({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!validate() || !mcpDomainsValid) return;
+    if (lost?.waiting || !validate() || !mcpDomainsValid) return;
 
     await onSubmit({
       name: name.trim(),
@@ -574,18 +579,23 @@ export default function ApiKeyForm({
             />
           )}
 
+          {lost && <LostAnswerNotice lost={lost} id="api-key-form-lost" testId="api-key-form-lost" />}
+
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={onCancel}
-              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              // The answer, or that none came, is said in this window.
+              disabled={loading}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >
               {t('apiKeyForm.cancel')}</button>
             <button
               type="submit"
               disabled={loading || !mcpDomainsValid}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              {...(lost && heldBy(lost, 'api-key-form-lost'))}
+              className={cn('inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60', HELD_BUTTON)}
             >
               {loading ? t('apiKeyForm.creating') : t('apiKeyForm.createKey')}
             </button>

@@ -170,6 +170,48 @@ describe('DeviceEventLogViewer: the focus while the pages are turned', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
   });
 
+  it('a page that cannot be read leaves the rows and the pager of the last one, with Retry above them', async () => {
+    let status = 503;
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      const page = pageFromUrl(url);
+      if (page === 2 && status !== 200) return { ok: false, status, json: async () => ({}) } as unknown as Response;
+      return jsonResponse({
+        data: Array.from({ length: page === 1 ? 50 : 20 }, (_, i) => activity(`p${page}-${i}`)),
+        pagination: { page, limit: 50, total: 70, totalIsLowerBound: false },
+      });
+    });
+    render(<DeviceEventLogViewer deviceId="dev-1" />);
+    const next = await screen.findByTestId('event-log-next-page');
+    await userEvent.click(next);
+    expect(await screen.findByTestId('device-activities-page-error')).toHaveTextContent('Page 2 could not be loaded. Page 1 is still shown.');
+    expect(screen.getAllByTestId('event-log-row')).toHaveLength(50);
+    expect(screen.getByTestId('event-log-pagination-status')).toHaveTextContent(/1–50 of 70/);
+    expect(screen.getByTestId('event-log-next-page')).toBe(next);
+    expect(next).toHaveFocus();
+    await userEvent.click(next);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(next).not.toHaveAttribute('aria-disabled'));
+    expect(next).toHaveFocus();
+    status = 200;
+    await userEvent.click(screen.getByTestId('device-activities-page-retry'));
+    await waitFor(() => expect(screen.getAllByTestId('event-log-row')).toHaveLength(20));
+    expect(screen.queryByTestId('device-activities-page-error')).toBeNull();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('a refusal takes the rows away', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) => (pageFromUrl(url) === 2
+      ? { ok: false, status: 403, json: async () => ({}) } as unknown as Response
+      : jsonResponse({
+        data: Array.from({ length: 50 }, (_, i) => activity(`e${i}`)),
+        pagination: { page: 1, limit: 50, total: 70, totalIsLowerBound: false },
+      })));
+    render(<DeviceEventLogViewer deviceId="dev-1" />);
+    await userEvent.click(await screen.findByTestId('event-log-next-page'));
+    await screen.findByTestId('device-activities-error');
+    expect(screen.queryByTestId('event-log-row')).toBeNull();
+  });
+
   it('another filter takes the pages of the one before away while it is read', async () => {
     fetchWithAuthMock.mockImplementation((url: string) => (url.includes('category=')
       ? new Promise(() => {})
