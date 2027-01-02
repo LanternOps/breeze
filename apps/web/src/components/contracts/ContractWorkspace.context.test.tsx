@@ -177,6 +177,16 @@ describe('ContractWorkspace, a new contract', () => {
     expect(screen.queryByTestId('contract-form-org-error')).toBeNull();
   });
 
+  it.each([['few', 2], ['many', 20]])('shows none chosen, as the hint below Save says, when the link names one that is not among %s', async (_, count) => {
+    window.location.hash = '#orgId=org-gone';
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      resp({ data: String(url).startsWith('/orgs/organizations') ? Array.from({ length: count }, (_row, i) => ({ id: `org-${i}`, name: `Customer ${i}` })) : [] }));
+    render(<ContractWorkspace contractId="new" />);
+    await waitFor(() => expect(screen.getByTestId('contract-create-missing')).toHaveTextContent('Organization'));
+    expect(screen.getByLabelText('Organization')).toHaveTextContent('Select an organization');
+    expect(screen.queryByText(/org-gone|Unknown organization/)).toBeNull();
+  });
+
   it('does not ask for an organization while the list is still being read', async () => {
     vi.mocked(fetchWithAuth).mockImplementation((url: string) =>
       (String(url).startsWith('/orgs/organizations') ? new Promise<Response>(() => {}) : Promise.resolve(resp({ data: [] }))));

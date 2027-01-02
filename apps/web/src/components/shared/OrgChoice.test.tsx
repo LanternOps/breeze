@@ -54,6 +54,12 @@ describe.each([['the browser\'s own choice', FEW, 'SELECT'], ['the choice with a
     rerender(choice({ options: options.filter(({ id }) => id !== 'org-3'), value: 'org-3' }));
     expect(screen.getByText('Customer 003')).toBeInTheDocument();
   });
+
+  it.each([['has no name', undefined], ['is named by its id', 'gone']])('shows no id when one that is not in the list %s', (_case, chosenName) => {
+    render(choice({ options, value: 'gone', chosenName }));
+    expect(field()).toHaveTextContent('Unknown organization');
+    expect(screen.queryByText(/gone/)).toBeNull();
+  });
 });
 
 describe('OrgChoice', () => {

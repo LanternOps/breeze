@@ -839,6 +839,7 @@
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",
+      "unknown": "Unknown organization",
       "legacyFilterNotice": "Organization filtering now follows the header selector.",
       "recent": "Recent",
       "pane": {

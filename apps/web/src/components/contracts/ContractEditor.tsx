@@ -636,7 +636,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     : intervalMonths >= 1 && intervalMonths <= 60;
   const intervalError = intervalCustom && !intervalValid ? t('contracts.contractEditor.validation.enterMonths') : null;
   // What "Create contract" still needs, by the labels of the form. An organization
-  // that the list does not offer is not chosen: the select shows none for it.
+  // that the list does not offer is not chosen: the field shows none for it.
   // While the list is not read, that is not something the person left out.
   const orgKnown = orgs.some((o) => o.id === orgId);
   const missingFields = [
@@ -1262,7 +1262,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                       label={t('common:labels.organization')}
                       labelClassName="text-xs text-muted-foreground"
                       options={orgs}
-                      value={orgId}
+                      value={orgKnown || orgsStatus === 'loading' ? orgId : ''}
                       chosenName={orgsStatus === 'loading' ? t('common:states.loading') : undefined}
                       onChange={(id) => { orgChosen.current = true; setOrgId(id); }}
                       first={{ id: '', name: t('contracts.contractEditor.schedule.selectOrganization') }}

@@ -839,6 +839,7 @@
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",
+      "unknown": "Bilinmeyen kuruluş",
       "legacyFilterNotice": "Organizasyon filtreleme artık başlık seçiciyi takip ediyor.",
       "recent": "Son kullanılanlar",
       "pane": {
