@@ -14,6 +14,7 @@ import {
   Search,
 } from "lucide-react";
 import { fetchAndApplyPreferences, fetchWithAuth } from "../../stores/auth";
+import { permissionLabel } from "../settings/permissionLabels";
 import { AccessDenied, ErrorState, LoadingState, OrgRequiredState, ReadRegion, StateRegion, readBody, useRead, type Read } from "../shared/states";
 import { TierOverviewMatrix } from "./TierOverviewMatrix";
 import { ToolExecutionAnalytics } from "./ToolExecutionAnalytics";
@@ -508,9 +509,12 @@ export default function AiRiskDashboard() {
       <div role="status" className={refusedTab ? undefined : "sr-only"} data-testid="ai-risk-tab-refused-live">
         {refusedTab && (
           <p className="text-sm text-muted-foreground" data-testid="ai-risk-tab-refused">
-            {t("aiRiskAiRiskDashboard.tabRefused", {
-              tab: t(/* i18n-dynamic */ refusedTab.labelKey),
-            })}
+            {refusedTab.permission === AI_AUDIT
+              ? t("aiRiskAiRiskDashboard.tabRefused", { tab: t(/* i18n-dynamic */ refusedTab.labelKey) })
+              : t("aiRiskAiRiskDashboard.tabRefusedPermission", {
+                  tab: t(/* i18n-dynamic */ refusedTab.labelKey),
+                  permission: refusedTab.permission?.map(permissionLabel).join(", "),
+                })}
           </p>
         )}
       </div>

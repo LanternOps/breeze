@@ -161,8 +161,8 @@ describe('AiRiskDashboard - Rate Limits and Script Proposals', () => {
   const USER: Grant = { resource: 'ai_sessions', action: 'use' };
   const READER: Grant = { resource: 'organizations', action: 'read' };
   const CASES = [
-    ['rate-limits', 'Rate Limits', USER, READER],
-    ['proposals', 'Script Proposals', READER, USER],
+    ['rate-limits', 'Rate Limits', USER, READER, 'AI Sessions: Use'],
+    ['proposals', 'Script Proposals', READER, USER, 'Organizations: Read'],
   ] as const;
 
   it.each(CASES)('#%s (%s) is there with its permission only', (_id, name, own, other) => {
@@ -176,12 +176,14 @@ describe('AiRiskDashboard - Rate Limits and Script Proposals', () => {
     expect(tab('Guardrails')).toBeInTheDocument();
   });
 
-  it.each(CASES)('an address that names #%s (%s) without the permission says why, and reads nothing', async (id, name, _own, other) => {
+  it.each(CASES)('an address that names #%s (%s) without the permission says why, and reads nothing', async (id, name, _own, other, missing) => {
     as([other]);
     window.location.hash = `#${id}`;
     render(<AiRiskDashboard />);
     await act(async () => undefined);
     expect(note()).toHaveTextContent(name);
+    expect(note()).toHaveTextContent(missing);
+    expect(note()).not.toHaveTextContent("other people's AI sessions");
     expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
     expect(screen.queryByTestId('rate-limits')).toBeNull();
     expect(fetchWithAuthMock).not.toHaveBeenCalled();
