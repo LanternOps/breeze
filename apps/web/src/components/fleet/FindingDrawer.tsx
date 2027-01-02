@@ -20,6 +20,7 @@ import { FindingMembersList } from './FindingMembersList';
 import { clearFindingMembersHash } from './findingMembers';
 import ReadFailed from '../shared/ReadFailed';
 import { Drawer } from '../shared/Drawer';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { EntityLink } from '../shared/EntityLink';
 
 /** Spelled out in full: Tailwind only generates classes it finds literally. */
@@ -163,8 +164,10 @@ export default function FindingDrawer({
         setLoaded((prev) =>
           prev && prev.forId === findingId ? { forId: findingId, detail: { ...prev.detail, ...updated } } : prev
         );
-        setShowDismiss(false);
-        setDismissNotes('');
+        if (action === 'dismiss') {
+          setShowDismiss(false);
+          setDismissNotes('');
+        }
       } catch (err) {
         // runAction already toasted anything but a 401 / non-ActionError; this
         // keeps the failure from being swallowed and leaves the finding in its
@@ -191,11 +194,14 @@ export default function FindingDrawer({
   const offersAnything = canRemediate || canAcknowledge || canDismiss || canReopen;
   const hasRemediationTargets = (finding?.deviceCount ?? 0) > 0;
   const busy = pendingAction !== null;
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: canDismiss && dismissNotes.trim() !== '', busy, onClose });
 
   return (
+    <>
     <Drawer
       open
-      onClose={onClose}
+      onClose={requestClose}
+      closeDisabled={busy}
       width="max-w-4xl"
       dataTestId="finding-drawer"
       // The run-progress panel opens over this drawer, and takes the focus one
@@ -499,5 +505,7 @@ export default function FindingDrawer({
           </div>
         )}
     </Drawer>
+    {discardDialog}
+    </>
   );
 }

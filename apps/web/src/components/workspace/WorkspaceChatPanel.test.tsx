@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageAsks } from '@/lib/__tests__/windowAsks';
 
 // Captures the props the panel forwards, so the tab-id closure on
 // onIntentDecided can be asserted against the RENDERED tab.
@@ -459,5 +460,64 @@ describe('WorkspaceChatPanel - the ticket form after the draft failed', () => {
   it.each([null, 'o-unknown'])('has no line for an organization without a name (%s)', async (orgId) => {
     await openForm(orgId);
     expect(screen.queryByTestId('create-ticket-from-chat-about')).toBeNull();
+  });
+});
+
+describe('WorkspaceChatPanel - what is typed while Wisp writes the draft of a ticket', () => {
+  const draft = { subject: 'Printer', problemSummary: 'It prints nothing', resolutionSummary: 'New toner', suggestedStatus: 'resolved', suggestedTimeMinutes: 25, orgName: 'Acme', deviceHostname: null };
+  const field = (name: string) => screen.getByLabelText(name);
+  const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+  let answer!: { draft: (d: unknown) => void; fail: (e: Error) => void };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    grants.current = new Set(['tickets:write']);
+    store.draftTicketFromChat.mockReset().mockImplementation(() => new Promise((yes, no) => { answer = { draft: yes, fail: no }; }));
+    render(<WorkspaceChatPanel tab={baseTab({ messages: [{ role: 'assistant', content: 'done' }] }) as any} />);
+    fireEvent.click(screen.getByRole('button', { name: /create ticket/i }));
+  });
+
+  it('stays when the draft arrives, which fills the untouched fields only', async () => {
+    field('Subject').focus();
+    type('Subject', 'Printer on floor 2');
+    type('Time (minutes)', '5');
+    await act(async () => answer.draft(draft));
+    expect(field('Subject')).toHaveValue('Printer on floor 2');
+    expect(field('Subject')).toHaveFocus();
+    expect(field('Time (minutes)')).toHaveValue(5);
+    expect(field('Problem')).toHaveValue('It prints nothing');
+    expect(screen.getByRole('radio', { name: 'Resolved' })).toBeChecked();
+    expect(field('Resolution')).toHaveValue('New toner');
+    expect(pageAsks()).toBe(true);
+  });
+
+  it('a field that was emptied again takes the draft; one emptied after the draft stays empty', async () => {
+    type('Problem', 'x');
+    type('Problem', '');
+    await act(async () => answer.draft(draft));
+    expect(field('Problem')).toHaveValue('It prints nothing');
+    expect(pageAsks()).toBe(false);
+    type('Problem', '');
+    expect(field('Problem')).toHaveValue('');
+    expect(pageAsks()).toBe(true);
+  });
+
+  it('a status that somebody chose stays, also the one it began with', async () => {
+    fireEvent.click(screen.getByRole('radio', { name: 'Resolved' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Open' }));
+    await act(async () => answer.draft(draft));
+    expect(screen.getByRole('radio', { name: 'Open' })).toBeChecked();
+  });
+
+  it('a draft that fills everything by itself is no typed text', async () => {
+    await act(async () => answer.draft(draft));
+    expect(field('Subject')).toHaveValue('Printer');
+    expect(pageAsks()).toBe(false);
+  });
+
+  it('stays when the draft fails', async () => {
+    type('Subject', 'Printer on floor 2');
+    await act(async () => answer.fail(new Error('no draft')));
+    expect(field('Subject')).toHaveValue('Printer on floor 2');
+    expect(pageAsks()).toBe(true);
   });
 });

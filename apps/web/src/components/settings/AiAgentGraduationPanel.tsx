@@ -39,6 +39,7 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useDiscardGuard } from './useDiscardGuard';
 import { EmptyState } from '../shared/EmptyState';
 import { badgeClass, graduationTone } from '../aiAgents/statusBadge';
 import { handleActionError, runAction } from '@/lib/runAction';
@@ -198,6 +199,14 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
   const [pendingRevoke, setPendingRevoke] = useState<{ orgId: string; opKey: string } | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [revoking, setRevoking] = useState(false);
+  const { requestClose: requestCloseRevoke, discardDialog } = useDiscardGuard({
+    dirty: pendingRevoke !== null && revokeReason.trim() !== '',
+    busy: revoking,
+    onClose: () => {
+      setPendingRevoke(null);
+      setRevokeReason('');
+    },
+  });
 
   // An org-scoped session with no org selected has nothing to ask for: the
   // no-`orgId` form is partner-only and would 400. Say so rather than
@@ -320,13 +329,15 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
       handleActionError(err, t('aiAgentsPage.graduation.errors.revoke'));
     } finally {
       setRevoking(false);
-      setPendingRevoke(null);
-      setRevokeReason('');
     }
+    // After a refusal the question stays, with the reason.
+    if (!revoked) return;
+    setPendingRevoke(null);
+    setRevokeReason('');
     // Outside the try: the reload re-reads the ledger so the row's state pill
     // and its new demotion cause come from the server, never from an
     // optimistic guess about what the executor wrote.
-    if (revoked) setReloadToken((token) => token + 1);
+    setReloadToken((token) => token + 1);
   }, [kind, pendingRevoke, revokeReason, revoking, t]);
 
   /** Machine token → sentence. `operator` is the one with no evidence behind
@@ -691,10 +702,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
 
       <ConfirmDialog
         open={pendingRevoke !== null}
-        onClose={() => {
-          setPendingRevoke(null);
-          setRevokeReason('');
-        }}
+        onClose={requestCloseRevoke}
         onConfirm={() => void revoke()}
         variant="destructive"
         isLoading={revoking}
@@ -721,6 +729,7 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
           </span>
         </label>
       </ConfirmDialog>
+      {discardDialog}
     </section>
   );
 }

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
+import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
 import {
   edrProviderLabel,
@@ -42,6 +43,16 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
   const [pending, setPending] = useState<SupportedAction | null>(null);
   const [reason, setReason] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const uid = useId();
+  const closeQuestion = () => {
+    setPending(null);
+    setReason("");
+  };
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: pending !== null && reason.trim() !== "",
+    busy: busy !== null,
+    onClose: closeQuestion,
+  });
 
   const actions = (endpoint.actions ?? []).filter((a) => isSupported(a.action));
   if (actions.length === 0) return null;
@@ -64,6 +75,7 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
       }, orgId).then((r) => {
         if (outcomeUnknown(r)) setConfirming(true);
       });
+      closeQuestion();
       onActionTaken();
     } catch (err) {
       if (err instanceof ActionError && err.status === 409 && err.code === "action_in_progress") {
@@ -73,8 +85,6 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
       }
     } finally {
       setBusy(null);
-      setPending(null);
-      setReason("");
     }
   };
 
@@ -85,6 +95,9 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
     }
     void run(action, "");
   };
+
+  const title = t(/* i18n-dynamic */ `deviceEdrGenericSection.actions.confirm.${pending ?? "isolate"}.title`, { device: deviceName });
+  const message = t(/* i18n-dynamic */ `deviceEdrGenericSection.actions.confirm.${pending ?? "isolate"}.message`, { device: deviceName, vendor });
 
   return (
     <div className="mt-3" data-testid="edr-actions">
@@ -113,37 +126,52 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
           {t("deviceEdrGenericSection.actions.confirming", { vendor })}
         </p>
       )}
-      <ConfirmDialog
+      <Dialog
         open={pending !== null}
-        onClose={() => {
-          if (busy === null) {
-            setPending(null);
-            setReason("");
-          }
-        }}
-        onConfirm={() => pending && void run(pending, reason)}
-        title={t(/* i18n-dynamic */ `deviceEdrGenericSection.actions.confirm.${pending ?? "isolate"}.title`, { device: deviceName })}
-        message={t(/* i18n-dynamic */ `deviceEdrGenericSection.actions.confirm.${pending ?? "isolate"}.message`, {
-          device: deviceName,
-          vendor,
-        })}
-        confirmLabel={label(pending ?? "isolate")}
-        variant={pending === "isolate" ? "destructive" : "warning"}
-        isLoading={busy !== null}
-        confirmTestId="edr-action-confirm"
+        onClose={requestClose}
+        title={title}
+        labelledBy={`${uid}-title`}
+        describedBy={`${uid}-message`}
+        maxWidth="md"
+        className="p-6"
       >
-        <label className="mt-3 block text-sm">
-          <span className="text-xs text-muted-foreground">{t("deviceEdrGenericSection.actions.reasonLabel")}</span>
-          <textarea
-            data-testid="edr-action-reason"
-            value={reason}
-            maxLength={500}
-            onChange={(e) => setReason(e.target.value)}
-            rows={2}
-            className="mt-1 w-full rounded-md border bg-background px-2 py-1 text-sm"
-          />
-        </label>
-      </ConfirmDialog>
+        <div>
+          <h2 id={`${uid}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">{title}</h2>
+          <p id={`${uid}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{message}</p>
+          <label className="mt-3 block text-sm">
+            <span className="text-xs text-muted-foreground">{t("deviceEdrGenericSection.actions.reasonLabel")}</span>
+            <textarea
+              data-testid="edr-action-reason"
+              value={reason}
+              maxLength={500}
+              onChange={(e) => setReason(e.target.value)}
+              rows={2}
+              className="mt-1 w-full rounded-md border bg-background px-2 py-1 text-sm"
+            />
+          </label>
+        </div>
+        <div className="mt-6 flex shrink-0 justify-end gap-3">
+          <button
+            type="button"
+            onClick={requestClose}
+            aria-disabled={busy !== null}
+            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          >
+            {t("common:actions.cancel")}
+          </button>
+          <button
+            type="button"
+            onClick={busy !== null ? undefined : () => pending && void run(pending, reason)}
+            aria-disabled={busy !== null}
+            aria-busy={busy !== null}
+            data-testid="edr-action-confirm"
+            className={`rounded-md px-4 py-2 text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${pending === "isolate" ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}
+          >
+            {busy !== null ? t("common:states.processing") : label(pending ?? "isolate")}
+          </button>
+        </div>
+      </Dialog>
+      {discardDialog}
     </div>
   );
 }

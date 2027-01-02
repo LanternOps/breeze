@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { handleActionError } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { listRowSelection } from '../shared/list/rowSelection';
 import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListSelection } from '../shared/list/useListSelection';
@@ -193,7 +194,12 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
   };
 
   // The answer names the run and the devices left out: it is waited for.
-  const close = () => { if (!submitting) onClose(); };
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    // The script comes with the parameters that were typed for it.
+    dirty: step !== 'result' && (serviceName.trim() !== '' || script !== null),
+    busy: submitting,
+    onClose,
+  });
 
   const submit = async () => {
     setSubmitting(true);
@@ -201,6 +207,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
       const response = await remediateFinding(finding.id, buildRequest());
       if (!mounted.current) return;
       if (response.skipped.length === 0) {
+        release();
         onRunStarted(response.runId);
         return;
       }
@@ -215,6 +222,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
         // 502: the run was committed and then marked failed because dispatch
         // could not be enqueued. Land on it — a toast alone would leave the
         // operator believing nothing happened.
+        release();
         onRunStarted(runId);
         return;
       }
@@ -228,7 +236,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
     <>
       <Dialog
         open
-        onClose={close}
+        onClose={requestClose}
         title={t('longTail.fleet.FixPicker.title')}
         maxWidth="2xl"
         className="flex max-h-[85vh] flex-col"
@@ -498,7 +506,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
             <button
               type="button"
               data-testid="fix-picker-cancel"
-              onClick={close}
+              onClick={requestClose}
               disabled={submitting}
               className="rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50"
             >
@@ -578,6 +586,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
           showRunAsSelector={false}
         />
       )}
+      {discardDialog}
     </>
   );
 }

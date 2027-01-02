@@ -284,7 +284,6 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
 
       {modalOpen && (
         <CreateTicketFromChatModal
-          key={draft ? "draft" : "manual"}
           draft={draft}
           orgName={draft?.orgName ?? tabOrgName ?? null}
           deviceHostname={draft?.deviceHostname ?? null}

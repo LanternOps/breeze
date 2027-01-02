@@ -5,6 +5,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { showToast } from '../../shared/Toast';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { seriesFriendlyError } from './seriesApi';
 import type { CombineCandidateGroup, CombineCcConflictBody, CombineRequest, CombineTargetMode } from './types';
 
@@ -51,6 +52,9 @@ export default function CombineDialog({ open, groups, timezone, onClose, onChang
     setCcChoices({});
     setServerUnresolved([]);
   }, [group?.groupKey, group?.suggestedName]);
+
+  const changed = name !== (group?.suggestedName ?? '') || targetMode !== 'selected' || Object.keys(ccChoices).length > 0;
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && !!group && changed, busy, onClose });
 
   if (!group) return null;
 
@@ -129,7 +133,8 @@ export default function CombineDialog({ open, groups, timezone, onClose, onChang
   };
 
   return (
-    <Dialog open={open} onClose={() => { if (!busy) onClose(); }} title={t('reports.seriesCombine.title')} maxWidth="3xl" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={t('reports.seriesCombine.title')} maxWidth="3xl" className="p-6">
       <div data-testid="combine-dialog" className="space-y-5 text-sm">
         <h2 className="text-lg font-semibold">{t('reports.seriesCombine.title')}</h2>
 
@@ -268,7 +273,7 @@ export default function CombineDialog({ open, groups, timezone, onClose, onChang
         <p data-testid="combine-rule-note" className="text-xs text-muted-foreground">{t('reports.seriesCombine.ruleNote')}</p>
 
         <div className="flex justify-end gap-2">
-          <button type="button" data-testid="combine-cancel" disabled={busy} onClick={onClose} className="h-9 rounded-md border px-4">
+          <button type="button" data-testid="combine-cancel" disabled={busy} onClick={requestClose} className="h-9 rounded-md border px-4">
             {t('common:actions.cancel')}
           </button>
           <button type="button" data-testid="combine-confirm" disabled={!canConfirm} onClick={() => void confirm()}
@@ -278,5 +283,7 @@ export default function CombineDialog({ open, groups, timezone, onClose, onChang
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

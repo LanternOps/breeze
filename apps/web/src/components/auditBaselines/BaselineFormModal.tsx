@@ -54,6 +54,9 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
   // On edit the baseline's OWN org, not the header selection: POST /audit-baselines
   // looks the row up by (id, orgId), so another one is a 404.
   const orgId = baseline ? baseline.orgId : newOrg.orgId;
+  // The organization the form has by itself: the page can still be finding it.
+  const ownOrgId = useRef(newOrg.orgId);
+  if (!newOrg.chosen) ownOrgId.current = newOrg.orgId;
   const [name, setName] = useState(baseline?.name ?? '');
   const [osType, setOsType] = useState<Baseline['osType']>(baseline?.osType ?? 'windows');
   const [profile, setProfile] = useState<Baseline['profile']>(baseline?.profile ?? 'cis_l1');
@@ -77,6 +80,7 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
   const [error, setError] = useState<string>();
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: name !== (baseline?.name ?? '')
+      || (!baseline && newOrg.orgId !== ownOrgId.current)
       || osType !== (baseline?.osType ?? 'windows')
       || profile !== (baseline?.profile ?? 'cis_l1')
       || isActive !== (baseline?.isActive ?? true)

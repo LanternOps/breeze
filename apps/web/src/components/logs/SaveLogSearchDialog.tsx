@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 /** Asks for the name of a search to save. `onSave` answers whether it was saved; if not, the name stays. */
 export function SaveLogSearchDialog({ onClose, onSave }: {
@@ -11,7 +12,7 @@ export function SaveLogSearchDialog({ onClose, onSave }: {
   const { t } = useTranslation('common');
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
-  const close = () => { if (!saving) onClose(); };
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: name.trim() !== '', busy: saving, onClose });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -23,13 +24,13 @@ export function SaveLogSearchDialog({ onClose, onSave }: {
   };
 
   return (
+    <>
     <Dialog
       open
-      onClose={close}
+      onClose={requestClose}
       title={t('longTail.logs.LogSearch.saveDialog.title')}
       labelledBy="log-search-save-title"
       maxWidth="md"
-      dismissOnBackdrop={!name}
       className="p-6"
     >
       <form onSubmit={(event) => void submit(event)} data-testid="log-search-save-dialog">
@@ -45,7 +46,7 @@ export function SaveLogSearchDialog({ onClose, onSave }: {
           className="w-full rounded-md border bg-background px-3 py-2 text-sm"
         />
         <div className="mt-6 flex justify-end gap-2">
-          <button type="button" onClick={close} disabled={saving} className="rounded-md border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50">
+          <button type="button" onClick={requestClose} disabled={saving} className="rounded-md border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50">
             {t('actions.cancel')}
           </button>
           <button
@@ -59,5 +60,7 @@ export function SaveLogSearchDialog({ onClose, onSave }: {
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

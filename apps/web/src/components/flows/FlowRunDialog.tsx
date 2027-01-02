@@ -7,6 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { startFlowRun } from './api';
 import { permissionWords } from './flowRunFormat';
 import { FlowTargetCount } from './FlowTargetCount';
@@ -51,6 +52,7 @@ export function FlowRunDialog({
 
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [chosenOrgId, setOrgId] = useState<string>(earlierOrgId ?? currentOrgId ?? '');
+  const [proposedOrgId] = useState(chosenOrgId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [queueFull, setQueueFull] = useState(false);
   const [permissionMissing, setPermissionMissing] = useState<string | null>(null);
@@ -66,7 +68,11 @@ export function FlowRunDialog({
     onSendingChange?.(next);
   };
   // Closed while the request is under way, it could be opened again and start a second run, and a refusal is only said here.
-  const close = () => { if (!sending.current) onClose(); };
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: open && (chosenOrgId !== proposedOrgId || Object.values(values).some((v) => (typeof v === 'string' ? v.trim() !== '' : v))),
+    busy: submitting,
+    onClose,
+  });
   const ownOrg = partnerWide ? undefined : organizations.find((o) => o.id === flow.orgId)?.name;
 
   const orgOptions = organizations
@@ -119,6 +125,7 @@ export function FlowRunDialog({
       const { runId } = await startFlowRun(flow.id, { ...(partnerWide ? { orgId } : {}), inputs: payload });
       // Still locked on the way to the new run. A full page load goes on after this has answered.
       leaving = true;
+      release();
       if (await navigateTo(`/flows/runs/${runId}`) === 'hard') return;
       setSending(false);
       onClose();
@@ -152,7 +159,8 @@ export function FlowRunDialog({
   const setValue = (name: string, v: string | boolean) => setValues((prev) => ({ ...prev, [name]: v }));
 
   return (
-    <Dialog open={open} onClose={close} title={t('run.title')} maxWidth="md" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={t('run.title')} maxWidth="md" className="p-6">
       <div className="space-y-4" data-testid="flow-run-dialog">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold">{t('run.title')}</h2>
@@ -242,7 +250,7 @@ export function FlowRunDialog({
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" className="rounded border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-testid="flow-run-cancel" aria-disabled={submitting} onClick={close}>
+          <button type="button" className="rounded border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-testid="flow-run-cancel" aria-disabled={submitting} onClick={requestClose}>
             {t('actions.cancel')}
           </button>
           <button
@@ -257,5 +265,7 @@ export function FlowRunDialog({
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

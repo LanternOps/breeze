@@ -2,12 +2,12 @@
  * A window that holds typed text asks before it closes: its `onClose` comes from
  * `useDiscardGuard`, or the form in it is known to the page (`useUnsavedForm`,
  * `useUnsavedGuard`). This reads the source of every component that draws a
- * `Dialog` or a `Drawer` and has a text field of its own. One that uses none of
- * the three stands below with the reason, and leaves the list once it does.
+ * `Dialog` or a `Drawer` and has a text field of its own, and of every one that
+ * draws a question (`ConfirmDialog`) with a text field in it. One that uses none
+ * of the three stands below with the reason, and leaves the list once it does.
  *
  * It sees files, not windows. Not seen: a second window in a file that uses a
- * hook already, a field that a component of another file draws, and a question
- * (`ConfirmDialog`) with a text field in it.
+ * hook already, and a field that a component of another file draws.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,6 +51,8 @@ const NO_HOOK: Record<string, string> = {
   'settings/MFASettings.tsx': 'the window shows recovery codes once and keeps its own rule; the fields stand on the page',
   'settings/MergeOrgModal.tsx': 'the name of the organization, typed to confirm',
   'devices/AssignParkedDeviceDialog.tsx': 'choices, a name typed to confirm and a code of six digits',
+  'devices/BulkPurgeDialog.tsx': 'the number of devices, typed to confirm',
+  'devices/networkDevice/settings/DangerSection.tsx': 'the name of the device, typed to confirm',
   'devices/ForceRebootDialog.tsx': 'the name of the computer, typed to confirm, and a code of six digits',
   'dr/DRExecuteDialog.tsx': 'the name of the plan, typed to confirm',
   'sensitiveData/RemediationModal.tsx': 'an approval token, pasted in',
@@ -60,19 +62,6 @@ const NO_HOOK: Record<string, string> = {
   'alerts/delivery/EscalationPolicyDrawer.tsx': 'EscalationPoliciesSection holds the form, asks and holds the page',
   'alerts/delivery/RoutingRuleDrawer.tsx': 'RoutingSection holds the form, asks and holds the page',
   'configurationPolicies/featureTabs/PatchTab.tsx': 'the ring editor asks itself; the text fields stand on the page',
-
-  // Not repaired yet: each loses what was typed on at least one way out.
-  'configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx': 'to do: the library id and name typed by hand',
-  'configurationPolicies/page/CopyPolicyDialog.tsx': 'to do: the name of the copy',
-  'deliverables/OccurrenceDrawer.tsx': 'to do: the note and the reason',
-  'fleet/FindingDrawer.tsx': 'to do: the note of a dismissed finding',
-  'fleet/FixPickerModal.tsx': 'to do: the name of the service',
-  'flows/FlowRunDialog.tsx': 'to do: the inputs of the run',
-  'logs/SaveLogSearchDialog.tsx': 'to do: the name of the search; a press beside keeps it, Escape and Cancel do not ask',
-  'monitoring/DeployMonitorDialog.tsx': 'to do: the name of the new policy',
-  'reports/series/CombineDialog.tsx': 'to do: the name of the combined report',
-  'scripts/scriptListActions.tsx': 'to do: the name of a new category',
-  'software/AddPackageModal.tsx': 'to do: Escape and a press beside keep the text, Cancel and a link do not ask',
 };
 
 const WINDOW = /<(?:Dialog|Drawer)[\s>]/;
@@ -88,16 +77,29 @@ function hasTextField(source: string): boolean {
   });
 }
 
+/** What stands between the tags of each `ConfirmDialog`, its props included. */
+const questions = (source: string): string[] => source.split('</ConfirmDialog>').slice(0, -1)
+  .map((before) => before.slice(before.lastIndexOf('<ConfirmDialog')));
+
 const windows = listSourceFiles(['.tsx'])
   .filter((file) => file.startsWith('components/'))
   .map((file) => ({ file: file.slice('components/'.length), source: stripComments(readFileSync(join(WEB_SRC, file), 'utf8')) }))
-  .filter(({ source }) => WINDOW.test(source) && hasTextField(source));
+  .filter(({ source }) => (WINDOW.test(source) && hasTextField(source)) || questions(source).some(hasTextField));
 const withoutHook = windows.filter(({ source }) => !HOOK.test(source)).map(({ file }) => file);
 
 describe('windows with a text field ask before they close', () => {
   it('reads the windows at all', () => {
     const files = windows.map(({ file }) => file);
     expect(files).toEqual(expect.arrayContaining(['software/EditPackageDialog.tsx', 'callerVerification/VerifyCallerModal.tsx']));
+    // Files with no window of their own, only such a question.
+    expect(files).toEqual(expect.arrayContaining(['admin/ReasonDialog.tsx', 'devices/EdrActionButtons.tsx']));
+  });
+
+  it('takes a field for that of a question only when it stands in the question', () => {
+    const inIt = '<input /><ConfirmDialog open /><ConfirmDialog open><textarea /></ConfirmDialog>';
+    const besideIt = '<input /><ConfirmDialog open><p /></ConfirmDialog><textarea />';
+    expect(questions(inIt).some(hasTextField)).toBe(true);
+    expect(questions(besideIt).some(hasTextField)).toBe(false);
   });
 
   it('uses useDiscardGuard, useUnsavedForm or useUnsavedGuard, or stands in the list with a reason', () => {
