@@ -270,7 +270,7 @@ func TestSessionIndicatorRendererFailureFallsBackToBanner(t *testing.T) {
 			banners := envelopesOf(native, ipc.TypeBannerShow)
 			var req ipc.BannerShowRequest
 			_ = json.Unmarshal(banners[0].Payload, &req)
-			if len(banners) != 1 || banners[0].ID != "banner-show-"+remoteTestSession || req.Label != "Dana Reyes from Northwind IT is connected" {
+			if len(banners) != 1 || banners[0].ID != "banner-show-"+remoteTestSession || req.Label != "Dana Reyes from Northwind IT can see your screen" {
 				t.Fatalf("banners = %d %s %+v", len(banners), banners[0].ID, req)
 			}
 		})

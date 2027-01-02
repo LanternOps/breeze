@@ -44,7 +44,7 @@ var (
 func handleBannerShow(req ipc.BannerShowRequest) bool {
 	label := stripControl(trimNotifyField(req.Label, maxNotifyTitleBytes))
 	if label == "" {
-		label = "A technician is connected"
+		label = "A technician can see your screen"
 	}
 	bannerOpMu.Lock()
 	defer bannerOpMu.Unlock()

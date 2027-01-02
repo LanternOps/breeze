@@ -74,10 +74,10 @@ func TestConnectedNotifyBody(t *testing.T) {
 		prompt *ipc.DesktopPrompt
 		want   string
 	}{
-		{"name and partner", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy"), OrgName: strPtr("Fabrikam MSP")}, "Billy from Fabrikam MSP connected to your computer"},
-		{"name only", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy")}, "Billy connected to your computer"},
-		{"partner only (generic identity)", &ipc.DesktopPrompt{OrgName: strPtr("Fabrikam MSP")}, "A technician from Fabrikam MSP connected to your computer"},
-		{"neither", &ipc.DesktopPrompt{}, "A technician connected to your computer"},
+		{"name and partner", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy"), OrgName: strPtr("Fabrikam MSP")}, "Billy from Fabrikam MSP can see your screen"},
+		{"name only", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy")}, "Billy can see your screen"},
+		{"partner only (generic identity)", &ipc.DesktopPrompt{OrgName: strPtr("Fabrikam MSP")}, "A technician from Fabrikam MSP can see your screen"},
+		{"neither", &ipc.DesktopPrompt{}, "A technician can see your screen"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,10 +95,10 @@ func TestBannerLabel(t *testing.T) {
 		prompt *ipc.DesktopPrompt
 		want   string
 	}{
-		{"name and partner", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy"), OrgName: strPtr("Fabrikam MSP")}, "Billy from Fabrikam MSP is connected"},
-		{"name only", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy")}, "Billy is connected"},
-		{"partner only", &ipc.DesktopPrompt{OrgName: strPtr("Fabrikam MSP")}, "A technician from Fabrikam MSP is connected"},
-		{"neither", &ipc.DesktopPrompt{}, "A technician is connected"},
+		{"name and partner", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy"), OrgName: strPtr("Fabrikam MSP")}, "Billy from Fabrikam MSP can see your screen"},
+		{"name only", &ipc.DesktopPrompt{TechnicianName: strPtr("Billy")}, "Billy can see your screen"},
+		{"partner only", &ipc.DesktopPrompt{OrgName: strPtr("Fabrikam MSP")}, "A technician from Fabrikam MSP can see your screen"},
+		{"neither", &ipc.DesktopPrompt{}, "A technician can see your screen"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -324,7 +324,7 @@ func TestSessionIndicatorKindDisabledTakesTheExactBannerShow(t *testing.T) {
 			env := envelopesOf(native, ipc.TypeBannerShow)[0]
 			var req ipc.BannerShowRequest
 			_ = json.Unmarshal(env.Payload, &req)
-			if env.ID != "banner-show-"+remoteTestSession || req.SessionID != remoteTestSession || req.Label != "Dana Reyes from Northwind IT is connected" || req.StartedAtUnixMs < before {
+			if env.ID != "banner-show-"+remoteTestSession || req.SessionID != remoteTestSession || req.Label != "Dana Reyes from Northwind IT can see your screen" || req.StartedAtUnixMs < before {
 				t.Fatalf("banner_show = %s %+v", env.ID, req)
 			}
 			assertNone(t, native, ipc.TypePromptShow, "a disabled indicator")

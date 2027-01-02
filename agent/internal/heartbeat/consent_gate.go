@@ -824,11 +824,11 @@ func withConsentGranted(result tools.CommandResult, prompt *ipc.DesktopPrompt, v
 }
 
 func connectedNotifyBody(prompt *ipc.DesktopPrompt) string {
-	return technicianLine(prompt) + " connected to your computer"
+	return technicianLine(prompt) + " can see your screen"
 }
 
 func bannerLabel(prompt *ipc.DesktopPrompt) string {
-	return technicianLine(prompt) + " is connected"
+	return technicianLine(prompt) + " can see your screen"
 }
 
 // technicianLine renders the who-is-this prefix: "Billy from Fabrikam MSP",

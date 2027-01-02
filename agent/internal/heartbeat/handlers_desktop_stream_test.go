@@ -404,7 +404,7 @@ func TestDesktopStreamStartNotifyModeShowsNoticeAndIndicator(t *testing.T) {
 	}
 	var req ipc.NotifyRequest
 	_ = json.Unmarshal(notice.Payload, &req)
-	if req.Body != "Test Tech from Acme IT connected to your computer" {
+	if req.Body != "Test Tech from Acme IT can see your screen" {
 		t.Fatalf("notice body = %q", req.Body)
 	}
 	if _, ok := seen[ipc.TypeBannerShow]; !ok {

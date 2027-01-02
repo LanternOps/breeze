@@ -278,7 +278,7 @@ pub fn close_consent_window(app: &AppHandle) {
 /// to the top-center of the primary monitor, then emit `banner-show`.
 ///
 /// Window contract: `session-banner` / `index.html#banner`,
-/// `inner_size(360,52)`, top-center, `transparent(true).decorations(false)
+/// `inner_size(360,84)`, top-center, `transparent(true).decorations(false)
 ///  .always_on_top(true).skip_taskbar(true).focused(false)`.
 pub fn show_banner_window(app: &AppHandle, req: &BannerShowRequest) {
     let view = BannerView::from(req);
@@ -294,7 +294,9 @@ pub fn show_banner_window(app: &AppHandle, req: &BannerShowRequest) {
     }
 
     const BANNER_W: f64 = 360.0;
-    const BANNER_H: f64 = 52.0;
+    // Three lines (78 px): a long technician and company name and what they
+    // can see. Two lines, a usual name, take 60 px.
+    const BANNER_H: f64 = 84.0;
 
     let builder = WebviewWindowBuilder::new(
         app,

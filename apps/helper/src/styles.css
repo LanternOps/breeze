@@ -1926,6 +1926,15 @@ html.banner-window, html.banner-window body { background: transparent; }
 .helper-sessionbanner-sep { color: var(--text-muted); }
 .helper-sessionbanner-time { font-family: var(--font-mono); color: var(--text-muted);
   font-variant-numeric: tabular-nums; }
+.helper-sessionbanner-dot { flex: none; }
+.helper-sessionbanner-label { min-width: 0; overflow-wrap: anywhere; }
+/* Large text leaves this small window less room: who and what they can see
+   stay, the clock goes, and what still does not fit can be scrolled to. */
+@media (max-width: 300px) {
+  .helper-sessionbanner { margin: 2px 0 0; padding: 4px 8px; line-height: 1.25; max-height: calc(100vh - 2px);
+    box-sizing: border-box; overflow-y: auto; align-items: safe center; }
+  .helper-sessionbanner-sep, .helper-sessionbanner-time { display: none; }
+}
 @keyframes livePulse {
   0% { box-shadow: 0 0 0 0 rgba(255,95,87,.5); }
   70% { box-shadow: 0 0 0 6px rgba(255,95,87,0); }

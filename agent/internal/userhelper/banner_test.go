@@ -22,8 +22,8 @@ func TestBannerSessionTracking(t *testing.T) {
 	showBannerFn = func(label string, _ int64) bool { shown = append(shown, label); return true }
 	hideBannerFn = func() { hidden++ }
 
-	handleBannerShow(ipc.BannerShowRequest{SessionID: "s1", Label: "Billy from Fabrikam MSP is connected"})
-	handleBannerShow(ipc.BannerShowRequest{SessionID: "s2", Label: "Sue from Fabrikam MSP is connected"})
+	handleBannerShow(ipc.BannerShowRequest{SessionID: "s1", Label: "Billy from Fabrikam MSP can see your screen"})
+	handleBannerShow(ipc.BannerShowRequest{SessionID: "s2", Label: "Sue from Fabrikam MSP can see your screen"})
 
 	handleBannerHide("s1") // stale — s2 owns the banner now
 	if hidden != 0 {
@@ -33,8 +33,13 @@ func TestBannerSessionTracking(t *testing.T) {
 	if hidden != 1 {
 		t.Fatalf("owner hide must hide, hides=%d", hidden)
 	}
-	if len(shown) != 2 || shown[1] != "Sue from Fabrikam MSP is connected" {
+	if len(shown) != 2 || shown[1] != "Sue from Fabrikam MSP can see your screen" {
 		t.Fatalf("labels: %v", shown)
+	}
+	// An empty label still says what a technician can see.
+	handleBannerShow(ipc.BannerShowRequest{SessionID: "s2"})
+	if shown[2] != "A technician can see your screen" {
+		t.Fatalf("default label: %q", shown[2])
 	}
 	// hide with empty session id always hides (defensive daemon-side payloads)
 	handleBannerShow(ipc.BannerShowRequest{SessionID: "s3", Label: "x"})
