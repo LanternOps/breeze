@@ -7,6 +7,7 @@ const grants = vi.hoisted(() => ({ value: [{ resource: 'catalog', action: 'read'
 const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (sel: (s: unknown) => unknown) => sel({ user: { permissions: grants.value }, tokens: authToken.value ? { accessToken: authToken.value } : null }),
     { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
@@ -16,6 +17,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
 import TicketPartsCard from './TicketPartsCard';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 
 const parts = [{ id: 'p-1', ticketId: 'tk-1', description: 'SSD 1TB', partNumber: null, vendor: null, quantity: '2.00', unitPrice: '99.00', costBasis: '60.00', isBillable: true, billingStatus: 'not_billed', notes: null, currencyCode: 'EUR' }];
 const jsonRes = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
@@ -476,13 +478,14 @@ describe('TicketPartsCard scope gating (#13578)', () => {
     expect(container.querySelector('[data-testid="ticket-parts-card"]')).toBeNull();
   });
 
-  it('partner scope: still requests parts and the catalog', async () => {
+  it('partner scope: requests the parts, and the catalog with the form', async () => {
     authToken.value = tokenFor('partner');
     render(<TicketPartsCard ticketId="tk-1" />);
     await screen.findByTestId('ticket-part-p-1');
-    const urls = fetchWithAuth.mock.calls.map((c) => String(c[0]));
-    expect(urls).toContain('/tickets/tk-1/parts');
-    expect(urls.some((u) => u.startsWith('/catalog'))).toBe(true);
+    const urls = () => fetchWithAuth.mock.calls.map((c) => String(c[0]));
+    expect(urls()).toContain('/tickets/tk-1/parts');
+    fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+    await waitFor(() => expect(urls().some((u) => u.startsWith('/catalog'))).toBe(true));
   });
 });
 
@@ -588,6 +591,88 @@ describe('TicketPartsCard failed reads', () => {
     expect(await screen.findByTestId('ticket-parts-error')).toHaveTextContent('could not be refreshed');
     expect(screen.getByTestId('ticket-part-p-2')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
+  });
+});
+
+describe('TicketPartsCard reads the catalog when it is to be chosen from', () => {
+  const item = { id: 'cat-1', name: 'NVMe 1TB', isActive: true, isBundle: false, itemType: 'hardware', sku: null, costBasis: null, costCurrency: null, prices: [{ currencyCode: 'USD', unitPrice: '150.00' }] };
+  const calls = (path: string) => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith(path)).map(([url]) => String(url));
+  const lists = () => calls('/catalog?');
+  let part: Record<string, unknown>;
+  let catalog: () => Response | Promise<Response>;
+  beforeEach(() => {
+    part = parts[0]!;
+    catalog = () => jsonRes([item]);
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/catalog/cat-1') return jsonRes({ item });
+      if (url.startsWith('/catalog')) return catalog();
+      return url === '/tickets/tk-1/parts' ? jsonRes([part]) : jsonRes([]);
+    });
+  });
+
+  it('not before the form opens, and once for all its openings; it says so and leaves the keyboard alone', async () => {
+    let arrive: (r: Response) => void = () => {};
+    catalog = () => new Promise<Response>((resolve) => { arrive = resolve; });
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    await screen.findByTestId('ticket-part-p-1');
+    await act(async () => {});
+    expect(lists()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+    const description = screen.getByTestId('ticket-parts-form-description');
+    description.focus();
+    expect(screen.getByTestId('ticket-parts-catalog-reading')).toHaveTextContent('Loading…');
+    expect(screen.getByTestId('ticket-parts-catalog-reading')).toHaveAttribute('role', 'status');
+    await act(async () => { arrive(jsonRes([item])); });
+    expect(screen.getByTestId('ticket-parts-catalog-picker')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-parts-catalog-reading')).toBeEmptyDOMElement();
+    expect(description).toHaveFocus();
+    fireEvent.click(screen.getByTestId('ticket-parts-form-cancel'));
+    fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+    expect(screen.getByTestId('ticket-parts-catalog-picker')).toBeInTheDocument();
+    expect(lists()).toHaveLength(1);
+  });
+
+  it('a second press while it is read asks once', async () => {
+    catalog = () => new Promise<Response>(() => {});
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.click(screen.getByTestId('ticket-parts-form-cancel'));
+    fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+    expect(lists()).toHaveLength(1);
+  });
+
+  it('a linked part reads its own item alone; the list comes when the link is removed', async () => {
+    part = { ...parts[0], catalogItemId: 'cat-1' };
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    await waitFor(() => expect(screen.getByTestId('ticket-parts-form-linked')).toHaveTextContent('NVMe 1TB'));
+    expect(lists()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
+    expect(await screen.findByTestId('ticket-parts-catalog-picker')).toBeInTheDocument();
+    expect(lists()).toHaveLength(1);
+  });
+
+  it('an invoiced part, whose link cannot change, reads nothing', async () => {
+    part = { ...parts[0], catalogItemId: 'cat-1', billingStatus: 'billed' };
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    await act(async () => {});
+    expect(calls('/catalog')).toHaveLength(0);
+  });
+
+  it('the organizations are read with it, before a price can be taken: the currency may have changed. The chosen one stays', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-gone', allOrgs: false, organizations: [{ id: 'org-gone', name: 'Gone' }, { id: 'org-1', name: 'Acme', currencyCode: 'USD' }] as Organization[] });
+    let arrive: (r: Response) => void = () => {};
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => url.startsWith('/orgs/organizations') ? new Promise<Response>((resolve) => { arrive = resolve; }) : answer(url));
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    await act(async () => {});
+    expect(screen.queryByTestId('ticket-parts-catalog-picker')).toBeNull();
+    expect(useOrgStore.getState().isLoading).toBe(false);
+    await act(async () => { arrive(jsonRes([{ id: 'org-1', name: 'Acme', currencyCode: 'EUR' }])); });
+    expect(screen.getByTestId('ticket-parts-catalog-picker')).toBeInTheDocument();
+    expect(useOrgStore.getState()).toMatchObject({ currentOrgId: 'org-gone', organizations: [{ id: 'org-gone' }, { id: 'org-1', currencyCode: 'EUR' }] });
   });
 });
 

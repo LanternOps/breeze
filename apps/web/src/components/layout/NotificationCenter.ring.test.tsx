@@ -1,7 +1,7 @@
-import '@/lib/i18n';
+import { applyLocale, i18n } from '@/lib/i18n';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyCreated } from './notificationStreamTestKit';
 
 vi.mock('../../stores/auth', () => ({
@@ -48,6 +48,19 @@ beforeEach(() => {
   fetchMock.mockReset();
   chimeMock.mockReset();
   window.localStorage.clear();
+});
+
+describe('NotificationCenter and the language of the page', () => {
+  afterEach(async () => { await act(async () => { await i18n.changeLanguage('en'); }); });
+
+  it('reads once while the page opens, also when the texts arrive later; a live nudge still reads', async () => {
+    fetchMock.mockResolvedValue(json({ notifications: [] }));
+    await act(async () => { render(<NotificationCenter />); });
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await notifyCreated();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('NotificationCenter ring on new notifications', () => {

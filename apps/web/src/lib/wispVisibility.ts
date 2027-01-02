@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchWithAuth } from '../stores/auth';
+import { getPartnersMe } from './api/partnersMe';
 import { useJwtClaims } from './authScope';
 
 /**
@@ -37,21 +37,15 @@ export function useWispServerState(opts: { enabled?: boolean } = {}): WispServer
       return;
     }
     let live = true;
-    try {
-      void Promise.resolve(fetchWithAuth('/orgs/partners/me'))
-        .then(async (response) => {
-          if (!response?.ok) throw new Error(`/orgs/partners/me failed: ${response?.status ?? 'no response'}`);
-          const data = (await response.json()) as { wispEnabled?: unknown } | null;
-          if (live) setState(data?.wispEnabled === true ? 'on' : 'off');
-        })
-        .catch((err: unknown) => {
-          console.warn('[wispVisibility] reading wispEnabled failed', err);
-          if (live) setState('error');
-        });
-    } catch (err) {
-      console.warn('[wispVisibility] reading wispEnabled failed', err);
-      if (live) setState('error');
-    }
+    getPartnersMe()
+      .then(({ ok, status, data }) => {
+        if (!ok || !data) throw new Error(`/orgs/partners/me failed: ${status}`);
+        if (live) setState((data as { wispEnabled?: unknown }).wispEnabled === true ? 'on' : 'off');
+      })
+      .catch((err: unknown) => {
+        console.warn('[wispVisibility] reading wispEnabled failed', err);
+        if (live) setState('error');
+      });
     return () => {
       live = false;
     };

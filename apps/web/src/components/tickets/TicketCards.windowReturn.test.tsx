@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 
 // Somebody comes back to the window of a ticket: the cards beside the
@@ -31,12 +31,16 @@ let ids: string[];
 let status: number;
 let hold: Promise<void> | null;
 const reads = (path: string) => fetchWithAuth.mock.calls.filter(([url, init]) => String(url).startsWith(path) && !init?.method).length;
-const comeBack = () => act(async () => {
+/** Somebody comes back after longer than a read of the part holds the next one back. */
+const comeBack = (seconds = 31) => act(async () => {
+  vi.setSystemTime(Date.now() + seconds * 1000);
   document.dispatchEvent(new Event('visibilitychange'));
   window.dispatchEvent(new Event('focus'));
 });
 
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
   ids = ['1'];
   status = 200;
   hold = null;
@@ -81,6 +85,19 @@ describe.each(CARDS)('back in the window: %s', (_name, path, card, row, trouble)
     expect(await screen.findByTestId(`${row}2`)).toBeInTheDocument();
   });
 
+  it('asks nothing within half a minute of its last read, and once at the first return after that', async () => {
+    render(card);
+    await screen.findByTestId(`${row}1`);
+    await act(async () => {});
+    const before = reads(path);
+    await comeBack(10);
+    expect(reads(path)).toBe(before);
+    await comeBack(21);
+    expect(reads(path)).toBe(before + 1);
+    await comeBack(10);
+    expect(reads(path)).toBe(before + 1);
+  });
+
   it.each([500, 403])('says nothing when the read fails with %i, and keeps what it shows', async (failed) => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { container } = render(card);
@@ -95,6 +112,34 @@ describe.each(CARDS)('back in the window: %s', (_name, path, card, row, trouble)
     expect(screen.queryByTestId(trouble)).toBeNull();
     expect(showToast).not.toHaveBeenCalled();
     quiet.mockRestore();
+  });
+});
+
+describe('back in the window, the parts after a change of the person', () => {
+  it('are read at once, and the next return within half a minute asks nothing', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-1'));
+    vi.setSystemTime(Date.now() + 60_000);
+    const before = reads('/tickets/tk-1/parts');
+    await act(async () => { fireEvent.click(await screen.findByTestId('ticket-part-delete-confirm')); });
+    expect(reads('/tickets/tk-1/parts')).toBe(before + 1);
+    await comeBack(10);
+    expect(reads('/tickets/tk-1/parts')).toBe(before + 1);
+    await comeBack(20);
+    expect(reads('/tickets/tk-1/parts')).toBe(before + 2);
+  });
+
+  it('whose read after it failed are read at the next return', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-1'));
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => init?.method ? Promise.resolve(json({ success: true })) : answer(url, init));
+    status = 500;
+    await act(async () => { fireEvent.click(await screen.findByTestId('ticket-part-delete-confirm')); });
+    status = 200;
+    const before = reads('/tickets/tk-1/parts');
+    await comeBack(5);
+    expect(reads('/tickets/tk-1/parts')).toBe(before + 1);
   });
 });
 

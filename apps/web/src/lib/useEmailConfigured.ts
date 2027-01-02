@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchWithAuth } from '../stores/auth';
+import { getPartnerMe } from './api/sharedRead';
 
 /**
  * Whether the server has an email transport (#9256), from the partner bootstrap
@@ -8,31 +8,22 @@ import { fetchWithAuth } from '../stores/auth';
  * `false` switches to the "not emailed" wording.
  */
 let cached: boolean | undefined;
-let inflight: Promise<boolean | undefined> | null = null;
 
-function load(): Promise<boolean | undefined> {
-  if (cached !== undefined) return Promise.resolve(cached);
-  if (inflight) return inflight;
-  const run = async (): Promise<boolean | undefined> => {
-    try {
-      const res = await fetchWithAuth('/partner/me');
-      if (!res?.ok) {
-        console.warn('[useEmailConfigured] /partner/me failed', res?.status);
-        return undefined;
-      }
-      const body = await res.json();
-      if (typeof body?.emailConfigured === 'boolean') cached = body.emailConfigured;
-      return cached;
-    } catch (err) {
-      console.warn('[useEmailConfigured] could not read email capability', err);
+async function load(): Promise<boolean | undefined> {
+  if (cached !== undefined) return cached;
+  try {
+    const { ok, status, data } = await getPartnerMe();
+    if (!ok) {
+      console.warn('[useEmailConfigured] /partner/me failed', status);
       return undefined;
     }
-  };
-  const p = run();
-  inflight = p;
-  // Clear AFTER assignment so a synchronously-settling run can't leave a stale promise behind.
-  void p.finally(() => { if (inflight === p) inflight = null; });
-  return p;
+    const value = (data as { emailConfigured?: unknown } | null)?.emailConfigured;
+    if (typeof value === 'boolean') cached = value;
+    return cached;
+  } catch (err) {
+    console.warn('[useEmailConfigured] could not read email capability', err);
+    return undefined;
+  }
 }
 
 export function useEmailConfigured(): boolean | undefined {
@@ -49,5 +40,4 @@ export function useEmailConfigured(): boolean | undefined {
 /** Test helper: clears the module cache. */
 export function resetEmailConfiguredCache(): void {
   cached = undefined;
-  inflight = null;
 }

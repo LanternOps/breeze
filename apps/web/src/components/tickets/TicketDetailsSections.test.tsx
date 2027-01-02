@@ -7,6 +7,7 @@ vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: (r: stri
 vi.mock('../../lib/partnerOnlyFeatures', () => ({ useIsOrganizationScope: () => rights.scope === 'organization' }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ tokens: null }), { getState: () => ({ tokens: null }) }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));

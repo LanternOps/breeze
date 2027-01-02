@@ -1,10 +1,11 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketDetail } from './ticketConfig';
 import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
@@ -3568,23 +3569,38 @@ describe('TicketWorkbench soft-delete (tickets:manage)', () => {
 describe('TicketWorkbench → TicketPartsCard currency (#3775)', () => {
   beforeEach(() => { vi.clearAllMocks(); partsCardProps.last = null; });
 
-  it('passes the ticket org\'s currencyCode from the org list to the parts card', async () => {
+  const openTicket = async (organizations: unknown[]) => {
     const ticket = makeTicket({ id: 'tk-1', orgId: 'org-2', orgName: 'Globex Inc' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.startsWith('/orgs/organizations')) {
-        return makeJsonResponse({ data: [
-          { id: 'org-1', name: 'Acme Corp', currencyCode: 'USD' },
-          { id: 'org-2', name: 'Globex Inc', currencyCode: 'EUR' },
-        ] });
-      }
+      if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: organizations });
       if ((!init?.method || init.method === 'GET') && url === '/tickets/tk-1') return makeJsonResponse({ data: ticket });
       return makeJsonResponse({ success: true });
     });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
     await screen.findByTestId('ticket-parts-card-stub');
+  };
+  const askedOrgs = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
+  const USD = { id: 'org-1', name: 'Acme Corp', currencyCode: 'USD' };
+  const EUR = { id: 'org-2', name: 'Globex Inc', currencyCode: 'EUR' };
+  const before = useOrgStore.getState();
+  afterEach(() => useOrgStore.setState(before, true));
+
+  it('passes the ticket org\'s currencyCode from the list that the organization switcher has read', async () => {
+    useOrgStore.setState({ organizations: [USD, EUR] as Organization[], organizationsLoaded: true });
+    await openTicket([]);
+    expect(partsCardProps.last).toMatchObject({ currencyCode: 'EUR', ticketId: 'tk-1' });
+    expect(askedOrgs()).toBe(0);
+    // The switcher reads again: the new answer counts.
+    act(() => useOrgStore.setState({ organizations: [USD, { ...EUR, currencyCode: 'GBP' }] as Organization[] }));
+    expect(partsCardProps.last?.currencyCode).toBe('GBP');
+  });
+
+  it('reads the list itself when the one of the switcher failed', async () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed' });
+    await openTicket([USD, EUR]);
     await waitFor(() => expect(partsCardProps.last?.currencyCode).toBe('EUR'));
-    expect(partsCardProps.last?.ticketId).toBe('tk-1');
+    expect(askedOrgs()).toBe(1);
   });
 });
 
