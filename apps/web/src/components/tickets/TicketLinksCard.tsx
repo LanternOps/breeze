@@ -13,7 +13,7 @@ import { EntityLink } from '../shared/EntityLink';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { statusConfig, type TicketStatus } from './ticketConfig';
-import { useReadOnReturn } from './useReadOnReturn';
+import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import TicketTypeChip from './TicketTypeChip';
 import { isTicketType, type TicketType } from './ticketType';
 
@@ -100,6 +100,8 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const loadSeq = useRef(0);
+  /** When this ticket's links were last read; 0 while they were not. */
+  const readAt = useRef(0);
   const onCountRef = useRef(onCountChange);
   onCountRef.current = onCountChange;
   useEffect(() => {
@@ -121,13 +123,15 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
   /** `quiet`: nobody asked for the read, so a failure changes nothing and a later read goes before it. */
   const load = useCallback(async (quiet = false) => {
     const seq = quiet ? loadSeq.current : ++loadSeq.current;
-    if (!quiet) setLoading(true);
+    // If this read fails, the next return to the window reads at once.
+    if (!quiet) { readAt.current = 0; setLoading(true); }
     try {
       const res = await fetchWithAuth(`/tickets/${encodeURIComponent(ticketId)}/links`);
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as { data?: unknown };
       if (!Array.isArray(body.data)) throw new Error('malformed');
       if (seq !== loadSeq.current) return;
+      readAt.current = Date.now();
       setLinks(body.data as TicketLinkRow[]);
       setLoadFailed(false);
     } catch (err) {
@@ -150,7 +154,7 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
     void load();
     // A move to another organization removes the links.
   }, [load, orgId]);
-  useReadOnReturn(() => load(true));
+  useReadOnReturn(() => load(true), readAt);
 
   // Reset the add dialog whenever it opens.
   useEffect(() => {

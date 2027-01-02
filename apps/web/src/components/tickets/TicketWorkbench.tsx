@@ -19,7 +19,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useReadOnReturn } from './useReadOnReturn';
+import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';

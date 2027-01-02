@@ -13,7 +13,7 @@ import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import { CHIP_TONE } from '../shared/chipTones';
-import { useReadOnReturn } from './useReadOnReturn';
+import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
