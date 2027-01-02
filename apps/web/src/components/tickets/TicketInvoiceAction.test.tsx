@@ -30,7 +30,7 @@ let post: () => Response | Promise<Response>;
 const posts = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST');
 const sent = () => posts().map(([, init]) => JSON.parse(init.body));
 const lists = () => fetchWithAuth.mock.calls.filter(([u]) => String(u).endsWith('/invoices'));
-const show = () => render(<TicketInvoiceAction ticketId="tk-1" billingRead="ready" />);
+const show = () => render(<TicketInvoiceAction ticketId="tk-1" billingRead="read" />);
 const press = () => fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
 
 beforeEach(() => {

@@ -37,7 +37,7 @@ export function WorkOnDraftQuestion({ onDrafts, busy, onClose, onMakeAnother }: 
       open={onDrafts !== null}
       onClose={onClose}
       onConfirm={onMakeAnother}
-      title={t(part ? 'workOnDraft.partTitle' : 'workOnDraft.title')}
+      title={part ? t('workOnDraft.partTitle') : t('workOnDraft.title')}
       message={<>{sentence} {t('workOnDraft.issuedOnce')}</>}
       confirmLabel={t('workOnDraft.makeAnother')}
       variant="warning"
