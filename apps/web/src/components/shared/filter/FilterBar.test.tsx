@@ -544,18 +544,20 @@ describe('FilterBar: keyboard and announcements', () => {
 
   it("below sm it folds the page's own controls into the drawer, when the page says so", async () => {
     narrowWindow();
-    show({ end: <button>Sort</button>, foldEnd: true });
+    show({ end: <button>Sort</button>, foldEnd: { on: 1 } }, { filter: and(PRINTER) });
+    // What is on in there is counted with the filters: nothing else says so while the drawer is closed.
+    expect(get('filters')).toHaveTextContent('Filters (2 active)');
     expect(screen.queryByRole('button', { name: 'Sort' })).toBeNull();
     await userEvent.click(get('filters'));
     expect(screen.getByRole('dialog', { name: 'Filters' })).toContainElement(screen.getByRole('button', { name: 'Sort' }));
   });
 
   it("keeps the page's own controls in the bar in a wide window, without a drawer to open, and without `foldEnd`", () => {
-    const { unmount } = render(<Host seen={newSeen()} end={<button>Sort</button>} foldEnd />);
+    const { unmount } = render(<Host seen={newSeen()} end={<button>Sort</button>} foldEnd={{ on: 0 }} />);
     expect(screen.getByRole('button', { name: 'Sort' })).toBeInTheDocument();
     unmount();
     narrowWindow();
-    const none = render(<Host seen={newSeen()} fields={[]} end={<button>Sort</button>} foldEnd />);
+    const none = render(<Host seen={newSeen()} fields={[]} end={<button>Sort</button>} foldEnd={{ on: 0 }} />);
     expect(screen.getByRole('button', { name: 'Sort' })).toBeInTheDocument();
     none.unmount();
     show({ end: <button>Sort</button> });

@@ -112,6 +112,10 @@ describe('on a phone', () => {
       // Still open after the answers, with what was chosen.
       expect(screen.getByTestId('ticket-sort')).toHaveValue('due');
       expect(screen.getByTestId('ticket-list-show-merged')).toBeChecked();
+      expect(screen.getByTestId('tickets-filter-bar-filters')).toHaveTextContent('Filters (1 active)');
+      // The list ends below the window: the bar for the selection does not.
+      fireEvent.click(screen.getByTestId('tickets-select-all-header'));
+      expect(screen.getByTestId('tickets-bulk-bar')).toHaveClass('max-sm:fixed');
     } finally {
       vi.unstubAllGlobals();
     }

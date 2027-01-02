@@ -11,7 +11,7 @@ export interface QueueShortcut {
   action: QueueAction;
   keys: readonly string[];
   labelKey: string;
-  /** Changes a ticket: only for those who may (`tickets:write`), as the queue page does. */
+  /** Changes a ticket: on the cheat sheet only for those who may (`tickets:write`). */
   writes?: true;
 }
 

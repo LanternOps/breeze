@@ -148,7 +148,7 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
       describe={describe}
       conditionEditor={conditionEditor}
       // On a phone the list needs the height.
-      foldEnd
+      foldEnd={{ on: showMerged ? 1 : 0 }}
       end={
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <FilterSelect
