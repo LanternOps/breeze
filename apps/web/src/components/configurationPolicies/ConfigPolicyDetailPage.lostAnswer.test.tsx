@@ -400,3 +400,64 @@ describe('somebody else changed the settings before a later save', () => {
     expect(featureWrites()).toEqual(['PATCH']);
   });
 });
+
+describe('leaving, and the keyboard', () => {
+  it('nothing is sent any more when the person left while the page was reading', async () => {
+    serve(createPolicyServer({ policies: [{ ...policyRow }], links: { [POLICY]: [eventLogLink()] } }));
+    window.history.replaceState(null, '', `/configuration-policies/${POLICY}#event_log`);
+    const { unmount } = render(<ConfigPolicyDetailPage policyId={POLICY} />);
+    await waitFor(() => expect(badge('Set here')).toBeInTheDocument());
+    await act(async () => {});
+    let release!: () => void;
+    server.readGate = new Promise<void>((resolve) => { release = resolve; });
+    fireEvent.click(saveButton());
+    unmount();
+    await act(async () => release());
+    await act(async () => {});
+    expect(featureWrites()).toEqual([]);
+  });
+
+  it('the own save that arrived late is not somebody else', async () => {
+    await openPolicy([eventLogLink()]);
+    server.writeFaults = ['lostBefore'];
+    fireEvent.change(retention(), { target: { value: '60' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('your change was not saved');
+    server.changeLink(POLICY, 'event_log', { retentionDays: 60 });
+    fireEvent.change(retention(), { target: { value: '70' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(storedRetention()).toBe(70));
+    expect(screen.queryByTestId('config-policy-save-question')).toBeNull();
+  });
+
+  it('Retry keeps the focus while it reads, and Save gets it afterwards', async () => {
+    await openPolicy();
+    server.writeFaults = ['lostAfter'];
+    server.readsDown = true;
+    fireEvent.click(saveButton());
+    const retry = await screen.findByTestId('config-policy-not-known-retry');
+    retry.focus();
+    let release!: () => void;
+    server.readGate = new Promise<void>((resolve) => { release = resolve; });
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'true'));
+    expect(retry).toHaveFocus();
+    server.readsDown = false;
+    await act(async () => release());
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    await waitFor(() => expect(saveButton()).toHaveFocus());
+  });
+
+  it('what a policy was created with is locked while that is not known', async () => {
+    server.writeFaults = ['lostAfter'];
+    await openNew();
+    server.readsDown = true;
+    fireEvent.click(saveButton());
+    await screen.findByTestId('config-policy-not-known-retry');
+    expect(screen.getByTestId('config-policy-create-name')).toBeDisabled();
+    expect(screen.getByTestId('config-policy-draft-locked')).toHaveTextContent('locked until it is known');
+    server.readsDown = false;
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+  });
+});

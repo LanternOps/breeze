@@ -22,6 +22,8 @@ export type FeatureSaveActions = {
   keepMine: (link: FeatureLink, mine: SentLink) => void;
   /** The settings the form kept unsaved, until the next save. */
   kept: () => SentLink | null;
+  /** The person went to another feature or page: nothing more is sent for this one. */
+  left: () => boolean;
   /** Asks the person; `cancel` also when they leave the feature. */
   ask: (question: SaveQuestion) => Promise<SaveAnswer>;
   /** Drops what the form holds and fills it from `link`. */

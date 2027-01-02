@@ -6,6 +6,7 @@
       "checkFailed": "La comprobación tampoco obtuvo respuesta. Se repetirá cuando vuelva la conexión o cuando regrese a esta ventana. Hasta entonces, no se puede guardar.",
       "policyNotKnown": "No llegó respuesta, por lo que no se sabe si la política se creó. El próximo intento la busca primero para que no se cree otra.",
       "policyNotCreated": "No llegó respuesta y la política no se creó. Lo que ingresó sigue aquí: vuelva a intentarlo.",
+      "draftLocked": "Estos campos están bloqueados hasta que se sepa si la política se creó.",
       "notSaved": "No llegó respuesta y su cambio no se guardó. Lo que ingresó sigue aquí: guárdelo de nuevo.",
       "differs": "La configuración guardada es distinta de lo que eligió. Lo que eligió sigue aquí y aún no está guardado. Al guardarlo, reemplaza la configuración guardada.",
       "changedTitle": "Otra persona cambió esta configuración mientras usted la editaba",

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
-import { changedSince, sameValue, wasStored } from './storedFeatureLink';
+import { changedSince, sameValue, wasStored, withKept } from './storedFeatureLink';
 import type { FeatureLink } from '../featureTabs/types';
 
 const link = (inlineSettings: Record<string, unknown>, updatedAt?: string): FeatureLink => ({
@@ -37,6 +37,30 @@ describe('wasStored', () => {
     const before = link({ a: 1, zone: 'UTC' }, 't1');
     expect(wasStored(before, { inlineSettings: { a: 1 } }, before)).toBe(false);
     expect(wasStored(before, { inlineSettings: { zone: 'UTC', a: 1 } }, before)).toBe(true);
+  });
+});
+
+describe('wasStored, as the server writes', () => {
+  it('ignores the keys and ids the server gives, and spaces around a text', () => {
+    const sent = { inlineSettings: { title: ' Restart ', items: [{ name: 'A', itemKey: 'parent', triggers: [{ id: 't-old', type: 'manual' }] }] } };
+    expect(wasStored(link({ title: 'Restart', items: [{ name: 'A', itemKey: 'new', triggers: [{ id: 't-new', type: 'manual' }] }] }), sent, null)).toBe(true);
+    expect(wasStored(link({ title: 'Restart', items: [{ name: 'A', triggers: [{ id: 't-new', type: 'event' }] }] }), sent, null)).toBe(false);
+  });
+  it('after a refusal, settings of somebody else beside the same ones are not the own save', () => {
+    const sent = { inlineSettings: { enabled: true } };
+    expect(wasStored(link({ enabled: true, customLinks: [{ label: 'x' }] }), sent, null, true)).toBe(false);
+    expect(wasStored(link({ enabled: true, customLinks: [], portalUrl: null }), sent, null, true)).toBe(true);
+  });
+});
+
+describe('withKept', () => {
+  it('names the backup profile, as a read does', () => {
+    const kept = { featurePolicyId: 'profile-1', inlineSettings: { schedule: 'daily' } };
+    expect(withKept('backup', link({ backupMode: 'file' }), kept).inlineSettings).toEqual({ schedule: 'daily', backupProfileId: 'profile-1' });
+  });
+  it('keeps the stored interval of monitors that was not sent', () => {
+    expect(withKept('monitors', link({ checkIntervalSeconds: 300, items: [1] }), { inlineSettings: { items: [] } }).inlineSettings).toEqual({ checkIntervalSeconds: 300, items: [] });
+    expect(withKept('helper', link({ customLinks: [1] }), { inlineSettings: { enabled: true } }).inlineSettings).toEqual({ enabled: true });
   });
 });
 

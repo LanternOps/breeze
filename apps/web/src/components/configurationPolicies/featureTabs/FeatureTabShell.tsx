@@ -273,10 +273,15 @@ export default function FeatureTabShell({
     };
   }, [noteEdit]);
 
-  // The dialog of a save took the focus. Before the reveal below, which goes on to an error.
+  // The dialog or the notice of a save took the focus with it. Before the reveal below, which goes on to an error.
+  const waited = useRef(false);
   useEffect(() => {
-    if (!saving && takeFocus?.()) saveRef.current?.focus();
-  }, [saving, takeFocus]);
+    if (waiting) waited.current = true;
+    if (saving) return;
+    const lostFocus = waited.current && document.activeElement === document.body;
+    waited.current = false;
+    if (takeFocus?.() || lostFocus) saveRef.current?.focus();
+  }, [saving, waiting, takeFocus]);
 
   const handleSaveClick = async () => {
     awaitingSettle.current = true;

@@ -83,6 +83,8 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  /** It is not known whether the policy exists: what it was made with stays as it was sent. */
+  const [unsure, setUnsure] = useState(false);
 
   // An explicit owner choice is never overwritten by a late default.
   const ownerTouched = useRef(false);
@@ -163,6 +165,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
       const adopt = (row: CreatedPolicy): EnsurePolicyResult => {
         if (createdRef.current) return { ok: true, id: createdRef.current, created: false };
         unanswered.current = null;
+        setUnsure(false);
         createdRef.current = row.id;
         setCreatedId(row.id);
         try {
@@ -174,7 +177,10 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
       };
       const look = async (policy: LostPolicy): Promise<EnsurePolicyResult | 'absent' | 'refused'> => {
         const search = await findLostPolicy(policy);
-        if (search.kind !== 'found') return search.kind;
+        if (search.kind !== 'found') {
+          setUnsure(false);
+          return search.kind;
+        }
         const adopted = adopt(parseCreated(search.row));
         if (adopted.ok && adopted.created && opts.successMessage) showToast({ type: 'success', message: opts.successMessage });
         return adopted;
@@ -234,6 +240,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
               userId: latest.current.userId,
             };
             unanswered.current = { body: bodyText, policy };
+            setUnsure(true);
             return { ok: false, message: notKnown, settle: settle(policy) };
           }
           return { ok: false, message: err instanceof Error && err.message ? err.message : fallback };
@@ -269,6 +276,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
     nameError,
     ownerError,
     creating,
+    unsure,
     createdId,
     ensurePolicy,
   };

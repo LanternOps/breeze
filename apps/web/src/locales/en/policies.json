@@ -6,6 +6,7 @@
       "checkFailed": "The check got no answer either. It is repeated when the connection is back or you return to this window. Save waits until then.",
       "policyNotKnown": "No answer came back, so it is not known whether the policy was created. The next try looks for it first, so that no second one is made.",
       "policyNotCreated": "No answer came back, and the policy was not created. What you entered is still here: try again.",
+      "draftLocked": "These fields are locked until it is known whether the policy was created.",
       "notSaved": "No answer came back, and your change was not saved. What you entered is still here: save it again.",
       "differs": "The saved settings differ from what you chose. What you chose is still here and is not saved yet. Saving it replaces the saved settings.",
       "changedTitle": "Somebody else changed these settings while you were editing",

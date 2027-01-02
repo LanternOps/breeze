@@ -185,4 +185,26 @@ describe('PolicyDetailsForm (#12469)', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('Cancel while it is not known: closes, and the page reads the policy again', async () => {
+    const onSaved = vi.fn();
+    const onCancel = vi.fn();
+    fetchMock.mockImplementation(lostAnswer);
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={onCancel} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    await screen.findByTestId('config-policy-not-known-retry');
+    fireEvent.click(screen.getByTestId('config-policy-details-cancel'));
+    expect(onSaved).toHaveBeenCalledWith(initial);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('a page of a gateway with status 200 is no answer', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 200 })).mockResolvedValueOnce(json({ id: 'pol-1', ...initial }));
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    expect(await screen.findByTestId('config-policy-details-error')).toHaveTextContent('your change was not saved');
+    expect(toasts('success')).toEqual([]);
+  });
 });

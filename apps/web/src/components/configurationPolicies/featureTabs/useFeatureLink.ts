@@ -1,7 +1,7 @@
 import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { i18n } from '@/lib/i18n';
-import { useState, useCallback, useContext } from 'react';
+import { useState, useCallback, useContext, useRef } from 'react';
 import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { FeatureSaveContext, type FeatureSaveActions } from '../page/featureSaveContext';
 import { changedSettingNames } from '../page/settingNames';
@@ -31,11 +31,15 @@ async function beforeLaterSave(
   page: FeatureSaveActions,
   policyId: string,
   opened: FeatureLink,
+  unsure: SentLink | null,
 ): Promise<{ current?: FeatureLink | null } | null> {
   for (;;) {
     const now = await readStoredLink(policyId, opened.featureType).catch(() => null);
     const read = now?.kind === 'known' ? now : null;
+    if (page.left()) return null;
     if (read && !changedSince(opened, read.link)) return { current: read.link };
+    // The person's own last save, which arrived after the page had looked for it.
+    if (read?.link && unsure && wasStored(read.link, unsure, null)) return { current: read.link };
     const answer = await page.ask(
       !read ? { kind: 'unread' } : read.link ? { kind: 'changed', names: changedSettingNames(opened, read.link) } : { kind: 'removed' },
     );
@@ -54,6 +58,8 @@ export function useFeatureLink(policyId: string) {
   // create it (inactive), then saves the feature on the new id (W03d C1).
   const create = usePolicyCreate();
   const page = useContext(FeatureSaveContext);
+  /** The last save that got no answer and was not found. */
+  const unsure = useRef<SentLink | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [errorDetail, setErrorDetail] = useState<FeatureLinkErrorDetail>();
@@ -90,6 +96,11 @@ export function useFeatureLink(policyId: string) {
         }
         targetId = ensured.id;
         createdNow = ensured.created;
+        // They discarded the settings while the page looked for the policy.
+        if (page?.left()) {
+          setSaving(false);
+          return null;
+        }
       }
       let ok = false;
       let known = true;
@@ -97,7 +108,7 @@ export function useFeatureLink(policyId: string) {
       let existingLinkId = openedLinkId;
       let before = page?.stored() ?? null;
       if (page && existingLinkId && before) {
-        const checked = await beforeLaterSave(page, targetId, before);
+        const checked = await beforeLaterSave(page, targetId, before, unsure.current);
         if (!checked) {
           setSaving(false);
           return null;
@@ -162,10 +173,13 @@ export function useFeatureLink(policyId: string) {
           onUnauthorized: () => void navigateTo('/login', { replace: true }),
         });
         ok = true;
+        unsure.current = null;
         return link;
       } catch (err) {
         if (err instanceof ActionError && err.status === 401) return null;
         if (readAgain) {
+          const refused = err instanceof ActionError && err.status === 409;
+          if (!refused) unsure.current = sent;
           const read = () => readStoredLink(targetId, payload.featureType);
           const now = page ? await page.readUntilKnown(read) : await read().catch(() => null);
           if (now?.kind !== 'known') {
@@ -173,8 +187,9 @@ export function useFeatureLink(policyId: string) {
             failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notKnown'));
             return null;
           }
-          if (now.link && wasStored(now.link, sent, before)) {
+          if (now.link && wasStored(now.link, sent, before, refused)) {
             ok = true;
+            unsure.current = null;
             if (successMessage !== null) showToast({ type: 'success', message: successMessage });
             return now.link;
           }
@@ -184,7 +199,7 @@ export function useFeatureLink(policyId: string) {
             ok = true;
             page?.keepMine(now.link, sent);
             failOnce(i18n.t('policies:configurationPolicies.lostAnswer.differs'));
-          } else if (err instanceof ActionError && err.status === 409) {
+          } else if (refused) {
             failOnce(err.message);
           } else {
             failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notSaved'));

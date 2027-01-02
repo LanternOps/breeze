@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import { ActionError, runAction } from '@/lib/runAction';
-import { isUnknownOutcome } from '@/lib/unknownOutcome';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
 import LostAnswerNotice from './LostAnswerNotice';
@@ -104,6 +104,7 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
             method: 'PATCH',
             body: JSON.stringify(sent),
           }),
+        parseSuccess: requireApiAnswer,
         errorFallback: i18n.t('policies:configurationPolicies.configPolicyDetailPage.failedToUpdatePolicy'),
         suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
         successMessage,
@@ -138,11 +139,21 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
     if (saved) finish(next);
   };
 
+  // Retry went with the notice: the keyboard goes on at Save.
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const waited = useRef(false);
+  useEffect(() => {
+    if (waited.current && !waiting && document.activeElement === document.body) saveRef.current?.focus();
+    waited.current = waiting;
+  }, [waiting]);
+
   const cancel = () => {
     setName(initial.name);
     setDescription(initial.description);
     onDirtyChange?.(false);
-    onCancel();
+    // It may be stored all the same: after a save the page reads the policy again.
+    if (waiting) finish(initial);
+    else onCancel();
   };
 
   return (
@@ -194,6 +205,7 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
           {i18n.t('common:actions.cancel')}
         </button>
         <button
+          ref={saveRef}
           type="submit"
           disabled={!waiting && (saving || name.trim() === '')}
           aria-disabled={waiting || undefined}

@@ -26,14 +26,40 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return (a ?? null) === (b ?? null);
 }
 
-/** Everything that was sent is stored. The server may add to it: defaults, ids, who agreed. */
+/** Keys the server writes by itself, whatever was sent. */
+const SERVER_KEYS = new Set(['itemKey', 'remediationScriptId', 'backupProfileId']);
+
+/** Everything that was sent is stored. The server may add to it: defaults, ids, who agreed; and it trims text. */
 function holds(stored: unknown, sent: unknown): boolean {
   if (sent === undefined) return true;
+  if (typeof sent === 'string' && typeof stored === 'string') return stored.trim() === sent.trim();
   if (Array.isArray(sent)) {
     return Array.isArray(stored) && stored.length === sent.length && sent.every((item, i) => holds(stored[i], item));
   }
-  if (isRecord(sent)) return isRecord(stored) && Object.keys(sent).every((key) => holds(stored[key], sent[key]));
+  if (isRecord(sent)) {
+    return (
+      isRecord(stored) &&
+      Object.keys(sent).every((key) => {
+        if (SERVER_KEYS.has(key)) return true;
+        // The server gives the triggers of an automation their ids.
+        if (key === 'triggers' && Array.isArray(sent[key])) return holds(stored[key], withoutIds(sent[key]));
+        return holds(stored[key], sent[key]);
+      })
+    );
+  }
   return (stored ?? null) === sent;
+}
+
+const withoutIds = (items: unknown[]): unknown[] =>
+  items.map((item) => (isRecord(item) ? { ...item, id: undefined } : item));
+
+const isEmpty = (value: unknown): boolean =>
+  (value ?? '') === '' || (typeof value === 'object' && Object.keys(value as object).length === 0);
+
+/** Nothing else is set there either: a link that somebody else made can hold more than was sent. */
+function holdsNothingElse(stored: FeatureLink, sent: SentLink): boolean {
+  const own = sent.inlineSettings ?? {};
+  return Object.entries(stored.inlineSettings ?? {}).every(([key, value]) => key in own || SERVER_KEYS.has(key) || isEmpty(value));
 }
 
 export type SentLink = { featurePolicyId?: string | null; inlineSettings?: Record<string, unknown> | null };
@@ -48,12 +74,36 @@ export function changedSince(opened: FeatureLink, stored: FeatureLink | null): b
   return !sameSettings(opened, stored);
 }
 
-/** True when the save `sent` is what is stored. `before`: the link it was to replace. */
-export function wasStored(stored: FeatureLink, sent: SentLink, before: FeatureLink | null): boolean {
+/**
+ * True when the save `sent` is what is stored. `before`: the link it was to
+ * replace. `refused`: the save itself was refused, so the link can be somebody
+ * else's, and counts only when it holds nothing that was not sent.
+ */
+export function wasStored(stored: FeatureLink, sent: SentLink, before: FeatureLink | null, refused = false): boolean {
+  if (refused && !holdsNothingElse(stored, sent)) return false;
   if ('featurePolicyId' in sent && (sent.featurePolicyId ?? null) !== (stored.featurePolicyId ?? null)) return false;
   // Not written since: only settings that were the same already count.
   if (before?.updatedAt && before.updatedAt === stored.updatedAt) {
     return !sent.inlineSettings || sameValue(sent.inlineSettings, stored.inlineSettings);
   }
   return holds(stored.inlineSettings, sent.inlineSettings);
+}
+
+/**
+ * The stored link with the person's own settings in it. The settings replace
+ * the stored ones as a whole, so one they left empty stays empty; Monitors and
+ * Remote access leave out what was not edited, and need the stored value.
+ */
+export function withKept(featureType: FeatureType, link: FeatureLink, kept: SentLink): FeatureLink {
+  const mine = kept.inlineSettings;
+  const partial = featureType === 'monitors' || featureType === 'remote_access';
+  const inlineSettings = mine && partial ? { ...link.inlineSettings, ...mine } : (mine ?? link.inlineSettings);
+  const featurePolicyId = 'featurePolicyId' in kept ? (kept.featurePolicyId ?? null) : link.featurePolicyId;
+  // The Backup tab knows a profile by the key that the server adds on a read.
+  const profile = featureType === 'backup' && featurePolicyId && mine && !mine.backupMode;
+  return {
+    ...link,
+    inlineSettings: profile ? { ...inlineSettings, backupProfileId: featurePolicyId } : inlineSettings,
+    featurePolicyId,
+  };
 }

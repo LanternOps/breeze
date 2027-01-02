@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { FeatureLink, FeatureTabProps, FeatureType } from '../featureTabs/types';
 import { FeatureSaveContext, FeatureSaveViewContext, type FeatureSaveActions, type SaveAnswer, type SaveQuestion } from './featureSaveContext';
 import SaveQuestionDialog from './SaveQuestionDialog';
-import type { SentLink } from './storedFeatureLink';
+import { withKept, type SentLink } from './storedFeatureLink';
 import { useLostAnswer } from './useLostAnswer';
 
 type FeatureSaveProviderProps = {
@@ -34,18 +34,18 @@ export default function FeatureSaveProvider({ featureType, link, onLinkChanged, 
     setQuestion(null);
     resolve?.(value);
   }, []);
-  useEffect(() => () => resolveQuestion.current?.('cancel'), []);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      resolveQuestion.current?.('cancel');
+    };
+  }, []);
   const [kept, setKept] = useState<SentLink | null>(null);
   const formLink = useMemo<FeatureLink | undefined>(
-    () =>
-      link && kept
-        ? {
-            ...link,
-            inlineSettings: kept.inlineSettings ?? link.inlineSettings,
-            featurePolicyId: 'featurePolicyId' in kept ? (kept.featurePolicyId ?? null) : link.featurePolicyId,
-          }
-        : link,
-    [link, kept],
+    () => (link && kept ? withKept(featureType, link, kept) : link),
+    [featureType, link, kept],
   );
   const latest = useRef({ link, kept, onLinkChanged });
   latest.current = { link, kept, onLinkChanged };
@@ -58,8 +58,10 @@ export default function FeatureSaveProvider({ featureType, link, onLinkChanged, 
         setNothingSent(false);
         sayOnce(message);
       },
+      left: () => left.current,
       ask: (next) =>
         new Promise((resolve) => {
+          if (left.current) return resolve('cancel');
           resolveQuestion.current = resolve;
           setQuestion(next);
         }),

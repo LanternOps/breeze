@@ -6,6 +6,7 @@
       "checkFailed": "A verificação também ficou sem resposta. Ela será repetida quando a conexão voltar ou quando você retornar a esta janela. Até lá, o salvamento aguarda.",
       "policyNotKnown": "Nenhuma resposta chegou, por isso não se sabe se a política foi criada. A próxima tentativa a procura primeiro, para que não seja criada uma segunda.",
       "policyNotCreated": "Nenhuma resposta chegou e a política não foi criada. O que você digitou continua aqui: tente novamente.",
+      "draftLocked": "Estes campos ficam bloqueados até que se saiba se a política foi criada.",
       "notSaved": "Nenhuma resposta chegou e sua alteração não foi salva. O que você digitou continua aqui: salve novamente.",
       "differs": "As configurações salvas são diferentes das que você escolheu. O que você escolheu continua aqui e ainda não foi salvo. Ao salvar, isso substitui as configurações salvas.",
       "changedTitle": "Outra pessoa alterou estas configurações enquanto você as editava",
