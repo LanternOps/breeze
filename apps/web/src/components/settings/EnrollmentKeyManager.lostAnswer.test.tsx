@@ -28,12 +28,13 @@ let server: ReturnType<typeof makerServer>;
 const nameField = () => screen.getByLabelText('Name');
 const submit = () => fireEvent.submit(nameField().closest('form')!);
 
-async function send() {
+async function send(maxUsage = '') {
   render(<EnrollmentKeyManager />);
   await screen.findAllByText('Office key');
   fireEvent.click(screen.getAllByRole('button', { name: /create key/i })[0]!);
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office key' } });
   await waitFor(() => expect(screen.getByTestId('enrollment-key-site-select')).toHaveValue('site-a'));
+  if (maxUsage) fireEvent.change(screen.getByLabelText(/max/i), { target: { value: maxUsage } });
   submit();
   await waitFor(() => expect(server.posts()).toBe(1));
 }
@@ -56,6 +57,16 @@ describe('EnrollmentKeyManager: a new key without an answer', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', duration: 0, message: expect.stringMatching(/"Office key" was created.*rotate the key/) }));
     expect(toast).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('enrollment-key-site-select')).toBeNull();
+  });
+
+  it('is found by the number of uses that was sent, however it was typed', async () => {
+    server.create = async () => {
+      const { maxUsage } = JSON.parse(String(server.fetch.mock.calls.find(([, init]) => init?.method === 'POST')![1]!.body));
+      server.list = [{ ...made(), maxUsage }, OLD];
+      throw new TypeError('Failed to fetch');
+    };
+    await send('12.5');
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/"Office key" was created/) })));
   });
 
   it('lost before the server: an older key of that name proves nothing, and the person decides', async () => {

@@ -304,6 +304,7 @@ export default function EnrollmentKeyManager() {
   const sendNewKey = async () => {
     setSubmitting(true);
     const pressedAt = Date.now();
+    const maxUsage = formMaxUsage ? parseInt(formMaxUsage, 10) : undefined;
     try {
       const body: Record<string, unknown> = { name: formName, siteId: formSiteId };
 
@@ -331,8 +332,8 @@ export default function EnrollmentKeyManager() {
       // would be treated as an explicit choice (and 400 against a lower
       // partner TTL cap) and would ignore the real partner/org defaults.
       const usedDefaultCount = !formMaxUsage && enrollmentDefaults !== null;
-      if (formMaxUsage) {
-        body.maxUsage = parseInt(formMaxUsage, 10);
+      if (maxUsage !== undefined) {
+        body.maxUsage = maxUsage;
       } else if (enrollmentDefaults) {
         body.maxUsage = enrollmentDefaults.deviceCount;
       }
@@ -377,7 +378,7 @@ export default function EnrollmentKeyManager() {
           const made = await findMade<EnrollmentKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/enrollment-keys?page=${page}&limit=${limit}${orgId ? `&orgId=${orgId}` : ''}`),
-            fits: (key) => key.id !== keptKey.current && key.name === formName && key.siteId === formSiteId && holds(key, formMaxUsage ? { maxUsage: Number(formMaxUsage) } : {}) && madeBy(key, useAuthStore.getState().user?.id),
+            fits: (key) => key.id !== keptKey.current && key.name === formName && key.siteId === formSiteId && holds(key, maxUsage !== undefined ? { maxUsage } : {}) && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
           return made && {

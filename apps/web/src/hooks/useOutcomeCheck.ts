@@ -94,12 +94,13 @@ export function useOutcomeCheck() {
   const leaveOpen = useCallback(() => show('open'), [show]);
 
   /** One for each answer that was lost: the first can turn up after the second was sent. */
-  const looks = useRef<{ look: LookForIt; sent?: string }[]>([]);
+  const looks = useRef<{ look: LookForIt; sent?: string; say?: () => void }[]>([]);
   /** What the form holds, set by `LostAnswerFields`: to see whether it was changed since it was sent. */
   const content = useRef<(() => unknown) | undefined>(undefined);
   const pressed = useRef<string | undefined>(undefined);
   const [saved, setSaved] = useState<Pick<Found, 'name' | 'changes' | 'done'> | null>(null);
-  const closed = useRef<{ say?: () => void; signOuts: number }>({ signOuts });
+  /** The sign-outs when the form was opened, or when its last answer was lost. */
+  const before = useRef(signOuts);
   const mounted = useRef(true);
 
   const seek = useCallback(async (send?: () => unknown, once = send !== undefined): Promise<unknown> => {
@@ -147,11 +148,11 @@ export function useOutcomeCheck() {
    */
   const begin = useCallback((look: LookForIt, whenClosed?: () => void) => {
     if (!mounted.current) {
-      if (closed.current.signOuts === signOuts) whenClosed?.();
+      if (before.current === signOuts) whenClosed?.();
       return;
     }
-    closed.current = { say: whenClosed, signOuts };
-    looks.current = [...looks.current, { look, sent: pressed.current }];
+    before.current = signOuts;
+    looks.current = [...looks.current, { look, sent: pressed.current, say: whenClosed }];
     void seek();
   }, [seek]);
 
@@ -176,10 +177,11 @@ export function useOutcomeCheck() {
   }, [seek]);
 
   const leave = useCallback((how: 'gone' | 'stopped') => {
-    const unknown = looks.current.length > 0 && (isWaiting(shown.current) || shown.current === 'open');
+    // While `saved` the newest was found: an older one is still not known.
+    const unknown = isWaiting(shown.current) || shown.current === 'open' || shown.current === 'saved' ? looks.current.at(-1) : undefined;
     looks.current = [];
     stop(how);
-    if (unknown && closed.current.signOuts === signOuts) closed.current.say?.();
+    if (before.current === signOuts) unknown?.say?.();
   }, [stop]);
   /** The form is closed, or what it made is known. */
   const clear = useCallback(() => leave('stopped'), [leave]);

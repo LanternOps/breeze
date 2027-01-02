@@ -127,7 +127,8 @@ does the user start over somewhere else?
   `readUntilAnswered` (`apps/web/src/lib/outcomeCheck.ts`): it reads what is stored
   until that is known (every 15 seconds while the window is visible, at once when the
   connection or the window comes back), and stops at a refused read or a sign-out. Write
-  no second loop.
+  no second loop. Not moved to it yet: `useReadAgain` and `lostDraft` in
+  `apps/web/src/components/billing/shared/`. Do not copy them for a new page.
   - A form with a list behind it: `useLostAnswer`, with `findMade`, `LostAnswerFields` and
     `LostAnswerNotice`. Any other write: `useOutcomeCheck` with `OutcomeNotice`. Outside a
     component: `readUntilAnswered`. A button that waits takes `heldBy`, not `disabled`.

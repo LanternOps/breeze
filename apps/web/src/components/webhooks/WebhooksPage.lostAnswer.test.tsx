@@ -169,6 +169,24 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(server.posts()).toBe(2);
   });
 
+  it('two lost answers, the second is found and the form was changed: closing says which one is still not known', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    const fill = (selector: string, value: string) => fireEvent.change(screen.getByRole('dialog').querySelector(selector)!, { target: { value } });
+    fill('#webhook-name', 'Second');
+    save();
+    await waitFor(() => expect(server.posts()).toBe(2));
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [{ ...made(), name: 'Second' }, ...server.list];
+    fill('#webhook-url', 'https://hooks.example.com/b');
+    save();
+    await screen.findByText(/"Second" was saved as you sent it before/);
+    expect(toast).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether "Relay" was saved/) }]]));
+  });
+
   it('an entry of the same name that a colleague made at this moment is not this one', async () => {
     server.losesBefore();
     server.list = [{ ...made(), createdBy: 'colleague' }, ...server.list];
