@@ -200,7 +200,7 @@ export default function ApiKeyList({
         cell: (apiKey) => (
           <span className="flex flex-wrap items-center gap-2 font-medium">
             {/* Wraps in a narrow column: one long name would push Scopes to Status under the fixed actions. */}
-            <span className="block break-words sm:max-w-20 2xl:max-w-48">{apiKey.name}</span>
+            <span className="block break-words sm:max-w-24 2xl:max-w-48">{apiKey.name}</span>
             {apiKey.source === 'mcp_provisioning' && (
               <span
                 className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide', STATUS_CHIP.neutral)}
