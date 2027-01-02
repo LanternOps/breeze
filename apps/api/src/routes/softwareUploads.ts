@@ -84,7 +84,8 @@ import {
   hasInstallScript,
   insertLatestSoftwareVersion,
   installSpecError,
-  lockSoftwareCatalogForVersionInsert,
+  lockSoftwareCatalogForWrite,
+  CATALOG_MOVED_OR_REMOVED,
   normalizeSupportedOs,
   resolveScopedOrgId,
 } from '../services/softwareVersionShared';
@@ -997,9 +998,7 @@ softwareUploadRoutes.post(
           isNull(softwareCatalog.deletedAt),
         ));
       if (!catalogItem) return c.json({ error: 'Catalog item not found' }, 404);
-      if (!await lockSoftwareCatalogForVersionInsert(catalogId)) {
-        return c.json({ error: 'Catalog item not found' }, 404);
-      }
+      if (!await lockSoftwareCatalogForWrite(catalogItem)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
       // Verify the FILE, not just the DB counter, before hashing anything.
       // `bytesReceived === fileSize` above only proves the row thinks the

@@ -28,6 +28,8 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
+    // The package lock before a write (lockSoftwareCatalogForWrite).
+    execute: vi.fn(async () => [{ id: 'locked' }]),
     select: vi.fn(() => chainMock([])),
     insert: vi.fn(() => chainMock([])),
     update: vi.fn(() => chainMock([])),

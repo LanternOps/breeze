@@ -67,6 +67,7 @@ vi.mock('./softwareVersionShared', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   insertLatestSoftwareVersion: h.insertLatest,
   setLatestSoftwareVersion: h.setLatest,
+  lockSoftwareCatalogForWrite: vi.fn(async () => true),
 }));
 vi.mock('./softwareDeploymentOps', async (importOriginal) => ({
   ...(await importOriginal<object>()),

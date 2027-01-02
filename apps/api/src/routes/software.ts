@@ -68,7 +68,8 @@ import {
   resolveScopedOrgId,
   setLatestSoftwareVersion,
   insertLatestSoftwareVersion,
-  lockSoftwareCatalogForVersionInsert,
+  lockSoftwareCatalogForWrite,
+  CATALOG_MOVED_OR_REMOVED,
 } from '../services/softwareVersionShared';
 import {
   BUILTIN_PACKAGE_IMMUTABLE,
@@ -539,6 +540,7 @@ softwareRoutes.patch(
     }
     const denied = authorizeCatalogItemWrite(auth, existing, c.req.query('orgId'));
     if (denied) return c.json({ error: denied.error }, denied.status);
+    if (!await lockSoftwareCatalogForWrite(existing)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
     const [updated] = await db.update(softwareCatalog)
       .set(payload)
@@ -952,10 +954,8 @@ softwareRoutes.post(
       const fileSize = file.fileSize;
 
       // Do not write object bytes unless the catalog parent is still live,
-      // and keep deletion serialized until the version FK is committed.
-      if (!await lockSoftwareCatalogForVersionInsert(catalogId)) {
-        return c.json({ error: 'Catalog item not found' }, 404);
-      }
+      // and hold it against deletion and an owner change until the version commits.
+      if (!await lockSoftwareCatalogForWrite(catalogItem)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
       // Generate version ID for S3 key path
       const versionId = randomUUID();
@@ -1195,6 +1195,8 @@ softwareRoutes.post(
         eq(softwareVersions.catalogId, id),
       ));
     if (!existingVersion) return c.json({ error: 'Version not found' }, 404);
+
+    if (!await lockSoftwareCatalogForWrite(catalogItem)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
     const promotedVersion = await db.transaction(async (tx) => {
       return setLatestSoftwareVersion(tx, id, versionId);

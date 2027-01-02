@@ -207,14 +207,23 @@ export async function insertLatestSoftwareVersion(
   });
 }
 
+export const CATALOG_MOVED_OR_REMOVED =
+  'This package was moved or removed while you were saving. Reload and try again.';
+
 /**
- * Hold the catalog parent against deletion before writing package bytes.
- * `DELETE /catalog/:id` takes FOR UPDATE; this KEY SHARE lock therefore makes
- * upload + version insertion one side of a deterministic serialization point.
+ * Hold a package for a write to it, and confirm it still has the owner the
+ * caller was authorized against. Call it after authorization and before the
+ * write. KEY SHARE makes this take turns with `DELETE /catalog/:id` and
+ * make-partner-wide, which both take FOR UPDATE: the writer either commits
+ * first, or waits, re-reads the row and gets false.
  */
-export async function lockSoftwareCatalogForVersionInsert(catalogId: string): Promise<boolean> {
+export async function lockSoftwareCatalogForWrite(
+  expected: { id: string; orgId: string | null },
+): Promise<boolean> {
   const rows = await db.execute(sql`
-    SELECT id FROM software_catalog WHERE id = ${catalogId}::uuid FOR KEY SHARE
+    SELECT id FROM software_catalog
+    WHERE id = ${expected.id}::uuid AND org_id IS NOT DISTINCT FROM ${expected.orgId}::uuid
+    FOR KEY SHARE
   `) as unknown as Array<{ id: string }>;
   return Boolean(rows[0]);
 }

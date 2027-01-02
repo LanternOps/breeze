@@ -1207,7 +1207,8 @@ describe('software upload-session routes', () => {
       vi.mocked(db.execute).mockResolvedValueOnce([] as never);
 
       const res = await app.request(completeUrl, { method: 'POST' });
-      expect(res.status).toBe(404);
+      // 409 "moved or removed": the lock cannot tell a deletion from an owner change.
+      expect(res.status).toBe(409);
       expect(uploadBinary).not.toHaveBeenCalled();
       expect(insertLatestSoftwareVersion).not.toHaveBeenCalled();
     });
