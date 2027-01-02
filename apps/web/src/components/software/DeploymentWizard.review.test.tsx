@@ -72,6 +72,45 @@ describe('DeploymentWizard review step', () => {
     expect(screen.getByTestId('deployment-review-targets')).toHaveTextContent('2 devices');
   });
 
+  // #16058: the refusal is recorded as a Failed deployment, so the wizard must not go on as if nothing was created.
+  it('shows a deployment that was recorded as failed, with a link to it', async () => {
+    const unfinished = vi.fn();
+    const view = vi.fn();
+    const why = 'No target device runs a new enough agent. Update the agent to 0.125.0 or newer.';
+    serveWizard(fetchMock, (url, init) =>
+      url === '/software/deployments' && init?.method === 'POST'
+        ? reply({ data: { id: 'dep-failed', status: 'failed', message: why } })
+        : undefined);
+    render(<DeploymentWizard initialCatalogId="cat-a" initialDeviceIds={[DEVICE_A]} onUnfinishedChange={unfinished} onViewDeployment={view} />);
+    await waitFor(() => expect(screen.getAllByText('Alpha App').length).toBeGreaterThan(1));
+    next();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    next();
+    next();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+
+    expect(await screen.findByTestId('deployment-failure-reason')).toHaveTextContent(why);
+    expect(screen.getByRole('heading', { name: 'Deployment failed' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Deployment Created' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create Deployment' })).toBeNull();
+    // Closing no longer asks whether to discard something that "has not been created".
+    expect(unfinished).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByTestId('view-deployment-button'));
+    expect(view).toHaveBeenCalledWith('dep-failed');
+    expect(showToast).toHaveBeenCalledWith({ message: why, type: 'error' });
+  });
+
+  it('stays on the review when the failure recorded no deployment', async () => {
+    serveWizard(fetchMock, (url, init) =>
+      url === '/software/deployments' && init?.method === 'POST' ? reply({ data: { status: 'failed', message: 'Not now' } }) : undefined);
+    await openConfigure();
+    next();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+    expect(await screen.findByText('Not now')).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-failure-reason')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create Deployment' })).toBeEnabled();
+  });
+
   it('says when a scheduled deployment starts', async () => {
     serveWizard(fetchMock);
     const { container } = await openConfigure();
