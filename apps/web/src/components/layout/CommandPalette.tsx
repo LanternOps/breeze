@@ -193,14 +193,14 @@ export type QuickAction = {
   icon: LucideIcon;
   /** Feature maturity registry key: a hidden key drops the action unless previewed. */
   feature?: FeatureKey;
-  /** Without this grant the page opens no such dialog. */
+  /** Without this grant the page opens no such dialog, or cannot be read. */
   permission?: { resource: PermissionResource; action: PermissionAction };
 };
 
 export const QUICK_ACTIONS: readonly QuickAction[] = [
   { key: 'action:new-device', id: 'newDevice', href: '/devices#add-device', icon: Plus, permission: { resource: 'organizations', action: 'write' } },
-  { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal },
-  { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell },
+  { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal, permission: { resource: 'scripts', action: 'read' } },
+  { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell, permission: { resource: 'devices', action: 'read' } },
   { key: 'action:keyboard-shortcuts', id: 'keyboardShortcuts', icon: Keyboard }
 ];
 

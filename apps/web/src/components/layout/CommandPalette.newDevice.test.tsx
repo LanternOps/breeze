@@ -57,3 +57,24 @@ describe('"New device" in the palette', () => {
     expect(newDevice()).toBeNull();
   });
 });
+
+// "Run script" opens the list of scripts, "Alert rules" the configuration policies.
+describe.each([
+  ['Run script', 'scripts'],
+  ['Alert rules', 'devices'],
+])('"%s" in the palette', (name, resource) => {
+  const action = () => screen.queryByRole('button', { name: new RegExp(name) });
+
+  it(`is offered with ${resource}:read`, () => {
+    signIn({ resource, action: 'read' });
+    openPalette();
+    expect(action()).toBeInTheDocument();
+  });
+
+  it('is not offered without it', () => {
+    signIn({ resource: 'alerts', action: 'read' });
+    openPalette();
+    expect(screen.getByRole('button', { name: /Keyboard shortcuts/ })).toBeInTheDocument();
+    expect(action()).toBeNull();
+  });
+});
