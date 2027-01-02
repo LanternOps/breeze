@@ -30,7 +30,7 @@ const MOST = 200;
 /** On a phone the name of the device has the first line; its state, Connect and its menu stand under it. */
 const NAME_ON_ITS_OWN_LINE = 'max-sm:[&>div]:flex-wrap max-sm:[&>div]:gap-y-1 max-sm:[&>div>:first-child]:basis-full max-sm:[&>div>:first-child]:max-w-full';
 /** Set on the history entry of a scan that was opened from this list: closing it steps back to the list. */
-const OPENED_HERE = 'sensitiveScanOpenedFromList';
+const OPENED_MARK = 'sensitiveScanOpened';
 
 export default function ScansTab() {
   const { t } = useTranslation('security');
@@ -47,11 +47,11 @@ export default function ScansTab() {
   const [size] = useHashParam('size');
   const clicked = useRef<string | null>(null);
   useEffect(() => {
-    if (openId && openId === clicked.current) markHistoryEntry({ [OPENED_HERE]: true });
+    if (openId && openId === clicked.current) markHistoryEntry({ [OPENED_MARK]: openId });
     if (openId) clicked.current = null;
   }, [openId]);
   const closeScan = () => {
-    const openedHere = Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_HERE]);
+    const openedHere = Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_MARK]);
     flushSync(() => setParams({ scan: null }));
     // The entry before this one is the list already: without this step the next Back would seem to do nothing.
     if (openedHere) window.history.back();

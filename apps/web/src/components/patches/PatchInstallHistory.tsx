@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
-import { replaceUrl } from '@/lib/replaceUrl';
+import { markHistoryEntry, replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { wasReplaced } from '../../hooks/requestLimit';
 import { Drawer } from '../shared/Drawer';
@@ -65,6 +65,9 @@ function columnsOf(t: T, onOpen: (entry: PatchHistoryEntry) => void): ListColumn
 const DEFAULT_COLUMNS = ['operation', 'status', 'patches', 'duration', 'date'];
 const getRowId = (entry: PatchHistoryEntry) => entry.id;
 const openIn = (hash: string): string | null => parseHashGrammar(hash, []).params[OPEN_KEY]?.[0] ?? null;
+
+/** Set on the history entry of an operation that was opened from this list: closing it steps back to the list. */
+const OPENED_MARK = 'patchOperationOpened';
 
 /** The address with this operation open, or with none. Each operation starts with its own list of updates. */
 function withOpen(hash: string, id: string | null): string {
@@ -130,22 +133,16 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
   const inProgress = (rows?.some(isInProgress) ?? false) || (rows !== null && open.entry !== null && isInProgress(open.entry));
   useQuietPoll({ active: inProgress, busy: reading || open.reading, everyMs: POLL_INTERVAL_MS, read: reload });
 
-  // The step before this one is the list: closing goes back to it instead of leaving a second one.
-  const openedHere = useRef(false);
-  useEffect(() => {
-    if (openId === null) openedHere.current = false;
-  }, [openId]);
   const onOpen = useCallback((entry: PatchHistoryEntry) => {
     keep(entry);
     setOpenId(entry.id);
-    openedHere.current = true;
     // Its own step in the history, so that Back closes it.
     window.location.hash = withOpen(window.location.hash, entry.id);
+    markHistoryEntry({ [OPENED_MARK]: entry.id });
   }, [setOpenId, keep]);
   const onClose = useCallback(() => {
     setOpenId(null);
-    if (openedHere.current) {
-      openedHere.current = false;
+    if ((window.history.state as Record<string, unknown> | null)?.[OPENED_MARK]) {
       window.history.back();
       return;
     }

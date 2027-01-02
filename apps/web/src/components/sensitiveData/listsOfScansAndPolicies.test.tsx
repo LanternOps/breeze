@@ -11,6 +11,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 
 import { useAuthStore } from '../../stores/auth';
 import { answer, FAULTS, serve, type Handler } from '../security/readStatesTestKit';
+import { arriveAt, historySettled, onPhone } from '../shared/historyTestKit';
 import PoliciesTab from './PoliciesTab';
 import SensitiveDataPage from './SensitiveDataPage';
 
@@ -200,5 +201,33 @@ describe('a later page when the list cannot be read again', () => {
     expect(window.location.hash).toContain('page=2');
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
     expect((await table()).getByRole('switch', { name: 'Active: Policy 0' })).toBeInTheDocument();
+  });
+});
+
+// The drawer covers the page, and its entry is that of the list: one step, not two.
+describe('on a phone', () => {
+  let wide: () => void;
+  beforeEach(() => {
+    wide = onPhone();
+    arriveAt('/sensitive-data#scans');
+  });
+  afterEach(() => wide());
+
+  it.each([
+    ['the close button', () => { fireEvent.click(within(screen.getByTestId('sensitive-scan')).getByRole('button', { name: /close/i })); }],
+    ['Escape', () => { fireEvent.keyDown(screen.getByTestId('sensitive-scan'), { key: 'Escape' }); }],
+    ['Back', () => { window.history.back(); }],
+  ])('%s closes it and ends on the list; the next Back leaves the page', async (_name, leave) => {
+    render(<SensitiveDataPage />);
+    fireEvent.click((await table()).getByRole('link', { name: 'Open scan 00000001' }));
+    await screen.findByTestId('sensitive-scan');
+    await historySettled();
+    leave();
+    await historySettled();
+    expect(screen.queryByTestId('sensitive-scan')).toBeNull();
+    expect(window.location.href).toContain('/sensitive-data#scans');
+    window.history.back();
+    await historySettled();
+    expect(window.location.pathname).toBe('/before');
   });
 });

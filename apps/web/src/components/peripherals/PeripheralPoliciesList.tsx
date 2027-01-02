@@ -32,7 +32,7 @@ import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
 const MOST = 500;
 
 /** Set on the history entry of a policy that was opened from this list: closing it steps back to the list. */
-const OPENED_HERE = "peripheralPolicyOpenedFromList";
+const OPENED_MARK = "peripheralPolicyOpened";
 
 interface PolicyList {
   policies: PeripheralPolicy[];
@@ -96,14 +96,14 @@ export default function PeripheralPoliciesList() {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey) clicked.current = policyId;
   }, []);
   useEffect(() => {
-    if (openId && openId === clicked.current) markHistoryEntry({ [OPENED_HERE]: true });
+    if (openId && openId === clicked.current) markHistoryEntry({ [OPENED_MARK]: openId });
     if (openId) clicked.current = null;
   }, [openId]);
 
   const handleFormClose = (refresh?: boolean) => {
     setCreating(false);
     if (openId) {
-      const openedHere = Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_HERE]);
+      const openedHere = Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_MARK]);
       // At once: the form is gone before the step back is checked for unsaved ones.
       flushSync(() => setParams({ policy: null }));
       // The entry before this one is the list already: without this step the next Back would seem to do nothing.

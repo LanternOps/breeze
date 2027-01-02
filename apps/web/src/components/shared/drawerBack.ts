@@ -167,6 +167,7 @@ if (typeof window !== 'undefined') {
 /**
  * Some lists keep their open row in the address and add an entry for it, with a mark `…Opened` (useEdrList,
  * useDeviceDetails). Back closes that drawer already, and closing it steps back: a second entry would be one too many.
+ * Asked when all effects of the render have run: a list may set the mark in one, and its own come after the drawer's.
  */
 const pageHasItsOwn = (): boolean => Object.entries((history.state ?? {}) as Record<string, unknown>)
   .some(([mark, id]) => /Opened$/.test(mark) && (id === true || (typeof id === 'string' && location.hash.includes(id))));
@@ -178,14 +179,21 @@ export function useBackCloses(isOpen: boolean, close: () => void): void {
   latest.current = close;
   useEffect(() => {
     if (!isOpen || !window.matchMedia?.(PHONE).matches) return;
-    if (!onItsOwn && pageHasItsOwn()) {
-      onItsOwn = true;
-      return () => { onItsOwn = false; };
-    }
     const drawer = { close: () => latest.current() };
+    let own = false;
     open.push(drawer);
-    queueMicrotask(() => settle());
+    queueMicrotask(() => {
+      if (!onItsOwn && open.includes(drawer) && pageHasItsOwn()) {
+        own = onItsOwn = true;
+        open.splice(open.indexOf(drawer), 1);
+      }
+      settle();
+    });
     return () => {
+      if (own) {
+        onItsOwn = false;
+        return;
+      }
       open.splice(open.indexOf(drawer), 1);
       // The entry of the drawer was there, and another one is now: see `settle`.
       const asEntry = known.under.length > 0 && onEntry() === 0 && location.href !== known.href;

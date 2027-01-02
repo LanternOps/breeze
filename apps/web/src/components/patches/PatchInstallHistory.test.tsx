@@ -5,6 +5,7 @@ import { patchOperationFilterFields } from './patchHistory';
 import { encodeListFilter } from '../shared/list/useListHashState';
 import PatchInstallHistory from './PatchInstallHistory';
 import { fetchWithAuth } from '../../stores/auth';
+import { arriveAt, historySettled, onPhone } from '../shared/historyTestKit';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -571,5 +572,34 @@ describe('PatchInstallHistory reads that fail', () => {
     fetchMock.mockResolvedValue(answer({ data: { history: [], total: 0 } }));
     render(<PatchInstallHistory deviceId="device-1" />);
     expect(await screen.findByTestId('patch-history-empty')).toBeTruthy();
+  });
+});
+
+// The drawer covers the page, and its entry is that of the list: one step, not two.
+describe('on a phone', () => {
+  let wide: () => void;
+  beforeEach(() => {
+    wide = onPhone();
+    arriveAt('/devices/device-1#patches');
+  });
+  afterEach(() => wide());
+
+  it.each([
+    ['the close button', () => { fireEvent.click(within(screen.getByTestId('patch-history-drawer')).getByRole('button', { name: /close/i })); }],
+    ['Escape', () => { fireEvent.keyDown(screen.getByTestId('patch-history-drawer'), { key: 'Escape' }); }],
+    ['Back', () => { window.history.back(); }],
+  ])('%s closes it and ends on the list; the next Back leaves the page', async (_name, leave) => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ history: [entry({})], total: 1 }) } as unknown as Response);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await openOperation();
+    await screen.findByTestId('patch-history-drawer');
+    await historySettled();
+    leave();
+    await historySettled();
+    expect(screen.queryByTestId('patch-history-drawer')).toBeNull();
+    expect(window.location.href).toContain('/devices/device-1#patches');
+    window.history.back();
+    await historySettled();
+    expect(window.location.pathname).toBe('/before');
   });
 });

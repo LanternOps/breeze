@@ -257,11 +257,23 @@ describe('Back on a phone', () => {
   });
 });
 
+/** Steps back in the history, but not from a drawer. */
+const NO_DRAWER = ['components/tickets/useTicketQueueHash.ts'];
+
 it('the pages that keep an entry of their own mark it in the way that the drawer looks for', () => {
-  const marks = listSourceFiles(['.ts', '.tsx']).flatMap((file) =>
-    [...readFileSync(join(WEB_SRC, file), 'utf8').matchAll(/const OPENED_MARK = ["'](\w+)["']/g)].map(([, mark]) => mark));
-  expect(marks.length).toBeGreaterThan(3);
-  expect(marks.filter((mark) => !mark.endsWith('Opened'))).toEqual([]);
+  const wrong: string[] = [];
+  let pages = 0;
+  for (const file of listSourceFiles(['.ts', '.tsx']).filter((name) => name.startsWith('components/') && !NO_DRAWER.includes(name))) {
+    const code = readFileSync(join(WEB_SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    if (!code.includes('history.back()')) continue;
+    pages += 1;
+    // The names that are set on an entry: `markHistoryEntry({ [NAME]: … })`, `pushUrl(…, { [NAME]: … })`.
+    const marks = [...code.matchAll(/\{ \[(\w+)\]: [\w.]+ \}\)/g)]
+      .map(([, name]) => code.match(new RegExp(`const ${name} = ["'](\\w+)["']`))?.[1] ?? name!);
+    if (marks.length === 0 || marks.some((mark) => !mark.endsWith('Opened'))) wrong.push(`${file}: ${marks.join(', ') || 'no mark'}`);
+  }
+  expect(pages).toBeGreaterThan(7);
+  expect(wrong).toEqual([]);
 });
 
 it('in a wide window the history is not touched', async () => {

@@ -1,7 +1,7 @@
 // The peripheral policies as the shared list: sort, search, pages, a cut answer, the switch and the address.
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../stores/auth')>()), fetchWithAuth }));
@@ -10,6 +10,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { arriveAt, historySettled, onPhone } from '../shared/historyTestKit';
 import PeripheralPoliciesList from './PeripheralPoliciesList';
 
 const idOf = (n: number) => `11111111-1111-4111-8111-${String(n).padStart(12, '0')}`;
@@ -196,5 +197,34 @@ describe('the question before a policy is switched', () => {
   it('stays as it is with one organization', async () => {
     scope('org-2');
     expect(await ask('Switch off Sticks')).not.toHaveAccessibleDescription(/Organization:/);
+  });
+});
+
+// The drawer covers the page, and its entry is that of the list: one step, not two.
+describe('on a phone', () => {
+  let wide: () => void;
+  beforeEach(() => {
+    wide = onPhone();
+    arriveAt('/peripherals#policies');
+  });
+  afterEach(() => wide());
+
+  it.each([
+    ['the close button', () => { fireEvent.click(within(screen.getByTestId('peripheral-policy-form')).getByRole('button', { name: /close/i })); }],
+    ['Escape', () => { fireEvent.keyDown(screen.getByTestId('peripheral-policy-form'), { key: 'Escape' }); }],
+    ['Back', () => { window.history.back(); }],
+  ])('%s closes it and ends on the list; the next Back leaves the page', async (_name, leave) => {
+    render(<PeripheralPoliciesList />);
+    await waitFor(() => expect(names()).toHaveLength(3));
+    fireEvent.click(screen.getAllByRole('link', { name: 'Headsets' })[0]!);
+    await screen.findByTestId('peripheral-policy-form');
+    await historySettled();
+    leave();
+    await historySettled();
+    expect(screen.queryByTestId('peripheral-policy-form')).toBeNull();
+    expect(window.location.href).toContain('/peripherals#policies');
+    window.history.back();
+    await historySettled();
+    expect(window.location.pathname).toBe('/before');
   });
 });
