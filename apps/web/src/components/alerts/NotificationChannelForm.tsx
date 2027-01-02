@@ -446,7 +446,7 @@ export default function NotificationChannelForm({
               ref={addRowRef}
               type="button"
               onClick={() => appendEmail({ value: '' })}
-              className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
               {t('notificationChannelForm.addRecipient')}

@@ -1370,7 +1370,7 @@ const namespaceDuplicateBaselines = {
     // +2 W05 (#5993): reachability.source preserves the names "UniFi" and "SNMP".
     // +1: timeSync.fields.pdc — PDC is the locale-invariant Windows Active Directory role acronym.
     // +1 vendorUpdates.category (#11069): "BIOS" acronym.
-    'devices.json': 98, // +1 deviceList.source.unifi: "UniFi" is a product name; +1 assetCircuitCard (#8134 W1-D2): "WAN" acronym; +1 device list hardwareModel header (#11332): "Model" is the standard identical cognate in tr-TR
+    'devices.json': 99, // +1 #14905: device list headers RAM, VPN and "Disk" (the Turkish word, too), less two endings that were glued to a sentence; +1 deviceList.source.unifi: "UniFi" is a product name; +1 assetCircuitCard (#8134 W1-D2): "WAN" acronym; +1 device list hardwareModel header (#11332): "Model" is the standard identical cognate in tr-TR
     'discovery.json': 9,
     // errors namespace (Task 3 of #3859): seeded as English copies pending
     // native review, so all 9 codes are exact-English cognates for now.

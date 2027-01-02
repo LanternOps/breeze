@@ -665,6 +665,12 @@
         "failed": "Başarısız",
         "skippedPaused": "Atlandı (yanıtlar duraklatıldı)",
         "skippedNoResponse": "Atlandı (yanıt yapılandırılmadı)"
+      },
+      "columns": {
+        "startedAt": "Başlangıç",
+        "endReason": "Bitiş",
+        "response": "Yanıt",
+        "alert": "Uyarı"
       }
     }
   },

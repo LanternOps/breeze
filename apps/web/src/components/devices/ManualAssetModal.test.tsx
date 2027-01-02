@@ -144,12 +144,24 @@ describe('ManualAssetModal — edit + link control', () => {
     await screen.findByRole('option', { name: 'far-away' });
     const scopes = fetchMock.mock.calls.filter(([u]) => String(u) === '/devices/query').map(([, init]) => JSON.parse(String(init?.body)).scope);
     expect(scopes.every((scope) => scope.orgIds.length === 1 && scope.orgIds[0] === ORG_ID)).toBe(true);
+    expect(scopes.every((scope) => scope.siteIds?.length === 1 && scope.siteIds[0] === EXISTING.siteId)).toBe(true);
     fireEvent.change(screen.getByTestId('manual-asset-link-device-select'), { target: { value: 'far-1' } });
     fireEvent.click(screen.getByTestId('manual-asset-link-device-button'));
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(([u, init]) => String(u).includes('/link') && init?.method === 'POST');
       expect(JSON.parse(String(call?.[1]?.body))).toEqual({ deviceId: 'far-1' });
     });
+  });
+
+  it('looks at the saved site of the asset, not at one that is only chosen in the form', async () => {
+    renderModal({ existing: EXISTING, sites: TWO_SITES });
+    const scopes = () => fetchMock.mock.calls.filter(([u]) => String(u) === '/devices/query').map(([, init]) => JSON.parse(String(init?.body)).scope);
+    await waitFor(() => expect(scopes()).toHaveLength(2));
+    const other = TWO_SITES.find((site) => site.id !== EXISTING.siteId)!;
+    fireEvent.change(screen.getByTestId('manual-asset-site'), { target: { value: other.id } });
+    fireEvent.change(screen.getByTestId('manual-asset-link-device-search'), { target: { value: 'far' } });
+    await waitFor(() => expect(scopes()).toHaveLength(3));
+    expect(scopes().map((scope) => scope.siteIds)).toEqual([[EXISTING.siteId], [EXISTING.siteId], [EXISTING.siteId]]);
   });
 
   it('says that the list could not be read, and reads it again', async () => {
@@ -163,7 +175,7 @@ describe('ManualAssetModal — edit + link control', () => {
     await waitFor(() => expect(note).toHaveTextContent('could not be read'));
     refuse = false;
     fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(note).toHaveTextContent('No match in this organization.'));
+    await waitFor(() => expect(note).toHaveTextContent('No match at this asset’s site.'));
   });
 
   it('shows "Linked to" and an Unlink button when already linked', () => {

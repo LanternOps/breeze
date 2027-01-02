@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitorActivityTab from './MonitorActivityTab';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -138,6 +139,20 @@ describe('MonitorActivityTab (#5290)', () => {
     ]);
     const alerts = screen.getAllByRole('link', { name: 'Open the alert' });
     expect(alerts[0]).toHaveAttribute('href', `/alerts/${EPISODES.find((ep) => ep.id === 'ep-new')!.alertId}`);
+  });
+
+  it('names the columns of the episodes and gives each its date and time', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input.includes('/episodes') ? EPISODES : ROWS }));
+    render(<MonitorActivityTab monitorId="m1" />);
+    await screen.findByTestId('monitor-devices-list-table-row-agent:d1');
+    fireEvent.click(screen.getAllByTestId('monitor-devices-list-inline-monitor-episodes-agent:d1')[0]!);
+    const row = await screen.findByTestId('monitor-activity-episode-ep-new');
+    const headings = screen.getByTestId('monitor-activity-episodes-columns');
+    expect([...headings.children].map((el) => el.textContent)).toEqual(['Start', 'End', 'Response', 'Alert']);
+    // Each value carries its heading, for a screen reader and for a phone, where they stand one below the other.
+    const started = formatDateTime('2026-09-12T00:00:00.000Z', { dateStyle: 'medium', timeStyle: 'short' });
+    expect([...row.children].map((el) => el.textContent)).toEqual([`Start ${started}`, 'End —', 'Response Completed', 'Alert Open the alert']);
+    expect(row.textContent).not.toMatch(/ago/);
   });
 
   it('says that no device is covered when the monitor covers none', async () => {

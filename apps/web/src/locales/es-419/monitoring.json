@@ -665,6 +665,12 @@
         "failed": "Fallido",
         "skippedPaused": "Omitido (respuestas en pausa)",
         "skippedNoResponse": "Omitido (sin respuesta configurada)"
+      },
+      "columns": {
+        "startedAt": "Inicio",
+        "endReason": "Fin",
+        "response": "Respuesta",
+        "alert": "Alerta"
       }
     }
   },

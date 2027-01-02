@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyLocale } from '@/lib/i18n';
+import type { SupportedLocale } from '@breeze/shared';
 import { encodeAlertsHash, parseAlertsHash } from '../alerts/alertsHash';
 import { statusOrder } from '../alerts/alertConfig';
 import { parseListHash } from '../configurationPolicies/policyListQuery';
@@ -12,6 +13,7 @@ import { parseListHash } from '../configurationPolicies/policyListQuery';
 const h = vi.hoisted(() => ({
   permissions: [] as Array<{ resource: string; action: string }>,
   askOnPickedTab: vi.fn(),
+  setPageContext: vi.fn(),
   refused: null as RegExp | null,
 }));
 vi.mock('../../stores/auth', () => ({
@@ -34,7 +36,7 @@ vi.mock('@/hooks/useOrgScope', () => ({
   orgScopeKey: () => 'org:org-1',
 }));
 vi.mock('@/stores/aiStore', () => ({
-  useAiStore: { getState: () => ({ setPageContext: vi.fn(), askOnPickedTab: h.askOnPickedTab }) },
+  useAiStore: { getState: () => ({ setPageContext: h.setPageContext, askOnPickedTab: h.askOnPickedTab }) },
 }));
 vi.mock('./FindingsFeed', () => ({ default: () => <div>Findings</div> }));
 vi.mock('./FixPickerModal', () => ({ default: () => null }));
@@ -53,6 +55,7 @@ beforeEach(() => {
   h.permissions = ['devices', 'alerts', 'automations', 'reports'].map((resource) => ({ resource, action: 'read' }));
   h.refused = null;
   h.askOnPickedTab.mockClear();
+  h.setPageContext.mockClear();
 });
 
 describe('a figure opens the rows it counts, without the right to use AI', () => {
@@ -136,5 +139,25 @@ describe('asking Breeze AI in another language', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Alarmübersicht' }));
     await waitFor(() => expect(h.askOnPickedTab).toHaveBeenCalledWith('Gib mir eine Übersicht über die aktiven Warnungen nach Schweregrad'));
     expect(h.askOnPickedTab).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the mark above the chat (#14905)', () => {
+  afterEach(async () => { await act(() => applyLocale('en')); });
+
+  it.each<[SupportedLocale, string]>([['en', 'Findings'], ['de-DE', 'Erkenntnisse']])('has the title of the page in %s', async (locale, title) => {
+    await act(async () => { await applyLocale(locale); });
+    await show();
+    await waitFor(() => expect(h.setPageContext).toHaveBeenCalled());
+    expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: title, data: { page: 'fleet' } });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
+  });
+
+  it('follows a language whose texts arrive after the figures', async () => {
+    await show();
+    await waitFor(() => expect(h.setPageContext.mock.calls.at(-1)?.[0]).toMatchObject({ label: 'Findings' }));
+    const { data } = h.setPageContext.mock.calls.at(-1)![0];
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: 'Erkenntnisse', data });
   });
 });

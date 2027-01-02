@@ -342,14 +342,11 @@ function PostureReport({
             {t("deviceManagementTab.detectedManagementTools")}
           </h3>
         </div>
-        <p className="mb-4 text-sm text-muted-foreground">
-          {totalDetections} {t("deviceManagementTab.tool")}
-          {totalDetections !== 1 ? t("deviceManagementTab.s") : ""}{" "}
-          {t("deviceManagementTab.detectedAcross")} {populatedCategories.length}{" "}
-          {t("deviceManagementTab.categor")}
-          {populatedCategories.length !== 1
-            ? t("deviceManagementTab.ies")
-            : t("deviceManagementTab.y")}
+        <p data-testid="management-tools-summary" className="mb-4 text-sm text-muted-foreground">
+          {t("deviceManagementTab.toolsDetected", {
+            count: totalDetections,
+            categories: populatedCategories.length,
+          })}
         </p>
 
         {populatedCategories.length === 0 ? (

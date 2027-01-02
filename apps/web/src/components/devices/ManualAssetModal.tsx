@@ -424,8 +424,8 @@ export default function ManualAssetModal({
             ) : (
               <div className="space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">{t('manualAssetModal.linkSectionTitle')}</p>
-                <ManualAssetLinkPicker kind="device" orgId={form.orgId} busy={linkBusy} onLink={(id) => void handleLink('device', id)} />
-                <ManualAssetLinkPicker kind="asset" orgId={form.orgId} busy={linkBusy} onLink={(id) => void handleLink('asset', id)} />
+                <ManualAssetLinkPicker kind="device" orgId={existing.orgId} siteId={existing.siteId} busy={linkBusy} onLink={(id) => void handleLink('device', id)} />
+                <ManualAssetLinkPicker kind="asset" orgId={existing.orgId} siteId={existing.siteId} busy={linkBusy} onLink={(id) => void handleLink('asset', id)} />
               </div>
             )}
           </div>
