@@ -1,2 +1,2 @@
 ## State
-Working: points 4 and 1 are done and pushed; next are 2, 3 and 5.
+Working: points 4, 1 and 2 are done and pushed; next are 3 and 5, then the review and the full checks.
