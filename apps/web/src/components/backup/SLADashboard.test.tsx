@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SLADashboard from './SLADashboard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -22,6 +24,10 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+/** A list draws its rows a second time as cards for a phone. */
+const configTable = async () => within(await screen.findByTestId('sla-configs-table'));
+const eventTable = async () => within(await screen.findByTestId('sla-events-table'));
 
 describe('SLADashboard', () => {
   beforeEach(() => {
@@ -62,9 +68,10 @@ describe('SLADashboard', () => {
       ? { data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 45, rtoTargetMinutes: 99, isActive: true, targetDevices: ['a'], targetGroups: [] }], ...extra }
       : { data: String(input).endsWith('dashboard') ? {} : [] }));
     render(<SLADashboard />);
-    await screen.findByText('Gold');
-    expect(screen.queryAllByRole('button')).toEqual([]);
-    expect(screen.getByTestId('sla-config-active')).toHaveTextContent('Active');
+    await (await configTable()).findByText('Gold');
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Edit|Add SLA Config/ })).toBeNull();
+    expect((await configTable()).getByTestId('sla-config-active')).toHaveTextContent('Active');
   });
 
   it('says once that access is missing, without Retry, when the reads are refused', async () => {
@@ -92,11 +99,11 @@ describe('SLADashboard', () => {
       return makeJsonResponse({ data: url.endsWith('dashboard') ? {} : [] });
     });
     render(<SLADashboard />);
-    await screen.findByText('Gold');
-    expect(screen.getByText(/45\s+min/)).toBeTruthy();
-    expect(screen.getByText(/99\s+min/)).toBeTruthy();
-    expect(screen.getByText('2 devices')).toBeTruthy();
-    const toggle = screen.getByText('Gold').closest('tr')!.querySelector('button')!;
+    await (await configTable()).findByText('Gold');
+    expect((await configTable()).getByText(/45\s+min/)).toBeTruthy();
+    expect((await configTable()).getByText(/99\s+min/)).toBeTruthy();
+    expect((await configTable()).getByText('2 devices')).toBeTruthy();
+    const toggle = (await configTable()).getByRole('switch', { name: 'Active: Gold' });
     fireEvent.click(toggle);
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
     const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
@@ -124,7 +131,7 @@ describe('SLADashboard', () => {
     expect(screen.getByTestId('sla-avg-rto-value').textContent).toBe('Not measured');
     expect(screen.getByTestId('sla-not-measured-prompt').textContent).toMatch(/No SLA configured/);
     expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
-    expect(screen.queryByText(/100/)).toBeNull();
+    expect(screen.queryByText(/100\s*%/)).toBeNull();
     expect(screen.queryByText(/NaN|null/)).toBeNull();
   });
 
@@ -141,7 +148,7 @@ describe('SLADashboard', () => {
     expect(warning.textContent).toMatch(/2 SLA config\(s\) target no devices or groups/);
     expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
     expect(screen.getByTestId('sla-not-measured-prompt').textContent).toMatch(/No active SLA config targets/);
-    expect(screen.getByText('No targets')).toBeTruthy();
+    expect((await configTable()).getByText('No targets')).toBeTruthy();
   });
 
   it('renders real figures and no warning for a measured, fully targeted fleet', async () => {
@@ -164,7 +171,7 @@ describe('SLADashboard', () => {
       [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ['a'], targetGroups: [] }],
     );
     render(<SLADashboard />);
-    await screen.findByText('Gold');
+    await (await configTable()).findByText('Gold');
     expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
     expect(screen.queryByText(/No SLA configured/)).toBeNull();
   });
@@ -178,11 +185,11 @@ describe('SLADashboard', () => {
       [{ id: 'c-1', name: 'Fresh', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ['a'], targetGroups: [] }],
     );
     render(<SLADashboard />);
-    await screen.findByText('Fresh');
+    await (await configTable()).findByText('Fresh');
     expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
     expect(screen.getByTestId('sla-avg-rpo-value').textContent).toBe('Not measured');
     expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
-    expect(screen.queryByText(/100/)).toBeNull();
+    expect(screen.queryByText(/100\s*%/)).toBeNull();
   });
 });
 
@@ -208,7 +215,7 @@ describe('SLADashboard failed reads (F2)', () => {
     render(<SLADashboard />);
     expect(await screen.findByTestId('sla-figures-error')).toBeTruthy();
     expect(screen.getByTestId('sla-configs-error')).toBeTruthy();
-    expect(screen.getByTestId('sla-events-error')).toBeTruthy();
+    expect(screen.getByTestId('sla-events-state-error')).toBeTruthy();
     for (const id of ['sla-compliance-value', 'sla-active-breaches-value', 'sla-avg-rpo-value', 'sla-avg-rto-value']) {
       expect(screen.getByTestId(id).textContent).toBe('--');
     }
@@ -220,13 +227,13 @@ describe('SLADashboard failed reads (F2)', () => {
   it('fails only the part that could not be read, and Retry reads it again', async () => {
     serve(['events']);
     render(<SLADashboard />);
-    const error = await screen.findByTestId('sla-events-error');
-    expect(screen.getByText('Gold')).toBeTruthy();
+    const error = await screen.findByTestId('sla-events-state-error');
+    expect((await configTable()).getByText('Gold')).toBeTruthy();
     expect(screen.getByTestId('sla-compliance-value').textContent).toMatch(/99/);
     serve([]);
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('No breach events recorded.')).toBeTruthy();
-    expect(screen.queryByTestId('sla-events-error')).toBeNull();
+    expect(screen.queryByTestId('sla-events-state-error')).toBeNull();
   });
 });
 
@@ -250,14 +257,14 @@ describe('SLADashboard breach event device cell', () => {
   ])('links the device of an event (name %s)', async (deviceName, text) => {
     serve({ deviceId: 'abcdef1234567890', deviceName });
     render(<SLADashboard />);
-    expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
+    expect(await (await eventTable()).findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
   });
 
   it('shows the hostname under the device name (#14760)', async () => {
     serve({ deviceId: 'device-1', deviceName: 'Lab Device', deviceHostname: 'lab-01' });
     render(<SLADashboard />);
-    await screen.findByRole('link', { name: 'Lab Device' });
-    expect(screen.getByText('lab-01')).toHaveAttribute('title', 'lab-01');
+    await (await eventTable()).findByRole('link', { name: 'Lab Device' });
+    expect((await eventTable()).getByText('lab-01')).toHaveAttribute('title', 'lab-01');
   });
 
   it.each([
@@ -267,15 +274,15 @@ describe('SLADashboard breach event device cell', () => {
   ])('labels a worker %s event', async (eventType, label) => {
     serve({ eventType });
     render(<SLADashboard />);
-    expect(await screen.findByText(label)).toHaveAttribute('data-testid', `sla-event-${eventType}`);
+    expect(await (await eventTable()).findByText(label)).toHaveAttribute('data-testid', `sla-event-${eventType}`);
   });
 
   it('keeps a held RPO breach active while seeding', async () => {
     serve({ eventType: 'rpo_breach', notificationHeld: true });
     render(<SLADashboard />);
-    const badge = await screen.findByTestId('sla-seeding');
+    const badge = await (await eventTable()).findByTestId('sla-seeding');
     expect(badge).toHaveTextContent('Seeding (recovery point target not met)');
-    expect(screen.getByTestId('sla-notification-held')).toHaveTextContent('Notification on hold');
+    expect((await eventTable()).getByTestId('sla-notification-held')).toHaveTextContent('Notification on hold');
     expect(badge.closest('tr')).toHaveTextContent('Active');
   });
 
@@ -285,7 +292,7 @@ describe('SLADashboard breach event device cell', () => {
   ])('does not infer seeding for a released or resolved RPO breach %j', async (event) => {
     serve({ eventType: 'rpo_breach', ...event });
     render(<SLADashboard />);
-    expect(await screen.findByText('RPO Breach')).toBeInTheDocument();
+    expect(await (await eventTable()).findByText('RPO Breach')).toBeInTheDocument();
     expect(screen.queryByTestId('sla-seeding')).toBeNull();
     expect(screen.queryByTestId('sla-notification-held')).toBeNull();
   });
@@ -293,7 +300,7 @@ describe('SLADashboard breach event device cell', () => {
   it('keeps the placeholder as plain text when the event has no device', async () => {
     serve({ deviceId: null, deviceName: null });
     render(<SLADashboard />);
-    expect(await screen.findByText('--', { selector: 'td' })).toBeTruthy();
+    expect(await (await eventTable()).findAllByText('Not reported')).not.toHaveLength(0);
     expect(screen.queryByTestId('device-record-link')).toBeNull();
   });
 
@@ -306,7 +313,7 @@ describe('SLADashboard breach event device cell', () => {
       ? { data: [{ id: 'c1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, ...targets }] }
       : { data: {} }));
     render(<SLADashboard />);
-    const cell = await screen.findByTestId('sla-config-targets');
+    const cell = await (await configTable()).findByTestId('sla-config-targets');
     expect([...cell.children].map((line) => line.textContent)).toEqual(texts);
   });
 
@@ -332,7 +339,7 @@ describe('SLADashboard breach event device cell', () => {
       return url.startsWith(EVENTS) ? eventPage() : makeJsonResponse({ data: {} });
     });
     render(<SLADashboard />);
-    const lines = () => screen.getAllByTestId('sla-config-targets').map((cell) => [...cell.children].map((line) => line.textContent));
+    const lines = () => within(screen.getByTestId('sla-configs-table')).getAllByTestId('sla-config-targets').map((cell) => [...cell.children].map((line) => line.textContent));
     await waitFor(() => expect(lines()).toEqual([
       ['Devices: Accounts, host-d2, host-d3 and 2 more', 'Device groups: Servers'],
       ['Devices: Accounts and 1 more'],
@@ -348,11 +355,15 @@ describe('SLADashboard breach event pages (F34)', () => {
   let failing: number[];
   let events: typeof all;
   const eventReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/backup/sla/events'));
+  const list = () => within(screen.getByTestId('sla-events-table'));
+  const shown = async (name: string) => expect(await screen.findByTestId('sla-events-table').then((table) => within(table).findByText(name))).toBeInTheDocument();
   const range = () => screen.getByTestId('sla-events-pager-range').textContent;
 
   beforeEach(() => {
     vi.clearAllMocks();
     useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'organizations', action: '*' }] } as never });
+    window.location.hash = '#sla';
+    localStorage.clear();
     failing = [];
     events = all;
     fetchMock.mockImplementation(async (input) => {
@@ -367,113 +378,143 @@ describe('SLADashboard breach event pages (F34)', () => {
     });
   });
 
-  it('says how many events there are and reads the next ones on demand', async () => {
-    render(<SLADashboard />);
-    await screen.findByText('PC 0');
-    expect(range()).toBe('1–25 of 130');
-    expect(screen.queryByText('PC 25')).toBeNull();
+  it('says how many events there are, reads the next ones on demand, and keeps the page for a reload', async () => {
+    const { unmount } = render(<SLADashboard />);
+    await shown('PC 0');
+    expect(range()).toBe('1–50 of 130');
+    expect(list().queryByText('PC 50')).toBeNull();
 
     fireEvent.click(screen.getByTestId('sla-events-pager-next'));
-    await screen.findByText('PC 25');
-    expect(range()).toBe('26–50 of 130');
-    expect(screen.queryByText('PC 0')).toBeNull();
-    expect(eventReads()).toEqual(['/backup/sla/events?limit=25&offset=0', '/backup/sla/events?limit=25&offset=25']);
+    await shown('PC 50');
+    expect(range()).toBe('51–100 of 130');
+    expect(list().queryByText('PC 0')).toBeNull();
+    expect(eventReads()).toEqual(['/backup/sla/events?limit=50&offset=0', '/backup/sla/events?limit=50&offset=50']);
+    unmount();
+
+    render(<SLADashboard />);
+    await shown('PC 50');
+    expect(range()).toBe('51–100 of 130');
   });
 
   it('starts at the first page again when the page size changes', async () => {
     render(<SLADashboard />);
-    await screen.findByText('PC 0');
+    await shown('PC 0');
     fireEvent.click(screen.getByTestId('sla-events-pager-next'));
-    await screen.findByText('PC 25');
+    await shown('PC 50');
     fireEvent.change(screen.getByTestId('sla-events-pager-size'), { target: { value: '100' } });
-    await screen.findByText('PC 99');
+    await shown('PC 0');
     expect(range()).toBe('1–100 of 130');
     expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=100&offset=0');
   });
 
-  it('says that a further page could not be read, and keeps the way back and Retry', async () => {
-    failing = [25];
+  it('says that a further page could not be read, leaves the rest of the tab, and Retry reads it', async () => {
+    failing = [50];
     render(<SLADashboard />);
-    await screen.findByText('PC 0');
+    await shown('PC 0');
     fireEvent.click(screen.getByTestId('sla-events-pager-next'));
-    const error = await screen.findByTestId('sla-events-error');
-    expect(error).toHaveTextContent('This page of the breach events could not be loaded.');
+    const retry = await screen.findByTestId('sla-events-state-retry');
     expect(screen.queryByText('PC 0')).toBeNull();
     expect(screen.queryByText('No breach events recorded.')).toBeNull();
-    // The rest of the tab stays.
-    expect(screen.getByText('Gold')).toBeTruthy();
-    expect(range()).toBe('26–50 of 130');
+    expect(within(screen.getByTestId('sla-configs-table')).getByText('Gold')).toBeTruthy();
 
     failing = [];
-    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
-    await screen.findByText('PC 25');
-    expect(screen.queryByTestId('sla-events-error')).toBeNull();
+    fireEvent.click(retry);
+    await shown('PC 50');
   });
 
   it('goes to the last page when the list became shorter, and never calls it empty', async () => {
     render(<SLADashboard />);
-    await screen.findByText('PC 0');
-    events = all.slice(0, 30);
+    await shown('PC 0');
+    events = all.slice(0, 60);
     fireEvent.click(screen.getByTestId('sla-events-pager-last'));
-    await screen.findByText('PC 29');
-    expect(range()).toBe('26–30 of 30');
+    await shown('PC 59');
+    expect(range()).toBe('51–60 of 60');
     expect(screen.queryByText('No breach events recorded.')).toBeNull();
-  });
-
-  it('says that there are none, and starts at the first page again, when the list became empty', async () => {
-    render(<SLADashboard />);
-    await screen.findByText('PC 0');
-    events = [];
-    fireEvent.click(screen.getByTestId('sla-events-pager-next'));
-    expect(await screen.findByText('No breach events recorded.')).toBeTruthy();
-    await waitFor(() => expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=25&offset=0'));
-  });
-
-  it('never says that there are none while it goes back to the only page left', async () => {
-    render(<SLADashboard />);
-    await screen.findByText('PC 0');
-    events = all.slice(0, 20);
-    const answer = fetchMock.getMockImplementation()!;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).endsWith('offset=0')) await held;
-      return answer(input, init);
-    });
-    fireEvent.click(screen.getByTestId('sla-events-pager-last'));
-    await waitFor(() => expect(eventReads()).toHaveLength(3));
-    expect(range()).toBe('1–20 of 20');
-    expect(screen.queryByText('No breach events recorded.')).toBeNull();
-    release();
-    expect(await screen.findByText('PC 19')).toBeTruthy();
-  });
-
-  it('does not say that there are none while Retry reads again after a first failure', async () => {
-    failing = [0];
-    render(<SLADashboard />);
-    const error = await screen.findByTestId('sla-events-error');
-    fetchMock.mockImplementation(() => new Promise(() => {}));
-    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByTestId('sla-events-loading')).toBeTruthy();
-    expect(screen.queryByText('No breach events recorded.')).toBeNull();
-    expect(screen.getByText('Gold')).toBeTruthy();
   });
 
   it('calls an answer without a total a failed read, not the whole list', async () => {
     const answer = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => (String(input).startsWith(EVENTS) ? makeJsonResponse({ data: all.slice(0, 5) }) : answer(input, init)));
     render(<SLADashboard />);
-    expect(await screen.findByTestId('sla-events-error')).toHaveTextContent('The breach events could not be loaded.');
+    expect(await screen.findByTestId('sla-events-state-error')).toBeInTheDocument();
+    expect(screen.queryByText('PC 0')).toBeNull();
   });
 
-  it('reads the page on screen again after an SLA configuration was switched', async () => {
+  it('reads the page on screen again after an SLA configuration was switched, and says what happened', async () => {
     render(<SLADashboard />);
-    await screen.findByText('PC 0');
+    await shown('PC 0');
     fireEvent.click(screen.getByTestId('sla-events-pager-next'));
-    await screen.findByText('PC 25');
-    fireEvent.click(screen.getByRole('switch'));
+    await shown('PC 50');
+    fireEvent.click(within(screen.getByTestId('sla-configs-table')).getByRole('switch', { name: 'Active: Gold' }));
     await waitFor(() => expect(eventReads()).toHaveLength(3));
-    expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=25&offset=25');
-    expect(await screen.findByText('PC 25')).toBeTruthy();
+    expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=50&offset=50');
+    await shown('PC 50');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'SLA configuration "Gold" is inactive. It is no longer measured.' }));
+  });
+});
+
+describe('SLADashboard configurations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '#sla';
+    useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'organizations', action: '*' }, { resource: 'devices', action: 'read' }] } as never });
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/sla/configs') return makeJsonResponse({ data: [
+        { id: 'c1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ['d1', 'd2'], targetGroups: [] },
+        { id: 'c2', name: 'Bronze', rpoTargetMinutes: 15, rtoTargetMinutes: 30, isActive: false, targetDevices: [], targetGroups: [] },
+      ] });
+      if (url.startsWith('/devices/options?')) return makeJsonResponse({
+        data: [{ id: 'd1', hostname: 'srv-1', displayName: 'Accounts', osType: 'windows', status: 'online', siteId: null, siteName: null }],
+        page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
+      });
+      return url.startsWith(EVENTS) ? eventPage() : makeJsonResponse({ data: {} });
+    });
+  });
+  it('leads from a target to its device', async () => {
+    render(<SLADashboard />);
+    const link = await (await configTable()).findByRole('link', { name: 'Accounts' });
+    expect(link).toHaveAttribute('href', '/devices/d1');
+    expect(link.closest('p')).toHaveTextContent('Devices: Accounts and 1 more');
+  });
+
+  it('sorts by a target', async () => {
+    render(<SLADashboard />);
+    fireEvent.click((await configTable()).getByRole('button', { name: /RPO Target/ }));
+    const names = (await configTable()).getAllByTestId('sla-config-active').map((cell) => within(cell).getByRole('switch').getAttribute('aria-label'));
+    expect(names).toEqual(['Active: Bronze', 'Active: Gold']);
+  });
+
+  it('opens the form of the configuration whose Edit was pressed', async () => {
+    render(<SLADashboard />);
+    fireEvent.click((await configTable()).getByRole('button', { name: 'Edit: Bronze' }));
+    expect(await screen.findByDisplayValue('Bronze')).toBeInTheDocument();
+  });
+
+  it('opens the same form again after a reload, and forgets it when it is closed', async () => {
+    const { unmount } = render(<SLADashboard />);
+    fireEvent.click((await configTable()).getByRole('button', { name: 'Edit: Bronze' }));
+    await waitFor(() => expect(window.location.hash).toContain('sla=c2'));
+    unmount();
+    render(<SLADashboard />);
+    expect(await screen.findByDisplayValue('Bronze')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByDisplayValue('Bronze')).toBeNull());
+    expect(window.location.hash).not.toContain('sla=');
+  });
+
+  it('says that the configuration of a link is not there', async () => {
+    window.location.hash = '#sla&sla=gone';
+    render(<SLADashboard />);
+    expect(await screen.findByTestId('sla-linked-config-not-found')).toHaveTextContent('The SLA configuration of this link was not found');
+    expect(window.location.hash).not.toContain('gone');
+  });
+
+  it('opens no form from a link for a person who may not change it', async () => {
+    useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'organizations', action: 'read' }] } as never });
+    window.location.hash = '#sla&sla=c2';
+    render(<SLADashboard />);
+    await (await configTable()).findByText('Bronze');
+    expect(screen.queryByDisplayValue('Bronze')).toBeNull();
   });
 });

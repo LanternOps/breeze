@@ -16,14 +16,14 @@ test.describe('AI usage quality view', () => {
     await expect(usage.qualityPanel().getByTestId(/ai-quality-(table|empty)/)).toBeVisible();
 
     await usage.qualityGroup('prompt_profile').click();
-    await expect(authedPage).toHaveURL(/#quality-by-prompt_profile$/);
+    await expect(authedPage).toHaveURL(/#quality-by-prompt_profile(&|$)/);
     await expect(usage.qualityPanel()).toBeVisible();
 
     await usage.viewSpend().click();
-    await expect(authedPage).toHaveURL(/#usage-by-model$/);
+    await expect(authedPage).toHaveURL(/#usage-by-model(&|$)/);
     await expect(usage.qualityPanel()).toHaveCount(0);
 
     await usage.viewQuality().click();
-    await expect(authedPage).toHaveURL(/#quality-by-model$/);
+    await expect(authedPage).toHaveURL(/#quality-by-model(&|$)/);
   });
 });

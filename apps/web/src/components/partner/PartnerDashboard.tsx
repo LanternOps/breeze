@@ -19,6 +19,7 @@ import { SearchBox } from '../shared/filter/SearchBox';
 import { PageHeader } from '../shared/PageHeader';
 import { MissingValue } from '../shared/states/MissingValue';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerDevices from './PartnerDevices';
 import {
@@ -106,10 +107,11 @@ export default function PartnerDashboard() {
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/partner/dashboard', { skipOrgIdInjection: true });
-      if (!response.ok) throw new Error(stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
+      throwIfNotOk(response);
       setPayload(await response.json());
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
+      console.error('[PartnerDashboard] the portfolio could not be read', err);
+      setError(stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
     } finally {
       setLoading(false);
     }

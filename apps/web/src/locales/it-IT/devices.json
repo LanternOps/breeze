@@ -2452,6 +2452,7 @@
       "pending": "Approvazione in sospeso",
       "needsApprovalRingTitle": "L'anello di aggiornamento {{ring}} non approva automaticamente questa patch. Approvala manualmente per installarla.",
       "needsApprovalNoRingTitle": "Nessun anello di aggiornamento è collegato al criterio patch di questo dispositivo, quindi questa patch si installa solo dopo un'approvazione manuale.",
+      "approveNamed": "Approva {{patch}}",
       "needsApprovalDeviceReportTitle": "In attesa che questo dispositivo segnali di nuovo questo aggiornamento: la sua categoria non è ancora nota, quindi le regole per categoria e l'approvazione automatica non si applicano. Dopo un'approvazione manuale, Installa su questo dispositivo lo installa subito. Le installazioni pianificate lo escludono se l'anello di aggiornamento del dispositivo ha elenchi di categorie, oppure se gli aggiornamenti delle funzionalità sono bloccati o fissati (il blocco è l'impostazione predefinita, anche per un dispositivo senza anello) e si tratta di un aggiornamento Windows di cui questo dispositivo non ha segnalato il titolo o il cui titolo indica una versione di Windows. La prima esecuzione pianificata dopo la prossima scansione del dispositivo lo include se la categoria segnalata è consentita.",
       "unnamedRing": "l'anello di aggiornamento collegato",
       "ringLine": "Le approvazioni seguono l'anello di aggiornamento: {{ring}}",
@@ -4176,7 +4177,7 @@
     "csvMetric": "Metrica",
     "csvFresh": "Scansioni recenti (entro {{days}} giorni)",
     "loading": "Caricamento postura della flotta…",
-    "retry": "Riprova",
+    "loadFailed": "Impossibile caricare il report della postura",
     "totalDevices": "Dispositivi registrati",
     "detected": "Prodotto concorrente rilevato",
     "cleanFresh": "Scansionato, nulla rilevato",
@@ -4602,6 +4603,9 @@
     "loadFailed": "Impossibile caricare le chiavi di distribuzione.",
     "onlyNamed": "Sono mostrate solo le chiavi con il nome “{{name}}”.",
     "showAll": "Mostra tutte le chiavi",
+    "cut": "Ci sono più chiavi delle {{shown}} elencate qui. Tutte quelle ancora valide sono presenti; mancano solo le più vecchie revocate o scadute. Ordinamento e ricerca considerano solo le chiavi elencate.",
+    "object": "chiavi di distribuzione",
+    "search": "Cerca per nome o etichetta immagine",
     "showParked_one": "Mostra {{count}} dispositivo in attesa registrato con “{{name}}”",
     "showParked_other": "Mostra i {{count}} dispositivi in attesa registrati con “{{name}}”",
     "rotatedSuccessor": "Successore di rotazione",
@@ -4620,8 +4624,7 @@
       "uses": "Registrazioni",
       "parked": "In attesa",
       "lastUsed": "Ultimo utilizzo",
-      "sources": "Reti di origine",
-      "actions": "Azioni"
+      "sources": "Reti di origine"
     },
     "actions": {
       "mint": "Nuova chiave di distribuzione",

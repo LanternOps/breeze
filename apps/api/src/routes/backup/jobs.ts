@@ -14,6 +14,7 @@ import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services
 import { backupJobColumns, backupJobWarning, isWaitingForDevice, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
+import { readablePolicyOfFeatureLink } from './readablePolicies';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
 import { idParamSchema, deviceIdParamSchema, jobListSchema } from './schemas';
 import { deriveBackupJobDataAccounting } from '@breeze/shared';
@@ -212,8 +213,14 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zVa
   const resumedAt = await loadJobResumedAt([row.job.id]);
   const writerWaits = await loadJobWriterWaits(row.job.status === 'running' ? [row.job.id] : []);
   const forecasts = await loadFinishForecasts([row.job]);
+  const configurationPolicy = await readablePolicyOfFeatureLink(
+    auth,
+    c.get('permissions') as UserPermissions | undefined,
+    row.job.featureLinkId ?? null,
+  );
   return c.json({
     ...toJobResponse(row.job),
+    configurationPolicy,
     deviceName: row.deviceName ?? row.deviceHostname ?? null,
     deviceHostname: row.deviceHostname ?? null,
     configName: row.configName ?? null,

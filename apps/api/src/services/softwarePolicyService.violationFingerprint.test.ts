@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withStableViolationTimestamps } from './softwarePolicyService';
+import { sameFindings, withStableViolationTimestamps } from './softwarePolicyService';
 import type { SoftwarePolicyViolation } from '../db/schema';
 
 /**
@@ -108,5 +108,30 @@ describe('withStableViolationTimestamps: a wait that a denial started goes on wh
   it('keeps nothing for another version, whose finding is new', () => {
     const update = finding(OLD, { software: { name: 'App', version: '2', vendor: null, catalogId: null } });
     expect(next(update, [finding(NEW)])).not.toHaveProperty('waitsSince');
+  });
+});
+
+describe('sameFindings', () => {
+  const found = (name: string, version = '1.0', detectedAt = '2026-09-01T00:00:00.000Z'): SoftwarePolicyViolation =>
+    ({ type: 'unauthorized', severity: 'critical', detectedAt, software: { name, version, vendor: null, catalogId: null } });
+
+  it('ignores order, copies and detectedAt', () => {
+    expect(sameFindings([found('A'), found('B')], [found('B', '1.0', '2026-09-02T00:00:00.000Z'), found('A')])).toBe(true);
+    expect(sameFindings([found('A'), found('A')], [found('A')])).toBe(true);
+  });
+
+  it.each([
+    ['another title', [found('B')]],
+    ['another version', [found('A', '2.0')]],
+    ['one more title', [found('A'), found('B')]],
+    ['one title less', []],
+  ])('tells %s apart', (_what, next) => {
+    expect(sameFindings([found('A')], next)).toBe(false);
+  });
+
+  it('a damaged stored value is a change, never an error', () => {
+    for (const previous of [null, undefined, 'x', {}, [null], [{}], [found('A'), 7]]) {
+      expect(sameFindings(previous, [found('A')])).toBe(false);
+    }
   });
 });

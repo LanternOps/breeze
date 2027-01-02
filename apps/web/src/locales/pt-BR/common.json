@@ -254,6 +254,20 @@
       "message": "Você não tem permissão para visualizar isto.",
       "contactAdmin": "Se acredita que deveria ter acesso, entre em contato com seu administrador."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Reconectando",
+      "reconnecting": "Não foi possível acessar o servidor para renovar sua sessão. Você continua conectado; tente novamente em instantes.",
+      "connectionTitle": "Erro de conexão",
+      "connection": "Não foi possível acessar o servidor. Verifique sua conexão e tente novamente.",
+      "sessionTitle": "Sessão expirada",
+      "session": "Sua sessão expirou. Entre novamente.",
+      "waitTitle": "Aguarde",
+      "wait": "Há solicitações demais no momento. Tente novamente em instantes.",
+      "serverTitle": "Erro do servidor",
+      "server": "Algo deu errado do nosso lado. Estamos verificando.",
+      "otherTitle": "Falha ao carregar",
+      "other": "Não foi possível carregar os dados. Atualize a página."
+    },
     "help": "Ajuda",
     "more": "Mais",
     "mcp": {
@@ -1574,7 +1588,6 @@
         "empty": "Ainda não há tentativas de entrega.",
         "emptyAfterRetention": "Nenhuma tentativa de entrega para mostrar. As tentativas concluídas são excluídas depois de um tempo (90 dias por padrão), portanto as contagens da lista podem incluir tentativas que não são mais mantidas.",
         "headers": {
-          "action": "Ação",
           "event": "Evento",
           "response": "Resposta",
           "timestamp": "Carimbo de data/hora"
@@ -3428,6 +3441,7 @@
     "selection": {
       "selectAll": "Selecionar tudo",
       "selectPage": "Selecionar tudo nesta página",
+      "noneSelectable": "Nenhuma linha desta página pode ser selecionada",
       "selectRow": "Selecionar {{name}}",
       "selectAllMatching": "Selecionar todos os {{formatted}} resultados correspondentes",
       "selectAllMatching_one": "Selecionar a linha correspondente ({{formatted}})",
@@ -3469,6 +3483,7 @@
       "showColumn": "Exibir {{column}}",
       "hideColumn": "Ocultar {{column}}",
       "alwaysShown": "Sempre exibida",
+      "about": "Sobre {{column}}",
       "moveUp": "Mover {{column}} para cima",
       "moveDown": "Mover {{column}} para baixo",
       "reset": "Restaurar padrões"

@@ -143,6 +143,19 @@ describe('the reads', () => {
     expect(assetReads()).toEqual([]);
   });
 
+  it('taking the site off starts at page 1: the page was one of the rows of that site', async () => {
+    open(`/discovery#assets/site/${SITE}&assets.size=25&assets.page=2&assets.q=host`);
+    await screen.findByTestId('site-scope-chip-remove');
+    await settle();
+    fetchMock.mockClear();
+    await act(async () => { fireEvent.click(screen.getByTestId('site-scope-chip-remove')); });
+    await waitFor(() => expect(assetReads().length).toBeGreaterThan(0));
+    await settle();
+    expect(window.location.hash).toContain('assets.q=host');
+    expect(window.location.hash).not.toMatch(/assets\.page|site/);
+    expect(assetReads().every((url) => !/[?&](page=2|offset=25)/.test(url))).toBe(true);
+  });
+
   it('a site is in the first list read', async () => {
     open(`/discovery#assets/site/${SITE}`);
     await screen.findByTestId('network-assets-table');

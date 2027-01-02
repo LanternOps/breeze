@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import ConfigPolicyList, { type ListViewFilters } from './ConfigPolicyList';
 
-const atRest: ListViewFilters = { search: '', status: 'all', notApplied: false, org: 'all' };
+const atRest: ListViewFilters = { search: '', status: 'all', notApplied: false, org: 'all', feature: 'all' };
 
 // #3992 — a tenant with no policies was told to "try adjusting your search"
 // when it had never searched, which hides the only useful next step. "No
