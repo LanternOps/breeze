@@ -1,6 +1,7 @@
 import type { useTranslation } from 'react-i18next';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketPriority, TicketStatus, TicketSummary } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 import { TICKET_TYPE_ORDER, ticketTypeLabelKey, type TicketType } from './ticketType';
 import { PRIORITY_OPTIONS, assignableUsers, translatedPriorityLabel, type UserOption } from './ticketWorkbenchTypes';
 
@@ -66,7 +67,7 @@ export function bulkValues(field: BulkField, { assignees, me, categories, config
       ...assignableUsers(assignees ?? []).map((u) => ({ value: u.id, label: u.name || u.email || '' })),
     ];
     case 'status': return BULK_STATUSES.map((value) => ({
-      value, label: systemStatusName(config, value) ?? t(/* i18n-dynamic */ `tickets:ticketsPage.status.${value}`),
+      value, label: ticketStatusName(t, value, null, config),
     }));
     case 'priority': return PRIORITY_OPTIONS.map((value) => ({ value, label: translatedPriorityLabel(config, value, t) }));
     case 'category': return [

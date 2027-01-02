@@ -15,6 +15,7 @@ import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { ticketDisplayNumber, type TicketStatus } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 
 // Merge this ticket (the source) into another open ticket of the same org (the
 // survivor), #8972 / spec §3.4. The preview is advisory; POST /merge
@@ -363,7 +364,7 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
                 >
                   <span className="shrink-0 font-mono text-xs text-muted-foreground">{ticketDisplayNumber(c)}</span>
                   <span className="min-w-0 flex-1 truncate">{c.subject}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{c.statusName || t(/* i18n-dynamic */ `ticketWorkbench.status.${c.status}`)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{ticketStatusName(t, c.status, c.statusName)}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">{formatDateTime(c.createdAt, { year: 'numeric', month: 'short', day: 'numeric' })}</span>
                 </button>
               </li>

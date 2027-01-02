@@ -49,7 +49,8 @@ import { PALETTE_VIEWS } from '../../lib/palettePages';
 import { SETTINGS_CATALOG } from '../../lib/settingsCatalog';
 import { footerNav, navSections, topLevelNav } from './Sidebar';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
-import { ticketStatusSchema, type FeatureKey, type PermissionAction, type PermissionResource } from '@breeze/shared';
+import { type FeatureKey, type PermissionAction, type PermissionResource } from '@breeze/shared';
+import { ticketStatusNameAlone } from '../tickets/ticketStatusName';
 import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
@@ -890,11 +891,11 @@ export default function CommandPalette() {
     const showTickets = isNavEntryVisible(CATEGORY_CONFIG.tickets.baseHref, gateCtx);
 
     const toItem = (result: SearchResult, index: number): CommandItem => {
-      // A ticket without a readable status name carries its core status code:
-      // say it as the ticket list does. A flow always carries its status code.
-      const coreStatus = result.type === 'tickets' ? ticketStatusSchema.safeParse(result.description).data : undefined;
+      // A ticket carries the name of its status, or the core status code where
+      // that cannot be read: say it as the ticket list does. A flow always
+      // carries its status code.
       let description = result.description;
-      if (coreStatus) description = t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' });
+      if (result.type === 'tickets' && description) description = ticketStatusNameAlone(t, description);
       if (result.type === 'flows' && description) {
         description = t(/* i18n-dynamic */ `status.${description}`, { ns: 'flows', defaultValue: description });
       }

@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
 import { titleWhileCut } from '../shared/titleWhileCut';
 import WantsPersonChip from './WantsPersonChip';
 import TicketTypeChip from './TicketTypeChip';
-import { NEUTRAL_CHIP_TEXT, TICKET_ROW_CHIP_CLASS, nameInitials, statusConfig, priorityConfig, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
+import { NEUTRAL_CHIP_TEXT, TICKET_ROW_CHIP_CLASS, nameInitials, statusConfig, priorityConfig, type TicketPriority, type TicketSummary } from './ticketConfig';
+import { ticketStatusName } from './ticketStatusName';
 import { type TicketConfig } from '../../lib/ticketConfigApi';
 
 type TFunction = ReturnType<typeof useTranslation>['t'];
@@ -23,12 +24,6 @@ function ChipName({ name }: { name: string }) {
 
 function translatedPriorityLabel(config: TicketConfig | null, priority: TicketPriority, t: TFunction): string {
   return config?.priorities[priority]?.label ?? t(/* i18n-dynamic */ `ticketQueueList.priority.${priority}`);
-}
-
-function translatedStatusLabel(config: TicketConfig | null, status: TicketStatus, statusName: string | null | undefined, t: TFunction): string {
-  if (statusName) return statusName;
-  const systemRow = config?.statuses.find((s) => s.coreStatus === status && s.isSystem);
-  return systemRow?.name ?? t(/* i18n-dynamic */ `ticketQueueList.status.${status}`);
 }
 
 interface ChipProps {
@@ -53,7 +48,7 @@ export function TicketStatusChip({ ticket, config }: ChipProps) {
       {ticket.statusColor && (
         <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: ticket.statusColor }} aria-hidden="true" />
       )}
-      <ChipName name={translatedStatusLabel(config, ticket.status, ticket.statusName, t)} />
+      <ChipName name={ticketStatusName(t, ticket.status, ticket.statusName, config)} />
     </span>
   );
 }

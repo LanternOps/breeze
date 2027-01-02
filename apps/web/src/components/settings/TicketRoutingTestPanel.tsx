@@ -8,6 +8,8 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import type { OrgOption } from './TicketRoutingRuleDrawer';
 import type { RoutingLookups } from './useTicketRoutingLookups';
+import type { TicketStatus } from '../tickets/ticketConfig';
+import { ticketStatusName } from '../tickets/ticketStatusName';
 import { ROUTING_PRIORITIES, ROUTING_SOURCES } from './ticketRoutingModel';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { UserLink } from '../remote/UserLink';
@@ -93,7 +95,10 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
     }
     if (a.priority) line('priority', t('ticketRouting.drawer.setPriority'), t(/* i18n-dynamic */ `ticketRouting.priorities.${a.priority}`));
     if (a.categoryId) line('category', t('ticketRouting.drawer.setCategory'), categoryName(a.categoryId));
-    if (a.statusId) line('status', t('ticketRouting.drawer.setStatus'), lookups.statuses.find((s) => s.id === a.statusId)?.name ?? a.statusId);
+    if (a.statusId) {
+      const status = lookups.statuses.find((s) => s.id === a.statusId);
+      line('status', t('ticketRouting.drawer.setStatus'), status ? ticketStatusName(t, status.coreStatus as TicketStatus, status.name) : a.statusId);
+    }
     if (a.tags?.length) line('tags', t('ticketRouting.drawer.addTags'), a.tags.join(', '));
   }
 

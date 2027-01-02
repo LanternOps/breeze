@@ -12,6 +12,8 @@ import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
 import RoutingChipInput from './RoutingChipInput';
 import type { RoutingLookups } from './useTicketRoutingLookups';
+import type { TicketStatus } from '../tickets/ticketConfig';
+import { ticketStatusName } from '../tickets/ticketStatusName';
 import {
   DOMAINS_MAX,
   KEYWORDS_MAX,
@@ -496,7 +498,7 @@ export default function TicketRoutingRuleDrawer({
               )}
               {lookups.statuses.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name}
+                  {ticketStatusName(t, s.coreStatus as TicketStatus, s.name)}
                 </option>
               ))}
             </select>
