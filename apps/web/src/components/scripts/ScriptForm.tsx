@@ -32,6 +32,7 @@ import {
 } from './ScriptFormSchema';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useHydrated } from '@/hooks/useHydrated';
 import { useListFocus } from '../shared/list/useListFocus';
 import ReadFailed from '../shared/ReadFailed';
 import PermissionFieldset from '../settings/PermissionFieldset';
@@ -253,6 +254,7 @@ export default function ScriptForm({
 }: ScriptFormProps) {
   const locked = readOnly !== undefined;
   const writable = mayWrite && !locked;
+  const hydrated = useHydrated();
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Resolved after mount, never during render. Reading `navigator` inline made
@@ -1330,7 +1332,8 @@ export default function ScriptForm({
         title={t('scriptForm.sections.executionSettings')}
         open={settingsOpen}
         onToggle={() => setSettingsOpen(prev => !prev)}
-        summary={<span className="text-xs text-muted-foreground">{formatNumber(Number(watch('timeoutSeconds')) || 0, { style: 'unit', unit: 'second', unitDisplay: 'narrow' })} &middot; {runAsLabel(watch('runAs'))}</span>}
+        // The server does not know how the language of the browser writes the time.
+        summary={hydrated && <span className="text-xs text-muted-foreground">{formatNumber(Number(watch('timeoutSeconds')) || 0, { style: 'unit', unit: 'second', unitDisplay: 'narrow' })} &middot; {runAsLabel(watch('runAs'))}</span>}
       >
         <PermissionFieldset allowed={!locked} note={false} className="grid gap-6 md:grid-cols-2">
           <div className="space-y-2">
