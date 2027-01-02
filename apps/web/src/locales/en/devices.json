@@ -2552,6 +2552,7 @@
       "pending": "Pending Approval",
       "needsApprovalRingTitle": "Update ring {{ring}} does not auto-approve this patch. Approve it manually to install it.",
       "needsApprovalNoRingTitle": "No update ring is linked to this device's patch policy, so this patch installs only after a manual approval.",
+      "approveNamed": "Approve {{patch}}",
       "needsApprovalDeviceReportTitle": "Waiting for this device to report this update again: its category is not known yet, so category rules and automatic approval do not apply to it. After a manual approval, Install on this device installs it now. Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update whose title this device has not reported or that names a Windows release. The first scheduled run after the device's next scan includes it if the reported category is allowed.",
       "unnamedRing": "the linked update ring",
       "ringLine": "Approvals follow update ring: {{ring}}",

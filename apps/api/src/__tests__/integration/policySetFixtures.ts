@@ -62,7 +62,7 @@ export type SeedLink =
   | { featureType: 'event_log'; maxEventsPerCycle?: number; withoutSettings?: true }
   | { featureType: 'hardware_monitoring'; pollIntervalMinutes: number }
   | { featureType: 'patch'; exclusiveWindowsUpdate: boolean }
-  | { featureType: 'time_sync'; ntpServers: string[] }
+  | { featureType: 'time_sync'; ntpServers: string[]; pinnedTimezone?: string; withoutSettings?: true }
   | { featureType: 'monitors'; serviceName?: string; checkIntervalSeconds?: number; inheritance?: 'cumulative' | 'replace' }
   | { featureType: 'onedrive_helper'; orgId: string; filesOnDemand: boolean; libraryName: string; graphGroupId?: string };
 
@@ -119,8 +119,8 @@ export async function seedPolicy(input: {
       if (l.featureType === 'patch') {
         await db.insert(configPolicyPatchSettings).values({ featureLinkId: linkId, exclusiveWindowsUpdate: l.exclusiveWindowsUpdate } as never);
       }
-      if (l.featureType === 'time_sync') {
-        await db.insert(configPolicyTimeSyncSettings).values({ featureLinkId: linkId, enforceNtp: true, ntpServers: l.ntpServers, pollIntervalMinutes: 30 } as never);
+      if (l.featureType === 'time_sync' && !l.withoutSettings) {
+        await db.insert(configPolicyTimeSyncSettings).values({ featureLinkId: linkId, enforceNtp: true, ntpServers: l.ntpServers, pollIntervalMinutes: 30, ...(l.pinnedTimezone ? { timezoneExpected: 'pinned', pinnedTimezone: l.pinnedTimezone } : {}) } as never);
       }
       if (l.featureType === 'monitors') {
         if (l.serviceName) {

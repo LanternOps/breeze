@@ -2552,6 +2552,7 @@
       "pending": "Approvazione in sospeso",
       "needsApprovalRingTitle": "L'anello di aggiornamento {{ring}} non approva automaticamente questa patch. Approvala manualmente per installarla.",
       "needsApprovalNoRingTitle": "Nessun anello di aggiornamento è collegato al criterio patch di questo dispositivo, quindi questa patch si installa solo dopo un'approvazione manuale.",
+      "approveNamed": "Approva {{patch}}",
       "needsApprovalDeviceReportTitle": "In attesa che questo dispositivo segnali di nuovo questo aggiornamento: la sua categoria non è ancora nota, quindi le regole per categoria e l'approvazione automatica non si applicano. Dopo un'approvazione manuale, Installa su questo dispositivo lo installa subito. Le installazioni pianificate lo escludono se l'anello di aggiornamento del dispositivo ha elenchi di categorie, oppure se gli aggiornamenti delle funzionalità sono bloccati o fissati (il blocco è l'impostazione predefinita, anche per un dispositivo senza anello) e si tratta di un aggiornamento Windows di cui questo dispositivo non ha segnalato il titolo o il cui titolo indica una versione di Windows. La prima esecuzione pianificata dopo la prossima scansione del dispositivo lo include se la categoria segnalata è consentita.",
       "unnamedRing": "l'anello di aggiornamento collegato",
       "ringLine": "Le approvazioni seguono l'anello di aggiornamento: {{ring}}",

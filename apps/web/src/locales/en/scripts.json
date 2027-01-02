@@ -536,7 +536,6 @@
       "runAgain": "Run again"
     },
     "title": "Execution Details",
-    "partial": "Some details of this run could not be loaded.",
     "statusDescription": {
       "running": "Script is currently executing...",
       "completed": "Script completed successfully",

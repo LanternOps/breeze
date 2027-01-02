@@ -536,7 +536,6 @@
       "runAgain": "Exécuter à nouveau"
     },
     "title": "Détails d’exécution",
-    "partial": "Certains détails de cette exécution n’ont pas pu être chargés.",
     "statusDescription": {
       "running": "Le script est en cours d’exécution...",
       "completed": "Script terminé avec succès",

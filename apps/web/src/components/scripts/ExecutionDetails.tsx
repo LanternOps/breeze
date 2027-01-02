@@ -37,8 +37,6 @@ type ExecutionDetailsProps = {
   onReadAgain?: () => unknown;
   /** The run could not be read again several times: what is shown may be from before. */
   mayBeOld?: boolean;
-  /** The list that the run was opened from sends the output with each run: it is known without the record. */
-  listHasOutput?: boolean;
   /** Reads who decided the run, when its chip is opened. */
   loadOrigin?: (execution: ScriptExecution) => Promise<AiOriginSummaryDto | null>;
 };
@@ -265,7 +263,6 @@ export default function ExecutionDetails({
   record = 'ready',
   onReadAgain,
   mayBeOld = false,
-  listHasOutput = false,
   loadOrigin,
 }: ExecutionDetailsProps) {
   const { t } = useTranslation('scripts');
@@ -292,7 +289,7 @@ export default function ExecutionDetails({
 
   // "No output" is a claim about the run: only a finished run whose output was
   // read can make it. Output that is already there is shown beside the notice.
-  const outputNotice = record !== 'ready' && !listHasOutput
+  const outputNotice = record !== 'ready'
     ? record
     : finished ? null : 'waiting';
 
@@ -367,14 +364,6 @@ export default function ExecutionDetails({
             message={t('common:stateParts.error.refreshFailed')}
             onRetry={onReadAgain}
             testId="execution-details-stale"
-          />
-        )}
-        {record === 'error' && listHasOutput && onReadAgain && (
-          <ReadFailed
-            variant="warning"
-            message={t('executionDetails.partial')}
-            onRetry={onReadAgain}
-            testId="execution-details-partial"
           />
         )}
 

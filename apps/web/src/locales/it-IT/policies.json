@@ -2446,6 +2446,7 @@
       "deploymentsStartedSplit": "{{count}} distribuzioni avviate",
       "loadingDeploymentOptions": "Caricamento opzioni di distribuzione...",
       "tryAgain": "Riprova",
+      "recordedAsFailed": "Nulla è stato inviato ai dispositivi. La distribuzione è nell’elenco come non riuscita.",
       "deploymentCreated": "Distribuzione creata",
       "yourDeploymentHasBeenQueuedSuccessfully": "La distribuzione è stata accodata correttamente.",
       "yourDeploymentsWereSplitAndQueuedSuccessfully": "La distribuzione è stata suddivisa in {{count}} distribuzioni per piattaforma ed è stata accodata correttamente.",

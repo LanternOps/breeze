@@ -22,22 +22,38 @@ vi.mock('postgres', async (importOriginal) => {
   return { ...actual, default: wrapped };
 });
 
+// Runs between the read of the devices and the read of their policies.
+const beforeSets = vi.hoisted(() => ({ run: null as (() => Promise<unknown>) | null }));
+vi.mock('../../services/devicePolicySetBatch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/devicePolicySetBatch')>();
+  return {
+    ...actual,
+    loadDevicePolicySets: async (...args: Parameters<typeof actual.loadDevicePolicySets>) => {
+      await beforeSets.run?.();
+      return actual.loadDevicePolicySets(...args);
+    },
+  };
+});
+
 import { withDbAccessContext, type DbAccessContext } from '../../db';
-import { devices } from '../../db/schema';
+import { devices, deviceTimeStatus } from '../../db/schema';
 import { monitorDefinitionRoutes } from '../../routes/monitorDefinitions';
+import { timeStatusRoutes } from '../../routes/timeStatus';
 import { loadDeviceHierarchies, loadDeviceHierarchy } from '../../services/deviceHierarchy';
 import { DevicePolicySetFeatureNotReadError, loadDevicePolicySet, requireFeatureRead } from '../../services/devicePolicySet';
 import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from '../../services/devicePolicySetBatch';
 import { resolveSystemProtectionForDevice } from '../../services/featureConfigResolver';
 import { resolveMonitorsForDevices } from '../../services/monitors/monitorBatchResolver';
 import { resolveMonitorsForDevice, type MonitorResolution } from '../../services/monitors/monitorResolver';
+import { resolveDeviceTimeSyncSettings } from '../../services/timeSync/settings';
+import { getDeviceTimeStatusView, getDeviceTimeStatusViews } from '../../services/timeSync/view';
 import {
   alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, partnerOwned, reviewedGroup, staticGroup, type MonitorShape,
 } from './alertEvaluationFixtures';
 import { createOrganization, createSite } from './db-utils';
 import { orgCaller, partnerCaller, type Caller } from './deviceListQuery.fixtures';
 import { policyWinnerFleet } from './policyWinnerFleet';
-import { orgCtxFor, seedDevice, seedPolicy, sys, type SeedAssignment, type SeedLink } from './policySetFixtures';
+import { orgCtxFor, seedDevice, seedPolicy, sys, SYSTEM_CTX, type SeedAssignment, type SeedLink } from './policySetFixtures';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -181,31 +197,31 @@ describe('monitors resolved in one batch (#14572)', () => {
   });
 });
 
-describe('what a script run reads for its devices in one batch', () => {
-  /** Devices reached at every level, by the reviewed group with and without admission, by a parent's link and by nothing. */
-  async function scriptFleet() {
-    const t = await alertTenant();
-    const site2 = (await createSite({ orgId: t.orgId })).id;
-    const otherOrg = (await createOrganization({ partnerId: t.partnerId })).id;
-    const names = ['plain', 'admitted', 'proposed', 'grouped', 'own', 'inherits'] as const;
-    const devices = {} as Record<(typeof names)[number] | 'site2' | 'linux' | 'otherOrg', string>;
-    for (const name of names) devices[name] = await alertDevice(t);
-    devices.site2 = await seedDevice(t.orgId, site2, 'site2');
-    devices.linux = await seedDevice(t.orgId, t.siteId, 'linux', 'linux');
-    devices.otherOrg = await seedDevice(otherOrg, (await createSite({ orgId: otherOrg })).id, 'other');
-    const reviewed = await reviewedGroup(t, { members: [devices.admitted, devices.proposed], admitted: [devices.admitted] });
-    const grouped = await staticGroup(t, [devices.grouped]);
-    const levels: Record<string, SeedAssignment> = {
-      partner: { level: 'partner', targetId: t.partnerId },
-      site: { level: 'site', targetId: site2 },
-      reviewed: { level: 'device_group', targetId: reviewed },
-      group: { level: 'device_group', targetId: grouped },
-      linux: { level: 'organization', targetId: t.orgId, osFilter: ['linux'] },
-      device: { level: 'device', targetId: devices.own },
-    };
-    return { t, devices, levels };
-  }
+/** Devices reached at every level, by the reviewed group with and without admission, by a parent's link and by nothing. */
+async function scriptFleet() {
+  const t = await alertTenant();
+  const site2 = (await createSite({ orgId: t.orgId })).id;
+  const otherOrg = (await createOrganization({ partnerId: t.partnerId })).id;
+  const names = ['plain', 'admitted', 'proposed', 'grouped', 'own', 'inherits'] as const;
+  const devices = {} as Record<(typeof names)[number] | 'site2' | 'linux' | 'otherOrg', string>;
+  for (const name of names) devices[name] = await alertDevice(t);
+  devices.site2 = await seedDevice(t.orgId, site2, 'site2');
+  devices.linux = await seedDevice(t.orgId, t.siteId, 'linux', 'linux');
+  devices.otherOrg = await seedDevice(otherOrg, (await createSite({ orgId: otherOrg })).id, 'other');
+  const reviewed = await reviewedGroup(t, { members: [devices.admitted, devices.proposed], admitted: [devices.admitted] });
+  const grouped = await staticGroup(t, [devices.grouped]);
+  const levels: Record<string, SeedAssignment> = {
+    partner: { level: 'partner', targetId: t.partnerId },
+    site: { level: 'site', targetId: site2 },
+    reviewed: { level: 'device_group', targetId: reviewed },
+    group: { level: 'device_group', targetId: grouped },
+    linux: { level: 'organization', targetId: t.orgId, osFilter: ['linux'] },
+    device: { level: 'device', targetId: devices.own },
+  };
+  return { t, devices, levels };
+}
 
+describe('what a script run reads for its devices in one batch', () => {
   runDb('the system protection settings equal the ones read device by device', async () => {
     const { t, devices, levels } = await scriptFleet();
     const link = (labelPrefix: string) => [{ featureType: 'system_protection' as const, inlineSettings: { beforeScripts: true, labelPrefix } }] satisfies SeedLink[];
@@ -243,6 +259,148 @@ describe('what a script run reads for its devices in one batch', () => {
     const fromSet = await sys(() => resolveSystemProtectionForDevice(deviceId, { policySet }));
     expect(JSON.stringify(fromSet)).toContain('11111111');
     expect(await sys(() => resolveSystemProtectionForDevice(deviceId))).toEqual(fromSet);
+  });
+});
+
+describe('time status views read in one batch', () => {
+  const failed = {
+    resultId: '11111111-1111-4111-8111-111111111111', fingerprint: 'f', at: '2026-01-01T00:00:00Z',
+    outcome: 'failed', reason: 'exec_failed', before: {}, after: {}, error: 'e',
+  };
+  const report = (deviceId: string, orgId: string, values: Partial<typeof deviceTimeStatus.$inferInsert> = {}) =>
+    getTestDb().insert(deviceTimeStatus).values({
+      deviceId, orgId, collectedAt: new Date(), receivedAt: new Date(), statusMethod: 'events',
+      timezoneWindowsId: 'UTC', timezoneAutoUpdate: 'off', enforcement: { ntp: failed, timezone: null } as never, ...values,
+    });
+  const link = (pinnedTimezone: string): SeedLink[] => [{ featureType: 'time_sync', ntpServers: [`${pinnedTimezone.split('/')[1]!.toLowerCase().replace('_', '-')}.example`], pinnedTimezone }];
+
+  /** Every device read both ways; returns the time zone its policy pins. */
+  async function agreedViews(ids: string[], ctx: DbAccessContext): Promise<Array<string | null | undefined>> {
+    return withDbAccessContext(ctx, async () => {
+      const views = await getDeviceTimeStatusViews(ids);
+      for (const id of ids) expect(views.get(id) ?? null).toEqual(await getDeviceTimeStatusView(id));
+      const sets = await loadDevicePolicySets([...views.keys()], ['time_sync']);
+      for (const [id, policySet] of sets) {
+        expect(await resolveDeviceTimeSyncSettings(id, { policySet })).toEqual(await resolveDeviceTimeSyncSettings(id));
+      }
+      return ids.map((id) => { const view = views.get(id); return view && (view.timezone?.expected?.iana ?? null); });
+    });
+  }
+
+  runDb('every level, filter, parent, empty link and caller equals the view of one device', async () => {
+    const { t, devices: fleet, levels } = await scriptFleet();
+    const [silent, silentLinux, emptyLink] = [await alertDevice(t), await seedDevice(t.orgId, t.siteId, 'silent', 'linux'), await alertDevice(t)];
+    const ids = [...Object.values(fleet), emptyLink, silent, silentLinux, GONE];
+    const otherOrgId = (await getTestDb().select({ orgId: devices.orgId }).from(devices).where(eq(devices.id, fleet.otherOrg)))[0]!.orgId;
+    for (const id of [...Object.values(fleet), emptyLink]) await report(id, id === fleet.otherOrg ? otherOrgId : t.orgId);
+    const partnerCtx: DbAccessContext = {
+      scope: 'partner', orgId: null, accessibleOrgIds: [t.orgId, otherOrgId], accessiblePartnerIds: [t.partnerId], userId: null, currentPartnerId: t.partnerId,
+    };
+    const none = ids.map((id) => (id === GONE ? undefined : null));
+    expect(await agreedViews(ids, SYSTEM_CTX)).toEqual(none);
+
+    await seedPolicy({ owner: partnerOwned(t), links: link('Europe/Paris'), assignments: [levels.partner!] });
+    const zones = { site: 'Europe/London', reviewed: 'America/New_York', group: 'America/Chicago', linux: 'America/Denver', device: 'Asia/Tokyo' };
+    for (const [level, zone] of Object.entries(zones)) {
+      await seedPolicy({ owner: orgOwned(t), links: link(zone), assignments: [levels[level]!] });
+    }
+    const parentPolicyId = await seedPolicy({ owner: orgOwned(t), status: 'inactive', links: link('Asia/Seoul') });
+    await seedPolicy({ owner: orgOwned(t), parentPolicyId, assignments: [{ level: 'device', targetId: fleet.inherits }] });
+    // None of these may win: no settings row, inactive, for servers only.
+    await seedPolicy({ owner: orgOwned(t), links: [{ featureType: 'time_sync', ntpServers: [], withoutSettings: true }], assignments: [{ level: 'device', targetId: emptyLink }] });
+    await seedPolicy({ owner: orgOwned(t), status: 'inactive', links: link('Asia/Kolkata'), assignments: [{ level: 'device', targetId: fleet.plain }] });
+    await seedPolicy({ owner: orgOwned(t), links: link('Asia/Kolkata'), assignments: [{ level: 'device', targetId: fleet.plain, roleFilter: ['server'] }] });
+
+    // The time settings do not ask for admission, so the proposed device has the reviewed group's zone.
+    const expected = Object.keys(fleet).map((name) => ({
+      admitted: zones.reviewed, proposed: zones.reviewed, grouped: zones.group, own: zones.device, inherits: 'Asia/Seoul', site2: zones.site, linux: zones.linux,
+    } as Record<string, string>)[name] ?? 'Europe/Paris').concat('Europe/Paris');
+    const all = [...expected, null, null, undefined];
+    expect(await agreedViews(ids, SYSTEM_CTX)).toEqual(all);
+    expect(await agreedViews(ids, partnerCtx)).toEqual(all);
+    // The organization's own caller does not see the device of the other organization.
+    expect(await agreedViews(ids, orgCtxFor(t.orgId, t.partnerId)))
+      .toEqual(all.map((zone, i) => (ids[i] === fleet.otherOrg ? undefined : zone)));
+
+    const app = new Hono().route('/time-status', timeStatusRoutes);
+    const site2 = (await getTestDb().select({ siteId: devices.siteId }).from(devices).where(eq(devices.id, fleet.site2)))[0]!.siteId;
+    // The list leaves out the two Linux devices and the one that does not exist.
+    for (const [caller, reach] of [
+      [await partnerCaller(t.partnerId), ids.length - 3],
+      [await orgCaller(t.partnerId, t.orgId), ids.length - 4],
+      [await orgCaller(t.partnerId, t.orgId, [site2]), 1],
+    ] as const) {
+      const res = await app.request('/time-status', { headers: { Authorization: `Bearer ${caller.token}` } });
+      const { data } = await res.json() as { data: Array<{ deviceId: string; view: unknown }> };
+      expect(data).toHaveLength(reach);
+      for (const row of data) expect(row.view).toEqual(await sys(() => getDeviceTimeStatusView(row.deviceId)));
+    }
+  });
+
+  runDb('equal level, priority and time: the lowest assignment id wins in both reads', async () => {
+    const t = await alertTenant();
+    const deviceId = await alertDevice(t);
+    await report(deviceId, t.orgId);
+    for (const [id, zone] of [['ffffffff-0000-4000-8000-000000014572', 'Asia/Seoul'], ['11111111-0000-4000-8000-000000014572', 'Asia/Tokyo']] as const) {
+      await seedPolicy({ owner: orgOwned(t), links: link(zone), assignments: [{ id, level: 'device', targetId: deviceId, createdAt: new Date(Date.UTC(2026, 0, 1)) }] });
+    }
+    expect(await agreedViews([deviceId], SYSTEM_CTX)).toEqual(['Asia/Tokyo']);
+  });
+
+  runDb('a device deleted between the two reads has no view', async () => {
+    const t = await alertTenant();
+    const [stays, goes] = [await alertDevice(t), await alertDevice(t)];
+    for (const id of [stays, goes]) await report(id, t.orgId);
+    beforeSets.run = () => getTestDb().delete(devices).where(eq(devices.id, goes));
+    try {
+      const views = await sys(() => getDeviceTimeStatusViews([stays, goes]));
+      expect([...views.keys()]).toEqual([stays]);
+    } finally {
+      beforeSets.run = null;
+    }
+  });
+
+  runDb('the list, the filters and both exports send the same statements for one device and for many', async () => {
+    const t = await alertTenant();
+    const caller = await orgCaller(t.partnerId, t.orgId);
+    await seedPolicy({ owner: orgOwned(t), links: link('Asia/Tokyo'), assignments: [{ level: 'organization', targetId: t.orgId }] });
+    const app = new Hono().route('/time-status', timeStatusRoutes);
+    const day = new Date().toISOString().slice(0, 10);
+    const add = async () => report(await alertDevice(t), t.orgId, { findings: ['source_local_clock'] });
+    const statements = async (path: string, devicesShown: number) => {
+      recorder.queries = [];
+      try {
+        const res = await app.request(`/time-status${path}`, { headers: { Authorization: `Bearer ${caller.token}` } });
+        const text = await res.text();
+        expect(res.status, text).toBe(200);
+        expect(path.includes('export') ? text.trim().split('\r\n').length - 2 : JSON.parse(text).total).toBe(devicesShown);
+        return recorder.queries.filter((query) => /(?:from|join) "(devices|device_time_status|sites|config_policy_\w+)"/.test(query)).length;
+      } finally {
+        recorder.queries = null;
+      }
+    };
+    const paths = ['', '?finding=timezone_mismatch', '?health=critical', '?sort=health', '/export', `/history/export?from=${day}&to=${day}`];
+    await add();
+    const one: number[] = [];
+    for (const path of paths) one.push(await statements(path, 1));
+    for (let i = 0; i < 4; i++) await add();
+    for (const [i, path] of paths.entries()) expect(await statements(path, 5), path).toBe(one[i]);
+  });
+
+  runDb('a fleet larger than one batch', async () => {
+    const t = await alertTenant();
+    const rows = await getTestDb().execute<{ id: string }>(sql`
+      INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
+      SELECT ${t.orgId}::uuid, ${t.siteId}::uuid, 'agent-' || gen_random_uuid(), 'host-' || n, 'windows', '11', 'amd64', '2.0.0'
+      FROM generate_series(1, ${POLICY_SET_BATCH_SIZE + 1}::int) n RETURNING id
+    `);
+    const ids = Array.from(rows).map((row) => row.id);
+    await getTestDb().insert(deviceTimeStatus).values(ids.map((deviceId) => ({
+      deviceId, orgId: t.orgId, collectedAt: new Date(), receivedAt: new Date(), statusMethod: 'events' as const, timezoneAutoUpdate: 'off' as const,
+    })));
+    await seedPolicy({ owner: orgOwned(t), links: link('Asia/Tokyo'), assignments: [{ level: 'organization', targetId: t.orgId }] });
+    const views = await sys(() => getDeviceTimeStatusViews(ids));
+    expect(ids.filter((id) => views.get(id)?.timezone?.expected?.iana === 'Asia/Tokyo')).toHaveLength(POLICY_SET_BATCH_SIZE + 1);
   });
 });
 
