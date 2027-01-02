@@ -238,7 +238,8 @@
       "noExpected": "Omitido — no hay zona horaria esperada",
       "otherOrganization": "No enviado: el dispositivo ya no está en la organización de este informe.",
       "outcomes": "Resultados de los comandos",
-      "checking": "Verificando la zona horaria esperada actual"
+      "checking": "Verificando la zona horaria esperada actual",
+      "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para sincronizar el reloj o definir la zona horaria aquí."
     },
     "enforcement": {
       "title": "Último resultado de la política de hora",
@@ -1419,7 +1420,17 @@
       "removes_recovery_points": "Se eliminan las instantáneas locales. Si el disco de Time Machine no está conectado, este dispositivo no tiene otros puntos de restauración."
     },
     "confirmMessage_one": "Se ejecutará {{count}} acción en este dispositivo. Puede tardar hasta 90 minutos y no se puede deshacer.",
-    "confirmMessage_other": "Se ejecutarán {{count}} acciones en este dispositivo. Algunas pueden tardar hasta 90 minutos y no se pueden deshacer."
+    "confirmMessage_other": "Se ejecutarán {{count}} acciones en este dispositivo. Algunas pueden tardar hasta 90 minutos y no se pueden deshacer.",
+    "cancel": {
+      "action": "Cancelar la limpieza",
+      "waiting": "Cancelando. Un paso que el dispositivo ya inició puede terminar; este aviso permanece hasta que el dispositivo responda.",
+      "before_start": "Se canceló antes de que el dispositivo comenzara. No se limpió nada.",
+      "answered": "Cancelado. El dispositivo ya había comenzado e informó lo que aún hizo:",
+      "unreadable": "Cancelado. El dispositivo respondió, pero no se pudo leer su respuesta.",
+      "no_answer": "Cancelado, pero el dispositivo no informó lo que aún hizo.",
+      "requestFailed": "No se confirmó la solicitud de cancelación. Si llegó, este panel lo mostrará en breve.",
+      "failed": "Cancelado. El dispositivo informó un error, así que no se sabe lo que aún hizo."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "El dispositivo está fuera de línea. Los análisis requieren un agente conectado.",
@@ -1546,7 +1557,25 @@
     "filesystemScanFinished": "Análisis del sistema de archivos finalizado",
     "storageHistoryLink": "Historial de almacenamiento",
     "confirmMessage_one": "¿Eliminar {{count}} elemento que suma {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
-    "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer."
+    "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
+    "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para escanear o limpiar este disco.",
+    "noSnapshotYet": "Aún no hay una instantánea de este volumen.",
+    "coverage": {
+      "fullScan": "Escaneo completo",
+      "nextWhole": "Analizar ahora lee {{volume}} por completo.",
+      "nextResumes": "{{volume}} se ha leído en parte hasta ahora. Analizar ahora continúa el escaneo completo.",
+      "nextFolders_one": "Analizar ahora lee solo la carpeta más grande encontrada antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
+      "nextFolders_other": "Analizar ahora lee solo las {{count}} carpetas más grandes encontradas antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
+      "runningWhole": "Se lee {{volume}} por completo.",
+      "runningFolders": "Solo se leen las carpetas más grandes de {{volume}}.",
+      "runningOther": "Ya había un escaneo de {{volume}} en curso, así que no se inició otro.",
+      "pictureWhole": "Escaneado {{when}}: {{volume}} por completo.",
+      "pictureIncomplete": "Escaneado {{when}}: {{volume}}, pero no se pudo leer todo.",
+      "pictureFolders": "Escaneado {{when}}: solo las carpetas más grandes de {{volume}}, no todo el volumen. La vista previa de limpieza abarca solo estas carpetas.",
+      "pictureUnknown": "Escaneado {{when}}: {{volume}}.",
+      "lastFull": "Último escaneo completo: {{when}}.",
+      "pictureSoFar": "Escaneado {{when}}: {{volume}} se ha leído en parte hasta ahora."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Buscar dispositivos"
@@ -2108,6 +2137,12 @@
       "added_one": "Se agregó {{count}} dispositivo al grupo.",
       "added_other": "Se agregaron {{count}} dispositivos al grupo.",
       "addFailed": "No se pudieron agregar dispositivos a este grupo"
+    },
+    "groupName": {
+      "edit": "Editar el nombre del grupo",
+      "label": "Nombre del grupo",
+      "saved": "Nombre del grupo guardado.",
+      "failed": "No se pudo guardar el nombre del grupo."
     }
   },
   "deviceList": {
@@ -4527,6 +4562,14 @@
       "tagsPlaceholder": "Separadas por comas",
       "notes": "Notas",
       "purchaseDate": "Fecha de compra"
+    },
+    "created": {
+      "title": "Se creó {{name}}.",
+      "duplicate": "Otro activo de esta organización ya tiene este número de serie.",
+      "duplicateNamed": "Otro activo ya tiene este número de serie:",
+      "open": "Abrirlo",
+      "openFailed": "No se pudo abrir {{name}}. Inténtalo de nuevo.",
+      "unknown": "No llegó ninguna respuesta: {{name}} puede haberse creado o no. Búscalo en la lista antes de volver a elegir Crear."
     }
   },
   "addNetworkAssetModal": {

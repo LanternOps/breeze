@@ -28,8 +28,6 @@ import {
   findInFlightFilesystemScan,
   getLatestFilesystemSnapshot,
   getLatestFilesystemCleanupSnapshot,
-  readCheckpointPendingDirectories,
-  readHotDirectories,
   readPlanPreviewCandidates,
   readPlanScanPath,
   safeCleanupCategories,
@@ -43,7 +41,7 @@ import {
   listCleanupRuns,
 } from '../../services/filesystemCleanupRuns';
 
-import { FULL_RESCAN_DELTA_PERCENT } from '../../services/filesystemAutomaticScan';
+import { planFilesystemScan } from '../../services/filesystemScanPlan';
 import { listFilesystemVolumes } from '../../services/filesystemVolumes';
 import { captureException } from '../../services/sentry';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -121,11 +119,6 @@ function readSnapshotScanMode(snapshot: { rawPayload?: unknown } | null | undefi
   }
   const raw = snapshot.rawPayload as Record<string, unknown>;
   return typeof raw.scanMode === 'string' && raw.scanMode.length > 0 ? raw.scanMode : null;
-}
-
-function withinPercentDelta(current: number | null, baseline: number | null | undefined, maxDelta: number): boolean {
-  if (current === null || baseline === null || baseline === undefined) return false;
-  return Math.abs(current - baseline) <= maxDelta;
 }
 
 /**
@@ -282,46 +275,15 @@ filesystemRoutes.post(
     const scannedVolume = volumes.find((volume) => volume.scanPath === scanPath) ?? null;
 
     const scanState = await getFilesystemScanState(deviceId, scanPath);
-    const hotDirectories = readHotDirectories(scanState?.hotDirectories, 12);
-    const checkpointDirs = readCheckpointPendingDirectories(scanState?.checkpoint, 50_000);
-    // Compare against this volume, never the fullest disk on the device.
-    // Null means no delta is available, so auto strategy uses a baseline.
-    const currentUsedPercent = scannedVolume?.usedPercent ?? null;
-
-    let scanMode: 'baseline' | 'incremental' = 'baseline';
-    let checkpointPayload: { pendingDirs: Array<{ path: string; depth: number }> } | undefined;
-    let targetDirectories: string[] | undefined;
-
     const strategy = payload.strategy ?? 'auto';
     // Any normalised volume root can resume; subdirectories are not roots.
-    const isRootScopedScan = scannedVolume !== null;
-    const autoContinue = isRootScopedScan;
-    if (strategy === 'baseline') {
-      scanMode = 'baseline';
-    } else if (strategy === 'incremental') {
-      if (hotDirectories.length > 0) {
-        scanMode = 'incremental';
-        targetDirectories = hotDirectories;
-      }
-    } else {
-      if (!isRootScopedScan) {
-        scanMode = 'baseline';
-      } else if (checkpointDirs.length > 0) {
-        scanMode = 'baseline';
-        checkpointPayload = { pendingDirs: checkpointDirs };
-      } else if (!scanState?.lastBaselineCompletedAt) {
-        scanMode = 'baseline';
-      } else if (!withinPercentDelta(currentUsedPercent, scanState.lastDiskUsedPercent, FULL_RESCAN_DELTA_PERCENT)) {
-        scanMode = 'baseline';
-      } else if (hotDirectories.length > 0) {
-        scanMode = 'incremental';
-        targetDirectories = hotDirectories;
-      }
-    }
-
-    if (scanMode === 'baseline' && !checkpointPayload && checkpointDirs.length > 0) {
-      checkpointPayload = { pendingDirs: checkpointDirs };
-    }
+    const autoContinue = scannedVolume !== null;
+    const { scanMode, targetDirectories, checkpoint: checkpointPayload } = planFilesystemScan({
+      strategy,
+      isVolumeRoot: scannedVolume !== null,
+      usedPercent: scannedVolume?.usedPercent ?? null,
+      scanState,
+    });
 
     const timeoutSeconds = payload.timeoutSeconds ?? (scanMode === 'baseline' ? 300 : 120);
     const commandPayload = {

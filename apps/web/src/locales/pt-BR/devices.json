@@ -238,7 +238,8 @@
       "noExpected": "Ignorado — nenhum fuso horário esperado",
       "otherOrganization": "Não enviado: o dispositivo não está mais na organização deste relatório.",
       "outcomes": "Resultados dos comandos",
-      "checking": "Verificando o fuso horário esperado atual"
+      "checking": "Verificando o fuso horário esperado atual",
+      "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para sincronizar o relógio ou definir o fuso horário aqui."
     },
     "enforcement": {
       "title": "Último resultado da política de horário",
@@ -1419,7 +1420,17 @@
       "removes_recovery_points": "Os instantâneos locais são excluídos. Se o disco do Time Machine não estiver conectado, este dispositivo não terá outros pontos de restauração."
     },
     "confirmMessage_one": "{{count}} ação será executada neste dispositivo. Ela pode levar até 90 minutos e não pode ser desfeita.",
-    "confirmMessage_other": "{{count}} ações serão executadas neste dispositivo. Algumas podem levar até 90 minutos e não podem ser desfeitas."
+    "confirmMessage_other": "{{count}} ações serão executadas neste dispositivo. Algumas podem levar até 90 minutos e não podem ser desfeitas.",
+    "cancel": {
+      "action": "Cancelar a limpeza",
+      "waiting": "Cancelando. Uma etapa que o dispositivo já iniciou ainda pode terminar; este aviso fica aqui até o dispositivo responder.",
+      "before_start": "Cancelado antes de o dispositivo começar. Nada foi limpo.",
+      "answered": "Cancelado. O dispositivo já tinha começado e informou o que ainda fez:",
+      "unreadable": "Cancelado. O dispositivo respondeu, mas a resposta não pôde ser lida.",
+      "no_answer": "Cancelado, mas o dispositivo não informou o que ainda fez.",
+      "requestFailed": "O pedido de cancelamento não foi confirmado. Se ele chegou, este painel mostrará em breve.",
+      "failed": "Cancelado. O dispositivo informou um erro, então não se sabe o que ele ainda fez."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "O dispositivo está offline. As varreduras exigem um agente conectado.",
@@ -1546,7 +1557,25 @@
     "filesystemScanFinished": "Análise do sistema de arquivos concluída",
     "storageHistoryLink": "Histórico de armazenamento",
     "confirmMessage_one": "Excluir {{count}} item somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
-    "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito."
+    "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
+    "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para verificar ou limpar este disco.",
+    "noSnapshotYet": "Ainda não há snapshot deste volume.",
+    "coverage": {
+      "fullScan": "Varredura completa",
+      "nextWhole": "Analisar agora lê {{volume}} por completo.",
+      "nextResumes": "{{volume}} foi lido em parte até agora. Analisar agora continua a varredura completa.",
+      "nextFolders_one": "Analisar agora lê apenas a maior pasta encontrada antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
+      "nextFolders_other": "Analisar agora lê apenas as {{count}} maiores pastas encontradas antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
+      "runningWhole": "{{volume}} é lido por completo.",
+      "runningFolders": "Somente as maiores pastas de {{volume}} são lidas.",
+      "runningOther": "Uma varredura de {{volume}} já estava em andamento, então nenhuma outra foi iniciada.",
+      "pictureWhole": "Verificado {{when}}: {{volume}} por completo.",
+      "pictureIncomplete": "Verificado {{when}}: {{volume}}, mas nem tudo pôde ser lido.",
+      "pictureFolders": "Verificado {{when}}: somente as maiores pastas de {{volume}}, não o volume inteiro. A prévia de limpeza abrange somente essas pastas.",
+      "pictureUnknown": "Verificado {{when}}: {{volume}}.",
+      "lastFull": "Última varredura completa: {{when}}.",
+      "pictureSoFar": "Verificado {{when}}: {{volume}} foi lido em parte até agora."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Pesquisar dispositivos"
@@ -2108,6 +2137,12 @@
       "added_one": "{{count}} dispositivo adicionado ao grupo.",
       "added_other": "{{count}} dispositivos adicionados ao grupo.",
       "addFailed": "Não foi possível adicionar dispositivos a este grupo"
+    },
+    "groupName": {
+      "edit": "Editar o nome do grupo",
+      "label": "Nome do grupo",
+      "saved": "Nome do grupo salvo.",
+      "failed": "Não foi possível salvar o nome do grupo."
     }
   },
   "deviceList": {
@@ -4527,6 +4562,14 @@
       "tagsPlaceholder": "Separadas por vírgula",
       "notes": "Notas",
       "purchaseDate": "Data de compra"
+    },
+    "created": {
+      "title": "{{name}} foi criado.",
+      "duplicate": "Outro ativo desta organização já tem este número de série.",
+      "duplicateNamed": "Outro ativo já tem este número de série:",
+      "open": "Abrir",
+      "openFailed": "Não foi possível abrir {{name}}. Tente novamente.",
+      "unknown": "Nenhuma resposta chegou: {{name}} pode ter sido criado ou não. Procure-o na lista antes de escolher Criar novamente."
     }
   },
   "addNetworkAssetModal": {

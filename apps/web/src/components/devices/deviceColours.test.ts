@@ -40,7 +40,6 @@ const NOT_CLEAN_YET: string[] = [
   'DeviceWorkloadsTab.tsx',
   'EdrActionHistory.tsx',
   'FleetPostureReport.tsx',
-  'ManualAssetModal.tsx',
   'PreAssignmentDenied.tsx',
   'ProcessDrilldownPanel.tsx',
   'ReattachDeviceForm.tsx',

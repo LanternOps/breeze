@@ -238,7 +238,8 @@
       "noExpected": "Ignorato — nessun fuso orario previsto",
       "otherOrganization": "Non inviato: il dispositivo non fa più parte dell'organizzazione di questo report.",
       "outcomes": "Esiti dei comandi",
-      "checking": "Verifica del fuso orario attualmente previsto"
+      "checking": "Verifica del fuso orario attualmente previsto",
+      "needsPermission": "Per sincronizzare l'orologio o impostare il fuso orario qui serve il permesso di eseguire comandi sui dispositivi."
     },
     "enforcement": {
       "title": "Ultimo risultato del criterio orario",
@@ -1419,7 +1420,17 @@
       "removes_recovery_points": "Le istantanee locali vengono eliminate. Se il disco Time Machine non è collegato, questo dispositivo non ha altri punti di ripristino."
     },
     "confirmMessage_one": "Verrà eseguita {{count}} azione su questo dispositivo. Può richiedere fino a 90 minuti e non è reversibile.",
-    "confirmMessage_other": "Verranno eseguite {{count}} azioni su questo dispositivo. Alcune possono richiedere fino a 90 minuti e non sono reversibili."
+    "confirmMessage_other": "Verranno eseguite {{count}} azioni su questo dispositivo. Alcune possono richiedere fino a 90 minuti e non sono reversibili.",
+    "cancel": {
+      "action": "Annulla la pulizia",
+      "waiting": "Annullamento in corso. Un passaggio già avviato dal dispositivo può ancora terminare; questo messaggio resta finché il dispositivo non risponde.",
+      "before_start": "Annullato prima che il dispositivo iniziasse. Non è stato pulito nulla.",
+      "answered": "Annullato. Il dispositivo aveva già iniziato e ha riferito ciò che ha ancora fatto:",
+      "unreadable": "Annullato. Il dispositivo ha risposto, ma la risposta non è leggibile.",
+      "no_answer": "Annullato, ma il dispositivo non ha riferito ciò che ha ancora fatto.",
+      "requestFailed": "La richiesta di annullamento non è stata confermata. Se è arrivata, questo pannello lo mostra a breve.",
+      "failed": "Annullato. Il dispositivo ha segnalato un errore, quindi non si sa che cosa ha ancora fatto."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Il dispositivo è offline. Le scansioni richiedono un agente connesso.",
@@ -1546,7 +1557,25 @@
     "filesystemScanFinished": "Analisi del file system completata",
     "storageHistoryLink": "Cronologia dello spazio su disco",
     "confirmMessage_one": "Eliminare {{count}} elemento per un totale di {{size}} da {{volume}}? L’operazione ignora il cestino ed è irreversibile.",
-    "confirmMessage_other": "Eliminare {{count}} elementi per un totale di {{size}} da {{volume}}? L’operazione ignora il cestino ed è irreversibile."
+    "confirmMessage_other": "Eliminare {{count}} elementi per un totale di {{size}} da {{volume}}? L’operazione ignora il cestino ed è irreversibile.",
+    "needsPermission": "Per analizzare o pulire questo disco serve il permesso di eseguire comandi sui dispositivi.",
+    "noSnapshotYet": "Nessuna istantanea per questo volume.",
+    "coverage": {
+      "fullScan": "Scansione completa",
+      "nextWhole": "Analizza ora legge tutto {{volume}}.",
+      "nextResumes": "{{volume}} è stato letto in parte finora. Analizza ora continua la scansione completa.",
+      "nextFolders_one": "Analizza ora legge solo la cartella più grande trovata in precedenza su {{volume}} e il risultato sostituisce quanto mostrato qui. Scansione completa legge tutto il volume.",
+      "nextFolders_other": "Analizza ora legge solo le {{count}} cartelle più grandi trovate in precedenza su {{volume}} e il risultato sostituisce quanto mostrato qui. Scansione completa legge tutto il volume.",
+      "runningWhole": "Viene letto tutto {{volume}}.",
+      "runningFolders": "Vengono lette solo le cartelle più grandi di {{volume}}.",
+      "runningOther": "Era già in corso una scansione di {{volume}}, quindi non ne è stata avviata un'altra.",
+      "pictureWhole": "Scansionato {{when}}: tutto {{volume}}.",
+      "pictureIncomplete": "Scansionato {{when}}: {{volume}}, ma non è stato possibile leggere tutto.",
+      "pictureFolders": "Scansionato {{when}}: solo le cartelle più grandi di {{volume}}, non tutto il volume. L'anteprima della pulizia riguarda solo queste cartelle.",
+      "pictureUnknown": "Scansionato {{when}}: {{volume}}.",
+      "lastFull": "Ultima scansione completa: {{when}}.",
+      "pictureSoFar": "Scansionato {{when}}: {{volume}} è stato letto in parte finora."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cerca dispositivi"
@@ -2108,6 +2137,12 @@
       "added_one": "{{count}} dispositivo aggiunto al gruppo.",
       "added_other": "{{count}} dispositivi aggiunti al gruppo.",
       "addFailed": "Impossibile aggiungere dispositivi a questo gruppo"
+    },
+    "groupName": {
+      "edit": "Modifica il nome del gruppo",
+      "label": "Nome del gruppo",
+      "saved": "Nome del gruppo salvato.",
+      "failed": "Impossibile salvare il nome del gruppo."
     }
   },
   "deviceList": {
@@ -4527,6 +4562,14 @@
       "tagsPlaceholder": "Separati da virgole",
       "notes": "Note",
       "purchaseDate": "Data di acquisto"
+    },
+    "created": {
+      "title": "La risorsa {{name}} è stata creata.",
+      "duplicate": "Un'altra risorsa di questa organizzazione ha già questo numero di serie.",
+      "duplicateNamed": "Un'altra risorsa ha già questo numero di serie:",
+      "open": "Aprila",
+      "openFailed": "Impossibile aprire {{name}}. Riprova.",
+      "unknown": "Non è arrivata alcuna risposta: {{name}} potrebbe essere stata creata oppure no. Cercala nell'elenco prima di scegliere di nuovo Crea."
     }
   },
   "addNetworkAssetModal": {

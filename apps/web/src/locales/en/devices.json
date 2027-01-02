@@ -238,7 +238,8 @@
       "noExpected": "Skipped — no expected timezone",
       "otherOrganization": "Not sent: the device is no longer in the organization of this report.",
       "outcomes": "Command outcomes",
-      "checking": "Checking current expected timezone"
+      "checking": "Checking current expected timezone",
+      "needsPermission": "You need permission to run commands on devices to synchronize the clock or set the timezone here."
     },
     "enforcement": {
       "title": "Latest time policy result",
@@ -1419,7 +1420,17 @@
       "removes_recovery_points": "Local snapshots are deleted. If the Time Machine disk is not connected, this device has no other restore points."
     },
     "confirmMessage_one": "{{count}} action will run on this device. It can take up to 90 minutes and cannot be undone.",
-    "confirmMessage_other": "{{count}} actions will run on this device. Some can take up to 90 minutes and cannot be undone."
+    "confirmMessage_other": "{{count}} actions will run on this device. Some can take up to 90 minutes and cannot be undone.",
+    "cancel": {
+      "action": "Cancel cleanup",
+      "waiting": "Being cancelled. A step the device has started can still finish; this stays here until the device answers.",
+      "before_start": "Cancelled before the device started. Nothing was cleaned up.",
+      "answered": "Cancelled. The device had started already and reported what it still did:",
+      "unreadable": "Cancelled. The device answered, but its answer could not be read.",
+      "no_answer": "Cancelled, but the device did not report what it still did.",
+      "requestFailed": "The cancel request was not confirmed. If it arrived, this panel shows it shortly.",
+      "failed": "Cancelled. The device reported an error, so what it still did is not known."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Device is offline. Scans require a connected agent.",
@@ -1546,7 +1557,25 @@
     "filesystemScanFinished": "Filesystem scan finished",
     "storageHistoryLink": "Storage history",
     "confirmMessage_one": "Delete {{count}} item totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
-    "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone."
+    "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
+    "needsPermission": "You need permission to run commands on devices to scan or clean up this disk.",
+    "noSnapshotYet": "No snapshot for this volume yet.",
+    "coverage": {
+      "fullScan": "Full scan",
+      "nextWhole": "Analyze Now reads the whole of {{volume}}.",
+      "nextResumes": "{{volume}} was read in part so far. Analyze Now continues the full scan.",
+      "nextFolders_one": "Analyze Now reads only the largest folder found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
+      "nextFolders_other": "Analyze Now reads only the {{count}} largest folders found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
+      "runningWhole": "The whole of {{volume}} is read.",
+      "runningFolders": "Only the largest folders of {{volume}} are read.",
+      "runningOther": "A scan of {{volume}} was running already, so no new one was started.",
+      "pictureWhole": "Scanned {{when}}: the whole of {{volume}}.",
+      "pictureIncomplete": "Scanned {{when}}: {{volume}}, but not everything could be read.",
+      "pictureFolders": "Scanned {{when}}: only the largest folders of {{volume}}, not the whole volume. Cleanup Preview covers only these folders.",
+      "pictureUnknown": "Scanned {{when}}: {{volume}}.",
+      "lastFull": "Last full scan: {{when}}.",
+      "pictureSoFar": "Scanned {{when}}: {{volume}} was read in part so far."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Search devices"
@@ -2108,6 +2137,12 @@
       "added_one": "Added {{count}} device to the group.",
       "added_other": "Added {{count}} devices to the group.",
       "addFailed": "Could not add devices to this group"
+    },
+    "groupName": {
+      "edit": "Edit group name",
+      "label": "Group name",
+      "saved": "Group name saved.",
+      "failed": "The group name could not be saved."
     }
   },
   "deviceList": {
@@ -4527,6 +4562,14 @@
       "tagsPlaceholder": "Comma-separated",
       "notes": "Notes",
       "purchaseDate": "Purchase date"
+    },
+    "created": {
+      "title": "{{name}} was created.",
+      "duplicate": "Another asset in this organization already has this serial number.",
+      "duplicateNamed": "Another asset already has this serial number:",
+      "open": "Open it",
+      "openFailed": "{{name}} could not be opened. Try again.",
+      "unknown": "No answer came back, so {{name}} may have been created or not. Look for it in the list before you choose Create again."
     }
   },
   "addNetworkAssetModal": {

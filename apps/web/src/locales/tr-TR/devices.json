@@ -238,7 +238,8 @@
       "noExpected": "Atlandı — beklenen saat dilimi yok",
       "otherOrganization": "Gönderilmedi: cihaz artık bu raporun kuruluşunda değil.",
       "outcomes": "Komut sonuçları",
-      "checking": "Geçerli beklenen saat dilimi denetleniyor"
+      "checking": "Geçerli beklenen saat dilimi denetleniyor",
+      "needsPermission": "Burada saati eşitlemek veya saat dilimini ayarlamak için cihazlarda komut çalıştırma izniniz olmalıdır."
     },
     "enforcement": {
       "title": "En son saat ilkesi sonucu",
@@ -1419,7 +1420,17 @@
       "removes_recovery_points": "Yerel anlık görüntüler silinir. Time Machine diski bağlı değilse bu cihazın başka geri yükleme noktası kalmaz."
     },
     "confirmMessage_one": "Bu cihazda {{count}} işlem çalıştırılacak. 90 dakikaya kadar sürebilir ve geri alınamaz.",
-    "confirmMessage_other": "Bu cihazda {{count}} işlem çalıştırılacak. Bazıları 90 dakikaya kadar sürebilir ve geri alınamaz."
+    "confirmMessage_other": "Bu cihazda {{count}} işlem çalıştırılacak. Bazıları 90 dakikaya kadar sürebilir ve geri alınamaz.",
+    "cancel": {
+      "action": "Temizliği iptal et",
+      "waiting": "İptal ediliyor. Cihazın başlattığı bir adım yine de tamamlanabilir; cihaz yanıt verene kadar bu ileti burada kalır.",
+      "before_start": "Cihaz başlamadan iptal edildi. Hiçbir şey temizlenmedi.",
+      "answered": "İptal edildi. Cihaz zaten başlamıştı ve yine de yaptıklarını bildirdi:",
+      "unreadable": "İptal edildi. Cihaz yanıt verdi ancak yanıtı okunamadı.",
+      "no_answer": "İptal edildi ancak cihaz yine de ne yaptığını bildirmedi.",
+      "requestFailed": "İptal isteği onaylanmadı. Ulaştıysa bu panel bunu birazdan gösterir.",
+      "failed": "İptal edildi. Cihaz bir hata bildirdi; bu nedenle yine de ne yaptığı bilinmiyor."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Cihaz çevrimdışı. Taramalar için bağlı bir aracı gerekir.",
@@ -1546,7 +1557,25 @@
     "filesystemScanFinished": "Dosya sistemi taraması tamamlandı",
     "storageHistoryLink": "Depolama geçmişi",
     "confirmMessage_one": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
-    "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz."
+    "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
+    "needsPermission": "Bu diski taramak veya temizlemek için cihazlarda komut çalıştırma izniniz olmalıdır.",
+    "noSnapshotYet": "Bu birim için henüz anlık görüntü yok.",
+    "coverage": {
+      "fullScan": "Tam Tarama",
+      "nextWhole": "Şimdi Analiz Edin, {{volume}} biriminin tamamını okur.",
+      "nextResumes": "{{volume}} şimdiye kadar kısmen okundu. Şimdi Analiz Edin tam taramayı sürdürür.",
+      "nextFolders_one": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
+      "nextFolders_other": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük {{count}} klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
+      "runningWhole": "{{volume}} biriminin tamamı okunuyor.",
+      "runningFolders": "Yalnızca {{volume}} biriminin en büyük klasörleri okunuyor.",
+      "runningOther": "{{volume}} için zaten bir tarama çalışıyordu; yenisi başlatılmadı.",
+      "pictureWhole": "{{when}} tarandı: {{volume}} biriminin tamamı.",
+      "pictureIncomplete": "{{when}} tarandı: {{volume}}, ancak her şey okunamadı.",
+      "pictureFolders": "{{when}} tarandı: birimin tamamı değil, yalnızca {{volume}} biriminin en büyük klasörleri. Temizleme Önizlemesi de yalnızca bu klasörleri kapsar.",
+      "pictureUnknown": "{{when}} tarandı: {{volume}}.",
+      "lastFull": "Son tam tarama: {{when}}.",
+      "pictureSoFar": "{{when}} tarandı: {{volume}} şimdiye kadar kısmen okundu."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın"
@@ -2108,6 +2137,12 @@
       "added_one": "Gruba {{count}} cihaz eklendi.",
       "added_other": "Gruba {{count}} cihaz eklendi.",
       "addFailed": "Bu gruba cihaz eklenemedi"
+    },
+    "groupName": {
+      "edit": "Grup adını düzenle",
+      "label": "Grup adı",
+      "saved": "Grup adı kaydedildi.",
+      "failed": "Grup adı kaydedilemedi."
     }
   },
   "deviceList": {
@@ -4527,6 +4562,14 @@
       "tagsPlaceholder": "Virgülle ayrılmış",
       "notes": "Notlar",
       "purchaseDate": "Satın alma tarihi"
+    },
+    "created": {
+      "title": "{{name}} oluşturuldu.",
+      "duplicate": "Bu kuruluştaki başka bir varlık zaten bu seri numarasına sahip.",
+      "duplicateNamed": "Başka bir varlık zaten bu seri numarasına sahip:",
+      "open": "Aç",
+      "openFailed": "{{name}} açılamadı. Tekrar deneyin.",
+      "unknown": "Yanıt gelmedi; {{name}} oluşturulmuş da olabilir, olmamış da. Yeniden Oluştur'u seçmeden önce listede arayın."
     }
   },
   "addNetworkAssetModal": {

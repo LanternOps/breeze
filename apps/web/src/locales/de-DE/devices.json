@@ -238,7 +238,8 @@
       "noExpected": "Übersprungen — keine erwartete Zeitzone",
       "otherOrganization": "Nicht gesendet: Das Gerät gehört nicht mehr zur Organisation dieses Berichts.",
       "outcomes": "Befehlsergebnisse",
-      "checking": "Aktuell erwartete Zeitzone wird geprüft"
+      "checking": "Aktuell erwartete Zeitzone wird geprüft",
+      "needsPermission": "Um hier die Uhr abzugleichen oder die Zeitzone zu setzen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen."
     },
     "enforcement": {
       "title": "Letztes Ergebnis der Zeitrichtlinie",
@@ -1419,7 +1420,17 @@
       "removes_recovery_points": "Lokale Snapshots werden gelöscht. Ohne angeschlossene Time-Machine-Festplatte hat dieses Gerät keine weiteren Wiederherstellungspunkte."
     },
     "confirmMessage_one": "{{count}} Aktion wird auf diesem Gerät ausgeführt. Sie kann bis zu 90 Minuten dauern und lässt sich nicht rückgängig machen.",
-    "confirmMessage_other": "{{count}} Aktionen werden auf diesem Gerät ausgeführt. Einige dauern bis zu 90 Minuten und lassen sich nicht rückgängig machen."
+    "confirmMessage_other": "{{count}} Aktionen werden auf diesem Gerät ausgeführt. Einige dauern bis zu 90 Minuten und lassen sich nicht rückgängig machen.",
+    "cancel": {
+      "action": "Bereinigung abbrechen",
+      "waiting": "Wird abgebrochen. Ein Schritt, den das Gerät begonnen hat, kann noch zu Ende laufen; diese Meldung bleibt, bis das Gerät antwortet.",
+      "before_start": "Abgebrochen, bevor das Gerät begann. Es wurde nichts bereinigt.",
+      "answered": "Abgebrochen. Das Gerät hatte schon begonnen und meldete, was es noch getan hat:",
+      "unreadable": "Abgebrochen. Das Gerät hat geantwortet, aber die Antwort war nicht lesbar.",
+      "no_answer": "Abgebrochen, aber das Gerät hat nicht gemeldet, was es noch getan hat.",
+      "requestFailed": "Der Abbruch wurde nicht bestätigt. Falls die Anfrage angekommen ist, zeigt dieser Bereich es gleich.",
+      "failed": "Abgebrochen. Das Gerät hat einen Fehler gemeldet; was es noch getan hat, ist nicht bekannt."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Gerät ist offline. Scans erfordern einen verbundenen Agenten.",
@@ -1546,7 +1557,25 @@
     "filesystemScanFinished": "Dateisystem-Scan abgeschlossen",
     "storageHistoryLink": "Speicherverlauf",
     "confirmMessage_one": "{{count}} Element mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
-    "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden."
+    "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
+    "needsPermission": "Um diesen Datenträger zu scannen oder zu bereinigen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen.",
+    "noSnapshotYet": "Noch kein Snapshot für diesen Datenträger.",
+    "coverage": {
+      "fullScan": "Vollständiger Scan",
+      "nextWhole": "„Jetzt analysieren“ liest {{volume}} ganz.",
+      "nextResumes": "{{volume}} ist bisher zum Teil gelesen. „Jetzt analysieren“ setzt den vollständigen Scan fort.",
+      "nextFolders_one": "„Jetzt analysieren“ liest nur den größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
+      "nextFolders_other": "„Jetzt analysieren“ liest nur die {{count}} größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
+      "runningWhole": "{{volume}} wird ganz gelesen.",
+      "runningFolders": "Nur die größten Ordner von {{volume}} werden gelesen.",
+      "runningOther": "Es lief schon ein Scan von {{volume}}; es wurde kein neuer gestartet.",
+      "pictureWhole": "Gescannt {{when}}: {{volume}} ganz.",
+      "pictureIncomplete": "Gescannt {{when}}: {{volume}}, aber nicht alles konnte gelesen werden.",
+      "pictureFolders": "Gescannt {{when}}: nur die größten Ordner von {{volume}}, nicht der ganze Datenträger. Auch die Bereinigungsvorschau umfasst nur diese Ordner.",
+      "pictureUnknown": "Gescannt {{when}}: {{volume}}.",
+      "lastFull": "Letzter vollständiger Scan: {{when}}.",
+      "pictureSoFar": "Gescannt {{when}}: {{volume}} ist bisher zum Teil gelesen."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Geräte suchen"
@@ -2108,6 +2137,12 @@
       "added_one": "{{count}} Gerät zur Gruppe hinzugefügt.",
       "added_other": "{{count}} Geräte zur Gruppe hinzugefügt.",
       "addFailed": "Geräte konnten dieser Gruppe nicht hinzugefügt werden"
+    },
+    "groupName": {
+      "edit": "Gruppennamen bearbeiten",
+      "label": "Gruppenname",
+      "saved": "Gruppenname gespeichert.",
+      "failed": "Der Gruppenname konnte nicht gespeichert werden."
     }
   },
   "deviceList": {
@@ -4527,6 +4562,14 @@
       "tagsPlaceholder": "Durch Kommas getrennt",
       "notes": "Notizen",
       "purchaseDate": "Kaufdatum"
+    },
+    "created": {
+      "title": "{{name}} wurde angelegt.",
+      "duplicate": "Ein anderes Asset in dieser Organisation hat diese Seriennummer bereits.",
+      "duplicateNamed": "Ein anderes Asset hat diese Seriennummer bereits:",
+      "open": "Öffnen",
+      "openFailed": "{{name}} konnte nicht geöffnet werden. Versuchen Sie es noch einmal.",
+      "unknown": "Es kam keine Antwort. {{name}} wurde vielleicht angelegt, vielleicht nicht. Sehen Sie in der Liste nach, bevor Sie noch einmal auf „Erstellen“ klicken."
     }
   },
   "addNetworkAssetModal": {

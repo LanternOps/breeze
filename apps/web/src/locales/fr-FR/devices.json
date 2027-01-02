@@ -238,7 +238,8 @@
       "noExpected": "Ignorée — aucun fuseau horaire attendu",
       "otherOrganization": "Non envoyée : l’appareil ne fait plus partie de l’organisation de ce rapport.",
       "outcomes": "Résultats des commandes",
-      "checking": "Vérification du fuseau horaire attendu actuel"
+      "checking": "Vérification du fuseau horaire attendu actuel",
+      "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour synchroniser l'horloge ou définir le fuseau horaire ici."
     },
     "enforcement": {
       "title": "Dernier résultat de la stratégie d’heure",
@@ -1419,7 +1420,17 @@
       "removes_recovery_points": "Les instantanés locaux sont supprimés. Si le disque Time Machine n'est pas connecté, cet appareil n'a aucun autre point de restauration."
     },
     "confirmMessage_one": "{{count}} action va s’exécuter sur cet appareil. Elle peut durer jusqu’à 90 minutes et est irréversible.",
-    "confirmMessage_other": "{{count}} actions vont s’exécuter sur cet appareil. Certaines peuvent durer jusqu’à 90 minutes et sont irréversibles."
+    "confirmMessage_other": "{{count}} actions vont s’exécuter sur cet appareil. Certaines peuvent durer jusqu’à 90 minutes et sont irréversibles.",
+    "cancel": {
+      "action": "Annuler le nettoyage",
+      "waiting": "Annulation en cours. Une étape déjà commencée par l'appareil peut encore se terminer ; ce message reste affiché jusqu'à la réponse de l'appareil.",
+      "before_start": "Annulé avant que l'appareil ne commence. Rien n'a été nettoyé.",
+      "answered": "Annulé. L'appareil avait déjà commencé et a indiqué ce qu'il a encore fait :",
+      "unreadable": "Annulé. L'appareil a répondu, mais sa réponse n'a pas pu être lue.",
+      "no_answer": "Annulé, mais l'appareil n'a pas indiqué ce qu'il a encore fait.",
+      "requestFailed": "La demande d'annulation n'a pas été confirmée. Si elle est arrivée, ce panneau l'indiquera sous peu.",
+      "failed": "Annulé. L'appareil a signalé une erreur ; on ne sait donc pas ce qu'il a encore fait."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "L'appareil est hors ligne. Les analyses nécessitent un agent connecté.",
@@ -1546,7 +1557,25 @@
     "filesystemScanFinished": "Analyse du système de fichiers terminée",
     "storageHistoryLink": "Historique de stockage",
     "confirmMessage_one": "Supprimer {{count}} élément totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
-    "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible."
+    "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
+    "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour analyser ou nettoyer ce disque.",
+    "noSnapshotYet": "Aucun instantané pour ce volume.",
+    "coverage": {
+      "fullScan": "Scan complet",
+      "nextWhole": "« Analysez maintenant » lit la totalité de {{volume}}.",
+      "nextResumes": "{{volume}} a été lu en partie jusqu'ici. « Analysez maintenant » poursuit le scan complet.",
+      "nextFolders_one": "« Analysez maintenant » lit seulement le plus gros dossier trouvé auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
+      "nextFolders_other": "« Analysez maintenant » lit seulement les {{count}} plus gros dossiers trouvés auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
+      "runningWhole": "La totalité de {{volume}} est lue.",
+      "runningFolders": "Seuls les plus gros dossiers de {{volume}} sont lus.",
+      "runningOther": "Un scan de {{volume}} était déjà en cours ; aucun autre n'a été lancé.",
+      "pictureWhole": "Analysé {{when}} : la totalité de {{volume}}.",
+      "pictureIncomplete": "Analysé {{when}} : {{volume}}, mais tout n'a pas pu être lu.",
+      "pictureFolders": "Analysé {{when}} : seulement les plus gros dossiers de {{volume}}, pas tout le volume. L'aperçu du nettoyage ne couvre que ces dossiers.",
+      "pictureUnknown": "Analysé {{when}} : {{volume}}.",
+      "lastFull": "Dernier scan complet : {{when}}.",
+      "pictureSoFar": "Analysé {{when}} : {{volume}} a été lu en partie jusqu'ici."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils"
@@ -2108,6 +2137,12 @@
       "added_one": "{{count}} appareil ajouté au groupe.",
       "added_other": "{{count}} appareils ajoutés au groupe.",
       "addFailed": "Impossible d’ajouter des appareils à ce groupe"
+    },
+    "groupName": {
+      "edit": "Modifier le nom du groupe",
+      "label": "Nom du groupe",
+      "saved": "Nom du groupe enregistré.",
+      "failed": "Impossible d'enregistrer le nom du groupe."
     }
   },
   "deviceList": {
@@ -4527,6 +4562,14 @@
       "tagsPlaceholder": "Séparées par des virgules",
       "notes": "Notes",
       "purchaseDate": "Date d’achat"
+    },
+    "created": {
+      "title": "{{name}} a été créé.",
+      "duplicate": "Un autre actif de cette organisation porte déjà ce numéro de série.",
+      "duplicateNamed": "Un autre actif porte déjà ce numéro de série :",
+      "open": "L'ouvrir",
+      "openFailed": "Impossible d'ouvrir {{name}}. Réessayez.",
+      "unknown": "Aucune réponse n'est arrivée : {{name}} a peut-être été créé, ou non. Cherchez-le dans la liste avant de choisir à nouveau Créer."
     }
   },
   "addNetworkAssetModal": {

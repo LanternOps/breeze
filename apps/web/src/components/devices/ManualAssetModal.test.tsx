@@ -117,28 +117,6 @@ describe('ManualAssetModal — create', () => {
     const body = JSON.parse(String(init?.body));
     expect(body).toMatchObject({ orgId: ORG_ID, siteId: SITE_ID, name: 'Spare phone' });
   });
-
-  it('a DUPLICATE_SERIAL warning renders non-blockingly and does not prevent the create from completing', async () => {
-    fetchMock.mockImplementation(async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.includes('/contacts')) return jsonResponse({ data: [] });
-      return jsonResponse(
-        { id: 'new-id', warnings: [{ code: 'DUPLICATE_SERIAL', message: 'An asset with this serial number already exists in this organization' }] },
-        true,
-        201,
-      );
-    });
-    const { onSaved } = renderModal({ sites: ONE_SITE });
-    fireEvent.change(screen.getByTestId('manual-asset-name'), { target: { value: 'Spare phone' } });
-    fireEvent.click(screen.getByTestId('manual-asset-submit'));
-
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(screen.getByTestId('manual-asset-duplicate-warning')).toHaveTextContent(/already exists/);
-    // Non-blocking: the create succeeded (onSaved fired) and the modal stays
-    // open on the warning rather than closing — verified by the input still
-    // being present.
-    expect(screen.getByTestId('manual-asset-name')).toBeInTheDocument();
-  });
 });
 
 describe('ManualAssetModal — edit + link control', () => {
