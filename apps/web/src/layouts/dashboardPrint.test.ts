@@ -142,6 +142,17 @@ describe('the content of a page on paper', () => {
     expect(printed('<main></main><div class="dialog-backdrop"><button data-target>Done</button></div>', 'display')).toBe('none');
   });
 
+  it('a table in a window follows the rules of a table on a page', () => {
+    const open = (table: string) => printed(`<main></main><div class="dialog-backdrop"><div class="overflow-x-auto" id="box">${table}</div></div>`, 'display');
+    expect(open('<table><thead><tr><th><button data-target>Name</button></th></tr></thead></table>')).toBe('contents');
+    expect(open(row('<td class="sticky right-0" data-target><button>Edit</button></td>'))).toBe('none');
+    const wide = (property: string, mark: string, cell = '') => printed(`<main></main><div class="dialog-backdrop"><div class="overflow-x-auto" ${mark}><table class="min-w-[40rem]" ${cell}><tbody><tr><td>a</td></tr></tbody></table></div></div>`, property);
+    expect(wide('overflow', 'data-target')).toBe('visible');
+    expect(wide('min-width', '', 'data-target')).toBe('0');
+    expect(printed('<main></main><div class="dialog-backdrop"><table><tbody><tr><td class="whitespace-nowrap" data-target>a</td></tr></tbody></table></div>', 'white-space')).toBe('normal');
+    expect(printed('<main></main><div class="dialog-backdrop"><div inert><div class="overflow-hidden" data-target><table></table></div></div></div>', 'overflow')).toBeUndefined();
+  });
+
   it('the open tab is a heading', () => {
     expect(printed('<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', 'font-weight')).toBe('600');
   });
