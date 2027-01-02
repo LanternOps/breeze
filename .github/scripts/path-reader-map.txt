@@ -46,3 +46,6 @@ packages/shared/src/utils/docsMapping.test.ts apps/docs/src/content/docs/*
 scripts/release/check-server-only-eligibility.test.mjs selfhost-signing-template/README.md
 scripts/release/release-path-policy.test.mjs selfhost-signing-template/README.md
 scripts/release/release-image-consumers.test.mjs apps/docs/src/content/docs/deploy/binaries.mdx
+apps/api/src/services/policyAutomationEventTypes.contract.test.ts apps/docs/src/content/docs/features/ai-tools.mdx
+apps/api/src/system/connections/registry.test.ts apps/docs/src/content/docs/*
+apps/web/src/components/devices/time/timeSyncManagementDocs.test.ts apps/docs/src/content/docs/features/time-sync.mdx
