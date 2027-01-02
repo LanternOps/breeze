@@ -171,7 +171,7 @@ func (r reserve) watch(ctx context.Context, dir string) (context.Context, contex
 	return ctx, func() { cancel(nil) }
 }
 
-// isNoRoom reports whether err says the local drive is too full. Checks only
+// isNoRoom reports whether err says the local drive is too full. Downloads only
 // read from storage, so "disk full" is never about the destination.
 func isNoRoom(err error) bool {
 	return errors.Is(err, errNoRoom) || errors.Is(err, extsort.ErrDiskFull) ||
