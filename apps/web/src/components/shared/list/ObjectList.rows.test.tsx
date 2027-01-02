@@ -226,7 +226,7 @@ describe('ObjectList rows keep their place', () => {
     expect(ticked()).toEqual(['f3']);
     expect(screen.getByRole('menu')).toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: 'Peel' }));
-    await vi.waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f1'] })));
+    await vi.waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f1'] }), expect.anything()));
   });
 
   it('the keyboard: focus, one tab stop and the row state survive a tick', async () => {
